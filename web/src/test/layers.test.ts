@@ -63,6 +63,15 @@ describe("gallery", () => {
   });
 });
 
+// KIN-373: the concept of the next shell is for development too. Delete this with src/concept once the owner has chosen.
+describe("concept", () => {
+  it("is out of the app's reach", () => {
+    expect(sources.filter((f) => !f.startsWith("concept/")).flatMap((f) => imports(f).filter((m) => m.startsWith("concept")).map((m) => `${f} -> ${m}`))).toEqual([]);
+    expect(readFileSync(join(src, "../index.html"), "utf8")).not.toContain("concept");
+    expect(readFileSync(join(src, "../vite.config.ts"), "utf8")).not.toContain("concept");
+  });
+});
+
 // KIN-338: the last folder is on the atoms, so there is nothing left to count down.
 describe("controls written by hand", () => {
   const kinds: [name: string, code: RegExp][] = [

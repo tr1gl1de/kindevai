@@ -16,7 +16,8 @@ function files(dir: string): string[] {
   );
 }
 
-const all = files(src).map((f) => relative(src, f).replaceAll("\\", "/"));
+// KIN-373: concept/ is a prototype with a sheet of its own, out of the app's reach (layers.test.ts); its rules are not the product's.
+const all = files(src).map((f) => relative(src, f).replaceAll("\\", "/")).filter((f) => !f.startsWith("concept/"));
 const sources = all.filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
 // The classes of each outermost selector of a stylesheet (nested rules count for their parent; @media rules are
 // looked into).

@@ -1,0 +1,1144 @@
+{
+ "now": "2026-12-14T21:09:22.767567114Z",
+ "tasks": [
+  {
+   "id": "OJ3HJW2SLH34MCDC76VQ4WQOTT",
+   "key": "",
+   "title": "Accessibility fixes for the booking flow",
+   "project": "Atlas Mobile",
+   "state": "CREATED",
+   "updatedAt": "2026-12-14T20:58:04Z",
+   "risk": "",
+   "revision": 0,
+   "hash": "",
+   "summary": "",
+   "steps": [],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "MOVV2EVOSCTMYUOM6XMVOX5EVQ",
+   "key": "ACME-170",
+   "title": "Export disputes to CSV",
+   "project": "Acme Payments",
+   "state": "CREATED",
+   "updatedAt": "2026-12-14T20:38:04Z",
+   "risk": "",
+   "revision": 0,
+   "hash": "",
+   "summary": "",
+   "steps": [],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "THUUOMDOKQXBYOQINKP7Y5TVWW",
+   "key": "NIM-53",
+   "title": "Alert on ingestion lag over 5 minutes",
+   "project": "Nimbus Data",
+   "state": "ANALYZING",
+   "updatedAt": "2026-12-14T20:18:04Z",
+   "risk": "",
+   "revision": 0,
+   "hash": "",
+   "summary": "",
+   "steps": [],
+   "prs": [],
+   "blocker": {
+    "kind": "planning_queued",
+    "detail": "",
+    "mine": false,
+    "since": "2026-12-14T20:18:04Z"
+   },
+   "approvals": []
+  },
+  {
+   "id": "TLJNW4GNXVJ5OOP53P3GJSKPDZ",
+   "key": "PAY-3",
+   "title": "Add 3-D Secure 2 challenge flow",
+   "project": "Acme Payments",
+   "state": "READY",
+   "updatedAt": "2026-12-14T20:31:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "c03d73549882",
+   "summary": "Handle the challenge redirect and resume the payment afterwards.",
+   "steps": [
+    {
+     "key": "challenge",
+     "title": "3-D Secure challenge redirect",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/threeds"
+     ],
+     "state": "PLANNED",
+     "files": [],
+     "tests": "",
+     "machine": "",
+     "agent": ""
+    }
+   ],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "OO3ADKYLOHF22GRH4ALHHARBX5",
+   "key": "PAY-6",
+   "title": "Retry failed card captures with backoff",
+   "project": "Acme Payments",
+   "state": "RUNNING",
+   "updatedAt": "2026-12-14T20:59:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "7616a40f83b2",
+   "summary": "Retry captures that fail with a network error with exponential backoff, at most five times.",
+   "steps": [
+    {
+     "key": "retry",
+     "title": "Retry captures with backoff",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/captures"
+     ],
+     "state": "RUNNING",
+     "files": [],
+     "tests": "",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "UWZ7OZT3XMXT6PKCKBH3HAUS6A",
+   "key": "ATLAS-108",
+   "title": "Haptic feedback on successful booking",
+   "project": "Atlas Mobile",
+   "state": "READY",
+   "updatedAt": "2026-12-14T18:31:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "9441b809c456",
+   "summary": "Trigger a success haptic on the booking confirmation.",
+   "steps": [
+    {
+     "key": "haptics",
+     "title": "Success haptic on booking confirmation",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/booking"
+     ],
+     "state": "PLANNED",
+     "files": [],
+     "tests": "",
+     "machine": "",
+     "agent": ""
+    }
+   ],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "MB6BF2ADUGJPXTWIGHPWU7DVZE",
+   "key": "ACME-168",
+   "title": "Add Apple Pay to checkout",
+   "project": "Acme Payments",
+   "state": "RUNNING",
+   "updatedAt": "2026-12-14T16:28:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "bc4b002fe518",
+   "summary": "API: Apple Pay merchant validation; web: the Apple Pay button in checkout.",
+   "steps": [
+    {
+     "key": "merchant",
+     "title": "Apple Pay merchant validation",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/applepay"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/applepay/session.go",
+      "internal/applepay/session_test.go"
+     ],
+     "tests": "go test ./...",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    },
+    {
+     "key": "button",
+     "title": "Apple Pay button in checkout",
+     "repository": "acme-payments/checkout-web",
+     "scope": [
+      "src/checkout"
+     ],
+     "state": "RUNNING",
+     "files": [],
+     "tests": "",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 106,
+     "repository": "acme-payments/payments-api",
+     "ci": "none",
+     "merge": "none"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "K7Q3KNFD5AEVZJV37YVBFSK7UL",
+   "key": "ATLAS-104",
+   "title": "Offline maps for saved trips",
+   "project": "Atlas Mobile",
+   "state": "BLOCKED",
+   "updatedAt": "2026-12-14T13:11:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "7480c1ffe7b2",
+   "summary": "Download the map tiles of a saved trip and read them from the cache when offline.",
+   "steps": [
+    {
+     "key": "tiles",
+     "title": "Cache map tiles per saved trip",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/maps"
+     ],
+     "state": "WAITING",
+     "files": [
+      "src/maps/offline.ts",
+      "src/maps/offline.test.ts"
+     ],
+     "tests": "npm test",
+     "machine": "win-ws-07",
+     "agent": "claude"
+    }
+   ],
+   "prs": [],
+   "blocker": {
+    "kind": "pinned_runner_offline",
+    "detail": "waiting for runner OBUGVAGXCWWGASTCZN4ME7QG2Q: it holds the step's work branch (implementation, review and fixes run there)",
+    "mine": true,
+    "since": "2026-12-14T13:11:04Z"
+   },
+   "approvals": []
+  },
+  {
+   "id": "OEEKVO6OVKWSUL6A66KH6GRBTL",
+   "key": "NIM-51",
+   "title": "Drop the legacy CSV exporter",
+   "project": "Nimbus Data",
+   "state": "AWAITING_APPROVAL",
+   "updatedAt": "2026-12-14T05:20:04Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "f1694279c91c",
+   "summary": "Remove the CSV exporter, its CLI flag and its cron entry.",
+   "steps": [
+    {
+     "key": "remove",
+     "title": "Remove the CSV exporter",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "deploy",
+      "exporters"
+     ],
+     "state": "PLANNED",
+     "files": [],
+     "tests": "",
+     "machine": "",
+     "agent": ""
+    }
+   ],
+   "prs": [],
+   "blocker": {
+    "kind": "approval_plan",
+    "detail": "",
+    "mine": true,
+    "since": "2026-12-14T05:20:04Z"
+   },
+   "approvals": [
+    {
+     "id": "74PEH7RUJLHTPW3KVNILD2UT4D",
+     "scope": "integrate_dev",
+     "findings": [
+      {
+       "category": "paths",
+       "path": "deploy"
+      }
+     ]
+    },
+    {
+     "id": "OFKTSV36HMVYHN3YR6K76NJPZQ",
+     "scope": "execute",
+     "findings": [
+      {
+       "category": "paths",
+       "path": "deploy"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "DJIKM4BHQH4GVCDUX7U6XOG2HE",
+   "key": "ACME-166",
+   "title": "Encrypt card fingerprints at rest",
+   "project": "Acme Payments",
+   "state": "AWAITING_APPROVAL",
+   "updatedAt": "2026-12-14T01:26:04Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "96633c747ef8",
+   "summary": "Envelope-encrypt fingerprints with the KMS data key, migrate existing rows, keep a blind index for lookups.",
+   "steps": [
+    {
+     "key": "encrypt",
+     "title": "Envelope encryption for card fingerprints",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/cards",
+      "migrations"
+     ],
+     "state": "PLANNED",
+     "files": [],
+     "tests": "",
+     "machine": "",
+     "agent": ""
+    }
+   ],
+   "prs": [],
+   "blocker": {
+    "kind": "approval_plan",
+    "detail": "",
+    "mine": true,
+    "since": "2026-12-14T01:26:04Z"
+   },
+   "approvals": [
+    {
+     "id": "HN4JDSETZOERKA7YDZVJ7MKOV6",
+     "scope": "integrate_dev",
+     "findings": [
+      {
+       "category": "migrations",
+       "path": "migrations"
+      }
+     ]
+    },
+    {
+     "id": "J5KACTSNFD2YKXLK2ZBB44AFYT",
+     "scope": "execute",
+     "findings": [
+      {
+       "category": "migrations",
+       "path": "migrations"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "NGDXKYYGIP7F5ID2YYH2UVHXFF",
+   "key": "NIM-49",
+   "title": "Backfill job for the Q3 ledger",
+   "project": "Nimbus Data",
+   "state": "VERIFYING",
+   "updatedAt": "2026-12-14T00:25:49Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "48ea17738cb3",
+   "summary": "An idempotent backfill job over a date range, with a dry-run mode and progress metrics.",
+   "steps": [
+    {
+     "key": "backfill",
+     "title": "Idempotent ledger backfill job",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "jobs"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "jobs/backfill_ledger.py",
+      "tests/jobs/test_backfill_ledger.py"
+     ],
+     "tests": "pytest -q",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 178,
+     "repository": "nimbus-data/ingest-pipeline",
+     "ci": "passed",
+     "merge": "waiting"
+    }
+   ],
+   "blocker": {
+    "kind": "approval_merge",
+    "detail": "",
+    "mine": true,
+    "since": "2026-12-14T00:25:49Z"
+   },
+   "approvals": [
+    {
+     "id": "3KFNXOKFSRC7AZHEN2FSDYNK73",
+     "scope": "integrate_dev",
+     "findings": []
+    }
+   ]
+  },
+  {
+   "id": "KN4INNZFKGE5SEO6A73RPD7SIF",
+   "key": "ATLAS-105",
+   "title": "Biometric sign-in on Android",
+   "project": "Atlas Mobile",
+   "state": "VERIFYING",
+   "updatedAt": "2026-12-13T17:55:45Z",
+   "risk": "L3",
+   "revision": 1,
+   "hash": "2698f35f126b",
+   "summary": "Store the refresh token behind BiometricPrompt and offer biometric sign-in.",
+   "steps": [
+    {
+     "key": "biometric",
+     "title": "BiometricPrompt sign-in",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/auth"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/auth/biometric.ts",
+      "src/auth/biometric.test.ts"
+     ],
+     "tests": "npm test",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 143,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "pending",
+     "merge": "none"
+    }
+   ],
+   "blocker": {
+    "kind": "approval_merge",
+    "detail": "",
+    "mine": true,
+    "since": "2026-12-13T17:55:45Z"
+   },
+   "approvals": [
+    {
+     "id": "6VAQI7YOQS5L744MS72QM2NCNY",
+     "scope": "integrate_dev",
+     "findings": [
+      {
+       "category": "security",
+       "path": "src/auth"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "56L54ERTZBNLF3B7X2ESA46GT3",
+   "key": "ACME-163",
+   "title": "Settle payouts in the merchant's currency",
+   "project": "Acme Payments",
+   "state": "BLOCKED",
+   "updatedAt": "2026-12-13T05:04:29Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "b294eaf6776b",
+   "summary": "Convert payouts at the settlement rate and store the rate with the payout.",
+   "steps": [
+    {
+     "key": "fx",
+     "title": "Payout currency conversion",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/payouts"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/payouts/fx.go",
+      "internal/payouts/fx_test.go"
+     ],
+     "tests": "go test ./...",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 105,
+     "repository": "acme-payments/payments-api",
+     "ci": "passed",
+     "merge": "failed"
+    }
+   ],
+   "blocker": {
+    "kind": "merge_failed",
+    "detail": "the merge of acme-payments/payments-api (feature/56L54ERTZBNLF3B7X2ESA46GT3--BMMNJMSJLRLYEAAO2WAFF4735A) failed: Pull Request is not mergeable: dev has conflicting changes in internal/payouts/fx.go",
+    "mine": true,
+    "since": "2026-12-13T05:04:29Z"
+   },
+   "approvals": []
+  },
+  {
+   "id": "KXLTMIQDVMLGLEX6K4BMQWMPLE",
+   "key": "ATLAS-102",
+   "title": "Localize push notifications (DE, FR, ES)",
+   "project": "Atlas Mobile",
+   "state": "COMPLETED",
+   "updatedAt": "2026-12-11T23:07:58Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "427c71bed589",
+   "summary": "Move notification texts to the locale catalogs and add DE, FR and ES.",
+   "steps": [
+    {
+     "key": "l10n",
+     "title": "Localized notification templates",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "locales",
+      "src/notifications"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/notifications/templates.ts",
+      "locales/de.json",
+      "locales/fr.json",
+      "locales/es.json"
+     ],
+     "tests": "npm test",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 142,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "G4K3GWT2ZKLXI7DZTEZK3UYYEE",
+   "key": "ATLAS-99",
+   "title": "Upgrade the maps SDK to v11",
+   "project": "Atlas Mobile",
+   "state": "FAILED",
+   "updatedAt": "2026-12-10T01:19:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "c19c4da6b7a9",
+   "summary": "Bump the maps SDK to v11 and adapt the marker clustering API.",
+   "steps": [
+    {
+     "key": "maps",
+     "title": "Maps SDK v11",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "package.json",
+      "src/maps"
+     ],
+     "state": "FAILED",
+     "files": [],
+     "tests": "",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [],
+   "blocker": {
+    "kind": "failed",
+    "detail": "step maps failed: tests failed: npm test exited with 1: Tests:       1 failed, 211 passed, 212 total",
+    "mine": true,
+    "since": "2026-12-10T01:19:04Z"
+   },
+   "approvals": []
+  },
+  {
+   "id": "EIW2GL6LWRKXYN76SCQ3FA6CTB",
+   "key": "ACME-160",
+   "title": "Save cards for returning customers",
+   "project": "Acme Payments",
+   "state": "COMPLETED",
+   "updatedAt": "2026-12-09T01:26:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "c015e8b0a28e",
+   "summary": "API: store payment method tokens per customer; web: a 'Save card' checkbox and a saved-card picker.",
+   "steps": [
+    {
+     "key": "api",
+     "title": "Saved payment methods API",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/customers"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/customers/methods.go",
+      "internal/customers/methods_test.go"
+     ],
+     "tests": "go test ./...",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    },
+    {
+     "key": "web",
+     "title": "Saved-card picker in checkout",
+     "repository": "acme-payments/checkout-web",
+     "scope": [
+      "src/checkout"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/checkout/SavedCards.tsx",
+      "src/checkout/SavedCards.test.tsx"
+     ],
+     "tests": "npm test",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 104,
+     "repository": "acme-payments/payments-api",
+     "ci": "passed",
+     "merge": "merged"
+    },
+    {
+     "number": 213,
+     "repository": "acme-payments/checkout-web",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "IVWQBQJ2ZTM4V3DLKRO2TASWDY",
+   "key": "NIM-44",
+   "title": "Migrate the scheduler to Python 3.13",
+   "project": "Nimbus Data",
+   "state": "FAILED",
+   "updatedAt": "2026-12-07T04:19:04Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "2d9f6d162d1b",
+   "summary": "Bump the runtime to 3.13 and replace the deprecated asyncio calls.",
+   "steps": [
+    {
+     "key": "py313",
+     "title": "Run the scheduler on Python 3.13",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "pyproject.toml",
+      "scheduler"
+     ],
+     "state": "FAILED",
+     "files": [
+      "pyproject.toml",
+      "scheduler/loop.py"
+     ],
+     "tests": "pytest -q",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [],
+   "blocker": {
+    "kind": "review_findings",
+    "detail": "step py313 failed: the review still requests changes after 2 fix rounds: This still runs the deprecated call on the shutdown path.",
+    "mine": true,
+    "since": "2026-12-07T04:19:04Z"
+   },
+   "approvals": []
+  },
+  {
+   "id": "GP56U7YOI2D6G6T5T337T3F6RA",
+   "key": "NIM-40",
+   "title": "Deduplicate late-arriving events",
+   "project": "Nimbus Data",
+   "state": "COMPLETED",
+   "updatedAt": "2026-12-05T04:57:39Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "3bc99eb1b207",
+   "summary": "Key rollups by event id and merge late events into the closed hour.",
+   "steps": [
+    {
+     "key": "dedup",
+     "title": "Merge late events into closed rollups",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "ingest/rollups"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "ingest/rollups/hourly.py",
+      "tests/rollups/test_late_events.py"
+     ],
+     "tests": "pytest -q",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 177,
+     "repository": "nimbus-data/ingest-pipeline",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "DV2HWU35AKTRXQEFU5JJUFMI75",
+   "key": "ATLAS-97",
+   "title": "Fix crash when the camera permission is denied",
+   "project": "Atlas Mobile",
+   "state": "COMPLETED",
+   "updatedAt": "2026-12-03T00:40:28Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "3e5d41bf6bc8",
+   "summary": "Check the permission before opening the scanner and offer to open the system settings.",
+   "steps": [
+    {
+     "key": "permission",
+     "title": "Handle a denied camera permission",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/scanner"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/scanner/Scanner.tsx",
+      "src/scanner/Scanner.test.tsx"
+     ],
+     "tests": "npm test",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 141,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "R4WCRTUAPKSCZFY6MBMEI33DNX",
+   "key": "ACME-155",
+   "title": "Rate-limit the card tokenization endpoint",
+   "project": "Acme Payments",
+   "state": "COMPLETED",
+   "updatedAt": "2026-12-01T07:21:37Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "e7aa1367f78f",
+   "summary": "Token-bucket limits per IP and per merchant key on /v1/tokens with 429 and Retry-After.",
+   "steps": [
+    {
+     "key": "ratelimit",
+     "title": "Token-bucket limiter on /v1/tokens",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/ratelimit",
+      "internal/tokens"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/ratelimit/bucket.go",
+      "internal/ratelimit/bucket_test.go",
+      "internal/tokens/handler.go"
+     ],
+     "tests": "go test ./...",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 103,
+     "repository": "acme-payments/payments-api",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "RWR4M77FCWJGAXDLUE7FMQMQLF",
+   "key": "ACME-149",
+   "title": "Replace the PDF renderer",
+   "project": "Acme Payments",
+   "state": "CANCELLED",
+   "updatedAt": "2026-12-01T01:17:04Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "3d6a15b914b4",
+   "summary": "Swap wkhtmltopdf for a headless Chromium renderer behind the same interface.",
+   "steps": [
+    {
+     "key": "renderer",
+     "title": "Chromium-based PDF renderer",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/pdf"
+     ],
+     "state": "PLANNED",
+     "files": [],
+     "tests": "",
+     "machine": "",
+     "agent": ""
+    }
+   ],
+   "prs": [],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "VAOVKGWBBXUCP3WZFAWCMWZV7Y",
+   "key": "NIM-36",
+   "title": "Partition the events table by day",
+   "project": "Nimbus Data",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-28T04:18:37Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "40648618e303",
+   "summary": "Create daily partitions with a rolling 90-day window and migrate the existing rows in batches.",
+   "steps": [
+    {
+     "key": "partitions",
+     "title": "Daily partitions for the events table",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "ingest/db",
+      "migrations"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "migrations/0019_partition_events.sql",
+      "ingest/db/partitions.py",
+      "tests/db/test_partitions.py"
+     ],
+     "tests": "pytest -q",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 176,
+     "repository": "nimbus-data/ingest-pipeline",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "JXWDEKU5TJ424C4ZC52FCXIKED",
+   "key": "ATLAS-91",
+   "title": "Dark theme for the settings screen",
+   "project": "Atlas Mobile",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-25T23:28:54Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "6c102a649ba2",
+   "summary": "Use the theme tokens on the settings screen and add a dark snapshot test.",
+   "steps": [
+    {
+     "key": "theme",
+     "title": "Theme tokens on the settings screen",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/screens/settings"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/screens/settings/SettingsScreen.tsx",
+      "src/screens/settings/SettingsScreen.test.tsx"
+     ],
+     "tests": "npm test",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 140,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "BUZXVTPO4V4EELLFZU66RZEPF4",
+   "key": "ACME-151",
+   "title": "Show refund status on the order page",
+   "project": "Acme Payments",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-23T22:25:44Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "b175a3e1e065",
+   "summary": "Add a refund status card to the order page fed by the refunds endpoint.",
+   "steps": [
+    {
+     "key": "refund-card",
+     "title": "Refund status card on the order page",
+     "repository": "acme-payments/checkout-web",
+     "scope": [
+      "src/orders"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/orders/RefundStatus.tsx",
+      "src/orders/RefundStatus.test.tsx",
+      "src/orders/OrderPage.tsx"
+     ],
+     "tests": "npm test",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 212,
+     "repository": "acme-payments/checkout-web",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "TELGKMHTXVE4NIHPR24RSVINK7",
+   "key": "NIM-31",
+   "title": "Retry S3 uploads with exponential backoff",
+   "project": "Nimbus Data",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-21T22:43:34Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "22cbb9e2b8d7",
+   "summary": "Retry transient S3 errors with jittered exponential backoff, at most five attempts.",
+   "steps": [
+    {
+     "key": "retry",
+     "title": "Retry transient S3 errors with backoff",
+     "repository": "nimbus-data/ingest-pipeline",
+     "scope": [
+      "ingest/storage"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "ingest/storage/s3.py",
+      "tests/storage/test_s3_retry.py"
+     ],
+     "tests": "pytest -q",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 175,
+     "repository": "nimbus-data/ingest-pipeline",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "UGTFHGKKPUJ765DHS6ARJS6F5E",
+   "key": "ATLAS-88",
+   "title": "Offline mode for the trip itinerary screen",
+   "project": "Atlas Mobile",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-20T02:46:08Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "f5933f85d0de",
+   "summary": "Cache the itinerary locally, then show the cached copy with its sync time when offline.",
+   "steps": [
+    {
+     "key": "cache",
+     "title": "Persist the itinerary in local storage",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/itinerary"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/itinerary/cache.ts",
+      "src/itinerary/cache.test.ts"
+     ],
+     "tests": "npm test",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    },
+    {
+     "key": "screen",
+     "title": "Show the cached itinerary and its sync time",
+     "repository": "atlas-mobile/atlas-app",
+     "scope": [
+      "src/screens/itinerary"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "src/screens/itinerary/ItineraryScreen.tsx",
+      "src/screens/itinerary/ItineraryScreen.test.tsx"
+     ],
+     "tests": "npm test",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 138,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "passed",
+     "merge": "merged"
+    },
+    {
+     "number": 139,
+     "repository": "atlas-mobile/atlas-app",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "H75VWRBQ4XQIPZQXR6MMKCMDCX",
+   "key": "ACME-147",
+   "title": "Add idempotency keys to payment webhooks",
+   "project": "Acme Payments",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-18T09:04:40Z",
+   "risk": "L2",
+   "revision": 1,
+   "hash": "55e7d9799ca1",
+   "summary": "Store the provider's event id with a unique index and skip events already processed.",
+   "steps": [
+    {
+     "key": "idempotency",
+     "title": "Deduplicate webhook events by provider event id",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/webhooks",
+      "migrations"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/webhooks/handler.go",
+      "internal/webhooks/handler_test.go",
+      "migrations/0042_webhook_events.sql"
+     ],
+     "tests": "go test ./...",
+     "machine": "build-01",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 102,
+     "repository": "acme-payments/payments-api",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  },
+  {
+   "id": "G6PSO4VNJHDZUBTARB47Z5ZQPE",
+   "key": "ACME-142",
+   "title": "Fix rounding in VAT invoice export",
+   "project": "Acme Payments",
+   "state": "COMPLETED",
+   "updatedAt": "2026-11-16T02:35:47Z",
+   "risk": "L1",
+   "revision": 1,
+   "hash": "12194b561449",
+   "summary": "Round VAT per invoice line with banker's rounding and cover the mixed-rate case.",
+   "steps": [
+    {
+     "key": "vat",
+     "title": "Round VAT per line in the invoice exporter",
+     "repository": "acme-payments/payments-api",
+     "scope": [
+      "internal/invoice"
+     ],
+     "state": "SUCCEEDED",
+     "files": [
+      "internal/invoice/export.go",
+      "internal/invoice/export_test.go"
+     ],
+     "tests": "go test ./...",
+     "machine": "anna-macbook",
+     "agent": "claude"
+    }
+   ],
+   "prs": [
+    {
+     "number": 101,
+     "repository": "acme-payments/payments-api",
+     "ci": "passed",
+     "merge": "merged"
+    }
+   ],
+   "blocker": null,
+   "approvals": []
+  }
+ ]
+}

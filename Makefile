@@ -22,7 +22,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-go test-web test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-go test-web test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery concept concept-check clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -205,6 +205,14 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 gallery: web-deps ## the UI's components in every state (development only, needs no server), on this worktree's port + 2
 	@echo "Gallery: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
 	cd web && npx vite --strictPort --port $$(( $${KINDEV_PORT:-8080} + 2 ))
+
+concept: web-deps ## KIN-373: the prototype of the IDE-like shell (development only, needs no server), on this worktree's port + 2
+	@echo "Concept: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/concept.html"
+	cd web && npx vite --strictPort --port $$(( $${KINDEV_PORT:-8080} + 2 ))
+
+concept-check: build visual-browser ## KIN-373: axe, keyboard and the walk that counts clicks; CONCEPT_PICTURES=<folder> writes the pictures
+	npm --prefix web run build:concept
+	cd web && npx playwright test --config playwright.concept.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir data/concept; exit $$rc
 
 docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt
 	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs build --strict -f docs/site/mkdocs.yml

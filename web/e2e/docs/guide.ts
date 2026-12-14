@@ -78,6 +78,14 @@ const youtrack = {
   baseUrl: "https://yourcompany.youtrack.cloud", token: { set: true, updatedAt: NOW }, updatedAt: NOW,
   check: { status: "ok", detail: "kindevai-bot", requestedAt: NOW, checkedAt: NOW },
 };
+const youtrackProjects = {
+  projects: [
+    { shortName: "SHOP", name: "Online shop", archived: false, linkedTo: null },
+    { shortName: "OPS", name: "Operations", archived: false, linkedTo: { id: "ops", name: "Platform" } },
+    { shortName: "SUP", name: "Support", archived: false, linkedTo: null },
+  ],
+  total: 3, truncated: false, readAt: NOW, check: { status: "ok", requestedAt: null, checkedAt: NOW },
+};
 const profile = {
   id: "office", name: "Office proxy", proxy: { scheme: "http", host: "proxy.example.com", port: 3128, username: "kindevai", url: "http://kindevai@proxy.example.com:3128" },
   passwordSet: true, enforcement: "monitor", dns: "system", failClosed: true, expectedIpv4: "203.0.113.10", expectedIpv6: "",
@@ -310,13 +318,16 @@ export const shots: Shot[] = [
   },
   {
     key: "youtrack-project",
-    screen: { path: (ids) => `/projects/${ids.project}/repositories`, answers: { "/api/integrations": { youtrack, github: null } } },
+    screen: { path: (ids) => `/projects/${ids.project}/repositories`, answers: {
+      "/api/integrations": { youtrack, github: null },
+      "/api/integrations/youtrack/projects": youtrackProjects,
+    }, write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects } },
     act: async (page, t) => {
       await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
-      await page.getByLabel(t("integrations.youtrackProject"), { exact: true }).fill("SHOP");
+      await page.getByRole("radio", { name: "SHOP" }).check();
     },
     crop: dialog,
-    marks: [field("integrations.youtrackProject"), button("integrations.saveYoutrackProject")],
+    marks: [at("integrations.youtrackProject", (s) => s.getByRole("radio", { name: "SHOP" })), button("integrations.youtrackRefresh"), button("integrations.saveYoutrackProject")],
   },
 
   // How far the agent goes alone

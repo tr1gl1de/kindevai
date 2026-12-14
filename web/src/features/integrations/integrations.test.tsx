@@ -157,7 +157,7 @@ describe("integrations page (owner)", () => {
 
 describe("project integrations (owner)", () => {
   it("binds a YouTrack project and manages repositories", async () => {
-    let state: ProjectIntegrations = { projectId: "p1", youtrackProject: "", repositories: [] };
+    let state: ProjectIntegrations = { projectId: "p1", youtrackProject: "", youtrackLink: "", repositories: [] };
     const repo = {
       id: "r1",
       owner: "acme",
@@ -205,7 +205,7 @@ describe("project integrations (owner)", () => {
 
     await user.click(await within(youtrack).findByRole("button", { name: "Change the YouTrack project" }));
     const link = screen.getByRole("dialog");
-    await fill(user, within(link).getByLabelText("YouTrack project"), "kin");
+    await fill(user, await within(link).findByLabelText("Short name in YouTrack"), "kin");
     await user.click(within(link).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to YouTrack project KIN.");
     expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
@@ -401,6 +401,7 @@ describe("GitHub App (owner)", () => {
     let state: ProjectIntegrations = {
       projectId: "p1",
       youtrackProject: "",
+      youtrackLink: "",
       repositories: [{ ...base, github: { installed: true, defaultBranch: "main", protection: "unprotected", unprotected: ["main"], sync: done } }],
     };
     let syncs = 0;

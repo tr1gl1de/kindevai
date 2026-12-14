@@ -12,7 +12,7 @@ import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useAddRepository, useBindYouTrackProject, useProjectIntegrations, useReachableRepositories, useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
+import { useAddRepository, useProjectIntegrations, useReachableRepositories, useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
 import { githubFailure } from "./GitHubSettings";
 import { fieldError } from "./fieldError";
 import "./integrations.css";
@@ -40,61 +40,6 @@ export function ProjectIntegrationsPanel({ project }: { project: Project }) {
       {data.isSuccess && <Repositories project={project} repositories={data.data.repositories} />}
       {adding && <AddRepository project={project} onDone={() => setAdding(false)} />}
     </Section>
-  );
-}
-
-/** Links the project to a YouTrack project; an empty name unlinks it. */
-export function YouTrackBinding({ project, current, onDone }: { project: Project; current: string; onDone: () => void }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const bind = useBindYouTrackProject(project.id);
-  const { errors, show, clear, register } = useFieldErrors(["shortName"] as const);
-  const [shortName, setShortName] = useState(current);
-  const [formError, setFormError] = useState<string>();
-
-  async function submit() {
-    setFormError(undefined);
-    try {
-      const pi = await bind.mutateAsync(shortName.trim());
-      notify(
-        pi.youtrackProject
-          ? t("integrations.bound", { project: project.name, shortName: pi.youtrackProject })
-          : t("integrations.unbound", { project: project.name }),
-      );
-      onDone();
-    } catch (err) {
-      if (isApiError(err, "short_name_taken")) show({ shortName: t("integrations.shortNameTaken") });
-      else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail) });
-      else setFormError(errorMessage(t, err));
-    }
-  }
-
-  return (
-    <FormDialog
-      title={t("integrations.youtrackLinkForm")}
-      saveLabel={t("integrations.saveYoutrackProject")}
-      size="sm"
-      dirty={shortName.trim() !== current}
-      saving={bind.isPending}
-      error={formError}
-      onSubmit={() => void submit()}
-      onClose={onDone}
-    >
-      <TextField
-        ref={register("shortName")}
-        label={t("integrations.youtrackProject")}
-        hint={t("integrations.youtrackProjectHint")}
-        error={errors.shortName}
-        autoCapitalize="characters"
-        autoComplete="off"
-        spellCheck={false}
-        value={shortName}
-        onChange={(e) => {
-          setShortName(e.target.value);
-          clear("shortName");
-        }}
-      />
-    </FormDialog>
   );
 }
 

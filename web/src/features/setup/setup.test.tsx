@@ -216,6 +216,95 @@ describe("the guide to the first task (KIN-282)", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
+  it("offers the new name of a renamed repository and switches only when asked (KIN-362)", async () => {
+    const renamed = { ...repo({ installed: false, sync: { status: "failed", code: "renamed", detail: "acme/shop", requestedAt: null, checkedAt: at } }), testCommand: "make test", role: "backend", main: true };
+    const state = panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: renamed });
+    const asked: unknown[] = [];
+    const note = async (request: Request) => asked.push([request.method, new URL(request.url).pathname, request.method === "DELETE" ? null : await request.json()]);
+    server.use(
+      http.post("/api/projects/p1/repositories", async ({ request }) => {
+        await note(request);
+        return json({ ...repo(), id: "r2", name: "shop", fullName: "acme/shop" }, 201);
+      }),
+      http.put("/api/projects/p1/repositories/r2", async ({ request }) => {
+        await note(request);
+        return json(repo());
+      }),
+      http.delete("/api/projects/p1/repositories/r1", async ({ request }) => {
+        await note(request);
+        state.repo = { ...repo(), id: "r2", name: "shop", fullName: "acme/shop" };
+        state.guide = guideOf({ repository: { ...repository, fullName: "acme/shop" } });
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/setup");
+    expect(await screen.findByText(/this repository is now called acme\/shop/)).toBeInTheDocument();
+    expect(screen.queryByText(/later/i, { selector: ".warning" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+    expect(asked).toEqual([]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Connect under the new name: acme/shop" }));
+    expect(await screen.findByText("Done! This step is complete.", undefined, { timeout: 8000 })).toBeInTheDocument();
+    expect(asked).toEqual([
+      ["POST", "/api/projects/p1/repositories", { owner: "acme", name: "shop", integrationBranch: "dev" }],
+      ["PUT", "/api/projects/p1/repositories/r2", { integrationBranch: "dev", testCommand: "make test", role: "backend", main: true }],
+      ["DELETE", "/api/projects/p1/repositories/r1", null],
+    ]);
+  });
+
+  it("goes on where a switch to the new name was cut short, and loses no settings (KIN-362)", async () => {
+    const old = { ...repo({ sync: { status: "failed", code: "renamed", detail: "acme/shop", requestedAt: null, checkedAt: at } }), testCommand: "make test", role: "backend" };
+    const added = { ...repo(), id: "r2", name: "shop", fullName: "acme/shop" };
+    panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: old });
+    let here: object[] = [old];
+    const asked: string[] = [];
+    let settings: unknown;
+    server.use(
+      http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: here })),
+      http.post("/api/projects/p1/repositories", () => {
+        asked.push("POST");
+        here = [old, added];
+        return json(added, 201);
+      }),
+      http.put("/api/projects/p1/repositories/r2", async ({ request }) => {
+        asked.push("PUT");
+        if (asked.length < 3) return apiError(500, "internal");
+        settings = await request.json();
+        return json(added);
+      }),
+      http.delete("/api/projects/p1/repositories/r1", () => {
+        asked.push("DELETE");
+        return new Response(null, { status: 204 });
+      }),
+    );
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: /Connect under the new name/ });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(asked).toEqual(["POST", "PUT"]); // the old entry, which has the settings, stays
+    await user.click(screen.getByRole("button", { name: /Connect under the new name/ }));
+    await waitFor(() => expect(asked).toEqual(["POST", "PUT", "PUT", "DELETE"]));
+    expect(settings).toEqual({ integrationBranch: "dev", testCommand: "make test", role: "backend" });
+  });
+
+  it("keeps the old entry when the new name is taken, and says what to do when the App cannot see it (KIN-362)", async () => {
+    const failed = (detail: string | null) => repo({ sync: { status: "failed", code: "renamed", detail, requestedAt: null, checkedAt: at } });
+    const state = panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: failed("acme/shop") });
+    server.use(
+      http.post("/api/projects/p1/repositories", () => apiError(409, "repository_exists")),
+      http.post("/api/projects/p1/repositories/r1/sync", () => {
+        state.repo = failed(null);
+        return json(state.repo);
+      }),
+    );
+    await renderApp("/setup");
+    await userEvent.setup().click(await screen.findByRole("button", { name: /Connect under the new name/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("acme/shop is already connected in another project");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Add it to the App's installation on GitHub/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Connect under the new name/ })).not.toBeInTheDocument();
+  });
+
   it("leads a machine from the command to ready: approval, its IPv4, then the CLI", async () => {
     const state = panel(connected);
     let approved: unknown;

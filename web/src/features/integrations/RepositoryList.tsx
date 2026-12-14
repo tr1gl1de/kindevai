@@ -14,6 +14,7 @@ import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRemoveRepository, useSyncRepository, useUpdateRepository } from "./api";
 import { githubFailure } from "./GitHubSettings";
+import { RenamedRepository } from "./RenamedRepository";
 import { RepositoryForm } from "./RepositoryForm";
 
 /** From here on the list gets a search. */
@@ -44,7 +45,7 @@ function problemOf(t: TFunction, r: ProjectRepository): string | undefined {
 }
 
 /** Failures that are mended at the App, not at the repository: the row's problem leads there. */
-const AT_THE_APP = ["unauthorized", "forbidden", "not_found", "not_installed", "permission_missing", "bad_key", "not_configured"];
+const AT_THE_APP = ["unauthorized", "forbidden", "not_found", "not_installed", "suspended", "permission_missing", "bad_key", "not_configured"];
 
 /** The project's repositories, readable from one to twenty and more (KIN-324): a line each, the rest behind its toggle. */
 export function RepositoryList({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
@@ -191,6 +192,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
                     <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
                   </>
                 )}
+                <RenamedRepository projectId={project.id} repo={r} />
               </li>
             ))}
           </ul>

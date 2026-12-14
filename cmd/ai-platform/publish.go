@@ -47,7 +47,7 @@ func (p workflowPullRequests) OpenPullRequest(ctx context.Context, r workflowapp
 	case errors.Is(err, integrations.ErrProtectedBranch):
 		return workflowapp.PullRequest{}, messaging.Permanent(fmt.Errorf("%w: %w", workflow.ErrProtectedBranch, err))
 	case errors.Is(err, integrations.ErrNotFound), errors.Is(err, integrations.ErrNotInstalled),
-		errors.Is(err, integrations.ErrNotConfigured):
+		errors.Is(err, integrations.ErrNotConfigured), errors.Is(err, integrations.ErrGitHubRepositoryRenamed):
 		return workflowapp.PullRequest{}, messaging.Permanent(err)
 	case errors.Is(err, integrations.ErrInstallationUnknown): // KIN-262: the repository is still being read
 		return workflowapp.PullRequest{}, messaging.NotReady(err)

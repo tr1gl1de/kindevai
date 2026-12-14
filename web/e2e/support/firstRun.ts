@@ -1,6 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import { connect, type AddressInfo } from "node:net";
@@ -14,6 +14,14 @@ import { runCgi } from "./cgi";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const bin = (name: string) => path.join(repo, "bin", name);
+/** GitHub's answers where a kind fake would say 200, word for word: the one table the Go client is tested against too (KIN-362). */
+const realAnswers = JSON.parse(readFileSync(path.join(repo, "internal/integrations/adapters/github/testdata/github-answers.json"), "utf8")) as { name: string; status: number; body: unknown }[];
+const real = (name: string) => {
+  const found = realAnswers.find((a) => a.name === name);
+  if (!found) throw new Error(`no answer "${name}" in github-answers.json`);
+  return found;
+};
+
 /** What the address check of the runner's traffic answers (KIN-289). */
 export const MACHINE_IP = "93.184.215.14";
 
@@ -54,6 +62,16 @@ function realSize(full: string) {
   };
 }
 
+interface FakeRepository {
+  name: string;
+  description?: string;
+  /** Nobody has committed anything yet. */
+  empty?: boolean;
+  /** The name it had before: GitHub still knows it and redirects. */
+  was?: string;
+}
+
+/** Every repository is private, of a Free plan, and its master was renamed to main once: the kindest case is not the common one. */
 export class FakeGitHub {
   /** The App is created on GitHub; it is installed on the repository once the Owner does so. */
   installed = false;
@@ -83,12 +101,16 @@ export class FakeGitHub {
     return this.pem;
   }
 
-  constructor(private readonly dir: string, private readonly repositories: { name: string; description?: string }[] = [{ name: REPOSITORY }]) {
+  constructor(private readonly dir: string, private readonly repositories: FakeRepository[] = [{ name: REPOSITORY }]) {
     mkdirSync(dir, { recursive: true });
     this.certificate = path.join(dir, "cert.pem");
     execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=fake-github", "-keyout", path.join(dir, "key.pem"), "-out", this.certificate,
       "-addext", "subjectAltName=DNS:api.github.com,DNS:github.com,DNS:api.ipify.org,DNS:api6.ipify.org,DNS:api64.ipify.org"], { stdio: "ignore" });
-    for (const { name } of repositories) {
+    for (const { name, empty } of repositories) {
+      if (empty) {
+        execFileSync("git", ["init", "--bare", "-b", "main", this.bare(name)], { stdio: "ignore" });
+        continue;
+      }
       const work = path.join(dir, "work", name);
       mkdirSync(work, { recursive: true });
       const git = (...args: string[]) =>
@@ -168,6 +190,12 @@ export class FakeGitHub {
     }
   }
 
+  /** "Rename repository" on GitHub: the old name answers with a redirect from now on. */
+  rename(from: string, to: string) {
+    renameSync(this.bare(from), this.bare(to));
+    Object.assign(this.repositories.find((r) => r.name === from)!, { name: to, was: from });
+  }
+
   /** What "New branch" on GitHub does. */
   createBranch(name: string, repository = REPOSITORY) {
     this.inBare(repository, "branch", name, "main");
@@ -199,7 +227,18 @@ export class FakeGitHub {
     const raw = (await bodyOf(req)).toString();
     const body = (raw ? JSON.parse(raw) : {}) as Record<string, string>;
     const reply = (status: number, json: unknown) => void res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(json));
-    const at = url.pathname;
+    const answer = (name: string) => reply(real(name).status, real(name).body);
+    const moved = (status: number, to: string) => {
+      res.setHeader("Location", to);
+      return reply(status, { message: "Moved Permanently", url: to, documentation_url: "https://docs.github.com/rest/guides/best-practices-for-using-the-rest-api#follow-redirects" });
+    };
+    let at = url.pathname;
+    for (const [i, { name, was }] of this.repositories.entries()) {
+      const byId = `/repositories/${i + 1}`;
+      // Every path below an old name leads to the repository's id, and everything below the id is served.
+      if (was && (at === `/repos/${was}` || at.startsWith(`/repos/${was}/`))) return moved(req.method === "GET" ? 301 : 307, `https://api.github.com${byId}${at.slice(`/repos/${was}`.length)}${url.search}`);
+      if (at.startsWith(`${byId}/`)) at = `/repos/${name}${at.slice(byId.length)}`;
+    }
     const route = `${req.method} ${at}`;
     const listed = this.repositories.map(({ name, description = "" }, i) => ({
       ...realSize(name), id: i + 1, name: name.split("/")[1]!, full_name: name, description, owner: { login: name.split("/")[0]! }, private: true, archived: false, default_branch: "main",
@@ -216,6 +255,8 @@ export class FakeGitHub {
     if (route === "POST /app/installations/7/access_tokens") {
       const token = `ghs_${createHash("sha256").update(randomUUID()).digest("hex").slice(0, 36)}`;
       const asked = body as unknown as { repositories?: string[]; permissions?: { contents?: string } };
+      if ((asked.repositories ?? []).some((r) => !listed.some((l) => l.name === r)))
+        return reply(422, { message: "There is at least one repository that does not exist or is not accessible to the parent installation." });
       this.tokens.set(token, { repositories: (asked.repositories ?? []).map((r) => `acme/${r}`), contents: asked.permissions?.contents ?? "none" });
       return reply(201, { token, expires_at: new Date(Date.now() + 3_600_000).toISOString() });
     }
@@ -225,10 +266,12 @@ export class FakeGitHub {
     const own = `/repos/${name}`;
     if (route === `GET ${own}/installation`) return this.installed ? reply(200, { id: 7 }) : reply(404, { message: "Not Found" });
     if (route === `GET ${own}` || route === `GET /repositories/${repository.id}`) return reply(200, repository);
+    if (at === `${own}/branches/master` && !this.head("master", name) && this.head("main", name)) return moved(301, `https://api.github.com${own}/branches/main`);
     if (at.startsWith(`${own}/branches/`)) return this.head(decodeURIComponent(at.slice(`${own}/branches/`.length)), name) ? reply(200, { protected: false }) : reply(404, { message: "Branch not found" });
     // A private repository on a Free plan has no branch rules (KIN-319): GitHub's answer, word for word.
-    if (at.startsWith(`${own}/rules/branches/`)) return reply(403, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", documentation_url: "https://docs.github.com/rest/repos/rules#get-rules-for-a-branch", status: "403" });
+    if (at.startsWith(`${own}/rules/branches/`)) return answer("free-plan-rules");
     if (at.startsWith(`${own}/git/ref/heads/`)) {
+      if (!this.refs(name)) return answer("empty-repository");
       const sha = this.head(decodeURIComponent(at.slice(`${own}/git/ref/heads/`.length)), name);
       return sha ? reply(200, { object: { type: "commit", sha } }) : reply(404, { message: "Not Found" });
     }
@@ -268,6 +311,8 @@ export class FakeGitHub {
   private async git(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url!, "https://github.com");
     const raw = await bodyOf(req);
+    const old = this.repositories.find((r) => r.was && url.pathname.startsWith(`/${r.was}.git/`));
+    if (old) return void res.writeHead(301, { Location: `https://github.com/${old.name}${url.pathname.slice(old.was!.length + 1)}${url.search}` }).end();
     // Every repository is private: a token made for it, which may write its contents for a push.
     const asked = /^\/([\w.-]+\/[\w.-]+)\.git\//.exec(url.pathname)?.[1] ?? "";
     const service = url.pathname.endsWith("/git-receive-pack") || url.searchParams.get("service") === "git-receive-pack" ? "push" : "fetch";

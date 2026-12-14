@@ -30,6 +30,9 @@ const knownCodes = [
   "not_installed",
   "unreachable",
   "redirected",
+  "replaced",
+  "archived",
+  "suspended",
   "unexpected_status",
   "rate_limited",
   "unavailable",
@@ -45,6 +48,7 @@ const knownCodes = [
 /** Text of a GitHub check or repository read failure. */
 export function githubFailure(t: TFunction, check: ConnectionCheck): string {
   const code = check.code ?? "unknown";
+  if (code === "renamed") return check.detail ? t("github.code_renamedTo", { repo: check.detail }) : t("github.code_renamed"); // KIN-362
   let text = t(`github.code_${knownCodes.includes(code) ? code : "unknown"}` as "github.code_unknown");
   if (check.detail && code !== "not_installed") {
     // "HTTP 403, step: rules": which step of reading a repository GitHub refused (KIN-319).

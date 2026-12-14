@@ -605,7 +605,7 @@ func TestRateLimitScopeBudgetAndRetries(t *testing.T) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, `{"message":"There is at least one repository that does not exist or is not accessible to the parent installation."}`)
 	})
-	if _, err := plain.RunnerToken(ctx, creds(t), 77, 1234); !errors.Is(err, domain.ErrGitHubUnprocessable) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
+	if _, err := plain.RunnerToken(ctx, creds(t), 77, 1234); !errors.Is(err, domain.ErrNotInstalled) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
 		t.Fatalf("a 422 that is not about permissions: %v", err)
 	}
 }

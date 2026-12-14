@@ -167,7 +167,7 @@ func branchTokenCode(err error) string {
 		return "unauthorized"
 	case errors.Is(err, domain.ErrGitHubForbidden):
 		return "forbidden"
-	case errors.Is(err, domain.ErrGitHubNotFound):
+	case errors.Is(err, domain.ErrGitHubNotFound), errors.Is(err, domain.ErrNotInstalled):
 		return "not_installed"
 	}
 	return installationsCode(err)

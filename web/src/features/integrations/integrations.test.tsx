@@ -429,6 +429,65 @@ describe("GitHub App (owner)", () => {
     expect(syncs).toBe(1);
   });
 
+  // KIN-319: a private repository on a Free plan. There is no rule to add, so the panel does not ask for one.
+  it.each([
+    ["en", "App installed; default branch main.", /^GitHub does not offer branch rules for private repositories on your plan, so nothing on GitHub stops a push to main or master\..*paid GitHub plan, make the repository public, or accept the risk\.$/],
+    ["ru", "Приложение установлено; ветка по умолчанию main.", /^На вашем тарифе GitHub не даёт правил веток для приватных репозиториев, поэтому на стороне GitHub ничто не остановит прямую запись в main или master\..*платный тариф GitHub, сделать репозиторий публичным или принять этот риск\.$/],
+  ] as const)("says that the plan has no branch rules instead of asking for a ruleset (%s)", async (lang, installed, text) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects/p1", () => json(alpha)),
+      http.get("/api/projects/p1/members", () => json([])),
+      http.get("/api/projects/p1/integrations", () =>
+        json({
+          projectId: "p1",
+          youtrackProject: "",
+          repositories: [
+            {
+              id: "r1",
+              owner: "acme",
+              name: "web",
+              fullName: "acme/web",
+              integrationBranch: "dev",
+              protectedBranches: ["main", "master"],
+              createdAt: "2026-11-24T10:00:00Z",
+              updatedAt: "2026-11-24T10:00:00Z",
+              github: {
+                installed: true,
+                defaultBranch: "main",
+                protection: "unprotected",
+                unprotected: ["main"],
+                noBranchRules: true,
+                sync: { status: "ok", requestedAt: null, checkedAt: "2026-11-24T10:00:01Z" },
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    await renderApp("/projects/p1/repositories", lang);
+    const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
+    expect(within(row).getByText(installed)).toBeInTheDocument();
+    expect(within(row).getByText(text)).toHaveClass("warning");
+    expect(row).not.toHaveTextContent(/ruleset|branch protection/i);
+  });
+
+  it.each([
+    ["HTTP 403, step: rules", /\(HTTP 403; while reading main and master and their rules\)$/],
+    ["HTTP 403", /\(HTTP 403\)$/],
+  ])("says at which step GitHub refused access: %s", async (detail, text) => {
+    const github = { installed: false, defaultBranch: "", protection: "unknown", unprotected: [], sync: { status: "failed", code: "forbidden", detail, requestedAt: null, checkedAt: "2026-11-24T10:00:01Z" } };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects/p1", () => json(alpha)),
+      http.get("/api/projects/p1/integrations", () =>
+        json({ projectId: "p1", youtrackProject: "", repositories: [{ id: "r1", owner: "acme", name: "web", fullName: "acme/web", integrationBranch: "dev", protectedBranches: ["main", "master"], github }] }),
+      ),
+    );
+    await renderApp("/projects/p1/repositories");
+    expect(await screen.findByText(/^GitHub refused access\./)).toHaveTextContent(text);
+  });
+
   it("explains a repository the App is not installed on", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

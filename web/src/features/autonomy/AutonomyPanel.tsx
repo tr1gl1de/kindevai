@@ -125,19 +125,22 @@ function Steps({ title, steps }: { title: string; steps: string[] }) {
  */
 function MainProtection({ repositories }: { repositories?: ProjectRepository[] }) {
   const { t, i18n } = useTranslation();
-  const names = (p: "protected" | "unprotected" | "unknown") =>
-    (repositories ?? []).filter((r) => (r.github?.protection ?? "unknown") === p).map((r) => r.fullName).join(", ");
+  const names = (p: "protected" | "unprotected" | "unknown", noBranchRules = false) =>
+    (repositories ?? []).filter((r) => (r.github?.protection ?? "unknown") === p && !!r.github?.noBranchRules === noBranchRules).map((r) => r.fullName).join(", ");
   const open = names("unprotected");
+  const noRules = names("unprotected", true); // the plan has none (KIN-319): there is no rule to ask for
   const unknown = names("unknown");
-  const safe = !!repositories?.length && !open && !unknown;
+  const safe = !!repositories?.length && !open && !unknown && !noRules;
+  const onlyNoRules = !!noRules && !open && !unknown;
   return (
-    <Card title={t(safe ? "autonomy.mainProtected" : "autonomy.mainTitle")} headingLevel={3} tone={safe ? undefined : "warn"}>
+    <Card title={t(safe ? "autonomy.mainProtected" : onlyNoRules ? "autonomy.mainNoRulesTitle" : "autonomy.mainTitle")} headingLevel={3} tone={safe ? undefined : "warn"}>
       <p>{t("autonomy.mainText")}</p>
       {open && <p>{t("autonomy.mainOpen", { repositories: open })}</p>}
+      {noRules && <p>{t("autonomy.mainNoRules", { repositories: noRules })}</p>}
       {unknown && <p>{t("autonomy.mainUnknown", { repositories: unknown })}</p>}
       {!safe && (
         <a className="tap-link" href={docsUrl(i18n.language, "installation/#protect-main")} target="_blank" rel="noopener noreferrer">
-          {t("autonomy.mainHow")}
+          {t(onlyNoRules ? "autonomy.mainNoRulesHow" : "autonomy.mainHow")}
         </a>
       )}
     </Card>

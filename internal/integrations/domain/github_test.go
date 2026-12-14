@@ -159,6 +159,10 @@ func TestRepoStateProtection(t *testing.T) {
 		if st != tc.want || strings.Join(missing, ",") != strings.Join(tc.missing, ",") {
 			t.Errorf("%s: %s %v", name, st, missing)
 		}
+		// KIN-319: on a plan without branch rules nothing counts as protected, whatever else GitHub says.
+		if st, _ := (domain.RepoState{Branches: tc.branches, NoBranchRules: true}).Protection(); st != domain.ProtectionUnprotected {
+			t.Errorf("%s on a plan without branch rules: %s", name, st)
+		}
 	}
 }
 

@@ -126,7 +126,8 @@ export class FakeGitHub {
     if (route === `GET ${own}/installation`) return this.installed ? reply(200, { id: 7 }) : reply(404, { message: "Not Found" });
     if (route === `GET ${own}` || route === "GET /repositories/1") return reply(200, repository);
     if (at.startsWith(`${own}/branches/`)) return this.head(decodeURIComponent(at.slice(`${own}/branches/`.length))) ? reply(200, { protected: false }) : reply(404, { message: "Branch not found" });
-    if (at.startsWith(`${own}/rules/branches/`)) return reply(200, []);
+    // A private repository on a Free plan has no branch rules (KIN-319): GitHub's answer, word for word.
+    if (at.startsWith(`${own}/rules/branches/`)) return reply(403, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature.", documentation_url: "https://docs.github.com/rest/repos/rules#get-rules-for-a-branch", status: "403" });
     if (at.startsWith(`${own}/git/ref/heads/`)) {
       const sha = this.head(decodeURIComponent(at.slice(`${own}/git/ref/heads/`.length)));
       return sha ? reply(200, { object: { type: "commit", sha } }) : reply(404, { message: "Not Found" });

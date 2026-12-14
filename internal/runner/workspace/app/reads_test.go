@@ -84,7 +84,9 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 		case "acme/broken":
 			return Exported{}, ErrFetch
 		case "acme/huge":
-			return Exported{}, r.Reserve(domain.MaxReadTotalBytes + 1)
+			return Exported{}, r.Reserve(domain.MaxReadTotalBytes+1, 1)
+		case "acme/many":
+			return Exported{}, r.Reserve(1, domain.MaxReadTotalFiles+1)
 		case "acme/fat":
 			return Exported{}, r.Check(domain.MaxReadBytes + 1)
 		case "acme/slow":
@@ -94,10 +96,10 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 		return Exported{SHA: "abc"}, nil
 	})
 	m.ReadsTimeout = 100 * time.Millisecond
-	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/fat", "acme/slow", "../evil", "acme/.git"),
+	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "acme/slow", "../evil", "acme/.git"),
 		Read{Repository: "acme/nobase"}, Read{Repository: "acme/option", Base: "--upload-pack=x"})
 	dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", rs)
-	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, context.DeadlineExceeded, domain.ErrInvalidRepository,
+	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, context.DeadlineExceeded, domain.ErrInvalidRepository,
 		domain.ErrInvalidRepository, domain.ErrInvalidRef, domain.ErrInvalidRef}
 	if dir == "" || len(got) != len(want) {
 		t.Fatalf("%q %+v", dir, got)
@@ -128,5 +130,17 @@ func TestPrepareReadsGivesNothingItCannotProtect(t *testing.T) {
 	m, _, _, _ := newManager() // a git and a store that cannot
 	if dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", wanted("acme/web")); dir != "" || !errors.Is(got[0].Err, ErrNotExported) {
 		t.Errorf("%q %+v", dir, got)
+	}
+}
+
+// KIN-329 review: waiting for a preparation slot does not use up the time for fetching.
+func TestReadsTimeoutStartsWithTheSlot(t *testing.T) {
+	t.Parallel()
+	m, _, _ := readManager(func(ctx context.Context, _ ExportRequest) (Exported, error) { return Exported{SHA: "abc"}, ctx.Err() })
+	m.MaxPreparing, m.ReadsTimeout = 1, 200*time.Millisecond
+	m.slotSem() <- struct{}{}
+	time.AfterFunc(2*m.ReadsTimeout, func() { <-m.slotSem() })
+	if dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", wanted("acme/web")); dir == "" {
+		t.Fatalf("%+v", got)
 	}
 }

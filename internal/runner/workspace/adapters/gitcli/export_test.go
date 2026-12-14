@@ -2,6 +2,7 @@ package gitcli
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"errors"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/sealdir"
 	"github.com/tr1gl1de/kindevai/internal/runner/workspace/app"
@@ -43,7 +45,7 @@ func newExportEnv(t *testing.T, change func(src string)) exportEnv {
 	}
 	root := filepath.Join(t.TempDir(), "reads")
 	e.req = app.ExportRequest{Repository: "acme/lib", Base: "dev", Scratch: filepath.Join(root, ".scratch-0"),
-		Dir: filepath.Join(root, "acme", "lib"), Check: func(int64) error { return nil }, Reserve: func(int64) error { return nil }}
+		Dir: filepath.Join(root, "acme", "lib"), Check: func(int64) error { return nil }, Reserve: func(int64, int) error { return nil }}
 	t.Cleanup(func() { _ = sealdir.Remove(root) }) // t.TempDir cannot delete read-only directories
 	return e
 }
@@ -112,7 +114,7 @@ func TestExportLeavesOutWhatIsNotPlainFiles(t *testing.T) {
 		sh(t, src, "commit", "-q", "-m", "hostile")
 	})
 	var reserved int64
-	e.req.Reserve = func(n int64) error { reserved = n; return nil }
+	e.req.Reserve = func(n int64, _ int) error { reserved = n; return nil }
 	got, err := e.git.Export(t.Context(), e.req)
 	if err != nil {
 		t.Fatal(err)
@@ -167,7 +169,7 @@ func TestExportIsShallow(t *testing.T) {
 		sh(t, src, "commit", "-q", "-a", "-m", "second")
 	})
 	objects := ""
-	e.req.Reserve = func(int64) error {
+	e.req.Reserve = func(int64, int) error {
 		objects = sh(t, e.req.Scratch, "cat-file", "--batch-all-objects", "--batch-check=%(objecttype)")
 		return nil
 	}
@@ -218,7 +220,7 @@ func TestExportStopsAtTheLimits(t *testing.T) {
 	t.Parallel()
 	for name, set := range map[string]func(*app.ExportRequest){
 		"download": func(r *app.ExportRequest) { r.Check = func(int64) error { return domain.ErrReadTooLarge } },
-		"files":    func(r *app.ExportRequest) { r.Reserve = func(int64) error { return domain.ErrReadTooLarge } },
+		"files":    func(r *app.ExportRequest) { r.Reserve = func(int64, int) error { return domain.ErrReadTooLarge } },
 	} {
 		e := newExportEnv(t, func(string) {})
 		set(&e.req)
@@ -241,5 +243,54 @@ func TestExportOfAMissingRepositoryOrBranchFails(t *testing.T) {
 		if _, err := e.git.Export(t.Context(), e.req); err == nil {
 			t.Errorf("%v: exported", r)
 		}
+	}
+}
+
+// KIN-329 review: a blob that is tiny on the wire and huge in memory, also as a delta, does not make git take the runner's
+// memory: the export succeeds within the cap or is refused, it never grows past it.
+func TestExportBoundsGitsMemory(t *testing.T) {
+	t.Parallel()
+	e := newExportEnv(t, func(src string) {
+		f, err := os.Create(filepath.Join(src, "zeros"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.Truncate(200<<20), f.Close()); err != nil { // sparse here, a few hundred KB in the pack
+			t.Fatal(err)
+		}
+		sh(t, src, "add", "zeros")
+		sh(t, src, "commit", "-q", "-m", "bomb")
+	})
+	// With file:// the serving git is a child of ours and gets the cap too; a real server does not.
+	sh(t, filepath.Join(e.remotes, "acme", "lib.git"), "config", "core.bigFileThreshold", "1m")
+	e.req.Memory = 64 << 20 // far below the blob: reading it whole would fail
+	e.req.Reserve = func(int64, int) error { return domain.ErrReadTooLarge }
+	if _, err := e.git.Export(t.Context(), e.req); !errors.Is(err, domain.ErrReadTooLarge) {
+		t.Fatalf("the fetch did not stream the blob: %v", err)
+	}
+}
+
+// KIN-329 review: a tree that unfolds exponentially is cut off at once, not after git wrote it all.
+func TestExportStopsAtATreeBomb(t *testing.T) {
+	t.Parallel()
+	e := newExportEnv(t, func(src string) {
+		entry := "100644 blob " + sh(t, src, "hash-object", "-w", "README.md") + "\tf\n"
+		var tree string
+		for range 30 { // 2^30 paths
+			cmd := exec.CommandContext(t.Context(), "git", "mktree")
+			cmd.Dir, cmd.Stdin = src, strings.NewReader(entry)
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree = strings.TrimSpace(string(out))
+			entry = "040000 tree " + tree + "\ta\n040000 tree " + tree + "\tb\n"
+		}
+		sh(t, src, "update-ref", "refs/heads/dev", sh(t, src, "commit-tree", "-m", "bomb", tree))
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if _, err := e.git.Export(ctx, e.req); !errors.Is(err, domain.ErrReadTooLarge) {
+		t.Fatalf("%v", err)
 	}
 }

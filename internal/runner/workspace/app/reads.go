@@ -22,7 +22,7 @@ import (
 const DefaultReadsTimeout = 5 * time.Minute
 
 // readsAtOnce is how many of them are fetched at the same time.
-const readsAtOnce = 4
+const readsAtOnce = 2
 
 // Why a repository is missing.
 var (
@@ -51,7 +51,7 @@ type ReadCopy struct {
 }
 
 // ExportRequest asks for the files of Base's tip in Dir. Scratch is a directory for the temporary repository. Check is called
-// with the size of what is downloaded so far, Reserve with the size of the files before they are written; an error stops
+// with the size of what is downloaded so far, Reserve with the size and number of the files before they are written; an error stops
 // the export.
 type ExportRequest struct {
 	Repository string
@@ -60,7 +60,8 @@ type ExportRequest struct {
 	Scratch    string
 	Dir        string
 	Check      func(downloaded int64) error
-	Reserve    func(size int64) error
+	Reserve    func(size int64, files int) error
+	Memory     int64 // bytes one git command may take; 0: the adapter's default
 }
 
 // Exported is what Export wrote.
@@ -126,14 +127,14 @@ func (m *Manager) PrepareReads(ctx context.Context, step string, fence int64, ow
 	if timeout <= 0 {
 		timeout = DefaultReadsTimeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	queued := true // the caller reports the phase
 	release, err := acquire(ctx, m.slotSem(), Request{}, &queued)
 	if err != nil {
 		return fail(err)
 	}
 	defer release()
+	ctx, cancel := context.WithTimeout(ctx, timeout) // waiting for the slot does not count
+	defer cancel()
 	tokens := map[string]Token{}
 	for _, r := range rs {
 		if k := strings.ToLower(r.Repository); tokens[k].Empty() {
@@ -207,8 +208,9 @@ type readBudget struct {
 	free    func() (uint64, error)
 	minFree uint64
 
-	mu   sync.Mutex
-	used int64
+	mu    sync.Mutex
+	used  int64
+	files int
 }
 
 // space reports whether need more bytes leave the free space a workspace needs.
@@ -230,16 +232,17 @@ func (b *readBudget) downloaded(n int64) error {
 	return b.space(0)
 }
 
-func (b *readBudget) reserve(n int64) error {
+func (b *readBudget) reserve(n int64, files int) error {
 	if err := b.space(n); err != nil {
 		return err
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.used+n > domain.MaxReadTotalBytes {
-		return fmt.Errorf("%w: the repositories together take more than %d MiB", domain.ErrReadTooLarge, domain.MaxReadTotalBytes>>20)
+	if b.used+n > domain.MaxReadTotalBytes || b.files+files > domain.MaxReadTotalFiles {
+		return fmt.Errorf("%w: the repositories together take more than %d MiB or %d files", domain.ErrReadTooLarge,
+			domain.MaxReadTotalBytes>>20, domain.MaxReadTotalFiles)
 	}
-	b.used += n
+	b.used, b.files = b.used+n, b.files+files
 	return nil
 }
 

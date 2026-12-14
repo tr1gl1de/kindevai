@@ -1,6 +1,6 @@
 // KIN-333: the gallery is complete, readable in both languages, and draws states from the app's own rules.
 import { readFileSync } from "node:fs";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,12 +23,21 @@ describe("gallery", () => {
 
   it.each([
     ["en", "atoms", "Atoms"], ["ru", "atoms", "Атомы"], ["en", "molecules", "Molecules"], ["ru", "molecules", "Молекулы"],
-    ["en", "organisms", "Organisms"], ["ru", "organisms", "Организмы"],
+    ["en", "navigation", "Navigation"], ["ru", "navigation", "Навигация"], ["en", "organisms", "Organisms"], ["ru", "organisms", "Организмы"],
   ] as const)("reads well in %s: %s", async (lang, layer, title) => {
     history.replaceState(null, "", `?layer=${layer}`);
     const { container } = await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>, lang);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("names every section in the menu without words, for a screen reader too", async () => {
+    history.replaceState(null, "", "?layer=navigation");
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
+    const rail = screen.getByRole("navigation", { name: /^Icons alone/ });
+    expect(within(rail).getAllByRole("link").map((a) => a.textContent)).toEqual(
+      ["Overview", "Waiting for you", "Board", "Tasks", "Projects", "Machines", "GitHub runners", "Agents", "Settings"],
+    );
   });
 
   it("switches the theme, Telegram's colours included, and back", async () => {

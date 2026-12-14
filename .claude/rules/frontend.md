@@ -23,5 +23,7 @@ paths:
   `<textarea>`, `<select>`, `<progress>`, spinner, badge or `target="_blank"` by hand: `layers.test.ts` names the atom to use.
 - Icons: `<Icon of={searchIcon} />`, shapes only from `ui/icons.ts` (Lucide, one import per icon, named by meaning; `make gallery` shows them
   all). `ui/icons.test.ts` refuses shapes drawn by hand and one shape for two meanings.
+- A page gets its section's icon by its address (`app/NavIcon.tsx` `placeIcon`, `features/settings/sections.tsx`): nothing to
+  do in the page. A new tab names its own (`TabItem.icon`, `Tab icon`).
 - reactbits.dev is an example of the look only. Its licence (MIT + Commons Clause) forbids redistributing the components,
   ported versions included, and this repo is public: never copy, port or install them.

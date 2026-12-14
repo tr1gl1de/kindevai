@@ -1,3 +1,6 @@
+---
+icon: kindevai/projects
+---
 # First project
 
 A **project** holds what belongs together: repositories, people, tasks and a board. One product is usually one project.

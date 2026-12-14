@@ -518,6 +518,7 @@ export const screens: Screen[] = [
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
   // KIN-333, KIN-339: every component of web/src/ui in every state; `make gallery` shows the same pages.
+  { name: "gallery-navigation", path: () => "/gallery/gallery.html?layer=navigation", gallery: true, signedOut: true },
   { name: "gallery", path: () => "/gallery/gallery.html", gallery: true, signedOut: true },
   { name: "gallery-molecules", path: () => "/gallery/gallery.html?layer=molecules", gallery: true, signedOut: true },
   { name: "gallery-organisms", path: () => "/gallery/gallery.html?layer=organisms", gallery: true, signedOut: true },

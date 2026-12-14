@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"slices"
@@ -71,5 +72,23 @@ func TestKeptPacksGiveWay(t *testing.T) {
 	st.free = m.MinFree - 1
 	if _, err := m.Prepare(t.Context(), Request{Step: "s", Fence: 3, Task: "KIN-1", Repository: "acme/api", Base: "dev"}); errors.Is(err, ErrDiskFull) || len(st.packs) != 2 {
 		t.Fatalf("a workspace: %v, left %v", err, st.left())
+	}
+}
+
+// KIN-345: a pack nobody uses goes by itself, also on a runner whose attempts read no other repositories.
+func TestOldPacksGoWithoutAnyAttempt(t *testing.T) {
+	t.Parallel()
+	m, _, rst := readManager(exported)
+	st := newCacheStore(rst)
+	st.packs[1].Used = time.Now().Add(-domain.MaxKeptAge - time.Hour)
+	m.Store = st
+	ctx, cancel := context.WithCancel(t.Context())
+	tick, done := make(chan time.Time), make(chan struct{})
+	go func() { defer close(done); m.TrimReads(ctx, tick) }()
+	tick <- time.Now()
+	cancel()
+	<-done
+	if !slices.Equal(st.left(), []string{"new", "oldest"}) {
+		t.Fatalf("left %v", st.left())
 	}
 }

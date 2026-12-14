@@ -17,6 +17,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/term"
 
@@ -451,6 +452,9 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	ws.CheckSeeds(ctx)
 	ws.m.SweepReads() // KIN-329: copies of other repositories a crash left behind
+	trim := time.NewTicker(workspaceapp.TrimReadsEvery)
+	defer trim.Stop()
+	go ws.m.TrimReads(ctx, trim.C) // KIN-345
 	x := newExecutor(ch, d.Path(), exe, splitList(*projects), logger)
 	x.Workspaces, x.ChangesEvery = ws, changesEvery // KIN-51: interim changed-file reports while an attempt runs
 	defer x.Close()                                 // running attempts keep running; the next start adopts them

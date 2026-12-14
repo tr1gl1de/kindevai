@@ -98,6 +98,21 @@ func (m *Manager) dropPack(project, repository string) {
 	}
 }
 
+// TrimReadsEvery is how often the runner looks for packs that are too old, also when no attempt reads other repositories.
+const TrimReadsEvery = time.Hour
+
+// TrimReads deletes what is too old or too much on every tick, until ctx ends.
+func (m *Manager) TrimReads(ctx context.Context, tick <-chan time.Time) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+			m.trimPacks(0)
+		}
+	}
+}
+
 // trimPacks keeps the packs within their limits, and deletes more of them, the longest unused first, until need bytes and
 // the free space a workspace needs are there.
 func (m *Manager) trimPacks(need uint64) {

@@ -24,7 +24,7 @@ const rules = (css: string) =>
 // KIN-332: every atom, not only buttons and cards.
 const SHARED = /\.(btn|button|button-icon|card|badge|badge-icon|spinner|avatar|check|switch|meter-track|progress-active|skeleton-block|external-icon)(?![\w-])/;
 /** Restyling that waits for its folder to move to the atoms. */
-const KNOWN = /^\.server-allocated \.meter-track/; // KIN-336: the planned share is striped
+const KNOWN = /^\.server-allocated \.meter-track|^\.choice-list \.check/; // KIN-336: the planned share is striped; KIN-338: the project picker's rows
 const LAYOUT = /^(margin(-[a-z-]+)?|justify-self|align-self|place-self|grid-(column|row|area)|order|flex(-[a-z]+)?|width|max-width|min-width)$/;
 
 describe("shared components", () => {

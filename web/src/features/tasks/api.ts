@@ -47,7 +47,7 @@ function useTaskAction<V>(id: string, fn: (v: V) => Promise<TaskDetail>) {
 export function useCreateTask() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { projectId: string; title: string }) => api<TaskDetail>("POST", "/api/tasks", body),
+    mutationFn: (body: { projectId: string; title: string; repository?: string }) => api<TaskDetail>("POST", "/api/tasks", body),
     onSettled: (_d, _e, body) => {
       // KIN-296: the task has a card on the built-in board. The board's key (boardKey) is spelled out: this module is
       // in the first load, and importing it would pull the board in as well.

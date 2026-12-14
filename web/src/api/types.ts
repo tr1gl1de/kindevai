@@ -906,7 +906,23 @@ export interface PlanRevision {
     contracts: string[];
     migrations: string[];
     docs: string[];
+    /** The repositories the steps change (KIN-325). */
+    repositories?: PlanRepository[];
   };
+}
+
+/** A repository a plan changes, with the planner's reason (absent when it gave none). */
+export interface PlanRepository {
+  repository: string;
+  why?: string;
+}
+
+/** GET /api/projects/{id}/repositories: what a member may choose for a task. */
+export interface RepositoryChoice {
+  name: string;
+  role?: RepositoryRole;
+  description?: string;
+  main?: boolean;
 }
 
 export interface PlanChange {
@@ -1220,6 +1236,8 @@ export interface Task {
   blockReason?: WaitReason;
   reason?: string;
   planRevision: number;
+  /** The repository chosen for the task: planning starts there (KIN-325). */
+  repository?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1386,6 +1404,7 @@ export interface TaskRevision {
   migrations: string[];
   tests: string[];
   docs: string[];
+  repositories?: PlanRepository[];
   createdBy: string;
   createdAt: string;
 }
@@ -2384,6 +2403,8 @@ export interface IssueCard {
   labelIds: string[];
   estimateMinutes?: number;
   blockedNote?: string;
+  /** Where the agent starts; absent: the project's main repository (KIN-325). */
+  repository?: string;
   blockedBy?: string[];
   blocks?: string[];
   task?: IssueTask;
@@ -2573,6 +2594,8 @@ export interface PatchIssueRequest {
   labelIds?: string[];
   estimateMinutes?: number;
   blockedNote?: string;
+  /** "" clears it. */
+  repository?: string;
 }
 
 /** POST /api/issues/{key}/move; cancelTask confirms cancelling the agent's task (backlog/todo/done). */

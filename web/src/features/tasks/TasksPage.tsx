@@ -19,6 +19,7 @@ import { isApiError } from "../../api/client";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useCreateTask, useTasks } from "./api";
+import { RepositoryField } from "./RepositoryField";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -267,6 +268,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState(projects.some((p) => p.id === preselect) ? preselect : (projects[0]?.id ?? ""));
+  const [repository, setRepository] = useState("");
   const [formError, setFormError] = useState<string>();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const formId = useId();
@@ -280,7 +282,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
       return;
     }
     create.mutate(
-      { projectId, title: title.trim() },
+      { projectId, title: title.trim(), ...(repository && { repository }) },
       {
         onSuccess: (d) => {
           notify(t("tasks.created", { title: d.task.title }));
@@ -314,7 +316,10 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
           }}
         />
         {projects.length > 1 && (
-          <SelectField label={t("tasks.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <SelectField label={t("tasks.project")} value={projectId} onChange={(e) => {
+              setProjectId(e.target.value);
+              setRepository(""); // another project, other repositories
+            }}>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -322,6 +327,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
             ))}
           </SelectField>
         )}
+        <RepositoryField projectId={projectId} value={repository} onChange={setRepository} />
         <div className="form-actions">
           <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("tasks.creating")}>
             {t("tasks.create")}

@@ -9,6 +9,7 @@ import { taskChatHash } from "../telegram/webapp";
 import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
+import { PlanRepositories } from "./PlanRepositories";
 import { PlanningBadge } from "./workBadges";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel, authorLabel } from "../../ui/labels";
@@ -63,6 +64,7 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         </dd>
         <dt>{t("tasks.summary")}</dt>
         <dd className="plan-summary">{rev.summary}</dd>
+        <PlanRepositories repositories={rev.repositories} steps={rev.steps} />
         <dt>{t("tasks.plannedBy")}</dt>
         <dd>
           {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />

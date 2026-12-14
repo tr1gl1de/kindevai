@@ -406,3 +406,13 @@ td.ws-path {
     min-height: var(--tap);
   }
 }
+
+/* KIN-325: the repositories a plan changes, each with its reason. */
+.plan-repositories {
+  display: grid;
+  gap: var(--space-8);
+}
+.plan-repositories p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

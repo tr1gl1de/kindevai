@@ -180,6 +180,36 @@ describe("task list", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Try it");
   });
 
+  it("offers the repository to start in only when the project has several, and sends the chosen one (KIN-325)", async () => {
+    const second: Project = { ...alpha, id: "p2", slug: "beta", name: "Beta" };
+    const sent: unknown[] = [];
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha, second])),
+      http.get("/api/tasks", () => json<TaskList>({ tasks: [], total: { ms: 0, status: "none" } })),
+      http.get("/api/projects/:id/repositories", ({ params }) =>
+        json({ repositories: params.id === "p1" ? [{ name: "acme/api", role: "backend" }, { name: "acme/web", role: "frontend", main: true }] : [{ name: "acme/one" }] })),
+      http.post("/api/tasks", async ({ request }) => {
+        sent.push(await request.json());
+        return apiError(500, "internal");
+      }),
+    );
+    await renderApp("/tasks");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "New task" }));
+    const form = screen.getByRole("region", { name: "New task" });
+    const field = await within(form).findByLabelText("Start in repository");
+    expect(field).toHaveDisplayValue("Default: acme/web");
+    await fill(user, within(form).getByLabelText("Title"), "Fix the footer");
+    await user.selectOptions(field, "acme/api · Backend");
+    await user.click(within(form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent).toEqual([{ projectId: "p1", title: "Fix the footer", repository: "acme/api" }]));
+    await user.selectOptions(within(form).getByLabelText("Project"), "Beta");
+    await waitFor(() => expect(within(form).queryByLabelText("Start in repository")).not.toBeInTheDocument());
+    await user.click(within(form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent[1]).toEqual({ projectId: "p2", title: "Fix the footer" }));
+  });
+
   it("invalidates the board by the key the board uses (KIN-296)", () => {
     expect(boardKey("p1")).toEqual(["board", "p1"]); // spelled out in useCreateTask to keep the board out of the first load
   });

@@ -179,11 +179,11 @@ describe("project integrations (owner)", () => {
         state = { ...state, youtrackProject: shortName.toUpperCase() };
         return json(state);
       }),
-      http.post("/api/projects/p1/repositories", async ({ request }) => {
-        const body = (await request.json()) as { owner: string; name: string; integrationBranch: string };
-        if (body.integrationBranch === "main") return invalid("branch_protected", "integrationBranch");
+      http.post("/api/projects/p1/repositories/batch", async ({ request }) => {
+        const body = (await request.json()) as { repositories: { owner: string; name: string; integrationBranch: string }[] };
+        if (body.repositories[0]!.integrationBranch === "main") return invalid("branch_protected", "integrationBranch");
         state = { ...state, repositories: [repo] };
-        return json(repo, 201);
+        return json({ repositories: [repo] }, 201);
       }),
       http.put("/api/projects/p1/repositories/r1", async ({ request }) => {
         const { integrationBranch, testCommand } = (await request.json()) as { integrationBranch: string; testCommand: string };
@@ -210,9 +210,9 @@ describe("project integrations (owner)", () => {
     await expectStatus("Alpha is linked to YouTrack project KIN.");
     expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
 
-    await user.click(within(section).getByRole("button", { name: "Add repository" }));
-    const add = screen.getByRole("dialog", { name: "Add repository" });
-    await fill(user, within(add).getByLabelText("Owner"), "acme");
+    await user.click(within(section).getByRole("button", { name: "Add repositories" }));
+    const add = screen.getByRole("dialog", { name: "Add repositories" });
+    await fill(user, await within(add).findByLabelText("Owner"), "acme"); // the App reaches none: typed by hand
     await fill(user, within(add).getByLabelText("Repository"), "web");
     const branch = within(add).getByLabelText("Integration branch");
     expect(branch).toHaveValue("dev");
@@ -225,11 +225,12 @@ describe("project integrations (owner)", () => {
     await user.click(within(add).getByRole("button", { name: "Add repository" }));
     await expectStatus("acme/web added.");
     const row = (await within(section).findByRole("cell", { name: "acme/web" })).closest("tr")!;
-    expect(within(row).getByText("main, master")).toBeInTheDocument();
-    expect(within(row).getByText("Not configured")).toBeInTheDocument(); // KIN-35: no test command yet
+    await user.click(within(row).getByRole("button", { name: "Details: acme/web" }));
+    expect(within(section).getByText(/main, master/)).toBeInTheDocument();
+    expect(within(section).getByText("Not configured")).toBeInTheDocument(); // KIN-35: no test command yet
 
-    await user.click(within(row).getByRole("button", { name: "Change branch of acme/web" }));
-    const editor = screen.getByRole("dialog", { name: "Change branch of acme/web" });
+    await user.click(within(row).getByRole("button", { name: "Edit acme/web" }));
+    const editor = screen.getByRole("dialog", { name: "Edit acme/web" });
     const edit = within(editor).getByLabelText("Integration branch");
     await user.clear(edit);
     await fill(user, edit, "next");
@@ -240,7 +241,8 @@ describe("project integrations (owner)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     const row2 = within(section).getByRole("cell", { name: "acme/web" }).closest("tr")!;
-    await user.click(within(row2).getByRole("button", { name: "Remove acme/web" }));
+    await user.click(within(row2).getByRole("button", { name: "More actions: acme/web" }));
+    await user.click(screen.getByRole("menuitem", { name: "Remove" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remove acme/web from Alpha?" });
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await expectStatus("acme/web removed.");
@@ -422,10 +424,13 @@ describe("GitHub App (owner)", () => {
     const { container } = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
     const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
-    expect(within(row).getByText("App installed; default branch main.")).toBeInTheDocument();
-    expect(within(row).getByText("Not protected on GitHub: main. Add a branch ruleset or branch protection.")).toBeInTheDocument();
+    expect(within(row).getByText("main not protected")).toBeInTheDocument();
+    expect(screen.getByText("Not protected on GitHub: main. Add a branch ruleset or branch protection.")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Details: acme/web" }));
+    expect(screen.getByText("App installed; default branch main.")).toBeInTheDocument();
     await expectAccessible(container);
-    await user.click(within(row).getByRole("button", { name: "Refresh acme/web from GitHub" }));
+    await user.click(within(row).getByRole("button", { name: "More actions: acme/web" }));
+    await user.click(screen.getByRole("menuitem", { name: "Refresh" }));
     expect(await screen.findByText("main/master protected on GitHub.")).toBeInTheDocument();
     expect(syncs).toBe(1);
   });
@@ -468,9 +473,11 @@ describe("GitHub App (owner)", () => {
     );
     await renderApp("/projects/p1/repositories", lang);
     const row = (await screen.findByRole("cell", { name: "acme/web" })).closest("tr")!;
-    expect(within(row).getByText(installed)).toBeInTheDocument();
-    expect(within(row).getByText(text)).toHaveClass("warning");
-    expect(row).not.toHaveTextContent(/ruleset|branch protection/i);
+    const section = row.closest("section")!;
+    expect(within(section).getByText(text)).toHaveClass("warning");
+    await userEvent.click(within(row).getByRole("button", { name: /^(Details|Подробнее|Подробности): acme\/web$/ }));
+    expect(within(section).getByText(installed)).toBeInTheDocument();
+    expect(section).not.toHaveTextContent(/ruleset|branch protection/i);
   });
 
   it.each([
@@ -486,7 +493,7 @@ describe("GitHub App (owner)", () => {
       ),
     );
     await renderApp("/projects/p1/repositories");
-    expect(await screen.findByText(/^GitHub refused access\./)).toHaveTextContent(text);
+    expect(await screen.findByText(/^acme\/web: GitHub refused access\./)).toHaveTextContent(text);
   });
 
   it("explains a repository the App is not installed on", async () => {
@@ -521,6 +528,6 @@ describe("GitHub App (owner)", () => {
       ),
     );
     await renderApp("/projects/p1/repositories", "ru");
-    expect(await screen.findByText("Приложение не установлено на этот репозиторий. Установите его в GitHub и обновите.")).toBeInTheDocument();
+    expect(await screen.findByText("acme/web: Приложение не установлено на этот репозиторий. Установите его в GitHub и обновите.")).toBeInTheDocument();
   });
 });

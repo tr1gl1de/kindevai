@@ -19,31 +19,47 @@ A **project** holds what belongs together: repositories, people, tasks and a boa
 Is [a machine](runners.md) connected already? Then open **Machines** → its name → **Access and details**, tick the new project and click
 **Save projects**. Otherwise no machine may work for it.
 
-## 2. Add a repository { #repository }
+## 2. Add repositories { #repository }
 
 First [connect GitHub](github.md). Then, on the project's page, open the tab **Repositories & YouTrack** and
-click **Add repository**.
+click **Add repositories**.
 
-![The repository form: 1 choose from GitHub, 2 the integration branch, 3 the Add button](shot:repository-add)
+![The form that adds repositories: 1 the App's list, 2 the integration branch, 3 the Add button](shot:repository-add)
 
 | | Field | What to enter | Example | Where to get it |
 |---|---|---|---|---|
-| 1 | **Choose from GitHub** | Your repository | `acme/online-shop` | The list shows what your GitHub App may reach. **Owner** and **Repository** are filled in from it |
-| 2 | **Integration branch** | The branch that receives the agents' work | `dev` | It must exist on GitHub. `main` and `master` are refused |
-| 3 | **Add repository** | Click it | | |
+| 1 | **Repositories the GitHub App can reach** | Tick one or several, up to 50 at once | `acme/online-shop` | The list shows what your GitHub App may reach |
+| 2 | **Integration branch** | The branch that receives the agents' work, the same for all you tick | `dev` | It must exist on GitHub. `main` and `master` are refused |
+| 3 | **Add repository** | Click it. With several ticked it says how many, for example **Add 3 repositories** | | |
 
-**You should see** the repository in the table.
+**You should see** the repositories in the table. Either all of them are added or none: if one already belongs to a
+project, the form names it.
 
 **Is it not in the list?** The App is not installed on it. On **Settings → Integrations** use **Change repositories on GitHub**.
+
+### One product, several repositories { #several }
+
+Backend and frontend, or 5–20 services: keep them in **one project**. Then one task can change several of them, with a pull
+request in each.
+
+Tell them apart, so that people and the AI planner know which one to use:
+
+1. In a repository's row click **Edit**. Choose its **Role** (Backend, Frontend, Service…) and write a **Description**: one
+   or two sentences about what it does and who uses it. Until you write one, the description from GitHub is used.
+2. In the row of the repository where most tasks start, open **…** and choose **Make it the main repository**.
+
+A problem that stops the work, such as a missing integration branch, stands above the table. **Find a repository** appears
+once there are more than eight.
 
 ## 3. Say how to run the tests
 
 After each change the machine runs your tests. If they fail, the agent has to fix its work.
 
-![The repository table: 1 Change branch, 2 Refresh](shot:repository-list)
+![The repository table: 1 Edit, 2 Details](shot:repository-list)
 
-1. In the repository's row click **Change branch**. It opens the branch and the test command, see the next picture.
-2. When the command is saved, click **Refresh**. The panel reads the repository from GitHub.
+1. In the repository's row click **Edit**. It opens the role, the description, the branch and the test command.
+2. When the command is saved, open **…** and choose **Refresh**. The panel reads the repository from GitHub.
+   **Details** shows the command and what GitHub said.
 
 ![The form of one repository: 1 the test command, 2 Save](shot:repository-command)
 
@@ -52,12 +68,14 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 | 1 | **Test command** | The line a developer types to run the tests | `npm test`, `make test`, `go test ./...` | The repository's README, or ask a developer |
 | 2 | **Save** | Click it | | |
 
-**You should see** after **Refresh**: "App installed" and "main/master protected on GitHub."
+**You should see** the state **Ready** after **Refresh**.
 
 | If you see | What to do |
 |---|---|
-| "Not protected on GitHub: main…" | [Protect the main branch](installation.md#protect-main) |
-| "The App is not installed on this repository" | Install it on GitHub, then click **Refresh** again |
+| "main not protected" | [Protect the main branch](installation.md#protect-main) |
+| "GitHub does not offer branch rules…" above the table | A private repository on a free plan. Nothing to repair; the text says what it means |
+| "No branch dev" | Create the branch on GitHub, then **Refresh** |
+| "Cannot be read" | The text above the table names the reason, most often that the App is not installed on it |
 
 !!! warning "The tests need their tools on the machine"
     `npm test` works only if Node.js is installed on the machine where the agent works.

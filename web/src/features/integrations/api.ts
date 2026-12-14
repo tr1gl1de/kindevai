@@ -11,6 +11,7 @@ import type {
   Integrations,
   ProjectIntegrations,
   ProjectRepository,
+  RepositoryChange,
   RepositoryRequest,
   YouTrackConnection,
   YouTrackProjects,
@@ -199,15 +200,17 @@ function invalidateRepositories(qc: QueryClient, id: string) {
   return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 
-export function useAddRepository(id: string) {
+/** Registers several repositories, all or none (KIN-324); an error's body names the one in the way (`repository`). */
+export function useAddRepositories(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: RepositoryRequest) => api<ProjectRepository>("POST", `${projectPath(id)}/repositories`, req),
+    mutationFn: (repositories: RepositoryRequest[]) =>
+      api<{ repositories: ProjectRepository[] }>("POST", `${projectPath(id)}/repositories/batch`, { repositories }),
     onSuccess: () => invalidateRepositories(qc, id),
   });
 }
 
-/** The same for a project that may have been created a moment ago (the setup guide, KIN-282). */
+/** Registers one in a project that may have been created a moment ago (the setup guide, KIN-282). */
 export function useRegisterRepository() {
   const qc = useQueryClient();
   return useMutation({
@@ -220,8 +223,8 @@ export function useRegisterRepository() {
 export function useUpdateRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ repoId, integrationBranch, testCommand }: { repoId: string; integrationBranch: string; testCommand?: string }) =>
-      api<ProjectRepository>("PUT", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`, { integrationBranch, testCommand }),
+    mutationFn: ({ repoId, ...change }: RepositoryChange & { repoId: string }) =>
+      api<ProjectRepository>("PUT", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`, change),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
   });
 }

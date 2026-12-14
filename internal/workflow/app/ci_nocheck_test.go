@@ -74,6 +74,9 @@ func TestOwnerMergesATaskWithoutCI(t *testing.T) {
 	if !ok || act.Actor.ID != owner.UserID {
 		t.Fatalf("audit %v: %+v", e.audit.kinds(), act)
 	}
+	if want := "api h1"; act.Details["withoutCi"] != want { // which commit nothing has checked
+		t.Fatalf("audit details %v, want %q", act.Details, want)
+	}
 	if m, ok := e.auditEntry(KindMerged); !ok || m.Details["ciWaived"] != "true" {
 		t.Fatalf("merge record: %+v", m)
 	}

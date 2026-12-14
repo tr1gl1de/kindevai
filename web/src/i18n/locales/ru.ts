@@ -3104,6 +3104,7 @@ export const ru: Messages = {
     save: "Сохранить GitHub App",
     saved: "GitHub App сохранено. Проверяем подключение.",
     check: "Проверить App",
+    checkNone: "Нажмите «Проверить App».",
     checkPending: "Вход от имени приложения…",
     checkOk: "Вход выполнен как {{slug}}.",
     lastDelivery: "Последний вебхук: {{event}}, {{date}}.",

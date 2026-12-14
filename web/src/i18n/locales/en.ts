@@ -3106,6 +3106,7 @@ export const en = {
     save: "Save GitHub App",
     saved: "GitHub App saved. Testing the connection.",
     check: "Test App",
+    checkNone: "Click Test App.",
     checkPending: "Authenticating as the App…",
     checkOk: "Authenticated as {{slug}}.",
     lastDelivery: "Last webhook: {{event}}, {{date}}.",

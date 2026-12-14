@@ -376,7 +376,7 @@ func TestAutonomyChangesAreAuditedOldToNew(t *testing.T) {
 		}
 	}
 	want := []map[string]string{{"project": "ask → start + merge into dev"},
-		{"repository web": "as the project → start + merge into dev + merge without CI"}}
+		{"repositories": "web: as the project → start + merge into dev + merge without CI"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("audit %v", got)
 	}

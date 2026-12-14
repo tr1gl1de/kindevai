@@ -12,17 +12,6 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-.gh-selectall {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-}
-.gh-check {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--control);
-}
 /* The checkbox cell keeps a 44 px target around its box. */
 .gh-table .cell-select {
   width: var(--tap);
@@ -242,18 +231,11 @@
   }
 }
 
-/* Links alone on a line are touch targets too (WCAG 2.5.8, KIN-163). */
-.gh-tap {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-}
 .gh-check-target {
   display: inline-flex;
-  align-items: center;
   justify-content: center;
+  gap: 0;
   min-width: var(--tap);
-  min-height: var(--tap);
 }
 
 /* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
@@ -418,42 +400,19 @@
   display: grid;
   gap: var(--space-4);
 }
-.gh-repo,
-.gh-radios label,
-.gh-mode,
-.gh-flag,
-.gh-day {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .gh-repo {
   padding: var(--space-4) var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
 }
+.gh-repo > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
 .gh-repo:has(input:checked) {
   border: 2px solid var(--accent);
-}
-.gh-mode,
-.gh-flag {
-  align-items: flex-start;
-  padding: var(--space-8) 0;
-}
-.gh-mode input,
-.gh-flag input,
-.gh-repo input,
-.gh-radios input,
-.gh-day input {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin: var(--hairline) 0 0;
-  accent-color: var(--control);
 }
 .gh-mode .badge {
   margin-left: var(--space-8);

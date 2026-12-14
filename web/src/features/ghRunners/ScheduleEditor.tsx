@@ -2,6 +2,7 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Schedule, ScheduleWindow, Weekday } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { crossesMidnight, MAX_WINDOWS, newWindow, sortDays, timezones, WEEKDAYS, type ScheduleIssue } from "./schedule";
 
@@ -94,10 +95,9 @@ function WindowRow({
         <fieldset className="gh-days">
           <legend className="visually-hidden">{t("ghSchedule.daysLabel", { n })}</legend>
           {WEEKDAYS.map((d) => (
-            <label key={d} className="gh-day">
-              <input type="checkbox" checked={w.days.includes(d)} onChange={() => toggle(d)} />
-              <span>{t(`ghSchedule.day_${d}`)}</span>
-            </label>
+            <Checkbox key={d} checked={w.days.includes(d)} onChange={() => toggle(d)}>
+              {t(`ghSchedule.day_${d}`)}
+            </Checkbox>
           ))}
         </fieldset>
         <div className="gh-times">

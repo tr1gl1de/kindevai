@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { GHRunner, GHRunnerUpdate, Schedule } from "../../api/types";
 import { Card } from "../../ui/Card";
+import { Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
@@ -204,14 +205,12 @@ function RunnerScheduleForm({ r }: { r: GHRunner }) {
       <FormAlert message={tried && errors.length ? t("form.summary", { count: errors.length }) : error} />
       <fieldset className="gh-radios">
         <legend>{t("ghRunners.scheduleLegend")}</legend>
-        <label>
-          <input type="radio" name={`own-${r.id}`} checked={!draft.own} onChange={() => setDraft({ ...draft, own: false })} />
+        <Radio name={`own-${r.id}`} checked={!draft.own} onChange={() => setDraft({ ...draft, own: false })}>
           {t("ghRunners.scheduleServer")}
-        </label>
-        <label>
-          <input type="radio" name={`own-${r.id}`} checked={draft.own} onChange={() => setDraft({ ...draft, own: true })} />
+        </Radio>
+        <Radio name={`own-${r.id}`} checked={draft.own} onChange={() => setDraft({ ...draft, own: true })}>
           {t("ghRunners.scheduleOwn")}
-        </label>
+        </Radio>
       </fieldset>
       {draft.own && (
         <>

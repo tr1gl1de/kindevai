@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TaskState } from "../../api/types";
 import { Card } from "../../ui/Card";
+import { Checkbox } from "../../ui/Choice";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -59,9 +61,9 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
             {a.actions.map((x) => (
               <li key={`${x.action} ${x.planRevision} ${x.repository ?? ""} ${x.at}`}>
                 {x.url?.startsWith("https://") ? (
-                  <a href={x.url} target="_blank" rel="noreferrer noopener">
+                  <ExternalLink href={x.url}>
                     {t(`autonomy.action_${x.action}`, { revision: x.planRevision, repository: x.repository ?? "" })}
-                  </a>
+                  </ExternalLink>
                 ) : (
                   t(`autonomy.action_${x.action}`, { revision: x.planRevision, repository: x.repository ?? "" })
                 )}{" "}
@@ -80,16 +82,9 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
           {alone && <p className="small">{resultKeys(a.inForce).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (
-            <label className="autonomy-choice">
-              <input type="checkbox" checked={!!a.askMe} disabled={ask.isPending} aria-label={t("autonomy.askMe")}
-                aria-describedby="task-autonomy-hint" onChange={(e) => void set(e.target.checked)} />
-              <span>
-                {t("autonomy.askMe")}
-                <span className="muted small" id="task-autonomy-hint">
-                  {t("autonomy.askMeHint")}
-                </span>
-              </span>
-            </label>
+            <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onChange={(e) => void set(e.target.checked)}>
+              {t("autonomy.askMe")}
+            </Checkbox>
           ) : (
             a.askMe && <p className="muted">{t("autonomy.askMeOn")}</p>
           )}

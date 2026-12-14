@@ -154,6 +154,9 @@ export function Gallery() {
               <Specimen label={s.invalid}>
                 <Control checked={false} onChange={nothing} error={s.optionError}>{s.option}</Control>
               </Specimen>
+              <Specimen label={s.note}>
+                <Control checked onChange={nothing} note={s.optionHint}>{s.option}</Control>
+              </Specimen>
             </Atom>
           ))}
           <Atom name="Switch">

@@ -7,24 +7,17 @@ import { FieldGroup } from "../../../ui/FieldGroup";
 import { CATEGORIES, columnName, MAX_COLUMNS, MAX_NAME, moved, type ColumnDraft } from "./model";
 import { useCategoryName } from "./useCategoryName";
 import { Icon } from "../../../ui/Icon";
+import { addIcon, deleteIcon, moveDownIcon, moveUpIcon } from "../../../ui/icons";
 
 export interface ColumnErrors {
   name?: string;
   wip?: string;
 }
 
-const UP = <Icon name="chevronUp" />;
-const DOWN = <Icon name="chevronDown" />;
-const BIN = (
-  <Icon>
-    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
-  </Icon>
-);
-const PLUS = (
-  <Icon>
-    <path d="M12 5v14M5 12h14" />
-  </Icon>
-);
+const UP = <Icon of={moveUpIcon} />;
+const DOWN = <Icon of={moveDownIcon} />;
+const BIN = <Icon of={deleteIcon} />;
+const PLUS = <Icon of={addIcon} />;
 
 /**
  * The board's columns in order. Reordering is by buttons, so it works alike with a keyboard, a screen reader and on a

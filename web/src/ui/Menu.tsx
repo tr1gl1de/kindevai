@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { IconButton } from "./Button";
+import { moreIcon } from "./icons";
 import { Icon } from "./Icon";
 
 export interface MenuItem {
@@ -12,9 +13,7 @@ export interface MenuItem {
 }
 
 const Dots = () => (
-  <Icon strokeWidth={4.2}>
-    <path d="M5 12h.01M12 12h.01M19 12h.01" />
-  </Icon>
+  <Icon of={moreIcon} />
 );
 
 /**

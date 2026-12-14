@@ -24,18 +24,11 @@
   .demo-badge {
     white-space: nowrap;
   }
-  /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Context panel"). */
+  /* The avatar names the user on phones; the panel's toggle keeps its icon (its name stays "Context panel").
+     The language keeps its label for screen readers on the sign-in page; the user menu has room for it. */
   .user-menu-login,
   .search .button span,
-  .panel-toggle-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  /* Keep the label for screen readers, save the width on phones (sign-in page; the user menu has room for it). */
+  .panel-toggle-label,
   .language-switcher:not(.menu-field) label {
     position: absolute;
     width: 1px;

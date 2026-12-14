@@ -9,6 +9,7 @@ import { Card } from "../../../ui/Card";
 import { errorMessage } from "../../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../../ui/feedback";
 import { SelectField } from "../../../ui/Field";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { Meter } from "../../../ui/Meter";
 import { useNotify } from "../../../ui/notify";
 import { isImportRunning, useImportAction, useRefreshBoard, useTrackerImport } from "./importApi";
@@ -170,9 +171,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
       </p>
       {imp.truncated && <p>{t("trackerImport.truncated")}</p>}
       {n > 0 && (
-        <fieldset className="tracker-fieldset">
-          <legend>{t("trackerImport.statesTitle")}</legend>
-          <p className="muted">{t("trackerImport.statesHint")}</p>
+        <FieldGroup legend={t("trackerImport.statesTitle")} hint={t("trackerImport.statesHint")}>
           <div className="tracker-states">
             {imp.states.map((s) => (
               <SelectField
@@ -189,7 +188,7 @@ function Preview({ imp, settings, again, busy, disabled, onStart }: {
               </SelectField>
             ))}
           </div>
-        </fieldset>
+        </FieldGroup>
       )}
       <div>
         <h4>{t("trackerImport.leftTitle")}</h4>

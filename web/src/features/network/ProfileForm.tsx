@@ -6,6 +6,7 @@ import { Checkbox } from "../../ui/Choice";
 import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { formatAllow, parseAllow } from "./allow";
@@ -146,9 +147,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         <div className="fold-fields">
           <TextField label={t("network.expectedIpv6")} hint={t("network.expectedIpv6Hint")} {...text("expectedIpv6")} />
           <TextField label={t("network.diagnosticUrl")} hint={t("network.diagnosticUrlHint")} measure="full" {...text("diagnosticUrl")} type="url" inputMode="url" />
-          <fieldset className="fold-fields">
-            <legend>{t("network.strictOnly")}</legend>
-            <p className="field-hint">{t(strict ? "network.strictForces" : "network.strictOnlyHint")}</p>
+          <FieldGroup className="fold-fields" legend={t("network.strictOnly")} hint={t(strict ? "network.strictForces" : "network.strictOnlyHint")}>
             <TextAreaField label={t("network.allow")} hint={t("network.allowHint")} keepHint rows={4} {...text("allow")} />
             <SelectField label={t("network.dns")} value={strict ? "proxy" : v.dns} disabled={strict} onChange={(e) => set({ dns: e.target.value as DnsPolicy })}>
               <option value="system">{t("network.dns_system")}</option>
@@ -157,7 +156,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
             <Checkbox checked={strict || v.failClosed} disabled={strict} onChange={(e) => set({ failClosed: e.target.checked })}>
               {t("network.failClosed")}
             </Checkbox>
-          </fieldset>
+          </FieldGroup>
         </div>
       </details>
     </FormDialog>

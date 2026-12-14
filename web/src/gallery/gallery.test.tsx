@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import { LAYERS } from "../test/layers";
 import { expectAccessible, renderWithI18n } from "../test/render";
@@ -9,18 +10,22 @@ import { Gallery } from "./Gallery";
 import { drawStates } from "./states";
 
 afterEach(() => {
+  history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
 });
 
 describe("gallery", () => {
-  it("shows every atom", () => {
-    const code = readFileSync("src/gallery/Gallery.tsx", "utf8");
-    expect(LAYERS.atom.filter((a) => !code.includes(`from "../ui/${a}"`))).toEqual([]);
+  it.each([["atom", "Atoms"], ["molecule", "Molecules"]] as const)("shows every %s", (layer, page) => {
+    const code = readFileSync(`src/gallery/${page}.tsx`, "utf8");
+    expect(LAYERS[layer].filter((a) => !code.includes(`from "../ui/${a}"`))).toEqual([]);
   });
 
-  it.each([["en", "Atoms"], ["ru", "Атомы"]] as const)("reads well in %s", async (lang, title) => {
-    const { container } = await renderWithI18n(<Gallery />, lang);
+  it.each([
+    ["en", "atoms", "Atoms"], ["ru", "atoms", "Атомы"], ["en", "molecules", "Molecules"], ["ru", "molecules", "Молекулы"],
+  ] as const)("reads well in %s: %s", async (lang, layer, title) => {
+    history.replaceState(null, "", `?layer=${layer}`);
+    const { container } = await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>, lang);
     expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -28,7 +33,7 @@ describe("gallery", () => {
   it("switches the theme, Telegram's colours included, and back", async () => {
     const root = document.documentElement;
     const user = userEvent.setup();
-    await renderWithI18n(<Gallery />);
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
     await user.click(screen.getByRole("radio", { name: "Telegram dark" }));
     expect(root.dataset.theme).toBe("dark");
     expect(root.style.getPropertyValue("--tg-theme-bg-color")).toBe("#212121");
@@ -37,6 +42,14 @@ describe("gallery", () => {
     expect(root.style.getPropertyValue("--tg-theme-bg-color")).toBe("");
     await user.click(screen.getByRole("radio", { name: "System" }));
     expect(root.dataset.theme).toBeUndefined();
+  });
+
+  it("opens another layer and keeps it in the address", async () => {
+    const user = userEvent.setup();
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
+    await user.click(screen.getByRole("radio", { name: "Molecules" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Molecules" })).toBeInTheDocument();
+    expect(location.search).toBe("?layer=molecules");
   });
 
   it("repeats the rules of a state for data-show, in their place", () => {

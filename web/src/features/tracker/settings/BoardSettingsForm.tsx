@@ -6,6 +6,7 @@ import { Button } from "../../../ui/Button";
 import { errorMessage } from "../../../ui/errors";
 import { FormAlert } from "../../../ui/feedback";
 import { SelectField, TextField } from "../../../ui/Field";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { FormFooter } from "../../../ui/FormFooter";
 import { useNotify } from "../../../ui/notify";
 import { useSaveTrackerSettings, useStoreTrackerSettings, useTrackerSettings } from "./api";
@@ -60,7 +61,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
     return () => onDirty(false);
   }, [dirty, onDirty]);
   useEffect(() => {
-    if (failed > 0) form.current?.querySelector<HTMLElement>("[aria-invalid=true], .tracker-columns-error")?.focus();
+    if (failed > 0) form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
   }, [failed]);
 
   const load = (s: TrackerSettings) => {
@@ -180,9 +181,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
           </option>
         ))}
       </SelectField>
-      <fieldset className="tracker-fieldset">
-        <legend>{t("trackerSettings.statesTitle")}</legend>
-        <p className="muted">{t("trackerSettings.statesHint")}</p>
+      <FieldGroup legend={t("trackerSettings.statesTitle")} hint={t("trackerSettings.statesHint")}>
         <div className="tracker-states">
           {TASK_STATES.map((st) => (
             <SelectField
@@ -201,7 +200,7 @@ export function BoardSettingsForm({ projectId, settings, onDirty }: {
             </SelectField>
           ))}
         </div>
-      </fieldset>
+      </FieldGroup>
       <FormFooter dirty={dirty} saving={save.isPending} label={t("trackerSettings.save")} sticky={dirty}>
         {dirty && !conflict && (
           <Button variant="ghost" onClick={() => load(settings)} disabled={save.isPending}>

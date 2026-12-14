@@ -11,6 +11,7 @@ import { FormDialog } from "../../ui/FormDialog";
 import { Intro } from "../../ui/Intro";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -278,11 +279,10 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onSubmit={submit}
         onClose={onDone}
       >
-        <fieldset className="autonomy-presets">
-          <legend className="visually-hidden">{t("autonomy.title")}</legend>
+        <FieldGroup layout="spaced" legend={t("autonomy.title")} hideLegend>
           {repository !== null && choice("", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
-        </fieldset>
+        </FieldGroup>
         {d && <Switches d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
@@ -341,15 +341,14 @@ function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   if (d.mode === "ask") return null;
   const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
   return (
-    <fieldset className="autonomy-switches">
-      <legend className="visually-hidden">{t("autonomy.steps")}</legend>
+    <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
       {keys.map((k) => (
         <Checkbox key={k} checked={d[k]} note={k === "mergeWithoutCi" && t("autonomy.switchHint_mergeWithoutCi")}
           onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
           {t(`autonomy.switch_${k}`)}
         </Checkbox>
       ))}
-    </fieldset>
+    </FieldGroup>
   );
 }
 

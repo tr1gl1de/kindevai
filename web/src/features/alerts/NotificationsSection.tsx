@@ -7,6 +7,7 @@ import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { FormFooter } from "../../ui/FormFooter";
 import { errorMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { useNotificationPreferences, useSaveNotificationPreferences } from "./api";
@@ -86,14 +87,13 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
       )}
       <form onSubmit={(ev) => void onSubmit(ev)} noValidate>
         <FormAlert message={error} />
-        <fieldset className="checkbox-list">
-          <legend>{t("notifications.typesLegend")}</legend>
+        <FieldGroup layout="spaced" legend={t("notifications.typesLegend")}>
           {types.map((type) => (
             <Checkbox key={type} checked={!draft.disabled.includes(type)} onChange={(e) => toggle(type, e.target.checked)} hint={t(`notifications.hint_${type}`)}>
               {t(`notifications.type_${type}`)}
             </Checkbox>
           ))}
-        </fieldset>
+        </FieldGroup>
         <MutedProjects listed={listed} muted={draft.mutedProjects ?? listed} onChange={mute} />
         <SelectField measure="full" label={t("notifications.language")} value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value === "ru" ? "ru" : "en" })}>
           <option value="en">English</option>
@@ -112,16 +112,12 @@ function MutedProjects({ listed, muted, onChange }: { listed: string[]; muted: s
   // A project the user has left is shown by its id; while the names load, an ellipsis instead of an opaque id.
   const name = (id: string) => (projects.data ? (projects.data.find((p) => p.id === id)?.name ?? id) : "…");
   return (
-    <fieldset className="checkbox-list" aria-describedby="muted-projects-hint">
-      <legend>{t("notifications.mutedLegend")}</legend>
-      <p id="muted-projects-hint" className="field-hint">
-        {listed.length === 0 ? t("notifications.mutedNone") : t("notifications.mutedHint")}
-      </p>
+    <FieldGroup layout="spaced" legend={t("notifications.mutedLegend")} hint={listed.length === 0 ? t("notifications.mutedNone") : t("notifications.mutedHint")}>
       {listed.map((id) => (
         <Checkbox key={id} checked={muted.includes(id)} onChange={(e) => onChange(id, e.target.checked)}>
           {name(id)}
         </Checkbox>
       ))}
-    </fieldset>
+    </FieldGroup>
   );
 }

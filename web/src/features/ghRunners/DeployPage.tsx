@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -34,6 +35,7 @@ import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
+import { StepPanel, Steps } from "../../ui/Wizard";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -145,38 +147,7 @@ export function DeployPage() {
 
 function StepList({ current }: { current: Step }) {
   const { t } = useTranslation();
-  const at = STEPS.indexOf(current);
-  return (
-    <ol className="gh-steps" aria-label={t("ghDeploy.stepsLabel")}>
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={s === current ? "step" : undefined} data-done={i < at || undefined}>
-          <span className="gh-step-number" aria-hidden="true">
-            {i + 1}
-          </span>
-          <span>{t(`ghDeploy.step_${s}`)}</span>
-          {i < at && <span className="visually-hidden">{t("ghDeploy.stepDone")}</span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A step's panel: a region named by its heading, which takes focus when the step opens (not on page load). */
-function StepPanel({ title, focus, footer, children }: { title: string; focus: boolean; footer?: ReactNode; children: ReactNode }) {
-  const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (focus) heading.current?.focus();
-  }, [focus]);
-  return (
-    <section className="card gh-step" aria-labelledby={id}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
-      {children}
-      {footer}
-    </section>
-  );
+  return <Steps label={t("ghDeploy.stepsLabel")} doneText={t("ghDeploy.stepDone")} current={current} steps={STEPS.map((id) => ({ id, label: t(`ghDeploy.step_${id}`) }))} />;
 }
 
 function Nav({ onBack, onNext }: { onBack?: () => void; onNext: () => void }) {
@@ -328,7 +299,6 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
   const repos = useRepositories(deferred);
   const refresh = useRefreshRepositories();
   const [refreshed, setRefreshed] = useState(false);
-  const errId = useId();
   const all = repos.data;
   const usableRepos = useMemo(() => (all ?? []).filter((r) => r.private && !r.archived), [all]);
   const hidden = (all?.length ?? 0) - usableRepos.length;
@@ -370,14 +340,8 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
           {sync}
         </>
       ) : (
-        <fieldset className="gh-repos" aria-describedby={error ? errId : undefined} aria-invalid={error ? true : undefined}>
-          <legend>{t("ghDeploy.repository")}</legend>
-          {error && (
-            <p id={errId} className="field-error">
-              {error}
-            </p>
-          )}
-          <ul>
+        <FieldGroup legend={t("ghDeploy.repository")} error={error}>
+          <ul className="gh-repos">
             {page.map((r, i) => (
               <li key={r.id}>
                 <Radio
@@ -404,7 +368,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
             )}
             {sync}
           </div>
-        </fieldset>
+        </FieldGroup>
       )}
       {hidden > 0 && <p className="muted small">{t("ghDeploy.publicHidden", { count: hidden })}</p>}
       <p className="muted small">{t("ghDeploy.repoPermissionHint")}</p>
@@ -528,15 +492,14 @@ function RunnersStep({
             />
           </div>
           <p className="muted small">{t("ghDeploy.restartPolicy")}</p>
-          <fieldset className="gh-radios">
-            <legend>{t("ghDeploy.scheduleLegend")}</legend>
+          <FieldGroup legend={t("ghDeploy.scheduleLegend")}>
             <Radio name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })}>
               {t("ghDeploy.scheduleServer")}
             </Radio>
             <Radio name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })}>
               {t("ghDeploy.scheduleOwn")}
             </Radio>
-          </fieldset>
+          </FieldGroup>
           {extra.scheduleOn && (
             <>
               <ScheduleEditor
@@ -572,8 +535,7 @@ function DockerModeChoice({
   const { t } = useTranslation();
   const profile = (m: DockerMode) => modes?.modes.find((x) => x.mode === m);
   return (
-    <fieldset className="gh-modes">
-      <legend>{t("ghDeploy.dockerMode")}</legend>
+    <FieldGroup legend={t("ghDeploy.dockerMode")}>
       {MODES.map((m) => {
         const p = profile(m);
         const unavailable = p ? !p.available : false;
@@ -594,7 +556,7 @@ function DockerModeChoice({
           </Checkbox>
         </div>
       )}
-    </fieldset>
+    </FieldGroup>
   );
 }
 

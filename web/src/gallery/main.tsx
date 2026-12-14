@@ -5,8 +5,10 @@ import "@fontsource-variable/jetbrains-mono/wght.css";
 import { createInstance } from "i18next";
 import { createRoot } from "react-dom/client";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import { MemoryRouter } from "react-router";
 import { readLaunch } from "../features/telegram/webapp";
 import { resources } from "../i18n/resources";
+import { NotifyProvider } from "../ui/notify";
 import { Gallery } from "./Gallery";
 import { drawStates } from "./states";
 
@@ -18,6 +20,10 @@ await i18n.use(initReactI18next).init({ resources, lng: (localStorage.getItem(LO
 drawStates();
 createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={i18n}>
-    <Gallery />
+    <MemoryRouter>
+      <NotifyProvider>
+        <Gallery />
+      </NotifyProvider>
+    </MemoryRouter>
   </I18nextProvider>,
 );

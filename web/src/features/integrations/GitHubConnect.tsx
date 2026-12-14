@@ -12,6 +12,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useFieldErrors } from "../../ui/form";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
@@ -112,14 +113,13 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
       <form noValidate onSubmit={onSubmit} aria-label={t("githubConnect.form")} className="card form-card github-connect">
         <p>{t("githubConnect.intro")}</p>
         <FormAlert message={error} />
-        <fieldset>
-          <legend>{t("githubConnect.account")}</legend>
+        <FieldGroup legend={t("githubConnect.account")}>
           {(["personal", "organization"] as const).map((a) => (
             <Radio key={a} name="github-account" value={a} checked={account === a} onChange={() => setAccount(a)}>
               {t(`githubConnect.account_${a}`)}
             </Radio>
           ))}
-        </fieldset>
+        </FieldGroup>
         {account === "organization" && (
           <TextField
             ref={register("organization")}

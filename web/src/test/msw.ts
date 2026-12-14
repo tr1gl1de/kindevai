@@ -100,6 +100,9 @@ export const handlers = [
   http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
   // KIN-133: external share links are off unless a test says otherwise.
   http.get("/api/tasks/:id/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "shares_disabled" })),
+  // KIN-368: what a new task or card may carry.
+  http.get("/api/attachments/limits", () =>
+    HttpResponse.json({ files: true, maxFileBytes: 20 << 20, maxTotalBytes: 50 << 20, maxFiles: 10, maxDescription: 12 << 10, finishedGraceSec: 3600, failedGraceSec: 604_800, maxAgeDays: 30 })),
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
   ),

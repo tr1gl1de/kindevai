@@ -152,9 +152,9 @@ describe("task list", () => {
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument(); // the form opens on demand (KIN-182)
     const open = await screen.findByRole("button", { name: "New task" });
     await user.click(open);
-    expect(screen.getByLabelText("Title")).toHaveFocus();
+    expect(await screen.findByLabelText("Title")).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Create task" }));
-    expect(screen.getByLabelText("Title")).toHaveAccessibleDescription("Fill in this field.");
+    expect(screen.getByLabelText("Title")).toHaveAccessibleDescription("Enter a title.");
     expect(screen.getByLabelText("Title")).toHaveFocus();
     await fill(user, screen.getByLabelText("Title"), "Try it");
     await user.click(screen.getByRole("button", { name: "Create task" }));
@@ -174,7 +174,7 @@ describe("task list", () => {
     await renderApp("/tasks");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "New task" }));
-    await fill(user, screen.getByLabelText("Title"), "Try it");
+    await fill(user, await screen.findByLabelText("Title"), "Try it");
     await user.click(screen.getByRole("button", { name: "Create task" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The project's board is full.");
     expect(screen.getByLabelText("Title")).toHaveValue("Try it");
@@ -197,7 +197,7 @@ describe("task list", () => {
     await renderApp("/tasks");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "New task" }));
-    const form = screen.getByRole("region", { name: "New task" });
+    const form = screen.getByRole("dialog", { name: "New task" });
     const field = await within(form).findByLabelText("Start in repository");
     expect(field).toHaveDisplayValue("Default: acme/web");
     await fill(user, within(form).getByLabelText("Title"), "Fix the footer");
@@ -215,7 +215,7 @@ describe("task list", () => {
   });
 
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.
-  it("offers New task in the page header, above the list, and opens the form there", async () => {
+  it("offers New task in the page header, above the list, and opens the form over it", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha, beta])),
@@ -229,15 +229,14 @@ describe("task list", () => {
     const open = screen.getByRole("button", { name: "New task" });
     const before = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     expect(before(open, table)).toBe(true);
-    expect(screen.queryByRole("region", { name: "New task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "New task" })).not.toBeInTheDocument();
     await user.click(open);
-    const form = screen.getByRole("region", { name: "New task" });
-    expect(before(form, table)).toBe(true);
-    expect(within(form).getByLabelText("Title")).toHaveFocus();
+    const form = screen.getByRole("dialog", { name: "New task" });
+    expect(await within(form).findByLabelText("Title")).toHaveFocus();
     expect(within(form).getByLabelText("Project")).toHaveDisplayValue("Beta"); // the filtered project
     await expectAccessible(container);
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("region", { name: "New task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "New task" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();
   });
 

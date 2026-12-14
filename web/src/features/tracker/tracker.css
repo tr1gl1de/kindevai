@@ -321,21 +321,9 @@
   margin-inline-start: auto;
 }
 
-/* ---- quick create */
+/* ---- a new card */
 .board-add {
   justify-content: flex-start;
-  width: 100%;
-}
-.board-create {
-  display: grid;
-  gap: var(--space-8);
-}
-.board-create label {
-  font-weight: 600;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}
-.board-create input {
   width: 100%;
 }
 

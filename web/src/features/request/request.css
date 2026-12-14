@@ -1,0 +1,58 @@
+/* A new task or card (KIN-369). It is as wide as its place: nothing here asks how wide the window is. */
+.request-form {
+  container: request / inline-size;
+  display: grid;
+  gap: var(--space-16);
+}
+.request-form > * {
+  min-width: 0;
+  margin: 0;
+}
+.request-form .field {
+  margin: 0;
+}
+.request-restored {
+  padding: var(--space-8) var(--space-12);
+  border-left: 4px solid var(--accent);
+}
+.request-what {
+  position: relative;
+  display: grid;
+  gap: var(--space-8);
+}
+.request-what textarea {
+  min-height: 12rem;
+  resize: vertical;
+}
+/* Beside the label where there is room. */
+@container request (min-width: 440px) {
+  .request-what .segmented {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  .request-what .field > label,
+  .request-preview > .request-label {
+    min-height: var(--tap);
+    align-content: center;
+  }
+}
+.request-label {
+  margin: 0 0 var(--space-4);
+  font-weight: 600;
+}
+.request-preview {
+  min-height: 12rem;
+  overflow-wrap: anywhere;
+}
+.request-limits {
+  margin: var(--space-8) 0 0;
+}
+.request-next {
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--border);
+}
+.request-left {
+  flex: 1 1 100%;
+  margin: 0;
+}

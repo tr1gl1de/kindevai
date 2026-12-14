@@ -30,7 +30,7 @@ import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
 import { useCardMotion, useChangedCards } from "./motion";
-import { QuickCreate } from "./QuickCreate";
+import { AddCard } from "./AddCard";
 import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
 import { dragIcon } from "../../../ui/icons";
@@ -600,7 +600,7 @@ function BoardColumnView({
         </div>
       )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
+      {editable && column.category !== "done" && <AddCard projectId={projectId} column={column} onCreated={onCreated} />}
     </section>
   );
 }

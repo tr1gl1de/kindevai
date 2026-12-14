@@ -198,8 +198,8 @@ describe("New task by its address", () => {
     await user.keyboard("{Enter}");
     const title = await screen.findByRole("textbox", { name: "Title" });
     await waitFor(() => expect(title).toHaveFocus());
-    const form = title.closest("form")!;
-    expect(within(form).getByRole("combobox")).toHaveValue("p1");
+    const form = screen.getByRole("dialog", { name: "New task" });
+    expect(within(form).getByRole("combobox", { name: "Project" })).toHaveValue("p1");
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();

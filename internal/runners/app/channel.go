@@ -13,6 +13,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
+	"github.com/tr1gl1de/kindevai/internal/platform/thoughts"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
@@ -118,6 +119,8 @@ type Channel struct {
 	Agents     AgentCommands
 	Executions Executions
 	Reconciler Reconciler // optional
+	// AttemptEnded, if set, hears of every attempt's end its runner reported, after the commit (KIN-371).
+	AttemptEnded func(runnerID, step string, fence int64)
 	// Scope, if set, checks every workspace.changes report of a current attempt (KIN-51).
 	Scope ScopeChecker
 	// Prepare, if set, transforms a command's stored body right before it is sent on the runner's authenticated
@@ -433,6 +436,9 @@ func (c *Channel) event(ctx context.Context, s Session, e protocol.Event) error 
 		return nil
 	}
 	c.committed(sig)
+	if c.AttemptEnded != nil && protocol.TerminalEvent(e.Kind) {
+		c.AttemptEnded(s.RunnerID, e.Step, e.Fence)
+	}
 	if ack > 0 {
 		return s.Send(ctx, protocol.TypeEventAck, protocol.Ack{Epoch: e.Epoch, Seq: ack})
 	}
@@ -673,7 +679,11 @@ func redactBody(kind string, body json.RawMessage) json.RawMessage {
 		if body == nil || json.Unmarshal(body, &o) != nil {
 			return nil
 		}
-		red := redact.Lines(o.Data)
+		red := o.Data
+		if o.Stream == "stdout" { // KIN-371: an older runner leaves the CLI's thinking in; it is never stored
+			red = thoughts.StripOutput(red)
+		}
+		red = redact.Lines(red)
 		if red == o.Data {
 			return body
 		}

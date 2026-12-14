@@ -41,6 +41,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/attachments"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/livethoughts"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/mockagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/outputs"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/process"
@@ -480,6 +481,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	defer usage.Close()
 	strict := strictEgress(d, exe, logger)            // KIN-31: strict profiles run only in a verified sandbox
 	wireAgents(x, d, agents, strict, exits, *ciFlag)  // before Recover: adopted attempts get their CLI and adapter back (KIN-81)
+	x.Thoughts = &sessionapp.Thoughts{}               // KIN-371: the CLIs' thinking, live only
 	wireAttachments(x, controlplane.New(), en.Server) // KIN-124 chat attachments into the attempt's state directory
 	wireOutputs(x, controlplane.New(), en.Server)     // KIN-132 agent artifacts back to the Control Plane
 	if err := x.Recover(ctx); err != nil {
@@ -533,7 +535,8 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	metrics := &hostmetrics.Collector{Source: procfs.New()}
 	go func() { _ = metrics.Run(ctx) }()
 	handlers := []app.LinkHandler{ch, rep, networkLink{agent}, exits, mirrorsLink{pruner}, terminal,
-		&hostmetrics.Reporter{Source: metrics}, cliReports}
+		&hostmetrics.Reporter{Source: metrics}, cliReports,
+		&livethoughts.Link{Source: x.Thoughts, Busy: livethoughts.BusySpool(ch.Spool)}}
 	if updates != nil { // KIN-232: the outcome of the last update rides on the capabilities; every connect is recorded
 		pr.Update = updates.LastResult
 		recheck = append(recheck, updates.Changed()) // KIN-257: an outcome that needs no restart is reported at once

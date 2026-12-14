@@ -69,6 +69,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err != nil {
 		return app.AgentCommand{}, err
 	}
+	if err := makeThoughtsPipe(dir); err != nil {
+		return app.AgentCommand{}, err
+	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
 		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
@@ -137,6 +140,7 @@ func (g *Agents) Follow(agent, dir string, h app.AgentFollow) (app.AgentFollower
 	if g.Usage != nil {
 		f.usage, f.observe = UsageExtractor(agent), g.Usage
 	}
+	f.thoughts.dir, f.thoughts.fd = dir, -1
 	f.out.from, f.errs.from = h.From.Stdout, h.From.Stderr
 	go f.run()
 	return f, nil
@@ -159,6 +163,7 @@ type follower struct {
 	poll    time.Duration
 	save    time.Duration
 
+	thoughts  thoughtsIn
 	out, errs tracked
 	line      []byte
 	skipping  bool
@@ -197,9 +202,13 @@ func (f *follower) closeFiles() {
 			_ = t.file.Close()
 		}
 	}
+	f.thoughts.close()
 }
 
 func (f *follower) readAll() {
+	if f.h.OnThought != nil {
+		f.thoughts.read(f.h.OnThought)
+	}
 	f.read(&f.out, StdoutFile, f.h.Stdout, f.lines)
 	f.read(&f.errs, StderrFile, f.h.Stderr, func(b []byte, _ int64) { _, _ = f.tail.Write(b) })
 }

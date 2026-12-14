@@ -263,6 +263,8 @@ type DiscussionThread struct {
 	Messages []domain.DiscussionMessage // the newest MaxDiscussionList, oldest first
 	Limits   domain.DiscussionLimits
 	CanWrite bool // p may write and the task's plan may change now
+	// Running is the attempt that works on it now (nil: none runs yet), to follow its thinking (KIN-371).
+	Running  *RunningAttempt
 	InFlight bool // an answer (or a planner run) is in progress: no new message until it ends
 	Used     int  // the task's user messages (against Limits.MaxMessagesPerPlan)
 	Session  bool // the planner's native session exists (a turn resumes it where it lives)
@@ -275,6 +277,13 @@ type DiscussionThread struct {
 	CanDeleteAttachments bool
 	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
 	Artifacts map[string][]domain.Artifact
+}
+
+// RunningAttempt names a running attempt and its AI CLI.
+type RunningAttempt struct {
+	StepID string
+	Fence  int64
+	Agent  string
 }
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
@@ -310,6 +319,9 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 		return out, err
 	}
 	out.InFlight, out.Session = inFlight, prev.Session != ""
+	if prev.State == domain.PlanningRunning {
+		out.Running = &RunningAttempt{StepID: prev.StepID(), Fence: prev.Fence, Agent: prev.Agent}
+	}
 	out.CanWrite = (p.Owner || role == RoleOwner || role == RoleProjectAdmin) && discussable(t) == nil
 	if s.attachmentsOn() == nil {
 		if out.Attachments, err = s.Attachments.MessageAttachments(ctx, t.ID); err != nil {

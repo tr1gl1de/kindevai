@@ -41,6 +41,7 @@ the authoritative list of your version.
 | `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | delete artifacts older than N days (`0` = keep with their task) |
 | `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | allow one-time/TTL share links at `<public-url>/s/<token>` |
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | also notify at 90% of a CLI usage window |
+| `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | show live what the agent of a running attempt thinks; it is never stored. `false`: runners neither send it nor ask the CLI for it |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | record runner terminal output (never input) as asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | days recordings are kept |
 

@@ -19,23 +19,29 @@ import (
 // a repository skill or agent could declare in its frontmatter. The bypass is `--dangerously-skip-permissions`, only inside
 // the strict-egress sandbox, where the repository's settings load as usual. Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash` with the safe mode's settings.
+//
+// With ShowThinking (KIN-371) the setting showThinkingSummaries asks the API for the summary of the thinking and
+// `--include-partial-messages` prints it while it is written. Checked with 2.1.347 against a local fake API: the request
+// keeps its model, effort and limits, only thinking.display changes; the API bills the same thinking tokens either way
+// and nothing for the summary. Older versions ignore an unknown setting.
 type Claude struct{}
 
 // safeSettings is the settings JSON of safe mode: no hooks run on the host, and the copies of other repositories in
-// readDirs cannot be edited (KIN-329; an "Edit" rule covers every tool that writes files).
-func safeSettings(readDirs []string) string {
+// ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool that writes files).
+func safeSettings(r domain.AgentRequest) string {
 	var s struct {
-		DisableAllHooks bool `json:"disableAllHooks"`
-		Permissions     *struct {
+		DisableAllHooks       bool `json:"disableAllHooks"`
+		ShowThinkingSummaries bool `json:"showThinkingSummaries,omitempty"`
+		Permissions           *struct {
 			Deny []string `json:"deny"`
 		} `json:"permissions,omitempty"`
 	}
-	s.DisableAllHooks = true
-	if len(readDirs) > 0 {
+	s.DisableAllHooks, s.ShowThinkingSummaries = true, r.ShowThinking
+	if len(r.ReadDirs) > 0 {
 		s.Permissions = &struct {
 			Deny []string `json:"deny"`
 		}{}
-		for _, d := range readDirs {
+		for _, d := range r.ReadDirs {
 			s.Permissions.Deny = append(s.Permissions.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
 		}
 	}
@@ -52,15 +58,21 @@ func (Claude) Name() string { return domain.AgentClaude }
 // Args builds the command line. Every value is validated by domain.AgentRequest.Check.
 func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
+	if r.ShowThinking {
+		args = append(args, "--include-partial-messages")
+	}
 	switch p {
 	case domain.PermissionsBypass:
 		args = append(args, "--dangerously-skip-permissions")
+		if r.ShowThinking {
+			args = append(args, "--settings", `{"showThinkingSummaries":true}`)
+		}
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings(r.ReadDirs))
+			"--settings", safeSettings(r))
 	default:
-		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r.ReadDirs))
+		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r))
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree
 		args = append(args, "--add-dir", d)

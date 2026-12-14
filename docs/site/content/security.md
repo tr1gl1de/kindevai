@@ -66,19 +66,21 @@ without root:
 
 Off by default. Only the Owner turns it on, per project, with a step-up; both directions are in the audit log. While it is on,
 the agent of one repository gets copies of others: the planner and the plan chat those of the project (up to 20), a step only
-those its approved plan names. **The AI provider (Claude or Codex) therefore sees their code.**
+those its approved plan names for it or changes in other steps. **The AI provider (Claude or Codex) therefore sees their code.**
 
 On every machine:
 
 - The server checks the switch and the project's list of repositories each time it issues a key. A repository of another
   project is refused, whatever the GitHub App can see.
-- The key is separate, for one repository, and can only read its contents. The runner holds it in memory while git fetches;
-  the agent never gets it. Keys that can write stay limited to the repository of the step.
+- The key is separate, for one repository, and can only read its contents. The runner holds it in memory and does
+  not hand it to the agent. Keys that can write stay limited to the repository of the step.
 - The copy holds the files of the integration branch and nothing else: no `.git`, so no remote, hooks or git settings; no
   links, no submodules, no executable files; large-file (LFS) pointers stay pointers. `CLAUDE.md`, `AGENTS.md`, `.claude`,
-  `.codex`, `.mcp.json` and the like are left out, so they cannot give the agent orders.
+  `.codex`, `.mcp.json` and the like are left out, so no AI program loads them as instructions. **Any other file is still text the agent
+  reads**: a README can try to talk it into something. The agent is told that it is data; scope check, review and CI decide.
 - The copy is deleted when the attempt ends, also after a crash of the runner. Limits: 512 MB and 100,000 files per
-  repository, 1 GB per attempt, five minutes for all of them, and never below the free space a workspace needs.
+  repository, 1 GB and 200,000 files per attempt, five minutes for all of them. Nothing is copied when the disk is below the
+  runner's `--workspace-min-free-mib`.
 - A repository that cannot be copied does not stop the task. The agent is told; the attempt's **Workspace** says why.
 
 What depends on the machine:
@@ -86,7 +88,7 @@ What depends on the machine:
 | | Strict sandbox | No strict sandbox |
 |---|---|---|
 | Agent changes the copy | Impossible: mounted read-only, nothing in it can be run directly | Write-protected, but the agent has the same user and could lift that. The change goes nowhere |
-| Agent reads something else on the machine | Hidden | Possible, as [without the switch](#sandbox): whatever the runner's user can read, including copies of other running attempts |
+| Agent reads something else on the machine | Hidden | Possible, as [without the switch](#sandbox): whatever the runner's user can read, including copies of other running attempts and, while the runner fetches or runs, a key it holds |
 | Agent pushes to another repository | No key and no way out except the allowlist | No key from Kindevai. A GitHub sign-in saved for the runner's user would work: do not keep one there |
 
 A machine whose runner is too old works as before, without the copies; the project's page says so.

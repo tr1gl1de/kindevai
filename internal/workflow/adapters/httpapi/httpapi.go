@@ -316,7 +316,7 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 	p := rev.Plan()
 	v := &RevisionView{Number: rev.Number(), Hash: rev.Hash(), Risk: string(rev.Risk()), Summary: p.Summary,
 		MaxParallel: p.MaxParallel, Steps: make([]PlanStepView, 0, len(p.Steps)), Contracts: orEmpty(p.Contracts),
-		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), CreatedBy: rev.CreatedBy(),
+		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{}, CreatedBy: rev.CreatedBy(),
 		CreatedAt: rev.CreatedAt()}
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),

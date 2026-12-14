@@ -241,7 +241,8 @@ func revisionView(r app.RevisionRef) RevisionView {
 	v := RevisionView{Number: r.Number, Hash: r.Hash, Risk: string(r.Risk), CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt,
 		Plan: PlanView{Summary: r.Plan.Summary, Risk: string(r.Plan.Risk), MaxParallel: r.Plan.MaxParallel,
 			Steps: make([]StepView, 0, len(r.Plan.Steps)), Tests: orEmpty(r.Plan.Tests),
-			Contracts: orEmpty(r.Plan.Contracts), Migrations: orEmpty(r.Plan.Migrations), Docs: orEmpty(r.Plan.Docs)}}
+			Contracts: orEmpty(r.Plan.Contracts), Migrations: orEmpty(r.Plan.Migrations), Docs: orEmpty(r.Plan.Docs),
+			Repositories: []PlanRepositoryView{}}}
 	for _, x := range r.Plan.Repositories {
 		v.Plan.Repositories = append(v.Plan.Repositories, PlanRepositoryView{Repository: x.Name, Why: x.Why})
 	}

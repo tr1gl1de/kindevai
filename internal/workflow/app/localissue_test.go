@@ -98,6 +98,15 @@ func TestRunWithAgentRetriesOrReplacesAFinishedTask(t *testing.T) {
 	if tk, _ := e.repo.Task(t.Context(), id); tk.State != domain.TaskAnalyzing {
 		t.Fatalf("retried task %s", tk.State)
 	}
+	// KIN-325: the card names another repository meanwhile: the retry starts there.
+	e.finish(t, id, domain.TaskFailed)
+	if same, err := e.svc.StartForLocalIssue(t.Context(), LocalIssueRun{ProjectID: "p1", IssueID: "i1", IssueKey: "DEMO-3", Title: "Fix the login form",
+		Repository: "acme/web", Principal: admin}); err != nil || same != id {
+		t.Fatalf("retry elsewhere = %s, %v", same, err)
+	}
+	if tk, _ := e.repo.Task(t.Context(), id); tk.Repository != "acme/web" {
+		t.Fatalf("the retried task starts in %q", tk.Repository)
+	}
 	e.finish(t, id, domain.TaskCancelled)
 	next, err := runCard(t, e.svc)
 	if err != nil || next == id {

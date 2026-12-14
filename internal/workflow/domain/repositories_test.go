@@ -100,16 +100,16 @@ func TestRepositoryDescriptionsAreBounded(t *testing.T) {
 	t.Parallel()
 	in := plannerInput()
 	in.Repositories = nil
-	for i := range 40 {
+	for i := range 100 {
 		in.Repositories = append(in.Repositories, RepositoryInfo{Name: fmt.Sprintf("acme/service-%d", i), Role: "service", Description: strings.Repeat("я", 500)})
 	}
 	in.Start = "acme/service-0"
 	in.Context.IssueText = strings.Repeat("issue ", MaxContextIssueText)
 	p := PlannerPrompt(in)
-	if len(p) > MaxPromptBytes || !strings.Contains(p, "acme/service-39") || !strings.Contains(p, "## Output") || !strings.Contains(p, "issue issue") {
+	if len(p) > MaxPromptBytes || !strings.Contains(p, "acme/service-99") || !strings.Contains(p, "## Output") || !strings.Contains(p, "issue issue") {
 		t.Fatalf("%d bytes, or something essential was cut", len(p))
 	}
-	if n := len(repositoriesBlock(in.Repositories, in.Start)); n > maxRepositoriesText+40*60 {
+	if n := len(repositoriesBlock(in.Repositories, in.Start)); n > maxRepositoriesText+100*60 {
 		t.Fatalf("the list takes %d bytes", n)
 	}
 }

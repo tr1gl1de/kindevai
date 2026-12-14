@@ -32,20 +32,30 @@ const (
 	spokenMark  = "SPOKEN-MARK-77d0"  // in what the agent says: it must be found, so that the search is known to work
 )
 
-// thinkingCLI is a fake Claude Code: it thinks (the shapes of 2.1.347), waits for the file release, thinks again,
-// speaks and ends.
-const thinkingCLI = `#!/bin/sh
+// The fake CLIs print all they think in every shape and what they say, then wait for the file RELEASE, so that the search
+// meets a running attempt with everything already written; Claude's shapes are those of 2.1.347, Codex's of its source.
+const (
+	fakeClaude = `#!/bin/sh
 cat > /dev/null
 s='"session_id":"2e09f582-b226-4d32-b186-82390622e9ce","parent_tool_use_id":null'
 delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"%s"}},%s}\n' "$1" "$s"; }
 printf '{"type":"system","subtype":"init","model":"opus","claude_code_version":"2.1.347",%s}\n' "$s"
-delta 'First THOUGHT-MARK-91c2\n'
+delta 'First THOUGHT-MARK-91c2\\n'
+printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"First THOUGHT-MARK-91c2","signature":"x"},{"type":"text","text":"SPOKEN-MARK-77d0"}]},%s}\n' "$s"
+printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Second THOUGHT-MARK-91c2"}]},%s}\n' "$s"
 i=0; while [ ! -e "RELEASE" ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done
-delta 'Second THOUGHT-MARK-91c2'
-printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"First THOUGHT-MARK-91c2 Second THOUGHT-MARK-91c2","signature":"x"},{"type":"text","text":"SPOKEN-MARK-77d0"}]},%s}\n' "$s"
-printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Third THOUGHT-MARK-91c2"}]},%s}\n' "$s"
 printf '{"type":"result","subtype":"success","is_error":false,"result":"done","num_turns":1,"usage":{"input_tokens":1,"output_tokens":1},%s}\n' "$s"
+printf '{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"Cut THOUGHT-MARK-91c2'
 `
+	fakeCodex = `#!/bin/sh
+cat > /dev/null
+echo '{"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}'
+echo '{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**THOUGHT-MARK-91c2**"}}'
+echo '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"SPOKEN-MARK-77d0"}}'
+i=0; while [ ! -e "RELEASE" ] && [ $i -lt 1200 ]; do sleep 0.1; i=$((i+1)); done
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'
+`
+)
 
 type syncBuf struct {
 	mu sync.Mutex
@@ -86,18 +96,31 @@ func filesWith(t *testing.T, dir, s string) []string {
 // export, neither while the attempt runs nor after it.
 func TestLiveThinkingIsShownAndStoredNowhere(t *testing.T) {
 	t.Parallel()
+	for _, c := range []struct {
+		name, agent, script string
+		cancel              bool
+	}{{"claude", "claude", fakeClaude, false}, {"codex", "codex", fakeCodex, false}, {"cancelled", "claude", fakeClaude, true}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			thinkingStoredNowhere(t, c.agent, c.script, c.cancel)
+		})
+	}
+}
+
+func thinkingStoredNowhere(t *testing.T, agent, script string, cancel bool) {
+	t.Helper()
 	e2eSlot(t)
 	logs := &syncBuf{}
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cpDir, runDir, bin := newDataDir(t), t.TempDir(), t.TempDir()
 	releaseFile := filepath.Join(bin, "release")
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(strings.Replace(thinkingCLI, "RELEASE", releaseFile, 1)), 0o700); err != nil { //nolint:gosec // executable fake CLI
+	if err := os.WriteFile(filepath.Join(bin, agent), []byte(strings.Replace(script, "RELEASE", releaseFile, 1)), 0o700); err != nil { //nolint:gosec // executable fake CLI
 		t.Fatal(err)
 	}
 	pool := &onePool{}
 	cp := startCPTuned(t, cpDir, "127.0.0.1:0", nil, &e2eClock{}, logger,
 		func(inst *bootstrap.Installation, wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel) {
-			wf.Runners, wf.Agents = pool, plannerRouter{agent: "claude"}
+			wf.Runners, wf.Agents = pool, plannerRouter{agent: agent}
 			wf.Planning, wf.Discussion = workflowdb.New(inst.DB), workflowdb.New(inst.DB)
 			wireThoughts(wf, gw, ch, logger)
 		})
@@ -106,8 +129,12 @@ func TestLiveThinkingIsShownAndStoredNowhere(t *testing.T) {
 	startRunnerTuned(t, runDir, cp.addr, id, key, nil, nil, nil, 0, func(x *sessionapp.Executor, ch *connapp.Channel) []connapp.LinkHandler {
 		x.Logger, ch.Logger = logger, logger
 		x.Thoughts = thoughts
-		x.Agents = &cliagent.Agents{Poll: 5 * time.Millisecond, Adapters: map[string]*cliagent.Adapter{"claude": {
-			Dialect: cliagent.Claude{}, Config: cliagent.Config{Binary: filepath.Join(bin, "claude"), Home: t.TempDir()}}}}
+		dialect, err := cliagent.DialectFor(agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.Agents = &cliagent.Agents{Poll: 5 * time.Millisecond, Adapters: map[string]*cliagent.Adapter{agent: {
+			Dialect: dialect, Config: cliagent.Config{Binary: filepath.Join(bin, agent), Home: t.TempDir()}}}}
 		return []connapp.LinkHandler{&livethoughts.Link{Source: thoughts, Every: 10 * time.Millisecond}}
 	})
 	waitFor(t, "the grant", func() (bool, string) { return thoughts.Wanted(), "not granted" })
@@ -153,9 +180,18 @@ func TestLiveThinkingIsShownAndStoredNowhere(t *testing.T) {
 			t.Errorf("%s: the thinking is in the log", when)
 		}
 	}
+	// All was printed and is on its way: the runner's own files, its spool and the database hold what the agent said.
+	waitFor(t, "what the agent said", func() (bool, string) {
+		run, stored := filesWith(t, runDir, spokenMark), filesWith(t, cpDir, spokenMark)
+		return len(run) > 0 && len(stored) > 0, strings.Join(append(run, stored...), " ")
+	})
 	nowhere("while it runs")
 
-	if err := os.WriteFile(releaseFile, nil, 0o600); err != nil {
+	if cancel {
+		if _, err := cp.wf.CancelTaskAs(t.Context(), ownerP, taskID, "not needed"); err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.WriteFile(releaseFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cp.waitTask(t, taskID, func(d workflowapp.TaskDetail) bool { // "done" is no plan: the planner gives up or repeats
@@ -168,6 +204,10 @@ func TestLiveThinkingIsShownAndStoredNowhere(t *testing.T) {
 	if v, ok := cp.wf.Thinking.Thinking(step, fence, 0); ok {
 		t.Fatalf("still in memory: %+v", v)
 	}
+	waitFor(t, "the runner to forget the attempt", func() (bool, string) {
+		f := filesWith(t, filepath.Join(runDir, "attempts"), spokenMark)
+		return len(f) == 0, strings.Join(f, " ")
+	})
 	nowhere("after the end")
 	if f := filesWith(t, cpDir, spokenMark); len(f) == 0 {
 		t.Error("the search does not find what the agent said: it proves nothing")

@@ -35,6 +35,7 @@ type LiveThoughts struct {
 
 	mu      sync.Mutex
 	windows map[thoughtKey]*thoughtWindow
+	ends    int // counts Forget and End: an attempt that ended while Add checked it gets no new window
 }
 
 type thoughtKey struct {
@@ -81,11 +82,12 @@ func (l *LiveThoughts) ttl() time.Duration {
 func (l *LiveThoughts) Add(ctx context.Context, runnerID string, m protocol.Thinking) error {
 	k, now := thoughtKey{m.Step, m.Fence}, l.now()
 	l.mu.Lock()
-	w := l.windows[k]
+	w, ends := l.windows[k], l.ends
 	fresh := w != nil && w.runnerID == runnerID && now.Sub(w.checked) < protocol.ThinkingKeepaliveSeconds*time.Second
 	l.mu.Unlock()
 	if !fresh { // also now and then later: an attempt taken away from the runner is shown no further
 		if err := l.Check(ctx, runnerID, m.Step, m.Fence); err != nil {
+			l.End(runnerID, m.Step, m.Fence) // taken away from the runner: what it sent before goes too
 			return errors.Join(ErrNotTheAttempt, err)
 		}
 	}
@@ -93,7 +95,7 @@ func (l *LiveThoughts) Add(ctx context.Context, runnerID string, m protocol.Thin
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	w = l.windows[k]
-	if fresh && w == nil { // it ended meanwhile
+	if w == nil && (fresh || l.ends != ends) { // it, or another one, ended meanwhile: the next message is checked again
 		return ErrNotTheAttempt
 	}
 	if w == nil || w.runnerID != runnerID {
@@ -136,7 +138,7 @@ func (l *LiveThoughts) open(k thoughtKey, runnerID string) *thoughtWindow {
 func (l *LiveThoughts) expired(k thoughtKey, w *thoughtWindow) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.windows[k] == w {
+	if l.windows[k] == w && l.now().Sub(w.heard) >= l.ttl() { // else a message came while the timer fired
 		l.drop(k)
 	}
 }
@@ -152,6 +154,7 @@ func (l *LiveThoughts) drop(k thoughtKey) {
 func (l *LiveThoughts) Forget(step string, fence int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.ends++
 	l.drop(thoughtKey{step, fence})
 }
 
@@ -159,6 +162,7 @@ func (l *LiveThoughts) Forget(step string, fence int64) {
 func (l *LiveThoughts) End(runnerID, step string, fence int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.ends++
 	if w := l.windows[thoughtKey{step, fence}]; w != nil && w.runnerID == runnerID {
 		l.drop(thoughtKey{step, fence})
 	}

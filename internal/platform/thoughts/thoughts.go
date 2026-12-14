@@ -9,19 +9,28 @@
 //     reasoning), or empty when the summary is not asked for or the model gives none; redacted_thinking has none.
 //   - Codex, exec --json: an item of type "reasoning" with the summary, printed once it is complete, and no item when
 //     there is no summary.
+//
+// Cutting out is wider than reading: whatever calls itself thinking or reasoning goes, also in shapes no CLI prints today.
 package thoughts
 
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"regexp"
 	"strings"
 )
 
-// Piece is a part of the thinking. Start: a new thought begins with it. Hidden: the model thought, but the CLI gave no
-// text for it.
+// Piece is a part of the thinking. Start: a new thought begins with it; End: the thought is complete. Whole: it is a
+// thought by itself, not a piece of the one that is being written (More: its next part follows). Gap: something before
+// it was lost. Hidden: the model thought, but the CLI gave no text for it.
 type Piece struct {
 	Text   string `json:"x,omitempty"`
 	Start  bool   `json:"s,omitempty"`
+	End    bool   `json:"e,omitempty"`
+	Whole  bool   `json:"w,omitempty"`
+	More   bool   `json:"m,omitempty"`
+	Gap    bool   `json:"g,omitempty"`
 	Hidden bool   `json:"h,omitempty"`
 }
 
@@ -34,12 +43,10 @@ type block struct {
 func (b block) isThinking() bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
 
 type line struct {
-	Type    string          `json:"type"`
-	Subtype string          `json:"subtype"`
-	Parent  *string         `json:"parent_tool_use_id"`
-	Error   json.RawMessage `json:"error"`
+	Type    string  `json:"type"`
+	Parent  *string `json:"parent_tool_use_id"`
 	Message *struct {
-		Content []json.RawMessage `json:"content"`
+		Content json.RawMessage `json:"content"`
 	} `json:"message"`
 	Event *struct {
 		Type  string `json:"type"`
@@ -48,7 +55,16 @@ type line struct {
 	Item *block `json:"item"`
 }
 
-var marks = [][]byte{[]byte("thinking"), []byte("reasoning"), []byte("stream_event")}
+// NotStored stands for thinking that was quoted in something else (a tool that printed a CLI's session file).
+const NotStored = "[not stored]"
+
+var (
+	marks = [][]byte{[]byte("thinking"), []byte("reasoning"), []byte("stream_event"), []byte("summary_text")}
+	// prefix is what may stand before a line's JSON: a byte order mark, terminal sequences.
+	prefix = regexp.MustCompile(`^(?:\x{FEFF}|\x1b\[[0-9;?]*[A-Za-z]|\s)+`)
+	// quoted finds thinking in the text of a session file of Claude Code or Codex.
+	quoted = regexp.MustCompile(`("thinking"\s*:\s*"|"type"\s*:\s*"summary_text"\s*,\s*"text"\s*:\s*")(?:[^"\\]|\\.)+`)
+)
 
 func marked(b []byte) bool {
 	for _, m := range marks {
@@ -59,28 +75,123 @@ func marked(b []byte) bool {
 	return false
 }
 
+// names reports a type that is thinking by its name: thinking_delta, agent_reasoning, item.reasoning.delta, …
+func names(typ any) bool {
+	t, _ := typ.(string)
+	return strings.Contains(t, "thinking") || strings.Contains(t, "reasoning")
+}
+
 // Strip returns the line of a CLI's output without its thinking: unchanged, rewritten, or nil when nothing else is in it.
 // A line that looks like thinking but cannot be read (cut off when the CLI was killed) is dropped: never kept unsure.
 func Strip(b []byte) []byte {
-	kept, _, _ := split(b)
-	return kept
+	if !marked(b) && !cutThinking(b) {
+		return b
+	}
+	text := prefix.ReplaceAll(b, nil)
+	if len(text) == 0 || text[0] != '{' && text[0] != '[' {
+		if cutThinking(text) {
+			return nil
+		}
+		return b // no JSON: not a CLI's event
+	}
+	dec := json.NewDecoder(bytes.NewReader(text))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || !atEnd(dec) {
+		if marked(text) {
+			return nil
+		}
+		return b
+	}
+	if top, ok := v.(map[string]any); ok && (top["type"] == "stream_event" || names(top["type"]) || names(top["subtype"])) {
+		return nil // partial messages repeat what comes complete; thinking_tokens is a running count
+	}
+	s := scrubber{}
+	v = s.value(v)
+	if !s.changed {
+		return b
+	}
+	if top, _ := v.(map[string]any); s.hollow && top["error"] == nil { // an error's message stays
+		return nil
+	}
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // as the CLI wrote it
+	if enc.Encode(v) != nil {
+		return nil
+	}
+	return out.Bytes()
+}
+
+func atEnd(dec *json.Decoder) bool {
+	_, err := dec.Token()
+	return err == io.EOF //nolint:errorlint // Token returns io.EOF itself
+}
+
+// scrubber takes the thinking out of a decoded line.
+type scrubber struct {
+	changed bool
+	hollow  bool // the thinking was all there was to say: the rest is only its frame
+}
+
+func (s *scrubber) value(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		s.object(v)
+	case []any:
+		return s.list(v)
+	case string:
+		if quoted.MatchString(v) {
+			s.changed = true
+			return quoted.ReplaceAllString(v, "${1}"+NotStored)
+		}
+	}
+	return v
+}
+
+func isThinking(v any) bool {
+	m, ok := v.(map[string]any)
+	return ok && names(m["type"])
+}
+
+func (s *scrubber) object(m map[string]any) {
+	for k, v := range m {
+		if k == "input" && m["type"] == "tool_use" {
+			continue // what the agent passes to a tool is its work, whatever it calls it
+		}
+		_, text := v.(string)
+		if isThinking(v) || text && v != "" && (k == "thinking" || strings.HasPrefix(k, "reasoning")) {
+			delete(m, k)
+			s.changed, s.hollow = true, s.hollow || !text
+			continue
+		}
+		m[k] = s.value(v)
+	}
+}
+
+func (s *scrubber) list(l []any) any {
+	out := make([]any, 0, len(l))
+	for _, v := range l {
+		if !isThinking(v) {
+			out = append(out, s.value(v))
+		}
+	}
+	if len(out) < len(l) {
+		s.changed = true
+		s.hollow = s.hollow || len(out) == 0
+	}
+	return out
 }
 
 // StripOutput is Strip for a chunk of recorded output: lines, perhaps with the first and the last one cut. Best effort
 // for output whose runner did not cut the thinking out itself: of a thinking message longer than a chunk only the
-// beginning is found.
+// beginning and the end are found.
 func StripOutput(s string) string {
-	if !marked([]byte(s)) {
-		return s
-	}
 	var out strings.Builder
 	for l := range strings.Lines(s) {
 		b := []byte(l)
-		if !json.Valid(b) {
-			if !strings.HasPrefix(l, `{"type":"assistant"`) && !strings.HasPrefix(l, `{"type":"item.`) ||
-				!strings.Contains(l, `{"type":"thinking"`) && !strings.Contains(l, `"type":"reasoning"`) {
-				out.WriteString(l)
-			}
+		if text := bytes.TrimSpace(b); len(text) > 0 && text[0] == '{' && !json.Valid(text) && !cutThinking(text) {
+			out.Write(b) // the beginning of something else
 			continue
 		}
 		out.Write(Strip(b))
@@ -88,94 +199,15 @@ func StripOutput(s string) string {
 	return out.String()
 }
 
-// split is Strip and the line as read (ok false: not a line that concerns thinking).
-func split(b []byte) (kept []byte, l line, ok bool) {
-	text := bytes.TrimSpace(b)
-	if len(text) == 0 || text[0] != '{' || !marked(text) {
-		return b, l, false
+// cutThinking recognises the beginning or the end of a thinking message that was cut in two.
+func cutThinking(b []byte) bool {
+	has := func(s string) bool { return bytes.Contains(b, []byte(s)) }
+	if len(b) == 0 || b[0] != '{' {
+		return has(`","signature":"`)
 	}
-	if json.Unmarshal(text, &l) != nil {
-		return nil, line{}, false
-	}
-	switch l.Type {
-	case "stream_event": // partial messages: the complete ones follow
-		return nil, l, true
-	case "system":
-		if l.Subtype == "thinking_tokens" { // a running count, several a second
-			return nil, l, true
-		}
-		return b, l, false
-	case "assistant":
-		kept, ok = stripMessage(b, l)
-		return kept, l, ok
-	case "item.started", "item.updated", "item.completed":
-		if l.Item != nil && l.Item.Type == "reasoning" {
-			return nil, l, true
-		}
-		return b, l, false
-	case "user", "result":
-		return b, l, false
-	}
-	// A type this package does not know: kept unless it carries a block of thinking.
-	compact := bytes.ReplaceAll(text, []byte(" "), nil)
-	for _, m := range []string{`"type":"thinking`, `"type":"redacted_thinking`, `"type":"reasoning`, `"thinking":"`} {
-		if bytes.Contains(compact, []byte(m)) {
-			return nil, line{}, false
-		}
-	}
-	return b, l, false
-}
-
-// stripMessage rewrites an assistant message without its thinking blocks; ok reports that it had some.
-func stripMessage(b []byte, l line) (kept []byte, ok bool) {
-	if l.Message == nil {
-		return b, false
-	}
-	rest := make([]json.RawMessage, 0, len(l.Message.Content))
-	for _, c := range l.Message.Content {
-		if bl, read := readBlock(c); read && !bl.isThinking() {
-			rest = append(rest, c)
-		}
-	}
-	if len(rest) == len(l.Message.Content) {
-		return b, false
-	}
-	if len(rest) == 0 && len(l.Error) == 0 {
-		return nil, true
-	}
-	var top, msg map[string]json.RawMessage
-	if json.Unmarshal(b, &top) != nil || json.Unmarshal(top["message"], &msg) != nil {
-		return nil, true
-	}
-	var err error
-	if msg["content"], err = encode(rest); err != nil {
-		return nil, true
-	}
-	if top["message"], err = encode(msg); err != nil {
-		return nil, true
-	}
-	out, err := encode(top)
-	if err != nil {
-		return nil, true
-	}
-	return append(out, '\n'), true
-}
-
-func readBlock(b []byte) (block, bool) {
-	var bl block
-	err := json.Unmarshal(b, &bl)
-	return bl, err == nil
-}
-
-// encode is json.Marshal that leaves <, > and & as the CLI wrote them.
-func encode(v any) ([]byte, error) {
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+	return bytes.HasPrefix(b, []byte(`{"type":"stream_event"`)) ||
+		(bytes.HasPrefix(b, []byte(`{"type":"assistant"`)) || bytes.HasPrefix(b, []byte(`{"type":"item.`))) &&
+			(has(`{"type":"thinking"`) || has(`"type":"reasoning"`))
 }
 
 // Reader reads one run's thinking. The zero value is ready.
@@ -185,16 +217,17 @@ type Reader struct {
 
 // Read returns the line without its thinking (see Strip) and the thinking in it.
 func (r *Reader) Read(b []byte) (kept []byte, ps []Piece) {
-	kept, l, ok := split(b)
-	if !ok {
+	kept = Strip(b)
+	var l line
+	if !marked(b) || json.Unmarshal(b, &l) != nil {
 		return kept, nil
 	}
 	switch {
-	case l.Event != nil:
+	case l.Type == "stream_event" && l.Event != nil:
 		return kept, r.event(l.Event.Type, l.Event.Delta)
-	case l.Message != nil:
+	case l.Type == "assistant" && l.Message != nil:
 		return kept, r.message(l)
-	case l.Item != nil && l.Type == "item.completed":
+	case l.Type == "item.completed" && l.Item != nil && l.Item.Type == "reasoning":
 		return kept, whole(l.Item.Text)
 	}
 	return kept, nil
@@ -215,24 +248,27 @@ func (r *Reader) event(kind string, delta block) []Piece {
 }
 
 func (r *Reader) message(l line) []Piece {
+	var blocks []block
+	if json.Unmarshal(l.Message.Content, &blocks) != nil {
+		return nil
+	}
 	var ps []Piece
-	for _, c := range l.Message.Content {
-		b, read := readBlock(c)
-		if !read || !b.isThinking() {
-			continue
-		}
-		if l.Parent == nil && r.streamed { // a subagent's blocks never come in pieces
+	for _, b := range blocks {
+		switch {
+		case !b.isThinking():
+		case l.Parent == nil && r.streamed: // a subagent's blocks never come in pieces
 			r.streamed = false
-			continue
+			ps = append(ps, Piece{End: true})
+		default:
+			ps = append(ps, whole(b.Thinking)...)
 		}
-		ps = append(ps, whole(b.Thinking)...)
 	}
 	return ps
 }
 
 func whole(text string) []Piece {
-	if len(bytes.TrimSpace([]byte(text))) == 0 {
+	if strings.TrimSpace(text) == "" {
 		return []Piece{{Hidden: true}}
 	}
-	return []Piece{{Text: text, Start: true}}
+	return []Piece{{Text: text, Whole: true}}
 }

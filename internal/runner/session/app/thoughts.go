@@ -32,9 +32,17 @@ type Thoughts struct {
 	next []key // the order of the next Take: each attempt gets its turn
 }
 
-// thoughtsRun is one attempt's thinking on its way out.
+// maxWholeThought bounds a thought that arrives in parts and is masked as one.
+const maxWholeThought = 64 << 10
+
+// thoughtsRun is one attempt's thinking on its way out. It is masked like the attempt's output (KIN-77) before it waits
+// here, always in whole lines: no piece, pause or other thought in between can cut a secret in two.
 type thoughtsRun struct {
-	mask *redact.Stream // masks like the attempt's output (KIN-77), then writes to buf
+	known []string
+	// The follower's goroutine only: the thought being written, masked line by line, and one that arrives in parts.
+	mask  *redact.Stream
+	whole []byte
+	skip  bool // the rest of a whole thought that lost a part or is too long
 
 	mu     sync.Mutex
 	begun  bool
@@ -52,8 +60,8 @@ func (t *Thoughts) Wanted() bool { return t != nil && t.on.Load() }
 
 // begin starts holding the attempt's thinking; known are the secret values masked in it.
 func (t *Thoughts) begin(k key, known []string) func(thoughts.Piece) {
-	r := &thoughtsRun{}
-	r.mask = redact.NewStream(r, outputIdle, known...)
+	r := &thoughtsRun{known: known}
+	r.mask = redact.NewStream(r, 0, known...) // 0: a line waits for its end, however long the model pauses
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs == nil {
@@ -89,18 +97,56 @@ func (t *Thoughts) end(k key) {
 }
 
 func (r *thoughtsRun) add(p thoughts.Piece) {
-	r.mu.Lock()
-	r.hidden = r.hidden || p.Hidden
-	begun := r.begun
-	r.begun = begun || p.Text != ""
-	r.mu.Unlock()
-	if p.Text == "" {
+	if p.Hidden {
+		r.mu.Lock()
+		r.hidden = true
+		r.mu.Unlock()
+	}
+	if p.Gap {
+		r.skip, r.whole = len(r.whole) > 0, nil
+		_ = r.mask.Flush()
+		_, _ = r.Write([]byte(thoughtsGap))
+	}
+	if p.Whole {
+		r.addWhole(p)
 		return
 	}
-	if p.Start && begun {
-		p.Text = "\n\n" + p.Text
+	if p.Start {
+		_ = r.mask.Flush()
+		r.paragraph()
 	}
 	_, _ = r.mask.Write([]byte(p.Text)) // the next writer never fails
+	if p.End {
+		_ = r.mask.Flush()
+	}
+}
+
+// addWhole masks a complete thought by itself: it may come while another one is being written.
+func (r *thoughtsRun) addWhole(p thoughts.Piece) {
+	if r.skip = r.skip || len(r.whole)+len(p.Text) > maxWholeThought; !r.skip {
+		r.whole = append(r.whole, p.Text...)
+	}
+	if p.More {
+		return
+	}
+	text := redact.Lines(string(r.whole), r.known...)
+	if r.skip {
+		text = thoughtsGap
+	}
+	r.whole, r.skip = nil, false
+	r.paragraph()
+	_, _ = r.Write([]byte(text + "\n"))
+}
+
+// paragraph sets a new thought apart from the one before.
+func (r *thoughtsRun) paragraph() {
+	r.mu.Lock()
+	begun := r.begun
+	r.begun = true
+	r.mu.Unlock()
+	if begun {
+		_, _ = r.Write([]byte("\n\n"))
+	}
 }
 
 // Write takes the masked text.

@@ -519,6 +519,13 @@ func TestAttemptThinkingAPI(t *testing.T) {
 	if c, _ := get("member", strings.Replace(path, "/attempts/", "/attempts/9", 1)); c != http.StatusNotFound {
 		t.Fatalf("another attempt: %d", c)
 	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(auth.WithPrincipal(ctx, auth.Principal{UserID: "owner", Owner: true}), http.MethodGet, path, nil)
+	mux := http.NewServeMux()
+	(&Handler{Service: svc}).Register(mux)
+	if mux.ServeHTTP(rec, req); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d, Cache-Control %q", rec.Code, rec.Header().Get("Cache-Control"))
+	}
 	if c, _ := get("member", path+"?after=x"); c == http.StatusOK {
 		t.Fatal("a position that is no number")
 	}

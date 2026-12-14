@@ -95,6 +95,29 @@ func TestThoughtsBelongToTheRunnerThatHoldsTheAttempt(t *testing.T) {
 	}
 }
 
+// An attempt taken away from its runner (cancelled, its lease lost): the next check of its thinking deletes what there is.
+func TestThoughtsOfAnAttemptTakenAwayAreDeleted(t *testing.T) {
+	t.Parallel()
+	now, stale := time.Unix(1000, 0), false
+	l := &LiveThoughts{TTL: time.Hour, Now: func() time.Time { return now }, Check: func(context.Context, string, string, int64) error {
+		if stale {
+			return errors.New("stale")
+		}
+		return nil
+	}}
+	m := protocol.Thinking{Step: "s", Fence: 1, Text: "x"}
+	if err := l.Add(t.Context(), "r1", m); err != nil {
+		t.Fatal(err)
+	}
+	now, stale = now.Add(protocol.ThinkingKeepaliveSeconds*time.Second), true
+	if err := l.Add(t.Context(), "r1", m); !errors.Is(err, ErrNotTheAttempt) {
+		t.Fatal(err)
+	}
+	if _, ok := l.View("s", 1, 0); ok {
+		t.Fatal("still there")
+	}
+}
+
 func TestThoughtsOfASilentRunnerAreDeleted(t *testing.T) {
 	t.Parallel()
 	l := &LiveThoughts{TTL: 20 * time.Millisecond, Check: func(context.Context, string, string, int64) error { return nil }}
@@ -137,10 +160,24 @@ func TestThinkingInAnOlderRunnersOutputIsNotStored(t *testing.T) {
 	data := `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"` + mark + `"}]}}` + "\n" +
 		`{"type":"item.completed","item":{"type":"reasoning","text":"` + mark + `"}}` + "\n" +
 		"kept thinking\n" +
+		`the end of ` + mark + `","signature":"c2ln"}]},"session_id":"s"}` + "\n" + // cut by the chunk before
 		`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"` + mark // cut by the chunk's end
 	body, _ := json.Marshal(protocol.Output{Stream: "stdout", Data: data})
 	var o protocol.Output
 	if err := json.Unmarshal(redactBody(protocol.EventOutput, body), &o); err != nil || o.Data != "kept thinking\n" {
 		t.Fatalf("stored %q %v", o.Data, err)
+	}
+}
+
+// The attempt ends (its page finds it over, or another session reports it) while a message of it is being checked.
+func TestThoughtsOfAnAttemptThatEndsMeanwhileAreNotKept(t *testing.T) {
+	t.Parallel()
+	l := &LiveThoughts{}
+	l.Check = func(context.Context, string, string, int64) error { l.Forget("s", 1); return nil }
+	if err := l.Add(t.Context(), "r1", protocol.Thinking{Step: "s", Fence: 1, Text: "x"}); !errors.Is(err, ErrNotTheAttempt) {
+		t.Fatalf("added: %v", err)
+	}
+	if _, ok := l.View("s", 1, 0); ok {
+		t.Fatal("a window for an attempt that ended")
 	}
 }

@@ -72,3 +72,51 @@ func TestThoughtsTakeTurns(t *testing.T) {
 		t.Fatal("nil wants thinking")
 	}
 }
+
+// A secret is masked however its thought arrives: in pieces with a pause, with another thought in between, in the parts
+// of a frame, or with a part lost (then neither half is joined to what follows).
+func TestThoughtsMaskSecretsThatArriveInPieces(t *testing.T) {
+	t.Parallel()
+	token := "ghp_" + strings.Repeat("a1B", 12)
+	const known = "correct horse battery"
+	all := func(ps ...thoughts.Piece) string {
+		th := &Thoughts{}
+		add := th.begin(key{"s", 1}, []string{known})
+		for _, p := range ps {
+			add(p)
+		}
+		var text string
+		for _, m := range th.Take() {
+			text += m.Text
+		}
+		return text
+	}
+	cut := len(token) / 2
+	for name, text := range map[string]string{
+		"interleaved": all(thoughts.Piece{Text: "main " + token[:cut], Start: true}, thoughts.Piece{Text: "sub", Whole: true},
+			thoughts.Piece{Text: token[cut:] + " end"}, thoughts.Piece{End: true}),
+		"parts": all(thoughts.Piece{Text: "x " + token[:cut], Whole: true, More: true}, thoughts.Piece{Text: token[cut:] + " end", Whole: true}),
+		"key": all(thoughts.Piece{Text: "-----BEGIN PRIVATE KEY-----\nAAAABBBBCCCC\n", Start: true},
+			thoughts.Piece{Text: "sub", Whole: true}, thoughts.Piece{Text: "DDDDEEEEFFFF\n-----END PRIVATE KEY-----\nend"}, thoughts.Piece{End: true}),
+		"known": all(thoughts.Piece{Text: "x correct horse battery end", Start: true}, thoughts.Piece{End: true}),
+	} {
+		for _, secret := range []string{token[cut:], token[:cut], "DDDDEEEE", "AAAABBBB", "horse"} {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s: %q shows %q", name, text, secret)
+			}
+		}
+		if !strings.Contains(text, "end") {
+			t.Errorf("%s: the rest is missing: %q", name, text)
+		}
+	}
+	if text := all(thoughts.Piece{Text: "x correct horse ", Start: true}); text != "" {
+		t.Errorf("an unfinished line was passed on: %q", text)
+	}
+	if text := all(thoughts.Piece{Text: "a", Start: true}, thoughts.Piece{Text: "b", Gap: true}, thoughts.Piece{End: true}); text != "a"+thoughtsGap+"b" {
+		t.Errorf("a gap is not shown: %q", text)
+	}
+	long := all(thoughts.Piece{Text: strings.Repeat("x", maxWholeThought), Whole: true, More: true}, thoughts.Piece{Text: "y", Whole: true})
+	if strings.Contains(long, "xx") || strings.Contains(long, "y") {
+		t.Errorf("%d bytes of a thought that is too long", len(long))
+	}
+}

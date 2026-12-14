@@ -15,7 +15,7 @@ func read(t *testing.T, lines ...string) (kept string, text string, hidden int) 
 		b, ps := r.Read([]byte(l + "\n"))
 		k.Write(b)
 		for _, p := range ps {
-			if p.Start {
+			if p.Start || p.Whole {
 				x.WriteString("|")
 			}
 			x.WriteString(p.Text)
@@ -61,7 +61,7 @@ func TestClaudeWithoutPartialMessages(t *testing.T) {
 	if text != "|"+marker || hidden != 2 {
 		t.Fatalf("thinking %q, hidden %d", text, hidden)
 	}
-	if want := `{"message":{"content":[{"type":"text","text":"<go>"},{"type":"tool_use","name":"Edit","input":{"a":1}}]},"type":"assistant"}` + "\n"; kept != want {
+	if want := `{"message":{"content":[{"text":"<go>","type":"text"},{"input":{"a":1},"name":"Edit","type":"tool_use"}]},"type":"assistant"}` + "\n"; kept != want {
 		t.Fatalf("kept %s", kept)
 	}
 }
@@ -92,21 +92,61 @@ func TestUnsureLinesAreDroppedAndOthersKept(t *testing.T) {
 	t.Parallel()
 	for _, l := range []string{
 		`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"` + marker, // the CLI was killed
-		`{"type":"future_kind","blocks":[{"type": "thinking", "thinking": "` + marker + `"}]}`,
+		`{"type":"stream_event","event":{"delta":{"thin` + marker,
+		marker + `","signature":"c2ln"}]}}`,
 	} {
 		if got := Strip([]byte(l)); got != nil {
 			t.Errorf("kept %s", got)
+		}
+		if got := StripOutput("a\n" + l); got != "a\n" {
+			t.Errorf("kept in a chunk: %s", got)
 		}
 	}
 	for _, l := range []string{
 		"plain text about thinking\n", "\n", "",
 		`{"type":"user","message":{"content":[{"type":"tool_result","content":"\"type\":\"thinking\" in a file"}]}}`,
-		`{"type":"result","result":"I was thinking"}`,
+		`{"type":"result","result":"I was thinking","usage":{"output_tokens_details":{"thinking_tokens":12345678901234567890}}}`,
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}`,
+		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":"x","input":{"type":"reasoning","thinking":"work"}}]}}`,
 		`{"type":"system","subtype":"init","tools":["thinking"]}`,
+		`{"type":"turn.completed","usage":{"reasoning_output_tokens":3}}`,
 	} {
 		if got := Strip([]byte(l)); string(got) != l {
 			t.Errorf("changed %q to %q", l, got)
 		}
+	}
+	if l := `{"type":"user","message":{"content":"a long file about thinking`; StripOutput(l) != l {
+		t.Error("the beginning of another long line was dropped")
+	}
+}
+
+// Shapes no CLI is known to print today: a new version must not put the thinking into the log.
+func TestOtherShapesOfThinkingAreCutOut(t *testing.T) {
+	t.Parallel()
+	for _, l := range []string{
+		`{"type":"future_kind","blocks":[{"type": "thinking", "thinking": "MARK"}]}`,
+		`{"id":"0","msg":{"type":"agent_reasoning","text":"MARK"}}`,
+		`{"type":"event_msg","payload":{"type":"agent_reasoning","text":"MARK"}}`,
+		`{"type":"item.reasoning.delta","delta":"MARK"}`,
+		`{"type":"item.completed","item":{"type":"agent_reasoning","text":"MARK"}}`,
+		`{"type":"item.completed","item":{"type":"note","reasoning":"MARK"}}`,
+		`{"type":"system","subtype":"thinking_delta","thinking":"MARK"}`,
+		`{"type":"user","message":{"content":[{"type":"thinking","thinking":"MARK"}]}}`,
+		`{"type":"user","tool_use_result":{"content":[{"type":"thinking","thinking":"MARK"},{"type":"text","text":"x"}]}}`,
+		"\ufeff" + `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"MARK"}]}}`,
+		"\x1b[0m" + `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"MARK"}]}}`,
+		`[{"type":"thinking","thinking":"MARK"}]`,
+		`{"type":"new","block":{"type":` + "\t" + `"thinking","thinking":"MARK"}}`,
+		// the agent printed a session file of Claude Code or Codex
+		`{"type":"user","message":{"content":[{"type":"tool_result","content":"{\"type\":\"thinking\",\"thinking\":\"a \\\"MARK\\\" b\",\"signature\":\"x\"}"}]}}`,
+		`{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"{\"type\":\"reasoning\",\"summary\":[{\"type\":\"summary_text\",\"text\":\"MARK\"}]}"}}`,
+	} {
+		if got := Strip([]byte(l)); strings.Contains(string(got), "MARK") {
+			t.Errorf("%s\n  left %s", l, got)
+		}
+	}
+	got := string(Strip([]byte(`{"type":"user","message":{"content":"before {\"thinking\":\"MARK\"} after"}}`)))
+	if !strings.Contains(got, "before ") || !strings.Contains(got, NotStored) || !strings.Contains(got, " after") {
+		t.Errorf("the rest of a tool's output: %s", got)
 	}
 }

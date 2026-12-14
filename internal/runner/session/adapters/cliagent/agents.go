@@ -137,6 +137,9 @@ func (g *Agents) Follow(agent, dir string, h app.AgentFollow) (app.AgentFollower
 	}
 	f := &follower{dir: dir, h: h, parser: d.Parser(), maxLine: maxLine, poll: poll, save: save,
 		stop: make(chan struct{}), done: make(chan struct{})}
+	if h.Stdout != nil { // an attempt an older agent-exec started still has the thinking in its file
+		f.raw = &splitter{next: h.Stdout, max: DefaultMaxLine}
+	}
 	if g.Usage != nil {
 		f.usage, f.observe = UsageExtractor(agent), g.Usage
 	}
@@ -164,6 +167,7 @@ type follower struct {
 	save    time.Duration
 
 	thoughts  thoughtsIn
+	raw       *splitter // the raw output on its way to h.Stdout, without thinking
 	out, errs tracked
 	line      []byte
 	skipping  bool
@@ -189,6 +193,9 @@ func (f *follower) run() {
 		case <-f.stop:
 			f.readAll() // the process ended: what it wrote is complete
 			f.flushLine()
+			if f.raw != nil {
+				_ = f.raw.flush()
+			}
 			f.progress(true)
 			return
 		case <-t.C:
@@ -209,7 +216,11 @@ func (f *follower) readAll() {
 	if f.h.OnThought != nil {
 		f.thoughts.read(f.h.OnThought)
 	}
-	f.read(&f.out, StdoutFile, f.h.Stdout, f.lines)
+	var raw io.Writer
+	if f.raw != nil {
+		raw = f.raw
+	}
+	f.read(&f.out, StdoutFile, raw, f.lines)
 	f.read(&f.errs, StderrFile, f.h.Stderr, func(b []byte, _ int64) { _, _ = f.tail.Write(b) })
 }
 

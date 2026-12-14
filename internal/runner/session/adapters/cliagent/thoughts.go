@@ -56,6 +56,7 @@ type thoughtsOut struct {
 	dir  string
 	fd   int    // -1: nobody reads
 	rest []byte // the part of a frame the pipe did not take yet
+	lost bool   // something was dropped: the next frame says so
 }
 
 func newThoughtsOut(dir string) *thoughtsOut { return &thoughtsOut{dir: dir, fd: -1} }
@@ -64,10 +65,11 @@ func (o *thoughtsOut) send(ps []thoughts.Piece) {
 	for _, p := range ps {
 		for first := true; first || p.Text != ""; first = false {
 			part := p
-			part.Text, part.Start = cutText(p.Text, maxPiece), p.Start && first
+			part.Text, part.Start, part.Gap = cutText(p.Text, maxPiece), p.Start && first, o.lost
 			p.Text = p.Text[len(part.Text):]
+			part.More, part.End = p.Whole && p.Text != "", p.End && p.Text == ""
 			b, err := json.Marshal(part)
-			if err != nil || !o.write(append(b, '\n')) {
+			if o.lost = err != nil || !o.write(append(b, '\n')); o.lost {
 				return // dropped with the rest of the line
 			}
 		}
@@ -81,13 +83,13 @@ func (o *thoughtsOut) write(frame []byte) bool {
 			return false
 		}
 	}
-	if len(o.rest) > 0 && !o.push(o.rest) {
+	if len(o.rest) > 0 && (!o.push(o.rest) || len(o.rest) > 0) {
 		return false
 	}
 	return o.push(frame)
 }
 
-// push writes b and remembers what did not fit; false when b was not written to its end.
+// push writes b and remembers the part that did not fit; false when nothing of b was written.
 func (o *thoughtsOut) push(b []byte) bool {
 	n, err := syscall.Write(o.fd, b)
 	switch {
@@ -96,6 +98,7 @@ func (o *thoughtsOut) push(b []byte) bool {
 		return true
 	case n > 0: // the pipe is full in the middle of a frame: its rest goes first next time
 		o.rest = bytes.Clone(b[n:])
+		return true
 	case err != nil && !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.EINTR):
 		o.close() // the runner went away; a new one opens the pipe again
 	}
@@ -180,6 +183,7 @@ func (s *splitter) flush() error {
 type thoughtsIn struct {
 	dir  string
 	fd   int
+	part []byte // what one read takes
 	buf  []byte
 	skip bool
 }
@@ -191,13 +195,15 @@ func (t *thoughtsIn) read(got func(thoughts.Piece)) {
 			return
 		}
 	}
-	chunk := make([]byte, 16<<10)
+	if t.part == nil {
+		t.part = make([]byte, 16<<10)
+	}
 	for range 16 { // at most 256 KiB at a time: the CLI's real output is next
-		n, err := syscall.Read(t.fd, chunk)
+		n, err := syscall.Read(t.fd, t.part)
 		if n <= 0 || err != nil {
 			return // empty, or no writer yet
 		}
-		t.frames(chunk[:n], got)
+		t.frames(t.part[:n], got)
 	}
 }
 

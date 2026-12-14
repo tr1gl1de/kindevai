@@ -4436,6 +4436,8 @@ export const en = {
       tracker_attachment_uploaded: "Card file uploaded",
       tracker_attachment_deleted: "Card file deleted",
       tracker_attachments_purged: "Card files removed by retention",
+      workflow_task_file_added: "Task file added",
+      workflow_task_file_deleted: "Task file deleted",
       plan_discussion_message_sent: "Plan discussion message sent",
       plan_discussion_answered: "AI answered in the plan discussion",
       plan_discussion_revision_created: "Plan revision created from the discussion",

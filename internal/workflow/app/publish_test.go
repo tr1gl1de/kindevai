@@ -375,6 +375,11 @@ func TestEveryRepositoryOfTheExecutionGetsItsPullRequest(t *testing.T) {
 type taskAttachments struct {
 	AttachmentRepository
 	byTask map[string]map[string][]domain.Attachment
+	own    map[string][]domain.Attachment // the files of the task itself (KIN-368)
+}
+
+func (r taskAttachments) TaskFiles(_ context.Context, taskID string) ([]domain.Attachment, error) {
+	return slices.Clone(r.own[taskID]), nil
 }
 
 func (r taskAttachments) MessageAttachments(_ context.Context, taskID string) (map[string][]domain.Attachment, error) {
@@ -386,13 +391,14 @@ func (r taskAttachments) MessageAttachments(_ context.Context, taskID string) (m
 func TestPublishAssignmentCarriesTheTasksAttachmentDigests(t *testing.T) {
 	t.Parallel()
 	e := newPublishEnv()
-	repo := taskAttachments{byTask: map[string]map[string][]domain.Attachment{}}
+	repo := taskAttachments{byTask: map[string]map[string][]domain.Attachment{}, own: map[string][]domain.Attachment{}}
 	e.svc.Attachments = repo
 	task := e.task(t, onlyStep())
 	repo.byTask[task.ID] = map[string][]domain.Attachment{
 		"m1": {{ID: "a1", TaskID: task.ID, SHA256: "aa", Size: 3}},
 		"m2": {{ID: "a2", TaskID: task.ID, SHA256: "bb", Size: 5, PurgedAt: time.Now(), PurgeReason: domain.PurgeTaskFinished}},
 	}
+	repo.own[task.ID] = []domain.Attachment{{ID: "t1", TaskID: task.ID, TaskFile: true, SHA256: "cc", Size: 7}}
 	e.pool.set("p1", cliRunner("r1", "claude", "codex"))
 	for _, answer := range []string{`{"summary":"did it"}`, approve} {
 		e.schedule(t)
@@ -408,7 +414,7 @@ func TestPublishAssignmentCarriesTheTasksAttachmentDigests(t *testing.T) {
 	if len(got) != 1 || got[0].Role != domain.StepRolePublisher {
 		t.Fatalf("publish assignments %+v", got)
 	}
-	want := []FileDigest{{SHA256: "aa", Size: 3}, {SHA256: "bb", Size: 5}}
+	want := []FileDigest{{SHA256: "aa", Size: 3}, {SHA256: "bb", Size: 5}, {SHA256: "cc", Size: 7}}
 	if f := got[0].ForbiddenFiles; !slices.Equal(f, want) {
 		t.Fatalf("forbidden files %+v", f)
 	}

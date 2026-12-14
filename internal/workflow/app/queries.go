@@ -128,6 +128,11 @@ type TaskDetail struct {
 	Docs        *domain.DocsDecision
 	// Artifacts are the files the task's attempts returned (KIN-131), newest first.
 	Artifacts []domain.Artifact
+	// Description and Files are what the person gave with the task (KIN-368). A card's task has no Files here (they are on
+	// the card) and the text its plan was made from; an issue in YouTrack is not shown: not everyone may read it there.
+	Description string
+	Files       []domain.Attachment
+	CanAddFiles bool
 }
 
 // TaskDetail returns a task p may see (domain.ErrNotFound otherwise).
@@ -196,38 +201,64 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	if d.Artifacts, err = s.taskArtifacts(ctx, t.ID); err != nil {
 		return TaskDetail{}, err
 	}
+	if d.Description, err = s.Repo.TaskDescription(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
+	if t.LocalIssueID != "" && d.Planning != nil {
+		d.Description = d.Planning.Context.IssueText
+	}
+	if s.attachmentsOn() == nil && t.LocalIssueID == "" {
+		if d.Files, err = s.Attachments.TaskFiles(ctx, t.ID); err != nil {
+			return TaskDetail{}, err
+		}
+		d.CanAddFiles = d.CanManage && t.State == domain.TaskCreated
+	}
 	return d, nil
 }
 
 // TaskCards gives a manual task its card on the project's built-in board (KIN-296). It joins the caller's transaction
 // and returns the card's id and key, or "" for a project whose tasks come from another tracker.
 type TaskCards interface {
-	CardForTask(ctx context.Context, p auth.Principal, projectID, title, repository string) (issueID, issueKey string, err error)
+	CardForTask(ctx context.Context, p auth.Principal, t ManualTask) (issueID, issueKey string, err error)
 }
 
 // ErrBoardFull: the project's board takes no more cards (HTTP 409).
 var ErrBoardFull = errors.New("the project's board is full")
 
-// CreateTaskAs creates a manual task in a project p manages, with its card when the project uses the built-in board.
-// repository is where planning starts ("": the project's main one, KIN-325).
-func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, projectID, title, repository string) (domain.Task, error) {
-	if err := s.mayManage(ctx, p, projectID); err != nil {
+// ManualTask is a task a person creates. Repository is where planning starts ("": the project's main one, KIN-325);
+// Description is what they want (KIN-368, untrusted Markdown).
+type ManualTask struct {
+	ProjectID, Title, Description, Repository string
+}
+
+// CreateTaskAs creates a manual task in a project p manages, with its card when the project uses the built-in board: the
+// description is then the card's. Nothing starts by itself.
+func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, in ManualTask) (domain.Task, error) {
+	if err := s.mayManage(ctx, p, in.ProjectID); err != nil {
 		return domain.Task{}, err
 	}
-	repository, err := s.chosenRepository(ctx, projectID, repository)
-	if err != nil {
+	var err error
+	if in.Repository, err = s.chosenRepository(ctx, in.ProjectID, in.Repository); err != nil {
+		return domain.Task{}, err
+	}
+	if in.Description, err = domain.TaskDescription(in.Description); err != nil {
 		return domain.Task{}, err
 	}
 	var t domain.Task
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		var err error
-		if t, err = s.newTask(ctx, projectID, title, "", p.UserID); err != nil {
+		if t, err = s.newTask(ctx, in.ProjectID, in.Title, "", p.UserID); err != nil {
 			return err
 		}
-		t.Repository = repository
+		t.Repository, t.Description = in.Repository, in.Description
 		if s.Cards != nil {
-			if t.LocalIssueID, t.LocalIssueKey, err = s.Cards.CardForTask(ctx, p, projectID, t.Title, repository); err != nil {
+			card := in
+			card.Title = t.Title
+			if t.LocalIssueID, t.LocalIssueKey, err = s.Cards.CardForTask(ctx, p, card); err != nil {
 				return fmt.Errorf("card of the task: %w", err)
+			}
+			if t.LocalIssueID != "" {
+				t.Description = ""
 			}
 		}
 		return s.Repo.CreateTask(ctx, &t)

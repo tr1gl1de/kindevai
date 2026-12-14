@@ -57,7 +57,10 @@ type PlanningRun struct {
 	SessionRunner string
 	SessionAgent  string
 	// Repository is the project repository whose checkout the attempts work in (StartIn); "" before the first assignment.
-	Repository   string
+	Repository string
+	// Files are the ids of the task's files the current attempt was given (KIN-368): the implementers of its plan get these,
+	// not what was added later.
+	Files        []string
 	Feedback     string     // why the previous attempt gave no plan: the repeat's prompt says so
 	Result       string     // the last attempt's final answer (untrusted text, bounded)
 	Usage        AgentUsage // what the last attempt's CLI reported spending
@@ -267,7 +270,7 @@ type PlannerInput struct {
 	Feedback     string // why the previous attempt's answer was refused ("" for the first attempt)
 	Resumed      bool   // the attempt continues the previous attempt's CLI session
 	Reads        bool   // the runner adds copies of the other repositories, or why there are none (KIN-329)
-	Attachments  int    // files of the task's local tracker card (KIN-250): the runner lists them after the rules
+	Attachments  int    // files of the task or of its card (KIN-250, KIN-368): the runner lists them after the rules
 }
 
 var untrustedTagRe = regexp.MustCompile(`(?i)<\s*/?\s*untrusted`)
@@ -276,6 +279,23 @@ var untrustedTagRe = regexp.MustCompile(`(?i)<\s*/?\s*untrusted`)
 func fence(source, id, text string) string {
 	text = untrustedTagRe.ReplaceAllStringFunc(text, func(m string) string { return "‹" + strings.TrimLeft(m, "<") })
 	return fmt.Sprintf("<untrusted source=%q id=%q>\n%s\n</untrusted>\n", source, id, strings.TrimSpace(text))
+}
+
+// cutRequest bounds the person's text and says so where it was cut: nobody takes half a request for all of it.
+func cutRequest(text string, n int) string {
+	const note = "\n[the rest did not fit]"
+	if len(text) <= n || n < len(note) {
+		return cutUTF8(text, max(n, 0))
+	}
+	return cutUTF8(text, n-len(note)) + note
+}
+
+// requestFence is the text the person wrote, fenced: the issue's, or the task's own description.
+func requestFence(t Task, text string) string {
+	if r := t.Issue(); !r.IsZero() {
+		return fence(r.FenceSource(), r.Key, text)
+	}
+	return fence("task", "description", text)
 }
 
 // PlannerPrompt is the planner's prompt and context package (KIN-34), within MaxPromptBytes: the trusted task
@@ -318,7 +338,7 @@ func PlannerPrompt(in PlannerInput) string {
 	}
 
 	if in.Attachments > 0 {
-		fmt.Fprintf(&task, "The task's card carries %d attached file(s); the runner lists them (with their local paths) "+
+		fmt.Fprintf(&task, "The task carries %d attached file(s); the runner lists them (with their local paths) "+
 			"after the rules as untrusted data.\n", in.Attachments)
 	}
 	task.WriteString(repositoriesBlock(in.Repositories, in.Start))
@@ -328,7 +348,7 @@ func PlannerPrompt(in PlannerInput) string {
 		ctx.WriteString("\n## Context (untrusted)\n")
 	}
 	if c.IssueText != "" {
-		ctx.WriteString(fence(issue.FenceSource(), issue.Key, c.IssueText))
+		ctx.WriteString(requestFence(in.Task, c.IssueText))
 	}
 	for _, a := range c.Articles {
 		ctx.WriteString(fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text))
@@ -341,8 +361,8 @@ func PlannerPrompt(in PlannerInput) string {
 		// Cut whole: a half block would lose its closing tag. Keep what fits of the issue first.
 		body = ""
 		if c.IssueText != "" && room > 200 {
-			short := cutUTF8(c.IssueText, room-200)
-			body = "\n## Context (untrusted, cut to fit)\n" + fence(issue.FenceSource(), issue.Key, short)
+			short := cutRequest(c.IssueText, room-200)
+			body = "\n## Context (untrusted, cut to fit)\n" + requestFence(in.Task, short)
 		}
 	}
 	return cutUTF8(task.String()+body+head.String()+rules.String(), MaxPromptBytes)

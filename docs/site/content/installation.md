@@ -83,6 +83,11 @@ In the repository on GitHub open **Settings → Rules → Rulesets → New rules
 
 **You should see** the rule marked Active. Later the repository in Kindevai shows "main/master protected on GitHub."
 
+!!! warning "Private repository on GitHub Free"
+    GitHub offers these rules for private repositories only on a paid plan (Pro, Team). On Free there is nothing to set
+    up: Kindevai works as usual and still never writes to `main` or `master` itself, but nothing on GitHub stops a push
+    there, whoever sends it. You can move to a paid plan, make the repository public, or accept the risk.
+
 ## 5. What comes next
 
 1. [Connect GitHub](github.md).

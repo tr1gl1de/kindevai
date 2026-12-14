@@ -776,6 +776,8 @@ export interface RepositoryGitHub {
   protection: "unknown" | "protected" | "unprotected";
   /** Existing main/master without a ruleset or branch protection. */
   unprotected: string[];
+  /** Unprotected because GitHub offers no branch rules here: a private repository on a Free plan (KIN-319). */
+  noBranchRules?: boolean;
   /** The integration branch is not on GitHub, so no work can start from it (KIN-282). */
   branchMissing?: boolean;
   /** Why the platform could not create it when the Owner asked (KIN-308): a code as in `sync`, or empty_repository. */

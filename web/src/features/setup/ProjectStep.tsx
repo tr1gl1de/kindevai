@@ -285,7 +285,8 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
           />
         </>
       )}
-      {!stuck && gh.protection === "unprotected" && (
+      {!stuck && gh.noBranchRules && <p className="muted">{t("github.noBranchRules")}</p>}
+      {!stuck && gh.protection === "unprotected" && !gh.noBranchRules && (
         <p className="muted">
           {t("setupGuide.protect", { branches: gh.unprotected.join(", ") })}{" "}
           <a href={docsUrl(i18n.language, "installation/#protect-main")} target="_blank" rel="noopener noreferrer">

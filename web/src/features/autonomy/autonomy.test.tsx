@@ -98,6 +98,16 @@ describe("agent autonomy of a project", () => {
     expect(within(card).getByRole("link", { name: "How to add the rule" })).toHaveAttribute("href", expect.stringMatching(/installation\/#protect-main$/));
   });
 
+  it("does not ask for a rule that the GitHub plan does not have", async () => {
+    setup(base);
+    server.use(http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: [{ id: "r1", fullName: "acme/web", github: { protection: "unprotected", unprotected: ["main"], noBranchRules: true, sync: { status: "ok" } } }] })));
+    await renderApp("/projects/p1/autonomy");
+    const card = await screen.findByRole("region", { name: "main and master are not protected on GitHub" });
+    expect(card).toHaveClass("warn");
+    expect(card).toHaveTextContent(/does not offer branch rules for private repositories on your plan: acme\/web\..*paid GitHub plan, make the repository public, or accept the risk/);
+    expect(within(card).queryByRole("link", { name: "How to add the rule" })).not.toBeInTheDocument();
+  });
+
   it("keeps loading while a failed request is tried again, then says what failed", async () => {
     setup(base);
     let calls = 0;

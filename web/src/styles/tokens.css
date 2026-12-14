@@ -53,10 +53,11 @@
   /* KIN-156: width caps of form fields, so a select does not stretch across a 1440 px page. */
   --measure-short: 16rem;
   --measure: 32rem;
-  /* KIN-269: content widths: a page of lists and tables, a form, running text (brandbook: 72ch). */
+  /* KIN-269: content widths: a page of lists and tables, a form, running text. KIN-353: 55ch hold at most 75
+     letters (GOV.UK): "0" is wider than a letter, so the brandbook's 72ch held up to 100. */
   --width-list: 1600px;
   --width-form: 48rem;
-  --width-text: 72ch;
+  --width-text: 55ch;
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
@@ -74,7 +75,7 @@
   --size-body: 16px;
   --leading-body: 24px;
   --size-compact: 14px;
-  --leading-compact: 20px;
+  --leading-compact: 20px; /* labels, facts, rows; sentences in this step take 1.5 (base.css) */
   --size-caption: 12px;
   --leading-caption: 18px;
   --size-code: 13px;
@@ -185,4 +186,12 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+}
+
+/* KIN-353: on a phone a long title takes fewer lines (GOV.UK type scale: the large heading is a quarter smaller there). */
+@media (max-width: 767.98px) {
+  :root {
+    --size-h1: 28px;
+    --leading-h1: 36px;
+  }
 }

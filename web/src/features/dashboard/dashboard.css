@@ -83,6 +83,9 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
+p.overview-facts {
+  max-width: none; /* facts on one line, not running text */
+}
 .overview-list + .overview-facts {
   margin-top: var(--space-8);
   padding-top: var(--space-8);

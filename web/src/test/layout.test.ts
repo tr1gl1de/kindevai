@@ -83,11 +83,11 @@ describe("layout", () => {
     expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
   });
 
-  it("keeps the content within 1600 px and long text within 72ch", () => {
+  it("keeps the content within 1600 px and long text within 75 letters a line", () => {
     expect(decl(".content", "max-width")).toBe("var(--width-list)");
     expect(decl(".content p", "max-width")).toBe("var(--width-text)");
     expect(decl(":root", "--width-list")).toBe("1600px");
-    expect(decl(":root", "--width-text")).toBe("72ch");
+    expect(decl(":root", "--width-text")).toBe("55ch");
   });
 });
 
@@ -203,6 +203,14 @@ describe("type scale", () => {
   it.each(Object.entries(SCALE))("declares %s as %s", (step, [size, leading]) => {
     expect(decl(":root", `--size-${step}`)).toBe(size);
     expect(decl(":root", `--leading-${step}`)).toBe(leading);
+  });
+
+  // KIN-353: WCAG 1.4.8 (line height) and HIG (no text under 11 pt); headings are short and sit tighter.
+  it("keeps running text at 1.5 and nothing under 12 px", () => {
+    const px = (v: string) => Number.parseInt(v, 10);
+    for (const step of ["body", "caption", "code"]) expect(px(SCALE[step]![1]) / px(SCALE[step]![0])).toBeGreaterThanOrEqual(1.5);
+    for (const sentence of ["p.small", "p.field-hint", "p.field-error"]) expect(decl(sentence, "line-height")).toBe("1.5"); // the compact step
+    expect(Math.min(...Object.values(SCALE).map(([size]) => px(size)))).toBe(12);
   });
 
   it.each([

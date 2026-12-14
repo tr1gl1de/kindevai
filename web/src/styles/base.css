@@ -47,6 +47,13 @@ samp,
   line-height: var(--leading-code);
 }
 
+/* KIN-353: sentences at 14 px get the 1.5 of running text as well (WCAG 1.4.8); one-line labels and facts keep 20 px. */
+p.small,
+p.field-hint,
+p.field-error {
+  line-height: 1.5;
+}
+
 h1 {
   font-size: var(--size-h1);
   line-height: var(--leading-h1);

@@ -4581,6 +4581,7 @@ export const en = {
       integration_youtrack_checked: "YouTrack checked",
       integration_youtrack_project_bound: "YouTrack project bound",
       integration_youtrack_project_unbound: "YouTrack project unbound",
+      integration_youtrack_board_access: "Who sees the YouTrack issues changed",
       integration_repository_added: "Repository added",
       integration_repository_updated: "Repository updated",
       integration_repository_removed: "Repository removed",

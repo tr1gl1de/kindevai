@@ -810,6 +810,8 @@ export interface ProjectIntegrations {
   youtrackProject: string;
   /** Whether YouTrack has that project (KIN-321); "" when unbound. */
   youtrackLink: "" | "found" | "missing" | "pending" | "unverified";
+  /** Who sees the YouTrack issues in the panel; "" when not linked (KIN-377). */
+  boardAccess?: "" | "owner" | "members";
   repositories: ProjectRepository[];
 }
 

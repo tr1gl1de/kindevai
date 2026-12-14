@@ -50,12 +50,19 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 On the project's page open **Repositories & YouTrack**. In the **YouTrack** section, next to **YouTrack project**, click
 **Change**.
 
-![The project's YouTrack form: 1 the short name, 2 Save](shot:youtrack-project)
+![The project's YouTrack form: 1 the project to choose, 2 Refresh the list, 3 Save](shot:youtrack-project)
 
-| | Field | What to enter | Example | Where to get it |
-|---|---|---|---|---|
-| 1 | **YouTrack project** | The short name | `SHOP` | The letters before the number in an issue: `SHOP-12` |
-| 2 | **Save YouTrack project** | Click it | | |
+1. Choose the project. The list holds the projects the user from step 1 can see. One that another Kindevai project
+   already uses is shown with its name and cannot be chosen: a YouTrack project feeds one Kindevai project.
+2. Your project is not there? Give the user access to it in YouTrack and click **Refresh the list**.
+3. Click **Save YouTrack project**.
+
+You can also click **Enter the short name instead** and type the letters before the number in an issue: `SHOP` for
+`SHOP-12`. Kindevai refuses a name that YouTrack does not have. While YouTrack does not answer, the name is saved and the
+message says that it was not checked.
+
+Kindevai offers the same form right after you create a project, and in the setup guide under **Not needed right now**.
+Both are optional. In the guide, run the sample task first: it needs the built-in board.
 
 This also makes YouTrack the project's source, so the project must have no active tasks.
 

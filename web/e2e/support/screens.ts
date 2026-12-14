@@ -54,6 +54,17 @@ const githubApp = (installations: unknown[]) => ({
 });
 const manifest = (flow: unknown = null) => ({ "/api/integrations/github/manifest": { available: true, webhook: true, flow } });
 
+/** KIN-322: what the YouTrack of `connectedSystems` has to link. */
+const youtrackProjects = {
+  projects: [
+    { shortName: "SHOP", name: "Online shop", archived: false, linkedTo: null },
+    { shortName: "OPS", name: "Operations", archived: false, linkedTo: { id: "ops", name: "Platform" } },
+    { shortName: "SUP", name: "Customer support", archived: false, linkedTo: null },
+    ...Array.from({ length: 12 }, (_, i) => ({ shortName: `TEAM${i + 1}`, name: `Team ${i + 1}`, archived: i > 9, linkedTo: null })),
+  ],
+  total: 15, truncated: false, readAt: at, check: { status: "ok", requestedAt: at, checkedAt: at },
+};
+
 /** KIN-261: the demo board as it is after a switch to YouTrack — a read-only archive. */
 const archive: Screen["answer"] = {
   path: /^\/api\/(projects\/[^/]+\/(board|tracker)|issues\/PAY-\d+(\/attachments)?)$/,
@@ -247,6 +258,16 @@ export const screens: Screen[] = [
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },
   { name: "project-repositories", path: (ids) => `/projects/${ids.project}/repositories` },
+  {
+    name: "project-youtrack-link",
+    path: (ids) => `/projects/${ids.project}/repositories`,
+    answers: { "/api/integrations/youtrack/projects": youtrackProjects },
+    write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
+    open: async (page) => {
+      await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
+      await page.getByRole("dialog").getByRole("radio").first().check();
+    },
+  },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
   {
     name: "project-tracker-import",

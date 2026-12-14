@@ -36,9 +36,9 @@ const repo = (github: object = {}) => ({
 });
 
 /** What the fake panel has; a test changes it as a person or a machine would. */
-function panel(start: { guide?: Partial<SetupGuide>; github?: unknown; projects?: Project[]; runners?: Runner[]; checks?: object[]; repo?: object; me?: Me } = {}) {
+function panel(start: { guide?: Partial<SetupGuide>; github?: unknown; youtrack?: unknown; projects?: Project[]; runners?: Runner[]; checks?: object[]; repo?: object; me?: Me } = {}) {
   const state = {
-    guide: guideOf(start.guide), github: start.github ?? null, projects: start.projects ?? [], runners: start.runners ?? [], checks: start.checks ?? [], repo: start.repo ?? repo(),
+    guide: guideOf(start.guide), github: start.github ?? null, youtrack: start.youtrack ?? null, projects: start.projects ?? [], runners: start.runners ?? [], checks: start.checks ?? [], repo: start.repo ?? repo(),
   };
   server.use(
     http.get("/api/auth/me", () => json(start.me ?? owner)),
@@ -47,7 +47,7 @@ function panel(start: { guide?: Partial<SetupGuide>; github?: unknown; projects?
     http.get("/api/runners", () => json(state.runners)),
     http.get("/api/runners/m1", () => json(state.runners[0])),
     http.get("/api/network/runner-checks", () => json(state.checks)),
-    http.get("/api/integrations", () => json({ youtrack: null, github: state.github })),
+    http.get("/api/integrations", () => json({ youtrack: state.youtrack, github: state.github })),
     http.get("/api/github/repositories", () => json({ repositories: [{ id: 1, fullName: "acme/online-shop", private: true, archived: false, syncedAt: at }, { id: 2, fullName: "acme/old", private: true, archived: true, syncedAt: at }] })),
     http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: state.guide.repository ? [state.repo] : [] })),
   );
@@ -72,6 +72,7 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(toggle(/Add a machine/)).toHaveAttribute("aria-expanded", "false");
     expect(within(row(/GitHub connected/)).getByText("acme")).toBeInTheDocument();
     // Telegram, YouTrack and people are not steps.
+    expect(screen.queryByRole("button", { name: /to a YouTrack project/ })).not.toBeInTheDocument();
     const later = screen.getByRole("region", { name: "Not needed right now" });
     expect(within(later).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/settings/telegram", "/integrations", "/users"]);
     expect(await screen.findByLabelText("Repository")).toBeInTheDocument();
@@ -334,6 +335,16 @@ describe("the guide to the first task (KIN-282)", () => {
     await userEvent.setup().click(start);
     await waitFor(() => expect(body).toEqual({ language: lang }));
     await waitFor(() => expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()); // the task's page
+  });
+
+  it("offers to link the project once YouTrack is connected, without making it a step (KIN-322)", async () => {
+    panel({ ...connected, youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } } });
+    await renderApp("/setup");
+    const later = await screen.findByRole("region", { name: "Not needed right now" });
+    await userEvent.click(await within(later).findByRole("button", { name: /^Link .* to a YouTrack project$/ }));
+    expect(within(later).getByText(/Run the sample task first/)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Link to YouTrack" })).toBeInTheDocument();
+    expect(screen.getByText("3 of 6 steps done")).toBeInTheDocument();
   });
 
   it.each([["sample_tracker", /takes its tasks from YouTrack/], ["planner_unavailable", /planner is not available/]])("says why the sample cannot start: %s", async (code, text) => {

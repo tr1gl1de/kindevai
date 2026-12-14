@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
@@ -13,6 +13,7 @@ import type {
   ProjectRepository,
   RepositoryRequest,
   YouTrackConnection,
+  YouTrackProjects,
   YouTrackRequest,
 } from "../../api/types";
 
@@ -158,12 +159,35 @@ export function useCreateBranch(id: string) {
   });
 }
 
+const youtrackProjectsKey = ["integrations", "youtrack-projects"] as const;
+const youtrackProjectsPath = "/api/integrations/youtrack/projects";
+
+/** The YouTrack projects to choose from (KIN-322); polls while they are being read. */
+export function useYouTrackProjects(query: string) {
+  return useQuery({
+    queryKey: [...youtrackProjectsKey, query],
+    queryFn: ({ signal }) => api<YouTrackProjects>("GET", `${youtrackProjectsPath}?query=${encodeURIComponent(query)}`, undefined, signal),
+    placeholderData: keepPreviousData, // the list does not blink while the search changes
+    refetchInterval: (q) => (q.state.data?.check.status === "pending" ? CHECK_POLL_MS : false),
+  });
+}
+
+/** Has the server read the projects from YouTrack again. */
+export function useRefreshYouTrackProjects() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<YouTrackProjects>("POST", `${youtrackProjectsPath}/refresh`),
+    onSettled: () => qc.invalidateQueries({ queryKey: youtrackProjectsKey }),
+  });
+}
+
 export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shortName: string) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, { shortName }),
     onSuccess: (pi) => {
       qc.setQueryData(keys.project(id), pi);
+      void qc.invalidateQueries({ queryKey: youtrackProjectsKey }); // which projects are taken
       // KIN-248: a new link makes YouTrack the project's tracker; the intake status shows the link.
       return Promise.all([qc.invalidateQueries({ queryKey: trackerSettingsKey(id) }), qc.invalidateQueries({ queryKey: ["integrations", "intake", "project", id] })]);
     },

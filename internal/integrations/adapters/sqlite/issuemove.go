@@ -42,11 +42,12 @@ func (r *Repository) showMoves(ctx context.Context, projectID string) error {
 	return nil
 }
 
-// EndMove ends the move with the key, unless a newer one took its place.
+// EndMove ends the move with the key, unless a newer one took its place. The first reason stays: a refused write is buried by
+// the outbox afterwards, which tells its end once more.
 func (r *Repository) EndMove(ctx context.Context, projectID, issueID, key string, i *domain.BoardIssue, refused, detail string) error {
 	query, args := "DELETE FROM youtrack_moves WHERE project_id = ? AND issue_id = ? AND key = ?", []any{projectID, issueID, key}
 	if refused != "" {
-		query, args = "UPDATE youtrack_moves SET refused = ?, detail = ?, from_state = coalesce(?, from_state) WHERE project_id = ? AND issue_id = ? AND key = ?",
+		query, args = "UPDATE youtrack_moves SET refused = ?, detail = ?, from_state = coalesce(?, from_state) WHERE project_id = ? AND issue_id = ? AND key = ? AND refused = ''",
 			[]any{refused, detail, nil, projectID, issueID, key}
 		if i != nil { // where the card is back: the refusal stays until the issue leaves this state
 			args[2] = i.State

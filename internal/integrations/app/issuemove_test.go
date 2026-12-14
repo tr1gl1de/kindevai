@@ -146,4 +146,10 @@ func TestRefusalStaysWhenTheIssueIsElsewhereNow(t *testing.T) {
 	if m := e.card(t).Move; m == nil || m.Refused != "unauthorized" {
 		t.Fatalf("the reason is lost: %+v", m)
 	}
+	if err := e.sync.HandleDead(t.Context(), d, nil); err != nil { // as the outbox does after a permanent failure
+		t.Fatal(err)
+	}
+	if m := e.card(t).Move; m == nil || m.Refused != "unauthorized" {
+		t.Fatalf("the reason is overwritten: %+v", m)
+	}
 }

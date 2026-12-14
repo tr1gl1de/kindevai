@@ -2,7 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
@@ -19,8 +23,13 @@ type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.H
 // MemberStartsScope is the step-up scope of turning it on in one project.
 func MemberStartsScope(projectID string) string { return "member_starts:" + projectID }
 
-// MemberStartsNoticeScope is the step-up scope of turning it on in the projects of the notice.
-const MemberStartsNoticeScope = "member_starts_notice:all"
+// MemberStartsNoticeScope is the step-up scope of turning it on in exactly these projects of the notice.
+func MemberStartsNoticeScope(projectIDs []string) string {
+	ids := slices.Clone(projectIDs)
+	slices.Sort(ids)
+	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(ids), "\n")))
+	return "member_starts_notice:" + hex.EncodeToString(sum[:])
+}
 
 // MaxNoticeProjects bounds one answer to the notice.
 const MaxNoticeProjects = 500
@@ -157,5 +166,5 @@ func (h *Handler) answerMemberStartsNotice(w http.ResponseWriter, r *http.Reques
 		answer(h.Service.DismissMemberStartsNotice)(w, r)
 		return
 	}
-	h.confirmed(w, r, a, in.Projects, MemberStartsNoticeScope, answer(h.Service.AllowFromNotice))
+	h.confirmed(w, r, a, in.Projects, MemberStartsNoticeScope(in.Projects), answer(h.Service.AllowFromNotice))
 }

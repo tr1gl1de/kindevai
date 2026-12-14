@@ -380,9 +380,9 @@ func (s *Service) TaskForIssue(ctx context.Context, projectID, youtrackIssue str
 	return s.Repo.TaskByIssue(ctx, projectID, youtrackIssue)
 }
 
-// RetitleTask follows a changed YouTrack summary; it reports whether the title changed. A finished task keeps its title,
-// and so does one with a plan (KIN-384): the title is part of what every attempt is told, so the plan's approval must not
-// cover a title written afterwards.
+// RetitleTask follows a changed YouTrack summary; it reports whether the title changed. Only a task nobody started
+// follows it (KIN-384): the title is part of what every attempt is told, so one written later would reach them unseen by
+// the planner, the risk policy and the approval.
 func (s *Service) RetitleTask(ctx context.Context, taskID, title string) (bool, error) {
 	var changed bool
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -390,7 +390,7 @@ func (s *Service) RetitleTask(ctx context.Context, taskID, title string) (bool, 
 		if err != nil {
 			return err
 		}
-		if t.PlanRevision > 0 {
+		if t.State != domain.TaskCreated {
 			return nil
 		}
 		if changed, err = t.Retitle(title, s.now()); err != nil || !changed {

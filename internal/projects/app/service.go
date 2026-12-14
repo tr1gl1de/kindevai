@@ -309,13 +309,15 @@ type Starter struct {
 	Login    string
 	Manager  bool // the Owner or the project's admin
 	MayStart bool // now (domain.Access.CanStartAgent)
+	// MayBePlanned: what they queued may still run (domain.Access.CanStartByTag).
+	MayBePlanned bool
 }
 
 // Starter returns the account's standing. Trusted, like CanRunAI.
 func (s *Service) Starter(ctx context.Context, projectID, userID string) (Starter, error) {
 	var out Starter
 	_, err := s.can(ctx, projectID, userID, func(a domain.Access) bool {
-		out = Starter{Login: a.Actor().Login, Manager: a.CanManageAI(), MayStart: a.CanStartAgent()}
+		out = Starter{Login: a.Actor().Login, Manager: a.CanManageAI(), MayStart: a.CanStartAgent(), MayBePlanned: a.CanStartByTag()}
 		return true
 	})
 	return out, err

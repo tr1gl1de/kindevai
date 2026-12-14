@@ -300,5 +300,5 @@ func TestWorkSamplesUseTheirIndex(t *testing.T) {
 }
 
 func (allVisible) Starter(context.Context, string, string) (app.Starter, error) {
-	return app.Starter{Manager: true, MayStart: true}, nil
+	return app.Starter{Manager: true, MayStart: true, MayBePlanned: true}, nil
 }

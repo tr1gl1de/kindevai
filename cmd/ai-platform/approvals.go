@@ -101,7 +101,7 @@ func (c taskAccess) Starter(ctx context.Context, projectID, userID string) (work
 // Starter is taskAccess.Starter for the approvals context.
 func (c approvalProjects) Starter(ctx context.Context, projectID, userID string) (approvalsapp.StarterRef, error) {
 	who, err := c.svc.Starter(ctx, projectID, userID)
-	return approvalsapp.StarterRef(who), err
+	return approvalsapp.StarterRef{Login: who.Login, Manager: who.Manager, MayStart: who.MayStart}, err
 }
 
 // approvalProjects gives the approvals context the projects visible to a user, with their role.

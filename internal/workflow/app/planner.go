@@ -317,6 +317,9 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 			return err
 		}
 		now := s.now()
+		if stopped, err := s.stopForStarter(ctx, &run, now); err != nil || stopped {
+			return err
+		}
 		if run.Kind == domain.PlanningKindDiscussion {
 			return s.scheduleDiscussionRun(ctx, &run, now)
 		}
@@ -485,6 +488,16 @@ func (s *Service) failPlanning(ctx context.Context, run *domain.PlanningRun, why
 	return s.endPlanningAttempt(ctx, run, why, now)
 }
 
+// planRan reports that the task's current plan was carried out already (and failed). Its approvals were for that run:
+// carrying it out again takes a new revision (RetryTask), which is approved anew.
+func (s *Service) planRan(ctx context.Context, t domain.Task) (bool, error) {
+	e, err := s.Repo.LatestExecution(ctx, t.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && e.PlanRevision == t.PlanRevision, err
+}
+
 // failPlanningTask moves the planned task to FAILED with the reason (resumed first if it was blocked meanwhile).
 func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, now time.Time) error {
 	t, err := s.Repo.Task(ctx, taskID)
@@ -500,7 +513,11 @@ func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, n
 	if t.State != domain.TaskAnalyzing {
 		return nil // the task moved on (cancelled, planned by other means)
 	}
-	if t.PlanRevision > 0 {
+	ran, err := s.planRan(ctx, t)
+	if err != nil {
+		return err
+	}
+	if t.PlanRevision > 0 && !ran {
 		// A failed replan keeps the current plan: the task returns where its revision routes it (its approvals were
 		// never superseded); the run's reason says why there is no new one.
 		rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)

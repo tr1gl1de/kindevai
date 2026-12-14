@@ -468,5 +468,5 @@ func TestChooseARepositoryForATask(t *testing.T) {
 func (a access) Starter(_ context.Context, projectID, userID string) (app.Starter, error) {
 	role := a[userID][projectID]
 	manager := role == app.RoleOwner || role == app.RoleProjectAdmin
-	return app.Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter"}, nil
+	return app.Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter", MayBePlanned: manager || role == "starter"}, nil
 }

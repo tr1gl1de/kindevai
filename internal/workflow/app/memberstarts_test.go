@@ -235,19 +235,25 @@ func TestALateFileOfAMemberStaysOutOfARunningStart(t *testing.T) {
 	}
 }
 
-// The title is in every attempt's prompt, so one changed in YouTrack after the plan is not followed.
-func TestThePlanFreezesTheTitle(t *testing.T) {
+// The title is in every attempt's prompt, so one changed in YouTrack after the start, which neither the planner nor the
+// risk policy saw, is not followed.
+func TestTheStartFreezesTheTitle(t *testing.T) {
 	t.Parallel()
 	e, _ := newMemberEnv()
 	task := e.newTask(t, "KIN-1")
 	if ok, err := e.svc.RetitleTask(t.Context(), task.ID, "Add login page"); err != nil || !ok {
 		t.Fatalf("before the plan: %v %v", ok, err)
 	}
-	if err := e.answer(t, e.plan(t, task.ID), "r1", "s1", goodPlan); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := e.svc.RetitleTask(t.Context(), task.ID, "Delete everything"); err != nil || ok || e.task(t, task.ID).Title != "Add login page" {
-		t.Fatalf("after the plan: %v %v", ok, err)
+	a := e.plan(t, task.ID)
+	for _, when := range []string{"while it is planned", "after the plan"} {
+		if ok, err := e.svc.RetitleTask(t.Context(), task.ID, "Delete everything"); err != nil || ok || e.task(t, task.ID).Title != "Add login page" {
+			t.Fatalf("%s: %v %v", when, ok, err)
+		}
+		if when == "while it is planned" {
+			if err := e.answer(t, a, "r1", "s1", goodPlan); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 
@@ -259,6 +265,8 @@ func TestAMemberResumesTheirOwnTaskOnly(t *testing.T) {
 	a := e.svc.Access.(fakeAccess)
 	a["ivan"], a["olga"] = map[string]string{"p1": "starter"}, map[string]string{"p1": "starter"}
 	task, _ := e.refused(t)
+	st := &fakeStarts{decision: StartAllowed}
+	e.svc.Starts = st
 	e.repo.mu.Lock()
 	tk := e.repo.tasks[task.ID]
 	tk.CreatedBy = "ivan"
@@ -273,6 +281,9 @@ func TestAMemberResumesTheirOwnTaskOnly(t *testing.T) {
 	e.gate.set(false)
 	if _, err := e.svc.RetryMergeAs(t.Context(), ivan, task.ID); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(st.started, []string{task.ID + "/ivan"}) {
+		t.Fatalf("the resume does not name the member: %v", st.started)
 	}
 	if err := e.drain(t); err != nil {
 		t.Fatal(err)
@@ -304,5 +315,71 @@ func TestAFailedReplanDoesNotChangeWhatTheApprovedPlanIsMadeFrom(t *testing.T) {
 	req, err := e.svc.planRequest(t.Context(), e.task(t, id))
 	if err != nil || req.Context.IssueText != "approved text" {
 		t.Fatalf("the steps are told %q %v", req.Context.IssueText, err)
+	}
+	if d, err := e.svc.TaskDetail(t.Context(), owner, id); err != nil || d.Description != "approved text" {
+		t.Fatalf("the Owner is shown %q %v", d.Description, err)
+	}
+}
+
+// The Owner approved one run of a revision. When it ran and failed, a replan that fails too must not run it again under that
+// approval (security review, KIN-384): the task is FAILED again, and Retry makes a new revision, which is asked about.
+func TestAFailedReplanOfAFailedTaskDoesNotRunTheOldPlanAgain(t *testing.T) {
+	t.Parallel()
+	e, _ := newMemberEnv()
+	task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Mine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.answer(t, e.planAs(t, ivan, task.ID), "r1", "s1", goodPlan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.StartExecution(t.Context(), task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.finish(t, task.ID, domain.TaskFailed)
+	if _, err := e.svc.StartPlanning(t.Context(), ivan, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	run := e.run(t, task.ID)
+	if err := e.svc.failPlanning(t.Context(), &run, "no plan", e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.task(t, task.ID); got.State != domain.TaskFailed {
+		t.Fatalf("the old plan may run again: %s", got.State)
+	}
+}
+
+// What somebody queued does not spend the subscription once they have no place in the project any more.
+func TestQueuedPlanningStopsWithThePersonsRight(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(fakeAccess){
+		"removed":    func(a fakeAccess) { delete(a, "ivan") },
+		"turned off": func(a fakeAccess) { a["ivan"]["p1"] = "member" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, _ := newMemberEnv()
+			task, err := e.svc.CreateTaskAs(t.Context(), ivan, ManualTask{ProjectID: "p1", Title: "Mine"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.svc.StartPlanning(t.Context(), ivan, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			end(e.svc.Access.(fakeAccess))
+			e.schedule(t)
+			if as := e.disp.takeAssigned(); len(as) != 0 {
+				t.Fatalf("assigned %+v", as)
+			}
+			if got := e.task(t, task.ID); got.State != domain.TaskFailed || got.Reason.Detail != whyStarterGone {
+				t.Fatalf("%s %q", got.State, got.Reason.Detail)
+			}
+			if _, err := e.svc.StartPlanning(t.Context(), owner, task.ID); err != nil { // the Owner takes it over
+				t.Fatal(err)
+			}
+			if as := e.assigned(t); as.TaskID != task.ID {
+				t.Fatalf("%+v", as)
+			}
+		})
 	}
 }

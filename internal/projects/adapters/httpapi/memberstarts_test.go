@@ -64,7 +64,7 @@ func TestMemberStartsAPI(t *testing.T) {
 	if canStart("bob") != false || canStart("alice") != true {
 		t.Fatal("off stops members only")
 	}
-	for _, g := range []string{"", MemberStartsScope(apiID), MemberStartsNoticeScope} {
+	for _, g := range []string{"", MemberStartsScope(apiID), MemberStartsNoticeScope([]string{webID})} {
 		granted = g
 		if code, _, _ := do(t, h, "owner", "PUT", path, `{"enabled":true}`); code != 403 {
 			t.Fatalf("grant %q: %d", g, code)
@@ -100,7 +100,11 @@ func TestMemberStartsAPI(t *testing.T) {
 	if c := answer("owner", "true"); c != 403 {
 		t.Fatalf("without a step-up: %d", c)
 	}
-	granted = MemberStartsNoticeScope
+	granted = MemberStartsNoticeScope([]string{webID, apiID}) // confirmed for another list
+	if c := answer("owner", "true"); c != 403 {
+		t.Fatalf("another list's step-up: %d", c)
+	}
+	granted = MemberStartsNoticeScope([]string{webID})
 	if c := answer("owner", "true"); c != 200 || canStart("bob") != true {
 		t.Fatalf("allow: %d", c)
 	}

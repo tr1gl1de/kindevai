@@ -170,5 +170,5 @@ func TestDemoPlannerReplansAFailedTask(t *testing.T) {
 func (f fakeAccess) Starter(_ context.Context, projectID, userID string) (Starter, error) {
 	role := f[userID][projectID]
 	manager := role == RoleOwner || role == RoleProjectAdmin
-	return Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter"}, nil
+	return Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter", MayBePlanned: manager || role == "starter"}, nil
 }

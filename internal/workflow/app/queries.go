@@ -231,6 +231,13 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	}
 	if t.LocalIssueID != "" && d.Planning != nil {
 		d.Description = d.Planning.Context.IssueText
+		// With a plan, the text its steps are told (planRequest), not that of a later planner run that failed.
+		switch run, err := s.Planning.LatestPlannedRun(ctx, t.ID); {
+		case err == nil:
+			d.Description = run.Context.IssueText
+		case !errors.Is(err, domain.ErrNotFound):
+			return TaskDetail{}, err
+		}
 	}
 	if s.attachmentsOn() == nil && t.LocalIssueID == "" {
 		if d.Files, err = s.Attachments.TaskFiles(ctx, t.ID); err != nil {

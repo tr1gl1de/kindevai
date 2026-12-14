@@ -148,6 +148,9 @@ func (s *Service) ownerCIAction(ctx context.Context, p auth.Principal, taskID, k
 			// cancels or retries the task instead.
 			return fmt.Errorf("task %s has no open pull request to verify: %w", t.ID, domain.ErrInvalidTransition)
 		}
+		if err := s.startedBy(ctx, t, p.UserID); err != nil {
+			return err
+		}
 		now := s.now()
 		if err := t.Resume(now); err != nil {
 			return err

@@ -37,6 +37,9 @@ type Starter struct {
 	Login    string
 	Manager  bool // the Owner or the project's admin
 	MayStart bool // now
+	// MayBePlanned: what they queued may still run: whoever may start agents, and a member whose tagged issues the project
+	// plans automatically.
+	MayBePlanned bool
 }
 
 // WorkRefusal says why p may not work on a task ("": they may).
@@ -148,6 +151,35 @@ func (s *Service) checkDailyStarts(ctx context.Context, projectID, userID string
 			RetryAfter: max(time.Minute, first.Add(24*time.Hour).Sub(now))}
 	}
 	return nil
+}
+
+// whyStarterGone is the reason of a planner run that did not start because of who asked for it.
+const whyStarterGone = "the person who started this may no longer start agents in the project; the Owner or a project admin can start it again"
+
+// stopForStarter ends a queued run whose requester lost their right since (removed, disabled, or members' starts were
+// turned off), before it costs anything. A run that a runner already works on goes on.
+func (s *Service) stopForStarter(ctx context.Context, run *domain.PlanningRun, now time.Time) (bool, error) {
+	if s.Access == nil || run.CreatedBy == "" || run.State == domain.PlanningRunning {
+		return false, nil
+	}
+	t, err := s.Repo.Task(ctx, run.TaskID)
+	if err != nil || t.State.Terminal() {
+		return false, err
+	}
+	who, err := s.Access.Starter(ctx, t.ProjectID, run.CreatedBy)
+	if err != nil || who.MayBePlanned {
+		return false, err
+	}
+	if run.Kind == domain.PlanningKindDiscussion {
+		return true, s.failTurn(ctx, run, whyStarterGone, now)
+	}
+	if err := run.Cancel(whyStarterGone, now); err != nil {
+		return false, err
+	}
+	if err := s.Planning.SavePlanningRun(ctx, run); err != nil {
+		return false, err
+	}
+	return true, s.failPlanningTask(ctx, run.TaskID, whyStarterGone, now)
 }
 
 func (s *Service) recordStart(ctx context.Context, p auth.Principal, t domain.Task, how string) error {

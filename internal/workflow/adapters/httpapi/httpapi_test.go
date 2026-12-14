@@ -423,7 +423,7 @@ func TestPlanAPI(t *testing.T) {
 
 type fullBoard struct{}
 
-func (fullBoard) CardForTask(context.Context, auth.Principal, string, string) (string, string, error) {
+func (fullBoard) CardForTask(context.Context, auth.Principal, string, string, string) (string, string, error) {
 	return "", "", app.ErrBoardFull
 }
 
@@ -439,5 +439,27 @@ func TestCreateOnAFullBoardIsRefused(t *testing.T) {
 	var l ListView
 	if c := call(t, srv, "owner", "GET", "/api/tasks", "", &l); c != http.StatusOK || len(l.Tasks) != 0 {
 		t.Fatalf("tasks after the refusal = %d %+v", c, l)
+	}
+}
+
+// KIN-325: members see the project's repositories to choose from; a task keeps the chosen one.
+func TestChooseARepositoryForATask(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	var rs RepositoryChoices
+	if c := call(t, srv, "member", "GET", "/api/projects/p1/repositories", "", &rs); c != http.StatusOK || len(rs.Repositories) == 0 {
+		t.Fatalf("repositories = %d %+v", c, rs)
+	}
+	if c := call(t, srv, "member", "GET", "/api/projects/nope/repositories", "", nil); c != http.StatusNotFound {
+		t.Fatalf("another project = %d", c)
+	}
+	var d DetailView
+	name := rs.Repositories[0].Name
+	if c := call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"Fix the footer","repository":"`+name+`"}`, &d); c != http.StatusCreated || d.Task.Repository != name {
+		t.Fatalf("create = %d %+v", c, d.Task)
+	}
+	var e httpx.ErrorBody
+	if c := call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"Elsewhere","repository":"other/repo"}`, &e); c != http.StatusUnprocessableEntity || e.Field != "repository" {
+		t.Fatalf("a repository of another project = %d %+v", c, e)
 	}
 }

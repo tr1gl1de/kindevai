@@ -177,7 +177,10 @@ type Task struct {
 	CreatedBy     string
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
-	Version       int64 // optimistic concurrency, maintained by the repository
+	// Repository is the project repository a person chose for the task ("owner/name"): planning starts there (KIN-325).
+	// "": the project's main one. It limits nothing: the plan may use every repository of the project.
+	Repository string
+	Version    int64 // optimistic concurrency, maintained by the repository
 }
 
 // NewTask validates the input and returns a CREATED task.

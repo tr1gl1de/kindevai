@@ -143,6 +143,11 @@ type People interface {
 	CanAssign(ctx context.Context, projectID, userID string) (bool, error)
 }
 
+// Repositories lists the project's repositories ("owner/name") a card may name (KIN-325).
+type Repositories interface {
+	Repositories(ctx context.Context, projectID string) ([]string, error)
+}
+
 // TaskCanceller is implemented by a Workflow adapter that can cancel a card's task: a move to
 // backlog/todo/done with cancelTask (RFC §3.5). Without it such a move is refused with domain.ErrActiveTask.
 type TaskCanceller interface {
@@ -181,7 +186,9 @@ type RunRequest struct {
 	IssueID   string
 	IssueKey  string // "<KEY>-<n>": the workflow task's IssueRef (provider local)
 	Title     string
-	Actor     projects.Actor
+	// Repository is the one chosen on the card; "" = the project's main one (KIN-325).
+	Repository string
+	Actor      projects.Actor
 	// Force: the Owner starts despite open blocked-by cards (owner decision §12-5); audited as KindRunForced.
 	Force bool
 }

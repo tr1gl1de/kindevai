@@ -56,6 +56,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Projects: workflowRepositories{projects: projectsSvc, repos: integ.Service}, // KIN-28 registry validates plans
 		// KIN-35: the registry's test command of a repository for the review loop's implementer attempts
 		TestCommands: workflowRepositories{projects: projectsSvc, repos: integ.Service},
+		Catalog:      workflowRepositories{projects: projectsSvc, repos: integ.Service},
 		Access:       taskAccess{projectsSvc},
 		Policy:       hooks,
 		Events:       hooks,

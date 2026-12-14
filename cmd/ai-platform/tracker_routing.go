@@ -149,6 +149,7 @@ func wireTrackerWorkflow(trk *trackerModule, wf *workflowapp.Service, logger *sl
 	runs := &trackerapp.Runs{Repo: svc.Repo, Access: svc.Access, Audit: svc.Audit, Workflow: adapter, Tx: svc.Tx}
 	svc.Workflow, svc.Runs, trk.Runs = adapter, runs, runs
 	wf.Cards = trackerwf.Cards{Tracker: svc} // KIN-296: Tasks -> New task
+	svc.Repositories = wf.Projects           // KIN-325: a card may name the repository to start in
 	wireTrackerRouting(wf, &trackerapp.AgentSync{Repo: svc.Repo, NewID: svc.NewID, Now: svc.Now})
 	return &trackerhttp.RunHandler{Runs: runs, Logger: logger}
 }

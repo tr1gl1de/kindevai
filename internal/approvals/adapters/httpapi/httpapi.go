@@ -77,6 +77,14 @@ type PlanView struct {
 	Contracts   []string   `json:"contracts"`
 	Migrations  []string   `json:"migrations"`
 	Docs        []string   `json:"docs"`
+	// Repositories the steps change, with the planner's reason (KIN-325).
+	Repositories []PlanRepositoryView `json:"repositories"`
+}
+
+// PlanRepositoryView is a repository the plan changes.
+type PlanRepositoryView struct {
+	Repository string `json:"repository"`
+	Why        string `json:"why,omitempty"`
 }
 
 // RevisionView is a plan revision.
@@ -233,7 +241,11 @@ func revisionView(r app.RevisionRef) RevisionView {
 	v := RevisionView{Number: r.Number, Hash: r.Hash, Risk: string(r.Risk), CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt,
 		Plan: PlanView{Summary: r.Plan.Summary, Risk: string(r.Plan.Risk), MaxParallel: r.Plan.MaxParallel,
 			Steps: make([]StepView, 0, len(r.Plan.Steps)), Tests: orEmpty(r.Plan.Tests),
-			Contracts: orEmpty(r.Plan.Contracts), Migrations: orEmpty(r.Plan.Migrations), Docs: orEmpty(r.Plan.Docs)}}
+			Contracts: orEmpty(r.Plan.Contracts), Migrations: orEmpty(r.Plan.Migrations), Docs: orEmpty(r.Plan.Docs),
+			Repositories: []PlanRepositoryView{}}}
+	for _, x := range r.Plan.Repositories {
+		v.Plan.Repositories = append(v.Plan.Repositories, PlanRepositoryView{Repository: x.Name, Why: x.Why})
+	}
 	for _, s := range r.Plan.Steps {
 		v.Plan.Steps = append(v.Plan.Steps, StepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.Role,
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})

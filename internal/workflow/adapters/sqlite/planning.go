@@ -17,7 +17,7 @@ var _ app.PlanningRepository = (*Repository)(nil)
 
 const planningCols = `id, task_id, state, fence, used, runner_id, agent, model, session, session_runner, session_agent,
 	feedback, result, context_json, wait_reason, wait_detail, not_before, lease_expires, reason, revision, created_by,
-	created_at, updated_at, version, kind, message_id, usage_json`
+	created_at, updated_at, version, kind, message_id, usage_json, repository`
 
 func scanPlanningRun(row scanner) (domain.PlanningRun, error) {
 	var r domain.PlanningRun
@@ -25,7 +25,7 @@ func scanPlanningRun(row scanner) (domain.PlanningRun, error) {
 	var notBefore, lease sql.NullString
 	err := row.Scan(&r.ID, &r.TaskID, &r.State, &r.Fence, &r.Used, &r.RunnerID, &r.Agent, &r.Model, &r.Session,
 		&r.SessionRunner, &r.SessionAgent, &r.Feedback, &r.Result, &ctxJSON, &r.WaitReason, &r.WaitDetail, &notBefore,
-		&lease, &r.Reason, &r.Revision, &r.CreatedBy, &created, &updated, &r.Version, &r.Kind, &r.MessageID, &usage)
+		&lease, &r.Reason, &r.Revision, &r.CreatedBy, &created, &updated, &r.Version, &r.Kind, &r.MessageID, &usage, &r.Repository)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, domain.ErrNotFound
 	}
@@ -77,9 +77,9 @@ func (r *Repository) CreatePlanningRun(ctx context.Context, p *domain.PlanningRu
 	}
 	usage := args[0]
 	args = append([]any{p.ID, p.TaskID}, args[1:]...)
-	args = append(args, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), kind, p.MessageID, usage)
+	args = append(args, p.CreatedBy, ts(p.CreatedAt), ts(p.UpdatedAt), kind, p.MessageID, usage, p.Repository)
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO planning_runs(`+planningCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`, args...)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, args...)
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -115,11 +115,11 @@ func (r *Repository) SavePlanningRun(ctx context.Context, p *domain.PlanningRun)
 	if err != nil {
 		return err
 	}
-	args = append(args, ts(p.UpdatedAt), p.ID, p.Version)
+	args = append(args, p.Repository, ts(p.UpdatedAt), p.ID, p.Version)
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE planning_runs SET usage_json = ?, state = ?, fence = ?, used = ?,
 		runner_id = ?, agent = ?, model = ?, session = ?, session_runner = ?, session_agent = ?, feedback = ?, result = ?,
 		context_json = ?, wait_reason = ?, wait_detail = ?, not_before = ?, lease_expires = ?, reason = ?, revision = ?,
-		updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`, args...)
+		repository = ?, updated_at = ?, version = version + 1 WHERE id = ? AND version = ?`, args...)
 	if err := oneRow(res, err, "saving planning run"); err != nil {
 		return err
 	}

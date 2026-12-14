@@ -22,11 +22,15 @@ type Issue struct {
 	Labels          []string // label ids
 	EstimateMinutes *int     // nil: no estimate
 	BlockedNote     string   // why it sits in a blocked column (manual blocker)
+	Repository      string   // where the agent starts ("owner/name"; "": the project's main repository, KIN-325)
 	CreatedBy       string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int64 // optimistic concurrency, maintained by the repository
 }
+
+// MaxRepositoryLen bounds a repository's "owner/name".
+const MaxRepositoryLen = 200
 
 // IssueInput is the editable part of a card.
 type IssueInput struct {
@@ -37,6 +41,7 @@ type IssueInput struct {
 	Labels          []string
 	EstimateMinutes *int
 	BlockedNote     string
+	Repository      string
 }
 
 // NewIssue validates the input and returns a new card at the given place.
@@ -59,7 +64,7 @@ func (i *Issue) Edit(in IssueInput, now time.Time) error {
 		next.Priority = PriorityNormal
 	}
 	next.Labels, next.EstimateMinutes = slices.Clone(in.Labels), in.EstimateMinutes
-	next.BlockedNote, next.UpdatedAt = strings.TrimSpace(in.BlockedNote), now
+	next.BlockedNote, next.Repository, next.UpdatedAt = strings.TrimSpace(in.BlockedNote), in.Repository, now
 	if err := next.Validate(); err != nil {
 		return err
 	}
@@ -110,6 +115,9 @@ func (i Issue) Validate() error {
 	}
 	if !printable(i.BlockedNote, MaxBlockedNoteLen) {
 		return invalid("blockedNote", "blocked_note_format")
+	}
+	if len(i.Repository) > MaxRepositoryLen || !singleLine(i.Repository, MaxRepositoryLen) && i.Repository != "" {
+		return invalid("repository", "repository_not_in_project")
 	}
 	return nil
 }

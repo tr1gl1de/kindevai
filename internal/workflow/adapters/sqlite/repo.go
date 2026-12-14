@@ -60,7 +60,7 @@ func parseNullTS(s sql.NullString) (*time.Time, error) {
 type scanner interface{ Scan(dest ...any) error }
 
 const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, blocked_from, reason, plan_revision,
-	created_by, created_at, updated_at, local_issue_id, blocked_at, version`
+	created_by, created_at, updated_at, local_issue_id, blocked_at, version, repository`
 
 // taskSelect reads a task with its local card's key (KIN-242): the key "<KEY>-<n>" is derived from the tracker's
 // card number and project key, both immutable once the card exists, so it is read, never stored with the task.
@@ -72,7 +72,7 @@ func scanTask(row scanner) (domain.Task, error) {
 	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt, localKey sql.NullString
 	var created, updated string
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Title, &issue, &t.State, &blockReason, &blockedFrom, &t.Reason.Detail,
-		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &localKey)
+		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &t.Repository, &localKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, domain.ErrNotFound
 	}
@@ -106,10 +106,10 @@ func blockedAt(t time.Time) any {
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
 		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
-		blockedAt(t.BlockedAt))
+		blockedAt(t.BlockedAt), t.Repository)
 	switch {
 	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
 		strings.Contains(err.Error(), "local_issue_id")):
@@ -157,9 +157,9 @@ func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue s
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SaveTask(ctx context.Context, t *domain.Task) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE tasks SET title = ?, state = ?, block_reason = ?, blocked_from = ?,
-		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, repository = ?, version = version + 1 WHERE id = ? AND version = ?`,
 		t.Title, t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom), t.Reason.Detail, t.PlanRevision,
-		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.ID, t.Version)
+		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.Repository, t.ID, t.Version)
 	if err := oneRow(res, err, "saving task"); err != nil {
 		return err
 	}

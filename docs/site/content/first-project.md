@@ -55,10 +55,11 @@ once there are more than eight.
 
 After each change the machine runs your tests. If they fail, the agent has to fix its work.
 
-![The repository table: 1 Edit, 2 more actions](shot:repository-list)
+![The repository table: 1 Edit, 2 Details](shot:repository-list)
 
 1. In the repository's row click **Edit**. It opens the role, the description, the branch and the test command.
 2. When the command is saved, open **…** and choose **Refresh**. The panel reads the repository from GitHub.
+   **Details** shows the command and what GitHub said.
 
 ![The form of one repository: 1 the test command, 2 Save](shot:repository-command)
 

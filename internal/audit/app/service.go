@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/audit/domain"
@@ -53,6 +54,46 @@ type Entry struct {
 	Details   map[string]string
 }
 
+// Check is the error Record would answer an entry with, without a log: a test's fake that takes everything hides that the
+// real one refuses the entry and, with it, the whole transaction (KIN-367).
+func (e Entry) Check() error {
+	_, err := e.event(time.Unix(0, 0))
+	return err
+}
+
+// event is the entry as it is stored, without secrets.
+func (e Entry) event(at time.Time) (domain.Event, error) {
+	subject := e.Subject
+	if redact.SecretValue(subject) {
+		subject = redact.Placeholder
+	} else {
+		subject = redact.Text(subject)
+	}
+	return domain.NewEvent(at, e.Actor, e.Kind, e.ProjectID, subject, redact.Fields(e.Details))
+}
+
+// maxListKeys leaves room for other details next to a list (domain.MaxDetails).
+const maxListKeys = 12
+
+// AddList puts the items of a list of any length into d as key, key2, key3 …, as many to each as a value holds. Names of
+// repositories, branches and the like belong into values: a key with a space or a slash is refused.
+func AddList(d map[string]string, key string, items []string) {
+	const sep = "; "
+	n, at := 1, key
+	for _, item := range items {
+		v, has := d[at]
+		if has && len(v)+len(sep)+len(item) > domain.MaxDetailLen && n < maxListKeys {
+			n++
+			at = key + strconv.Itoa(n)
+			has = false
+		}
+		if has {
+			item = v + sep + item
+		}
+		d[at] = item
+	}
+}
+
 // Page is one page of events, newest first. Next is the cursor for the following page (0 when there is none).
 // Names maps "<type>:<id>" (domain.RefKey) of the runners, tasks and approvals the events refer to onto their current
 // name or title (KIN-204); an object that is gone is left out.
@@ -81,13 +122,7 @@ type Service struct {
 // Record appends an event. Call it with the ctx of the transaction that performs the action (db.Transactor.InTx),
 // so the action and its audit event commit or roll back together; an error must fail the action.
 func (s *Service) Record(ctx context.Context, e Entry) error {
-	subject := e.Subject
-	if redact.SecretValue(subject) {
-		subject = redact.Placeholder
-	} else {
-		subject = redact.Text(subject)
-	}
-	ev, err := domain.NewEvent(s.Now(), e.Actor, e.Kind, e.ProjectID, subject, redact.Fields(e.Details))
+	ev, err := e.event(s.Now())
 	if err != nil {
 		return err
 	}

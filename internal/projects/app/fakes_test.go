@@ -132,6 +132,9 @@ type memAudit struct {
 }
 
 func (m *memAudit) Record(_ context.Context, e auditapp.Entry) error {
+	if err := e.Check(); err != nil { // as strict as the real log
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.entries = append(m.entries, e)

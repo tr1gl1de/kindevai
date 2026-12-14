@@ -173,6 +173,9 @@ type fakeAudit struct {
 }
 
 func (a *fakeAudit) Record(_ context.Context, e auditapp.Entry) error {
+	if err := e.Check(); err != nil { // as strict as the real log
+		return err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.kinds = append(a.kinds, e.Kind)

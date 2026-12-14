@@ -507,14 +507,16 @@ func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID s
 		if old.Project.Autonomy != next.Project.Autonomy {
 			d["project"] = describe(&old.Project) + " → " + describe(&next.Project)
 		}
+		var changed []string
 		for _, key := range unionKeys(old.Repositories, next.Repositories) {
 			o, hadOwn := old.Repositories[key]
 			n, hasOwn := next.Repositories[key]
 			if hadOwn == hasOwn && o.Autonomy == n.Autonomy {
 				continue
 			}
-			d["repository "+key] = describeOwn(o, hadOwn) + " → " + describeOwn(n, hasOwn)
+			changed = append(changed, key+": "+describeOwn(o, hadOwn)+" → "+describeOwn(n, hasOwn))
 		}
+		auditapp.AddList(d, "repositories", changed)
 		if len(d) == 0 {
 			return nil
 		}

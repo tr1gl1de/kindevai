@@ -59,7 +59,7 @@ func (s *Service) RetryMergeAs(ctx context.Context, p auth.Principal, taskID str
 // Owner's (KB KIN-A-21), so a project admin may not.
 func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
 	return s.ownerCIAction(ctx, p, taskID, KindMergedWithoutCI, s.mayApproveMerge, func(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) (map[string]string, error) {
-		details := map[string]string{}
+		var waived []string
 		executions := map[string]bool{}
 		for _, a := range arts {
 			switch {
@@ -74,11 +74,11 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 				if err := s.ChangeSets.SaveArtifact(ctx, a); err != nil {
 					return nil, err
 				}
-				details[a.Repository+" "+a.Branch] = a.HeadSHA
+				waived = append(waived, a.Repository+" "+a.Branch+" "+a.HeadSHA)
 			}
 			executions[a.ExecutionID] = true
 		}
-		if len(details) == 0 {
+		if len(waived) == 0 {
 			return nil, fmt.Errorf("task %s has no pull request without CI checks: %w", t.ID, domain.ErrInvalidTransition)
 		}
 		for id := range executions {
@@ -87,6 +87,8 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 				return nil, err
 			}
 		}
+		details := map[string]string{}
+		auditapp.AddList(details, "withoutCi", waived)
 		return details, nil
 	})
 }

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -224,5 +226,38 @@ func TestQueryWithoutNamesLeavesIDs(t *testing.T) {
 	}
 	if len(p.Names) != 0 {
 		t.Fatalf("Names = %v, want none", p.Names)
+	}
+}
+
+// KIN-367: a project of fifty repositories fits an entry whole, with names that could never be keys.
+func TestAddListKeepsEveryItemOfALongList(t *testing.T) {
+	t.Parallel()
+	var items []string
+	for i := range 50 {
+		items = append(items, fmt.Sprintf("acme/a-service-with-a-long-name-%02d feature/KIN-%d-change %040x", i, i, 0xabcdef<<20+i))
+	}
+	d := map[string]string{"project": "ask"}
+	AddList(d, "repositories", items)
+	AddList(d, "none", nil)
+	e := Entry{Actor: domain.Actor{Type: domain.ActorUser, ID: "u1", Label: "maria"}, Kind: "approvals.autonomy_updated", ProjectID: "p1", Subject: "project:p1", Details: d}
+	ev, err := e.event(time.Unix(0, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, v := range ev.Details {
+		all = append(all, strings.Split(v, "; ")...)
+	}
+	for _, item := range items {
+		if !slices.Contains(all, item) {
+			t.Errorf("lost: %s", item)
+		}
+	}
+	if len(all) != len(items)+1 {
+		t.Errorf("%d values, want %d", len(all), len(items)+1)
+	}
+	e.Details = map[string]string{"repository acme/shop": "ask"}
+	if e.Check() == nil {
+		t.Error("a name as a key was taken")
 	}
 }

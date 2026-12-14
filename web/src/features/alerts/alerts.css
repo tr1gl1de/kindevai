@@ -6,31 +6,6 @@
   padding: 0;
   margin: 0 0 var(--space-16);
 }
-/* KIN-145: a checkbox with its label and a one-line hint under the label. */
-.checkbox-item {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: var(--space-8);
-  align-items: center;
-  min-height: var(--tap);
-}
-.checkbox-item input {
-  width: 20px;
-  height: 20px;
-  min-height: 0;
-  margin: 0;
-}
-/* A finger needs the whole line; a mouse does not (KIN-284). */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .checkbox-item label {
-    display: flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
-.checkbox-item .field-hint {
-  grid-column: 2;
-}
 .checkbox-list > legend {
   margin-bottom: var(--space-4);
 }

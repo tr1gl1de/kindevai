@@ -9,9 +9,11 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Command } from "../../ui/Command";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { Meter } from "../../ui/Meter";
+import { Spinner } from "../../ui/Spinner";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useInstallCli } from "./api";
@@ -107,7 +109,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
       <output ref={status} tabIndex={-1} className="cli-setup-status">
         {active && (
           <>
-            <span className="spinner" aria-hidden="true" />
+            <Spinner />
             <span>{t(`cliSetup.phase_${active.phase}`, { name: name(active.cli) })}</span>
           </>
         )}
@@ -116,7 +118,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
         )}
       </output>
       {i?.phase === "downloading" && (
-        <Meter label={t("cliSetup.download", { name: name(i.cli), version: i.version })} value={i.percent} valueText={`${i.percent}%`} tone="ok" />
+        <Meter label={t("cliSetup.download", { name: name(i.cli), version: i.version })} value={i.percent} valueText={`${i.percent}%`} tone="ok" active />
       )}
       <ul className="cli-setup-list">
         {clis.map((c) => (
@@ -207,9 +209,9 @@ function Cli({ cli: c, name, level, folded, online, busy, failed, onInstall }: {
       {state === "outside" && (
         <p>
           {t("cliSetup.next_outside", { name })}{" "}
-          <a href={cliPathDocsUrl(i18n.language)} target="_blank" rel="noopener noreferrer">
+          <ExternalLink href={cliPathDocsUrl(i18n.language)}>
             {t("cliSetup.pathLink")}
-          </a>
+          </ExternalLink>
         </p>
       )}
       {absent && c.installable && (

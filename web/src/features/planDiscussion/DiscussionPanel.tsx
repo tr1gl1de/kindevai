@@ -4,6 +4,8 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
+import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
 import { TextAreaField } from "../../ui/Field";
 import { Spinner } from "../../ui/Spinner";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -214,12 +216,12 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       <div className="discussion-meta">
         <strong>{author}</strong>
         <RelativeTime iso={m.createdAt} className="muted" timeOnly={timeOnly} />
-        <span className="badge">{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
+        <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
         {m.role === "user" && (
-          <span className={`badge discussion-status status-${m.status}`}>
+          <Badge className={`discussion-status status-${m.status}`}>
             {isOpen(m) && <Spinner size="sm" />}
             {t(`planDiscussion.status.${m.status}`)}
-          </span>
+          </Badge>
         )}
       </div>
       {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
@@ -291,7 +293,7 @@ function RetryButton({ taskId, id }: { taskId: string; id: string }) {
   const [error, setError] = useState<LimitHit | string>();
   return (
     <div>
-      <button type="button" className="button" disabled={retry.isPending}
+      <Button disabled={retry.isPending}
         onClick={() => {
           setError(undefined);
           retry.mutate(id, {
@@ -300,7 +302,7 @@ function RetryButton({ taskId, id }: { taskId: string; id: string }) {
           });
         }}>
         {retry.isPending ? t("planDiscussion.retrying") : t("planDiscussion.retry")}
-      </button>
+      </Button>
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
     </div>
   );
@@ -390,9 +392,9 @@ function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
           {t("planDiscussion.counter", { n: count, max })}
         </span>
         {/* KIN-277: the page's one main button is its next step (or the decision), so this one is plain. */}
-        <button type="submit" className="button" disabled={post.isPending}>
-          {post.isPending ? t("planDiscussion.sending") : t("planDiscussion.send")}
-        </button>
+        <Button type="submit" loading={post.isPending} loadingText={t("planDiscussion.sending")}>
+          {t("planDiscussion.send")}
+        </Button>
       </div>
     </form>
   );

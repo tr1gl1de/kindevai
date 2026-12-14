@@ -2,8 +2,10 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -98,9 +100,9 @@ export function TelegramLinkSection() {
             })}
           </p>
           <div className="form-actions">
-            <button type="button" className="button danger" onClick={() => setConfirmUnlink(true)}>
+            <Button variant="danger" onClick={() => setConfirmUnlink(true)}>
               {t("telegram.unlink")}
-            </button>
+            </Button>
           </div>
           {confirmUnlink && (
             <ConfirmDialog
@@ -148,12 +150,12 @@ export function TelegramLinkSection() {
               }}
             />
             <div className="form-actions">
-              <button type="submit" className="button primary" disabled={complete.isPending}>
-                {complete.isPending ? t("form.submitting") : t("telegram.finishLink")}
-              </button>
-              <button type="button" className="button" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+              <Button type="submit" variant="primary" loading={complete.isPending} loadingText={t("form.submitting")}>
+                {t("telegram.finishLink")}
+              </Button>
+              <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>
                 {t("telegram.notMe")}
-              </button>
+              </Button>
             </div>
           </form>
         </>
@@ -161,15 +163,13 @@ export function TelegramLinkSection() {
         <>
           <p>{t("telegram.openLink", { date: formatDateTime(request!.expiresAt, i18n.language) })}</p>
           <p className="secret-value link">
-            <a href={url} target="_blank" rel="noopener noreferrer">
-              {url}
-            </a>
+            <ExternalLink href={url}>{url}</ExternalLink>
           </p>
           <div className="form-actions">
             <CopyButton text={url} failedHint={t("telegram.copyFailed")} />
-            <button type="button" className="button" disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setUrl(undefined) })}>
+            <Button disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onSuccess: () => setUrl(undefined) })}>
               {t("telegram.cancelLink")}
-            </button>
+            </Button>
           </div>
           <Loading label={t("telegram.waiting")} />
         </>
@@ -177,13 +177,13 @@ export function TelegramLinkSection() {
         <>
           <p>{state === "expired" || state === "cancelled" ? t(`telegram.request_${state}`) : t("telegram.intro")}</p>
           <div className="form-actions">
-            <button type="button" className="button primary" disabled={start.isPending} onClick={() => void onStart()}>
-              {start.isPending ? t("form.submitting") : t("telegram.startLink")}
-            </button>
+            <Button variant="primary" loading={start.isPending} loadingText={t("form.submitting")} onClick={() => void onStart()}>
+              {t("telegram.startLink")}
+            </Button>
           </div>
           {telegramUrl && (
             <>
-              <p className="tg-login-divider">{t("telegramWeb.or")}</p>
+              <p className="or-divider">{t("telegramWeb.or")}</p>
               <p className="muted">{t("telegramWeb.linkHint")}</p>
               <TelegramLoginButton authUrl={telegramUrl} intent="link" label={t("telegramWeb.linkWithLogin")} />
             </>

@@ -5,6 +5,8 @@ import type { Me } from "../api/types";
 import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { Avatar } from "../ui/Avatar";
+import { BareButton } from "../ui/Button";
+import { Select } from "../ui/Input";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
 import { Icon } from "../ui/Icon";
@@ -55,9 +57,8 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         if (open && e.relatedTarget instanceof Node && !wrap.current?.contains(e.relatedTarget)) setOpenOn(null);
       }}
     >
-      <button
+      <BareButton
         ref={button}
-        type="button"
         className="user-menu-button"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -67,7 +68,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         <span className="visually-hidden">{t("userMenu.label")}:</span>{" "}
         <span className="user-menu-login">{me.login}</span>
         <Icon name="chevronDown" className="user-menu-chevron" />
-      </button>
+      </BareButton>
       {open && (
         <section id={id} aria-label={name} className="user-menu-panel">
           <div className="user-menu-who">
@@ -89,10 +90,10 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             <LanguageSwitcher className="menu-field" />
             {themeChoice && <ThemeSwitcher />}
           </div>
-          <button type="button" className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
+          <BareButton className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
             <Icon name="signOut" className="nav-icon" strokeWidth={1.75} />
             {t("login.signOut")}
-          </button>
+          </BareButton>
         </section>
       )}
     </div>
@@ -106,7 +107,7 @@ function ThemeSwitcher() {
   return (
     <span className="language-switcher menu-field">
       <label htmlFor={id}>{t("userMenu.theme")}</label>{" "}
-      <select
+      <Select
         id={id}
         value={theme}
         onChange={(e) => {
@@ -120,7 +121,7 @@ function ThemeSwitcher() {
             {t(`userMenu.theme_${v}`)}
           </option>
         ))}
-      </select>
+      </Select>
     </span>
   );
 }

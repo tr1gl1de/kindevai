@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
+import { BareButton } from "../ui/Button";
 import { NavIcon } from "./NavIcon";
 import { InboxCount } from "./NavLinks";
 import { navPath, type NavPage } from "./navigation";
@@ -37,8 +38,7 @@ export function TabBar({ owner, current }: { owner: boolean; current: NavPage | 
         {TABS.map((page) => tab(page, t(page === "inbox" ? "nav.inboxShort" : `nav.${page}`)))}
         {owner ? (
           <li>
-            <button
-              type="button"
+            <BareButton
               className="tab-link"
               aria-haspopup="dialog"
               aria-expanded={open}
@@ -46,7 +46,7 @@ export function TabBar({ owner, current }: { owner: boolean; current: NavPage | 
               onClick={() => setOpenOn(key)}
             >
               <Face icon={<NavIcon page="more" />} name={t("nav.more")} />
-            </button>
+            </BareButton>
           </li>
         ) : (
           tab("projects", t("nav.projects"))

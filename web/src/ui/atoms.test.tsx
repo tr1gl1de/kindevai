@@ -5,7 +5,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Avatar, initials } from "./Avatar";
-import { Button, IconButton } from "./Button";
+import { BareButton, Button, IconButton } from "./Button";
 import { Checkbox, Radio, Switch } from "./Choice";
 import { CopyButton } from "./CopyButton";
 import { ExternalLink } from "./ExternalLink";
@@ -14,6 +14,26 @@ import { Meter } from "./Meter";
 import { NotifyProvider } from "./notify";
 import { Progress } from "./Progress";
 import { Spinner } from "./Spinner";
+
+describe("BareButton", () => {
+  it("keeps the look of its class and never submits the form around it", async () => {
+    const onSubmit = vi.fn<() => void>();
+    const onClick = vi.fn<() => void>();
+    await renderWithI18n(
+      <form onSubmit={onSubmit}>
+        <BareButton className="tab-link" onClick={onClick}>
+          More
+        </BareButton>
+      </form>,
+    );
+    const button = screen.getByRole("button", { name: "More" });
+    expect(button).toHaveClass("tab-link");
+    expect(button).not.toHaveClass("button");
+    await userEvent.setup().click(button);
+    expect(onClick).toHaveBeenCalledOnce();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});
 
 describe("Checkbox, Radio and Switch", () => {
   it.each([

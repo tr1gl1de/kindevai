@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import type { PullRequest } from "../../api/types";
+import { MergeTogether } from "./MergeTogether";
 import { noChecks, PrBadges } from "./workBadges";
 
 /** Where the CI blockers link to (KIN-244: /tasks/<id>#ci). */
@@ -25,6 +26,7 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
   return (
     <section id={taskCIHash.slice(1)} aria-labelledby="task-prs" className="section">
       <h2 id="task-prs" ref={heading} tabIndex={-1}>{t("tasks.prsTitle")}</h2>
+      <MergeTogether prs={prs} />
       <ul className="card-list">
         {prs.map((p) => (
           <li key={`${p.repository} ${p.branch}`} className="card pr-card">
@@ -54,7 +56,11 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
             {p.merge === "merged" && p.mergeSha && (
               <p className="muted">{t("tasks.mergedAs", { base: p.base ?? "", sha: p.mergeSha.slice(0, 10) })}</p>
             )}
-            {(p.merge === "waiting" || p.merge === "failed") && p.mergeError && <p>{p.mergeError}</p>}
+            {p.mergeWaitsForOthers ? (
+              <p>{t("tasks.mergeWaitsForOthers")}</p>
+            ) : (
+              (p.merge === "waiting" || p.merge === "failed") && p.mergeError && <p>{p.mergeError}</p>
+            )}
           </li>
         ))}
       </ul>

@@ -95,6 +95,9 @@ type PullRequestCheck struct {
 	NotGreen bool // a check or commit status on the head is not green
 	Unknown  bool // GitHub has not worked it out yet
 	HasCI    bool // the base branch has check runs or workflow files: the repository does have CI
+	Conflict bool // it conflicts with its base
+	Blocked  bool // a rule of the repository holds it: a required review or check
+	Merged   bool // somebody merged it on GitHub
 }
 
 // Allowance is the autonomy setting that allowed an automatic action: who made it and when (KIN-291).
@@ -377,6 +380,11 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 	}
 	if exhausted {
 		msg := fmt.Sprintf("CI still fails on %s after %d CI fix rounds: %s", a.Branch, domain.MaxCIFixRounds, a.CIDetail)
+		_, _, arts, err := s.mergeScope(ctx, a.ExecutionID)
+		if err != nil {
+			return err
+		}
+		msg = withMergeReport(msg, arts)
 		if err := t.Transition(domain.TaskBlocked, domain.Reason{Code: domain.WaitCI, Detail: cutRunes(msg, domain.MaxReasonLen)}, now); err != nil {
 			return err
 		}
@@ -413,14 +421,15 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 	var target domain.GitArtifact
 	var grant MergeGrant
 	var withoutCI *Allowance
+	var first bool // the first merge of a change set over several repositories (KIN-327)
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		e, t, arts, err := s.mergeScope(ctx, p.ExecutionID)
 		if err != nil || t.State != domain.TaskVerifying || !currentRun(e, t) {
 			return err
 		}
-		next, stop := domain.NextMerge(arts)
+		next, hold, stop := domain.NextTogether(arts)
 		if stop != "" {
-			return s.blockOnCI(ctx, &t, stop)
+			return s.blockOnCI(ctx, &t, withMergeReport(stop, arts))
 		}
 		if next == nil {
 			return nil
@@ -440,6 +449,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if pub, ok := e.Step(next.StepID).Published(); !ok || pub.HeadSHA != next.HeadSHA {
 			why, code = "the pull request's head is not the reviewed and published commit", ReasonHeadNotPublished
 		}
+		if why == "" && hold != "" {
+			why, code = hold, ReasonOthersNotReady
+		}
 		if why == "" && next.CIWaivedByPolicy {
 			if withoutCI, err = s.Integrate.MayMergeWithoutCI(ctx, t.ID, next.Repository); err != nil {
 				return err
@@ -458,7 +470,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			}
 			return s.record(ctx, withReasonCode(mergeEntry(t, *next, KindMergeHeld, why), code))
 		}
-		target = *next
+		target, first = *next, domain.SeveralRepositories(arts) && !domain.MergeStarted(arts)
 		req = MergeRequest{ProjectID: t.ProjectID, Repository: next.Repository, Number: next.PRNumber,
 			HeadSHA: next.HeadSHA, Base: next.PRBase}
 		return nil
@@ -485,6 +497,11 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 	}
 	if grant.Autonomy != nil || withoutCI != nil {
 		if ok, err := s.checkUnattended(ctx, p.ExecutionID, target, req, withoutCI != nil); err != nil || !ok {
+			return err
+		}
+	}
+	if first {
+		if ok, err := s.othersReady(ctx, p.ExecutionID, target); err != nil || !ok {
 			return err
 		}
 	}
@@ -532,7 +549,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 			if !currentRun(e, t) {
 				return nil
 			}
-			return s.blockOnCI(ctx, &t, fmt.Sprintf("the merge of %s (%s) failed: %s", a.Repository, a.Branch, a.MergeError))
+			return s.blockOnCI(ctx, &t, withMergeReport(fmt.Sprintf("the merge of %s (%s) failed: %s", a.Repository, a.Branch, a.MergeError), arts))
 		}
 		a.Merged(sha, now)
 		if serr := s.ChangeSets.SaveArtifact(ctx, *a); serr != nil {
@@ -585,7 +602,7 @@ func (s *Service) stillAllowed(ctx context.Context, executionID string, a domain
 		if err != nil || t.State != domain.TaskVerifying || !currentRun(e, t) {
 			return err
 		}
-		if next, _ := domain.NextMerge(arts); next == nil || next.Repository != a.Repository || next.Branch != a.Branch ||
+		if next, hold, _ := domain.NextTogether(arts); next == nil || hold != "" || next.Repository != a.Repository || next.Branch != a.Branch ||
 			next.HeadSHA != a.HeadSHA {
 			return nil
 		}
@@ -659,6 +676,9 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 	if err != nil {
 		return false, err
 	}
+	if c.Merged {
+		return true, nil // somebody merged it on GitHub: the merge finds that and records it
+	}
 	why := ""
 	switch {
 	case c.NotGreen:
@@ -672,7 +692,13 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 	if why == "" {
 		return true, nil
 	}
-	return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
+	return false, s.holdMerge(ctx, executionID, target, why, ReasonStatusNotGreen, withoutCI)
+}
+
+// holdMerge records that GitHub's view of the pull request holds the merge; after NoCIBlockAfter for the same reason the task
+// is blocked for the Owner. dropWaiver takes back the autonomy's waiver of CI.
+func (s *Service) holdMerge(ctx context.Context, executionID string, target domain.GitArtifact, why, code string, dropWaiver bool) error {
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		_, t, arts, err := s.mergeScope(ctx, executionID)
 		if err != nil {
 			return err
@@ -688,20 +714,98 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 			if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
 				return err
 			}
-			if err := s.record(ctx, withReasonCode(mergeEntry(t, *a, KindMergeFailed, why), ReasonStatusNotGreen)); err != nil {
+			if err := s.record(ctx, withReasonCode(mergeEntry(t, *a, KindMergeFailed, why), code)); err != nil {
 				return err
 			}
-			return s.blockOnCI(ctx, &t, fmt.Sprintf("%s (%s): %s", a.Repository, a.Branch, why))
+			return s.blockOnCI(ctx, &t, withMergeReport(fmt.Sprintf("%s (%s): %s", a.Repository, a.Branch, why), arts))
 		}
 		held := a.MergeHeld(why, now)
-		if dropped := withoutCI && a.DropPolicyWaiver(now); !held && !dropped {
+		if dropped := dropWaiver && a.DropPolicyWaiver(now); !held && !dropped {
 			return nil
 		}
 		if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil || !held {
 			return err
 		}
-		return s.record(ctx, withReasonCode(mergeEntry(t, *a, KindMergeHeld, why), ReasonStatusNotGreen))
+		return s.record(ctx, withReasonCode(mergeEntry(t, *a, KindMergeHeld, why), code))
 	})
+}
+
+// othersReady asks GitHub about every pull request of a change set over several repositories right before its first merge
+// (KIN-327): a conflict, a rule or a red status found now holds all of them, found later it would leave half of the task
+// merged. A pull request whose head moved can never be merged: that blocks the task at once, with nothing merged.
+func (s *Service) othersReady(ctx context.Context, executionID string, first domain.GitArtifact) (bool, error) {
+	var t domain.Task
+	var arts []domain.GitArtifact
+	if err := s.Tx.InTx(ctx, func(ctx context.Context) (err error) {
+		_, t, arts, err = s.mergeScope(ctx, executionID)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	for _, a := range arts {
+		c, err := s.CI.CheckPullRequest(ctx, MergeRequest{ProjectID: t.ProjectID, Repository: a.Repository, Number: a.PRNumber,
+			HeadSHA: a.HeadSHA, Base: a.PRBase})
+		if errors.Is(err, ErrHeadMoved) {
+			if a.Repository == first.Repository && a.Branch == first.Branch {
+				continue // its own merge refuses it and records why
+			}
+			return false, s.refuseMerge(ctx, executionID, a, err.Error())
+		}
+		if err != nil {
+			return false, err
+		}
+		why := ""
+		switch {
+		case c.Merged:
+		case c.Conflict:
+			why = "it conflicts with " + a.PRBase
+		case c.Blocked:
+			why = "a rule of the repository holds it on GitHub: a required review or check"
+		case c.NotGreen:
+			why = "a status on the pull request is not green"
+		case c.Unknown:
+			why = "GitHub is still checking the pull request"
+		case a.CIWaivedByPolicy:
+			why = c.withoutCIObjection()
+		}
+		if why != "" {
+			return false, s.holdMerge(ctx, executionID, a, why, ReasonStatusNotGreen, a.CIWaivedByPolicy)
+		}
+	}
+	return true, nil
+}
+
+// refuseMerge records that the pull request cannot be merged and blocks the task for the Owner.
+func (s *Service) refuseMerge(ctx context.Context, executionID string, target domain.GitArtifact, why string) error {
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		e, t, arts, err := s.mergeScope(ctx, executionID)
+		if err != nil {
+			return err
+		}
+		i := indexArtifact(arts, target)
+		if i < 0 || arts[i].HeadSHA != target.HeadSHA || arts[i].Merge == domain.MergeMerged || !currentRun(e, t) {
+			return nil
+		}
+		a := &arts[i]
+		a.MergeFailed(why, s.now())
+		if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
+			return err
+		}
+		if err := s.record(ctx, mergeEntry(t, *a, KindMergeFailed, a.MergeError)); err != nil {
+			return err
+		}
+		return s.blockOnCI(ctx, &t, withMergeReport(fmt.Sprintf("%s cannot be merged: %s", a.Name(), a.MergeError), arts))
+	})
+}
+
+// withMergeReport adds what is merged and what is not to the reason a task is blocked with, when only a part of it is merged.
+// The report matters more than the end of a long reason.
+func withMergeReport(why string, arts []domain.GitArtifact) string {
+	report := domain.PartlyMerged(arts)
+	if report == "" {
+		return why
+	}
+	return cutRunes(why, max(domain.MaxReasonLen-len([]rune(report))-2, 200)) + ". " + report
 }
 
 // mergeScope loads the execution, its task and its change set (in order) for the merge gate.
@@ -770,6 +874,7 @@ const (
 	ReasonNoCI                    = "no_ci"
 	ReasonAutonomyPaused          = "autonomy_paused"  // KIN-291
 	ReasonStatusNotGreen          = "status_not_green" // KIN-291: GitHub shows a status that is not green
+	ReasonOthersNotReady          = "others_not_ready" // KIN-327: the first merge waits for every pull request of the task
 )
 
 // withReasonCode adds the reason's code to an audit entry's details.

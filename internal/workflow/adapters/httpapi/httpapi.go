@@ -410,6 +410,10 @@ type PullRequestView struct {
 	CIDetail    string `json:"ciDetail,omitempty"`
 	CIRound     int    `json:"ciRound"`
 	CIMaxRounds int    `json:"ciMaxRounds"`
+	// Current: it belongs to the task's current run. MergeWaitsForOthers: the first merge of a task over several
+	// repositories waits until all its pull requests are ready; mergeError says for which (KIN-327).
+	Current             bool `json:"current"`
+	MergeWaitsForOthers bool `json:"mergeWaitsForOthers,omitempty"`
 	// CINoChecksSince: the head has had no check run at all since then (a repository without CI, KIN-105); the task
 	// is blocked after CINoChecksBlockMinutes without one.
 	CINoChecksSince        *time.Time `json:"ciNoChecksSince,omitempty"`
@@ -422,14 +426,31 @@ type PullRequestView struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+// inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
+func inMergeOrder(arts []domain.GitArtifact, e *domain.Execution) []domain.GitArtifact {
+	if e == nil {
+		return arts
+	}
+	var earlier, current []domain.GitArtifact
+	for _, a := range arts {
+		if a.ExecutionID == e.ID {
+			current = append(current, a)
+		} else {
+			earlier = append(earlier, a)
+		}
+	}
+	return append(earlier, domain.MergeOrder(*e, current)...)
+}
+
 func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequestView {
 	out := make([]PullRequestView, 0, len(arts))
-	for _, a := range arts {
+	for _, a := range inMergeOrder(arts, e) {
 		v := PullRequestView{Repository: a.Repository, Branch: a.Branch, HeadSHA: a.HeadSHA, State: string(a.State),
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
 			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
-			UpdatedAt: a.UpdatedAt}
+			UpdatedAt: a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
+			MergeWaitsForOthers: a.Merge == domain.MergeWaiting && strings.HasPrefix(a.MergeError, domain.HoldOthers)}
 		if a.CIHeadSHA != a.HeadSHA { // a result of an older head is no result of this one
 			v.CI, v.CIDetail = "", ""
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {

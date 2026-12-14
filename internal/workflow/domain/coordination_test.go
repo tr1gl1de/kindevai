@@ -157,3 +157,59 @@ func TestMergeOrderFollowsTheDependencies(t *testing.T) {
 		t.Error("an empty change set")
 	}
 }
+
+func TestNextTogether(t *testing.T) {
+	t.Parallel()
+	open := func(repo, head string, ci CIState) GitArtifact {
+		a := openArtifact(t, head)
+		a.Repository = repo
+		a.RecordCI(head, ci, "", t0)
+		return a
+	}
+	api, web := open("o/api", "h1", CIPassed), open("o/web", "h2", CIPending)
+	if next, hold, stop := NextTogether([]GitArtifact{api, web}); next == nil || !strings.HasPrefix(hold, HoldOthers+"o/web#") || stop != "" {
+		t.Fatalf("web not green: %v %q %q", next, hold, stop)
+	}
+	// One repository: the first goes at once, as before.
+	second := web
+	second.Repository = "o/api"
+	if next, hold, stop := NextTogether([]GitArtifact{api, second}); next == nil || hold != "" || stop != "" {
+		t.Fatalf("one repository: %v %q %q", next, hold, stop)
+	}
+	// A later pull request that could not be opened stops everything before the first merge.
+	broken := web
+	broken.State, broken.Error = ArtifactFailed, "no access"
+	if next, _, stop := NextTogether([]GitArtifact{api, broken}); next != nil || !strings.Contains(stop, "no access") {
+		t.Fatalf("a failed pull request: %v %q", next, stop)
+	}
+	green := open("o/web", "h2", CIPassed)
+	if next, hold, stop := NextTogether([]GitArtifact{api, green}); next == nil || next.Repository != "o/api" || hold != "" || stop != "" {
+		t.Fatalf("all green: %v %q %q", next, hold, stop)
+	}
+	// Once something is merged the rest follows one by one.
+	api.Merged("m", t0)
+	if next, hold, stop := NextTogether([]GitArtifact{api, green}); next == nil || next.Repository != "o/web" || hold != "" || stop != "" {
+		t.Fatalf("after the first: %v %q %q", next, hold, stop)
+	}
+}
+
+func TestPartlyMerged(t *testing.T) {
+	t.Parallel()
+	api, web := GitArtifact{Repository: "o/api", PRNumber: 1}, GitArtifact{Repository: "o/web", PRNumber: 2}
+	if got := PartlyMerged([]GitArtifact{api, web}); got != "" {
+		t.Fatalf("nothing merged: %q", got)
+	}
+	api.Merged("m", t0)
+	if got := PartlyMerged([]GitArtifact{api, web}); !strings.Contains(got, "staying merged: o/api#1. Not merged: o/web#2.") {
+		t.Fatalf("half: %q", got)
+	}
+	one := web
+	one.Repository = "o/api"
+	if got := PartlyMerged([]GitArtifact{api, one}); got != "" {
+		t.Fatalf("one repository: %q", got)
+	}
+	web.Merged("n", t0)
+	if got := PartlyMerged([]GitArtifact{api, web}); got != "" {
+		t.Fatalf("all merged: %q", got)
+	}
+}

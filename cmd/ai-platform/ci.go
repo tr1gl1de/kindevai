@@ -94,7 +94,8 @@ func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeReq
 	if err != nil {
 		return workflowapp.PullRequestCheck{}, ciError(err)
 	}
-	return workflowapp.PullRequestCheck{Clean: res.Clean, NotGreen: res.NotGreen, Unknown: res.Unknown, HasCI: res.HasCI}, nil
+	return workflowapp.PullRequestCheck{Clean: res.Clean, NotGreen: res.NotGreen, Unknown: res.Unknown, HasCI: res.HasCI,
+		Conflict: res.Conflict, Blocked: res.Blocked, Merged: res.Merged}, nil
 }
 
 func ciError(err error) error {

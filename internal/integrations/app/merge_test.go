@@ -166,7 +166,8 @@ func TestCheckPullRequest(t *testing.T) {
 	}
 	in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
 	for state, want := range map[string]app.PullRequestCheck{
-		"clean": {Clean: true}, "has_hooks": {Clean: true}, "unstable": {NotGreen: true}, "blocked": {},
+		"clean": {Clean: true}, "has_hooks": {Clean: true}, "unstable": {NotGreen: true},
+		"blocked": {Blocked: true}, "behind": {Blocked: true}, "draft": {Blocked: true}, "dirty": {Conflict: true},
 		"unknown": {Unknown: true}, "": {Unknown: true},
 	} {
 		e.api.pr = domain.PullRequestState{Number: 9, HeadSHA: "h1", MergeableState: state}

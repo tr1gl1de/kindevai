@@ -14,11 +14,11 @@ export const boardKey = (projectId: string) => ["board", projectId] as const;
 export const boardViewKey = (projectId: string, filters: BoardFilters) => [...boardKey(projectId), boardPath(projectId, filters)] as const;
 
 /** The last ETag and board per URL: a 304 answer reuses them. Bounded: one entry per filtered view visited. */
-const validators = new Map<string, { etag: string; board: Board }>();
+const validators = new Map<string, { etag: string; board: unknown }>();
 const MAX_VALIDATORS = 32;
 
 /** GET …/board with If-None-Match; on 304 the board we already have. Errors as ApiError, like api(). */
-export async function fetchBoard(path: string, signal?: AbortSignal): Promise<Board> {
+export async function fetchBoard<T = Board>(path: string, signal?: AbortSignal): Promise<T> {
   const known = validators.get(path);
   let res: Response;
   try {
@@ -31,17 +31,17 @@ export async function fetchBoard(path: string, signal?: AbortSignal): Promise<Bo
     if (signal?.aborted) throw e;
     throw new ApiError(0, "network");
   }
-  if (res.status === 304 && known) return known.board;
+  if (res.status === 304 && known) return known.board as T;
   if (!res.ok || res.status === 304) {
     // An error body is read like api() reads it; a 304 without a board we know is retried without the validator.
     if (res.status === 304) {
       validators.delete(path);
-      return fetchBoard(path, signal);
+      return fetchBoard<T>(path, signal);
     }
     const body = (await res.json().catch(() => undefined)) as { error?: string; field?: string; message?: string } | undefined;
     throw new ApiError(res.status, body?.error ?? "unknown", body?.field, body?.message);
   }
-  const board = (await res.json()) as Board;
+  const board = (await res.json()) as T;
   const etag = res.headers.get("ETag");
   if (etag) {
     validators.delete(path);
@@ -57,13 +57,14 @@ const moveKey = (projectId: string) => ["board-move", projectId] as const;
  * The project's board under the filters; polls while the tab is visible, except while a move is in flight (a poll
  * must not overwrite the optimistic board) or a card is held (the cards must not shift under it).
  */
-export function useBoard(projectId: string, filters: BoardFilters, holding: boolean) {
+export function useBoard(projectId: string, filters: BoardFilters, holding: boolean, archive = true) {
   const path = boardPath(projectId, filters);
   const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0 || holding;
   return useQuery({
     queryKey: boardViewKey(projectId, filters),
     queryFn: ({ signal }) => fetchBoard(path, signal),
-    refetchInterval: paused ? false : BOARD_POLL_MS,
+    // A project on YouTrack shows that board instead; its old one is asked for again only when somebody opens it (archive).
+    refetchInterval: (q) => (paused || (!archive && q.state.data?.provider === "youtrack") ? false : BOARD_POLL_MS),
     refetchIntervalInBackground: false, // a hidden tab does not poll
     placeholderData: (prev) => prev, // a filter change keeps the old board on screen until the new one arrives
   });

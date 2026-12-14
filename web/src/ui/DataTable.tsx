@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useId, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { DataList } from "./DataList";
@@ -9,6 +9,7 @@ import { Select } from "./Input";
 import { Skeleton } from "./Skeleton";
 import type { ListMotion } from "./motion/useListMotion";
 import { useMediaQuery } from "./useMediaQuery";
+import { useWidth } from "./useWidth";
 
 /** Without a measured width (no ResizeObserver) the viewport decides: below 768 px the rows are a list. */
 export const LIST_LAYOUT_QUERY = "(max-width: 767.98px)";
@@ -84,25 +85,6 @@ interface Props<T> {
   details?: RowDetails<T>;
   /** KIN-272: rows slide to their places after the user's own change (ui/motion/useListMotion). */
   motion?: ListMotion;
-}
-
-/** The element's content width, following resizes; undefined until measured or without ResizeObserver (jsdom). */
-function useWidth(el: HTMLElement | null): number | undefined {
-  const [width, setWidth] = useState<number>();
-  useLayoutEffect(() => {
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measured = el.clientWidth; // the observer's content width: the wrapper has no padding or border
-    // Measuring layout before the first paint is what a layout effect is for: the table never flashes the wrong layout.
-    // oxlint-disable-next-line react/set-state-in-effect
-    if (measured > 0) setWidth(measured);
-    const ro = new ResizeObserver((entries) => {
-      const w = entries.at(-1)?.contentRect.width;
-      if (w) setWidth(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el]);
-  return width;
 }
 
 /** The main column's text, for the title of a link the dense layout may cut with an ellipsis (KIN-182). */

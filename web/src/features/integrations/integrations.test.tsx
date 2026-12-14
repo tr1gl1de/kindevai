@@ -367,6 +367,17 @@ describe("GitHub App (owner)", () => {
     expect(document.body.innerHTML).not.toContain(made);
   });
 
+  it("names the App's own button while the App is not tested (KIN-367)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: null, github: githubApp() })),
+    );
+    await renderApp("/integrations");
+    const name = (await screen.findByRole("button", { name: "Test App" })).textContent;
+    expect(screen.getByText(`Click ${name}.`, { exact: false })).toBeVisible();
+    expect(screen.queryByText("Click Test connection.", { exact: false })).not.toBeInTheDocument();
+  });
+
   it.each([
     ["nothing connected", null, /GitHub is not connected yet/],
     ["a failed test", githubApp({ check: { status: "failed", code: "unauthorized", requestedAt: null, checkedAt: null } }), /has not passed its test/],

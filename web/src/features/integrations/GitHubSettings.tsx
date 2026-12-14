@@ -73,7 +73,7 @@ function AppCheck({ check }: { check: ConnectionCheck }) {
       text = githubFailure(t, check);
       break;
     default:
-      text = t("integrations.checkNone");
+      text = t("github.checkNone");
   }
   return (
     <p className="check-result" aria-live="polite" aria-busy={check.status === "pending"}>

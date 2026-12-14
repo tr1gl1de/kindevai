@@ -1596,7 +1596,7 @@ worktree's port), where passkeys work (WebAuthn refuses an IP address) — and t
 
 | Trigger | What runs |
 |---|---|
-| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test |
+| PR or push to `dev` / `main` | `make lint` (go vet, golangci-lint, oxlint, tsc), tests with coverage, `make vuln` (govulncheck, npm audit), `make build`, GoReleaser config check, actionlint, Docker image build + smoke test. The tests run in parts on several machines and the check `test` waits for all of them. A PR into `dev` skips what its files cannot affect (documentation only, web only: `scripts/ci-changes.sh`); pushes and PRs into `main` check everything |
 | Pull request `dev` → `main` | Nothing twice: the push to `dev` has already run these checks on the same commit, and the pull request shows them. The release itself runs lint, `make vuln` and the tests again before the tag |
 | Push to `dev` that touches the UI, the demo data or Go code; label `visual` on a PR; manual run of **Visual** | **Visual**: screenshots against the baselines, accessibility checks, the investor demo path. Not a merge condition; red on `dev` means the screens changed (`make test-visual-pull` takes the re-recorded baselines) |
 | Green push to `dev` | **Dev build**: Control Plane and runner binaries for linux/darwin × amd64/arm64 + `SHA256SUMS` as the CI run's artifact `ai-platform-dev-<sha>` (kept 14 days); image `ghcr.io/tr1gl1de/kindevai-dev:latest` (separate dev package) |

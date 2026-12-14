@@ -105,7 +105,8 @@ type ReadCache interface {
 	// ForgetPacks deletes what is kept for the repository, or for all of the project ("").
 	ForgetPacks(project, repository string) error
 	KeptPacks() ([]domain.KeptPack, error)
-	RemovePack(path string) error
+	// RemovePack takes p out of the cache, unless it was kept or used since it was listed.
+	RemovePack(p domain.KeptPack) error
 	// EmptyTrash frees the space of what was taken out of the cache; the other methods never wait for that.
 	EmptyTrash() error
 }
@@ -346,7 +347,6 @@ func (m *Manager) SweepReads() {
 			m.logger().Warn("removing old copies of other repositories", "err", err)
 		}
 	}
-	m.trimPacks(0)
 }
 
 func (m *Manager) logger() *slog.Logger {

@@ -180,6 +180,8 @@ type Task struct {
 	// Repository is the project repository a person chose for the task ("owner/name"): planning starts there (KIN-325).
 	// "": the project's main one. It limits nothing: the plan may use every repository of the project.
 	Repository string
+	// Agent is the AI CLI a person chose for the task (KIN-379): routing takes it first where the project allows it. "": none.
+	Agent string
 	// Description is what the person asked for (KIN-368, Markdown, untrusted). It is set when the task is created and never
 	// changes: the plan that is approved was made from it. Reads of a task leave it out (Repository.TaskDescription); a task
 	// with a card keeps its text on the card.

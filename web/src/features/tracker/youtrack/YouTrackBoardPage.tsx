@@ -26,6 +26,7 @@ export function YouTrackBoardPage({ project, isOwner }: { project: Project; isOw
       <YouTrackIssues
         projectId={project.id}
         isOwner={isOwner}
+        canMove={isOwner || project.myRole === "project_admin" || project.myRole === "member"}
         view={params.get("view") === "list" ? "list" : "board"}
         filters={readIssueFilters(params)}
         offset={Math.max(0, Math.trunc(Number(params.get("offset"))) || 0)}

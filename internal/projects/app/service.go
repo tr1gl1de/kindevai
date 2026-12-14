@@ -368,6 +368,11 @@ func (s *Service) CanView(ctx context.Context, projectID, userID string) (bool, 
 	return s.can(ctx, projectID, userID, domain.Access.CanView)
 }
 
+// CanEditIssues reports whether an account may change the project's cards. Trusted, like CanRunAI.
+func (s *Service) CanEditIssues(ctx context.Context, projectID, userID string) (bool, error) {
+	return s.can(ctx, projectID, userID, domain.Access.CanEditIssues)
+}
+
 // ValidateRole checks that role is a project role.
 func (s *Service) ValidateRole(role string) error {
 	_, err := domain.ParseRole(role)

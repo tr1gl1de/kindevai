@@ -8,7 +8,7 @@ import { apiError, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
 import { boardFixture } from "../board/fixtures";
 import { issue, issuePage, status, youtrackBoard } from "./fixtures";
-import { priorityLevel, readIssueFilters, toBoard, writeIssueFilters } from "./model";
+import { priorityLevel, readIssueFilters, refusalKind, toBoard, writeIssueFilters } from "./model";
 
 const project: Project = { id: "p1", slug: "demo", name: "Demo", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const member: Me = { ...owner, id: "u2", login: "bob", role: "user" } as Me;
@@ -61,7 +61,7 @@ function setup({ me = owner, board = youtrackBoard(), page = issuePage() }: { me
 const grid = () => document.querySelector<HTMLElement>(".board-grid")!;
 
 describe("the board of a project on YouTrack", () => {
-  it("shows YouTrack's columns and cards with the agent's work, how old they are, and nothing to move", async () => {
+  it("shows YouTrack's columns and cards with the agent's work, and how old they are", async () => {
     setup();
     const { container } = await renderApp("/projects/p1/board");
     const open = await screen.findByRole("region", { name: "Open" });
@@ -73,7 +73,7 @@ describe("the board of a project on YouTrack", () => {
     expect(within(open).getByText("checkout")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "In progress" })).getByText(/Owner/)).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Done" })).getByText(/The 1 most recently changed of 130/)).toBeInTheDocument();
-    expect(within(grid()).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(grid()).queryByRole("button", { name: /Add card/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open SHOP in YouTrack/ })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
     await expectAccessible(container);
   });
@@ -166,6 +166,49 @@ describe("the board of a project on YouTrack", () => {
   });
 });
 
+describe("moving a card of YouTrack", () => {
+  const moved = (b: YouTrackBoard, move?: { to: string; refused?: string; detail?: string }): YouTrackBoard => ({
+    ...b,
+    issues: b.issues.map((i) => (i.id !== "SHOP-2" ? i : move && !move.refused ? { ...i, columnId: "c1", state: "In progress", move } : { ...i, move })),
+  });
+
+  it("sends the state, shows the card there at once, and brings it back with YouTrack's reason", async () => {
+    const { now } = setup();
+    const sent: unknown[] = [];
+    server.use(http.post("/api/projects/p1/youtrack/issues/SHOP-2/move", async ({ request }) => {
+      sent.push(await request.json());
+      now.board = moved(now.board, { to: "In progress" });
+      return new Response(null, { status: 202 });
+    }));
+    const user = userEvent.setup();
+    const { container } = await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Actions for SHOP-2" }));
+    const items = screen.getAllByRole("menuitem").map((m) => m.textContent);
+    expect(items).toEqual(["Move to In progress", "Move to Done"]); // YouTrack decides the order inside a column
+    await user.click(screen.getByRole("menuitem", { name: "Move to In progress" }));
+    await expectStatus("SHOP-2 goes to In progress: waiting for YouTrack.");
+    expect(sent).toEqual([{ state: "In progress" }]);
+    expect(await within(screen.getByRole("region", { name: "In progress" })).findByText("Waiting for YouTrack to take the move")).toBeInTheDocument();
+    now.board = moved(youtrackBoard(), { to: "In progress", refused: "http_400", detail: "Set the Fix version first" });
+    expect(await within(screen.getByRole("region", { name: "Open" })).findByText("Not moved. YouTrack says: Set the Fix version first", undefined, { timeout: 12_000 })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("goes back at once when the panel refuses", async () => {
+    setup();
+    server.use(http.post("/api/projects/p1/youtrack/issues/SHOP-2/move", () => apiError(403, "forbidden")));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/board");
+    await user.click(await screen.findByRole("button", { name: "Actions for SHOP-2" }));
+    await user.click(screen.getByRole("menuitem", { name: "Move to Done" }));
+    expect(await within(screen.getByRole("region", { name: "Open" })).findByText(/^Not moved:/)).toBeInTheDocument();
+  });
+
+  it("names every kind of failure", () => {
+    expect(["http_400", "http_403", "unauthorized", "not_found", "unavailable", "http_503", "dead"].map(refusalKind)).toEqual(["rule", "rule", "rights", "gone", "away", "away", "away"]);
+  });
+});
+
 describe("the page of a YouTrack issue", () => {
   it("shows the issue as YouTrack has it, and runs no markup of it", async () => {
     const page = issuePage();
@@ -250,7 +293,7 @@ describe("the model", () => {
 
   it("marks a restricted issue and names the column of states that have none", () => {
     const b = toBoard("p1", youtrackBoard({ columns: [{ id: "other", name: "", states: [""], resolved: false, count: 1, shown: 1 }], issues: [issue(1, { columnId: "other", restricted: true, tags: ["a"] })] }),
-      { other: "Other states", noState: "No state", restricted: "Limited" });
+      { other: "Other states", noState: "No state", restricted: "Limited", moving: "Waiting", refused: (c) => c });
     expect(b.columns[0]?.name).toBe("Other states");
     expect(b.issues[0]?.labelIds.map((id) => b.labels.find((l) => l.id === id)?.name)).toEqual(["Limited", "a"]);
   });

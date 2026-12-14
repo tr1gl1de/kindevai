@@ -14,10 +14,10 @@ import { BOARD_POLL_MS } from "../board/api";
 import { BoardView } from "../board/BoardView";
 import { NO_FILTERS } from "../board/model";
 import { hasAgentWork, workByTask } from "../board/work";
-import { useYouTrackBoard, useYouTrackIssues } from "./api";
+import { useMoveYouTrackIssue, useYouTrackBoard, useYouTrackIssues } from "./api";
 import { IssueFilterBar } from "./IssueFilterBar";
 import { IssueTable } from "./IssueTable";
-import { issueFilterCount, issueHref, NO_ISSUE_FILTERS, toBoard, writeIssueFilters, type IssueFilters, type IssuesView } from "./model";
+import { issueFilterCount, issueHref, NO_ISSUE_FILTERS, refusalKind, toBoard, writeIssueFilters, type IssueFilters, type IssuesView } from "./model";
 import { SyncStatus } from "./SyncStatus";
 import "../styles";
 
@@ -27,6 +27,8 @@ const ONE_COLUMN_BELOW = 560;
 export interface IssuesPlace {
   projectId: string;
   isOwner: boolean;
+  /** May move cards, as on the built-in board. */
+  canMove: boolean;
   view: IssuesView;
   filters: IssueFilters;
   /** The first issue of the list's page. */
@@ -47,7 +49,9 @@ export function YouTrackIssues(place: IssuesPlace) {
   const { t } = useTranslation();
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const width = useWidth(root);
-  const board = useYouTrackBoard(projectId, filters, view === "board");
+  // While a card is held the board does not change under the hand.
+  const [holding, setHolding] = useState(false);
+  const board = useYouTrackBoard(projectId, filters, view === "board", holding);
   const list = useYouTrackIssues(projectId, filters, offset, view === "list");
   const shown = view === "board" ? board : list;
   const data = shown.data;
@@ -81,13 +85,13 @@ export function YouTrackIssues(place: IssuesPlace) {
         options={(["board", "list"] as const).map((v) => ({ value: v, label: t(`youtrackIssues.view_${v}`) }))}
       />
       <IssueFilterBar filters={filters} view={view} facets={data.facets} onChange={place.onFilters} />
-      <Found {...place} data={data} narrow={width === undefined ? undefined : width < ONE_COLUMN_BELOW} settled={!shown.isPlaceholderData} />
+      <Found {...place} data={data} narrow={width === undefined ? undefined : width < ONE_COLUMN_BELOW} settled={!shown.isPlaceholderData} onHold={setHolding} />
       {place.after}
     </div>
   );
 }
 
-function Found({ data, narrow, settled, ...place }: IssuesPlace & { data: YouTrackBoard | YouTrackIssueList; narrow?: boolean; settled: boolean }) {
+function Found({ data, narrow, settled, onHold, ...place }: IssuesPlace & { data: YouTrackBoard | YouTrackIssueList; narrow?: boolean; settled: boolean; onHold: (holding: boolean) => void }) {
   const { t } = useTranslation();
   const filtered = issueFilterCount(place.filters) > 0;
   if (data.issues.length === 0 && "total" in data && data.total > 0) {
@@ -110,33 +114,43 @@ function Found({ data, narrow, settled, ...place }: IssuesPlace & { data: YouTra
     );
   }
   if (data.issues.length === 0) return null; // the status above says that they are being read, or why not
-  return "columns" in data ? <AsBoard {...place} data={data} narrow={narrow} settled={settled} filtered={filtered} /> : <AsList {...place} data={data} />;
+  return "columns" in data ? <AsBoard {...place} data={data} narrow={narrow} settled={settled} filtered={filtered} onHold={onHold} /> : <AsList {...place} data={data} />;
 }
 
-const nothing = () => {};
-
-function AsBoard({ projectId, filters, data, narrow, settled, filtered }: IssuesPlace & { data: YouTrackBoard; narrow?: boolean; settled: boolean; filtered: boolean }) {
+function AsBoard({ projectId, canMove, filters, data, narrow, settled, filtered, onHold }: IssuesPlace & { data: YouTrackBoard; narrow?: boolean; settled: boolean; filtered: boolean; onHold: (holding: boolean) => void }) {
   const { t } = useTranslation();
   const board = useMemo(
-    () => toBoard(projectId, data, { other: t("youtrackIssues.otherStates"), noState: t("youtrackIssues.noState"), restricted: t("youtrackIssues.restricted") }),
+    () =>
+      toBoard(projectId, data, {
+        other: t("youtrackIssues.otherStates"),
+        noState: t("youtrackIssues.noState"),
+        restricted: t("youtrackIssues.restricted"),
+        moving: t("youtrackIssues.moving"),
+        refused: (code, detail) => (detail ? t("youtrackIssues.refusedBecause", { reason: detail }) : t(`youtrackIssues.refused_${refusalKind(code)}`)),
+      }),
     [projectId, data, t],
   );
   const queue = useAgentQueues(BOARD_POLL_MS, hasAgentWork(board)).data;
   const work = useMemo(() => workByTask(queue), [queue]);
   const href = useCallback((c: IssueCard) => issueHref(projectId, c.key), [projectId]);
+  const move = useMoveYouTrackIssue(projectId);
   return (
     <BoardView
       projectId={projectId}
       board={board}
       filters={NO_FILTERS}
       viewKey={`youtrack ${projectId} ${writeIssueFilters(filters, new URLSearchParams()).toString()}`}
-      editable={false}
+      editable={canMove}
       filtered={filtered}
       settled={settled}
       work={work}
-      onHold={nothing}
+      onHold={onHold}
       narrow={narrow}
       cardHref={href}
+      elsewhere={{
+        move: ({ key, req }) => move.mutateAsync({ issueId: key, columnId: req.columnId, state: data.columns.find((c) => c.id === req.columnId)?.states[0] ?? "" }),
+        sent: (key, column) => t("youtrackIssues.moveSent", { key, column }),
+      }}
     />
   );
 }

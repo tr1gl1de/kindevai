@@ -78,6 +78,7 @@ export function BoardView({
   narrow,
   cardHref,
   viewKey,
+  elsewhere,
 }: {
   projectId: string;
   board: Board;
@@ -96,6 +97,8 @@ export function BoardView({
   cardHref?: (card: IssueCard) => string;
   /** What tells this view from the same board under other filters; left out, the built-in board's address. */
   viewKey?: string;
+  /** The cards live in another system (KIN-381): it decides their order, new ones are made there, and a move is a request to it. */
+  elsewhere?: { move: (vars: MoveVars) => Promise<unknown>; sent: (key: string, column: string) => string };
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -166,7 +169,7 @@ export function BoardView({
   const commit = (cardId: string, columnId: string, index: number) => {
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
-    if (!card || !req) return;
+    if (!card || !req || (elsewhere && card.columnId === columnId)) return;
     setRefused({});
     setPlaced({ cardId, spot: { columnId, index }, on: board });
     void send({ key: card.key, cardId, index, req });
@@ -181,8 +184,8 @@ export function BoardView({
       if (from && focusCard.current?.id === vars.cardId) setShownColumn(from); // on a phone the focus goes back with it
     };
     try {
-      await move.mutateAsync(vars);
-      notify(t("board.moved", { key: vars.key, column }));
+      await (elsewhere ? elsewhere.move(vars) : move.mutateAsync(vars));
+      notify(elsewhere ? elsewhere.sent(vars.key, column) : t("board.moved", { key: vars.key, column }));
     } catch (e) {
       if (isApiError(e, "active_task")) setConfirm(vars);
       else if (isApiError(e, "conflict")) {
@@ -450,6 +453,7 @@ export function BoardView({
                 work={work}
                 refused={refused}
                 editable={editable}
+                elsewhere={!!elsewhere}
                 filtered={filtered}
                 doneTruncated={board.doneTruncated && col.category === "done"}
                 projectId={projectId}
@@ -500,6 +504,7 @@ function BoardColumnView({
   work,
   refused,
   editable,
+  elsewhere,
   filtered,
   doneTruncated,
   projectId,
@@ -520,6 +525,7 @@ function BoardColumnView({
   work: Map<string, QueueItem[]>;
   refused: Record<string, string>;
   editable: boolean;
+  elsewhere: boolean;
   filtered: boolean;
   doneTruncated: boolean;
   projectId: string;
@@ -587,6 +593,7 @@ function BoardColumnView({
               first={i === 0}
               last={c.id === lastId}
               editable={editable}
+              elsewhere={elsewhere}
               picked={pickedId === c.id}
               dragging={draggingId === c.id}
               instructionsId={instructionsId}
@@ -617,7 +624,7 @@ function BoardColumnView({
         <p className="board-column-note muted">{t("youtrackIssues.columnCut", { shown: column.shown, count: column.count })}</p>
       )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
+      {editable && !elsewhere && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
     </section>
   );
 }
@@ -635,6 +642,7 @@ interface CardProps {
   first: boolean;
   last: boolean;
   editable: boolean;
+  elsewhere: boolean;
   picked: boolean;
   dragging: boolean;
   instructionsId: string;
@@ -662,14 +670,16 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
   );
 });
 
-function CardActions({ card, columns, first, last, picked, instructionsId, events }: CardProps) {
+function CardActions({ card, columns, first, last, elsewhere, picked, instructionsId, events }: CardProps) {
   const { t } = useTranslation();
   const items = [
     ...columns
-      .filter((c) => c.id !== card.columnId)
+      .filter((c) => c.id !== card.columnId && !(elsewhere && c.id === "other")) // "other" is no state of its own
       .map((c) => ({ id: c.id, label: t("board.moveToColumn", { column: columnTitle(t, c) }), onSelect: () => events.menuMove(card, c.id, "bottom") })),
+    ...(elsewhere ? [] : [
     { id: "top", label: t("board.moveTop"), disabled: first, onSelect: () => events.menuMove(card, card.columnId, "top") },
     { id: "bottom", label: t("board.moveBottom"), disabled: last, onSelect: () => events.menuMove(card, card.columnId, "bottom") },
+    ]),
   ];
   return (
     <div className="board-card-actions">

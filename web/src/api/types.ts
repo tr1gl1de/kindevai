@@ -2498,6 +2498,9 @@ export interface IssueCard {
   priority: IssuePriority;
   /** YouTrack's own word for the priority, shown instead of ours (KIN-380). */
   priorityName?: string;
+  /** Its move is on its way to YouTrack, or why YouTrack refused it (KIN-381). */
+  moving?: string;
+  moveRefused?: string;
   assignee?: IssueAssignee;
   assigneeName?: string;
   labelIds: string[];
@@ -2576,6 +2579,8 @@ export interface YouTrackIssue {
   restricted?: boolean;
   task?: IssueTask;
   blockers?: CardBlocker[];
+  /** A card somebody moved: on its way to YouTrack, or refused, with YouTrack's own sentence if it gave one (untrusted). */
+  move?: { to: string; refused?: string; detail?: string };
 }
 
 export interface YouTrackFacets {

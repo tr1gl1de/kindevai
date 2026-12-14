@@ -201,3 +201,99 @@ func TestRunningAnIssueMakesOneTaskWhateverElseHappens(t *testing.T) {
 		})
 	}
 }
+
+// KIN-381: a moved card waits in its new place, YouTrack has the last word, and a refusal comes back with its reason.
+func TestMovingACardChangesTheStateInYouTrack(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	now := time.Now().UnixMilli()
+	yt := shopBoard(t, e, "members", youtracktest.Issue{ID: "SHOP-1", Summary: "Pay by card", State: "Open", Updated: now},
+		youtracktest.Issue{ID: "SHOP-2", Summary: "Hidden", State: "Open", Limited: true, Updated: now})
+	yt.Do(func(s *youtracktest.Server) {
+		s.Refuse = func(_ *youtracktest.Issue, state string) string {
+			if state == "Done" {
+				return "Set the Fix version\nbefore you close the issue"
+			}
+			return ""
+		}
+	})
+	bob := e.member(t, "bob", "member")
+	card := func() httpapi.YouTrackIssue {
+		t.Helper()
+		for _, i := range e.youtrackBoard(t, bob).Issues {
+			if i.ID == "SHOP-1" {
+				return i
+			}
+		}
+		t.Fatal("no card")
+		return httpapi.YouTrackIssue{}
+	}
+	move := func(who auth.Principal, issue, state string) *httptest.ResponseRecorder {
+		t.Helper()
+		return e.onBoard(t, who, http.MethodPost, "issues/"+issue+"/move", `{"state":"`+state+`"}`, "")
+	}
+	// Refused before YouTrack is asked.
+	for _, c := range []struct {
+		who          auth.Principal
+		issue, state string
+		code         int
+	}{{bob, "SHOP-1", "Nowhere", http.StatusUnprocessableEntity}, {bob, "SHOP-1", "Done} tag {x", http.StatusUnprocessableEntity},
+		{bob, "SHOP-2", "Done", http.StatusNotFound}, {auth.Principal{UserID: "eve"}, "SHOP-1", "Done", http.StatusNotFound}} {
+		if w := move(c.who, c.issue, c.state); w.Code != c.code {
+			t.Errorf("%+v: %d %s", c, w.Code, w.Body)
+		}
+	}
+	if yt.Seen("POST /api/commands") != 0 {
+		t.Fatal("YouTrack was asked for a move that may not be made")
+	}
+	if w := move(bob, "SHOP-1", "In Progress"); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if i := card(); i.State != "In Progress" { // at once, before or after the answer
+		t.Fatalf("%+v", i)
+	}
+	eventually(t, "the state in YouTrack", func() bool { return yt.Issue("SHOP-1").State == "In Progress" && card().Move == nil })
+
+	if w := move(bob, "SHOP-1", "Done"); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	eventually(t, "the refusal", func() bool { m := card().Move; return m != nil && m.Refused != "" })
+	if i := card(); i.State != "In Progress" || i.Move.Detail != "Set the Fix version before you close the issue" || i.Move.To != "Done" {
+		t.Fatalf("a refused card: %+v %+v", i, i.Move)
+	}
+	if s := yt.Issue("SHOP-1").State; s != "In Progress" {
+		t.Fatalf("YouTrack has %s", s)
+	}
+	// The next move replaces the refusal.
+	if w := move(bob, "SHOP-1", "Open"); w.Code != http.StatusAccepted {
+		t.Fatalf("%d", w.Code)
+	}
+	eventually(t, "the next move", func() bool { return yt.Issue("SHOP-1").State == "Open" && card().Move == nil })
+	var n int
+	if err := e.cp.inst.DB.QueryRowContext(t.Context(), "SELECT count(*) FROM audit_events WHERE kind = 'integration.youtrack_card_moved'").Scan(&n); err != nil || n != 3 {
+		t.Fatalf("%d moves in the audit log, %v", n, err)
+	}
+}
+
+// While YouTrack does not answer, a reading that still has the old state does not take the card back.
+func TestAMovedCardStaysWhileYouTrackIsAway(t *testing.T) {
+	t.Parallel()
+	e := newStoppedAcceptanceEnv(t, 0) // nothing is delivered
+	yt := shopBoard(t, e, "members", youtracktest.Issue{ID: "SHOP-1", Summary: "Pay by card", State: "Open", Updated: time.Now().UnixMilli()})
+	if w := e.onBoard(t, ownerP, http.MethodPost, "issues/SHOP-1/move", `{"state":"Done"}`, ""); w.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	yt.Do(func(s *youtracktest.Server) {
+		s.Issues["SHOP-1"].Summary, s.Issues["SHOP-1"].Updated = "Pay by card or phone", time.Now().UnixMilli()
+	})
+	if w := e.onBoard(t, ownerP, http.MethodPost, "board/refresh", "", ""); w.Code != http.StatusAccepted {
+		t.Fatal(w.Code)
+	}
+	if err := e.intake.Board.SyncOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	i := e.youtrackBoard(t, ownerP).Issues[0]
+	if i.Summary != "Pay by card or phone" || i.State != "Done" || i.Move == nil || i.Move.Refused != "" {
+		t.Fatalf("%+v %+v", i, i.Move)
+	}
+}

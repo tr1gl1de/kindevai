@@ -1,25 +1,28 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../../api/client";
 import type { BoardAccess, YouTrackBoard, YouTrackIssueList, YouTrackIssuePage, YouTrackRunChoices, YouTrackRunResult } from "../../../api/types";
 import { BOARD_POLL_MS, fetchBoard } from "../board/api";
-import { issuesBase, writeIssueFilters, type IssueFilters } from "./model";
+import { issuesBase, moveIssue, writeIssueFilters, type IssueFilters } from "./model";
 
 // KIN-380: a YouTrack project's issues. The panel answers from its copy; only an issue's page has YouTrack asked.
 
 export const youtrackKey = (projectId: string) => ["youtrack-issues", projectId] as const;
+
+const moveKey = (projectId: string) => ["youtrack-move", projectId] as const;
 
 const query = (f: IssueFilters, more?: Record<string, string>) => {
   const sp = writeIssueFilters(f, new URLSearchParams(more));
   return sp.size ? `?${sp.toString()}` : "";
 };
 
-export function useYouTrackBoard(projectId: string, filters: IssueFilters, enabled: boolean) {
+export function useYouTrackBoard(projectId: string, filters: IssueFilters, enabled: boolean, holding: boolean) {
+  const paused = useIsMutating({ mutationKey: moveKey(projectId) }) > 0 || holding;
   const path = `${issuesBase(projectId)}/board${query(filters)}`;
   return useQuery({
     queryKey: [...youtrackKey(projectId), "board", path],
     queryFn: ({ signal }) => fetchBoard<YouTrackBoard>(path, signal),
     enabled,
-    refetchInterval: BOARD_POLL_MS,
+    refetchInterval: paused ? false : BOARD_POLL_MS,
     refetchIntervalInBackground: false,
     placeholderData: (prev) => prev,
   });
@@ -56,6 +59,27 @@ export function useReadAgain(projectId: string, issueId: string) {
   return useMutation({
     mutationFn: () => api<YouTrackIssuePage>("GET", `${issuePath(projectId, issueId)}?fresh=true`),
     onSuccess: () => qc.invalidateQueries({ queryKey: issueKey(projectId, issueId) }),
+  });
+}
+
+/**
+ * Moves an issue on the board: at once on the screen, then the server's word. It says so before YouTrack has answered; a
+ * refusal comes with a later answer of the board.
+ */
+export function useMoveYouTrackIssue(projectId: string) {
+  const qc = useQueryClient();
+  const boards = { queryKey: [...youtrackKey(projectId), "board"] };
+  return useMutation({
+    mutationKey: moveKey(projectId),
+    mutationFn: ({ issueId, state }: { issueId: string; columnId: string; state: string }) => api<void>("POST", `${issuePath(projectId, issueId)}/move`, { state }),
+    onMutate: async ({ issueId, columnId }) => {
+      await qc.cancelQueries(boards);
+      const before = qc.getQueriesData<YouTrackBoard>(boards);
+      qc.setQueriesData<YouTrackBoard>(boards, (b) => b && moveIssue(b, issueId, columnId));
+      return { before };
+    },
+    onError: (_e, _v, ctx) => ctx?.before.forEach(([key, b]) => qc.setQueryData(key, b)),
+    onSettled: () => qc.invalidateQueries({ queryKey: youtrackKey(projectId) }),
   });
 }
 

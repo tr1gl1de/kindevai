@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, isApiError } from "../../api/client";
-import type { ProjectRepository } from "../../api/types";
+import type { ProjectIntegrations, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -13,19 +13,26 @@ export function newNameOf(repo: ProjectRepository): string | undefined {
   return status === "failed" && code === "renamed" && detail ? detail : undefined;
 }
 
-/** Registers the repository under its new name with the settings of the old entry, then removes that entry. */
+/**
+ * Registers the repository under its new name with the settings of the old entry, then removes that entry. A try that was cut
+ * short goes on where it stopped: what is registered already only gets the settings it lacks, and the old entry goes last.
+ */
 function useTakeNewName(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ repo, fullName }: { repo: ProjectRepository; fullName: string }) => {
       const path = `${projectPath(projectId)}/repositories`;
       const [owner, name] = fullName.split("/");
-      const added = await api<ProjectRepository>("POST", path, { owner, name, integrationBranch: repo.integrationBranch });
-      await api("PUT", `${path}/${encodeURIComponent(added.id)}`, {
-        integrationBranch: repo.integrationBranch,
-        testCommand: repo.testCommand ?? "",
-        role: repo.role ?? "",
-        ...(repo.description && !repo.descriptionFromGithub && { description: repo.description }),
+      const { repositories } = await api<ProjectIntegrations>("GET", `${projectPath(projectId)}/integrations`);
+      const to =
+        repositories.find((r) => r.fullName.toLowerCase() === fullName.toLowerCase()) ??
+        (await api<ProjectRepository>("POST", path, { owner, name, integrationBranch: repo.integrationBranch }));
+      const described = (r: ProjectRepository) => !!r.description && !r.descriptionFromGithub;
+      await api("PUT", `${path}/${encodeURIComponent(to.id)}`, {
+        integrationBranch: to.integrationBranch,
+        testCommand: to.testCommand || repo.testCommand || "",
+        role: to.role || repo.role || "",
+        ...(described(repo) && !described(to) && { description: repo.description }),
         ...(repo.main && { main: true }),
       });
       await api("DELETE", `${path}/${encodeURIComponent(repo.id)}`);

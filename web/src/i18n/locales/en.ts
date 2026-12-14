@@ -3081,7 +3081,7 @@ export const en = {
     renamedUse: "Connect under the new name",
     renamedUseLabel: "Connect under the new name: {{repo}}",
     renamedHint: "The agents' branch, the role and the test command are kept. Unfinished tasks stay with the old name and have to be created again.",
-    renamedExists: "{{repo}} is already connected. All that is left is to remove the old entry {{old}} on the project's page.",
+    renamedExists: "{{repo}} is already connected in another project. Remove it there, or remove the old entry {{old}} on this project's page.",
     code_unexpected_status: "GitHub answered with an error. Try again later.",
     code_rate_limited: "GitHub's rate limit is reached. The platform waits and tries again later.",
     code_unavailable: "GitHub is unavailable right now. Try again later.",

@@ -788,7 +788,29 @@ export interface RepositoryGitHub {
 export interface ProjectIntegrations {
   projectId: string;
   youtrackProject: string;
+  /** Whether YouTrack has that project (KIN-321); "" when unbound. */
+  youtrackLink: "" | "found" | "missing" | "pending" | "unverified";
   repositories: ProjectRepository[];
+}
+
+/** GET /api/integrations/youtrack/projects: what the token can see as of the last reading (KIN-321). */
+export interface YouTrackProjects {
+  /** The first matches; `total` counts all of them. */
+  projects: YouTrackProject[];
+  total: number;
+  /** YouTrack has more projects than the platform reads. */
+  truncated: boolean;
+  /** The last successful reading; null: never. */
+  readAt: string | null;
+  check: ConnectionCheck;
+}
+
+export interface YouTrackProject {
+  shortName: string;
+  name: string;
+  archived: boolean;
+  /** The project of this installation that already uses it. */
+  linkedTo: { id: string; name: string } | null;
 }
 
 export interface RepositoryRequest {

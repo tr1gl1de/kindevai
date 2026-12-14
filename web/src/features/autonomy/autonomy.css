@@ -31,7 +31,8 @@
 .autonomy-steps + .muted {
   margin-top: var(--space-16);
 }
-.autonomy-preview {
+.autonomy-preview,
+.autonomy-members + .autonomy-members {
   padding-top: var(--space-16);
   border-top: 1px solid var(--border);
 }
@@ -61,6 +62,4 @@
 }
 .autonomy-members + .autonomy-members {
   margin-top: var(--space-16);
-  padding-top: var(--space-16);
-  border-top: 1px solid var(--border);
 }

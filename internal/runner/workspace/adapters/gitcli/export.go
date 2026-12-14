@@ -30,8 +30,8 @@ var exportConfig = []string{"core.symlinks=false", "core.fileMode=false", "core.
 const exportAttributes = "* -text -ident -filter !working-tree-encoding\n"
 
 // exportMemory is how much memory one git command on a neighbour's objects may take. A delta can still unfold to far more
-// than it downloads; git then fails, and the repository is missing.
-const exportMemory = 512 << 20
+// than it downloads; git then fails, and the repository is missing. macOS does not enforce it.
+const exportMemory = 256 << 20
 
 // strict keeps at most max bytes and fails the write beyond them, which ends the command (a tree can unfold exponentially).
 type strict struct {

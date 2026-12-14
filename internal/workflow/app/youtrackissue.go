@@ -34,6 +34,8 @@ type YouTrackIssueStart struct {
 	Created bool
 	// Planned: planning started now. Active: the issue's task was already under way and nothing changed.
 	Planned, Active bool
+	// Waits: the task is there, not planned or failed, and this person may not have it planned.
+	Waits bool
 	// Replaced is the finished task the new one follows; "" when there was none.
 	Replaced string
 }
@@ -61,10 +63,15 @@ func (s *Service) StartForYouTrackIssue(ctx context.Context, r YouTrackIssueRun)
 			return s.createForIssue(ctx, r, &out)
 		}
 		out.TaskID = t.ID
-		if t.State != domain.TaskCreated && t.State != domain.TaskFailed || !r.Plan {
+		if t.State != domain.TaskCreated && t.State != domain.TaskFailed {
 			out.Active = true
 			return nil
 		}
+		if !r.Plan {
+			out.Waits = true
+			return nil
+		}
+		// What is chosen now counts, also "as the project is set up": the form shows the choice every time.
 		if t.Repository != r.Repository || t.Agent != r.Agent {
 			if _, err := s.updateTask(ctx, t.ID, func(_ context.Context, t *domain.Task, _ time.Time) error {
 				t.Repository, t.Agent = r.Repository, r.Agent

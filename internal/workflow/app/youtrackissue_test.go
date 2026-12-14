@@ -55,7 +55,7 @@ func TestMemberRunsAnIssueWithoutPlanningIt(t *testing.T) {
 	if !out.Created || out.Planned {
 		t.Fatalf("%+v", out)
 	}
-	if again := runIssue(t, e.svc, "codex", member); !again.Active {
+	if again := runIssue(t, e.svc, "codex", member); !again.Waits || again.Active {
 		t.Fatalf("a member changes a waiting task: %+v", again)
 	}
 	if by := runIssue(t, e.svc, "", admin); by.TaskID != out.TaskID || !by.Planned || by.Created {

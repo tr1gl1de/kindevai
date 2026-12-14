@@ -31,7 +31,10 @@ type IssueStarted struct {
 	TaskID  string
 	Created bool
 	Planned bool // planning started
-	Active  bool // the issue's task was there already and nothing changed
+	Active  bool // the issue's task was under way already and nothing changed
+	Waits   bool // it has a task that a project admin has to plan; nothing changed
+	// Replaced is the finished task the new one follows.
+	Replaced string
 }
 
 // AgentOffer is an AI CLI a person may choose, or why not.
@@ -83,8 +86,7 @@ func (r *IssueRuns) Choices(ctx context.Context, actor auth.Principal, projectID
 // Run starts the agent for an issue the person sees. repository and agent are optional.
 func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, issueID, repository, agent string) (IssueStarted, error) {
 	in := r.Intake
-	o, issue, err := r.Boards.issue(ctx, actor, projectID, issueID)
-	if err != nil {
+	if _, _, err := r.Boards.issue(ctx, actor, projectID, issueID); err != nil {
 		return IssueStarted{}, err
 	}
 	if err := in.mayRun(ctx, actor, projectID); err != nil {
@@ -96,17 +98,13 @@ func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, is
 		}
 	}
 	var out IssueStarted
-	err = in.Integrations.inTx(ctx, func(ctx context.Context) error {
-		// Again in the transaction: the project may have left YouTrack, or the issue the copy, since.
-		if ok, err := in.Integrations.usesYouTrack(ctx, projectID); err != nil {
+	err := in.Integrations.inTx(ctx, func(ctx context.Context) error {
+		// Again in the transaction: the board may have been closed, the project have left YouTrack, or the issue the copy.
+		_, issue, err := r.Boards.issue(ctx, actor, projectID, issueID)
+		if err != nil {
 			return err
-		} else if !ok {
-			return domain.ErrLocalTracker
 		}
 		b, err := in.Store.Binding(ctx, projectID)
-		if errors.Is(err, domain.ErrNotFound) || err == nil && b.ShortName != o.status.ShortName {
-			return domain.ErrNotBound
-		}
 		if err != nil {
 			return err
 		}
@@ -122,7 +120,7 @@ func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, is
 			Agent: agent, Plan: manages, Actor: actor}); err != nil {
 			return err
 		}
-		if out.Active {
+		if out.Active || out.Waits {
 			return nil
 		}
 		details := map[string]string{"issue": issue.ID, "initiator": actor.UserID, "channel": domain.ChannelManual}
@@ -131,6 +129,9 @@ func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, is
 		}
 		if agent != "" {
 			details["agent"] = agent
+		}
+		if out.Replaced != "" {
+			details["replaces"] = out.Replaced
 		}
 		rec := domain.IntakeRecord{ProjectID: projectID, IssueID: issue.ID, IssueUpdated: issue.Updated, Outcome: domain.OutcomeUnchanged,
 			Initiator: actor.UserID, TaskID: out.TaskID, Channel: domain.ChannelManual, ProcessedAt: in.now()}

@@ -45,12 +45,14 @@ type YouTrackRunRequest struct {
 	Agent      string `json:"agent"`
 }
 
-// YouTrackRunResult is its answer. Active: the issue's task was there already and nothing changed.
+// YouTrackRunResult is its answer. Active: the issue's task was under way already; Waits: it has one that a project admin has
+// to plan. Nothing changed then.
 type YouTrackRunResult struct {
 	TaskID  string `json:"taskId"`
 	Created bool   `json:"created"`
 	Planned bool   `json:"planned"`
 	Active  bool   `json:"active"`
+	Waits   bool   `json:"waits"`
 }
 
 // YouTrackBoardStatus says where the issues come from and how old they are.
@@ -413,7 +415,7 @@ func (h *BoardHandler) run(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, YouTrackRunResult{TaskID: s.TaskID, Created: s.Created, Planned: s.Planned, Active: s.Active})
+	httpx.WriteJSON(w, http.StatusOK, YouTrackRunResult{TaskID: s.TaskID, Created: s.Created, Planned: s.Planned, Active: s.Active, Waits: s.Waits})
 }
 
 func (h *BoardHandler) access(w http.ResponseWriter, r *http.Request) {

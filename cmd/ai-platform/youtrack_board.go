@@ -57,7 +57,8 @@ func (s issueStarter) StartIssue(ctx context.Context, r integrationsapp.IssueSta
 	if err != nil {
 		return integrationsapp.IssueStarted{}, err
 	}
-	return integrationsapp.IssueStarted{TaskID: out.TaskID, Created: out.Created, Planned: out.Planned, Active: out.Active}, nil
+	return integrationsapp.IssueStarted{TaskID: out.TaskID, Created: out.Created, Planned: out.Planned, Active: out.Active, Waits: out.Waits,
+		Replaced: out.Replaced}, nil
 }
 
 func (s issueStarter) AgentOffers(ctx context.Context, projectID string) ([]integrationsapp.AgentOffer, error) {

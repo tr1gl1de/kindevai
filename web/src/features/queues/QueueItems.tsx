@@ -20,7 +20,7 @@ export interface QueueNames {
 /** Work in the API's order: the start order is the scheduler's, so a list is never sorted here. */
 export function QueueItems({ items, names, showRunner = true }: { items: QueueItem[]; names: QueueNames; showRunner?: boolean }) {
   return (
-    <ul className="queue-items">
+    <ul className="plain-list queue-items">
       {items.map((it) => (
         <QueueRow key={it.id} it={it} names={names} showRunner={showRunner} />
       ))}
@@ -46,7 +46,7 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
         )}
         <div className="queue-item-body">
           <p className="queue-item-head">
-            <Link id={title} className="queue-item-title" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
+            <Link id={title} className="queue-item-title touch-link" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
             <PriorityBadge priority={it.priority} />
           </p>
           <p className="muted small queue-item-meta">

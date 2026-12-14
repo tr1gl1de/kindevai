@@ -43,7 +43,7 @@ export function WorkingCard() {
           {running.length === 0 ? (
             <p className="muted">{t("overview.workingNone")}</p>
           ) : (
-            <ul className="overview-list" aria-label={t("overview.workingTitle")}>
+            <ul className="plain-list overview-list" aria-label={t("overview.workingTitle")}>
               {running.slice(0, limit).map((i) => <Row key={i.id} i={i} now={q.data.generatedAt} host={i.runnerId && host.get(i.runnerId)} />)}
             </ul>
           )}
@@ -64,7 +64,7 @@ function Row({ i, now, host }: { i: QueueItem; now: string; host?: string }) {
   const { t, i18n } = useTranslation();
   return (
     <li className="working-row">
-      <p className="overview-list-title"><Link to={`/tasks/${encodeURIComponent(i.taskId)}`}>{i.taskTitle}</Link></p>
+      <p className="overview-list-title touch-links"><Link to={`/tasks/${encodeURIComponent(i.taskId)}`}>{i.taskTitle}</Link></p>
       <Facts>
         {i.agent && agentLabel(t, i.agent)}
         {/* The API names machines to the Owner only. */}

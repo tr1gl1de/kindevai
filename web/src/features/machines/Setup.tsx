@@ -36,7 +36,7 @@ export function Setup({ runner: r, check, onOpen }: { runner: Runner; check: Run
   return (
     <section className="card warn machine-setup" aria-labelledby={id} tabIndex={-1}>
       <h2 id={id}>{t("machines.setupTitle", { count: left })}</h2>
-      <ol className="machine-steps">
+      <ol className="plain-list machine-steps">
         {steps.map((s) => (
           <li key={s.step} data-state={s.state}>
             <span className="machine-step-mark" aria-hidden="true">

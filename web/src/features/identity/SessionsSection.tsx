@@ -85,7 +85,7 @@ export function SessionsSection() {
     others = sessions.filter((s) => !s.current);
     body = (
       <>
-        <ul className="session-list" aria-label={t("security.sessions.listLabel")} ref={listRef} tabIndex={-1}>
+        <ul className="plain-list session-list" aria-label={t("security.sessions.listLabel")} ref={listRef} tabIndex={-1}>
           {sessions.map((s) => (
             <SessionRow key={s.id} session={s} onSignOut={() => setDialog({ kind: "one", session: s })} />
           ))}

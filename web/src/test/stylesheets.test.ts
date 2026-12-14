@@ -106,6 +106,18 @@ describe("stylesheets", () => {
     }
   });
 
+  // KIN-339: a rule whose class nothing names any more styles nothing. `tone-${tone}` names every class it begins.
+  it("has no class that no component uses", () => {
+    const code = sources.map((f) => readFileSync(join(src, f), "utf8")).join("\n") + readFileSync(join(src, "../index.html"), "utf8");
+    const begun = [...code.matchAll(/([A-Za-z][\w-]*-)\$\{/g)].map((m) => m[1]!);
+    const unused = all.filter((f) => f.endsWith(".css")).flatMap((sheet) =>
+      [...new Set(selectorClasses(readFileSync(join(src, sheet), "utf8")).flatMap((s) => s.classes))]
+        .filter((c) => !new RegExp(`(?<![\\w-])${c}(?![\\w-])`).test(code) && !begun.some((b) => c.startsWith(b)))
+        .map((c) => `${sheet} .${c}`),
+    );
+    expect(unused).toEqual([]);
+  });
+
   // KIN-122: an unclosed `{` turns the rules after it into nested rules of that selector, so they silently apply only
   // inside it. Native nesting is not a style used here; list a deliberate nested rule as "<sheet> <parent> <child>".
   it("has no style rule nested inside another style rule", () => {

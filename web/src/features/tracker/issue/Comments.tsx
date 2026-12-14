@@ -33,7 +33,7 @@ export function Comments({ issue, me }: { issue: IssueDetail; me: Me }) {
       {comments.isError && <ErrorState message={errorMessage(t, comments.error)} onRetry={() => void comments.refetch()} />}
       {comments.isSuccess && all.length === 0 && <p className="muted">{t("issue.noComments")}</p>}
       {all.length > 0 && (
-        <ol className="issue-comment-list">
+        <ol className="plain-list">
           {all.map((c) => (
             <Comment key={c.id} c={c} issue={issue} me={me} />
           ))}
@@ -61,7 +61,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
   const focusItem = () => item.current?.focus();
   return (
     <li ref={item} tabIndex={-1} className="issue-comment" data-author={c.authorKind} aria-label={t("issue.commentBy", { name })}>
-      <div className="issue-comment-head">
+      <div className="issue-comment-head touch-links">
         {c.authorKind === "agent" ? <Badge tone="info">{name}</Badge> : <strong>{name}</strong>}
         <span className="muted small">
           <RelativeTime iso={c.createdAt} />

@@ -238,7 +238,7 @@ function NamedSubject({ event: e, names }: { event: AuditEvent; names: AuditName
   const [type, id] = e.subject?.split(/:(.*)/s) ?? [];
   if (type === "issue" && id && CARD_KEY.test(id)) {
     return (
-      <span className="audit-subject">
+      <span className="audit-subject touch-links">
         {e.kind === "tracker.issue_deleted" ? id : <Link to={`/issues/${id}`}>{id}</Link>}
         {e.details?.title && <span className="muted">{e.details.title}</span>}
       </span>
@@ -246,7 +246,7 @@ function NamedSubject({ event: e, names }: { event: AuditEvent; names: AuditName
   }
   if (!e.subject || !type || !id || !(type in REF_PATH) || !names[`${type}:${id}`]) return null;
   return (
-    <span className="audit-subject">
+    <span className="audit-subject touch-links">
       <Ref type={type as RefType} id={id} names={names} raw={e.subject} />
     </span>
   );

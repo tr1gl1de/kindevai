@@ -1,25 +1,7 @@
 /* Storage Overview (KIN-20) */
-.machine-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--space-16);
-}
 .machine + .machine {
   border-top: 1px solid var(--border);
   padding-top: var(--space-16);
-}
-.machine-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8) var(--space-12);
-}
-.machine-head h3 {
-  margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .volume {
   margin-top: var(--space-8);
@@ -104,9 +86,6 @@ table.compact td {
 
 /* KIN-167: repositories with a local seed checkout on the runner */
 .seed-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-12);
@@ -236,14 +215,6 @@ table.compact td {
   white-space: nowrap;
 }
 
-/* KIN-163: storage links are 44 px touch targets on touch screens and phones. */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .machine-head a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}
 
 /* KIN-181: the Owner's parallel-step limit sits under the facts of its card. */
 .parallel-form {

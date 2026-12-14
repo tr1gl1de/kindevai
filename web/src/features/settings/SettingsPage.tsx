@@ -11,7 +11,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading>{t("nav.settings")}</PageHeading>
-      <ul className="settings-list">
+      <ul className="plain-list settings-list">
         {sections.map(({ name, to, icon }) => (
           <li key={name} className="card">
             <Glyph>{icon}</Glyph>

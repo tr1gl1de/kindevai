@@ -12,9 +12,6 @@ form {
 .form-card {
   margin: var(--space-16) 0;
 }
-.inline-form {
-  margin-top: var(--space-16);
-}
 .field {
   display: grid;
   gap: var(--space-4);

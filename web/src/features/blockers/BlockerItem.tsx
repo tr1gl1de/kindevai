@@ -40,7 +40,7 @@ export function BlockerItem({ b }: { b: Blocker }) {
           <PriorityBadge priority={b.priority} />
           {b.taskState && <TaskStateBadge state={b.taskState} />}
         </p>
-        <h3 id={title} className="blocker-title">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
+        <h3 id={title} className="blocker-title touch-links">{own ? <Link to={own}>{b.title}</Link> : b.title}</h3>
         <p className="blocker-kind">
           <ToneIcon tone={b.who.kind === "system" ? "info" : "warning"} className="blocker-icon" />
           <span className="visually-hidden">{t("blockers.heldBy")}: </span>
@@ -110,7 +110,7 @@ function Chain({ b }: { b: Blocker }) {
         <div>
           <dt>{t("blockers.chain")}</dt>
           <dd>
-            <ol className="blocker-path">
+            <ol className="plain-list blocker-path touch-links">
               {b.issue && <li>{b.issue.key}</li>}
               {chain.map((key, i) => (
                 <li key={key}>

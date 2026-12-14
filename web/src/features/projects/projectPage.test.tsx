@@ -69,8 +69,7 @@ function setup(me: Me = owner, project: Project = web) {
 /** The value next to a label in one of the overview's lists. */
 function stat(label: string, group = "Project at a glance"): string {
   const list = screen.getByRole("region", { name: group });
-  const dt = within(list).getByText(label);
-  return dt.closest(".details-row")?.querySelector("dd")?.textContent ?? "";
+  return within(list).getByRole("article", { name: label }).querySelector(".stat-value")?.textContent ?? "";
 }
 
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
@@ -181,8 +180,8 @@ describe("project page (KIN-160)", () => {
     const { container } = await renderApp("/projects/p1");
     const overview = await screen.findByRole("tabpanel", { name: "Overview" });
     expect(await within(overview).findByRole("link", { name: "Fix VAT rounding" })).toHaveAttribute("href", "/tasks/t1");
-    expect(within(overview).getByText("Awaiting approval", { selector: "dt" })).toBeInTheDocument();
-    expect(within(overview).getByText("Failed", { selector: "dt" })).toBeInTheDocument();
+    expect(within(overview).getByRole("article", { name: "Awaiting approval" })).toBeInTheDocument();
+    expect(within(overview).getByRole("article", { name: "Failed" })).toBeInTheDocument();
     expect(within(overview).getByText("1 hr 30 min")).toBeInTheDocument();
     expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
     await expectAccessible(container);

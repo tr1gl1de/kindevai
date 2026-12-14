@@ -203,7 +203,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
           ))}
         </SelectField>
         <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link to="/machines/add">{t("ghDeploy.addServer")}</Link>
+          {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
         </p>
       </div>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
@@ -341,7 +341,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
         </>
       ) : (
         <FieldGroup legend={t("ghDeploy.repository")} error={error}>
-          <ul className="gh-repos">
+          <ul className="plain-list gh-repos">
             {page.map((r, i) => (
               <li key={r.id}>
                 <Radio
@@ -767,7 +767,7 @@ function ProgressStep({ ids, since, scheduleFailed, labels }: { ids: string[]; s
       {slow && <p className="warning">{t("ghDeploy.slow")}</p>}
       {scheduleFailed > 0 && <p className="warning">{t("ghDeploy.scheduleFailed", { count: scheduleFailed })}</p>}
       {q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
-      <ul className="gh-progress-list">
+      <ul className="plain-list gh-progress-list">
         {ids.map((id, i) => {
           const r = mine[i];
           const s = states[i]!;
@@ -777,7 +777,7 @@ function ProgressStep({ ids, since, scheduleFailed, labels }: { ids: string[]; s
                 {r ? <Link to={`/github-runners/${encodeURIComponent(id)}`}>{r.name}</Link> : <span>{id}</span>}
                 {r && <StateBadge state={r.actual} />}
               </div>
-              <ol className="gh-checks">
+              <ol className="plain-list gh-checks">
                 <CheckItem state="done" label={t("ghDeploy.check_created")} />
                 <CheckItem state={s.started} label={t("ghDeploy.check_started")} />
                 <CheckItem state={s.registered} label={t("ghDeploy.check_registered")} />

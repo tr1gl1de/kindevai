@@ -97,7 +97,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
         <div className="issue-blocked" id={reason ? undefined : whyId}>
           <h3>{t("issue.blockedTitle")}</h3>
           <p>{t("issue.blockedText")}</p>
-          <ul>
+          <ul className="plain-list touch-links">
             {blockers.map((b) => (
               <li key={b.issue.id}>
                 <Link to={`/issues/${encodeURIComponent(b.issue.key)}`}>
@@ -113,7 +113,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
       {others.length > 0 && (
         <div className="issue-blocked">
           <h3>{t("blockers.heldBy")}</h3>
-          <ul>
+          <ul className="plain-list touch-links">
             {others.map((b) => <HeldBy key={b.id} b={b} issueKey={issue.key} />)}
           </ul>
         </div>
@@ -217,7 +217,7 @@ function PreviousRuns({ runs }: { runs: IssueRun[] }) {
   return (
     <div className="issue-runs">
       <h3>{t("issue.previousRuns")}</h3>
-      <ul>
+      <ul className="plain-list touch-links">
         {runs.map((r) => (
           <li key={r.taskId}>
             <TaskStateBadge state={r.state} />{" "}

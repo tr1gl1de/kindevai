@@ -53,7 +53,7 @@ export function BindingsEditor({ scope, bindings }: { scope: AgentScope; binding
         b.fallback.length === 0 ? (
           <span className="muted">{t("agents.noFallback")}</span>
         ) : (
-          <ol className="spares">
+          <ol className="plain-list">
             {b.fallback.map((c, i) => (
               <li key={i}>{choice(c)}</li>
             ))}

@@ -27,6 +27,78 @@
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
+/* KIN-339 (ui/StatTile): figures side by side, two to a row in a narrow place. */
+.stats {
+  container: stats / inline-size;
+}
+.stat-tiles {
+  display: grid;
+  gap: var(--space-12) var(--space-16);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container stats (min-width: 500px) {
+  .stat-tiles {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+  }
+}
+.stat-tile {
+  container-type: inline-size; /* the value's size follows the tile's width */
+  min-width: 0;
+}
+@container (max-width: 150px) {
+  .stat-value {
+    font-size: var(--size-h3);
+    line-height: var(--leading-h3);
+  }
+}
+.stat-tile p {
+  margin: 0;
+}
+.stat-label {
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-179: a value stays on one line ("2 hr 11 min"): h2, or h3 in a narrow tile. */
+.stat-value {
+  font-size: var(--size-h2);
+  line-height: var(--leading-h2);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* KIN-284: two tiles side by side on a 320 px phone have about 110 px each. */
+@container stats (max-width: 300px) {
+  .stat-value {
+    font-size: var(--size-h3);
+    line-height: var(--leading-h3);
+  }
+}
+/* KIN-268: words instead of a figure ("No merges yet") wrap at the text size, never cut. */
+.stat-tile .stat-words {
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  white-space: normal;
+}
+/* KIN-185: the delta is a short phrase on one line. */
+.stat-delta {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  display: flex;
+  gap: var(--space-4);
+  align-items: baseline;
+  color: var(--muted);
+}
+.delta-good .delta-arrow {
+  color: var(--success);
+}
+.delta-bad .delta-arrow {
+  color: var(--danger);
+}
 /* Segmented choice of a view (radio group as pills): storage history window, overview period (KIN-158). */
 .segmented {
   display: flex;

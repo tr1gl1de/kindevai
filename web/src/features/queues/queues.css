@@ -20,8 +20,6 @@
 }
 .queue-items {
   margin: var(--space-8) 0 0;
-  padding: 0;
-  list-style: none;
 }
 .queue-item {
   border-top: 1px solid var(--border);
@@ -72,12 +70,4 @@
   font-family: var(--font-mono);
   font-size: var(--size-code);
   line-height: var(--leading-code);
-}
-/* Phones and tablets: the task's link is a full touch target (ux.md, 44 px). */
-@media (max-width: 1023.98px) {
-  .queue-item-title {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
 }

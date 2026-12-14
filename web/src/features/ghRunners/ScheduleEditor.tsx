@@ -51,7 +51,7 @@ export function ScheduleEditor({
         </datalist>
       )}
       {value.windows.length === 0 && <p className="muted">{t("ghSchedule.noWindows")}</p>}
-      <ol className="gh-windows">
+      <ol className="plain-list gh-windows">
         {value.windows.map((w, i) => (
           <WindowRow
             key={i}

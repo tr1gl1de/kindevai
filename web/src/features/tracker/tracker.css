@@ -131,9 +131,6 @@
   flex-direction: column;
   gap: var(--space-8);
   min-height: 8px; /* an empty column still takes a drop */
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 
 /* ---- cards */
@@ -308,9 +305,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .board-card-labels li {
   display: flex; /* no line of text around the tag, so the row is as tall as the tag */
@@ -512,15 +506,6 @@
 .issue-blocked p {
   margin: 0 0 var(--space-4);
 }
-.issue-blocked ul,
-.issue-runs ul,
-.issue-links-list ul,
-.issue-comment-list,
-.issue-history ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .issue-runs li {
   display: flex;
   flex-wrap: wrap;
@@ -664,15 +649,4 @@
 }
 .issue-history li p {
   margin: 0;
-}
-/* 44 px links where the pointer is coarse or the screen narrow (WCAG 2.5.8, ux.md) */
-@media (pointer: coarse), (max-width: 767.98px) {
-  .issue-page .issue-side li > a,
-  .issue-page .issue-links-list li > a,
-  .issue-page .issue-comment-head > a,
-  .issue-page .issue-history li a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
 }

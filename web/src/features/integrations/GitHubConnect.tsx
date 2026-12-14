@@ -240,10 +240,10 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   const shown = repos.data?.slice(0, 8) ?? [];
   const body = (
     <>
-      <ul className="github-accounts">
+      <ul className="plain-list github-accounts">
         {list.map((i) => (
           <li key={i.account}>
-            <strong>{i.url ? <ExternalLink href={i.url}>{i.account}</ExternalLink> : i.account}</strong>{" "}
+            <strong>{i.url ? <ExternalLink className="tap-link" href={i.url}>{i.account}</ExternalLink> : i.account}</strong>{" "}
             {i.suspended ? (
               <Badge tone="danger">{t("githubConnect.suspended")}</Badge>
             ) : i.missing.length ? (
@@ -264,7 +264,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
       {repos.data?.length === 0 && <p aria-live="polite">{t("githubConnect.repositoriesReading")}</p>}
       {shown.length > 0 && (
         <>
-          <ul className="github-repos">
+          <ul className="plain-list github-repos">
             {shown.map((r) => (
               <li key={r.id}>{r.fullName}</li>
             ))}

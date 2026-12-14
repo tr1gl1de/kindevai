@@ -40,7 +40,7 @@ export function SetupChecklist({ onSettled, primary, fallback }: { onSettled?: (
         valueText={t("setupGuide.bannerProgress", { done, total: steps.length })}
         tone="ok"
       />
-      <ol className="setup-checklist" aria-label={t("setupGuide.checklistLabel")}>
+      <ol className="plain-list setup-checklist touch-links" aria-label={t("setupGuide.checklistLabel")}>
         {steps.map((s) => (
           <li key={s.id}>
             {s.id === "owner" ? <span>{t("setupGuide.step_owner")}</span> : <Link to={`/setup?step=${s.id}`}>{t(`setupGuide.step_${s.id}`)}</Link>}

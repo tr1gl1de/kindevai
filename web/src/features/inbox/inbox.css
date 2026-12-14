@@ -76,10 +76,3 @@
     grid-column: 3;
   }
 }
-@media (max-width: 1023.98px) {
-  .inbox-title a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap);
-  }
-}

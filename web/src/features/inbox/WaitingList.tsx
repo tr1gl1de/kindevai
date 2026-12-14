@@ -85,7 +85,7 @@ function Item({ item, owner, level, tools }: { item: WaitingItem; owner: boolean
           {!task && lone && <Severity a={lone} />}
           {blocker?.taskState && <TaskStateBadge state={blocker.taskState} />}
         </p>
-        <Heading id={id} className="inbox-title">
+        <Heading id={id} className="inbox-title touch-links">
           {task ? task.href ? <Link to={task.href}>{task.title}</Link> : task.title : lone && <NameText>{text(lone)}</NameText>}
         </Heading>
         <ul className="inbox-entries">

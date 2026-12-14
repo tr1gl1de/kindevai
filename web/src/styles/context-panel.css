@@ -69,11 +69,6 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.runner-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .runner-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

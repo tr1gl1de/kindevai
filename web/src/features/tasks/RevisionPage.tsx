@@ -135,7 +135,7 @@ function ChangeValue({ c }: { c: PlanChange }) {
   const { t } = useTranslation();
   if (listFields.has(c.field)) {
     return (
-      <ul className="diff-items">
+      <ul className="plain-list diff-items">
         {c.removed.map((x) => (
           <li key={`-${x}`}>
             <span className="diff-sign">{t("planRevision.removed")}</span> <del>{x}</del>
@@ -150,7 +150,7 @@ function ChangeValue({ c }: { c: PlanChange }) {
     );
   }
   return (
-    <ul className="diff-items">
+    <ul className="plain-list diff-items">
       <li>
         <span className="diff-sign">{t("planRevision.was")}</span> {c.before ? <del>{c.before}</del> : "—"}
       </li>
@@ -254,7 +254,7 @@ function Changes({ d, previous }: { d: RevisionDiff; previous: PlanRevision }) {
       )}
       {added.length > 0 && (
         <Group title={t("planRevision.stepsAdded", { count: added.length })}>
-          <ul className="diff-steps">
+          <ul className="plain-list diff-steps">
             {added.map((s) => (
               <StepSummary key={s.key} s={s} />
             ))}
@@ -263,7 +263,7 @@ function Changes({ d, previous }: { d: RevisionDiff; previous: PlanRevision }) {
       )}
       {removed.length > 0 && (
         <Group title={t("planRevision.stepsRemoved", { count: removed.length })}>
-          <ul className="diff-steps">
+          <ul className="plain-list diff-steps">
             {removed.map((s) => (
               <StepSummary key={s.key} s={s} />
             ))}

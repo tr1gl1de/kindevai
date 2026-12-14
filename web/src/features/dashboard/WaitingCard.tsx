@@ -67,7 +67,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
       {items.length === 0 ? (
         !queries.some((q) => q.isError) && <p className="muted">{t("overview.waitingNone")}</p>
       ) : (
-        <ul className="overview-list" aria-label={t("nav.inbox")} ref={list}>
+        <ul className="plain-list overview-list" aria-label={t("nav.inbox")} ref={list}>
           {shown.map((i, n) => (
             <Row key={i.key} i={i} alertText={alertText} primary={primary && n === 0} />
           ))}

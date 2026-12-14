@@ -50,16 +50,9 @@ textarea.code-value {
 .github-repos {
   display: grid;
   gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
-/* Accounts stand alone on a line: 44 px touch targets (KIN-163). */
 .github-accounts a {
-  display: inline-flex;
-  align-items: center;
   min-width: var(--tap);
-  min-height: var(--tap);
 }
 .github-accounts p {
   margin: var(--space-4) 0 0;
@@ -112,9 +105,6 @@ textarea.code-value {
   line-height: var(--leading-body);
 }
 .system-row-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
   color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -174,9 +164,6 @@ textarea.code-value {
 .repo-problems ul {
   display: grid;
   gap: var(--space-8);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .read-access {
   display: grid;

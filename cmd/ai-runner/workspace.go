@@ -113,24 +113,33 @@ func readMissing(err error) string {
 }
 
 // PrepareReads copies the project's other repositories for the attempt's agent to read (KIN-329).
-func (w sessionWorkspaces) PrepareReads(ctx context.Context, step string, fence int64, own string, rs []sessiondomain.ReadRef) sessiondomain.Reads {
-	want := make([]workspaceapp.Read, 0, len(rs))
-	for _, r := range rs {
+func (w sessionWorkspaces) PrepareReads(ctx context.Context, a sessiondomain.Assignment) sessiondomain.Reads {
+	want := make([]workspaceapp.Read, 0, len(a.Reads))
+	for _, r := range a.Reads {
 		want = append(want, workspaceapp.Read{Repository: r.Repository, Base: r.Base, Token: workspaceapp.NewToken(r.Token.Reveal()),
 			Missing: r.Missing})
 	}
-	dir, copies := w.m.PrepareReads(ctx, step, fence, own, want)
+	dir, copies := w.m.PrepareReads(ctx, workspaceapp.ReadsRequest{Step: a.Step, Fence: a.Fence, Project: a.Project,
+		Epoch: a.ReadsEpoch, Own: a.Repository, Reads: want})
 	out := sessiondomain.Reads{Dir: dir}
 	for _, c := range copies {
 		x := sessiondomain.ReadRepository{Repository: c.Repository, Branch: c.Branch, SHA: c.SHA, Dir: c.Dir, LeftOut: c.LeftOut, Missing: c.Missing}
 		if c.Err != nil {
 			x.Missing = readMissing(c.Err)
-			w.logger.Warn("a repository to read is missing; the attempt runs without it", "step", step, "fence", fence,
+			w.logger.Warn("a repository to read is missing; the attempt runs without it", "step", a.Step, "fence", a.Fence,
 				"repository", c.Repository, "err", c.Err)
 		}
 		out.Repositories = append(out.Repositories, x)
 	}
 	return out
+}
+
+// ReadsEpoch and ForgetReads: what is kept of other repositories for later attempts (KIN-345).
+func (w sessionWorkspaces) ReadsEpoch(project string) uint64 { return w.m.ReadsEpoch(project) }
+
+// ForgetReads implements sessionapp.RepositoryReader.
+func (w sessionWorkspaces) ForgetReads(project, repository string) {
+	w.m.ForgetReads(project, repository)
 }
 
 func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRequest) (string, protocol.WorkspacePrepared, error) {

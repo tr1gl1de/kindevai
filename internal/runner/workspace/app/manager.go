@@ -190,7 +190,9 @@ type Manager struct {
 	MaxPreparing int
 	// ReadsTimeout bounds PrepareReads (DefaultReadsTimeout when zero).
 	ReadsTimeout time.Duration
-	Logger       *slog.Logger // nil: discarded
+	// ReadsMemory bounds each git command that copies another repository (zero: the git adapter's default).
+	ReadsMemory int64
+	Logger      *slog.Logger // nil: discarded
 
 	mu   sync.Mutex
 	held map[string]func() // step/fence → unlock
@@ -200,7 +202,9 @@ type Manager struct {
 	worktrees map[string]chan struct{}
 	once      sync.Once
 	slots     chan struct{}
-	using     map[string]int // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
+	packs     sync.Mutex        // the kept packs' bookkeeping (readscache.go)
+	epochs    map[string]uint64 // project → times it was told to forget its packs
+	using     map[string]int    // mirror → preparations and pushes using it (a prune keeps it, KIN-168)
 }
 
 // acquire takes a token of sem (a buffered channel used as a lock or semaphore), reporting queued first when it
@@ -274,7 +278,12 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	if err != nil {
 		return Prepared{}, err
 	}
-	if free, err := m.Store.Free(); err != nil {
+	free, err := m.Store.Free()
+	if err == nil && free < m.MinFree { // what is kept for reading gives way first
+		m.trimPacks(0)
+		free, err = m.Store.Free()
+	}
+	if err != nil {
 		return Prepared{}, fmt.Errorf("measuring free disk space: %w", err)
 	} else if free < m.MinFree {
 		return Prepared{}, fmt.Errorf("%w: %d MiB free, %d MiB needed", ErrDiskFull, free>>20, m.MinFree>>20)

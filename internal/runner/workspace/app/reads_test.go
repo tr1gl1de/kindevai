@@ -14,8 +14,16 @@ import (
 type readGit struct {
 	fakeGit
 	export func(ctx context.Context, r ExportRequest) (Exported, error)
+	tip    func(ctx context.Context, repository string, tok Token) (string, error)
 	mu2    sync.Mutex
 	asked  []ExportRequest
+}
+
+func (g *readGit) Tip(ctx context.Context, repository, _ string, tok Token) (string, error) {
+	if g.tip == nil {
+		return "", ErrFetch
+	}
+	return g.tip(ctx, repository, tok)
 }
 
 func (g *readGit) Export(ctx context.Context, r ExportRequest) (Exported, error) {
@@ -61,7 +69,7 @@ func TestPrepareReadsCopiesEachOtherRepositoryOnce(t *testing.T) {
 	m, g, st := readManager(exported)
 	rs := wanted("acme/web", "acme/api", "Acme/Web", "acme/lib")
 	rs = append(rs, Read{Repository: "acme/gone", Missing: "not_in_project"})
-	dir, got := m.PrepareReads(t.Context(), "s", 1, "ACME/api", rs)
+	dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "ACME/api", Reads: rs})
 	if dir != st.path || len(got) != 3 || got[0].Dir != st.path+"/acme/web" || got[1].Dir != st.path+"/acme/lib" ||
 		got[2].Missing != "not_in_project" || got[2].Dir != "" {
 		t.Fatalf("%s %+v", dir, got)
@@ -98,7 +106,7 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 	m.ReadsTimeout = 100 * time.Millisecond
 	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "acme/slow", "../evil", "acme/.git"),
 		Read{Repository: "acme/nobase"}, Read{Repository: "acme/option", Base: "--upload-pack=x"})
-	dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", rs)
+	dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: rs})
 	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, context.DeadlineExceeded, domain.ErrInvalidRepository,
 		domain.ErrInvalidRepository, domain.ErrInvalidRef, domain.ErrInvalidRef}
 	if dir == "" || len(got) != len(want) {
@@ -122,13 +130,13 @@ func TestPrepareReadsGivesNothingItCannotProtect(t *testing.T) {
 	} {
 		m, _, st := readManager(exported)
 		set(st)
-		dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", wanted("acme/web"))
+		dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/web")})
 		if dir != "" || len(got) != 1 || got[0].Dir != "" || got[0].Err == nil {
 			t.Errorf("%s: %q %+v", name, dir, got)
 		}
 	}
 	m, _, _, _ := newManager() // a git and a store that cannot
-	if dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", wanted("acme/web")); dir != "" || !errors.Is(got[0].Err, ErrNotExported) {
+	if dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/web")}); dir != "" || !errors.Is(got[0].Err, ErrNotExported) {
 		t.Errorf("%q %+v", dir, got)
 	}
 }
@@ -140,7 +148,7 @@ func TestReadsTimeoutStartsWithTheSlot(t *testing.T) {
 	m.MaxPreparing, m.ReadsTimeout = 1, 200*time.Millisecond
 	m.slotSem() <- struct{}{}
 	time.AfterFunc(2*m.ReadsTimeout, func() { <-m.slotSem() })
-	if dir, got := m.PrepareReads(t.Context(), "s", 1, "acme/api", wanted("acme/web")); dir == "" {
+	if dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/web")}); dir == "" {
 		t.Fatalf("%+v", got)
 	}
 }

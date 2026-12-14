@@ -3,7 +3,9 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -13,12 +15,27 @@ import (
 // readingWorkspaces copies every repository but acme/gone.
 type readingWorkspaces struct {
 	fakeWorkspaces
-	own  string
-	refs []domain.ReadRef
+	own    string
+	refs   []domain.ReadRef
+	epoch  atomic.Uint64
+	got    uint64
+	forgot []string
+	hold   chan struct{} // when set, the preparation waits for it
 }
 
-func (w *readingWorkspaces) PrepareReads(_ context.Context, _ string, _ int64, own string, rs []domain.ReadRef) domain.Reads {
-	w.own, w.refs = own, rs
+func (w *readingWorkspaces) ReadsEpoch(string) uint64 { return w.epoch.Load() }
+
+func (w *readingWorkspaces) ForgetReads(project, repository string) {
+	w.epoch.Add(1)
+	w.forgot = append(w.forgot, project+" "+repository)
+}
+
+func (w *readingWorkspaces) PrepareReads(_ context.Context, a domain.Assignment) domain.Reads {
+	if w.hold != nil {
+		<-w.hold
+	}
+	rs := a.Reads
+	w.own, w.refs, w.got = a.Repository, rs, a.ReadsEpoch
 	out := domain.Reads{Dir: "/data/reads/S1-1"}
 	for _, r := range rs {
 		x := domain.ReadRepository{Repository: r.Repository, Branch: r.Base, SHA: "abc", Dir: out.Dir + "/" + r.Repository, LeftOut: 2}
@@ -109,5 +126,36 @@ func TestReadsNeverFailAnAttemptAndAreForCLIsOnly(t *testing.T) {
 		if domain.CheckAssignment(a, domain.Policy{}) == nil {
 			t.Errorf("%s may read other repositories", a.Adapter)
 		}
+	}
+}
+
+// KIN-345: reads.forget reaches the workspaces, and an assignment carries the state it arrived in, not the one its
+// preparation finds.
+func TestForgettingReads(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, _ := newCLIExecutor()
+	ws := &readingWorkspaces{}
+	x.Workspaces = ws
+	forget := func(body string) {
+		t.Helper()
+		if err := x.Command(t.Context(), protocol.Command{ID: "f", Seq: 2, Kind: protocol.CommandReadsForget, Body: json.RawMessage(body)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, b := range []string{`[]`, `{}`, `{"project":"p1"}`, `{"project":"p1","repository":"acme/lib"}`} {
+		forget(b)
+	}
+	if !slices.Equal(ws.forgot, []string{"p1 ", "p1 acme/lib"}) {
+		t.Fatalf("%q", ws.forgot)
+	}
+	ws.hold = make(chan struct{})
+	if err := x.Command(t.Context(), readingAssign(t, domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	forget(`{"project":"p1"}`)
+	close(ws.hold)
+	waitFor(t, "launched", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return len(l.launched) == 1 })
+	if ws.got != 2 || ws.epoch.Load() != 3 {
+		t.Fatalf("the assignment came with %d, now %d", ws.got, ws.epoch.Load())
 	}
 }

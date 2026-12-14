@@ -101,8 +101,9 @@ type Assignment struct {
 	ForbiddenFiles []FileDigest
 	// Reads are the project's other repositories the agent may read (KIN-329); Readable is what became of them (set by the
 	// executor before the launch).
-	Reads    []ReadRef
-	Readable Reads
+	Reads      []ReadRef
+	ReadsEpoch uint64 // of the project when the assignment arrived (KIN-345)
+	Readable   Reads
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

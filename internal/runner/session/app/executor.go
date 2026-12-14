@@ -137,7 +137,12 @@ type Pusher interface {
 // RepositoryReader is implemented by Workspaces that can copy other repositories for reading (KIN-329). It is called after
 // Prepare; Finish removes the copies. It never fails the attempt: what cannot be had is reported as missing.
 type RepositoryReader interface {
-	PrepareReads(ctx context.Context, step string, fence int64, own string, rs []domain.ReadRef) domain.Reads
+	PrepareReads(ctx context.Context, a domain.Assignment) domain.Reads
+	// ReadsEpoch is taken when an assignment with Reads arrives (Assignment.ReadsEpoch): ForgetReads changes it, so that an
+	// older assignment leaves nothing behind for later ones (KIN-345).
+	ReadsEpoch(project string) uint64
+	// ForgetReads deletes what is kept for later attempts of the project's repository, or of all of them ("").
+	ForgetReads(project, repository string)
 }
 
 // DefaultPrepareTimeout bounds an attempt's whole workspace preparation (KIN-71; each git command has its own
@@ -282,7 +287,7 @@ func (x *Executor) init() {
 	}
 }
 
-// Command applies execution.assign, execution.cancel and sessions.purge; other kinds are logged and acknowledged. It returns an
+// Command applies execution.assign, execution.cancel, sessions.purge and reads.forget; other kinds are logged and acknowledged. It returns an
 // error only when the command could not be applied and should be re-sent (e.g. the disk is full).
 func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 	switch cmd.Kind {
@@ -310,6 +315,9 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			}
 			as.Reads = append(as.Reads, ref)
 		}
+		if rr, ok := x.Workspaces.(RepositoryReader); ok && len(as.Reads) > 0 {
+			as.ReadsEpoch = rr.ReadsEpoch(as.Project)
+		}
 		if a.TimeoutSec != 0 {
 			as.Timeout = time.Duration(min(max(a.TimeoutSec, -1), int64(domain.MaxAgentTimeout/time.Second)+1)) * time.Second
 		}
@@ -328,6 +336,16 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		return nil
 	case protocol.CommandSessionsPurge:
 		x.purgeCommand(cmd)
+		return nil
+	case protocol.CommandReadsForget:
+		var f protocol.ReadsForget
+		if err := json.Unmarshal(cmd.Body, &f); err != nil || f.Project == "" {
+			x.logger().Warn("malformed reads.forget ignored", "id", cmd.ID, "err", err)
+			return nil
+		}
+		if rr, ok := x.Workspaces.(RepositoryReader); ok {
+			rr.ForgetReads(f.Project, f.Repository)
+		}
 		return nil
 	}
 	x.logger().Warn("command kind not implemented by this runner; acknowledged", "id", cmd.ID, "kind", cmd.Kind)
@@ -984,7 +1002,7 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 // prepareReads copies the repositories the agent may read; without a workspace manager that can, all are missing.
 func (x *Executor) prepareReads(ctx context.Context, a domain.Assignment) domain.Reads {
 	if rr, ok := x.Workspaces.(RepositoryReader); ok {
-		return rr.PrepareReads(ctx, a.Step, a.Fence, a.Repository, a.Reads)
+		return rr.PrepareReads(ctx, a)
 	}
 	var out domain.Reads
 	for _, r := range a.Reads {

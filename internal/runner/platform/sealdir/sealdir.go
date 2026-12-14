@@ -54,7 +54,11 @@ func Remove(dir string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	name := filepath.Base(dir)
+	return RemoveIn(root, filepath.Base(dir))
+}
+
+// RemoveIn is Remove for name below root, out of which no link leads.
+func RemoveIn(root *os.Root, name string) error {
 	_ = fs.WalkDir(root.FS(), name, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
 			_ = root.Chmod(p, 0o700) //nolint:gosec // G302: a directory, owner-only

@@ -2,7 +2,9 @@ package domain
 
 import (
 	"errors"
+	"slices"
 	"testing"
+	"time"
 )
 
 // KIN-329
@@ -61,5 +63,25 @@ func TestPlainDir(t *testing.T) {
 		if PlainDir(p) != want {
 			t.Errorf("%q: %v", p, !want)
 		}
+	}
+}
+
+// KIN-345: what is kept goes by age and then by the longest unused, until it fits; what nobody can date goes first.
+func TestExpiredPacks(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
+	pack := func(name string, age time.Duration, size int64) KeptPack {
+		return KeptPack{Path: name, Used: now.Add(-age), Size: size}
+	}
+	gone, rest := ExpiredPacks([]KeptPack{pack("new", time.Hour, MaxKeptBytes/2), pack("old", MaxKeptAge+time.Hour, 1),
+		{Path: "junk"}, pack("future", -48*time.Hour, 1), pack("oldest", 3*time.Hour, MaxKeptBytes/2), pack("middle", 2*time.Hour, 1)}, now)
+	names := func(ps []KeptPack) (out []string) {
+		for _, p := range ps {
+			out = append(out, p.Path)
+		}
+		return out
+	}
+	if !slices.Equal(names(gone), []string{"old", "junk", "future", "oldest"}) || !slices.Equal(names(rest), []string{"middle", "new"}) {
+		t.Fatalf("gone %v, kept %v", names(gone), names(rest))
 	}
 }

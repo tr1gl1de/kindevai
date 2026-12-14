@@ -84,6 +84,12 @@ On every machine:
 - The copy is deleted when the attempt ends, also after a crash of the runner. Limits: 512 MB and 100,000 files per
   repository, 1 GB and 200,000 files per attempt, five minutes for all of them. Nothing is copied when the disk is below the
   runner's `--workspace-min-free-mib`. On Linux git may also take at most 256 MB of memory per repository; macOS has no such cap.
+- The runner keeps what git downloaded, so the next attempt or chat message of the same project downloads only what
+  changed. Keeping it gives nobody access: each time the server decides first, then GitHub names the current commit for that
+  attempt's key. If either refuses, there is no copy and what was kept is deleted. The files are rebuilt each time and checked
+  against that commit, so a changed cache leads to a new download, not to other files.
+- Every project has its own cache. It takes up to 2 GB per machine, counts as **Workspaces** in **Storage**, and goes after 14 days
+  without use, the longest unused first; a workspace that needs the disk space comes before it.
 - A repository that cannot be copied does not stop the task. The agent is told; the attempt's **Workspace** says why.
 
 What depends on the machine:
@@ -91,13 +97,14 @@ What depends on the machine:
 | | Strict sandbox | No strict sandbox |
 |---|---|---|
 | Agent changes the copy | Impossible: mounted read-only, nothing in it can be run directly | Write-protected, but the agent has the same user and could lift that. The change goes nowhere |
-| Agent reads something else on the machine | Hidden | Possible, as [without the switch](#sandbox): whatever the runner's user can read, including copies of other running attempts and, while the runner fetches or runs, a key it holds |
+| Agent reads something else on the machine | Hidden | Possible, as [without the switch](#sandbox): whatever the runner's user can read, including copies of other running attempts, the cache of every project on this machine and, while the runner fetches or runs, a key it holds |
 | Agent pushes to another repository | No key and no way out except the allowlist | No key from Kindevai. A GitHub sign-in saved for the runner's user would work: do not keep one there |
 
 A machine whose runner is too old works as before, without the copies; the project's page says so.
 
 **Turning it off** works at once for attempts that start afterwards. Running ones keep their copies until they end; stop the
-task if you cannot wait. What agents already read stays in their conversations, plans and logs, and with the AI provider.
+task if you cannot wait. The runners also delete the project's cache, an offline one when it connects again; removing a repository
+from the project deletes the cache of that one. What agents already read stays in their conversations, plans and logs, and with the AI provider.
 
 !!! warning "Public and private repositories in one project"
     An agent that reads private code can copy it into the repository it changes. If that one is public, so is the code. The

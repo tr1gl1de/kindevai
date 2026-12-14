@@ -177,6 +177,39 @@ func TestBoardForgetsDeletedAndMovedIssues(t *testing.T) {
 	}
 }
 
+// More issues than the copy may keep: it settles on the newest ones and the comparison ends.
+func TestBoardOfAHugeProjectSettles(t *testing.T) {
+	t.Parallel()
+	e := newBoardEnv(t)
+	e.board.MaxIssues, e.board.PageSize, e.board.MaxPages = 60, 10, 2
+	e.fill(75)
+	var st domain.BoardSync
+	for range 4 {
+		st = e.cycle(t)
+	}
+	if !st.Truncated || st.ReadyAt == nil || st.ReconciledAt == nil || e.count(t, "1") != 60 || e.count(t, "number <= 15") != 0 {
+		t.Fatalf("%+v, %d issues", st, e.count(t, "1"))
+	}
+	e.yt.Do(func(s *youtracktest.Server) { delete(s.Issues, "SHOP-50") })
+	e.now = e.now.Add(domain.BoardReconcileEvery)
+	if st = e.cycle(t); !st.ReconciledAt.Equal(e.now) || e.count(t, "issue_id = 'SHOP-50'") != 0 {
+		t.Fatalf("a deleted issue stays: %+v", st)
+	}
+}
+
+// An issue deleted while the first reading is under way moves another one out of the pages that are left to read.
+func TestBoardFindsTheIssueThatSlippedBetweenPages(t *testing.T) {
+	t.Parallel()
+	e := newBoardEnv(t)
+	e.board.PageSize, e.board.MaxPages = 10, 2
+	e.fill(35)
+	e.cycle(t)
+	e.yt.Do(func(s *youtracktest.Server) { delete(s.Issues, "SHOP-30") })
+	if e.cycle(t); e.count(t, "1") != 34 || e.count(t, "issue_id = 'SHOP-30'") != 0 {
+		t.Fatalf("%d issues", e.count(t, "1"))
+	}
+}
+
 func TestBoardSaysWhatIsWrong(t *testing.T) {
 	t.Parallel()
 	e := newBoardEnv(t)

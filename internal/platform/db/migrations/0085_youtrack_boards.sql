@@ -29,6 +29,7 @@ CREATE TABLE youtrack_issues (
   issue_id       TEXT NOT NULL,                     -- readable id, e.g. SHOP-7
   number         INTEGER NOT NULL,
   summary        TEXT NOT NULL,
+  summary_fold   TEXT NOT NULL,                     -- in lower case for the search: LIKE folds ASCII only
   state          TEXT NOT NULL,
   priority       TEXT NOT NULL,
   assignee_login TEXT NOT NULL,

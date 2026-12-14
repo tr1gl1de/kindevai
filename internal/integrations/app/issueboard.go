@@ -42,7 +42,7 @@ type BoardIssueSource interface {
 	BoardIssues(ctx context.Context, baseURL string, token domain.Secret, q BoardQuery) ([]domain.BoardIssue, error)
 	// BoardIssue reads one issue; domain.ErrIssueNotFound when it is gone. An issue that moved comes with its new id.
 	BoardIssue(ctx context.Context, baseURL string, token domain.Secret, issueID, stateField string) (domain.BoardIssue, error)
-	// BoardIssueIDs returns a page of the readable ids of the project's issues, the oldest first.
+	// BoardIssueIDs returns a page of the readable ids of the project's issues, the newest change first, as BoardIssues.
 	BoardIssueIDs(ctx context.Context, baseURL string, token domain.Secret, shortName string, skip, top int) ([]string, error)
 }
 
@@ -52,7 +52,8 @@ type BoardStore interface {
 	IntakeSettings(ctx context.Context) (domain.IntakeSettings, error)
 
 	// OpenBoard returns where the copy stands and starts one for a project that has none. domain.ErrNotFound when the
-	// project is not linked to shortName (any more).
+	// project is not linked to shortName (any more). Only SyncOnce may call it, before it reads the token: a copy that was
+	// removed with its token must not be started again by an answer that is still on its way.
 	OpenBoard(ctx context.Context, projectID, shortName string, at time.Time) (domain.BoardSync, error)
 	// SaveBoardSync updates it; domain.ErrNotFound when the copy was removed meanwhile (unlinked, another token).
 	SaveBoardSync(ctx context.Context, b domain.BoardSync) error
@@ -74,6 +75,7 @@ type IssueBoard struct {
 	Health       Health
 	PageSize     int           // default 100
 	MaxPages     int           // pages per project and cycle, default 10
+	MaxIssues    int           // issues kept per project, default domain.MaxBoardIssues
 	Tick         time.Duration // how often Run looks for due boards, default 5s
 }
 
@@ -86,6 +88,13 @@ func (b *IssueBoard) pageSize() int {
 		return b.PageSize
 	}
 	return boardPageSize
+}
+
+func (b *IssueBoard) maxIssues() int {
+	if b.MaxIssues > 0 {
+		return b.MaxIssues
+	}
+	return domain.MaxBoardIssues
 }
 
 func (b *IssueBoard) maxPages() int {
@@ -267,7 +276,7 @@ func (b *IssueBoard) readPage(ctx context.Context, settings YouTrackSettings, st
 		return false, &sourceError{err}
 	}
 	next := *st
-	done = next.Advance(page, len(page) >= b.pageSize(), b.now())
+	done = next.Advance(page, len(page) >= b.pageSize(), b.maxIssues(), b.now())
 	err = b.Integrations.inTx(ctx, func(ctx context.Context) error {
 		// First: it refuses a board whose link is gone, so nothing of it is stored after the link was removed.
 		if err := b.Store.SaveBoardSync(ctx, next); err != nil {
@@ -278,11 +287,12 @@ func (b *IssueBoard) readPage(ctx context.Context, settings YouTrackSettings, st
 			return err
 		}
 		if done {
-			n, err := b.Store.TrimBoardIssues(ctx, st.ProjectID, domain.MaxBoardIssues)
+			n, err := b.Store.TrimBoardIssues(ctx, st.ProjectID, b.maxIssues())
 			if err != nil {
 				return err
 			}
 			changed += n
+			next.Truncated = next.Truncated || n > 0
 		}
 		if changed == 0 && !done {
 			return nil
@@ -310,19 +320,21 @@ func (b *IssueBoard) own(shortName string, page []domain.BoardIssue) []domain.Bo
 	return out
 }
 
-// reconcile compares the ids: a deleted or moved issue is never among the changes. An id missing from the list is asked
-// for by itself, so an issue that only slipped between two pages stays.
+// reconcile compares the ids: a deleted or moved issue is never among the changes. The ids are read in the order and up to
+// the limit of the copy. An id missing from them is asked for by itself, so an issue that only slipped between two pages
+// stays; when YouTrack has more than the copy may keep, it is simply outside of it.
 func (b *IssueBoard) reconcile(ctx context.Context, settings YouTrackSettings, st *domain.BoardSync) error {
 	remote := map[string]bool{}
-	for skip := 0; skip < 2*domain.MaxBoardIssues; skip += boardIDPageSize {
-		ids, err := b.Source.BoardIssueIDs(ctx, settings.BaseURL, settings.Token, st.ShortName, skip, boardIDPageSize)
+	for skip := 0; skip < b.maxIssues(); skip += boardIDPageSize {
+		top := min(boardIDPageSize, b.maxIssues()-skip)
+		ids, err := b.Source.BoardIssueIDs(ctx, settings.BaseURL, settings.Token, st.ShortName, skip, top)
 		if err != nil {
 			return &sourceError{err}
 		}
 		for _, id := range ids {
 			remote[id] = true
 		}
-		if len(ids) < boardIDPageSize {
+		if len(ids) < top {
 			break
 		}
 	}
@@ -330,19 +342,21 @@ func (b *IssueBoard) reconcile(ctx context.Context, settings YouTrackSettings, s
 	if err != nil {
 		return err
 	}
-	var ask []string
+	var ask, gone []string
 	have := make(map[string]bool, len(local))
 	for _, id := range local {
 		have[id] = true
-		if !remote[id] {
+		switch {
+		case remote[id]:
+		case st.Truncated:
+			gone = append(gone, id)
+		default:
 			ask = append(ask, id)
 		}
 	}
-	if !st.Truncated {
-		for id := range remote {
-			if !have[id] {
-				ask = append(ask, id)
-			}
+	for id := range remote {
+		if !have[id] {
+			ask = append(ask, id)
 		}
 	}
 	complete := len(ask) <= boardMaxLookups
@@ -350,7 +364,6 @@ func (b *IssueBoard) reconcile(ctx context.Context, settings YouTrackSettings, s
 		ask = ask[:boardMaxLookups]
 	}
 	var put []domain.BoardIssue
-	var gone []string
 	for _, id := range ask {
 		i, err := b.Source.BoardIssue(ctx, settings.BaseURL, settings.Token, id, st.Schema.Field)
 		if err != nil && !errors.Is(err, domain.ErrIssueNotFound) {

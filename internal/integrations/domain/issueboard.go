@@ -239,8 +239,9 @@ func (b *BoardSync) UseSchema(s BoardSchema, now time.Time) {
 func (b *BoardSync) Restart() { b.Cursor, b.PassSkip, b.PassNewest = 0, 0, 0 }
 
 // Advance takes a page of a pass (newest change first) and reports whether the pass is over. full: the page had as many
-// issues as were asked for.
-func (b *BoardSync) Advance(page []BoardIssue, full bool, now time.Time) (done bool) {
+// issues as were asked for. limit: how many issues the copy keeps (MaxBoardIssues); a pass that has read so many has seen
+// all of them, whatever the cursor says.
+func (b *BoardSync) Advance(page []BoardIssue, full bool, limit int, now time.Time) (done bool) {
 	if b.PassSkip == 0 {
 		b.PassNewest = b.Cursor
 		if len(page) > 0 {
@@ -257,7 +258,7 @@ func (b *BoardSync) Advance(page []BoardIssue, full bool, now time.Time) (done b
 		}
 	case page[len(page)-1].Updated < b.Cursor:
 		done = true
-	case b.PassSkip >= MaxBoardIssues:
+	case b.PassSkip >= limit:
 		done, b.Truncated = true, true
 	}
 	if !done {
@@ -267,9 +268,6 @@ func (b *BoardSync) Advance(page []BoardIssue, full bool, now time.Time) (done b
 	b.SyncedAt = &now
 	if b.ReadyAt == nil {
 		b.ReadyAt = &now
-	}
-	if first {
-		b.ReconciledAt = &now // just read as a whole
 	}
 	return true
 }

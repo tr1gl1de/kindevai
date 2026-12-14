@@ -44,17 +44,17 @@ func TestBoardSyncPassSurvivesMovingPages(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1000, 0)
 	b := BoardSync{Schema: BoardSchema{Field: "State"}}
-	if b.Advance([]BoardIssue{{Updated: 90}, {Updated: 80}}, true, now) || b.PassSkip != 2 || b.ReadyAt != nil {
+	if b.Advance([]BoardIssue{{Updated: 90}, {Updated: 80}}, true, MaxBoardIssues, now) || b.PassSkip != 2 || b.ReadyAt != nil {
 		t.Fatalf("first page: %+v", b)
 	}
-	if !b.Advance([]BoardIssue{{Updated: 70}}, false, now) || b.Cursor != 90 || b.PassSkip != 0 || b.ReadyAt == nil {
+	if !b.Advance([]BoardIssue{{Updated: 70}}, false, MaxBoardIssues, now) || b.Cursor != 90 || b.PassSkip != 0 || b.ReadyAt == nil {
 		t.Fatalf("last page: %+v", b)
 	}
 	// Changes only: the pass ends at what the copy already has, and what it saw first is the next cursor.
-	if !b.Advance([]BoardIssue{{Updated: 120}, {Updated: 89}}, true, now) || b.Cursor != 120 {
+	if !b.Advance([]BoardIssue{{Updated: 120}, {Updated: 89}}, true, MaxBoardIssues, now) || b.Cursor != 120 {
 		t.Fatalf("changes: %+v", b)
 	}
-	if !b.Advance(nil, false, now) || b.Cursor != 120 {
+	if !b.Advance(nil, false, MaxBoardIssues, now) || b.Cursor != 120 {
 		t.Fatalf("nothing: %+v", b)
 	}
 	b.UseSchema(BoardSchema{Field: "Stage"}, now)

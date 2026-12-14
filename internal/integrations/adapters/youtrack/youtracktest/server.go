@@ -185,7 +185,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "invalid_query", why)
 			return
 		}
-		out = page(found, q.Get("$skip"), q.Get("$top"))
+		list := []map[string]any{}
+		for _, i := range page(found, q.Get("$skip"), q.Get("$top")) {
+			list = append(list, s.issue(i))
+		}
+		out = list
 	case r.Method == http.MethodPost && r.URL.Path == "/api/commands":
 		var why string
 		if out, why = s.command(r); why != "" {
@@ -327,7 +331,7 @@ var (
 )
 
 // search answers a YouTrack query of the kind Kindevai sends; anything else is what YouTrack says to a query it cannot read.
-func (s *Server) search(query string) ([]map[string]any, string) {
+func (s *Server) search(query string) ([]*Issue, string) {
 	found := []*Issue{}
 	for _, i := range s.Issues {
 		if !i.Hidden {
@@ -387,11 +391,7 @@ func (s *Server) search(query string) ([]map[string]any, string) {
 		}
 		return int(max(min(d, 1), -1))
 	})
-	out := make([]map[string]any, 0, len(found))
-	for _, i := range found {
-		out = append(out, s.issue(i))
-	}
-	return out, ""
+	return found, ""
 }
 
 var commandRE = regexp.MustCompile(`^(\S+) \{([^{}]+)\}$`)
@@ -429,7 +429,7 @@ func (s *Server) command(r *http.Request) (any, string) {
 }
 
 // page cuts a list like YouTrack: 42 entries unless $top says otherwise.
-func page(all []map[string]any, skip, top string) []map[string]any {
+func page[T any](all []T, skip, top string) []T {
 	from, _ := strconv.Atoi(skip)
 	n, err := strconv.Atoi(top)
 	if err != nil {

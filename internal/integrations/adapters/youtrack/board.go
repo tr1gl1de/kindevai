@@ -129,7 +129,7 @@ func (c *Client) BoardIssueIDs(ctx context.Context, baseURL string, token domain
 	var page []struct {
 		ID string `json:"idReadable"`
 	}
-	if err := c.search(ctx, baseURL, token, c.projectQuery(shortName, 0)+" sort by: created asc", "idReadable", skip, top, &page); err != nil {
+	if err := c.search(ctx, baseURL, token, c.projectQuery(shortName, 0)+" sort by: updated desc", "idReadable", skip, top, &page); err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, len(page))

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -128,15 +129,15 @@ func (r *Repository) PutBoardIssues(ctx context.Context, projectID string, issue
 		if err != nil {
 			return changed, fmt.Errorf("encoding issue tags: %w", err)
 		}
-		n, err := rowsOf(r.conn(ctx).ExecContext(ctx, `INSERT INTO youtrack_issues(project_id, issue_id, number, summary, state, priority,
-			assignee_login, assignee_name, tags, updated, resolved, restricted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(project_id, issue_id) DO UPDATE SET summary = excluded.summary, state = excluded.state,
+		n, err := rowsOf(r.conn(ctx).ExecContext(ctx, `INSERT INTO youtrack_issues(project_id, issue_id, number, summary, summary_fold, state, priority,
+			assignee_login, assignee_name, tags, updated, resolved, restricted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(project_id, issue_id) DO UPDATE SET summary = excluded.summary, summary_fold = excluded.summary_fold, state = excluded.state,
 			priority = excluded.priority, assignee_login = excluded.assignee_login, assignee_name = excluded.assignee_name,
 			tags = excluded.tags, updated = excluded.updated, resolved = excluded.resolved, restricted = excluded.restricted
 			WHERE (summary, state, priority, assignee_login, assignee_name, tags, updated, resolved, restricted) IS NOT
 			(excluded.summary, excluded.state, excluded.priority, excluded.assignee_login, excluded.assignee_name, excluded.tags,
 			excluded.updated, excluded.resolved, excluded.restricted)`,
-			projectID, i.ID, i.Number(), i.Summary, i.State, i.Priority, i.AssigneeLogin, i.AssigneeName, string(tags), i.Updated,
+			projectID, i.ID, i.Number(), i.Summary, strings.ToLower(i.Summary), i.State, i.Priority, i.AssigneeLogin, i.AssigneeName, string(tags), i.Updated,
 			i.Resolved, i.Restricted))
 		if err != nil {
 			return changed, fmt.Errorf("saving youtrack issue: %w", err)

@@ -59,6 +59,14 @@ export function Button({ variant, size, type = "button", loading, loadingText, i
   );
 }
 
+/**
+ * A press target that draws itself: a tab, a row of a menu, the whole of a file's card. Only the browser's own look is
+ * taken off; the look comes with `className`. For a button that looks like one, use Button.
+ */
+export const BareButton = ({ type = "button", className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { className: string; ref?: Ref<HTMLButtonElement> }) => (
+  <button type={type} className={`bare-button ${className}`} {...rest} />
+);
+
 /** An icon-only button: the label is its accessible name (and the tooltip of a pointer user). */
 export const IconButton = ({ label, variant = "ghost", className, ...rest }: Omit<Props, "children" | "loadingText"> & { label: string; icon: ReactNode }) => (
   <Button aria-label={label} title={label} variant={variant} className={["icon-button", className].filter(Boolean).join(" ")} {...rest} />

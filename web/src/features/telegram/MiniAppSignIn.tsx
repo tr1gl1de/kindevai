@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { AuthLayout } from "../identity/AuthLayout";
@@ -28,9 +29,9 @@ export function MiniAppSignIn({ initData }: { initData: string }) {
         <>
           <p>{t("telegram.notLinkedText")}</p>
           <div className="form-actions">
-            <button type="button" className="button primary" onClick={() => setWithPassword(true)}>
+            <Button variant="primary" onClick={() => setWithPassword(true)}>
               {t("telegram.signInWithPassword")}
-            </button>
+            </Button>
           </div>
         </>
       )}

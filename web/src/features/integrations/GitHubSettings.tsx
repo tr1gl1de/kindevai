@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck, GitHubApp } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -227,9 +228,9 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
           <>
             {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
             {t("github.privateKeyHint")}{" "}
-            <a href="https://github.com/settings/apps" target="_blank" rel="noopener noreferrer">
+            <ExternalLink href="https://github.com/settings/apps">
               {t("github.privateKeyLink")}
-            </a>
+            </ExternalLink>
             . {t("github.privateKeyOrg")}
           </>
         }

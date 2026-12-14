@@ -1,10 +1,10 @@
 // @vitest-environment node
 // KIN-331: the interface is built bottom-up. A lower layer never imports a higher one, nothing in ui/ knows a feature,
-// and controls written by hand in features only become fewer.
+// and no screen writes a control by hand.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HELPERS, LAYERS, RAW_ALLOWED } from "./layers";
+import { HELPERS, LAYERS } from "./layers";
 
 const src = fileURLToPath(new URL("../", import.meta.url));
 const read = (f: string) => readFileSync(join(src, f), "utf8");
@@ -63,32 +63,22 @@ describe("gallery", () => {
   });
 });
 
+// KIN-338: the last folder is on the atoms, so there is nothing left to count down.
 describe("controls written by hand", () => {
-  const kinds = [
-    /<button[\s>]/g,
-    /type=\{?["'`](?:checkbox|radio)["'`]/g,
-    /<select[\s>]/g,
-    /<progress[\s>]/g,
-    /className=\{?["`](?:[\w-]+ )*spinner[ "`]/g,
-    /className=\{?["`](?:[\w-]+ )*badge[ "`]/g,
+  const kinds: [name: string, code: RegExp][] = [
+    ["<button>: ui/Button (BareButton draws itself)", /<button[\s>]/],
+    ["<input>: ui/Input, ui/Field, ui/Choice, ui/FilePicker", /<input[\s>]/],
+    ["<textarea>: ui/Input, ui/Field", /<textarea[\s>]/],
+    ["<select>: ui/Input, ui/Field", /<select[\s>]/],
+    ["<progress>: ui/Progress, ui/Meter", /<progress[\s>]/],
+    ["spinner: ui/Spinner", /className=\{?["`](?:[\w-]+ )*spinner[ "`]/],
+    ["badge: ui/Badge", /className=\{?["`](?:[\w-]+ )*badge[ "`]/],
+    ["link to another site: ui/ExternalLink", /target="_blank"/],
   ];
-  const folder = (f: string) => /^(features\/[^/]+|(?!ui\/|gallery\/)[^/]+)\//.exec(f)?.[1];
-  const counts = new Map<string, number[]>();
-  for (const f of sources) {
-    const at = folder(f);
-    if (!at || !f.endsWith(".tsx")) continue;
-    const code = read(f);
-    const sum = counts.get(at) ?? kinds.map(() => 0);
-    counts.set(at, sum.map((n, i) => n + (code.match(kinds[i]!) ?? []).length));
-  }
-  const names = ["<button>", "checkbox/radio", "<select>", "<progress>", "spinner", "badge"];
+  const screens = sources.filter((f) => f.endsWith(".tsx") && !/^(ui|gallery)\//.test(f));
 
-  it.each([...counts])("%s has no more of them than before: use the atoms of web/src/ui", (at, found) => {
-    const allowed = RAW_ALLOWED[at] ?? kinds.map(() => 0);
-    expect(found.flatMap((n, i) => (n > allowed[i]! ? [`${names[i]}: ${n}, allowed ${allowed[i]}`] : []))).toEqual([]);
-  });
-
-  it("lists only folders that still have some", () => {
-    expect(Object.keys(RAW_ALLOWED).filter((at) => !counts.get(at)?.some((n) => n > 0))).toEqual([]);
+  it.each(kinds)("no screen has a %s", (_name, code) => {
+    expect(screens.length).toBeGreaterThan(100);
+    expect(screens.filter((f) => code.test(read(f)))).toEqual([]);
   });
 });

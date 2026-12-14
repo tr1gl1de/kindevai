@@ -76,14 +76,3 @@ export const HELPERS = [
   "motion/useEnterMotion",
   "motion/useListMotion",
 ] as const;
-
-/**
- * Controls written by hand where an atom exists, per folder: a ratchet. A folder may only go down; lower its numbers when
- * you move it to the atoms, and delete its line at zero. Order: <button>, checkbox or radio, <select>, <progress>,
- * spinner, badge.
- */
-export const RAW_ALLOWED: Record<string, readonly [number, number, number, number, number, number]> = {
-  "features/integrations": [0, 4, 0, 0, 0, 0],
-  "features/projects": [4, 0, 0, 0, 0, 1],
-  "features/setup": [2, 0, 0, 0, 1, 0],
-};

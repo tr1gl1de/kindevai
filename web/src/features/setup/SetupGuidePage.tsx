@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { GitHubApp, SetupGuide } from "../../api/types";
-import { Button, buttonClass } from "../../ui/Button";
+import { BareButton, Button, buttonClass } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
@@ -145,9 +146,9 @@ function StepRow({ step, number, open, onToggle, fact, children }: {
           {step.id === "owner" ? (
             head
           ) : (
-            <button type="button" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
+            <BareButton className="setup-step-toggle" aria-expanded={open} aria-controls={open ? panel : undefined} onClick={onToggle}>
               {head}
-            </button>
+            </BareButton>
           )}
         </h2>
         {(step.done || !open) && <p className="setup-fact muted">{fact}</p>}
@@ -259,10 +260,10 @@ function AllSet({ guide }: { guide: SetupGuide }) {
           {t("setupGuide.sampleOpen")}
         </Link>
       )}
-      {request && (
-        <a className={buttonClass()} href={request.url} target="_blank" rel="noopener noreferrer">
+      {request?.url && (
+        <ExternalLink className={buttonClass()} href={request.url}>
           {t("setupGuide.openPullRequest")}
-        </a>
+        </ExternalLink>
       )}
       <Link className={buttonClass(task ? "secondary" : "primary")} to="/board">
         {t("setupGuide.toBoard")}

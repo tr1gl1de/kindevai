@@ -582,12 +582,6 @@
 .issue-labels-form .issue-form-actions {
   margin-top: var(--space-12);
 }
-.issue-labels-form fieldset {
-  margin: 0 0 var(--space-8);
-  padding: 0;
-  border: 0;
-  min-inline-size: 0;
-}
 
 /* links */
 .issue-links-list {

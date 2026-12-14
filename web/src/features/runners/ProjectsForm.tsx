@@ -8,6 +8,7 @@ import { Checkbox } from "../../ui/Choice";
 import { FormFooter } from "../../ui/FormFooter";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { EmptyState, ErrorState, Loading } from "../../ui/feedback";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useProjects } from "../projects/api";
 import "./runners.css";
 
@@ -70,19 +71,13 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
   return (
     <form noValidate onSubmit={(e) => void submit(e)} className="card form-card page-section" aria-labelledby="projects-legend">
       <Heading id="projects-legend">{t("runners.projectsLegend")}</Heading>
-      <fieldset aria-labelledby="projects-legend" aria-invalid={error ? true : undefined} aria-describedby="projects-hint projects-error">
-        <p id="projects-hint" className="field-hint">
-          {t("runners.projectsHint")}
-        </p>
+      <FieldGroup legend={t("runners.projectsLegend")} hideLegend hint={t("runners.projectsHint")} error={error}>
         {projects.data.map((p, i) => (
           <Checkbox key={p.id} ref={i === 0 ? first : undefined} checked={chosen.has(p.id)} onChange={() => toggle(p.id)}>
             {p.name}
           </Checkbox>
         ))}
-        <p id="projects-error" className="field-error" role="alert" hidden={!error}>
-          {error}
-        </p>
-      </fieldset>
+      </FieldGroup>
       {pending ? (
         <div className="form-actions">
           <Button type="submit" variant="primary" loading={busy} loadingText={t("form.submitting")}>

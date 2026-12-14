@@ -8,6 +8,7 @@ import { Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
@@ -203,15 +204,14 @@ function RunnerScheduleForm({ r }: { r: GHRunner }) {
     <form noValidate aria-label={t("ghRunners.scheduleTitle")} onSubmit={(e) => void submit(e)} className="gh-schedule-form">
       <h3>{t("ghRunners.scheduleTitle")}</h3>
       <FormAlert message={tried && errors.length ? t("form.summary", { count: errors.length }) : error} />
-      <fieldset className="gh-radios">
-        <legend>{t("ghRunners.scheduleLegend")}</legend>
+      <FieldGroup legend={t("ghRunners.scheduleLegend")}>
         <Radio name={`own-${r.id}`} checked={!draft.own} onChange={() => setDraft({ ...draft, own: false })}>
           {t("ghRunners.scheduleServer")}
         </Radio>
         <Radio name={`own-${r.id}`} checked={draft.own} onChange={() => setDraft({ ...draft, own: true })}>
           {t("ghRunners.scheduleOwn")}
         </Radio>
-      </fieldset>
+      </FieldGroup>
       {draft.own && (
         <>
           <ScheduleEditor value={draft.schedule} onChange={(s) => setDraft({ ...draft, schedule: s })} issues={issues} showErrors={tried} />

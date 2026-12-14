@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link, useSearchParams } from "react-router";
@@ -14,9 +14,11 @@ import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { errorMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
+import { StepPanel, Steps } from "../../ui/Wizard";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import {
@@ -63,37 +65,7 @@ export function AddServerPage() {
 
 function StepList({ current }: { current: Step }) {
   const { t } = useTranslation();
-  const at = STEPS.indexOf(current);
-  return (
-    <ol className="server-steps" aria-label={t("provision.stepsLabel")}>
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={s === current ? "step" : undefined} data-done={i < at || undefined}>
-          <span className="server-step-number" aria-hidden="true">
-            {i + 1}
-          </span>
-          <span>{t(`provision.step_${s}`)}</span>
-          {i < at && <span className="visually-hidden">{t("provision.stepDone")}</span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A step's panel: a region named by its heading, which takes focus when the step opens (except on page load). */
-function StepPanel({ title, focus = true, busy, children }: { title: string; focus?: boolean; busy?: boolean; children: ReactNode }) {
-  const id = useId();
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (focus) heading.current?.focus();
-  }, [focus]);
-  return (
-    <section className="card server-step" aria-labelledby={id} aria-busy={busy || undefined}>
-      <h2 id={id} ref={heading} tabIndex={-1}>
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
+  return <Steps label={t("provision.stepsLabel")} doneText={t("provision.stepDone")} current={current} steps={STEPS.map((id) => ({ id, label: t(`provision.step_${id}`) }))} />;
 }
 
 /** Steps 1–3: nothing exists on the Control Plane yet but a confirmed host key. */
@@ -374,14 +346,13 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
       <p className="muted">{t("provision.authHint", { user: target.user, host: target.host })}</p>
       <form noValidate onSubmit={(e) => void submit(e)} className="server-form" autoComplete="off">
         <FormAlert message={fields.count ? t("provision.fixFields", { count: fields.count }) : error} />
-        <fieldset className="server-choice">
-          <legend>{t("provision.authMethod")}</legend>
+        <FieldGroup layout="row" legend={t("provision.authMethod")}>
           {(["password", "key"] as const).map((m) => (
             <Radio key={m} name={name} value={m} checked={auth === m} onChange={() => setAuth(m)}>
               {t(`provision.auth_${m}`)}
             </Radio>
           ))}
-        </fieldset>
+        </FieldGroup>
         {auth === "password" ? (
           <TextField
             ref={fields.register("password")}

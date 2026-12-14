@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ColumnCategory } from "../../../api/types";
 import { Button, IconButton } from "../../../ui/Button";
 import { SelectField, TextField } from "../../../ui/Field";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { CATEGORIES, columnName, MAX_COLUMNS, MAX_NAME, moved, type ColumnDraft } from "./model";
 import { useCategoryName } from "./useCategoryName";
 import { Icon } from "../../../ui/Icon";
@@ -84,14 +85,7 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
   };
 
   return (
-    <fieldset className="tracker-fieldset">
-      <legend>{t("trackerSettings.columnsTitle")}</legend>
-      <p className="muted">{t("trackerSettings.columnsHint")}</p>
-      {error && (
-        <p className="field-error tracker-columns-error" role="alert" tabIndex={-1}>
-          {error}
-        </p>
-      )}
+    <FieldGroup legend={t("trackerSettings.columnsTitle")} hint={t("trackerSettings.columnsHint")} error={error}>
       <ol className="tracker-columns" ref={list}>
         {columns.map((c, i) => {
           const name = shown(c);
@@ -158,6 +152,6 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
         </Button>
         {columns.length >= MAX_COLUMNS && <span className="muted">{t("trackerSettings.tooMany", { max: MAX_COLUMNS })}</span>}
       </div>
-    </fieldset>
+    </FieldGroup>
   );
 }

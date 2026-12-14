@@ -37,8 +37,7 @@ textarea.code-value {
   cursor: pointer;
   font-weight: 600;
 }
-.github-connect p,
-.github-connect legend {
+.github-connect p {
   margin: 0;
 }
 .github-way > * + * {

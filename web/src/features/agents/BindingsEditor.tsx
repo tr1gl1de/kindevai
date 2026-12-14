@@ -8,6 +8,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage, validationMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useResetBinding, useSaveBinding, type AgentScope } from "./api";
 import "./agents.css";
@@ -145,8 +146,7 @@ function BindingForm({ scope, binding, onDone }: { scope: AgentScope; binding: A
       }
     >
       {chain.map((c, i) => (
-        <fieldset key={i} className="choice">
-          <legend>{i === 0 ? t("agents.primary") : t("agents.fallbackN", { n: i })}</legend>
+        <FieldGroup key={i} className="choice" legend={i === 0 ? t("agents.primary") : t("agents.fallbackN", { n: i })}>
           <SelectField
             label={t("agents.cliLabel")}
             value={c.agent}
@@ -173,7 +173,7 @@ function BindingForm({ scope, binding, onDone }: { scope: AgentScope; binding: A
               {t("agents.removeFallback", { n: i })}
             </Button>
           )}
-        </fieldset>
+        </FieldGroup>
       ))}
       {chain.length <= maxFallbacks && (
         <div>

@@ -1,13 +1,4 @@
 /* Agent autonomy (KIN-291): big, labelled choices in one column, comfortable to tap on a phone. */
-.autonomy-presets,
-.autonomy-switches {
-  display: grid;
-  gap: var(--space-8);
-  margin: var(--space-16) 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
 .autonomy-choice {
   padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);

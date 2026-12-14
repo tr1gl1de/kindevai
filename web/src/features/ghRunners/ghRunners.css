@@ -239,87 +239,6 @@
 }
 
 /* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
-/* The wizard's step list (the same look as the Add server wizard's, KIN-218). */
-.gh-steps {
-  list-style: none;
-  margin: 0 0 var(--space-16);
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-.gh-steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--muted);
-}
-.gh-steps li[aria-current="step"] {
-  border: 2px solid var(--accent);
-  color: var(--text);
-  font-weight: 700;
-}
-.gh-steps li[data-done] {
-  color: var(--text);
-}
-.gh-step-number {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
-  color: var(--text);
-  font-weight: 800;
-}
-.gh-steps li[aria-current="step"] .gh-step-number,
-.gh-steps li[data-done] .gh-step-number {
-  background: var(--primary);
-  color: var(--primary-text);
-}
-/* On a phone the steps stay one row: numbers, and the name of the current one. */
-@media (max-width: 767.98px) {
-  .gh-steps {
-    flex-wrap: nowrap;
-    gap: var(--space-4);
-  }
-  .gh-steps li:not([aria-current]) {
-    padding: var(--space-4);
-  }
-  .gh-steps li:not([aria-current]) > span:not(.gh-step-number) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .gh-steps li[aria-current] {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-}
-.gh-step {
-  display: grid;
-  gap: var(--space-16);
-  min-width: 0;
-}
-.gh-step h2 {
-  margin: 0;
-}
-.gh-step h2:focus {
-  outline: none;
-}
-.gh-step h2:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
 .gh-nav {
   display: flex;
   flex-wrap: wrap;
@@ -372,23 +291,6 @@
   display: block;
 }
 .gh-repos,
-.gh-modes,
-.gh-radios,
-.gh-window fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.gh-repos legend,
-.gh-modes legend,
-.gh-radios legend,
-.gh-window legend {
-  padding: 0;
-  margin-bottom: var(--space-4);
-  font-weight: 600;
-}
-.gh-repos ul,
 .gh-windows,
 .gh-progress-list,
 .gh-checks {
@@ -396,7 +298,7 @@
   margin: 0;
   padding: 0;
 }
-.gh-repos ul {
+.gh-repos {
   display: grid;
   gap: var(--space-4);
 }
@@ -580,11 +482,6 @@
 }
 .gh-window p {
   margin: var(--space-4) 0 0;
-}
-.gh-days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-12);
 }
 .gh-times {
   display: flex;

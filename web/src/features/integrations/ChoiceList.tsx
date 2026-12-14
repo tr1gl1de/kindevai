@@ -1,5 +1,6 @@
 import { useId, type ReactNode, type Ref } from "react";
 import { Checkbox, Radio } from "../../ui/Choice";
+import { FieldGroup } from "../../ui/FieldGroup";
 
 export interface Choice {
   id: string;
@@ -26,8 +27,7 @@ export function ChoiceList({ label, kind, choices, selected, error, ref, onChang
   const id = useId();
   const Line = kind === "radio" ? Radio : Checkbox;
   return (
-    <fieldset ref={ref} tabIndex={-1} className="choice-list" aria-describedby={error ? `${id}-error` : undefined}>
-      <legend>{label}</legend>
+    <FieldGroup ref={ref} legend={label} error={error}>
       <div className="choice-list-items">
         {choices.map((c) => (
           <Line key={c.id} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onChange={(e) => onChange(c.id, e.target.checked)}>
@@ -35,11 +35,6 @@ export function ChoiceList({ label, kind, choices, selected, error, ref, onChang
           </Line>
         ))}
       </div>
-      {error && (
-        <p id={`${id}-error`} className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-    </fieldset>
+    </FieldGroup>
   );
 }

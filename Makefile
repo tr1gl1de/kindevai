@@ -183,8 +183,8 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
 	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
-gallery: web-deps ## the UI's atoms in every state (development only, needs no server), on this worktree's port + 2
-	@echo "Atoms: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
+gallery: web-deps ## the UI's atoms and molecules in every state (development only, needs no server), on this worktree's port + 2
+	@echo "Gallery: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
 	cd web && npx vite --strictPort --port $$(( $${KINDEV_PORT:-8080} + 2 ))
 
 docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt

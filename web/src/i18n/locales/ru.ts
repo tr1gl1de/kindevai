@@ -3131,6 +3131,7 @@ export const ru: Messages = {
     code_unprocessable: "GitHub отклонил запрос как некорректный.",
     code_permission_missing: "У GitHub App не хватает прав. Добавьте их в настройках App («Permissions & events») и подтвердите на установке.",
     code_bad_response: "Ответ GitHub не распознан. Повторите позже.",
+    code_too_large: "GitHub ответил, но ответ длиннее, чем читает Kindevai. Это предел Kindevai, а не сбой GitHub: сообщите нам об этом.",
     code_bad_key: "Сохранённым ключом нельзя подписать запрос. Вставьте ключ заново.",
     code_timeout: "Нет результата за 2 минуты. Повторите.",
     code_not_configured: "GitHub App не настроено.",

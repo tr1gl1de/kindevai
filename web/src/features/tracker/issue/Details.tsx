@@ -11,6 +11,7 @@ import { Tag } from "../../../ui/Tag";
 import { errorMessage } from "../../../ui/errors";
 import { SelectField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
+import { FieldGroup } from "../../../ui/FieldGroup";
 import { Menu } from "../../../ui/Menu";
 import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
@@ -472,15 +473,14 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
     <div className="issue-labels-form">
       <FormAlert message={error} />
       <form id={formId} onSubmit={submit}>
-        <fieldset ref={group}>
-          <legend>{t("issue.labelsLegend")}</legend>
+        <FieldGroup ref={group} legend={t("issue.labelsLegend")}>
           {labels.length === 0 && <p className="muted">{t("issue.labelsNone")}</p>}
           {labels.map((l) => (
             <Checkbox key={l.id} checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)}>
               <Tag color={safeColor(l.color)}>{l.name}</Tag>
             </Checkbox>
           ))}
-        </fieldset>
+        </FieldGroup>
       </form>
       <form
         className="issue-property"

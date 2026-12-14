@@ -29,6 +29,9 @@ var (
 	ErrGitHubRateLimited = errors.New("github: rate limited")
 	// ErrGitHubUnavailable: GitHub answered 5xx or could not be reached.
 	ErrGitHubUnavailable = errors.New("github: unavailable")
+	// ErrGitHubAnswerTooLarge: GitHub answered, but with more than Kindevai reads of one answer (KIN-347). Asking again
+	// does not help.
+	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")
 )
 
 // RunnerPermissionHint is the actionable message for ErrGitHubPermissionMissing on runner calls.

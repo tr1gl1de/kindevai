@@ -54,22 +54,19 @@ func (c *Client) Unreleased(ctx context.Context, tok domain.Secret, owner, name,
 	}
 	const perPage = 100
 	for page := 1; len(out.Commits) < domain.MaxUnreleasedCommits; page++ {
-		var cmp struct {
-			AheadBy int `json:"ahead_by"`
-			Commits []struct {
-				SHA string `json:"sha"`
-			} `json:"commits"`
-		}
+		cmp := list[struct {
+			SHA string `json:"sha"`
+		}]{Key: "commits", Count: "ahead_by"} // its "files", with their patches, are skipped
 		q := url.Values{"per_page": {strconv.Itoa(perPage)}, "page": {strconv.Itoa(page)}}
-		if _, err := c.call(withResponseLimit(ctx, maxCheckRunsBytes), http.MethodGet, repoPath(owner, name)+"/compare/"+url.PathEscape(out.Base)+"..."+
+		if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/compare/"+url.PathEscape(out.Base)+"..."+
 			url.PathEscape(head)+"?"+q.Encode(), tok.Reveal(), nil, &cmp, http.StatusOK); err != nil {
 			return domain.Unreleased{}, err
 		}
-		out.Ahead = cmp.AheadBy
-		for _, x := range cmp.Commits {
+		out.Ahead = cmp.Total
+		for _, x := range cmp.Items {
 			out.Commits = append(out.Commits, x.SHA)
 		}
-		if len(cmp.Commits) < perPage {
+		if len(cmp.Items) < perPage {
 			break
 		}
 	}

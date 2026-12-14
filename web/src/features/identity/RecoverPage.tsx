@@ -8,6 +8,7 @@ import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { AuthLayout } from "./AuthLayout";
@@ -137,8 +138,7 @@ export function RecoverPage() {
               onChange={set("passwordRepeat")}
             />
             {passkeys.length > 0 && (
-              <fieldset className="recover-passkeys">
-                <legend>{t("recover.passkeysTitle")}</legend>
+              <FieldGroup layout="spaced" legend={t("recover.passkeysTitle")}>
                 <p>{t("recover.passkeysKept")}</p>
                 <ul>
                   {passkeys.map((k) => (
@@ -151,11 +151,10 @@ export function RecoverPage() {
                 <Checkbox checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)}>
                   {t("recover.keepPasskeys")}
                 </Checkbox>
-              </fieldset>
+              </FieldGroup>
             )}
             {telegram && (
-              <fieldset className="recover-passkeys">
-                <legend>{t("recover.telegramTitle")}</legend>
+              <FieldGroup layout="spaced" legend={t("recover.telegramTitle")}>
                 <p>{t("recover.telegramRemoved")}</p>
                 <ul>
                   <li>
@@ -167,7 +166,7 @@ export function RecoverPage() {
                 <Checkbox checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)}>
                   {t("recover.keepTelegram")}
                 </Checkbox>
-              </fieldset>
+              </FieldGroup>
             )}
             <div className="form-actions">
               <Button type="submit" variant="primary" loading={recover.isPending} loadingText={t("form.submitting")}>

@@ -9,6 +9,7 @@ import { SelectField, TextAreaField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
@@ -131,8 +132,7 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
         {drafts.map((d, i) => {
           const name = t(`approvals.category_${d.category}`);
           return (
-            <fieldset key={d.category} className="card">
-              <legend>{name}</legend>
+            <FieldGroup key={d.category} className="card" legend={name}>
               <SelectField
                 label={t("riskPolicy.riskLabel", { category: name })}
                 value={d.risk}
@@ -157,7 +157,7 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
                 value={d.text}
                 onChange={(e) => update(i, { text: e.target.value })}
               />
-            </fieldset>
+            </FieldGroup>
           );
         })}
       </div>

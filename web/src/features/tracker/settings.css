@@ -45,12 +45,6 @@
   gap: var(--space-8);
   justify-items: start;
 }
-.tracker-fieldset {
-  min-width: 0;
-}
-.tracker-fieldset > .muted {
-  margin: var(--space-4) 0 var(--space-12);
-}
 .tracker-columns {
   list-style: none;
   margin: 0;

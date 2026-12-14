@@ -71,6 +71,7 @@ describe("controls written by hand", () => {
     ["<textarea>: ui/Input, ui/Field", /<textarea(?![\w-])/],
     ["<select>: ui/Input, ui/Field", /<select(?![\w-])/],
     ["<progress>: ui/Progress, ui/Meter", /<progress(?![\w-])/],
+    ["<fieldset>: ui/FieldGroup, ui/Segmented, ui/Toolbar", /<fieldset(?![\w-])/],
     ["spinner: ui/Spinner", /className=.*["'`](?:[\w-]+ )*spinner[ "'`]/],
     ["badge: ui/Badge", /className=.*["'`](?:[\w-]+ )*badge[ "'`]/],
     ["link to another site: ui/ExternalLink", /target=\{?\s*["'`]_blank/],

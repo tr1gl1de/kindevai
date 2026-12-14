@@ -10,6 +10,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
 import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
@@ -469,15 +470,14 @@ function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p
   const issues = value.on ? scheduleIssues(value.schedule) : [];
   return (
     <div className="gh-schedule-form">
-      <fieldset className="gh-radios">
-        <legend>{t("ghPolicy.whenRun")}</legend>
+      <FieldGroup legend={t("ghPolicy.whenRun")}>
         <Radio name="sched" checked={!value.on} onChange={() => onChange({ on: false })}>
           {t("ghPolicy.alwaysOn")}
         </Radio>
         <Radio name="sched" checked={value.on} onChange={() => onChange({ on: true })}>
           {t("ghPolicy.onSchedule")}
         </Radio>
-      </fieldset>
+      </FieldGroup>
       {value.on && (
         <>
           <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ schedule })} issues={issues} showErrors={showErrors} />

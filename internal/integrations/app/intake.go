@@ -709,7 +709,7 @@ func (in *Intake) HandleFetch(ctx context.Context, d messaging.Delivery) error {
 	case errors.As(err, &se) && se.Permanent():
 		return in.fetchFailed(ctx, p, domain.ReasonUnavailable, messaging.Permanent(err))
 	case err != nil:
-		if p.Channel == domain.ChannelManual && d.Attempt >= in.fetchAttempts() {
+		if p.Channel == domain.ChannelManual && (d.Attempt >= in.fetchAttempts() || messaging.IsPermanent(err)) {
 			return in.fetchFailed(ctx, p, domain.ReasonUnavailable, err)
 		}
 		return err

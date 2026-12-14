@@ -22,10 +22,9 @@ const (
 	// maxPages bounds a listing (10 000 repositories or runners): a runaway total_count cannot loop for ever.
 	maxPages = 100
 	// repoListTTL: the installation's repository list is cached this long; search filters the cached list.
-	repoListTTL     = 10 * time.Minute
-	maxCachedLists  = 100
-	runnersPath     = "/actions/runners"
-	maxRunnerTokens = 2 << 10 // a token answer is tiny
+	repoListTTL    = 10 * time.Minute
+	maxCachedLists = 100
+	runnersPath    = "/actions/runners"
 )
 
 // errTooMany: a listing longer than maxPages pages is refused rather than silently cut.
@@ -66,7 +65,7 @@ func (c *Client) Installations(ctx context.Context, creds app.AppCredentials) ([
 	}
 	var out []domain.Installation
 	for page := 1; page <= maxPages; page++ {
-		var list []struct {
+		var resp list[struct {
 			ID      int64 `json:"id"`
 			Account struct {
 				Login string `json:"login"`
@@ -74,15 +73,15 @@ func (c *Client) Installations(ctx context.Context, creds app.AppCredentials) ([
 			HTMLURL     string            `json:"html_url"`
 			SuspendedAt *time.Time        `json:"suspended_at"`
 			Permissions map[string]string `json:"permissions"`
-		}
-		if _, err := c.call(ctx, http.MethodGet, "/app/installations?"+pageQuery(page), jwt, nil, &list, http.StatusOK); err != nil {
+		}]
+		if _, err := c.call(ctx, http.MethodGet, "/app/installations?"+pageQuery(page), jwt, nil, &resp, http.StatusOK); err != nil {
 			return nil, err
 		}
-		for _, i := range list {
+		for _, i := range resp.Items {
 			out = append(out, domain.Installation{ID: i.ID, Account: i.Account.Login, URL: i.HTMLURL,
 				Suspended: i.SuspendedAt != nil, Permissions: i.Permissions})
 		}
-		if len(list) < perPage {
+		if len(resp.Items) < perPage {
 			return out, nil
 		}
 	}
@@ -147,18 +146,15 @@ func (c *Client) listInstallationRepositories(ctx context.Context, creds app.App
 	}
 	var out []domain.InstalledRepository
 	for page := 1; page <= maxPages; page++ {
-		var resp struct {
-			TotalCount   int        `json:"total_count"`
-			Repositories []repoJSON `json:"repositories"`
-		}
+		resp := list[repoJSON]{Key: "repositories", Count: "total_count"}
 		if _, err := c.call(ctx, http.MethodGet, "/installation/repositories?"+pageQuery(page), tok.Reveal(), nil, &resp,
 			http.StatusOK); err != nil {
 			return nil, err
 		}
-		for _, r := range resp.Repositories {
+		for _, r := range resp.Items {
 			out = append(out, r.domain())
 		}
-		if len(resp.Repositories) < perPage || len(out) >= resp.TotalCount {
+		if len(resp.Items) < perPage || len(out) >= resp.Total {
 			return out, nil
 		}
 	}
@@ -213,18 +209,15 @@ func pageQuery(page int) string {
 func (c *Client) Runners(ctx context.Context, tok domain.Secret, owner, name string) ([]domain.ActionsRunner, error) {
 	var out []domain.ActionsRunner
 	for page := 1; page <= maxPages; page++ {
-		var resp struct {
-			TotalCount int          `json:"total_count"`
-			Runners    []runnerJSON `json:"runners"`
-		}
+		resp := list[runnerJSON]{Key: "runners", Count: "total_count"}
 		if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+runnersPath+"?"+pageQuery(page), tok.Reveal(), nil,
 			&resp, http.StatusOK); err != nil {
 			return nil, err
 		}
-		for _, r := range resp.Runners {
+		for _, r := range resp.Items {
 			out = append(out, r.domain())
 		}
-		if len(resp.Runners) < perPage || len(out) >= resp.TotalCount {
+		if len(resp.Items) < perPage || len(out) >= resp.Total {
 			return out, nil
 		}
 	}
@@ -264,7 +257,7 @@ func (c *Client) runnerToken(ctx context.Context, tok domain.Secret, owner, name
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if _, err := c.call(withResponseLimit(ctx, maxRunnerTokens), http.MethodPost, repoPath(owner, name)+runnersPath+"/"+kind,
+	if _, err := c.call(ctx, http.MethodPost, repoPath(owner, name)+runnersPath+"/"+kind,
 		tok.Reveal(), nil, &out, http.StatusCreated); err != nil {
 		return domain.RunnerToken{}, err
 	}

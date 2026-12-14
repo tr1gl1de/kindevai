@@ -1,70 +1,77 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { ConnectionCheck } from "../../api/types";
 import { Badge } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
+import { Skeleton } from "../../ui/Skeleton";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useDemo } from "../demo/api"; // already in the shell (DemoBadge)
 import { useIntegrations } from "../integrations/queries";
-import { useSetupGuide } from "../setup/api"; // already on the Overview (SetupBanner)
+import { CHECKED, githubStatus, INTEGRATION_TONE, type IntegrationStatus } from "../integrations/status";
+import { useSetupGuide } from "../setup/guide"; // already on the Overview (SetupBanner)
 import { useTelegramSettings } from "../telegram/queries";
-import { Skeleton } from "../../ui/Skeleton";
-
-type Status = "connected" | "failed" | "missing" | "unused" | "demo";
-
-const status = (configured: boolean, check?: ConnectionCheck): Status =>
-  !configured ? "missing" : check?.status === "failed" ? "failed" : "connected";
-
-const TONE = { connected: "success", failed: "danger", missing: "warning", unused: "neutral", demo: "neutral" } as const;
+import { useSettled } from "./api";
 
 /**
- * The real state of YouTrack, GitHub and the Telegram bot (Owner); a missing GitHub or bot links to the setup guide. A
- * missing YouTrack is fine while every project uses the built-in board (KIN-268). In demo mode (KIN-183) the demo
- * answers for every integration itself, so each reads "Demo" and nothing asks for setup.
+ * The real state of YouTrack, GitHub and the Telegram bot (Owner), each on its own: one that could not be read does not
+ * hide the others. A missing GitHub links to the setup guide. A missing YouTrack is fine while every project uses
+ * the built-in board (KIN-268). In demo mode (KIN-183) the demo answers for every integration itself, so each reads
+ * "Demo" and nothing asks for setup.
  */
-export function IntegrationsCard() {
+export function IntegrationsCard({ onSettled }: { onSettled?: () => void }) {
   const { t } = useTranslation();
   const demo = useDemo();
-  const integ = useIntegrations();
-  const tg = useTelegramSettings();
+  // Looked at again every minute: an integration added elsewhere shows up by itself.
+  const integrations = useIntegrations({ interval: 60_000 });
+  const telegram = useTelegramSettings(60_000);
   const guide = useSetupGuide();
-  const failed = [integ, tg].find((q) => q.isError);
-  const of = (configured: boolean, check?: ConnectionCheck): Status => (demo ? "demo" : status(configured, check));
-  const rows: { name: string; status: Status }[] =
-    integ.data && tg.data && !guide.isPending
-      ? [
-          { name: "YouTrack", status: !demo && !integ.data.youtrack && guide.data?.usesYouTrack === false ? "unused" : of(integ.data.youtrack !== null, integ.data.youtrack?.check) },
-          { name: "GitHub", status: of(integ.data.github !== null, integ.data.github?.check) },
-          { name: t("overview.telegramBot"), status: of(tg.data.configured) },
-        ]
-      : [];
-  const allSet = rows.every((r) => r.status !== "missing" && r.status !== "failed");
-  // The guide sets up GitHub and the bot; YouTrack and a failed check are fixed on the Integrations page.
-  const inGuide = rows.slice(1).some((r) => r.status === "missing");
+  useSettled(useFirstLoad(integrations, telegram, guide), onSettled);
+  const yt = integrations.data?.youtrack;
+  const gh = integrations.data?.github;
+  const bot = telegram.data;
+  const of = (q: Pick<UseQueryResult, "data" | "isError">, status: () => IntegrationStatus): IntegrationStatus | null => (q.data ? status() : q.isError ? "unknown" : null);
+  const rows: { name: string; about?: string; status: IntegrationStatus | null }[] = [
+    {
+      name: "YouTrack", about: yt?.baseUrl.replace(/^https?:\/\//, ""),
+      status: guide.isPending ? null : of(integrations, () => (yt ? CHECKED[yt.check.status] : !guide.data ? "unknown" : guide.data.usesYouTrack ? "missing" : "unused")),
+    },
+    { name: "GitHub", about: gh?.slug, status: of(integrations, () => githubStatus(gh)) },
+    {
+      // Nothing tests the bot's token, so its settings are not called a connection.
+      name: t("overview.telegramBot"), about: bot?.configured && bot.botUsername ? `@${bot.botUsername}` : undefined,
+      status: of(telegram, () => (bot?.configured ? "configured" : "missing")),
+    },
+  ];
+  const is = (...s: IntegrationStatus[]) => !demo && rows.some((r) => r.status !== null && s.includes(r.status));
+  const failed = [integrations, telegram, guide].filter((q) => q.isError);
+  const error = coreErrorMessage(t, failed[0]?.error);
+  // The guide sets up GitHub; the rest is optional (KIN-282) and, like a failed check, starts on the Integrations page.
+  const inGuide = !demo && rows[1]!.status === "missing";
   return (
     <Card
       title={t("overview.integrationsTitle")}
       className="integrations-card"
-      tone={allSet ? undefined : "warn"}
-      footer={
-        rows.length > 0 &&
-        (inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>)
-      }
+      tone={is("missing", "failed", "incomplete") ? "warn" : undefined}
+      actions={inGuide ? <Link to="/setup">{t("overview.finishSetup")}</Link> : <Link to="/integrations">{t("overview.manageIntegrations")}</Link>}
     >
-      {failed ? (
-        <ErrorState message={errorMessage(t, failed.error)} onRetry={() => [integ, tg].forEach((q) => q.isError && void q.refetch())} />
-      ) : rows.length === 0 ? (
-        <Skeleton lines={2} />
-      ) : (
-        <ul className="integration-status" aria-label={t("overview.integrationStatus")}>
-          {rows.map((r) => (
-            <li key={r.name}>
-              <span>{r.name}</span>
-              <Badge tone={TONE[r.status]}>{r.status === "demo" ? t("demo.integration") : t(`overview.integration_${r.status}`)}</Badge>
-            </li>
-          ))}
-        </ul>
+      <ul className="integration-status" aria-label={t("overview.integrationStatus")}>
+        {rows.map((r) => (
+          <li key={r.name}>
+            <span className="integration-name">
+              {r.name}
+              {r.about && !demo && <span className="muted"> {r.about}</span>}
+            </span>
+            {r.status === null ? <Skeleton lines={1} /> : demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={INTEGRATION_TONE[r.status]}>{t(`overview.integration_${r.status}`)}</Badge>}
+          </li>
+        ))}
+      </ul>
+      {failed.length > 0 && (
+        <div className="overview-stale">
+          <p role="alert">{failed.some((q) => !q.data) ? error : t("overview.stale", { error })}</p>
+          <Button size="sm" onClick={() => failed.forEach((q) => void q.refetch())}>{t("app.retry")}</Button>
+        </div>
       )}
     </Card>
   );

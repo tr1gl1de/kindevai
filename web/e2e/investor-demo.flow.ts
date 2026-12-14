@@ -1,9 +1,18 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
 // KIN-183/KIN-184: the investor demo path, as a presenter clicks it on `make demo` (playwright.demo.config.ts).
 // In order, one after the other: the last test checks what the whole run left behind (KIN-195).
 test.describe.configure({ mode: "serial" });
+
+/** Approves the open request. A press in the first moments after the button appears is ignored on purpose (KIN-277). */
+async function approve(page: Page) {
+  const button = page.getByRole("button", { name: /^Approve revision/ });
+  await expect(button).toBeVisible();
+  await page.waitForTimeout(700);
+  await button.click();
+  await expect(page.getByText("Approved.")).toBeVisible();
+}
 
 test("the investor demo runs from sign-in to a merged change with a downloadable artifact", async ({ page }) => {
   // A virtual platform authenticator stands in for the presenter's (Chromium DevTools WebAuthn domain).
@@ -60,10 +69,9 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
 
   // Approve a merge waiting in the Approval Center: the in-process GitHub merges it.
   await page.goto("/approvals");
-  await page.getByRole("link", { name: "Backfill job for the Q3 ledger" }).first().click();
-  await page.getByRole("button", { name: /^Approve revision/ }).click();
-  await expect(page.getByText("Approved.")).toBeVisible();
-  await page.goto("/tasks");
+  await page.getByRole("link", { name: "Review and decide (Merge into dev: Backfill job for the Q3 ledger)" }).click();
+  await approve(page);
+  await page.goto("/tasks?state=all");
   await page.getByRole("link", { name: "Backfill job for the Q3 ledger" }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Backfill job for the Q3 ledger" }).locator("xpath=ancestor::header[1]")
     .getByText("Completed", { exact: true })).toBeVisible({ timeout: 60_000 });
@@ -98,16 +106,14 @@ test("an approved seeded plan runs to a merged change", async ({ page }) => {
 
   // Approve the plan, then the merge once the run reached it (the merge approval waits for the verified change).
   for (const request of ["Run the plan", "Merge into dev"]) {
-    const approve = page.getByRole("button", { name: /^Approve revision/ });
     await expect(async () => {
       await page.goto("/approvals");
-      await page.getByRole("row").filter({ hasText: title }).filter({ hasText: request }).getByRole("link").first().click();
-      await expect(approve).toBeVisible({ timeout: 2_000 });
+      await page.getByRole("link", { name: `Review and decide (${request}: ${title})` }).click();
+      await expect(page.getByRole("button", { name: /^Approve revision/ })).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
-    await approve.click();
-    await expect(page.getByText("Approved.")).toBeVisible();
+    await approve(page);
   }
-  await page.goto("/tasks");
+  await page.goto("/tasks?state=all");
   await page.getByRole("link", { name: title }).first().click();
   const header = page.getByRole("heading", { level: 1, name: title }).locator("xpath=ancestor::header[1]");
   await expect(header.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });

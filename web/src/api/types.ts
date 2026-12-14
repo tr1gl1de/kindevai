@@ -25,6 +25,12 @@ export interface SetupGuide {
   dismissedAt: string | null;
   /** Some project, however many there are, has a registered repository (KIN-162). */
   hasRepository: boolean;
+  /** The repository the guide works with, the first one registered; ready: GitHub confirmed it and its branch (KIN-282). */
+  repository: { projectId: string; fullName: string; integrationBranch: string; ready: boolean } | null;
+  /** Some task got as far as a pull request: setup is finished (KIN-282). */
+  hasPullRequest: boolean;
+  /** The guide's latest sample task, "" when none was started (KIN-282). */
+  sampleTaskId: string;
   /** Some project takes its tasks from YouTrack (KIN-268). */
   usesYouTrack: boolean;
   /** The first --public-url origin, "" when none: the Telegram Mini App address (KIN-162). */
@@ -306,6 +312,20 @@ export interface Runner {
   agentUpdatePending?: AgentUpdatePending | null;
   /** KIN-281: each AI CLI on the machine and how to sign it in. */
   clis?: CLIStatus[];
+  /** KIN-290: the latest CLI install asked for from the panel in the last day (null: none). */
+  cliInstall?: CLIInstall | null;
+}
+
+/** KIN-290: an AI CLI install on a runner. percent: of the download; code: why it failed. */
+export interface CLIInstall {
+  requestId: string;
+  cli: string;
+  phase: "queued" | "preparing" | "downloading" | "unpacking" | "checking" | "installed" | "failed";
+  percent: number;
+  version: string;
+  code: string;
+  requestedAt: string;
+  finishedAt: string | null;
 }
 
 /** KIN-281: unknown also covers a runner that predates the report or has been silent for 15 minutes. */
@@ -322,6 +342,14 @@ export interface CLIStatus {
   reportedAt: string | null;
   /** Set unless the CLI is signed in or not installed. */
   signIn: CLISignIn | null;
+  /** KIN-285: on the machine, but outside the PATH of the runner's service, so tasks cannot use it. */
+  outsidePath?: boolean;
+  /** KIN-290: the runner installed it itself, so the panel may update it. */
+  managed?: boolean;
+  /** KIN-290: installing (or updating a managed one) from the panel works on this runner. */
+  installable?: boolean;
+  /** KIN-290: the command to install it by hand while it is missing; exact as in signIn. */
+  install?: { exact: boolean; command: string } | null;
 }
 
 /** KIN-281: how to sign in, the recommended option first. */
@@ -734,12 +762,30 @@ export interface ProjectRepository {
   integrationBranch: string;
   /** Run by the runner after an implementer's CLI (KIN-35); "" when none is configured. */
   testCommand?: string;
+  /** What it is in the project (KIN-323); "" or absent: nobody said. */
+  role?: RepositoryRole | "";
+  /** The Owner's text or, with descriptionFromGithub, GitHub's. */
+  description?: string;
+  descriptionFromGithub?: boolean;
+  /** Planning starts here when a task names no repository; at most one per project. */
+  main?: boolean;
   /** Never written by automation (main, master). */
   protectedBranches: string[];
   createdAt: string;
   updatedAt: string;
   /** What the GitHub App last read about the repository. */
   github: RepositoryGitHub;
+}
+
+export type RepositoryRole = "backend" | "frontend" | "mobile" | "service" | "library" | "infrastructure" | "docs" | "other";
+
+/** PUT /api/projects/{id}/repositories/{repo}; what is left out stays. */
+export interface RepositoryChange {
+  integrationBranch: string;
+  testCommand?: string;
+  role?: RepositoryRole | "";
+  description?: string;
+  main?: boolean;
 }
 
 export interface RepositoryGitHub {
@@ -750,6 +796,10 @@ export interface RepositoryGitHub {
   unprotected: string[];
   /** Unprotected because GitHub offers no branch rules here: a private repository on a Free plan (KIN-319). */
   noBranchRules?: boolean;
+  /** The integration branch is not on GitHub, so no work can start from it (KIN-282). */
+  branchMissing?: boolean;
+  /** Why the platform could not create it when the Owner asked (KIN-308): a code as in `sync`, or empty_repository. */
+  branchError?: string;
   /** The last read from GitHub; failure codes as in ConnectionCheck plus not_installed. */
   sync: ConnectionCheck;
 }
@@ -758,7 +808,29 @@ export interface RepositoryGitHub {
 export interface ProjectIntegrations {
   projectId: string;
   youtrackProject: string;
+  /** Whether YouTrack has that project (KIN-321); "" when unbound. */
+  youtrackLink: "" | "found" | "missing" | "pending" | "unverified";
   repositories: ProjectRepository[];
+}
+
+/** GET /api/integrations/youtrack/projects: what the token can see as of the last reading (KIN-321). */
+export interface YouTrackProjects {
+  /** The first matches; `total` counts all of them. */
+  projects: YouTrackProject[];
+  total: number;
+  /** YouTrack has more projects than the platform reads. */
+  truncated: boolean;
+  /** The last successful reading; null: never. */
+  readAt: string | null;
+  check: ConnectionCheck;
+}
+
+export interface YouTrackProject {
+  shortName: string;
+  name: string;
+  archived: boolean;
+  /** The project of this installation that already uses it. */
+  linkedTo: { id: string; name: string } | null;
 }
 
 export interface RepositoryRequest {
@@ -834,7 +906,23 @@ export interface PlanRevision {
     contracts: string[];
     migrations: string[];
     docs: string[];
+    /** The repositories the steps change (KIN-325). */
+    repositories?: PlanRepository[];
   };
+}
+
+/** A repository a plan changes, with the planner's reason (absent when it gave none). */
+export interface PlanRepository {
+  repository: string;
+  why?: string;
+}
+
+/** GET /api/projects/{id}/repositories: what a member may choose for a task. */
+export interface RepositoryChoice {
+  name: string;
+  role?: RepositoryRole;
+  description?: string;
+  main?: boolean;
 }
 
 export interface PlanChange {
@@ -887,6 +975,49 @@ export interface RiskPolicy {
   rules: RiskRule[];
 }
 
+// Agent autonomy (KIN-291).
+export interface AutonomySwitches {
+  start: boolean;
+  merge: boolean;
+  mergeWithoutCi: boolean;
+  /** KIN-292: after a merge, keep a pull request into main/master open. */
+  releasePr: boolean;
+}
+export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
+export interface AutonomySetting extends AutonomySwitches {
+  preset: AutonomyPreset;
+  setBy: string;
+  /** null: never set, the default applies */
+  setAt: string | null;
+}
+export interface AutonomyHold {
+  by: string;
+  at: string;
+}
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
+export interface ProjectAutonomy {
+  project: AutonomySetting;
+  repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
+  pause: AutonomyHold | null;
+  exposures: { code: AutonomyExposure; repositories: string[] }[];
+  canEdit: boolean;
+}
+export interface AutonomyRequest {
+  project: AutonomySwitches;
+  repositories: Record<string, AutonomySwitches>;
+  acknowledged: AutonomyExposure[];
+}
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
+/** GET/PUT /api/tasks/{id}/autonomy. */
+export interface TaskAutonomy {
+  inForce: AutonomySetting;
+  askMe: AutonomyHold | null;
+  pause: AutonomyHold | null;
+  actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
+  canEdit: boolean;
+}
+
 // Network profiles (KIN-30). Proxy passwords are write-only: requests may carry one, responses only passwordSet.
 export type Enforcement = "off" | "monitor" | "strict";
 export type DnsPolicy = "system" | "proxy";
@@ -904,6 +1035,40 @@ export interface NetworkProxy {
   port: number;
   username: string;
   url?: string;
+}
+
+/** KIN-289: what a runner's AI CLIs leave from; verdict "" passed, else the code. */
+export interface EgressRoute {
+  clis: string[];
+  ipv4: string;
+  ipv6: string;
+  ipv6Open: boolean;
+  /** The IPv6 range to confirm (its /64), "" without IPv6. */
+  confirmIpv6: string;
+  code: string;
+  verdict: string;
+}
+
+/** KIN-289: GET /api/network/runner-checks. legacy: a runner from before the check, works as if skipped. */
+export interface RunnerCheck {
+  runnerId: string;
+  mode: "undecided" | "check" | "skip" | "legacy";
+  decidedAt: string | null;
+  supported: boolean;
+  strict: boolean;
+  expectedIpv4: string;
+  expectedIpv6: string;
+  state: "passed" | "failed" | "unknown";
+  code: string;
+  routes: EgressRoute[];
+  checkedAt: string | null;
+}
+
+/** PUT /api/network/runner-checks/{id}; without ipv4 the current addresses stay. */
+export interface RunnerCheckRequest {
+  mode: "undecided" | "check" | "skip";
+  ipv4?: string;
+  ipv6?: string;
 }
 
 export interface NetworkProfile {
@@ -1071,6 +1236,8 @@ export interface Task {
   blockReason?: WaitReason;
   reason?: string;
   planRevision: number;
+  /** The repository chosen for the task: planning starts there (KIN-325). */
+  repository?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1237,6 +1404,7 @@ export interface TaskRevision {
   migrations: string[];
   tests: string[];
   docs: string[];
+  repositories?: PlanRepository[];
   createdBy: string;
   createdAt: string;
 }
@@ -1321,6 +1489,10 @@ export interface PullRequest {
   ciDetail?: string;
   ciRound?: number;
   ciMaxRounds?: number;
+  /** It belongs to the task's current run (KIN-327). */
+  current?: boolean;
+  /** The first merge waits until every pull request of the task is ready; mergeError says for which. */
+  mergeWaitsForOthers?: boolean;
   /** The head has had no check run at all since then (a repository without CI, KIN-105). */
   ciNoChecksSince?: string;
   /** Minutes without any check run after which the task is blocked rather than merged. */
@@ -1530,6 +1702,18 @@ export interface DiscussionAttachment {
   /** Set once the file was removed (KIN-229): only its name and size are left; the download answers 410. */
   purgedAt?: string;
   purgeReason?: AttachmentPurgeReason;
+  /** A file from before the retention rules: an upgrade keeps it until then (KIN-297). */
+  keepUntil?: string;
+}
+
+/** GET /api/attachments/kept (KIN-297): files from before the retention rules in the projects the user manages. */
+export interface KeptAttachments {
+  files: number;
+  bytes: number;
+  /** When the rules start to apply to them; null without files. */
+  until: string | null;
+  /** At most 20 of their tasks, the latest first. */
+  tasks: { id: string; title: string; files: number }[];
 }
 
 /** Why an attachment's file was removed (KIN-229). */
@@ -1922,7 +2106,7 @@ export interface ManagedRunner {
   repository: string;
   resources: { cpuMillis: number; memoryBytes: number; swapBytes: number; cpuWeight: number };
   desired: string;
-  actual: string;
+  actual: GHRunnerActual;
   reason?: string;
   reasonDetail?: string;
   reportedAt: string | null;
@@ -1974,6 +2158,8 @@ export interface Preflight {
   managedWorkloads: number;
   agentInstalled: boolean;
   agentCiWorkloads: boolean;
+  /** The runner's service can already use Docker (KIN-317). */
+  agentDockerAccess?: boolean;
   agentEnrolled: boolean;
   agentState: string;
   github: "yes" | "no" | "unknown";
@@ -1984,7 +2170,8 @@ export interface Preflight {
 export type ProvisioningStepId = "packages" | "docker" | "runner" | "enroll";
 
 export interface ProvisioningPlan {
-  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[] }[];
+  /** `dockerAccess`: the step gives a new or an existing runner access to Docker, or lets CI workloads use what it has. */
+  steps: { id: ProvisioningStepId; run: boolean; reason?: string; dangerous: boolean; packages?: string[]; dockerAccess?: "new" | "added" | "ci" }[];
   blockers: string[];
 }
 
@@ -2206,7 +2393,7 @@ export interface IssueTask {
   blockReason?: WaitReason;
 }
 
-/** A card on the board (no description). blockedBy = keys of open cards blocking it. */
+/** A card on the board (no description). blockedBy = keys of open cards blocking it; blocks (board only) = of those it blocks. */
 export interface IssueCard {
   id: string;
   key: string;
@@ -2220,7 +2407,10 @@ export interface IssueCard {
   labelIds: string[];
   estimateMinutes?: number;
   blockedNote?: string;
+  /** Where the agent starts; absent: the project's main repository (KIN-325). */
+  repository?: string;
   blockedBy?: string[];
+  blocks?: string[];
   task?: IssueTask;
   /** What holds the card now; on the board only (KIN-244), GET /api/blockers?issue=<key> has the details. */
   blockers?: CardBlocker[];
@@ -2408,6 +2598,8 @@ export interface PatchIssueRequest {
   labelIds?: string[];
   estimateMinutes?: number;
   blockedNote?: string;
+  /** "" clears it. */
+  repository?: string;
 }
 
 /** POST /api/issues/{key}/move; cancelTask confirms cancelling the agent's task (backlog/todo/done). */

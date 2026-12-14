@@ -16,13 +16,13 @@ import (
 var _ app.AttachmentRepository = (*Repository)(nil)
 
 const attachmentCols = `id, task_id, COALESCE(message_id, ''), uploaded_by, name, size, content_type, kind, sha256, created_at,
-	COALESCE(purged_at, ''), COALESCE(purge_reason, '')`
+	COALESCE(purged_at, ''), COALESCE(purge_reason, ''), COALESCE(keep_until, '')`
 
 func scanAttachment(row scanner) (domain.Attachment, error) {
 	var a domain.Attachment
-	var created, purged string
+	var created, purged, keep string
 	if err := row.Scan(&a.ID, &a.TaskID, &a.MessageID, &a.UploadedBy, &a.Name, &a.Size, &a.ContentType, &a.Kind, &a.SHA256,
-		&created, &purged, &a.PurgeReason); err != nil {
+		&created, &purged, &a.PurgeReason, &keep); err != nil {
 		return a, err
 	}
 	var err error
@@ -31,6 +31,11 @@ func scanAttachment(row scanner) (domain.Attachment, error) {
 	}
 	if purged != "" {
 		if a.PurgedAt, err = parseTS(purged); err != nil {
+			return a, fmt.Errorf("attachment %s: %w", a.ID, err)
+		}
+	}
+	if keep != "" {
+		if a.KeepUntil, err = parseTS(keep); err != nil {
 			return a, fmt.Errorf("attachment %s: %w", a.ID, err)
 		}
 	}
@@ -159,19 +164,20 @@ func (r *Repository) StaleDrafts(ctx context.Context, before time.Time, limit in
 
 // FinishedTasksWithFiles returns at most limit tasks in one of states, unchanged since before, that still have
 // sent attachments with their files (KIN-229; KIN-256: FAILED tasks are asked for apart, with their own grace).
-func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before time.Time, limit int) ([]string, error) {
+func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain.TaskState, before, now time.Time, limit int) ([]string, error) {
 	if len(states) == 0 {
 		return nil, nil
 	}
-	args := make([]any, 0, len(states)+2)
+	args := make([]any, 0, len(states)+3)
 	for _, st := range states {
 		args = append(args, string(st))
 	}
-	args = append(args, ts(before), limit)
+	args = append(args, ts(before), ts(now), limit)
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT t.id FROM tasks t
 		WHERE t.state IN (?`+strings.Repeat(", ?", len(states)-1)+`) AND t.updated_at < ? AND EXISTS (
 			SELECT 1 FROM plan_discussion_attachments a
-			WHERE a.task_id = t.id AND a.message_id IS NOT NULL AND a.purged_at IS NULL)
+			WHERE a.task_id = t.id AND a.message_id IS NOT NULL AND a.purged_at IS NULL
+				AND (a.keep_until IS NULL OR a.keep_until <= ?))
 		ORDER BY t.updated_at LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("reading finished tasks with attachments: %w", err)
@@ -189,9 +195,54 @@ func (r *Repository) FinishedTasksWithFiles(ctx context.Context, states []domain
 }
 
 // ExpiredAttachments returns at most limit sent attachments with their files uploaded before `before` (KIN-229).
-func (r *Repository) ExpiredAttachments(ctx context.Context, before time.Time, limit int) ([]domain.Attachment, error) {
+func (r *Repository) ExpiredAttachments(ctx context.Context, before, now time.Time, limit int) ([]domain.Attachment, error) {
 	return r.attachments(ctx, `WHERE message_id IS NOT NULL AND purged_at IS NULL AND created_at < ?
-		ORDER BY created_at, id LIMIT ?`, ts(before), limit)
+		AND (keep_until IS NULL OR keep_until <= ?) ORDER BY created_at, id LIMIT ?`, ts(before), ts(now), limit)
+}
+
+// KeptAttachments sums the files held at now in the projects (nil: all) and names at most limit of their tasks, the
+// latest first (KIN-297).
+func (r *Repository) KeptAttachments(ctx context.Context, projectIDs []string, now time.Time, limit int) (app.KeptAttachments, error) {
+	var out app.KeptAttachments
+	if projectIDs != nil && len(projectIDs) == 0 {
+		return out, nil
+	}
+	args := []any{ts(now)}
+	in := ""
+	if projectIDs != nil {
+		in = " AND t.project_id IN (?" + strings.Repeat(", ?", len(projectIDs)-1) + ")"
+		for _, id := range projectIDs {
+			args = append(args, id)
+		}
+	}
+	from := ` FROM plan_discussion_attachments a JOIN tasks t ON t.id = a.task_id
+		WHERE a.keep_until > ? AND a.purged_at IS NULL` + in
+	var until string
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT count(*), COALESCE(SUM(a.size), 0), COALESCE(MIN(a.keep_until), '')`+from,
+		args...).Scan(&out.Files, &out.Bytes, &until); err != nil {
+		return out, fmt.Errorf("summing kept attachments: %w", err)
+	}
+	if out.Files == 0 {
+		return out, nil
+	}
+	var err error
+	if out.Until, err = parseTS(until); err != nil {
+		return out, fmt.Errorf("kept attachments: %w", err)
+	}
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT t.id, t.title, count(*)`+from+`
+		GROUP BY t.id ORDER BY t.updated_at DESC, t.id LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return out, fmt.Errorf("reading tasks with kept attachments: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k app.KeptTask
+		if err := rows.Scan(&k.ID, &k.Title, &k.Files); err != nil {
+			return out, fmt.Errorf("reading tasks with kept attachments: %w", err)
+		}
+		out.Tasks = append(out.Tasks, k)
+	}
+	return out, rows.Err()
 }
 
 // PurgeAttachments marks the attachments among ids whose files are still stored as purged at `at` for reason and

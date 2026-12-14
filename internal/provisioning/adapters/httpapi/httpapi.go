@@ -85,6 +85,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "job_state", err.Error())
 	case errors.Is(err, domain.ErrDangerousNotOK):
 		httpx.WriteError(w, http.StatusConflict, "confirm_dangerous", err.Error())
+	case errors.Is(err, domain.ErrDockerAccessNotOK):
+		httpx.WriteError(w, http.StatusConflict, "confirm_docker_access", err.Error())
 	case errors.Is(err, domain.ErrUnsupportedHost):
 		httpx.WriteError(w, http.StatusConflict, "unsupported_host", err.Error())
 	case errors.Is(err, domain.ErrBusy):
@@ -352,9 +354,11 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ConfirmRequest confirms the plan; ConfirmDangerous is the separate confirmation of the system-changing steps.
+// ConfirmRequest confirms the plan; ConfirmDangerous is the separate confirmation of the system-changing steps,
+// ConfirmDockerAccess that of the runner's access to Docker (KIN-317).
 type ConfirmRequest struct {
-	ConfirmDangerous bool `json:"confirmDangerous"`
+	ConfirmDangerous    bool `json:"confirmDangerous"`
+	ConfirmDockerAccess bool `json:"confirmDockerAccess"`
 }
 
 func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +371,8 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := h.Service.CheckConfirm(r.Context(), p, id, req.ConfirmDangerous); err != nil { // before the step-up
+	consent := domain.Consent{Dangerous: req.ConfirmDangerous, DockerAccess: req.ConfirmDockerAccess}
+	if err := h.Service.CheckConfirm(r.Context(), p, id, consent); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
@@ -376,7 +381,7 @@ func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.StepUp(func(*http.Request) string { return ConfirmScope(id) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		j, err := h.Service.Confirm(r.Context(), p, id, req.ConfirmDangerous)
+		j, err := h.Service.Confirm(r.Context(), p, id, consent)
 		if err != nil {
 			h.fail(w, err)
 			return

@@ -47,5 +47,14 @@ export function addressReach(address: string): "ok" | "loopback" | "insecure" {
   return u.protocol === "https:" ? "ok" : "insecure";
 }
 
+/** A page of the docs site in the reader's language, e.g. "troubleshooting/#machine". */
+export const docsUrl = (lang: string, page: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}${page}`;
+
+/** What to do when the runner's service does not find an installed CLI (docs site, "Runners"). */
+export const cliPathDocsUrl = (lang: string) => docsUrl(lang, "runners-reference/#cli-path");
+
 /** How to set the public URL (docs site, "Start the Control Plane"). */
-export const installDocsUrl = (lang: string) => `${DOCS}/${lang.startsWith("ru") ? "ru/" : ""}installation/#start`;
+export const installDocsUrl = (lang: string) => docsUrl(lang, "installation/#start");
+
+/** What to check when a machine does not connect (docs site, "Troubleshooting"). */
+export const machineDocsUrl = (lang: string) => docsUrl(lang, "troubleshooting/#machine");

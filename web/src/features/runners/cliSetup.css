@@ -1,0 +1,58 @@
+/* KIN-290: the AI CLIs of a runner. Brand tokens only (Brand System v1.0). */
+.cli-setup-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+  font-weight: 600;
+}
+.cli-setup-status:empty {
+  display: none;
+}
+.cli-setup-status:focus {
+  outline: none;
+}
+.cli-setup .meter {
+  margin-bottom: var(--space-12);
+}
+.cli-setup-list .learn-more {
+  margin-block: 0;
+}
+.cli-setup-list .learn-more > .cli-setup-option {
+  margin-top: var(--space-8);
+}
+.cli-setup-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cli-setup-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+  padding-block: calc(var(--space-16) * 0.75);
+  border-top: 1px solid var(--border);
+}
+.cli-setup-list > li:last-child {
+  padding-bottom: 0;
+}
+.cli-setup-list p,
+.cli-setup-list .form-actions {
+  margin-block: 0;
+}
+.cli-setup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+}
+.cli-setup-head > :first-child {
+  margin: 0;
+}
+.cli-setup-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
+}

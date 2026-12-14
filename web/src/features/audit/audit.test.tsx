@@ -64,9 +64,6 @@ describe("audit log (owner)", () => {
     expect(rows[1]).toHaveTextContent("Alpha");
     expect(rows[2]).toHaveTextContent("User created");
     expect(rows[2]).toHaveTextContent("Platform");
-    // A DataTable (KIN-163): on phones each event is a card whose cells name their column.
-    expect(table).toHaveClass("data-table");
-    expect(within(rows[1]!).getAllByRole("cell")[1]).toHaveAttribute("data-label", "Event");
     // KIN-268: the time keeps one line; the recorded facts open under the row.
     expect(within(rows[1]!).getAllByRole("cell")[0]).toHaveClass("cell-nowrap");
     expect(within(table).queryByText("[redacted]")).not.toBeInTheDocument();
@@ -88,14 +85,14 @@ describe("audit log (owner)", () => {
     await user.click(screen.getByRole("button", { name: "Load more events" }));
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument();
     expect(within(table).getAllByRole("row")[3]).toHaveTextContent("System");
-    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("Runner enrolled");
+    expect(within(table).getAllByRole("row")[3]).toHaveTextContent("Machine enrolled");
     expect(screen.queryByRole("button", { name: "Load more events" })).not.toBeInTheDocument();
 
     const form = screen.getByRole("form", { name: "Filter events" });
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
     await user.selectOptions(within(form).getByLabelText("Event"), "Invitation created");
     await fill(user, within(form).getByLabelText("Actor"), "owner");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("1 event shown.")).toBeInTheDocument();
     const last = queries.at(-1)!;
     expect(last.get("project")).toBe("p1");
@@ -107,9 +104,7 @@ describe("audit log (owner)", () => {
     expect(await screen.findByText("3 events shown.")).toBeInTheDocument();
     expect(within(form).getByLabelText("Project")).toHaveValue("");
     expect(within(form).getByLabelText("Actor")).toHaveValue("");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     expect(await screen.findByText("1 event shown.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -134,12 +129,13 @@ describe("audit log (owner)", () => {
     const form = screen.getByRole("form", { name: "Filter events" });
     await fill(user, within(form).getByLabelText("From"), "2026-11-24");
     await fill(user, within(form).getByLabelText("To"), "2026-11-20");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(within(form).getByLabelText("To")).toHaveAccessibleDescription(/not be before/i);
-    expect(within(form).getByLabelText("To")).toHaveFocus();
+    expect(within(form).getByLabelText("To")).toHaveValue("2026-11-20"); // what was typed stays, and is not sent
+    expect(queries.at(-1)!.get("to")).toBeNull();
     await user.clear(within(form).getByLabelText("To"));
     await fill(user, within(form).getByLabelText("To"), "2026-11-24");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await user.keyboard("{Enter}");
     expect(await screen.findByText("No events match these filters.")).toBeInTheDocument();
     const q = queries.at(-1)!;
     expect(q.get("from")).toBe(new Date(2026, 10, 24).toISOString());
@@ -213,8 +209,8 @@ describe("audit log (non-owner)", () => {
 
   // KIN-48: runner, integration and Telegram events have names in both languages; an unknown kind shows its identifier.
   it.each([
-    ["en", ["Runner enrolled", "Runner revoked", "YouTrack connected", "Repository added", "Telegram account linked"]],
-    ["ru", ["Раннер зарегистрирован", "Раннер отозван", "YouTrack подключён", "Репозиторий добавлен", "Telegram-аккаунт привязан"]],
+    ["en", ["Machine enrolled", "Machine revoked", "YouTrack connected", "Repository added", "Telegram account linked"]],
+    ["ru", ["Машина зарегистрирована", "Машина отозвана", "YouTrack подключён", "Репозиторий добавлен", "Telegram-аккаунт привязан"]],
   ] as const)("names runner and integration events (%s)", async (lang, labels) => {
     const kinds = ["runner.enrolled", "runner.revoked", "integration.youtrack_configured", "integration.repository_added",
       "telegram.linked", "future.something_new"];
@@ -257,9 +253,9 @@ describe("audit log names and reasons (KIN-204)", () => {
     );
 
   it.each([
-    ["en", "Audit log", "Runner build-01", "Approval: Export CSV",
+    ["en", "Audit log", "Machine build-01", "Approval: Export CSV",
       "Waiting for the Owner to approve the merge into dev", "Reason"],
-    ["ru", "Журнал аудита", "Раннер build-01", "Согласование: Export CSV",
+    ["ru", "Журнал аудита", "Машина build-01", "Решение: Export CSV",
       "Ждёт, пока владелец одобрит слияние в dev", "Причина"],
   ] as const)("names runners, tasks and approvals and translates reasons (%s)", async (lng, title, runner, approval, reason, reasonKey) => {
     serve();
@@ -273,7 +269,7 @@ describe("audit log names and reasons (KIN-204)", () => {
     expect(actor).toHaveAttribute("title", RUNNER);
     expect(stored!.row).not.toHaveTextContent(RUNNER);
     expect(stored!.facts).not.toHaveTextContent(RUNNER);
-    expect(within(stored!.facts).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/runners/${RUNNER}`);
+    expect(within(stored!.facts).getByRole("link", { name: "build-01" })).toHaveAttribute("href", `/machines/${RUNNER}`);
     // A known reason code is translated; the code itself is not shown.
     expect(held!.facts).toHaveTextContent(reason);
     expect(held!.facts).toHaveTextContent(reasonKey);

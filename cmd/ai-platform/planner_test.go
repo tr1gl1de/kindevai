@@ -38,8 +38,9 @@ func (r plannerRouter) Route(_ context.Context, _, role, _ string) (workflowapp.
 }
 
 type onePool struct {
-	mu  sync.Mutex
-	ids []string
+	mu   sync.Mutex
+	ids  []string
+	noAI bool // KIN-289: the Owner has not confirmed the runners' public IPv4
 }
 
 func (p *onePool) Candidates(context.Context, string) ([]workflowapp.Candidate, error) {
@@ -47,7 +48,7 @@ func (p *onePool) Candidates(context.Context, string) ([]workflowapp.Candidate, 
 	defer p.mu.Unlock()
 	var out []workflowapp.Candidate
 	for _, id := range p.ids {
-		out = append(out, workflowapp.Candidate{ID: id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true})
+		out = append(out, workflowapp.Candidate{ID: id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true, NoAI: p.noAI})
 	}
 	return out, nil
 }
@@ -131,7 +132,7 @@ func TestPlannerThroughTheRunnerChannel(t *testing.T) {
 			t.Parallel()
 			cp, runnerID := plannerCP(t, plannerRouter{agent: c.agent, model: c.model})
 			ctx := t.Context()
-			task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint")
+			task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +232,7 @@ func TestRealCLIPlannerSmoke(t *testing.T) {
 	}
 	repos := []string{"acme/app"}
 	prompt := workflow.PlannerPrompt(workflow.PlannerInput{Task: workflow.Task{Title: "Add a Goodbye function with a unit test"},
-		Repositories: repos, Context: workflow.PlanningContext{IssueText: "Goodbye() returns \"bye\". Cover it with a test."}})
+		Repositories: []workflow.RepositoryInfo{{Name: repos[0]}}, Start: repos[0], Context: workflow.PlanningContext{IssueText: "Goodbye() returns \"bye\". Cover it with a test."}})
 	d := cliagent.Claude{}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
@@ -264,7 +265,7 @@ func TestPlannerChangesThroughTheScopePort(t *testing.T) {
 	t.Parallel()
 	cp, runnerID := plannerCP(t, plannerRouter{agent: "claude"})
 	ctx := t.Context()
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Read only")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Read only", "")
 	if err != nil {
 		t.Fatal(err)
 	}

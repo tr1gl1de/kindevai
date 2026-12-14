@@ -1,0 +1,43 @@
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+.menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.menu {
+  position: fixed;
+  z-index: var(--z-popover);
+  min-width: 12rem;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: var(--space-4);
+  list-style: none;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.menu-item {
+  display: block;
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-12);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus {
+  background: var(--bg);
+}
+.menu-item.danger {
+  color: var(--danger);
+}
+.menu-item[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}

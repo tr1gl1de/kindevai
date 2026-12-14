@@ -14,8 +14,17 @@ const PLANNING_ACTIVE = ["PREPARING", "QUEUED", "RUNNING"];
 const CAN_PLAN = ["CREATED", "FAILED", "READY", "AWAITING_APPROVAL", "ANALYZING"];
 
 /**
- * What the viewer can do with the task now, the next step first: approve a waiting plan, resume CI, retry, plan.
- * Replanning is the next step only for a failed task that cannot be retried; otherwise it stays in the menu.
+ * The request to decide now: the plan (or the files beyond it) before the merge it leads to. A merge into dev is
+ * requested together with the plan, but the server refuses it before verification, so until then it is no next step.
+ */
+export function decidable(d: TaskDetail, approvals: Approval[] | undefined): Approval | undefined {
+  const pending = (approvals ?? []).filter((a) => a.state === "pending");
+  return pending.find((a) => a.scope === "execute") ?? (d.task.state === "VERIFYING" ? pending[0] : undefined);
+}
+
+/**
+ * What the viewer can do with the task now, the next step first: approve what waits, retry a refused merge, resume CI,
+ * retry, plan. Replanning is the next step only for a failed task that cannot be retried; otherwise it stays in the menu.
  */
 export function taskActions(d: TaskDetail, approvals: Approval[] | undefined): TaskActions {
   if (!d.canManage) return { more: [] };
@@ -25,7 +34,7 @@ export function taskActions(d: TaskDetail, approvals: Approval[] | undefined): T
   const blockedOnCI = task.state === "BLOCKED" && task.blockReason === "ci";
   const prs = d.pullRequests ?? [];
   const possible = new Set<TaskActionId>();
-  if (approvals?.some((a) => a.state === "pending")) possible.add("approve");
+  if (decidable(d, approvals)) possible.add("approve");
   if (blockedOnCI) possible.add("resumeCI");
   if (task.state === "FAILED" && task.planRevision > 0) possible.add("retry");
   if (canPlan) possible.add(d.revision ? "replanAI" : "planAI");
@@ -34,9 +43,11 @@ export function taskActions(d: TaskDetail, approvals: Approval[] | undefined): T
   if (!isTerminal(task.state)) possible.add("cancel");
 
   const order: TaskActionId[] = ["approve", "resumeCI", "retry", "planAI"];
+  // CI is fine and only the merge was refused: the merge is the next step, not another look at CI.
+  if (!prs.some((p) => p.ci === "failed")) order.splice(1, 0, "retryMerge");
   if (task.state === "FAILED") order.push("replanAI");
   const primary = order.find((a) => possible.has(a));
-  const more = (["replanAI", "retryMerge", "mergeWithoutCI", "cancel"] as const).filter((a) => a !== primary && possible.has(a));
+  const more = (["replanAI", "resumeCI", "retryMerge", "mergeWithoutCI", "cancel"] as const).filter((a) => a !== primary && possible.has(a));
   return primary ? { primary, more } : { more };
 }
 

@@ -53,7 +53,7 @@ func TestRepositoryGitHubState(t *testing.T) {
 	}
 	got.StartSync("s1", t0)
 	got.FinishSync("s1", domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 9,
-		DefaultBranch: "main", Branches: []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master", Exists: true}}}}, t0)
+		DefaultBranch: "main", Description: "From GitHub", Branches: []domain.BranchProtection{{Branch: "main", Exists: true}, {Branch: "master", Exists: true}}}}, t0)
 	if err := r.SaveRepository(ctx, got); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +62,25 @@ func TestRepositoryGitHubState(t *testing.T) {
 		back.GitHub.Protection != domain.ProtectionUnprotected || len(back.GitHub.Unprotected) != 2 ||
 		back.GitHub.Sync.Status != domain.CheckOK || back.GitHub.Sync.CheckedAt == nil || back.IntegrationBranch != "dev" {
 		t.Fatalf("by id: %+v %v", back, err)
+	}
+	// KIN-323: GitHub's description, then the Owner's, also an empty one.
+	if back.Description() != "From GitHub" || back.OwnDescription != nil || back.Role != "" || back.Main {
+		t.Fatalf("role and description: %+v", back)
+	}
+	_ = back.SetRole("backend", t0)
+	_ = back.SetDescription("", t0)
+	back.Main = true
+	if err := r.SaveRepository(ctx, back); err != nil {
+		t.Fatal(err)
+	}
+	if back, err = r.RepositoryByID(ctx, "r1"); err != nil || back.Role != "backend" || back.OwnDescription == nil || back.Description() != "" || !back.Main {
+		t.Fatalf("role and own description: %+v %v", back, err)
+	}
+	if err := r.ClearMainRepository(ctx, "p2"); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := r.RepositoryByID(ctx, "r1"); !x.Main {
+		t.Fatal("another project's main repository was cleared")
 	}
 	if back.GitHub.NoBranchRules {
 		t.Fatal("a plan limit nobody reported")

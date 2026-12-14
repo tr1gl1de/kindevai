@@ -15,21 +15,14 @@ import type {
   ResourcePolicy,
   Schedule,
 } from "../../api/types";
+import { ghRunnersKey } from "./queries";
 
 // KIN-219: the GitHub Actions runners of the Owner (KIN-214 API). Shared by the pages and the Overview tile.
 
-export const ghRunnersKey = ["ghrunners"] as const;
+export { ghRunnersKey, useGHRunners } from "./queries";
+
 const path = (id: string) => `/api/ghrunners/${encodeURIComponent(id)}`;
 const node = (id: string) => `/api/runners/${encodeURIComponent(id)}`;
-
-/** Every runner (≤16 a server); refetchInterval keeps a page live (states change on the servers). */
-export function useGHRunners(refetchInterval?: number) {
-  return useQuery({
-    queryKey: ghRunnersKey,
-    refetchInterval,
-    queryFn: async ({ signal }) => (await api<{ runners: GHRunner[] }>("GET", "/api/ghrunners", undefined, signal)).runners,
-  });
-}
 
 export function useGHRunner(id: string) {
   return useQuery({

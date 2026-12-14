@@ -39,6 +39,7 @@ type TaskView struct {
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
+	Repository    string    `json:"repository,omitempty"` // the one chosen for the task, where planning starts (KIN-325)
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
@@ -248,8 +249,16 @@ type RevisionView struct {
 	Migrations  []string       `json:"migrations"`
 	Tests       []string       `json:"tests"`
 	Docs        []string       `json:"docs"`
-	CreatedBy   string         `json:"createdBy"`
-	CreatedAt   time.Time      `json:"createdAt"`
+	// Repositories the steps change, in the order of the steps, with the planner's reason ("" when it gave none) (KIN-325).
+	Repositories []PlanRepositoryView `json:"repositories"`
+	CreatedBy    string               `json:"createdBy"`
+	CreatedAt    time.Time            `json:"createdAt"`
+}
+
+// PlanRepositoryView is a repository the plan changes.
+type PlanRepositoryView struct {
+	Repository string `json:"repository"`
+	Why        string `json:"why,omitempty"`
 }
 
 // PlanStepView is one step of a plan revision.
@@ -307,11 +316,14 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 	p := rev.Plan()
 	v := &RevisionView{Number: rev.Number(), Hash: rev.Hash(), Risk: string(rev.Risk()), Summary: p.Summary,
 		MaxParallel: p.MaxParallel, Steps: make([]PlanStepView, 0, len(p.Steps)), Contracts: orEmpty(p.Contracts),
-		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), CreatedBy: rev.CreatedBy(),
+		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{}, CreatedBy: rev.CreatedBy(),
 		CreatedAt: rev.CreatedAt()}
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})
+	}
+	for _, name := range p.TouchedRepositories() {
+		v.Repositories = append(v.Repositories, PlanRepositoryView{Repository: name, Why: p.RepositoryReason(name)})
 	}
 	return v
 }
@@ -398,6 +410,10 @@ type PullRequestView struct {
 	CIDetail    string `json:"ciDetail,omitempty"`
 	CIRound     int    `json:"ciRound"`
 	CIMaxRounds int    `json:"ciMaxRounds"`
+	// Current: it belongs to the task's current run. MergeWaitsForOthers: the first merge of a task over several
+	// repositories waits until all its pull requests are ready; mergeError says for which (KIN-327).
+	Current             bool `json:"current"`
+	MergeWaitsForOthers bool `json:"mergeWaitsForOthers,omitempty"`
 	// CINoChecksSince: the head has had no check run at all since then (a repository without CI, KIN-105); the task
 	// is blocked after CINoChecksBlockMinutes without one.
 	CINoChecksSince        *time.Time `json:"ciNoChecksSince,omitempty"`
@@ -410,14 +426,31 @@ type PullRequestView struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+// inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
+func inMergeOrder(arts []domain.GitArtifact, e *domain.Execution) []domain.GitArtifact {
+	if e == nil {
+		return arts
+	}
+	var earlier, current []domain.GitArtifact
+	for _, a := range arts {
+		if a.ExecutionID == e.ID {
+			current = append(current, a)
+		} else {
+			earlier = append(earlier, a)
+		}
+	}
+	return append(earlier, domain.MergeOrder(*e, current)...)
+}
+
 func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequestView {
 	out := make([]PullRequestView, 0, len(arts))
-	for _, a := range arts {
+	for _, a := range inMergeOrder(arts, e) {
 		v := PullRequestView{Repository: a.Repository, Branch: a.Branch, HeadSHA: a.HeadSHA, State: string(a.State),
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
 			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
-			UpdatedAt: a.UpdatedAt}
+			UpdatedAt: a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
+			MergeWaitsForOthers: a.Merge == domain.MergeWaiting && strings.HasPrefix(a.MergeError, domain.HoldOthers)}
 		if a.CIHeadSHA != a.HeadSHA { // a result of an older head is no result of this one
 			v.CI, v.CIDetail = "", ""
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {
@@ -521,8 +554,9 @@ type WorkspaceView struct {
 
 // CreateRequest is POST /api/tasks.
 type CreateRequest struct {
-	ProjectID string `json:"projectId"`
-	Title     string `json:"title"`
+	ProjectID  string `json:"projectId"`
+	Title      string `json:"title"`
+	Repository string `json:"repository,omitempty"` // where planning starts; "": the project's main one (KIN-325)
 }
 
 // MockRunRequest is POST /api/tasks/{id}/mock-run.
@@ -540,6 +574,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks", h.list)
 	mux.HandleFunc("POST /api/tasks", h.create)
 	mux.HandleFunc("GET /api/tasks/{id}", h.get)
+	mux.HandleFunc("GET /api/projects/{id}/repositories", h.repositories)
 	mux.HandleFunc("POST /api/tasks/{id}/mock-run", h.mockRun)
 	mux.HandleFunc("POST /api/tasks/{id}/plan", h.plan)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", h.cancel)
@@ -584,6 +619,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task's state does not allow this")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
+	case errors.Is(err, app.ErrBoardFull):
+		httpx.WriteError(w, http.StatusConflict, "too_many_issues", "the project has too many cards")
 	case errors.Is(err, app.ErrPlannerUnavailable):
 		httpx.WriteError(w, http.StatusServiceUnavailable, "planner_unavailable", "the AI planner is not configured")
 	default:
@@ -595,7 +632,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 func taskView(t domain.Task) TaskView {
 	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
 		Issue: issueRef(t.Issue()), State: string(t.State),
-		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, CreatedAt: t.CreatedAt,
+		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Repository: t.Repository, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
 }
 
@@ -693,12 +730,42 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title)
+	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title, req.Repository)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	h.detail(w, r, p, t.ID, http.StatusCreated)
+}
+
+// RepositoryChoice is a repository of a project as its members see it: to choose one for a task (KIN-325).
+type RepositoryChoice struct {
+	Name        string `json:"name"` // owner/name
+	Role        string `json:"role,omitempty"`
+	Description string `json:"description,omitempty"`
+	Main        bool   `json:"main,omitempty"`
+}
+
+// RepositoryChoices is GET /api/projects/{id}/repositories.
+type RepositoryChoices struct {
+	Repositories []RepositoryChoice `json:"repositories"`
+}
+
+func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	rs, err := h.Service.ProjectRepositories(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := RepositoryChoices{Repositories: make([]RepositoryChoice, 0, len(rs))}
+	for _, x := range rs {
+		out.Repositories = append(out.Repositories, RepositoryChoice{Name: x.Name, Role: x.Role, Description: x.Description, Main: x.Main})
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) mockRun(w http.ResponseWriter, r *http.Request) {

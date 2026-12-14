@@ -14,29 +14,46 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../../api/client";
-import type { Board, BoardColumn, IssueCard } from "../../../api/types";
+import type { Board, BoardColumn, IssueCard, QueueItem } from "../../../api/types";
+import { Button } from "../../../ui/Button";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { errorMessage } from "../../../ui/errors";
 import { Menu } from "../../../ui/Menu";
+import { DURATION, EASE, reducedMotion } from "../../../ui/motion/motion";
 import { useTelegramNoSwipeClose } from "../../telegram/buttons";
 import { useMediaQuery } from "../../../ui/useMediaQuery";
 import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
+import { useCardMotion, useChangedCards } from "./motion";
 import { QuickCreate } from "./QuickCreate";
-import { columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
+import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
+import { Icon } from "../../../ui/Icon";
 
 /** Phones show one column at a time with a column switcher (RFC §6); the same layout in the Telegram Mini App. */
 export const ONE_COLUMN_QUERY = "(max-width: 767.98px)";
 
+/** A column shows so many cards at first and adds as many on request (KIN-278): 2,000 at once made every move wait. */
+export const COLUMN_PAGE = 50;
+
 const ARROWS: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+
+/** A dropped card goes from the pointer to its place. */
+const DROP = { duration: DURATION.base, easing: EASE.move };
 
 interface Picked {
   cardId: string;
   spot: Spot;
+}
+
+/** What a card calls on the board; the object never changes, so a card renders again only when it has changed itself. */
+interface CardEvents {
+  key: (card: IssueCard, e: KeyboardEvent<HTMLButtonElement>) => void;
+  click: (card: IssueCard, e: MouseEvent<HTMLButtonElement>) => void;
+  menuMove: (card: IssueCard, columnId: string, where: "top" | "bottom") => void;
 }
 
 /**
@@ -44,7 +61,8 @@ interface Picked {
  * - pointer drag (mouse; touch after a long press) with @dnd-kit;
  * - keyboard on the card's move button: Space/Enter picks it up, arrows move it, Space/Enter drops, Escape cancels;
  * - the card's actions menu ("Move to …", top, bottom) — the way on phones and in the Mini App.
- * Every step is announced in a polite live region. A move shows at once and goes back if the server refuses it.
+ * Every step is announced in a polite live region. A move shows at once and goes back if the server refuses it;
+ * the card then says why, until the next move.
  */
 export function BoardView({
   projectId,
@@ -52,6 +70,8 @@ export function BoardView({
   filters,
   editable,
   filtered,
+  settled,
+  work,
   onHold,
 }: {
   projectId: string;
@@ -59,6 +79,10 @@ export function BoardView({
   filters: BoardFilters;
   editable: boolean;
   filtered: boolean;
+  /** False while the board of the previous filters is still shown. */
+  settled: boolean;
+  /** The agents' queue by task. */
+  work: Map<string, QueueItem[]>;
   /** Tells the page a card is held (dragged or picked up), so the board does not reload under it. */
   onHold: (holding: boolean) => void;
 }) {
@@ -67,7 +91,11 @@ export function BoardView({
   useTelegramNoSwipeClose();
   const instructionsId = useId();
   const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
-  const move = useMoveIssue(projectId, boardViewKey(projectId, filters));
+  const boardRef = useRef<HTMLDivElement>(null);
+  const switcherRef = useRef<HTMLFieldSetElement>(null);
+  const expectMove = useCardMotion(boardRef);
+  const ownChange = useChangedCards(boardRef, board, settled ? boardPath(projectId, filters) : null);
+  const move = useMoveIssue(projectId, boardViewKey(projectId, filters), { beforeReturn: expectMove, beforeSaved: ownChange });
   const [announcement, setAnnouncement] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
   const [drag, setDrag] = useState<{ cardId: string; spot: Spot } | null>(null);
@@ -76,7 +104,14 @@ export function BoardView({
   const [placed, setPlaced] = useState<{ cardId: string; spot: Spot; on: Board } | null>(null);
   const [confirm, setConfirm] = useState<MoveVars | null>(null);
   const [shownColumn, setShownColumn] = useState<string | null>(null);
-  const boardRef = useRef<HTMLDivElement>(null);
+  // Why cards are back, by card: several moves may be refused one after another.
+  const [refused, setRefused] = useState<Record<string, string>>({});
+  const [pages, setPages] = useState<Record<string, number>>({});
+  // The card moved last by hand: it stays in view when it goes just past the cards its column shows.
+  const [near, setNear] = useState<string | null>(null);
+
+  // The card moved last and the button it was moved with: the focus follows it.
+  const focusCard = useRef<{ id: string; with: "handle" | "menu" } | null>(null);
 
   const columnIds = useMemo(() => board.columns.map((c) => c.id), [board.columns]);
   const colById = (id: string) => board.columns.find((c) => c.id === id);
@@ -93,6 +128,10 @@ export function BoardView({
     if (placed && placed.on === board) return moveTo(board, placed.cardId, placed.spot.columnId, placed.spot.index);
     return board;
   }, [board, picked, drag, placed]);
+
+  /** A column's cards that are shown, of all it has. */
+  const shownOf = (cards: IssueCard[], columnId: string) =>
+    cards.slice(0, Math.max((pages[columnId] ?? 1) * COLUMN_PAGE, near ? cards.findIndex((c) => c.id === near) + 1 : 0));
 
   const holding = picked !== null || drag !== null;
   useEffect(() => {
@@ -116,6 +155,7 @@ export function BoardView({
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
     if (!card || !req) return;
+    setRefused({});
     setPlaced({ cardId, spot: { columnId, index }, on: board });
     void send({ key: card.key, cardId, index, req });
   };
@@ -123,13 +163,24 @@ export function BoardView({
   // mutateAsync: every move reports its own result (mutate's callbacks run only for the latest call).
   const send = async (vars: MoveVars) => {
     const column = name(vars.req.columnId);
+    const from = cardById(vars.cardId)?.columnId;
+    const back = (text: string) => {
+      setRefused((r) => ({ ...r, [vars.cardId]: text }));
+      if (from && focusCard.current?.id === vars.cardId) setShownColumn(from); // on a phone the focus goes back with it
+    };
     try {
       await move.mutateAsync(vars);
       notify(t("board.moved", { key: vars.key, column }));
     } catch (e) {
       if (isApiError(e, "active_task")) setConfirm(vars);
-      else if (isApiError(e, "conflict")) notify(t("board.conflict", { key: vars.key }));
-      else notify(t("board.moveFailed", { key: vars.key, reason: errorMessage(t, e) }));
+      else if (isApiError(e, "conflict")) {
+        back(t("board.refusedConflict"));
+        notify(t("board.conflict", { key: vars.key }));
+      } else {
+        const reason = errorMessage(t, e);
+        back(t("board.refused", { reason }));
+        notify(t("board.moveFailed", { key: vars.key, reason }));
+      }
     }
   };
 
@@ -137,15 +188,22 @@ export function BoardView({
 
   // A moved card's element is re-created in another column (also when a move is cancelled or refused): the focus,
   // dropped to the page then, goes back to its move button. Not after a pointer press: the user went elsewhere.
-  const keyboardCard = useRef<string | null>(null);
   useLayoutEffect(() => {
-    const id = keyboardCard.current;
-    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
-    [...(boardRef.current?.querySelectorAll<HTMLElement>("[data-move-handle]") ?? [])].find((h) => h.dataset.moveHandle === id)?.focus();
+    const moved = focusCard.current;
+    if (!moved || (document.activeElement && document.activeElement !== document.body)) return;
+    const card = [...(boardRef.current?.querySelectorAll<HTMLElement>("li[data-card]") ?? [])].find((li) => li.dataset.card === moved.id);
+    if (moved.with === "handle") {
+      card?.querySelector<HTMLElement>("[data-move-handle]")?.focus();
+      return;
+    }
+    // The menu may send a card where it is not shown: past the cards of a long column, or to a phone's other column.
+    const column = view.issues.find((c) => c.id === moved.id)?.columnId;
+    const more = [...(boardRef.current?.children ?? [])].find((c) => (c as HTMLElement).dataset.column === column)?.querySelector<HTMLElement>(".board-more button");
+    (card?.querySelector<HTMLElement>(".menu-wrap button") ?? more ?? switcherRef.current?.querySelector<HTMLElement>("input:checked"))?.focus({ preventScroll: true });
   }); // after every render: any of them may have re-created the card
   useEffect(() => {
     const forget = () => {
-      keyboardCard.current = null;
+      focusCard.current = null;
     };
     document.addEventListener("pointerdown", forget);
     return () => document.removeEventListener("pointerdown", forget);
@@ -154,7 +212,8 @@ export function BoardView({
   const pickUp = (card: IssueCard) => {
     const origin = spotOf(board, card.id);
     if (!origin || !editable) return;
-    keyboardCard.current = card.id;
+    focusCard.current = { id: card.id, with: "handle" };
+    setNear(card.id);
     setPicked({ cardId: card.id, spot: origin });
     setShownColumn(origin.columnId);
     say(t("board.pickedUp", { key: card.key, ...position(origin, card.id) }));
@@ -172,13 +231,13 @@ export function BoardView({
   };
 
   // Screen readers in browse mode activate a button with a click, not a key (detail 0: no pointer behind it).
-  const onHandleClick = (card: IssueCard) => (e: MouseEvent<HTMLButtonElement>) => {
+  const onHandleClick = (card: IssueCard, e: MouseEvent<HTMLButtonElement>) => {
     if (e.detail !== 0) return;
     if (picked?.cardId === card.id) drop(card, picked.spot);
     else if (!picked) pickUp(card);
   };
 
-  const onHandleKey = (card: IssueCard) => (e: KeyboardEvent<HTMLButtonElement>) => {
+  const onHandleKey = (card: IssueCard, e: KeyboardEvent<HTMLButtonElement>) => {
     const isDrop = e.key === " " || e.key === "Enter";
     if (!picked) {
       if (!isDrop) return;
@@ -190,6 +249,7 @@ export function BoardView({
     if (ARROWS.includes(e.key)) {
       e.preventDefault();
       const spot = keyboardStep(board, columnIds, { ...picked.spot, cardId: card.id }, e.key as MoveKey);
+      expectMove();
       setPicked({ cardId: card.id, spot });
       setShownColumn(spot.columnId);
       say(t("board.movedOver", position(spot, card.id)));
@@ -199,6 +259,7 @@ export function BoardView({
     } else if (e.key === "Escape" || e.key === "Tab") {
       if (e.key === "Escape") e.preventDefault();
       const home = cardById(card.id)?.columnId ?? card.columnId; // the board without the preview
+      expectMove();
       setPicked(null);
       setShownColumn(home);
       say(t("board.cancelled", { key: card.key, column: name(home) }));
@@ -239,7 +300,9 @@ export function BoardView({
   const onDragStart = ({ active }: DragStartEvent) => {
     blockClicks();
     const origin = spotOf(board, String(active.id));
-    if (origin) setDrag({ cardId: String(active.id), spot: origin });
+    if (!origin) return;
+    setNear(String(active.id));
+    setDrag({ cardId: String(active.id), spot: origin });
   };
 
   const onDragOver = ({ active, over }: DragOverEvent) => {
@@ -247,7 +310,8 @@ export function BoardView({
     const overId = String(over.id);
     const col = columnOf(overId);
     if (!col || col === drag.spot.columnId) return; // inside a column the sortable list shows the place itself
-    const list = columnCards(board, col).filter((c) => c.id !== drag.cardId);
+    // The end is where the shown cards end: the ones after it stay after the card.
+    const list = columnCards(board, col).filter((c) => c.id !== drag.cardId).slice(0, (pages[col] ?? 1) * COLUMN_PAGE);
     let index = list.length;
     if (!columnIds.includes(overId)) {
       const i = list.findIndex((c) => c.id === overId);
@@ -291,8 +355,32 @@ export function BoardView({
 
   const menuMove = (card: IssueCard, columnId: string, where: "top" | "bottom") => {
     const others = columnCards(board, columnId).filter((c) => c.id !== card.id);
+    setNear(null);
+    focusCard.current = { id: card.id, with: "menu" };
+    expectMove();
     commit(card.id, columnId, where === "top" ? 0 : others.length);
   };
+
+  const latest = useRef<CardEvents>({ key: onHandleKey, click: onHandleClick, menuMove });
+  useLayoutEffect(() => {
+    latest.current = { key: onHandleKey, click: onHandleClick, menuMove };
+  });
+  const events = useMemo<CardEvents>(
+    () => ({
+      key: (c, e) => latest.current.key(c, e),
+      click: (c, e) => latest.current.click(c, e),
+      menuMove: (c, columnId, where) => latest.current.menuMove(c, columnId, where),
+    }),
+    [],
+  );
+  const created = useCallback(
+    (card: IssueCard) => {
+      ownChange(card);
+      expectMove();
+    },
+    [ownChange, expectMove],
+  );
+  const showMore = useCallback((columnId: string) => setPages((p) => ({ ...p, [columnId]: (p[columnId] ?? 1) + 1 })), []);
 
   const shown = oneColumn ? (shownColumn && colById(shownColumn) ? shownColumn : columnIds[0]) : null;
   const dragged = drag ? cardById(drag.cardId) : undefined;
@@ -306,7 +394,7 @@ export function BoardView({
         {announcement}
       </div>
       {oneColumn && (
-        <fieldset className="segmented board-switcher">
+        <fieldset ref={switcherRef} className="segmented board-switcher">
           <legend>{t("board.switcher")}</legend>
           {board.columns.map((c) => (
             <label key={c.id}>
@@ -329,13 +417,19 @@ export function BoardView({
         accessibility={{ announcements, screenReaderInstructions: { draggable: t("board.instructions") } }}
       >
         <div ref={boardRef} className="board-grid" data-one-column={oneColumn || undefined}>
-          {view.columns.map((col) =>
-            shown && shown !== col.id ? null : (
+          {view.columns.map((col) => {
+            if (shown && shown !== col.id) return null;
+            const cards = columnCards(view, col.id);
+            return (
               <BoardColumnView
                 key={col.id}
                 column={col}
-                cards={columnCards(view, col.id)}
+                cards={shownOf(cards, col.id)}
+                total={cards.length}
+                lastId={cards.at(-1)?.id}
                 board={board}
+                work={work}
+                refused={refused}
                 editable={editable}
                 filtered={filtered}
                 doneTruncated={board.doneTruncated && col.category === "done"}
@@ -343,17 +437,17 @@ export function BoardView({
                 pickedId={picked?.cardId ?? null}
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
-                onHandleKey={onHandleKey}
-                onHandleClick={onHandleClick}
-                onMenuMove={menuMove}
+                events={events}
+                onShowMore={showMore}
+                onCreated={created}
               />
-            ),
-          )}
+            );
+          })}
         </div>
-        <DragOverlay dropAnimation={null}>
+        <DragOverlay dropAnimation={reducedMotion() ? null : DROP}>
           {dragged ? (
             <div className="board-card board-card-overlay">
-              <BoardCardBody card={dragged} board={board} />
+              <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} />
             </div>
           ) : null}
         </DragOverlay>
@@ -368,6 +462,7 @@ export function BoardView({
           onConfirm={() => {
             const v = confirm;
             setConfirm(null);
+            expectMove();
             void send({ ...v, req: { ...v.req, cancelTask: true } });
           }}
         />
@@ -379,7 +474,11 @@ export function BoardView({
 function BoardColumnView({
   column,
   cards,
+  total,
+  lastId,
   board,
+  work,
+  refused,
   editable,
   filtered,
   doneTruncated,
@@ -387,13 +486,18 @@ function BoardColumnView({
   pickedId,
   draggingId,
   instructionsId,
-  onHandleKey,
-  onHandleClick,
-  onMenuMove,
+  events,
+  onShowMore,
+  onCreated,
 }: {
   column: BoardColumn;
+  /** The shown ones, the first of total. */
   cards: IssueCard[];
+  total: number;
+  lastId: string | undefined;
   board: Board;
+  work: Map<string, QueueItem[]>;
+  refused: Record<string, string>;
   editable: boolean;
   filtered: boolean;
   doneTruncated: boolean;
@@ -401,17 +505,27 @@ function BoardColumnView({
   pickedId: string | null;
   draggingId: string | null;
   instructionsId: string;
-  onHandleKey: (c: IssueCard) => (e: KeyboardEvent<HTMLButtonElement>) => void;
-  onHandleClick: (c: IssueCard) => (e: MouseEvent<HTMLButtonElement>) => void;
-  onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
+  events: CardEvents;
+  onShowMore: (columnId: string) => void;
+  onCreated: (card: IssueCard) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const title = columnTitle(t, column);
   const wip = wipState(column);
+  const more = Math.min(total - cards.length, COLUMN_PAGE);
+  // The button may be gone after a press, so the focus goes on to the first card it brought.
+  const list = useRef<HTMLOListElement | null>(null);
+  const focusFrom = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = focusFrom.current;
+    if (from === null || cards.length <= from) return;
+    focusFrom.current = null;
+    list.current?.children[from]?.querySelector<HTMLElement>(".board-card-open")?.focus({ preventScroll: true });
+  }, [cards.length]);
   return (
-    <section className="board-column" aria-labelledby={headingId} data-wip={wip} data-over={isOver || undefined}>
+    <section className="board-column" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || undefined}>
       <header className="board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
@@ -432,115 +546,116 @@ function BoardColumnView({
         </p>
       )}
       <SortableContext id={column.id} items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
-        <ol ref={setNodeRef} className="board-cards" aria-label={title}>
-          {cards.map((c) => (
+        <ol
+          ref={(el) => {
+            setNodeRef(el);
+            list.current = el;
+          }}
+          className="board-cards"
+          aria-label={title}
+        >
+          {cards.map((c, i) => (
             <SortableCard
               key={c.id}
               card={c}
-              board={board}
+              columns={board.columns}
+              labels={board.labels}
+              work={c.task && work.get(c.task.id)}
+              refused={refused[c.id]}
+              first={i === 0}
+              last={c.id === lastId}
               editable={editable}
               picked={pickedId === c.id}
               dragging={draggingId === c.id}
               instructionsId={instructionsId}
-              onHandleKey={onHandleKey(c)}
-              onHandleClick={onHandleClick(c)}
-              onMenuMove={onMenuMove}
+              events={events}
             />
           ))}
         </ol>
       </SortableContext>
       {cards.length === 0 && <p className="board-column-empty muted">{filtered ? t("board.emptyColumnFiltered") : t("board.emptyColumn")}</p>}
+      {more > 0 && (
+        <div className="board-more">
+          <p className="board-column-note muted">{t("board.showing", { shown: cards.length, count: total })}</p>
+          <Button
+            variant="ghost"
+            className="board-add"
+            aria-label={t("board.showMoreLabel", { count: more, column: title })}
+            onClick={() => {
+              focusFrom.current = cards.length;
+              onShowMore(column.id);
+            }}
+          >
+            {t("board.showMore", { count: more })}
+          </Button>
+        </div>
+      )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} />}
+      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
     </section>
   );
 }
 
-function SortableCard({
-  card,
-  board,
-  editable,
-  picked,
-  dragging,
-  instructionsId,
-  onHandleKey,
-  onHandleClick,
-  onMenuMove,
-}: {
+/** The other cards make room while one is dragged over them. */
+const ROOM = { duration: DURATION.base, easing: EASE.move };
+
+interface CardProps {
   card: IssueCard;
-  board: Board;
+  columns: BoardColumn[];
+  labels: Board["labels"];
+  work?: QueueItem[];
+  refused?: string;
+  /** Its place among all the cards of its column. */
+  first: boolean;
+  last: boolean;
   editable: boolean;
   picked: boolean;
   dragging: boolean;
   instructionsId: string;
-  onHandleKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
-  onHandleClick: (e: MouseEvent<HTMLButtonElement>) => void;
-  onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
-}) {
-  const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable });
+  events: CardEvents;
+}
+
+const SortableCard = memo(function SortableCard(props: CardProps) {
+  const { card, labels, work, refused, editable, picked, dragging } = props;
+  const { setNodeRef, listeners, transform, transition } = useSortable({ id: card.id, disabled: !editable, transition: reducedMotion() ? null : ROOM });
   const style = { transform: CSS.Translate.toString(transform), transition };
   return (
     <li
       ref={setNodeRef}
       style={style}
       className="board-card"
+      data-card={card.id}
       data-priority={card.priority}
       data-picked={picked || undefined}
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody
-        card={card}
-        board={board}
-        link
-        actions={
-          editable && (
-            <CardActions card={card} board={board} picked={picked} instructionsId={instructionsId} onHandleKey={onHandleKey} onHandleClick={onHandleClick} onMenuMove={onMenuMove} />
-          )
-        }
-      />
+      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link actions={editable && <CardActions {...props} />} />
     </li>
   );
-}
+});
 
-function CardActions({
-  card,
-  board,
-  picked,
-  instructionsId,
-  onHandleKey,
-  onHandleClick,
-  onMenuMove,
-}: {
-  card: IssueCard;
-  board: Board;
-  picked: boolean;
-  instructionsId: string;
-  onHandleKey: (e: KeyboardEvent<HTMLButtonElement>) => void;
-  onHandleClick: (e: MouseEvent<HTMLButtonElement>) => void;
-  onMenuMove: (c: IssueCard, columnId: string, where: "top" | "bottom") => void;
-}) {
+function CardActions({ card, columns, first, last, picked, instructionsId, events }: CardProps) {
   const { t } = useTranslation();
-  const mates = columnCards(board, card.columnId);
   const items = [
-    ...board.columns
+    ...columns
       .filter((c) => c.id !== card.columnId)
-      .map((c) => ({ id: c.id, label: t("board.moveToColumn", { column: columnTitle(t, c) }), onSelect: () => onMenuMove(card, c.id, "bottom") })),
-    { id: "top", label: t("board.moveTop"), disabled: mates[0]?.id === card.id, onSelect: () => onMenuMove(card, card.columnId, "top") },
-    { id: "bottom", label: t("board.moveBottom"), disabled: mates.at(-1)?.id === card.id, onSelect: () => onMenuMove(card, card.columnId, "bottom") },
+      .map((c) => ({ id: c.id, label: t("board.moveToColumn", { column: columnTitle(t, c) }), onSelect: () => events.menuMove(card, c.id, "bottom") })),
+    { id: "top", label: t("board.moveTop"), disabled: first, onSelect: () => events.menuMove(card, card.columnId, "top") },
+    { id: "bottom", label: t("board.moveBottom"), disabled: last, onSelect: () => events.menuMove(card, card.columnId, "bottom") },
   ];
   return (
     <div className="board-card-actions">
       <button
         type="button"
         className="board-move-handle"
-        data-move-handle={card.id}
+        data-move-handle
         aria-label={t("board.moveHandle", { key: card.key })}
         aria-describedby={instructionsId}
         aria-pressed={picked}
-        onKeyDown={onHandleKey}
+        onKeyDown={(e) => events.key(card, e)}
         onKeyUp={(e) => e.key === " " && e.preventDefault()} // Firefox clicks a button on Space's keyup
-        onClick={onHandleClick}
+        onClick={(e) => events.click(card, e)}
       >
         <Grip />
       </button>
@@ -550,12 +665,7 @@ function CardActions({
 }
 
 const Grip = () => (
-  <svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor" aria-hidden="true">
-    <circle cx="7" cy="5" r="1.5" />
-    <circle cx="13" cy="5" r="1.5" />
-    <circle cx="7" cy="10" r="1.5" />
-    <circle cx="13" cy="10" r="1.5" />
-    <circle cx="7" cy="15" r="1.5" />
-    <circle cx="13" cy="15" r="1.5" />
-  </svg>
+  <Icon strokeWidth={3.6}>
+    <path d="M8.4 6h.01M15.6 6h.01M8.4 12h.01M15.6 12h.01M8.4 18h.01M15.6 18h.01" />
+  </Icon>
 );

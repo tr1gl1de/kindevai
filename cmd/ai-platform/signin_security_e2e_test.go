@@ -15,7 +15,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -56,8 +55,7 @@ type secClient struct {
 
 func newSecClient(t *testing.T, base string, hdr map[string]string) *secClient {
 	t.Helper()
-	jar, _ := cookiejar.New(nil)
-	return &secClient{t: t, base: base, c: &http.Client{Jar: jar}, hdr: hdr}
+	return &secClient{t: t, base: base, c: newClient(t), hdr: hdr}
 }
 
 // secIP hands out distinct client addresses, so behind the trusted proxy every browser has its own rate limits.

@@ -14,7 +14,7 @@ import (
 func mockRunning(t *testing.T, e schedEnv, scenario string) (domain.Task, string, int64) {
 	t.Helper()
 	ctx := t.Context()
-	task, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Timed")
+	task, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Timed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestListTasksFiltersByStateAndSumsAgentTime(t *testing.T) {
 	if err := e.svc.CompleteStepAt(ctx, step, "r1", fence, t0.Add(30*time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	idle, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Idle")
+	idle, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Idle", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestAttemptEventsArePagedAndScopedToTheTask(t *testing.T) {
 	if len(p3.Events) != 0 || p3.Next != p2.Next {
 		t.Fatalf("page 3 %+v", p3)
 	}
-	otherTask, _ := e.svc.CreateTaskAs(ctx, admin, "p1", "Other")
+	otherTask, _ := e.svc.CreateTaskAs(ctx, admin, "p1", "Other", "")
 	for name, call := range map[string]func() error{
 		"outsider":      func() error { _, err := e.svc.AttemptEvents(ctx, other, task.ID, step, fence, 0); return err },
 		"another task":  func() error { _, err := e.svc.AttemptEvents(ctx, member, otherTask.ID, step, fence, 0); return err },
@@ -241,7 +241,7 @@ func TestAttemptWorkspaceIsScopedToTheTask(t *testing.T) {
 		w.Changes.FilesTotal != int(fence) || len(w.Changes.Files) != 1 {
 		t.Fatalf("workspace %+v %v", w, err)
 	}
-	otherTask, _ := e.svc.CreateTaskAs(ctx, admin, "p1", "Other")
+	otherTask, _ := e.svc.CreateTaskAs(ctx, admin, "p1", "Other", "")
 	for name, call := range map[string]func() error{
 		"outsider":      func() error { _, err := e.svc.AttemptWorkspace(ctx, other, task.ID, step, fence); return err },
 		"another task":  func() error { _, err := e.svc.AttemptWorkspace(ctx, member, otherTask.ID, step, fence); return err },

@@ -26,6 +26,8 @@ type Service struct {
 	Blockers *Blockers      // optional (KIN-244): what holds the cards, on the board
 	Linked   LinkedProjects // optional (KIN-261): the YouTrack project an archived board points to
 	Notifier Notifier       // optional (KIN-249): tells people about a card's new blocker
+	// Repositories: what a card may name as the repository to start in (KIN-325); nil: none.
+	Repositories Repositories
 	// AttachmentRows, Files and Intake keep card attachments (KIN-250); any of them nil: attachments are off.
 	AttachmentRows AttachmentRepository
 	Files          FileStore

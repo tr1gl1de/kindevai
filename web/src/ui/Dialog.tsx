@@ -1,68 +1,111 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { NotifyProvider } from "./notify";
+import { leave } from "./motion/motion";
+import { NoticeRegion } from "./notify";
 
-const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary";
+export interface DialogProps {
+  title: string;
+  /** Escape, the browser's own close, and what the content's buttons call. The owner then stops rendering the dialog. */
+  onClose: () => void;
+  children: ReactNode;
+  /** "alertdialog" for a question that must be answered (ConfirmDialog); `describedBy` is the id of its text. */
+  role?: "dialog" | "alertdialog";
+  describedBy?: string;
+  /** sm 420 px (a question), md 640 px (a form; the default), lg 960 px (a preview). On a phone each is a bottom sheet. */
+  size?: "sm" | "md" | "lg";
+  /**
+   * Where the focus starts: an element, or "control" for the first field or button; the title by default, so a screen
+   * reader begins there.
+   */
+  initialFocus?: RefObject<HTMLElement | null> | "control";
+  /** Gets the focus back instead of what had it before the dialog opened. */
+  returnFocus?: HTMLElement | null;
+  /** Beside the title, at the start and at the end of its line. */
+  icon?: ReactNode;
+  headerEnd?: ReactNode;
+  /** The buttons, the main one last; they stay in view while the content scrolls. */
+  footer?: ReactNode;
+  /** Opens and closes without motion: what confirms who the user is (step-up). */
+  still?: boolean;
+  /** onClose only asks (unsaved input): when the browser closes the dialog by itself, it opens again behind the question. */
+  stays?: boolean;
+}
+
+/** Where a closed dialog gave the focus back to. */
+const openers = new WeakMap<Element, HTMLElement | null>();
+
+/** The opener, or, when it went away with the dialog it was in, that dialog's own opener (a form with a question on it). */
+function backTo(opener: HTMLElement | null): HTMLElement | null {
+  const dialog = opener?.isConnected === false && opener.closest("dialog");
+  return dialog ? backTo(openers.get(dialog) ?? null) : opener;
+}
 
 /**
- * A modal for a task with content of its own (ConfirmDialog asks one question). Focus starts on the title, Tab stays
- * inside, Escape closes, the page behind is inert and gets the focus back. It has its own status region: messages in
- * the app's one (inert now) would not be announced.
+ * The one modal (KIN-270): a native <dialog> opened with showModal, so the browser keeps the page behind it inert and
+ * the focus inside. Escape closes; the focus returns to where it was. On a phone it is a sheet at the bottom edge.
+ * Messages (ui/notify) show and are announced inside it, as the page's status region is inert.
  */
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer, still, stays }: DialogProps) {
   const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const close = useRef(onClose);
+  // The dialog opens once: a new onClose each render (inline callbacks) must not move the focus out of a field.
+  const latest = useRef({ onClose, initialFocus, returnFocus, still, stays });
   useEffect(() => {
-    close.current = onClose;
-  }, [onClose]);
-  useEffect(() => {
+    latest.current = { onClose, initialFocus, returnFocus, still, stays };
+  });
+
+  // Layout effects, as their cleanup runs while the dialog is still in the page: close() lets go of the inert page
+  // before the focus goes back to it.
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
     const opener = document.activeElement as HTMLElement | null;
-    const host = ref.current?.closest(".dialog-backdrop");
-    const others = [...document.body.children].filter((el) => el !== host && !el.hasAttribute("inert"));
-    others.forEach((el) => el.setAttribute("inert", ""));
-    heading.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close.current();
-      if (e.key !== "Tab" || !ref.current) return;
-      // What a closed <details> holds cannot take focus.
-      const items = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-        (el) => el.tagName === "SUMMARY" || !el.closest("details:not([open])"),
-      );
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) return;
-      const at = document.activeElement;
-      if (e.shiftKey && (at === first || at === heading.current || !ref.current.contains(at))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (at === last || !ref.current.contains(at))) {
-        e.preventDefault();
-        first.focus();
-      }
+    const start = latest.current.initialFocus;
+    dialog.showModal();
+    const first = start === "control" ? dialog.querySelector<HTMLElement>("input:enabled, button:enabled") : start?.current;
+    (first ?? heading.current)?.focus();
+
+    const onCancel = (e: Event) => {
+      if (e.target !== dialog) return; // a file field inside: its picker was cancelled
+      e.preventDefault(); // the owner closes it
+      latest.current.onClose();
     };
-    document.addEventListener("keydown", onKey);
+    // The browser may close it without asking (Chrome: a second Escape in a row).
+    const onNativeClose = (e: Event) => {
+      if (e.target !== dialog || dialog.open) return;
+      if (latest.current.stays) {
+        dialog.showModal();
+        heading.current?.focus();
+      }
+      latest.current.onClose();
+    };
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("close", onNativeClose);
     return () => {
-      document.removeEventListener("keydown", onKey);
-      others.forEach((el) => el.removeAttribute("inert"));
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("close", onNativeClose);
+      if (!latest.current.still) leave(dialog);
+      dialog.close();
+      const back = backTo(latest.current.returnFocus ?? opener);
+      openers.set(dialog, back);
       // The opener may be gone (an empty state that got its first row): then the page's heading.
-      (opener?.isConnected ? opener : document.querySelector<HTMLElement>(".page-heading"))?.focus();
+      (back?.isConnected ? back : document.querySelector<HTMLElement>(".page-heading"))?.focus();
     };
   }, []);
 
   return createPortal(
-    <div className="dialog-backdrop">
-      <NotifyProvider>
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- same modal pattern as ConfirmDialog (inert page, own focus trap) */}
-        <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className="dialog dialog-wide">
-          <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
-            {title}
-          </h2>
-          {children}
-        </div>
-      </NotifyProvider>
-    </div>,
+    <dialog ref={ref} role={role} aria-labelledby={`${id}-title`} aria-describedby={describedBy} className={`dialog dialog-${size}`} data-still={still || undefined}>
+      <div className="dialog-head">
+        {icon}
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
+          {title}
+        </h2>
+        {headerEnd}
+      </div>
+      <div className="dialog-body">{children}</div>
+      {footer && <div className="dialog-actions">{footer}</div>}
+      <NoticeRegion />
+    </dialog>,
     document.body,
   );
 }

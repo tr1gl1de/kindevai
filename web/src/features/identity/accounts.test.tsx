@@ -71,20 +71,22 @@ describe("users page (owner)", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeInTheDocument();
     await expectAccessible(container);
-    const form = screen.getByRole("form", { name: "New user" });
+    await user.click(screen.getByRole("button", { name: "New account" }));
+    const form = screen.getByRole("dialog", { name: "New account" });
     await fill(user, within(form).getByLabelText("Login"), "owner");
-    await user.click(within(form).getByRole("button", { name: "Create user" }));
+    await user.click(within(form).getByRole("button", { name: "Create account" }));
     expect(await within(form).findByLabelText("Login")).toHaveAccessibleDescription(/already taken/i);
     await user.clear(within(form).getByLabelText("Login"));
     await fill(user, within(form).getByLabelText("Login"), "carol");
-    await user.click(within(form).getByRole("button", { name: "Create user" }));
+    await user.click(within(form).getByRole("button", { name: "Create account" }));
     const secret = await screen.findByRole("region", { name: "Temporary password for carol" });
     expect(within(secret).getByText("Tmp7pass8word9xy")).toBeInTheDocument();
     expect(within(secret).getByText(/shown only once/i)).toBeInTheDocument();
     expect(within(secret).getByRole("heading", { name: "Temporary password for carol" })).toHaveFocus();
     expect(await screen.findByRole("cell", { name: "carol" })).toBeInTheDocument();
     // One secret at a time: new creates/resets wait until this one is acknowledged.
-    expect(within(form).getByRole("button", { name: "Create user" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New account" })).toBeDisabled(); // first this password, then the next
     await user.click(within(secret).getByRole("button", { name: "Done" }));
     expect(screen.queryByText("Tmp7pass8word9xy")).not.toBeInTheDocument();
     expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.data))).not.toContain("Tmp7pass8word9xy");
@@ -121,7 +123,7 @@ describe("users page (owner)", () => {
   it("is not available to other users", async () => {
     server.use(http.get("/api/auth/me", () => json({ id: "u2", login: "bob", role: "user", mustChangePassword: false })));
     await renderApp("/users");
-    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Only for the Owner" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Users" })).not.toBeInTheDocument();
   });
 });
@@ -155,8 +157,9 @@ it("tells the owner when copying is not possible", async () => {
   const user = userEvent.setup();
   // user-event installs its own clipboard stub in setup(); remove it afterwards to simulate an insecure context.
   Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
-  await fill(user, await screen.findByLabelText("Login"), "carol");
-  await user.click(screen.getByRole("button", { name: "Create user" }));
+  await user.click(await screen.findByRole("button", { name: "New account" }));
+  await fill(user, screen.getByLabelText("Login"), "carol");
+  await user.click(screen.getByRole("button", { name: "Create account" }));
   await user.click(await screen.findByRole("button", { name: "Copy" }));
   await expectStatus(/select the password and copy it manually/i);
 });

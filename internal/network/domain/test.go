@@ -175,12 +175,29 @@ func (t *Test) Complete(r Result, now time.Time) error {
 // nothing is expected), CodeIPMismatch when an observed family differs, CodeIPUnverified when no expected family
 // was observed (a single diagnostic request sees only the family it used).
 func IPVerdict(exp Expected, observed4, observed6 string) string {
-	if (exp.IPv4 != "" && observed4 != "" && observed4 != exp.IPv4) || (exp.IPv6 != "" && observed6 != "" && observed6 != exp.IPv6) {
+	ok4, ok6 := AddressIn(exp.IPv4, observed4), AddressIn(exp.IPv6, observed6)
+	if (exp.IPv4 != "" && observed4 != "" && !ok4) || (exp.IPv6 != "" && observed6 != "" && !ok6) {
 		return CodeIPMismatch
 	}
-	verified := (exp.IPv4 != "" && observed4 == exp.IPv4) || (exp.IPv6 != "" && observed6 == exp.IPv6)
-	if (exp.IPv4 != "" || exp.IPv6 != "") && !verified {
+	if (exp.IPv4 != "" || exp.IPv6 != "") && !ok4 && !ok6 {
 		return CodeIPUnverified
 	}
 	return ""
+}
+
+// AddressIn reports whether ip is one of the expected addresses or in one of their ranges (a list ExpectedIPs made).
+func AddressIn(expected, ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	for e := range strings.SplitSeq(expected, ",") {
+		if p, err := netip.ParsePrefix(e); err == nil && p.Contains(a) {
+			return true
+		}
+		if x, err := netip.ParseAddr(e); err == nil && x == a {
+			return true
+		}
+	}
+	return false
 }

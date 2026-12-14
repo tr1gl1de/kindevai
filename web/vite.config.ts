@@ -1,16 +1,23 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import { bundleBudget } from "./tooling/bundleBudget.ts";
+import { bundleBudget, preloadOnlyNew } from "./tooling/bundleBudget.ts";
 import { catalogueSplit } from "./tooling/catalogueSplit.ts";
 import { CORE_KEYS } from "./src/i18n/core.ts";
+
+const preload = preloadOnlyNew();
 
 // The build lands in dist/app, which the Go package `web` embeds into the Control Plane binary.
 export default defineConfig({
   plugins: [
     react(),
+    preload.plugin,
     // KIN-174: the first visit loads only the core strings (src/i18n/core.ts); pages but sign-in and Overview wait for
     // the rest of the catalogue (app/App.tsx).
-    catalogueSplit({ core: CORE_KEYS, gatedBy: "src/app/App.tsx", ungated: ["src/features/dashboard/OverviewPage.tsx"] }),
+    catalogueSplit({ core: CORE_KEYS, ungated: ["src/features/dashboard/OverviewPage.tsx"],
+      // OverviewPage loads one notice as a page as well (KIN-297), the shell the context panel's card (KIN-271).
+      // and the Overview's waiting card the alert texts (KIN-273), the header's Search the palette (KIN-283).
+      // KIN-282: the setup reminder in the menu and the checklist on the Overview.
+      gatedBy: ["src/app/App.tsx", "src/app/AppShell.tsx", "src/app/Search.tsx", "src/app/SetupReminder.tsx", "src/features/setup/SetupBanner.tsx", "src/features/dashboard/OverviewPage.tsx", "src/features/dashboard/WaitingCard.tsx"] }),
     // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
     // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
     // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.
@@ -20,11 +27,15 @@ export default defineConfig({
     // React 19's useOptimistic. React 19 + react-dom + router + query + i18next stay ~350 kB.
     // KIN-190: measured 469.6 kB (was 489.4 kB) with the limit unchanged: the first visit no longer carries the pages'
     // hooks (feature `queries.ts` modules hold what the shell and Overview read) or their strings (core.ts).
+    // KIN-284: measured 482 kB as written to disk, the lists of chunks to preload included (they were not counted before: the
+    // same files were 495.8 kB then). react-dom is 228 kB of it, i18next 37, react-router 37, react-query 32.
     bundleBudget({ limit: 490_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",
     emptyOutDir: true,
+    // No polyfill: browsers without modulepreload (Safari before 17) load the same files a little later.
+    modulePreload: { polyfill: false, resolveDependencies: preload.resolveDependencies },
     // The CSP (default-src 'self') blocks data: fonts: tiny font subsets ship as files like the rest (KIN-161, KIN-164;
     // src/test/brand.test.ts).
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf|eot)$/.test(file) ? false : undefined),
@@ -36,7 +47,8 @@ export default defineConfig({
           groups: [
             {
               name: "vendor",
-              test: /\/node_modules\/(react|react-dom|scheduler|react-router|@tanstack\/query-core|@tanstack\/react-query|i18next|react-i18next|use-sync-external-store|cookie|set-cookie-parser)\//,
+              // KIN-284: what one page uses of them (the audit log's endless list) stays with that page.
+              test: /^(?!.*\/(useInfiniteQuery|infiniteQueryObserver|useMutationState)\.js$).*\/node_modules\/(react|react-dom|scheduler|react-router|@tanstack\/query-core|@tanstack\/react-query|i18next|react-i18next|use-sync-external-store|cookie|set-cookie-parser)\//,
             },
           ],
         },

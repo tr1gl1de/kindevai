@@ -1,4 +1,8 @@
-# How it works
+# How it works inside
+
+**In plain words:** a planner writes a plan, you approve it when it is risky, an agent changes the code in a separate folder,
+your tests run, a second agent reviews, GitHub runs its checks, and the change is merged into `dev`. The
+[first task](first-task.md) shows this with pictures. This page is for those who want the exact rules.
 
 ## The flow of a task
 
@@ -25,13 +29,26 @@ flowchart TD
 |---|---|---|
 | **Intake** | Issues with the project's trigger tag are polled every 60 s (webhook optional). The task runs for the platform account linked to **whoever applied the tag**, if that account may start AI in the project. | Tasks, project page |
 | **Plan** | The planner CLI runs read-only in a worktree. Its context (issue, KB articles) is fenced as **untrusted text** that cannot change rules, scope or permissions. An invalid plan gets one repeat, then the task fails. | Task page → plan revisions |
-| **Approve** | A deterministic Policy Evaluator applies the project's rules (paths, migrations, auth, schema): it can only **raise** the AI's risk level. L2/L3 wait on **Approvals**. A newer revision supersedes pending approvals. | Approvals, Telegram |
+| **Approve** | A deterministic Policy Evaluator applies the project's rules (paths, migrations, auth, schema): it can only **raise** the AI's risk level. L2/L3 wait under **Waiting for you → Decisions**. A newer revision supersedes pending approvals. | Approvals, Telegram |
 | **Discuss** | Before approving, chat with the planner about the plan; a new JSON plan in its answer becomes the next revision (it cannot lower the risk). | Task page → plan chat |
 | **Implement** | The step runs on an approved runner granted the project, with the needed CLI, on its own branch. Files outside the approved scope stop the step until you approve them. | Task page → attempts, output |
 | **Test** | After the CLI, the runner runs the repository's test command itself and reports exit code and output. A missing or failing result fails the attempt. | Task page → test evidence |
 | **Review** | A reviewer CLI (preferably not the author's) reads the bounded diff and answers `approve` or `changes_requested`. At most 2 fix rounds. | Task page → verdict |
 | **PR + CI** | A pull request into the integration branch (`dev`). Red CI reopens the step with the failed checks' summaries; at most 3 CI fix rounds, then **BLOCKED** (`ci`). A repository without CI is never merged automatically. | PR card, Alert Center |
 | **Merge** | A merge commit pinned to the expected head SHA. A moved head, conflict or protected base blocks the task instead. `main`/`master` are never a target. | Task page, YouTrack, Telegram |
+
+## How much the agent does alone { #autonomy }
+
+By default the Owner approves L2/L3 plans and their merges. The project's **Autonomy** tab lifts these questions, for the
+project or for one repository: [What the agent may do alone](autonomy.md) shows the choices, the pause and where to see
+what ran without approval. The exact rules:
+
+- The setting is read at the moment of each start and merge, so a stricter one applies to running tasks too. A question
+  the Owner was already asked stays the Owner's.
+- Of several repositories in one task the strictest one decides.
+- It never lifts green CI, the approving independent review, the plan's list of files, the sandbox or the address check.
+- Into `main` or `master` the platform can only open a pull request, never merge or push, whatever the setting says.
+- Allowing more needs a step-up; every change goes to the audit log with the old and the new value.
 
 ## Task states
 
@@ -99,11 +116,14 @@ flowchart LR
 
 | Page | Purpose |
 |---|---|
-| **Overview** | Tasks completed, PRs merged, agent hours, median time to merge; runners, approvals, alerts. |
-| **Tasks** | Every task, its plan revisions, steps, attempts, output, files and agent time. |
-| **Approvals** | Plans and merges waiting for the Owner. |
-| **Runners**, **Infrastructure** | Machines, servers, storage, GitHub Actions runners. |
-| **Integrations**, **Network**, **Agents** | Connections, egress profiles, CLI routing. |
-| **Audit log** | Append-only record of security-relevant actions. |
+| **Overview** | What waits for you, what the agents work on now, the capacity of your machines, metrics, integrations, recent activity. |
+| **Tasks** | The active tasks (choose **All states** for the finished ones), their plan revisions, steps, attempts, output, files and agent time. |
+| **Waiting for you** | Plans and merges waiting for the Owner, what blocks tasks, the agents' queue, alerts. |
+| **Machines**, **GitHub runners** | The machines that do the work, what each still needs, its load and limits; GitHub Actions runners. |
+| **Agents** | CLI routing, roles, limits. |
+| **Settings** | Setup guide, integrations, Telegram, users, network, storage, maintenance, audit log. |
+
+**Search** in the header (`Ctrl+K`, on a Mac `⌘K`) opens any of these pages, a project, a recent task or a machine by name, and
+starts a new task or adding a machine. You find only what you may see, and nothing is approved or deleted from there.
 
 Next: [Security model](security.md).

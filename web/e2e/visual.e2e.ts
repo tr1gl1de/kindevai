@@ -3,13 +3,15 @@ import { axeViolations, unknownViolations } from "./support/axe";
 import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
+import { layoutShift, recordLayoutShift } from "./support/layoutShift";
 import { measureOverview } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 
 // KIN-155: every key screen × the matrix (playwright.config.ts): a full-page screenshot compared with the committed
 // baseline, plus page-level checks — no horizontal scroll, no console errors (CSP violations included), axe WCAG 2.2
-// AA clean. The checks are soft, so one run reports all of them and still records the screenshot.
+// AA clean, no layout shift over 0.1 while the page loads (KIN-271). The checks are soft, so one run reports all of them
+// and still records the screenshot.
 
 for (const s of screens) {
   test.describe(s.name, () => {
@@ -18,9 +20,13 @@ for (const s of screens) {
     test(`${s.name} looks right and passes the page checks`, async ({ page, errors }, info) => {
       const variant = info.project.metadata as Variant;
       test.skip(variant.miniApp && !!s.noMiniApp, "not a Mini App screen");
+      test.skip(!!s.tabBar && variant.viewport.width >= 1024, "has no tab bar");
       await prepare(page, variant, s);
+      await recordLayoutShift(page);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
       await settle(page);
+      const shift = await layoutShift(page);
+      expect.soft(shift.total, `layout shift while loading: ${shift.worst.join("; ")}`).toBeLessThanOrEqual(0.1);
       if (s.open) {
         await s.open(page);
         await settle(page);
@@ -33,13 +39,77 @@ for (const s of screens) {
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
 
       if (s.name === "overview") {
-        // KIN-185: one-line deltas, full KPI rows of equal height, and a short page (~2000 px wide, ~3500 px on phones).
+        // KIN-271: the whole menu and the project tree fit a 1440×900 screen; the sidebar has nothing to scroll.
+        const hidden = await page.evaluate(() => {
+          const nav = document.querySelector(".sidebar");
+          return nav ? nav.scrollHeight - nav.clientHeight : 0;
+        });
+        expect.soft(hidden, "menu below the fold (px)").toBeLessThanOrEqual(0);
+        // KIN-185: one-line deltas, full KPI rows of equal height. KIN-273: on a 1440×900 screen what waits, what runs, the
+        // capacity and the metrics are in view without scrolling, and the page is short: 1500 px, 2600 px on phones.
         const o = await measureOverview(page);
         expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
         expect.soft(o.rows, "KPI rows with unequal tiles or an empty cell").toEqual([]);
-        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 2000 : 3500);
+        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 1500 : 2600);
+        if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
+      if (s.name.startsWith("project-") || s.name === "project") {
+        // KIN-315: the project's sections are on the first screen, phones included.
+        const bottom = await page.locator(".project-tabs [role=tablist]").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));
+        expect.soft(bottom, "bottom of the project's tabs (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 300 : 420);
+      }
+
+      if (s.name === "machine" && variant.viewport.width >= 1440) {
+        // KIN-275: whether the machine is all right and what it does now, without scrolling.
+        const bottom = await page.locator(".tab-panel").evaluate((el) => Math.round(el.getBoundingClientRect().bottom + window.scrollY));
+        expect.soft(bottom, "the machine's first tab (px)").toBeLessThanOrEqual(900);
+      }
+
+      if (s.name === "github-runners") {
+        // KIN-276: a name never wraps and keeps its id, a row on a phone stays short, and the table has nothing to scroll.
+        const list = await page.evaluate(() => ({
+          rows: [...document.querySelectorAll(".gh-list .data-list-row")].map((x) => Math.round(x.getBoundingClientRect().height)),
+          wrapped: [...document.querySelectorAll<HTMLElement>(".gh-name")].filter((x) => new Set([...x.children].map((c) => Math.round(c.getBoundingClientRect().top))).size > 1 || x.querySelector(".gh-name-id")!.getClientRects().length > 1).length,
+          names: document.querySelectorAll(".gh-name").length,
+          cut: [...document.querySelectorAll<HTMLElement>(".gh-name-id")].filter((x) => x.scrollWidth > x.clientWidth + 1).length,
+          over: Math.max(0, ...[...document.querySelectorAll(".gh-list .table-wrap")].map((x) => x.scrollWidth - x.clientWidth)),
+        }));
+        expect.soft(list.names, "runners in the list").toBeGreaterThan(0);
+        expect.soft(list.wrapped, "runner names over one line").toBe(0);
+        expect.soft(list.cut, "runner ids that are cut").toBe(0);
+        expect.soft(list.over, "horizontal scroll of the table (px)").toBeLessThanOrEqual(0);
+        if (variant.viewport.width < 768) expect.soft(Math.max(...list.rows), "the tallest row (px)").toBeLessThanOrEqual(120);
+      }
+      if (s.name === "github-runners-deploy" && variant.viewport.width >= 1440) {
+        // KIN-276: "Continue" is in view without scrolling on a 1440×900 screen.
+        const next = (await page.locator(".gh-nav .button").first().boundingBox())!;
+        expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
+      }
+      if (s.name === "approval") {
+        // KIN-277: what is approved, its risk and the reason are on the first screen; on a desktop the decision is too.
+        const bottom = async (selector: string) => {
+          const box = await page.locator(selector).last().boundingBox();
+          return Math.round((box?.y ?? Infinity) + (box?.height ?? 0));
+        };
+        expect.soft(await bottom(".approval-facts .badge"), "the risk (px)").toBeLessThanOrEqual(variant.viewport.height);
+        if (variant.viewport.width >= 1440) expect.soft(await bottom(".approval-form button"), "the decision (px)").toBeLessThanOrEqual(variant.viewport.height);
+      }
+
+      if (s.name === "agents" && variant.viewport.width >= 1440) {
+        // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
+        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1400);
+      }
+
+      // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>(".shell:has(.tab-bar)")?.style.setProperty("position", "relative");
+        document.querySelector<HTMLElement>(".tab-bar")?.style.setProperty("position", "absolute");
+        // The same for a bar that sticks to the bottom edge while there is something to save or to do (KIN-276).
+        for (const bar of document.querySelectorAll<HTMLElement>(".gh-bulkbar, .gh-policy .form-footer.sticky")) bar.style.setProperty("position", "static");
+        window.scrollTo(0, 0);
+      });
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
@@ -59,20 +129,12 @@ for (const s of clsScreens) {
     test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
     test(`${s.name} keeps its layout while it loads`, async ({ page }, info) => {
       test.skip(info.project.name !== "desktop-light-en", "measured once, on the desktop");
-      await page.addInitScript(() => {
-        const w = window as unknown as { kindevaiCls: number };
-        w.kindevaiCls = 0;
-        new PerformanceObserver((list) => {
-          for (const e of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) {
-            if (!e.hadRecentInput) w.kindevaiCls += e.value;
-          }
-        }).observe({ type: "layout-shift", buffered: true });
-      });
+      await recordLayoutShift(page);
       await prepare(page, info.project.metadata as Variant, s, 700);
       await page.goto(s.path(ids()));
       await settle(page);
-      const cls = await page.evaluate(() => (window as unknown as { kindevaiCls: number }).kindevaiCls);
-      expect(cls, "cumulative layout shift").toBeLessThan(0.05);
+      const shift = await layoutShift(page);
+      expect(shift.total, `cumulative layout shift: ${shift.worst.join("; ")}`).toBeLessThan(0.05);
     });
   });
 }

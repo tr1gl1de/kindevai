@@ -4,15 +4,10 @@ import { Link, useLocation } from "react-router";
 import type { Me } from "../api/types";
 import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { Avatar } from "../ui/Avatar";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
-
-/** Two letters for the avatar: the first letters of the login's first two words, else its first two letters. */
-export function initials(login: string): string {
-  const words = login.split(/[\s._@-]+/).filter(Boolean).map((w) => Array.from(w));
-  const [first = [], second] = words;
-  return (second ? [first[0], second[0]] : first.slice(0, 2)).join("").toUpperCase() || Array.from(login)[0] || "?";
-}
+import { Icon } from "../ui/Icon";
 
 /**
  * The header's user menu (KIN-157): a disclosure button (avatar initials and login) whose panel holds who is signed in,
@@ -68,21 +63,15 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         aria-controls={open ? id : undefined}
         onClick={() => setOpenOn(open ? null : pathname)}
       >
-        <span className="avatar" aria-hidden="true">
-          {initials(me.login)}
-        </span>
+        <Avatar name={me.login} />
         <span className="visually-hidden">{t("userMenu.label")}:</span>{" "}
         <span className="user-menu-login">{me.login}</span>
-        <svg className="user-menu-chevron" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="m6 9 6 6 6-6" />
-        </svg>
+        <Icon name="chevronDown" className="user-menu-chevron" />
       </button>
       {open && (
         <section id={id} aria-label={name} className="user-menu-panel">
           <div className="user-menu-who">
-            <span className="avatar avatar-lg" aria-hidden="true">
-              {initials(me.login)}
-            </span>
+            <Avatar name={me.login} size="lg" />
             <span className="user-menu-identity">
               <span className="user-menu-name">{me.login}</span>
               <span className="user-menu-role">{t(`users.role_${me.role}`)}</span>
@@ -101,9 +90,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             {themeChoice && <ThemeSwitcher />}
           </div>
           <button type="button" className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
-            <svg className="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14M10 16.5 5.5 12 10 7.5M5.5 12H15" />
-            </svg>
+            <Icon name="signOut" className="nav-icon" strokeWidth={1.75} />
             {t("login.signOut")}
           </button>
         </section>

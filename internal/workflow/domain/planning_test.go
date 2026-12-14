@@ -128,7 +128,7 @@ func TestPlanningContextIsBounded(t *testing.T) {
 func plannerInput() PlannerInput {
 	return PlannerInput{
 		Task:         Task{ID: "T1", Title: "Add login", YouTrackIssue: "KIN-7"},
-		Repositories: []string{"acme/api", "acme/web"},
+		Repositories: []RepositoryInfo{{Name: "acme/api"}, {Name: "acme/web"}}, Start: "acme/api",
 		Context: PlanningContext{IssueText: "Users need to log in.",
 			Articles: []ContextArticle{{ID: "KIN-A-9", Title: "Auth spec", Text: "Sessions last 24h."}}},
 	}

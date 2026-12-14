@@ -36,6 +36,8 @@ type LoginStatus struct {
 	// UserBins are patterns (filepath.Glob) of the directories people install CLIs to (UserBinDirs). A CLI found only
 	// there is reported as outside the PATH, never run. Nil: not looked for.
 	UserBins []string
+	// Managed tells a CLI the runner installed itself from the machine owner's (KIN-290); nil: none.
+	Managed func(path string) bool
 
 	mu       sync.Mutex
 	versions map[string]string // printed version by binary (fileID)
@@ -146,7 +148,7 @@ func (s *LoginStatus) Fingerprint() string {
 
 // Inspect checks every CLI now.
 func (s *LoginStatus) Inspect(ctx context.Context) protocol.CLIStatus {
-	st := protocol.CLIStatus{Layout: s.Layout, CLIs: []protocol.CLIState{}}
+	st := protocol.CLIStatus{Layout: s.Layout, CLIs: []protocol.CLIState{}, Installer: true}
 	for _, d := range statusDialects() {
 		st.CLIs = append(st.CLIs, s.inspect(ctx, d))
 	}
@@ -160,7 +162,7 @@ func (s *LoginStatus) inspect(ctx context.Context, d Dialect) protocol.CLIState 
 		c.OutsidePath = s.outside(d.Name()) != ""
 		return c
 	}
-	c.Installed = true
+	c.Installed, c.Managed = true, s.Managed != nil && s.Managed(bin)
 	// The environment and HOME of an attempt but for the stored token, in an empty directory: no project's settings
 	// take part.
 	env := (&Adapter{Dialect: d, Config: Config{Binary: bin, Home: s.Home}}).baseEnv(nil)

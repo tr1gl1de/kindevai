@@ -29,6 +29,57 @@ type store struct {
 	bindings map[string]string // project -> short name
 	repos    map[string]domain.Repository
 	gh       *domain.GitHubApp
+	ytList   domain.YouTrackProjectList
+	ytProj   []domain.YouTrackProject
+}
+
+func (s *store) YouTrackProjectList(context.Context) (domain.YouTrackProjectList, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ytList, nil
+}
+
+func (s *store) SaveYouTrackProjectList(_ context.Context, l domain.YouTrackProjectList) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytList = l
+	return nil
+}
+
+func (s *store) ReplaceYouTrackProjects(_ context.Context, ps []domain.YouTrackProject) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytProj = slices.Clone(ps)
+	return nil
+}
+
+func (s *store) ClearYouTrackProjects(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytProj, s.ytList = nil, domain.YouTrackProjectList{}
+	return nil
+}
+
+func (s *store) YouTrackProjects(context.Context) ([]domain.YouTrackProject, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.ytProj), nil
+}
+
+func (s *store) HasYouTrackProject(_ context.Context, shortName string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.ContainsFunc(s.ytProj, func(p domain.YouTrackProject) bool { return p.ShortName == shortName }), nil
+}
+
+func (s *store) YouTrackBindings(context.Context) (map[string]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]string{}
+	for p, sn := range s.bindings {
+		out[sn] = p
+	}
+	return out, nil
 }
 
 type storedSecret struct {
@@ -158,6 +209,18 @@ func (s *store) SaveRepository(_ context.Context, r domain.Repository) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repos[r.ID] = r
+	return nil
+}
+
+func (s *store) ClearMainRepository(_ context.Context, projectID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, r := range s.repos {
+		if r.ProjectID == projectID {
+			r.Main = false
+			s.repos[id] = r
+		}
+	}
 	return nil
 }
 

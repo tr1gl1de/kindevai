@@ -1,6 +1,6 @@
 // KIN-161: `make build` fails when the JavaScript a first visit needs grows past the budget.
 import { describe, expect, it } from "vitest";
-import { bundleBudget, initialJs, type ChunkLike } from "./bundleBudget";
+import { bundleBudget, initialJs, preloadOnlyNew, type ChunkLike } from "./bundleBudget";
 
 const chunk = (fileName: string, size: number, o: Partial<ChunkLike> = {}): ChunkLike => ({
   type: "chunk",
@@ -47,7 +47,7 @@ describe("bundleBudget plugin", () => {
     const ctx = { error: (m: string) => { errors.push(m); throw new Error(m); } };
     const b = bundle(chunk("index.js", 300, { isEntry: true }));
     try {
-      (plugin.generateBundle as (this: typeof ctx, o: object, b: object) => void).call(ctx, {}, b);
+      (plugin.writeBundle as (this: typeof ctx, o: object, b: object) => void).call(ctx, {}, b);
     } catch {
       /* the plugin reports through this.error */
     }
@@ -62,5 +62,18 @@ describe("bundleBudget plugin", () => {
     const [msg] = run(299);
     expect(msg).toMatch(/300 B/);
     expect(msg).toMatch(/299 B/);
+  });
+});
+
+describe("preloadOnlyNew (KIN-284)", () => {
+  it("leaves out what the entry loads by itself, and keeps the rest, the start-up pages included", () => {
+    const { plugin, resolveDependencies } = preloadOnlyNew();
+    const b = bundle(chunk("index.js", 1, { isEntry: true, imports: ["react.js"] }), chunk("react.js", 1), chunk("Table.js", 1), chunk("Overview.js", 1));
+    const hook = plugin.generateBundle as { handler: (o: object, b: object) => void };
+    hook.handler({}, b);
+    const js = { hostId: "index.js", hostType: "js" } as const;
+    expect(resolveDependencies("Tasks.js", ["react.js", "Table.js", "Overview.js", "assets/Tasks.css"], js)).toEqual(["Table.js", "Overview.js", "assets/Tasks.css"]);
+    // The page itself: without its links the browser finds React only after it has read the entry.
+    expect(resolveDependencies("index.js", ["react.js"], { hostId: "index.html", hostType: "html" })).toEqual(["react.js"]);
   });
 });

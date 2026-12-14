@@ -246,10 +246,13 @@ describe("Telegram settings (owner)", () => {
         return json(settings);
       }),
     );
-    const { container, client } = await renderApp("/");
+    const { container, client } = await renderApp("/settings");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("link", { name: "Telegram" }));
     const form = await screen.findByRole("form", { name: "Telegram" });
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByText(/send \/newbot/)).toBeInTheDocument(); // KIN-279: where each value comes from
+    expect(within(form).getByLabelText("Bot token")).toHaveAccessibleDescription(/\/mybots.*API Token/);
     await expectAccessible(container);
     await user.click(within(form).getByRole("button", { name: "Save Telegram settings" }));
     expect(within(form).getByLabelText("Bot username")).toHaveFocus();
@@ -263,6 +266,8 @@ describe("Telegram settings (owner)", () => {
     expect(saved).toEqual({ botUsername: "@kindev_bot", appShortName: "app", botToken: token });
     await waitFor(() => expect(within(form).getByLabelText("Bot token")).toHaveValue(""));
     expect(within(form).getByText(/Leave empty to keep it/)).toBeInTheDocument();
+    expect(screen.getByText("Set up")).toBeInTheDocument();
+    expect(within(form).queryByText("Unsaved changes")).not.toBeInTheDocument();
     await waitFor(() => expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state.variables))).not.toContain(token));
   });
 });

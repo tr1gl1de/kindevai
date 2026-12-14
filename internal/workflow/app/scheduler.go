@@ -211,7 +211,7 @@ func (s *Service) Schedule(ctx context.Context) error {
 	}
 	for _, r := range startEntries(ready) {
 		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
-			!errors.Is(err, domain.ErrConflict) {
+			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
 		}
 	}
@@ -237,7 +237,7 @@ func (s *Service) ScheduleTask(ctx context.Context, taskID string) error {
 	}
 	if t.State == domain.TaskReady {
 		if _, err := s.StartExecution(ctx, taskID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
-			!errors.Is(err, domain.ErrConflict) {
+			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			return fmt.Errorf("starting task %s: %w", taskID, err)
 		}
 	}
@@ -501,9 +501,10 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
 	choice domain.AgentChoice, fence int64) Assignment {
+	earlier := e.EarlierSteps(plan, ps)
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps)}
+		Prompt: domain.StepPrompt(t, plan, ps, earlier)}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:
@@ -515,11 +516,11 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		a.Role, a.DiffBase, a.DiffHead = domain.StepRoleReviewer, impl.BaseSHA, impl.HeadSHA
 		a.Prompt = domain.ReviewPrompt(domain.ReviewInput{Task: t, Plan: plan, Step: ps,
 			Handoff: domain.ParseHandoff(impl.Report.Result), Files: impl.Files, Tests: impl.Tests, BaseSHA: impl.BaseSHA,
-			HeadSHA: impl.HeadSHA, Round: st.Round})
+			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier})
 	default:
 		a.TestCommand, a.BranchHead = st.TestCommand, st.PublishedHead()
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
-			Feedback: st.RetryFeedback(), Round: st.Round})
+			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier})
 	}
 	return a
 }

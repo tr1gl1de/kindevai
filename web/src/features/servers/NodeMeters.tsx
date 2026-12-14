@@ -1,10 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { Meter, meterTone } from "../../ui/Meter";
+import { numberFormat } from "../../ui/intl";
+import "./servers.css";
 
 /** Percent text of a meter, "—" when unknown. */
 export function percentText(v: number | null, lng: string): string {
   if (v === null) return "—";
-  return new Intl.NumberFormat(lng, { style: "percent", maximumFractionDigits: 0 }).format(v / 100);
+  return numberFormat(lng, { style: "percent", maximumFractionDigits: 0 }).format(v / 100);
 }
 
 /**

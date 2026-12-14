@@ -45,6 +45,18 @@ func defaultUpdateStateDir(mode domain.Mode, home, xdgState string) string {
 	return ""
 }
 
+// oldUpdateStateDir is where systemd before 254 (Debian 12, Ubuntu 22.04) has a user unit's StateDirectory (KIN-344); the
+// daemon looks there too. A system unit's has always been /var/lib.
+func oldUpdateStateDir(mode domain.Mode, home, xdgConfig string) string {
+	if mode != domain.ModeUser {
+		return ""
+	}
+	if xdgConfig == "" {
+		xdgConfig = filepath.Join(home, ".config")
+	}
+	return filepath.Join(xdgConfig, "kindevai-runner-update")
+}
+
 // checkSelfUpdateMode validates --self-update: system or user, on Linux (systemd) only; empty: off.
 func checkSelfUpdateMode(modeFlag, goos string) error {
 	mode, err := domain.ParseMode(modeFlag)
@@ -66,11 +78,13 @@ func selfUpdateAgent(modeFlag, stateDir, dataDir, goos string, logger *slog.Logg
 	if mode == domain.ModeOff {
 		return nil, nil
 	}
+	files := statefiles.Files{DataDir: dataDir, StateDir: stateDir}
 	if stateDir == "" {
 		home, _ := os.UserHomeDir()
-		stateDir = defaultUpdateStateDir(mode, home, os.Getenv("XDG_STATE_HOME"))
+		files.StateDir = defaultUpdateStateDir(mode, home, os.Getenv("XDG_STATE_HOME"))
+		files.OldStateDir = oldUpdateStateDir(mode, home, os.Getenv("XDG_CONFIG_HOME"))
 	}
-	return &selfupdate.Agent{Version: version, Files: statefiles.Files{DataDir: dataDir, StateDir: stateDir},
+	return &selfupdate.Agent{Version: version, Files: files,
 		Units: systemctl.Systemctl{User: mode == domain.ModeUser}, Logger: logger}, nil
 }
 

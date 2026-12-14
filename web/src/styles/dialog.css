@@ -1,0 +1,159 @@
+/* The modal (KIN-270, web/src/ui/Dialog.tsx): a native <dialog> in the browser's top layer, so it needs no z-index. The
+   dialog scrolls as a whole; its title and its buttons stay in view. */
+.dialog {
+  width: calc(100% - 2 * var(--space-16));
+  max-height: calc(100dvh - 2 * var(--space-16));
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  animation: dialog-in var(--motion-base) var(--ease-enter);
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+  animation: fade-in var(--motion-base) var(--ease-enter);
+}
+/* KIN-272: closed already, only its picture fades (ui/motion/motion.ts, leave). No transform stays on an open dialog: its
+   notices are fixed to the screen. */
+.dialog[data-leaving] {
+  animation: dialog-out var(--motion-fast) var(--ease-exit) forwards;
+}
+.dialog[data-leaving]::backdrop {
+  animation: fade-out var(--motion-fast) var(--ease-exit) forwards;
+}
+.dialog[data-leaving] .notices {
+  display: none;
+}
+/* A confirmation of who you are (step-up) does not move. */
+.dialog[data-still] {
+  animation: none;
+}
+.dialog[data-still]::backdrop {
+  animation: none;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+.dialog-sm {
+  max-width: 420px;
+}
+.dialog-md {
+  max-width: 640px;
+}
+.dialog-lg {
+  max-width: 960px;
+}
+.dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-24) var(--space-24) var(--space-8);
+  background: var(--bg);
+}
+.dialog-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+/* Gets the focus when the dialog opens, to be read; nothing to press there. */
+.dialog-head h2:focus {
+  outline: none;
+}
+.dialog-body {
+  min-width: 0;
+  padding: var(--space-8) var(--space-24) var(--space-24);
+}
+.dialog-body:has(+ .dialog-actions) {
+  padding-bottom: var(--space-8);
+}
+.dialog-body > :first-child {
+  margin-top: 0;
+}
+.dialog-body > :last-child {
+  margin-bottom: 0;
+}
+.dialog .draft {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.dialog-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-24) var(--space-24);
+  background: var(--bg);
+}
+/* A phone: a sheet at the bottom edge, where the thumb is. */
+@media (max-width: 767.98px) {
+  .dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - var(--space-48) - var(--safe-top));
+    margin-bottom: 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    animation-name: sheet-in;
+  }
+  .dialog[data-leaving] {
+    animation-name: sheet-out;
+  }
+  .dialog-head {
+    padding: var(--space-16) var(--space-16) var(--space-8);
+  }
+  .dialog-body {
+    padding: var(--space-8) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
+  }
+  .dialog-actions {
+    padding: var(--space-12) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
+  }
+}
+/* Too low for both to stay in view (a phone on its side, 400% zoom): they would cover what has the focus. */
+@media (max-height: 480px) {
+  .dialog-head,
+  .dialog-actions {
+    position: static;
+  }
+}

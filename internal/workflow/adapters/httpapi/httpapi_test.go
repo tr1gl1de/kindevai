@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -417,5 +418,48 @@ func TestPlanAPI(t *testing.T) {
 	}
 	if c := call(t, srv, "member", "GET", "/api/tasks/"+id+"/steps/"+p.StepID+"/attempts/2/events", "", nil); c != http.StatusNotFound {
 		t.Fatalf("unknown planner attempt %d", c)
+	}
+}
+
+type fullBoard struct{}
+
+func (fullBoard) CardForTask(context.Context, auth.Principal, string, string, string) (string, string, error) {
+	return "", "", app.ErrBoardFull
+}
+
+// KIN-296: a board that takes no more cards refuses the task with a reason, and no task is left behind.
+func TestCreateOnAFullBoardIsRefused(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	svc.Cards = fullBoard{}
+	var e httpx.ErrorBody
+	if c := call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"One more"}`, &e); c != http.StatusConflict || e.Error != "too_many_issues" {
+		t.Fatalf("create on a full board = %d %+v", c, e)
+	}
+	var l ListView
+	if c := call(t, srv, "owner", "GET", "/api/tasks", "", &l); c != http.StatusOK || len(l.Tasks) != 0 {
+		t.Fatalf("tasks after the refusal = %d %+v", c, l)
+	}
+}
+
+// KIN-325: members see the project's repositories to choose from; a task keeps the chosen one.
+func TestChooseARepositoryForATask(t *testing.T) {
+	t.Parallel()
+	srv, _ := newServer(t)
+	var rs RepositoryChoices
+	if c := call(t, srv, "member", "GET", "/api/projects/p1/repositories", "", &rs); c != http.StatusOK || len(rs.Repositories) == 0 {
+		t.Fatalf("repositories = %d %+v", c, rs)
+	}
+	if c := call(t, srv, "member", "GET", "/api/projects/nope/repositories", "", nil); c != http.StatusNotFound {
+		t.Fatalf("another project = %d", c)
+	}
+	var d DetailView
+	name := rs.Repositories[0].Name
+	if c := call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"Fix the footer","repository":"`+name+`"}`, &d); c != http.StatusCreated || d.Task.Repository != name {
+		t.Fatalf("create = %d %+v", c, d.Task)
+	}
+	var e httpx.ErrorBody
+	if c := call(t, srv, "owner", "POST", "/api/tasks", `{"projectId":"p1","title":"Elsewhere","repository":"other/repo"}`, &e); c != http.StatusUnprocessableEntity || e.Field != "repository" {
+		t.Fatalf("a repository of another project = %d %+v", c, e)
 	}
 }

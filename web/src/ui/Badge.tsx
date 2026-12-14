@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Icon } from "./Icon";
 
 /** Visual tone of a state (Brand System components.md): neutral, info, success, warning or danger. */
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
@@ -28,9 +29,9 @@ const ICONS: Record<Exclude<Tone, "neutral">, ReactNode> = {
 /** The decorative icon of a tone (badges, the error card of KIN-187); the text next to it carries the meaning. */
 export function ToneIcon({ tone, className }: { tone: Exclude<Tone, "neutral">; className: string }) {
   return (
-    <svg className={className} data-tone={tone} aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+    <Icon className={className} tone={tone} strokeWidth={2.25}>
       {ICONS[tone]}
-    </svg>
+    </Icon>
   );
 }
 

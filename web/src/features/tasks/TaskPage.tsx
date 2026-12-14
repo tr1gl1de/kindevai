@@ -1,28 +1,30 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
-import type { AgentUsage, Attempt, Step, TaskDetail } from "../../api/types";
+import type { Step, TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { StateBadge } from "../approvals/badges";
+import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
+import { useTaskAutonomy } from "../autonomy/api";
+import { useTaskBlockers } from "../blockers/api";
+import { useDiscussion } from "../planDiscussion/api";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
-import { AttemptLog } from "./AttemptLog";
-import { AttemptWorkspace } from "./AttemptWorkspace";
+import { AttemptRow, UsageValue } from "./AttemptRow";
 import { PlanSection } from "./PlanSection";
 import { ReviewSection } from "./ReviewSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { TaskHeader } from "./TaskHeader";
 import { Timeline } from "./Timeline";
-import { useTask, useTaskApprovals } from "./api";
-import { AgentTimeValue, AttemptStateBadge, CalendarValue, StepStateBadge } from "./badges";
+import { tasksPath, useTask, useTaskApprovals } from "./api";
+import { AgentTimeValue, CalendarValue, StepStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { agentLabel } from "../../ui/labels";
 
 /** One task: its plan revision, the steps of its latest execution with attempts, logs and agent time, actions. */
 export function TaskPage({ isOwner }: { isOwner: boolean }) {
@@ -60,7 +62,7 @@ const TABS = ["activity", "plan", "steps", "details"] as const;
 type TabId = (typeof TABS)[number];
 
 /**
- * The task page (KIN-159): the header with the next action, then tabs — the activity timeline with the chat (default),
+ * The task page (KIN-159): the header with the next action, what runs without approval (KIN-291), then tabs — the activity timeline with the chat (default),
  * the plan, the steps with their pull requests, and the details. Files, the runner and CLI limits live in the
  * context panel (KIN-135/136/143), never here.
  */
@@ -70,6 +72,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const projects = useProjects();
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const approvals = useTaskApprovals(task.id, d.canManage);
+  // On phones the files follow the chat in the page (KIN-271): they come after it, not under it and then away.
+  const chatLoading = useFirstLoad(useDiscussion(task.id, !!d.revision));
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -84,25 +88,34 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
     // Choosing a tab is not a chat link any more: the hash goes, so the choice sticks.
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
-  // KIN-187: the header's next action needs the approvals and its project link the name: the page stays a skeleton
-  // until they are known, then shows in one step, so the tabs below never jump.
-  if ((d.canManage && approvals.isPending) || projects.isPending) {
-    return <PageSkeleton back={{ to: `/tasks?projectId=${encodeURIComponent(task.projectId)}`, label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
+  // KIN-187: the header's next action needs the approvals and its project link the name; KIN-277: what holds the task and
+  // what ran without approval stand above the tabs too. The page stays a skeleton until they are known, then shows in
+  // one step, so the tabs below never jump.
+  const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
+  const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state));
+  if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
+    return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
+  // Without them the header would show neither the decision that waits nor the reason why the task stands still.
+  const unknown = [...(d.canManage ? [approvals] : []), blockers].filter((q) => q.isError && !q.data);
   return (
     <>
       <p className="breadcrumbs">
-        <Link to={`/tasks?projectId=${encodeURIComponent(task.projectId)}`}>{t("tasks.back")}</Link>
+        <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={approvals.data} />
+      <TaskHeader d={d} projectName={projectName} approvals={approvals.data} blockers={blockers.data?.blockers} isOwner={isOwner} />
+      {unknown.length > 0 && (
+        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
+      )}
+      <TaskAutonomy taskId={task.id} state={task.state} />
       <Tabs
         label={t("taskPage.sections")}
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} /> },
-          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} /> },
+          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
@@ -120,7 +133,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
-      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+      {!chatLoading && <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />}
     </>
   );
 }
@@ -243,11 +256,6 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   );
 }
 
-function RunnerRef({ id, isOwner }: { id: string; isOwner: boolean }) {
-  const short = id.slice(0, 10);
-  return isOwner ? <Link to={`/runners/${encodeURIComponent(id)}`}>{short}</Link> : <code>{short}</code>;
-}
-
 function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
   const { t } = useTranslation();
   return (
@@ -264,101 +272,23 @@ function StepCard({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: bo
         {s.waitReason && <> · {t(`tasks.block_${s.waitReason}`)}</>}
       </p>
       {s.reason && <p>{s.reason}</p>}
-      {s.review && <ReviewSection review={s.review} stepKey={s.key} />}
+      {s.review && <ReviewSection review={s.review} stepKey={s.key} isOwner={isOwner} />}
       <p>
         {t("tasks.agentTime")}: <AgentTimeValue ms={s.agentTime.ms} status={s.agentTime.status} />
       </p>
       {s.attempts.length === 0 ? (
         <p className="muted">{t("tasks.noAttempts")}</p>
       ) : (
-        <Attempts taskId={taskId} s={s} isOwner={isOwner} />
+        <ul className="attempt-list" aria-label={t("tasks.attemptsCaption", { step: s.key })}>
+          {s.attempts.map((a) => (
+            <li key={a.number}>
+              <AttemptRow taskId={taskId} stepId={s.id} a={a} isOwner={isOwner}
+                verdict={s.review?.verdict?.attempt === a.number ? s.review.verdict : undefined} />
+            </li>
+          ))}
+        </ul>
       )}
     </li>
-  );
-}
-
-function Attempts({ taskId, s, isOwner }: { taskId: string; s: Step; isOwner: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <>
-      <div className="table-wrap">
-        <table>
-          <caption className="visually-hidden">{t("tasks.attemptsCaption", { step: s.key })}</caption>
-          <thead>
-            <tr>
-              <th scope="col">{t("tasks.colAttempt")}</th>
-              <th scope="col">{t("tasks.colRunner")}</th>
-              <th scope="col">{t("tasks.colAgent")}</th>
-              <th scope="col">{t("tasks.colState")}</th>
-              <th scope="col">{t("tasks.colStarted")}</th>
-              <th scope="col">{t("tasks.colWork")}</th>
-              <th scope="col">{t("tasks.colUsage")}</th>
-              <th scope="col">{t("tasks.colError")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {s.attempts.map((a) => (
-              <tr key={a.number}>
-                <td>{a.number}</td>
-                <td>
-                  <RunnerRef id={a.runnerId} isOwner={isOwner} />
-                </td>
-                <td>
-                  {a.agent ? agentLabel(t, a.agent) : "—"}
-                  {a.role && (
-                    <div className="muted">
-                      {t(a.role === "reviewer" ? "tasks.roleReviewer" : a.role === "publisher" ? "tasks.rolePublisher" : "tasks.roleImplementer")}
-                      {a.round ? ` · ${t("tasks.roundShort", { n: a.round })}` : ""}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <AttemptStateBadge state={a.state} />
-                </td>
-                <td><RelativeTime iso={a.workStartedAt ?? a.startedAt} /></td>
-                <td>
-                  <AgentTimeValue ms={a.workMs} status={a.workStatus} />
-                </td>
-                <td>
-                  {a.usage ? <UsageValue u={a.usage} /> : "—"}
-                  {(a.session || a.cliVersion) && (
-                    <div className="muted">
-                      {[a.session && t("tasks.usageSession", { session: a.session }), a.cliVersion && t("tasks.usageVersion", { version: a.cliVersion })]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  )}
-                </td>
-                <td>{a.error ?? ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {s.attempts.map((a) => (
-        <AttemptDetails key={a.number} taskId={taskId} stepId={s.id} a={a} />
-      ))}
-    </>
-  );
-}
-
-/** The log and the workspace load only when opened, so a long task page does not poll every attempt. */
-function AttemptDetails({ taskId, stepId, a }: { taskId: string; stepId: string; a: Attempt }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [wsOpen, setWsOpen] = useState(false);
-  const live = a.state === "RUNNING" || a.state === "UNKNOWN";
-  return (
-    <>
-      <details className="attempt-details" onToggle={(e) => setWsOpen(e.currentTarget.open)}>
-        <summary>{t("tasks.wsShow", { n: a.number })}</summary>
-        {wsOpen && <AttemptWorkspace taskId={taskId} stepId={stepId} fence={a.fence} number={a.number} live={live} />}
-      </details>
-      <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary>{t("tasks.logShow", { n: a.number })}</summary>
-        {open && <AttemptLog taskId={taskId} stepId={stepId} fence={a.fence} number={a.number} live={live} />}
-      </details>
-    </>
   );
 }
 
@@ -387,25 +317,5 @@ function TaskApprovals({ taskId }: { taskId: string }) {
         </ul>
       )}
     </section>
-  );
-}
-
-/** AI CLI usage (KIN-79): total tokens, cost and turns; the token breakdown in the title. */
-function UsageValue({ u }: { u: AgentUsage }) {
-  const { t, i18n } = useTranslation();
-  const n = new Intl.NumberFormat(i18n.language);
-  const cost = new Intl.NumberFormat(i18n.language, { style: "currency", currency: "USD", maximumFractionDigits: 4 });
-  const tokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
-  return (
-    <span
-      title={t("tasks.usageTitle", {
-        input: n.format(u.inputTokens),
-        output: n.format(u.outputTokens),
-        cacheRead: n.format(u.cacheReadTokens),
-        cacheWrite: n.format(u.cacheWriteTokens),
-      })}
-    >
-      {t("tasks.usageValue", { tokens: n.format(tokens), cost: cost.format(u.costUsd), turns: n.format(u.turns) })}
-    </span>
   );
 }

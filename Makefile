@@ -15,7 +15,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 HAS_GO  := $(wildcard go.mod)
 HAS_WEB := $(wildcard web/package.json)
 
-.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
+.PHONY: help build docs docs-serve test test-hooks test-scripts test-budget test-pkg test-integration lint vuln lint-sh cover dev demo demo-clean gallery clean web-deps visual-build test-visual test-visual-quick test-visual-update test-visual-pull test-demo-flow demo-capture visual-browser docker release-snapshot
 
 # KIN-154: the demo's own data directory (never KINDEV_DATA_DIR); the binary refuses to remove one it did not seed.
 DEMO_DIR := data/demo
@@ -56,7 +56,7 @@ test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh,
 	scripts/visual.test.sh
 
 test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
-	go test -count=1 -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
+	go test -count=1 -v -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite
 
 test-pkg: ## fast loop for one package: make test-pkg P=./internal/runner/...
 	go test $(GO_RACE) -shuffle=on -count=1 $(P)
@@ -78,7 +78,12 @@ PW_ARGS ?=
 
 # PLAYWRIGHT_SKIP_BROWSER_GC: the browser cache is shared by every worktree and other Playwright installs; the
 # default install would delete the browser builds of other Playwright versions.
+# KIN-342: --with-deps runs apt-get update, which fails as a whole when one source does. GitHub's runner image brings
+# packages.microsoft.com, which sometimes answers 403 and which nothing here needs.
 visual-browser: web-deps ## install the pinned Chromium headless shell for the demo flow and capture (once per machine)
+ifneq ($(GITHUB_ACTIONS),)
+	grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+endif
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium $(if $(CI),--with-deps)
 
 # KIN-155/KIN-293: visual regression + axe suite (Playwright) over a fresh demo seed, in the same pinned container here
@@ -88,6 +93,7 @@ export SCREENS VARIANTS
 
 visual-build: web-deps ## web assets + the static Linux binary the visual container runs
 	npm --prefix web run build
+	npm --prefix web run build:gallery
 	CGO_ENABLED=0 GOOS=linux go build -ldflags "-X main.version=$(VERSION)" -o bin/visual/ai-platform ./cmd/ai-platform
 
 test-visual: visual-build ## screenshots of key screens x themes/widths/EN-RU/Mini App + axe, same result as CI
@@ -115,6 +121,16 @@ demo-capture: build visual-browser ## presentation kit: docs/demo/ screenshots +
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install ffmpeg
 	cd web && npx playwright test --config playwright.capture.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(CAPTURE_DIR); exit $$rc
 
+# KIN-294: the pictures of the documentation site, from a fresh pinned demo seed in data/docs-shots. What each picture
+# shows and which controls it numbers: web/e2e/docs/guide.ts.
+DOCS_SHOTS_DIR := data/docs-shots
+
+docs-screenshots: build visual-browser ## docs site pictures (EN/RU, light/dark) into docs/site/content/assets/screens; PW_ARGS="-g runner-add"
+	cd web && DOCS_SHOTS=write npx playwright test --config playwright.docs.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DOCS_SHOTS_DIR); exit $$rc
+
+test-docs-shots: build visual-browser ## every button and field the docs point at still exists (EN + RU, writes nothing)
+	cd web && npx playwright test --config playwright.docs.config.ts $(PW_ARGS); rc=$$?; cd .. && bin/ai-platform demo --remove --data-dir $(DOCS_SHOTS_DIR); exit $$rc
+
 test-visual-pull: ## copy the baselines the newest Visual run on dev re-recorded (or RUN=<run id>)
 	scripts/visual-baselines.sh $(RUN)
 
@@ -125,7 +141,7 @@ SHELLCHECK ?= shellcheck
 
 # CI must have shellcheck; locally it is optional.
 lint-sh: ## shellcheck the installer, the release script and the provisioning scripts (KIN-210)
-	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh && \
+	@if command -v $(SHELLCHECK) >/dev/null; then $(SHELLCHECK) install.sh scripts/next-version.sh scripts/release-notes.sh scripts/visual.sh scripts/visual-baselines.sh scripts/visual-report.sh && \
 	  $(SHELLCHECK) -s sh internal/provisioning/adapters/sshhost/scripts/*.sh; \
 	elif [ -n "$$CI" ]; then echo "shellcheck is missing"; exit 1; else echo "shellcheck not installed: skipped"; fi
 
@@ -167,6 +183,10 @@ demo-clean: ## remove the demo data directory (only one the demo seeded)
 	@if [ -x bin/ai-platform ]; then bin/ai-platform demo --remove --data-dir $(DEMO_DIR); \
 	else go run ./cmd/ai-platform demo --remove --data-dir $(DEMO_DIR); fi
 
+gallery: web-deps ## the UI's atoms in every state (development only, needs no server), on this worktree's port + 2
+	@echo "Atoms: http://localhost:$$(( $${KINDEV_PORT:-8080} + 2 ))/gallery.html"
+	cd web && npx vite --strictPort --port $$(( $${KINDEV_PORT:-8080} + 2 ))
+
 docs: ## documentation site (docs/site, MkDocs Material) into docs/site/build; once: pip install -r docs/site/requirements.txt
 	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs build --strict -f docs/site/mkdocs.yml
 
@@ -174,7 +194,7 @@ docs-serve: ## live preview of the documentation site on this worktree's port + 
 	NO_MKDOCS_2_WARNING=1 python3 -m mkdocs serve -f docs/site/mkdocs.yml -a 127.0.0.1:$$(( $${KINDEV_PORT:-8080} + 1 ))
 
 clean: ## remove build/test leftovers of this worktree (keeps data/ and .env)
-	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report docs/site/build
+	rm -rf bin/ dist/ coverage.* *.test *.out web/dist/app web/coverage web/test-results web/playwright-report web/build docs/site/build
 ifneq ($(COMPOSE_TEST),)
 	docker compose -f $(COMPOSE_TEST) down -v --remove-orphans 2>/dev/null || true
 endif

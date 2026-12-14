@@ -85,9 +85,22 @@ func (r *Repository) BlockerState(ctx context.Context, projectIDs []string, fail
 		return out, err
 	}
 
-	err = each(ctx, c, `SELECT `+planningCols+` FROM planning_runs WHERE `+activePlanning+` AND kind = 'plan'
+	// Not scanPlanningRun: every poll of an unchanged board comes here, and decoding the contexts (each card's whole
+	// text) was two fifths of its time (KIN-253).
+	err = each(ctx, c, `SELECT id, task_id, kind, state, agent, wait_reason, wait_detail, not_before, created_at
+		FROM planning_runs WHERE `+activePlanning+` AND kind = 'plan'
 		AND task_id IN (SELECT t.id FROM tasks t WHERE `+inProjects+`)`, func(rows *sql.Rows) error {
-		run, err := scanPlanningRun(rows)
+		var run domain.PlanningRun
+		var notBefore sql.NullString
+		var created string
+		err := rows.Scan(&run.ID, &run.TaskID, &run.Kind, &run.State, &run.Agent, &run.WaitReason, &run.WaitDetail,
+			&notBefore, &created)
+		if err == nil {
+			run.NotBefore, err = parseNullTS(notBefore)
+		}
+		if err == nil {
+			run.CreatedAt, err = parseTS(created)
+		}
 		out.Planning = append(out.Planning, run)
 		return err
 	}, ids...)

@@ -31,7 +31,7 @@ const pending: Runner = {
   capabilities: null,
 };
 
-describe("runners list (owner)", () => {
+describe("machines list (owner)", () => {
   it("adds a runner with a one-time token and an install hint without the token", async () => {
     const tokens: EnrollmentToken[] = [];
     server.use(
@@ -48,21 +48,19 @@ describe("runners list (owner)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container, client } = await renderApp("/runners");
+    const { container, client } = await renderApp("/machines");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Runners" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Machines" })).toBeInTheDocument();
     const row = (await screen.findByRole("link", { name: "wsl-box" })).closest("tr")!;
     expect(within(row).getByText("Waiting for approval")).toBeInTheDocument();
-    expect(within(row).getByText(FP)).toBeInTheDocument();
-    expect(within(row).getByText("linux/amd64")).toBeInTheDocument();
     const mac = within(screen.getByRole("main")).getByRole("link", { name: "mac-mini" }).closest("tr")!;
-    expect(within(mac).getByText("Approved")).toBeInTheDocument();
+    expect(within(mac).getByText("Never connected")).toBeInTheDocument(); // one status: its connection once approved
     expect(within(mac).getByText("Alpha")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(screen.getByRole("button", { name: "Add runner" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add runner" });
-    expect(within(dialog).getByRole("heading", { name: "Add runner" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Add machine" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add machine" });
+    expect(within(dialog).getByRole("heading", { name: "Add machine" })).toHaveFocus();
     expect(await within(dialog).findByText(TOKEN)).toBeInTheDocument();
     expect(within(dialog).getByText(/runner --server http:\/\/localhost:3000$/).textContent).not.toContain(TOKEN); // never on the command line
     await expectAccessible(container);
@@ -84,7 +82,7 @@ describe("runners list (owner)", () => {
       http.get("/api/runners/enrollment-tokens", () => json([{ id: "t1", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-24T10:10:00Z" }])),
       http.post("/api/runners/enrollment-tokens/t1/revoke", () => json({ error: "validation", message: "token_not_pending", field: "token" }, 422)),
     );
-    await renderApp("/runners");
+    await renderApp("/machines");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Revoke" }));
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Revoke" }));
@@ -97,23 +95,23 @@ describe("runners list (owner)", () => {
       http.get("/api/runners", () => json([])),
       http.get("/api/runners/enrollment-tokens", () => json([])),
     );
-    const { container } = await renderApp("/runners", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Раннеры" })).toBeInTheDocument();
-    expect(await screen.findByText("Раннеров пока нет")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Добавить раннер" })).toBeInTheDocument();
+    const { container } = await renderApp("/machines", "ru");
+    expect(await screen.findByRole("heading", { level: 1, name: "Машины" })).toBeInTheDocument();
+    expect(await screen.findByText("Машин пока нет")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Добавить машину" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
   it("is not offered to other users", async () => {
     const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
     server.use(http.get("/api/auth/me", () => json(member)));
-    await renderApp("/runners");
-    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Runners" })).not.toBeInTheDocument();
+    await renderApp("/machines");
+    expect(await screen.findByRole("heading", { name: "Only for the Owner" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Machines" })).not.toBeInTheDocument();
   });
 });
 
-describe("runner card (owner)", () => {
+describe("a machine's approval and access (owner)", () => {
   it("shows the fingerprint to verify and approves with explicit projects", async () => {
     let runner = pending;
     let approved: unknown;
@@ -131,23 +129,25 @@ describe("runner card (owner)", () => {
         return json(runner);
       }),
     );
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1");
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 1, name: "wsl-box" })).toBeInTheDocument();
-    const verify = screen.getByRole("region", { name: "Verify the fingerprint" });
+    const verify = await screen.findByRole("region", { name: "Verify the fingerprint" });
     expect(within(verify).getByText(FP)).toBeInTheDocument();
     expect(within(verify).getByText("ai-runner fingerprint")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(screen.getByRole("button", { name: "Approve runner" }));
+    await user.click(screen.getByRole("button", { name: "Approve machine" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose at least one project.");
     expect(screen.getByRole("checkbox", { name: "Alpha" })).toHaveFocus();
     await user.click(screen.getByRole("checkbox", { name: "Beta" }));
-    await user.click(screen.getByRole("button", { name: "Approve runner" }));
+    await user.click(screen.getByRole("button", { name: "Approve machine" }));
     await expectStatus("wsl-box is approved.");
     expect(approved).toEqual({ projectIds: ["p2"] });
-    expect(screen.getByText("Approved")).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Beta" })).toBeChecked();
+    expect(screen.getByText("Never connected")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Verify the fingerprint" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Access and details" }));
+    expect(await screen.findByRole("checkbox", { name: "Beta" })).toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "Disable" }));
     await user.click(within(screen.getByRole("alertdialog", { name: "Disable wsl-box?" })).getByRole("button", { name: "Disable" }));
@@ -166,20 +166,20 @@ describe("runner card (owner)", () => {
         return json(runner);
       }),
     );
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Revoke" }));
     const dialog = screen.getByRole("alertdialog", { name: "Revoke wsl-box?" });
     await user.click(within(dialog).getByRole("button", { name: "Revoke" }));
     await expectStatus("wsl-box is revoked.");
     expect(screen.getByText(/can never connect again/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve runner" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve machine" })).not.toBeInTheDocument();
   });
 
   it("shows not found for an unknown runner", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/runners/zz", () => apiError(404, "not_found")));
-    await renderApp("/runners/zz");
-    expect(await screen.findByRole("heading", { name: "Runner not found" })).toBeInTheDocument();
+    await renderApp("/machines/zz");
+    expect(await screen.findByRole("heading", { name: "Machine not found" })).toBeInTheDocument();
   });
 });
 
@@ -211,7 +211,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
         return json(current);
       }),
     );
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=limits");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Parallel steps" });
     expect(within(section).getByText("--max-parallel-steps 4")).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
       http.get("/api/runners/r1", () => json({ ...approved, capabilities: { ...approved.capabilities!, maxParallelSteps: 0 },
         effectiveMaxParallelSteps: 0 })),
     );
-    await renderApp("/runners/r1", "ru");
+    await renderApp("/machines/r1?tab=limits", "ru");
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
     expect(within(section).getByRole("spinbutton", { name: "Лимит владельца" })).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe("runner local seed repositories (KIN-167)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(seeded)),
     );
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=access");
     const section = await screen.findByRole("region", { name: "Capabilities" });
     const list = within(section).getByRole("list", { name: "Local seed repositories" });
     expect(within(list).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["acme/api", "acme/web"]);
@@ -280,7 +280,7 @@ describe("runner local seed repositories (KIN-167)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json({ ...seeded, capabilities: { ...seeded.capabilities!, seededRepos: [] } })),
     );
-    await renderApp("/runners/r1", "ru");
+    await renderApp("/machines/r1?tab=access", "ru");
     const section = await screen.findByRole("region", { name: "Возможности" });
     expect(within(section).getByText("Локальные копии репозиториев")).toBeInTheDocument();
     expect(within(section).getByText(/Нет: репозитории клонируются с GitHub/)).toBeInTheDocument();
@@ -302,10 +302,10 @@ describe("runner terminal capability (KIN-138)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json({ ...online, capabilities: { ...online.capabilities!, terminal: true } })),
     );
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=access");
     const section = await screen.findByRole("region", { name: "Capabilities" });
     expect(within(section).getByText("Terminal")).toBeInTheDocument();
-    expect(within(section).getByText("Allowed on the runner host")).toBeInTheDocument();
+    expect(within(section).getByText("Allowed on the machine")).toBeInTheDocument();
     expect(within(section).getByText("--allow-terminal", { selector: "code" }).parentElement).toHaveTextContent(
       "only the runner's own --allow-terminal flag changes this",
     );
@@ -320,7 +320,7 @@ describe("runner terminal capability (KIN-138)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(online)),
     );
-    await renderApp("/runners/r1", "ru");
+    await renderApp("/machines/r1?tab=access", "ru");
     expect(await screen.findByText("Выключен")).toBeInTheDocument();
     expect(screen.getByText("Терминал")).toBeInTheDocument();
   });
@@ -352,7 +352,7 @@ describe("runner terminal sessions (KIN-139)", () => {
         return new Response(null, { status: 204 });
       }),
     );
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=access");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Terminal sessions" });
     expect(await within(section).findByText(/owner from 203\.0\.113\.7/)).toBeInTheDocument();
@@ -365,7 +365,7 @@ describe("runner terminal sessions (KIN-139)", () => {
     await user.click(within(dialog).getByRole("button", { name: "End session" }));
     await expectStatus("Terminal session ended");
     expect(killed).toBe("S1");
-    expect(await within(section).findByText("No terminal session is open on this runner.")).toBeInTheDocument();
+    expect(await within(section).findByText("No terminal session is open on this machine.")).toBeInTheDocument();
   });
 
   it("speaks Russian", async () => {
@@ -374,8 +374,8 @@ describe("runner terminal sessions (KIN-139)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(online)),
     );
-    await renderApp("/runners/r1", "ru");
-    expect(await screen.findByText("На этом раннере нет открытых сессий терминала.")).toBeInTheDocument();
+    await renderApp("/machines/r1?tab=access", "ru");
+    expect(await screen.findByText("На этой машине нет открытых сессий терминала.")).toBeInTheDocument();
     expect(screen.queryByText("Записи")).toBeNull();
   });
 });
@@ -400,13 +400,13 @@ describe("runner page layout (KIN-181)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(runner)),
     );
-    const { container } = await renderApp("/runners/r1", "ru");
+    const { container } = await renderApp("/machines/r1?tab=access", "ru");
     const caps = await screen.findByRole("region", { name: "Возможности" });
     expect(flagsIn(caps)).toEqual(["--allow-terminal", "--repo-seed"]);
     expect(within(caps).getByText(/меняется только флагом/).textContent).toContain("флагом --allow-terminal на самом раннере");
-    const parallel = screen.getByRole("region", { name: "Параллельные шаги" });
-    expect(flagsIn(parallel)).toEqual(["--max-parallel-steps"]);
-    expect(flagsIn(screen.getByRole("region", { name: "Терминал раннера" }))).toEqual(["--allow-terminal"]);
+    expect(flagsIn(screen.getByRole("region", { name: "Терминал машины" }))).toEqual(["--allow-terminal"]);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Лимиты и политика" }));
+    expect(flagsIn(await screen.findByRole("region", { name: "Параллельные шаги" }))).toEqual(["--max-parallel-steps"]);
     await expectAccessible(container);
   });
 
@@ -416,7 +416,7 @@ describe("runner page layout (KIN-181)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(runner)),
     );
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=limits");
     const parallel = await screen.findByRole("region", { name: "Parallel steps" });
     expect(parallel).toHaveClass("card");
     expect(parallel.querySelector(".card")).toBeNull(); // no card nested in the card
@@ -429,10 +429,10 @@ describe("runner page layout (KIN-181)", () => {
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(runner)),
     );
-    await renderApp("/runners/r1");
-    expect(await screen.findByRole("heading", { level: 2, name: "Projects this runner may work on" })).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Projects this runner may work on" })).toBeInTheDocument();
-    const access = screen.getByRole("region", { name: "Runner access" });
+    await renderApp("/machines/r1?tab=access");
+    expect(await screen.findByRole("heading", { level: 2, name: "Projects this machine may work on" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Projects this machine may work on" })).toBeInTheDocument();
+    const access = screen.getByRole("region", { name: "Turn off or revoke" });
     expect(access).toHaveClass("card");
     expect(within(access).getByRole("button", { name: "Disable" })).toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Revoke" })).toBeInTheDocument();

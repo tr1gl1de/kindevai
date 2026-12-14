@@ -81,13 +81,13 @@ describe("agent queue page", () => {
     expect(a).toHaveTextContent("Number 1 in the start order");
     expect(a).toHaveTextContent("Priority: Critical");
     expect(a).toHaveTextContent("PAY-3");
-    expect(a).toHaveTextContent("All suitable runners are busy");
+    expect(a).toHaveTextContent("All suitable machines are busy");
     expect(a).not.toHaveTextContent("every runner is at its limit"); // the reason already says it
     expect(a).toHaveTextContent("Estimate: starts in about 38 min, done in about 1 hr 16 min");
     expect(b).toHaveTextContent("Starts next");
     expect(b).not.toHaveTextContent("Priority"); // normal has no badge
     expect(b).toHaveTextContent("No estimate");
-    expect(c).toHaveTextContent("No runner can do this work");
+    expect(c).toHaveTextContent("No machine can do this work");
     expect(c).toHaveTextContent("no runner has: gpu");
 
     const onHold = await part(/^On hold/);
@@ -101,13 +101,13 @@ describe("agent queue page", () => {
   it("groups by runner and keeps work no runner can take in sight", async () => {
     serve();
     const { container } = await renderApp("/queues");
-    await userEvent.setup().click(await screen.findByRole("radio", { name: "Runner" }));
+    await userEvent.setup().click(await screen.findByRole("radio", { name: "Machine" }));
     const build = await part(/^build-01/);
     expect(build).toHaveTextContent("Online");
     expect(build).toHaveTextContent("1 of 2 slots busy");
     expect(titles(build)).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);
     expect(await part(/^gpu-lab/)).toHaveTextContent("1 running, no limit");
-    expect(titles(await part(/^No runner yet/))).toEqual(["GPU benchmark"]);
+    expect(titles(await part(/^No machine yet/))).toEqual(["GPU benchmark"]);
     expect(titles(await part(/^On hold/))).toEqual(["Encrypt fingerprints"]);
     await expectAccessible(container);
   });
@@ -123,7 +123,7 @@ describe("agent queue page", () => {
   it("gives a member no host names", async () => {
     serve({ ...queues, runners: queues.runners.map((r) => ({ ...r, name: "" })) }, { ...owner, id: "u2", login: "bob", role: "user" });
     const { container } = await renderApp("/queues?view=runners");
-    expect((await screen.findAllByRole("region", { name: /^Runner runner/ })).length).toBe(2);
+    expect((await screen.findAllByRole("region", { name: /^Machine runner/ })).length).toBe(2);
     expect(container).not.toHaveTextContent("build-01");
   });
 
@@ -149,18 +149,18 @@ describe("agent queue page", () => {
     await renderApp("/queues", "ru");
     const next = await part(/^Следующие/);
     expect(within(next).getAllByRole("article")[0]).toHaveTextContent("Оценка: начало примерно через 38 мин, окончание через 1 ч 16 мин");
-    expect(next).toHaveTextContent("Все подходящие раннеры заняты");
+    expect(next).toHaveTextContent("Все подходящие машины заняты");
   });
 });
 
-describe("the runner page's Work section", () => {
+describe("the machine page's Work tab", () => {
   it("shows what the machine does and what waits for it", async () => {
     serve();
     server.use(http.get("/api/runners/:id", () =>
       json<Runner>({ id: "runner-one", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "build-01", os: "linux", arch: "amd64",
         version: "0.1.0", enrolledAt: since, approvedAt: since, disabledAt: null, revokedAt: null, lastSeenAt: since, projects: [],
         availability: "online", lastHeartbeatAt: since, capabilities: null })));
-    await renderApp("/runners/runner-one");
+    await renderApp("/machines/runner-one?tab=work");
     const work = await screen.findByRole("region", { name: "Work" });
     expect(await within(work).findByText("1 of 2 slots busy")).toBeInTheDocument();
     expect(titles(work)).toEqual(["Add Apple Pay", "3-D Secure challenge", "Alert on lag"]);

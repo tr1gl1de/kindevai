@@ -7,8 +7,9 @@ import { errorMessage } from "../../ui/errors";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
-import { formatBytes } from "../../ui/format";
+import { formatBytes, formatDay } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
+import { Progress } from "../../ui/Progress";
 import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, useDeleteSentAttachment, type Upload } from "./api";
 
 /**
@@ -210,13 +211,13 @@ export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
               <span className="attachment-name">{i.name}</span>
               <span className="muted">{formatBytes(i.size, i18n.language)} · {i.attachment ? kindLabel(t, i.attachment.kind) : i.type || t("planDiscussion.attachments.unknownType")}</span>
               {(i.upload ?? i.file) && (
-                <progress max={1} value={i.progress} aria-label={t("planDiscussion.attachments.uploading", { name: i.name })} />
+                <Progress active={!i.attachment && !i.error} value={i.progress} aria-label={t("planDiscussion.attachments.uploading", { name: i.name })} />
               )}
               {(i.error || i.removeFailed) && <span className="field-error" role="alert">{itemError(t, i, i18n.language)}</span>}
-              <button type="button" className="button subtle" disabled={disabled || i.removing} onClick={() => onRemove(i.key)}
+              <Button variant="ghost" disabled={disabled || i.removing} onClick={() => onRemove(i.key)}
                 aria-label={t("planDiscussion.attachments.remove", { name: i.name })}>
                 {t("planDiscussion.attachments.removeShort")}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -252,6 +253,9 @@ export function MessageAttachments({ taskId, files, canDelete }: { taskId: strin
               {a.kind === "image" && <img src={url} alt={a.name} loading="lazy" className="attachment-thumb" />}
               <a href={url} download={a.name} className="attachment-name">{a.name}</a>
               <span className="muted">{meta}</span>
+              {a.keepUntil && (
+                <span className="muted">{t("planDiscussion.attachments.keptUntil", { date: formatDay(a.keepUntil, i18n.language) })}</span>
+              )}
               {canDelete && (
                 <Button variant="danger" size="sm" aria-label={t("planDiscussion.attachments.deleteName", { name: a.name })}
                   onClick={() => setConfirming(a)}>

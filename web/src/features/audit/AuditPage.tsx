@@ -1,14 +1,16 @@
 import type { TFunction } from "i18next";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link } from "react-router";
 import type { AuditEvent, AuditFilter, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
-import { DataTable, LIST_CARDS_BELOW, type Column } from "../../ui/DataTable";
-import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { DataTable, DENSE_LIST_BELOW, type Column } from "../../ui/DataTable";
+import { SelectField } from "../../ui/Field";
+import { EmptyState, ErrorState, PageHeading } from "../../ui/feedback";
+import { FilterBar, FilterText } from "../../ui/FilterBar";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
+import { useUrlParams } from "../../ui/useUrlParams";
 import { useProjects } from "../projects/api";
 import { useAuditEvents, useAuditKinds } from "./api";
 import { actorLabel, kindLabel, reasonLabel, type AuditNames } from "./kinds";
@@ -55,7 +57,14 @@ function toFilter(d: Draft): AuditFilter {
 /** Owner-only, read-only view of the append-only audit log with filters and "load more" pagination. */
 export function AuditPage() {
   const { t, i18n } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
+  const change = (patch: Partial<Draft>) =>
+    changeParams((p) => {
+      for (const [f, v] of Object.entries(patch)) {
+        if (v) p.set(f, v);
+        else p.delete(f);
+      }
+    });
   const applied = useMemo(() => readDraft(params), [params]);
   const filter = useMemo(() => toFilter(applied), [applied]);
   const events = useAuditEvents(filter);
@@ -77,16 +86,7 @@ export function AuditPage() {
       <p className="muted">
         {t("audit.intro")} <Link to="/audit/review">{t("audit.reviewLink")}</Link>
       </p>
-      <Filters
-        initial={applied}
-        projects={projects.data ?? []}
-        onApply={(d) => {
-          const next = new URLSearchParams();
-          for (const f of FIELDS) if (d[f].trim()) next.set(f, d[f].trim());
-          setParams(next);
-        }}
-        onReset={filtered ? () => setParams(new URLSearchParams()) : undefined}
-      />
+      <Filters applied={applied} projects={projects.data ?? []} onChange={change} />
       {events.isPending && <Skeleton variant="table" columns={4} rows={8} />}
       {events.isError && <ErrorState message={errorMessage(t, events.error)} onRetry={() => void events.refetch()} />}
       {events.isSuccess && rows.length === 0 && (
@@ -102,7 +102,7 @@ export function AuditPage() {
             columns={columns}
             rows={rows}
             rowKey={(e) => String(e.id)}
-            cardsBelow={LIST_CARDS_BELOW}
+            listBelow={DENSE_LIST_BELOW}
             details={{
               label: t("audit.details"),
               name: (e) => kindLabel(t, e.kind),
@@ -126,59 +126,29 @@ export function AuditPage() {
   );
 }
 
-function Filters({
-  initial,
-  projects,
-  onApply,
-  onReset,
-}: {
-  initial: Draft;
-  projects: Project[];
-  onApply: (d: Draft) => void;
-  onReset?: () => void;
-}) {
+function Filters({ applied, projects, onChange }: { applied: Draft; projects: Project[]; onChange: (patch: Partial<Draft>) => void }) {
   const { t } = useTranslation();
   const kinds = useAuditKinds();
-  const [draft, setDraft] = useState(initial);
-  const [toError, setToError] = useState<string>();
-  // The URL is the applied filter: Back/Forward, a shared link or the nav link replace what the form shows.
-  const [shown, setShown] = useState(initial);
-  if (shown !== initial) {
-    setShown(initial);
-    setDraft(initial);
-    setToError(undefined);
-  }
-  const toRef = useRef<HTMLInputElement>(null);
-  const set = (f: keyof Draft) => (e: { target: { value: string } }) => {
-    setDraft((d) => ({ ...d, [f]: e.target.value }));
-    if (f === "from" || f === "to") setToError(undefined);
-  };
-
-  function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
-    if (draft.from && draft.to && draft.to < draft.from) {
-      setToError(t("audit.toBeforeFrom"));
-      toRef.current?.focus();
-      return;
+  // An end before the start waits here with its error instead of emptying the list; the URL keeps the last good range.
+  const [inverted, setInverted] = useState<{ from: string; to: string; applied: Draft } | null>(null);
+  const range = inverted?.applied === applied ? inverted : applied;
+  const setDate = (patch: { from?: string; to?: string }) => {
+    const next = { from: range.from, to: range.to, ...patch };
+    if (next.from && next.to && next.to < next.from) setInverted({ ...next, applied });
+    else {
+      setInverted(null);
+      onChange(next);
     }
-    onApply(draft);
-  }
-
+  };
   // A kind from the URL that is not (yet) in the list stays selectable.
-  const kindOptions = [...new Set([...(kinds.data ?? []), ...(draft.kind ? [draft.kind] : [])])].sort();
+  const kindOptions = [...new Set([...(kinds.data ?? []), ...(applied.kind ? [applied.kind] : [])])].sort();
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("audit.filters")} className="card form-card filters">
-      <FormAlert message={toError ? t("form.summary", { count: 1 }) : undefined} />
-      <TextField
-        label={t("audit.actor")}
-        hint={t("audit.actorHint")}
-        autoCapitalize="none"
-        autoComplete="off"
-        spellCheck={false}
-        value={draft.actor}
-        onChange={set("actor")}
-      />
-      <SelectField label={t("audit.project")} value={draft.project} onChange={set("project")}>
+    <FilterBar
+      label={t("audit.filters")}
+      active={FIELDS.filter((f) => applied[f]).length}
+      onClear={() => onChange({ actor: "", project: "", kind: "", from: "", to: "" })}
+    >
+      <SelectField label={t("audit.project")} measure="short" value={applied.project} onChange={(e) => onChange({ project: e.target.value })}>
         <option value="">{t("audit.allProjects")}</option>
         {projects.map((p) => (
           <option key={p.id} value={p.id}>
@@ -186,7 +156,7 @@ function Filters({
           </option>
         ))}
       </SelectField>
-      <SelectField label={t("audit.kind")} value={draft.kind} onChange={set("kind")}>
+      <SelectField label={t("audit.kind")} measure="short" value={applied.kind} onChange={(e) => onChange({ kind: e.target.value })}>
         <option value="">{t("audit.allKinds")}</option>
         {kindOptions.map((k) => (
           <option key={k} value={k}>
@@ -194,19 +164,10 @@ function Filters({
           </option>
         ))}
       </SelectField>
-      <TextField label={t("audit.from")} type="date" value={draft.from} max={draft.to || undefined} onChange={set("from")} />
-      <TextField ref={toRef} label={t("audit.to")} type="date" value={draft.to} min={draft.from || undefined} error={toError} onChange={set("to")} />
-      <div className="form-actions">
-        <Button type="submit" variant="primary">
-          {t("audit.apply")}
-        </Button>
-        {onReset && (
-          <Button variant="ghost" onClick={onReset}>
-            {t("audit.reset")}
-          </Button>
-        )}
-      </div>
-    </form>
+      <FilterText label={t("audit.actor")} placeholder={t("audit.actorHint")} autoCapitalize="none" spellCheck={false} value={applied.actor} onChange={(actor) => onChange({ actor })} />
+      <FilterText label={t("audit.from")} type="date" max={range.to || undefined} value={range.from} onChange={(from) => setDate({ from })} />
+      <FilterText label={t("audit.to")} type="date" min={range.from || undefined} value={range.to} error={range === applied ? undefined : t("audit.toBeforeFrom")} onChange={(to) => setDate({ to })} />
+    </FilterBar>
   );
 }
 
@@ -214,13 +175,14 @@ type T = TFunction;
 
 /**
  * The log's columns: when, what, who and where; the recorded facts open under the row (KIN-268), so the log fits its
- * column without sideways scrolling. On phones each event is a card (DataTable, KIN-163).
+ * column without sideways scrolling. On phones each event is a list row (DataTable, KIN-270).
  */
 function eventColumns(t: T, lang: string, projectNames: Map<string, string>, names: AuditNames): Column<AuditEvent>[] {
   return [
-    { key: "time", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
+    { key: "time", inList: "facts", header: t("audit.time"), className: "cell-nowrap", render: (e) => <time dateTime={e.at}>{formatDateTime(e.at, lang)}</time> },
     {
       key: "kind",
+      inList: "title",
       header: t("audit.kind"),
       render: (e) => (
         <>
@@ -231,6 +193,7 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>, nam
     },
     {
       key: "actor",
+      inList: "facts",
       header: t("audit.actor"),
       // A runner by name; its ID stays on hover (KIN-204).
       render: (e) => (e.actor.type === "runner" ? <span title={e.actor.id}>{actorLabel(t, e.actor, names)}</span> : actorLabel(t, e.actor)),
@@ -248,7 +211,7 @@ function eventColumns(t: T, lang: string, projectNames: Map<string, string>, nam
 /** Detail keys that hold the id of a nameable object (KIN-204). */
 const REF_KEYS: Record<string, RefType> = { runnerId: "runner", taskId: "task", approvalId: "approval" };
 type RefType = "runner" | "task" | "approval";
-const REF_PATH: Record<RefType, string> = { runner: "/runners/", task: "/tasks/", approval: "/approvals/" };
+const REF_PATH: Record<RefType, string> = { runner: "/machines/", task: "/tasks/", approval: "/approvals/" };
 /** Detail keys with a translated name; others show as recorded. */
 const DETAIL_KEYS = new Set(["reason", "runnerId", "taskId", "approvalId"]);
 

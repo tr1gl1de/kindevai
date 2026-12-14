@@ -30,8 +30,8 @@ export const heroes: Hero[] = [
     key: "overview",
     path: () => "/",
     caption: {
-      en: "Tasks done, pull requests merged and agent hours at a glance",
-      ru: "Выполненные задачи, влитые PR и часы агентов — на одном экране",
+      en: "What needs you, what runs now and what is done, on one screen",
+      ru: "Что ждёт вас, что в работе и что уже готово — на одном экране",
     },
   },
   {
@@ -44,7 +44,7 @@ export const heroes: Hero[] = [
   },
   {
     key: "runner-limits",
-    path: (ids) => `/runners/${ids.runner}`,
+    path: (ids) => `/machines/${ids.runner}?tab=limits`,
     scrollTo: { en: "CLI limits", ru: "Лимиты CLI" },
     caption: {
       en: "Your machines run the AI CLIs on your own subscriptions, limits in view",
@@ -56,7 +56,7 @@ export const heroes: Hero[] = [
     path: () => "/approvals",
     caption: {
       en: "Risky changes wait for your approval",
-      ru: "Рискованные изменения ждут вашего согласования",
+      ru: "Рискованные изменения ждут вашего одобрения",
     },
   },
 ];
@@ -67,7 +67,7 @@ export const miniApp = {
   paths: [() => "/", (ids: CaptureIds) => `/tasks/${ids.mergedTask}`],
   caption: {
     en: "Tasks and approvals in Telegram, as a Mini App",
-    ru: "Задачи и согласования — в Telegram, в Mini App",
+    ru: "Задачи и решения — в Telegram, в Mini App",
   } satisfies Text,
 };
 

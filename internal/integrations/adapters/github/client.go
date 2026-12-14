@@ -618,9 +618,20 @@ func (c *Client) prune(now time.Time) {
 	}
 }
 
+// refusedAt is the failed read; when GitHub refused access it also says at which step (KIN-319). The panel puts the step
+// into words (github.step_<step>).
+func refusedAt(step string, err error) domain.SyncResult {
+	res := result(err)
+	if errors.Is(err, domain.ErrGitHubForbidden) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
+		res.Detail += ", step: " + step
+	}
+	return domain.SyncResult{CheckResult: res}
+}
+
 // ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
-// reads the default branch and whether main/master exist and are protected by a ruleset or branch protection.
-func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name string) domain.SyncResult {
+// reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
+// the integration branch exists.
+func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, owner, name, branch string) domain.SyncResult {
 	jwt, err := AppJWT(creds, c.now())
 	if err != nil {
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "bad_key"}}
@@ -630,29 +641,43 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	}
 	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/installation", jwt, nil, &inst, http.StatusOK, http.StatusNotFound)
 	if err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("installation", err)
 	}
 	if code == http.StatusNotFound || inst.ID == 0 {
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed", Detail: "the App is not installed on the repository"}}
 	}
 	tok, err := c.InstallationToken(ctx, creds, inst.ID, name)
 	if err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("token", err)
 	}
 	var repo struct {
 		DefaultBranch string `json:"default_branch"`
+		Description   string `json:"description"`
+		Private       *bool  `json:"private"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name), tok.Reveal(), nil, &repo, http.StatusOK); err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("repository", err)
 	}
-	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch}
+	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch, Description: repo.Description}
+	if repo.Private != nil {
+		public := !*repo.Private
+		state.Public = &public
+	}
 	for _, b := range (domain.Repository{}).ProtectedBranches() {
 		bp, offered, err := c.branchProtection(ctx, tok, owner, name, b)
 		if err != nil {
-			return domain.SyncResult{CheckResult: result(err)}
+			return refusedAt("rules", err)
 		}
 		state.Branches = append(state.Branches, bp)
 		state.NoBranchRules = state.NoBranchRules || !offered
+	}
+	if branch != "" {
+		code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), tok.Reveal(), nil, nil,
+			http.StatusOK, http.StatusNotFound)
+		if err != nil {
+			return refusedAt("branch", err)
+		}
+		state.BranchMissing = code == http.StatusNotFound
 	}
 	st, _ := state.Protection()
 	return domain.SyncResult{CheckResult: domain.CheckResult{OK: true, Detail: string(st)}, State: state}

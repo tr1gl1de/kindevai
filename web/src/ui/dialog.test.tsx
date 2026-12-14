@@ -1,0 +1,177 @@
+// KIN-270: one modal on the native <dialog>: the browser keeps the focus inside and the page inert (checked in a real
+// browser by e2e/ui-components.e2e.ts); here: what the component itself promises.
+import { act, createEvent, fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useRef, useState } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { expectAccessible, renderWithI18n } from "../test/render";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { Dialog } from "./Dialog";
+import { NotifyProvider, useNotify } from "./notify";
+
+function Page({ onClose, withField = false }: { onClose?: () => void; withField?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const notify = useNotify();
+  const close = () => {
+    onClose?.();
+    setOpen(false);
+  };
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      {open && (
+        <Dialog title="Rename" onClose={close} initialFocus={withField ? field : undefined}>
+          <label>
+            Name <input ref={field} />
+          </label>
+          <input type="file" aria-label="Picture" />
+          <button type="button" onClick={() => notify("Copied.")}>
+            Copy
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              notify("Saved.");
+              close();
+            }}
+          >
+            Save
+          </button>
+        </Dialog>
+      )}
+    </>
+  );
+}
+const show = async (props = {}) => {
+  const view = await renderWithI18n(
+    <NotifyProvider>
+      <Page {...props} />
+    </NotifyProvider>,
+  );
+  const user = userEvent.setup();
+  const opener = screen.getByRole("button", { name: "Open" });
+  await user.click(opener);
+  return { ...view, user, opener };
+};
+
+describe("Dialog", () => {
+  it("is a native modal named by its title, with the focus on the title", async () => {
+    const modal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
+    await show();
+    const dialog = screen.getByRole("dialog", { name: "Rename" });
+    expect(dialog).toBeInstanceOf(HTMLDialogElement);
+    expect(dialog).toHaveAttribute("open");
+    expect(modal).toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "Rename" })).toHaveFocus();
+    await expectAccessible(document.body);
+    modal.mockRestore();
+  });
+
+  it("starts the focus where it is told to", async () => {
+    await show({ withField: true });
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+  });
+
+  it("closes with Escape and gives the focus back", async () => {
+    const onClose = vi.fn<() => void>();
+    const { user, opener } = await show({ onClose });
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+
+  it("stays open when a file picker inside it is cancelled", async () => {
+    const onClose = vi.fn<() => void>();
+    await show({ onClose });
+    const picker = screen.getByLabelText("Picture");
+    fireEvent(picker, createEvent("cancel", picker, { bubbles: true }));
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("reports a close the browser made itself", async () => {
+    const onClose = vi.fn<() => void>();
+    await show({ onClose });
+    // Chrome closes a dialog on the second Escape in a row without asking (no cancel event).
+    await act(async () => {
+      screen.getByRole<HTMLDialogElement>("dialog").close();
+      await Promise.resolve();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows messages inside itself, and on the page once it is closed", async () => {
+    const { user } = await show();
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Copy" }));
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Copied.");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Saved.");
+  });
+});
+
+describe("a confirmation over a dialog", () => {
+  function Nested() {
+    const [asking, setAsking] = useState(false);
+    return (
+      <Dialog title="File" onClose={() => {}}>
+        <button type="button" onClick={() => setAsking(true)}>
+          Delete
+        </button>
+        {asking && (
+          <ConfirmDialog title="Delete it?" text="It cannot be undone." confirmLabel="Delete file" cancelLabel="Keep"
+            onConfirm={() => {}} onCancel={() => setAsking(false)} />
+        )}
+      </Dialog>
+    );
+  }
+
+  it("takes Escape for itself and returns the focus into the dialog below", async () => {
+    await renderWithI18n(<Nested />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    const confirm = screen.getByRole("alertdialog", { name: "Delete it?" });
+    expect(confirm).toHaveAccessibleDescription("It cannot be undone.");
+    expect(within(confirm).getByRole("button", { name: "Keep" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "File" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
+  });
+
+  it("returns the focus past a dialog that closed together with the one on it (KIN-315)", async () => {
+    function Stack() {
+      const [open, setOpen] = useState(0);
+      return (
+        <>
+          <h1 className="page-heading" tabIndex={-1}>
+            Page
+          </h1>
+          <button type="button" onClick={() => setOpen(1)}>Change</button>
+          {open > 0 && (
+            <Dialog title="Form" onClose={() => setOpen(0)}>
+              <button type="button" onClick={() => setOpen(2)}>Save</button>
+            </Dialog>
+          )}
+          {open > 1 && (
+            <Dialog title="Is it you?" onClose={() => setOpen(1)}>
+              <button type="button" onClick={() => setOpen(0)}>Yes</button>
+            </Dialog>
+          )}
+        </>
+      );
+    }
+    await renderWithI18n(
+      <NotifyProvider>
+        <Stack />
+      </NotifyProvider>,
+    );
+    const user = userEvent.setup();
+    for (const name of ["Change", "Save", "Yes"]) await user.click(screen.getByRole("button", { name }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
+  });
+});

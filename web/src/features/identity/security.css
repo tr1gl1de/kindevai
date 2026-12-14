@@ -1,24 +1,24 @@
 /* KIN-151: account Security page — passkeys, Telegram and password as cards in sign-in order (brand tokens only). */
 .security-intro {
   color: var(--muted);
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
 }
 .security-page > .card + .card {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .passkey-list {
   list-style: none;
-  margin: var(--space) 0 0;
+  margin: var(--space-16) 0 0;
   padding: 0;
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .passkey-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: start;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -29,7 +29,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--primary);
   color: var(--primary-text);
 }
@@ -40,20 +40,20 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .passkey-name {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 .passkey-meta {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
 .passkey-warning {
-  margin: 8px 0 0;
+  margin: var(--space-8) 0 0;
   color: var(--danger);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -61,12 +61,12 @@
 .passkey-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
   justify-content: flex-end;
 }
 .security-remove {
-  margin-top: var(--space);
-  padding-top: var(--space);
+  margin-top: var(--space-16);
+  padding-top: var(--space-16);
   border-top: 1px solid var(--border);
 }
 /* Phones: the actions move under the passkey, full width of the row. */
@@ -82,10 +82,10 @@
 /* KIN-176: active sessions — the same row rhythm as passkeys; a quiet glyph (one Honey per view stays on passkeys). */
 .session-list {
   list-style: none;
-  margin: var(--space) 0 0;
+  margin: var(--space-16) 0 0;
   padding: 0;
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .session-list:focus-visible {
   outline: 2px solid var(--focus);
@@ -94,9 +94,9 @@
 .session-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 12px;
+  gap: var(--space-12);
   align-items: start;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -110,7 +110,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
@@ -122,14 +122,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .session-name {
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 .session-meta {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
   color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
@@ -140,7 +140,7 @@
 }
 .session-only,
 .session-hint {
-  margin: 12px 0 0;
+  margin: var(--space-12) 0 0;
 }
 .session-hint {
   color: var(--muted);

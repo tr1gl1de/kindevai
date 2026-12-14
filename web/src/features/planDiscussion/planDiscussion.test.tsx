@@ -16,6 +16,7 @@ import type {
 } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { lookAtThePage } from "../../test/time";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
@@ -231,7 +232,7 @@ describe("plan discussion on the task page", () => {
     expect(await within(panel).findByText("Split the API step in two")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Message to the AI")).not.toBeInTheDocument();
     expect(within(panel).getByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
-    expect(within(panel).getByText("Waiting for a runner")).toBeInTheDocument(); // queued: the runner may be offline
+    expect(within(panel).getByText("Waiting for a machine")).toBeInTheDocument(); // queued: the runner may be offline
     expect(within(panel).queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -326,6 +327,7 @@ describe("plan discussion in the approval center", () => {
     expect(screen.getByRole("button", { name: "Reject revision 1" })).toBeInTheDocument();
     await expectAccessible(container);
 
+    lookAtThePage();
     await user.click(screen.getByRole("button", { name: "Approve revision 1" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Revision 1 is no longer current");
@@ -346,7 +348,9 @@ describe("stale decision without a pending current revision", () => {
     );
     await renderApp("/approvals/a1");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Approve revision 1" }));
+    const approve = await screen.findByRole("button", { name: "Approve revision 1" });
+    lookAtThePage();
+    await user.click(approve);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByRole("link", { name: "Open the task's current plan" })).toHaveAttribute("href", "/tasks/t1");
   });
@@ -368,28 +372,36 @@ describe("plan discussion limits (Owner)", () => {
     const { container } = await renderApp("/agents");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
-    const chars = await within(section).findByLabelText("Characters per message");
-    await waitFor(() => expect(chars).toHaveValue(4000));
+    // KIN-279: the values on the page, the fields on demand.
+    expect(within(section).getByText("4000")).toBeInTheDocument();
+    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
+    const dialog = screen.getByRole("dialog", { name: "Plan discussion limits" });
+    const chars = within(dialog).getByLabelText("Characters per message");
+    expect(chars).toHaveValue(4000);
     expect(chars).toHaveAccessibleDescription(/From 1 to 8000/);
     await expectAccessible(container);
 
     await user.clear(chars);
     await fill(user, chars, "9000");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
     expect(chars).toHaveAccessibleDescription(/between 1 and 8000/);
     expect(chars).toHaveFocus();
     expect(saved).toBeUndefined();
 
     await user.clear(chars);
     await fill(user, chars, "2000");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
     await expectStatus("Plan discussion limits saved.");
     // The timeout field shows whole minutes; untouched, its exact seconds are kept.
     expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
-    const timeout = within(section).getByLabelText("Answer timeout, minutes");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
+    const again = screen.getByRole("dialog", { name: "Plan discussion limits" });
+    const timeout = within(again).getByLabelText("Answer timeout, minutes");
     await user.clear(timeout);
     await fill(user, timeout, "15");
-    await user.click(within(section).getByRole("button", { name: "Save limits" }));
+    await user.click(within(again).getByRole("button", { name: "Save limits" }));
     await waitFor(() =>
       expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 }));
   });

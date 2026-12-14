@@ -2,11 +2,14 @@ import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Board, BoardColumn, IssueCard, IssuePriority } from "../../../api/types";
+import type { Board, BoardColumn, IssueCard, IssuePriority, QueueItem } from "../../../api/types";
 import { formatDuration } from "../../../ui/format";
 import { cardBlockerLine } from "../../blockers/who";
 import { TaskStateBadge } from "../../tasks/badges";
 import { hasDefaultName } from "./model";
+import { workLine } from "./work";
+import { Avatar } from "../../../ui/Avatar";
+import { Icon } from "../../../ui/Icon";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
 export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category">): string {
@@ -16,32 +19,31 @@ export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "categor
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
 export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
 
-/** "anna.k" -> "AK", "owner" -> "OW". */
-function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  const text = words.length > 1 ? words[0]!.charAt(0) + words[1]!.charAt(0) : (words[0] ?? "").slice(0, 2);
-  return text.toUpperCase() || "?";
-}
-
 /**
- * What a card shows on the board: key, priority (not "normal"), title, blocker strip, labels, the agent task's state,
+ * What a card shows on the board: key, priority (not "normal"), title, blocker strip, what waits for it, labels, the
+ * agent task's state with the agent and its place in the queue,
  * estimate and assignee. Text only — card fields are untrusted input. Everything coloured also has text.
  */
-export function BoardCardBody({ card, board, link, actions }: {
+export function BoardCardBody({ card, boardLabels, work, refused, link, actions }: {
   card: IssueCard;
-  board: Board;
+  boardLabels: Board["labels"];
+  /** The queue's items of the card's task (KIN-278). */
+  work?: QueueItem[];
+  /** Why the server refused the card's last move (KIN-278). */
+  refused?: string;
   /** The title opens the card's page (not on the drag overlay). */
   link?: boolean;
   actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const labels = card.labelIds.map((id) => board.labels.find((l) => l.id === id)).filter((l) => l !== undefined);
+  const labels = card.labelIds.map((id) => boardLabels.find((l) => l.id === id)).filter((l) => l !== undefined);
   // KIN-247: what holds the card and who unblocks it; the links and the note alone when the API names no blocker.
   const blocked = cardBlockerLine(t, card.blockers, card.blockedNote) || (card.blockedBy?.length
     ? t("board.blockedBy", { keys: card.blockedBy.join(", ") })
     : card.blockedNote
       ? t("board.blockedNote", { note: card.blockedNote })
       : "");
+  const agentWork = workLine(t, work, !!blocked || !!card.task?.blockReason);
   return (
     <>
       <div className="board-card-top">
@@ -61,12 +63,14 @@ export function BoardCardBody({ card, board, link, actions }: {
           card.title
         )}
       </h3>
+      {refused && <p className="board-card-refused">{refused}</p>}
       {blocked && (
         <p className="board-card-blocked">
           <BlockIcon />
           <span>{blocked}</span>
         </p>
       )}
+      {card.blocks && <p className="board-card-blocks">{blocksLine(t, card.blocks)}</p>}
       {labels.length > 0 && (
         <ul className="board-card-labels" aria-label={t("board.labels")}>
           {labels.map((l) => (
@@ -84,6 +88,7 @@ export function BoardCardBody({ card, board, link, actions }: {
               <span className="visually-hidden">{t("board.agentTask")}: </span>
               <TaskStateBadge state={card.task.state} />
               {card.task.blockReason && <span className="muted small">{t(`tasks.block_${card.task.blockReason}`)}</span>}
+              {agentWork && <span>{agentWork}</span>}
             </span>
           )}
           {card.estimateMinutes !== undefined && (
@@ -96,13 +101,26 @@ export function BoardCardBody({ card, board, link, actions }: {
   );
 }
 
+const MAX_KEYS = 3;
+
+/** The cards that wait for this one; the first few by name. */
+function blocksLine(t: TFunction, keys: string[]): string {
+  const rest = keys.length - MAX_KEYS;
+  const named = keys.slice(0, MAX_KEYS).join(", ");
+  return rest > 0 ? t("board.blocksMore", { keys: named, count: rest }) : t("board.blocks", { keys: named });
+}
+
 function Priority({ priority }: { priority: IssuePriority }) {
   const { t } = useTranslation();
   return (
     <span className="board-priority" data-priority={priority}>
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
-        {priority === "low" ? <path d="m4 6 4 4 4-4" /> : priority === "critical" ? <path d="m4 9 4-4 4 4M4 13l4-4 4 4" /> : <path d="m4 10 4-4 4 4" />}
-      </svg>
+      {priority === "critical" ? (
+        <Icon size={14} strokeWidth={3}>
+          <path d="m6 13 6-6 6 6M6 19l6-6 6 6" />
+        </Icon>
+      ) : (
+        <Icon name={priority === "low" ? "chevronDown" : "chevronUp"} size={14} strokeWidth={3} />
+      )}
       {t(`board.priority_${priority}`)}
     </span>
   );
@@ -115,24 +133,23 @@ function Assignee({ card }: { card: IssueCard }) {
   const text = agent ? t("board.assignedToAgent") : t("board.assignedTo", { name });
   return (
     <span className="board-assignee" title={text}>
-      <span className="board-avatar" data-agent={agent || undefined} aria-hidden="true">
-        {agent ? <AgentIcon /> : initials(name)}
-      </span>
+      <Avatar name={name} size="sm" accent={agent}>
+        {agent && <AgentIcon />}
+      </Avatar>
       <span className="visually-hidden">{text}</span>
     </span>
   );
 }
 
 const AgentIcon = () => (
-  <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true">
-    <path d="M10 2.5 11.6 7.4 16.5 9 11.6 10.6 10 15.5 8.4 10.6 3.5 9 8.4 7.4z" />
-    <circle cx="15.5" cy="15.5" r="1.5" />
-  </svg>
+  <Icon size={16} strokeWidth={1}>
+    <path fill="currentColor" d="m12 3 1.9 5.9 5.9 1.9-5.9 1.9L12 18.6l-1.9-5.9-5.9-1.9 5.9-1.9ZM18.6 17.3a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z" />
+  </Icon>
 );
 
 const BlockIcon = () => (
-  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
-    <circle cx="8" cy="8" r="6" />
-    <path d="m3.8 12.2 8.4-8.4" />
-  </svg>
+  <Icon size={14} strokeWidth={2.6}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m5.7 18.3 12.6-12.6" />
+  </Icon>
 );

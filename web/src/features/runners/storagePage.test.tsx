@@ -73,13 +73,53 @@ function serveStorage(seen: string[] = []) {
   );
 }
 
+/** KIN-279: what a machine's row opens. */
+async function openMachine(name: string, label = "History") {
+  await userEvent.click(await screen.findByRole("button", { name: `${label}: ${name}` }));
+  return screen.getByRole("region", { name });
+}
+
 describe("Infrastructure → Storage page", () => {
-  it("is linked from the Storage card on the overview", async () => {
+  it("is one row per machine with its fullest disk; nothing else is read until a row opens", async () => {
+    signedIn();
+    const seen: string[] = [];
+    serveStorage(seen);
+    const { container } = await renderApp("/infrastructure/storage");
+    const table = await screen.findByRole("table", { name: "Storage" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent(/Kindevai server.*Data directory: 20% used · 80 GB free of 100 GB.*OK.*Not enough data for a forecast/);
+    // The Windows volume is the worst one, not the runner's own.
+    expect(rows[1]).toHaveTextContent(/wsl-box.*Online.*Windows volume.*91% used.*Cleanup recommended.*90% full in about 14 days/);
+    expect(screen.queryByRole("img", { name: /Used space/ })).not.toBeInTheDocument();
+    expect(seen).toEqual([]);
+    await expectAccessible(container);
+    await openMachine("wsl-box");
+    await waitFor(() => expect(seen).toEqual(["r1?7"]));
+  });
+
+  it("draws no chart without a history and no table without a forecast", async () => {
+    signedIn();
+    serveStorage();
+    const d = detail("control-plane", 7);
+    server.use(
+      http.get("/api/storage/machines/control-plane", () =>
+        json({ ...d, history: { data: hours(1, 19, 19) }, volumes: [{ ...cpVolume, forecast30d: none }] })),
+    );
+    await renderApp("/infrastructure/storage");
+    const cp = await openMachine("Kindevai server");
+    expect(await within(cp).findByText("No history yet")).toBeInTheDocument();
+    expect(within(cp).getByText("No forecast yet: it takes a few days of measurements.")).toBeInTheDocument();
+    expect(within(cp).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(cp).queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("is linked from the capacity on the overview", async () => {
     signedIn();
     serveStorage();
     await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Storage" });
-    await userEvent.click(await within(card).findByRole("link", { name: "Open storage details" }));
+    const card = await screen.findByRole("region", { name: "Capacity" });
+    await userEvent.click(await within(card).findByRole("link", { name: "Disks" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Storage" })).toBeInTheDocument();
   });
 
@@ -87,8 +127,8 @@ describe("Infrastructure → Storage page", () => {
     signedIn();
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
-    expect(within(wsl).getByRole("link", { name: "Runner details" })).toHaveAttribute("href", "/runners/r1");
+    const wsl = await openMachine("wsl-box");
+    expect(within(wsl).getByRole("link", { name: "Open the machine" })).toHaveAttribute("href", "/machines/r1");
 
     const ws = await within(wsl).findByRole("region", { name: "Workspaces" });
     const chart = within(ws).getByRole("img", { name: /Used space of Workspaces over the last 7 days: from 50% to 62%/ });
@@ -115,7 +155,7 @@ describe("Infrastructure → Storage page", () => {
       expect.stringMatching(/Repositories.*2 GB/),
     ]);
 
-    const cp = screen.getByRole("region", { name: "Kindevai server" });
+    const cp = await openMachine("Kindevai server");
     expect(await within(cp).findByRole("img", { name: /Data directory/ })).toBeInTheDocument();
     expect(within(cp).queryByRole("table", { name: /Space consumers/ })).not.toBeInTheDocument();
     await expectAccessible(container);
@@ -126,8 +166,8 @@ describe("Infrastructure → Storage page", () => {
     signedIn();
     serveStorage();
     const { container } = await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
-    expect(within(sec).getByRole("progressbar", { name: "Runner output (server database)" })).toHaveAttribute("value", "95");
+    const sec = await screen.findByRole("region", { name: "Output of agents and checks" });
+    expect(within(sec).getByRole("progressbar", { name: "Output of agents and checks" })).toHaveAttribute("value", "95");
     expect(within(sec).getByText("Near the limit")).toBeInTheDocument();
     expect(within(sec).getByText("1.1 GB (1024 MiB)")).toBeInTheDocument();
     expect(within(sec).getByText("--runner-output-limit-mb")).toBeInTheDocument();
@@ -149,8 +189,8 @@ describe("Infrastructure → Storage page", () => {
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, agentArtifacts: { usedBytes: 512 * 2 ** 20, files: 3, quotaBytes: 2 * 2 ** 30 } })));
     const { container } = await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Agent artifacts" });
-    expect(within(sec).getByRole("progressbar", { name: "Agent artifacts" })).toHaveAttribute("value", "25");
+    const sec = await screen.findByRole("region", { name: "Files from agents" });
+    expect(within(sec).getByRole("progressbar", { name: "Files from agents" })).toHaveAttribute("value", "25");
     expect(within(sec).getByText(/in 3 files/)).toBeInTheDocument();
     expect(within(sec).getByText("--artifacts-quota-mb")).toBeInTheDocument();
     await expectAccessible(container);
@@ -162,7 +202,7 @@ describe("Infrastructure → Storage page", () => {
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, agentArtifacts: { usedBytes: 1000, files: 1, quotaBytes: 0 } })));
     await renderApp("/infrastructure/storage", "ru");
-    const sec = await screen.findByRole("region", { name: "Артефакты агентов" });
+    const sec = await screen.findByRole("region", { name: "Файлы от агентов" });
     expect(within(sec).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(within(sec).getByText(/1 файл, без квоты/)).toBeInTheDocument();
   });
@@ -172,7 +212,7 @@ describe("Infrastructure → Storage page", () => {
     server.use(http.get("/api/storage/overview", () =>
       json({ ...overview, machines: [], runnerOutput: { ...output, state: "ok", usedPercent: 1, droppedEvents: 0, lastDroppedAt: null, drops: [] } })));
     await renderApp("/infrastructure/storage");
-    const sec = await screen.findByRole("region", { name: "Runner output (server database)" });
+    const sec = await screen.findByRole("region", { name: "Output of agents and checks" });
     expect(within(sec).getByText("No output was dropped in the last 24 h.")).toBeInTheDocument();
     expect(within(sec).queryByRole("table")).not.toBeInTheDocument();
   });
@@ -182,7 +222,7 @@ describe("Infrastructure → Storage page", () => {
     const seen: string[] = [];
     serveStorage(seen);
     await renderApp("/infrastructure/storage");
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const wsl = await openMachine("wsl-box");
     await within(wsl).findByRole("img", { name: /last 7 days/ });
     await userEvent.click(screen.getByRole("radio", { name: "30 days" }));
     expect(await within(wsl).findByRole("img", { name: /last 30 days/ })).toBeInTheDocument();
@@ -196,7 +236,7 @@ describe("Infrastructure → Storage page", () => {
     const mirrors = [{ repository: "acme/old", bytes: 300e6, partial: true }, { repository: "acme/api", bytes: 100e6, partial: false }];
     server.use(http.get("/api/storage/machines/r1", () => json({ ...d, consumers: { ...d.consumers!, mirrors } })));
     await renderApp("/infrastructure/storage");
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const wsl = await openMachine("wsl-box");
     const table = await within(wsl).findByRole("table", { name: /Repository mirrors/ });
     expect(within(table).getAllByRole("rowheader").map((c) => c.textContent)).toEqual(["acme/old", "acme/api"]);
     expect(within(table).getByText("at least 300 MB")).toBeInTheDocument();
@@ -207,7 +247,7 @@ describe("Infrastructure → Storage page", () => {
     serveStorage();
     server.use(http.get("/api/storage/machines/r1", () => json({ ...detail("r1", 7), consumers: null })));
     await renderApp("/infrastructure/storage");
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const wsl = await openMachine("wsl-box");
     expect(await within(wsl).findByText(/ai-runner run --measure-space/)).toBeInTheDocument();
   });
 
@@ -216,7 +256,7 @@ describe("Infrastructure → Storage page", () => {
     serveStorage();
     server.use(http.get("/api/storage/machines/r1", () => apiError(500, "internal")));
     await renderApp("/infrastructure/storage");
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const wsl = await openMachine("wsl-box");
     expect(await within(wsl).findByRole("alert")).toBeInTheDocument();
     expect(within(wsl).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
@@ -240,11 +280,11 @@ describe("Infrastructure → Storage page", () => {
     serveStorage();
     await renderApp("/infrastructure/storage", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Хранилище" })).toBeInTheDocument();
-    const wsl = await screen.findByRole("region", { name: "wsl-box" });
+    const wsl = await openMachine("wsl-box", "История");
     expect(await within(wsl).findByRole("table", { name: /Потребители места/ })).toBeInTheDocument();
     expect(within(wsl).getByText("Рабочие каталоги и копии")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();
-    const sec = screen.getByRole("region", { name: "Вывод раннеров (база данных сервера)" });
+    const sec = screen.getByRole("region", { name: "Вывод агентов и проверок" });
     expect(within(sec).getByText("Близко к лимиту")).toBeInTheDocument();
     expect(within(sec).getByText("14 дней после завершения запуска")).toBeInTheDocument();
     expect(within(sec).getByRole("table", { name: "Вывод, отброшенный за последние 24 ч" })).toBeInTheDocument();

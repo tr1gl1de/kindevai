@@ -42,6 +42,8 @@ type Agent struct {
 	Timeout time.Duration // per test; default 90s
 	// Context bounds background tests (the daemon's lifetime); nil: each test is bounded by Timeout only.
 	Context context.Context
+	// Recheck measures and reports the egress address soon (KIN-289): on egress.check and a new configuration. nil: none.
+	Recheck func()
 
 	once    sync.Once
 	mu      sync.Mutex
@@ -73,13 +75,20 @@ var ErrNotNetworkCommand = errors.New("not a network command")
 func (a *Agent) Command(ctx context.Context, cmd protocol.Command) error {
 	a.init()
 	switch cmd.Kind {
+	case protocol.CommandEgressCheck:
+		a.recheck()
+		return nil
 	case protocol.CommandConfigUpdate:
 		var cu protocol.ConfigUpdate
 		if err := json.Unmarshal(cmd.Body, &cu); err != nil {
 			a.Logger.Warn("malformed network configuration ignored", "command", cmd.ID)
 			return nil
 		}
-		return a.apply(cu)
+		if err := a.apply(cu); err != nil {
+			return err
+		}
+		a.recheck()
+		return nil
 	case protocol.CommandNetworkTest:
 		var nt protocol.NetworkTest
 		if err := json.Unmarshal(cmd.Body, &nt); err != nil || nt.TestID == "" {
@@ -90,6 +99,12 @@ func (a *Agent) Command(ctx context.Context, cmd protocol.Command) error {
 		return nil
 	}
 	return ErrNotNetworkCommand
+}
+
+func (a *Agent) recheck() {
+	if a.Recheck != nil {
+		a.Recheck()
+	}
 }
 
 // apply stores every update: commands arrive in the Control Plane's commit order (KIN-22), so the last one is the

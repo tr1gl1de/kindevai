@@ -408,17 +408,19 @@ func (s *Service) scheduleDiscussionRun(ctx context.Context, run *domain.Plannin
 		}
 		return nil
 	}
-	repos, err := s.Projects.Repositories(ctx, t.ProjectID)
+	repos, err := s.repositories(ctx, t.ProjectID)
 	if err != nil {
 		return err
 	}
 	if len(repos) == 0 {
 		return s.failTurn(ctx, run, "the project has no repository", now)
 	}
+	start := run.StartIn(repos, t.Repository)
 	in, err := s.discussionInput(ctx, t, *run, repos)
 	if err != nil {
 		return err
 	}
+	in.Start = start
 	fence, resume, err := run.Assign(c.ID, choice, now, s.leaseTTL())
 	if err != nil {
 		return err
@@ -433,13 +435,13 @@ func (s *Service) scheduleDiscussionRun(ctx context.Context, run *domain.Plannin
 	}
 	in.Attachments = len(files)
 	return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
-		ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: repos[0], Agent: choice.Agent,
+		ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: start, Agent: choice.Agent,
 		Model: choice.Model, Role: RolePlanner, Prompt: domain.DiscussionPrompt(in), Resume: resume, Attachments: files})
 }
 
 // discussionInput gathers a turn's prompt: the current revision, the planner's context package, the history before
 // the message and the message.
-func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain.PlanningRun, repos []string) (domain.DiscussionInput, error) {
+func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain.PlanningRun, repos []domain.RepositoryInfo) (domain.DiscussionInput, error) {
 	rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 	if err != nil {
 		return domain.DiscussionInput{}, err
@@ -486,7 +488,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 				return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("runner candidates: %w", err)
 			}
 			for _, c := range cands {
-				if c.ID == run.SessionRunner && c.Eligible([]string{run.SessionAgent}) {
+				if c.ID == run.SessionRunner && c.EligibleForCLI(run.SessionAgent, nil) {
 					return c, r.Chain[i], domain.Reason{}, true, nil
 				}
 			}

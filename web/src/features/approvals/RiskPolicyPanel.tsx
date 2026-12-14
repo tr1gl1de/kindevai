@@ -1,10 +1,12 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
+import { Button } from "../../ui/Button";
+import { Section } from "../../ui/Card";
 import { SelectField, TextAreaField } from "../../ui/Field";
-import { FormFooter } from "../../ui/FormFooter";
-import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
+import { FormDialog } from "../../ui/FormDialog";
+import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
@@ -13,13 +15,16 @@ import { Intro } from "../../ui/Intro";
 
 const levels: RiskLevel[] = ["L0", "L1", "L2", "L3"];
 
-/** The project's deterministic risk policy: the Owner edits it, a Project Admin reads it. */
+/** The project's deterministic risk policy: everyone here reads it, the Owner changes it in a dialog (KIN-315). */
 export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
   const { t } = useTranslation();
   const policy = useRiskPolicy(projectId);
+  const [editing, setEditing] = useState(false);
   return (
-    <section aria-labelledby="risk-policy-title" className="page-section">
-      <h2 id="risk-policy-title">{t("riskPolicy.title")}</h2>
+    <Section
+      title={t("riskPolicy.title")}
+      actions={policy.isSuccess && canEdit && <Button onClick={() => setEditing(true)}>{t("riskPolicy.change")}</Button>}
+    >
       <Intro text={t("riskPolicy.intro")} more={t("riskPolicy.introMore")} />
       {policy.isPending ? (
         <Loading />
@@ -28,43 +33,38 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
       ) : (
         <>
           <p>{t(policy.data.custom ? "riskPolicy.custom" : "riskPolicy.default")}</p>
-          {canEdit ? (
-            <PolicyForm key={JSON.stringify(policy.data)} projectId={projectId} policy={policy.data} />
-          ) : (
-            <ReadOnly policy={policy.data} />
-          )}
+          <Rules policy={policy.data} />
+          {!canEdit && <p className="muted">{t("riskPolicy.readOnly")}</p>}
+          {editing && <PolicyForm projectId={projectId} policy={policy.data} onDone={() => setEditing(false)} />}
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
-function ReadOnly({ policy }: { policy: RiskPolicy }) {
+function Rules({ policy }: { policy: RiskPolicy }) {
   const { t } = useTranslation();
   return (
-    <>
-      <div className="policy-rules">
-        {policy.rules.map((r) => (
-          <div key={r.category} className="card">
-            <h3>
-              {t(`approvals.category_${r.category}`)} · <span className="badge">{r.risk}</span>
-            </h3>
-            {r.patterns.length ? (
-              <ul className="paths">
-                {r.patterns.map((p) => (
-                  <li key={p}>
-                    <code>{p}</code>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">{t("riskPolicy.none")}</p>
-            )}
-          </div>
-        ))}
-      </div>
-      <p className="muted">{t("riskPolicy.readOnly")}</p>
-    </>
+    <div className="policy-rules">
+      {policy.rules.map((r) => (
+        <div key={r.category} className="card">
+          <h3>
+            {t(`approvals.category_${r.category}`)} · <span className="badge">{r.risk}</span>
+          </h3>
+          {r.patterns.length ? (
+            <ul className="paths">
+              {r.patterns.map((p) => (
+                <li key={p}>
+                  <code>{p}</code>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t("riskPolicy.none")}</p>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -84,7 +84,7 @@ const toRule = (d: Draft): RiskRule => ({
     .filter(Boolean),
 });
 
-function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPolicy }) {
+function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: RiskPolicy; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveRiskPolicy(projectId);
@@ -95,13 +95,13 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPoli
 
   const update = (i: number, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
-  async function submit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setError(undefined);
     setFieldErrors({});
     try {
       await save.mutateAsync(drafts.map(toRule));
       notify(t("riskPolicy.saved"));
+      onDone();
     } catch (err) {
       const m = isApiError(err, "validation") ? /^rules\[(\d+)\]/.exec(err.field ?? "") : null;
       if (m && isApiError(err)) {
@@ -116,8 +116,16 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPoli
   }
 
   return (
-    <form noValidate onSubmit={(e) => void submit(e)} aria-labelledby="risk-policy-title">
-      <FormAlert message={error} />
+    <FormDialog
+      title={t("riskPolicy.title")}
+      saveLabel={t("riskPolicy.save")}
+      size="lg"
+      dirty={JSON.stringify(drafts.map(toRule)) !== JSON.stringify(policy.rules)}
+      saving={save.isPending}
+      error={error}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <div className="policy-rules">
         {drafts.map((d, i) => {
           const name = t(`approvals.category_${d.category}`);
@@ -152,12 +160,6 @@ function PolicyForm({ projectId, policy }: { projectId: string; policy: RiskPoli
           );
         })}
       </div>
-      <FormFooter
-        dirty={JSON.stringify(drafts.map(toRule)) !== JSON.stringify(policy.rules)}
-        saving={save.isPending}
-        label={t("riskPolicy.save")}
-        sticky
-      />
-    </form>
+    </FormDialog>
   );
 }

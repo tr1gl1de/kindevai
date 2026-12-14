@@ -1,7 +1,7 @@
 /* KIN-107: the task state → YouTrack state fields, one column on phones, two from 40rem. */
 .state-map {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
 }
 @media (min-width: 40rem) {
   .state-map {
@@ -22,7 +22,7 @@ textarea.code-value {
 .repo-github {
   font-weight: normal;
   display: grid;
-  gap: 4px;
+  gap: var(--space-4);
   justify-items: start;
 }
 .repo-github p {
@@ -33,7 +33,7 @@ textarea.code-value {
 
 /* KIN-280: the one-click GitHub App: the other way stays folded, notices and lists of accounts and repositories. */
 .github-way > summary {
-  padding-block: 10px;
+  padding-block: var(--space-12);
   cursor: pointer;
   font-weight: 600;
 }
@@ -42,21 +42,18 @@ textarea.code-value {
   margin: 0;
 }
 .github-way > * + * {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 .github-notice p {
-  margin: 0 0 var(--space);
+  margin: 0 0 var(--space-16);
 }
 .github-connect .check input {
   flex: none;
 }
-.github-actions {
-  margin-block: var(--space);
-}
 .github-accounts,
 .github-repos {
   display: grid;
-  gap: 8px;
+  gap: var(--space-8);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -69,8 +66,119 @@ textarea.code-value {
   min-height: var(--tap);
 }
 .github-accounts p {
-  margin: 4px 0 0;
+  margin: var(--space-4) 0 0;
 }
 .github-repos li {
   overflow-wrap: anywhere;
+}
+
+/* KIN-279: a card per connected system. */
+.systems {
+  display: grid;
+  gap: var(--space-16);
+}
+.systems > .card {
+  min-width: 0;
+}
+.system-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+}
+.system-address {
+  overflow-wrap: anywhere;
+}
+.system-rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+.system-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+  padding-block: var(--space-12);
+  border-top: 1px solid var(--border);
+}
+.system-row p,
+.system-row h4 {
+  margin: 0;
+}
+.system-row > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.system-row-title {
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.system-row-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* In a dialog the form needs no surface of its own. */
+.dialog .github-connect {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* KIN-322: a list to choose from; a long one scrolls in its own frame. */
+.choice-list-items {
+  max-height: 20rem;
+  margin-top: var(--space-8);
+  padding-inline: var(--space-12);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.choice-other {
+  justify-self: start;
+}
+.choice-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8) var(--space-16);
+}
+
+/* KIN-324: the project's repositories: a name with what it is for, cut to one line; the whole text is in the details. */
+.repo-name {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.repo-about {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.repo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-12) var(--space-16);
+}
+.repo-tools > :only-child {
+  margin-inline-start: auto;
+}
+.repo-problems ul {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

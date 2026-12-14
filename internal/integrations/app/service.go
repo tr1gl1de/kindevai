@@ -54,6 +54,10 @@ type Store interface {
 	CreateRepository(ctx context.Context, r domain.Repository) error                 // domain.ErrRepositoryExists
 	SaveRepository(ctx context.Context, r domain.Repository) error
 	DeleteRepository(ctx context.Context, projectID, id string) error // domain.ErrNotFound
+	// ClearMainRepository leaves the project without a main repository (there is at most one).
+	ClearMainRepository(ctx context.Context, projectID string) error
+
+	YouTrackProjectStore
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
@@ -106,9 +110,11 @@ type Service struct {
 	Audit    AuditLog
 	Outbox   Outbox
 	Probe    YouTrackProbe
-	Now      func() time.Time
-	NewID    func() string
-	Logger   *slog.Logger
+	// YouTrackLister reads the projects the token can see (KIN-321).
+	YouTrackLister YouTrackProjectSource
+	Now            func() time.Time
+	NewID          func() string
+	Logger         *slog.Logger
 	// RepositoryAdded runs inside the transaction that registers a repository (GitHubService.RepositoryAdded reads
 	// it from GitHub); nil does nothing.
 	RepositoryAdded func(ctx context.Context, r domain.Repository) error
@@ -140,7 +146,9 @@ type YouTrackSettings struct {
 type ProjectIntegrations struct {
 	Project         ProjectRef
 	YouTrackProject string // "" when unbound
-	Repositories    []domain.Repository
+	// YouTrackLink is what the list of YouTrack's projects says about it; "" when unbound.
+	YouTrackLink domain.LinkVerdict
+	Repositories []domain.Repository
 }
 
 // RepositoryInput registers a repository; an empty IntegrationBranch means "dev".
@@ -148,6 +156,16 @@ type RepositoryInput struct {
 	Owner             string
 	Name              string
 	IntegrationBranch string
+	Role              string
+}
+
+// RepositoryChange is what the Owner changes about a repository; nil keeps a value.
+type RepositoryChange struct {
+	IntegrationBranch string
+	TestCommand       *string
+	Role              *string
+	Description       *string
+	Main              *bool
 }
 
 var errNotConfigured = errors.New("integrations: audit log, outbox or transactions not configured")
@@ -239,6 +257,9 @@ func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, b
 			}
 			if c.BaseURL != u || !tok.IsZero() {
 				c.ResetCheck()
+				if err := s.Store.ClearYouTrackProjects(ctx); err != nil { // another server or user: other projects
+					return err
+				}
 			}
 			c.BaseURL, c.UpdatedAt = u, now
 		}
@@ -274,6 +295,9 @@ func (s *Service) DisconnectYouTrack(ctx context.Context, actor auth.Principal) 
 		}
 		if err := s.Store.DeleteYouTrack(ctx); err != nil {
 			return fmt.Errorf("deleting youtrack connection: %w", err)
+		}
+		if err := s.Store.ClearYouTrackProjects(ctx); err != nil {
+			return err
 		}
 		if err := s.Vault.Delete(ctx, domain.SecretYouTrackToken); err != nil {
 			return fmt.Errorf("deleting youtrack token: %w", err)
@@ -374,6 +398,11 @@ func (s *Service) HandleYouTrackCheck(ctx context.Context, d messaging.Delivery)
 		if err := s.Store.SaveYouTrack(ctx, c); err != nil {
 			return fmt.Errorf("saving youtrack connection: %w", err)
 		}
+		if res.OK { // the Owner links projects next: have them ready to choose from
+			if err := s.readYouTrackProjects(ctx); err != nil {
+				return err
+			}
+		}
 		return s.record(ctx, auditapp.System(), KindYouTrackChecked, "", youtrackSubject,
 			map[string]string{"checkId": p.CheckID, "status": string(c.Check.Status), "code": c.Check.Code})
 	})
@@ -429,7 +458,13 @@ func (s *Service) projectIntegrations(ctx context.Context, p ProjectRef) (Projec
 	for i := range rs {
 		rs[i].GitHub.Sync = rs[i].GitHub.Sync.At(s.Now())
 	}
-	return ProjectIntegrations{Project: p, YouTrackProject: sn, Repositories: rs}, nil
+	out := ProjectIntegrations{Project: p, YouTrackProject: sn, Repositories: rs}
+	if sn != "" {
+		if out.YouTrackLink, err = s.youtrackLink(ctx, sn); err != nil {
+			return ProjectIntegrations{}, err
+		}
+	}
+	return out, nil
 }
 
 // ProjectIntegrations returns a project's integration settings (Owner only).
@@ -443,7 +478,8 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack
 // project is bound to at most one project. A new link makes YouTrack the project's tracker (KIN-248), so it needs a
-// project without active agent tasks (domain.ErrActiveTasks).
+// project without active agent tasks (domain.ErrActiveTasks). A name that a complete list of YouTrack's projects does not
+// have is refused (domain.ErrYouTrackProjectUnknown, KIN-321); a list that cannot tell does not stand in the way.
 func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName string) (ProjectIntegrations, error) {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
@@ -462,6 +498,16 @@ func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal,
 			return fmt.Errorf("loading youtrack binding: %w", err)
 		}
 		if old != sn {
+			if sn != "" {
+				switch link, err := s.youtrackLink(ctx, sn); {
+				case err != nil:
+					return err
+				case link == domain.LinkMissing:
+					return domain.ErrYouTrackProjectUnknown
+				case link == domain.LinkPending:
+					return domain.ErrYouTrackProjectsPending
+				}
+			}
 			if sn != "" && s.Trackers != nil {
 				if err := s.Trackers.UseYouTrack(ctx, actor, p.ID); err != nil {
 					return err
@@ -485,44 +531,93 @@ func (s *Service) BindYouTrackProject(ctx context.Context, actor auth.Principal,
 }
 
 func repoDetails(r domain.Repository) map[string]string {
-	return map[string]string{"repository": r.FullName(), "integrationBranch": r.IntegrationBranch, "testCommand": r.TestCommand}
+	d := map[string]string{"repository": r.FullName(), "integrationBranch": r.IntegrationBranch, "testCommand": r.TestCommand}
+	if r.Role != "" {
+		d["role"] = string(r.Role)
+	}
+	if r.OwnDescription != nil {
+		d["description"] = *r.OwnDescription
+	}
+	if r.Main {
+		d["main"] = "true"
+	}
+	return d
 }
 
 func repoSubject(id string) string { return "repository:" + id }
 
 // AddRepository registers a GitHub repository for a project (Owner only). owner/name is unique per installation.
 func (s *Service) AddRepository(ctx context.Context, actor auth.Principal, projectID string, in RepositoryInput) (domain.Repository, error) {
-	p, err := s.project(ctx, actor, projectID)
+	rs, err := s.AddRepositories(ctx, actor, projectID, []RepositoryInput{in})
+	var be *domain.BatchError
+	if errors.As(err, &be) {
+		err = be.Err
+	}
 	if err != nil {
 		return domain.Repository{}, err
 	}
-	r, err := domain.NewRepository(s.NewID(), p.ID, in.Owner, in.Name, in.IntegrationBranch, s.Now())
-	if err != nil {
-		return domain.Repository{}, err
-	}
-	err = s.inTx(ctx, func(ctx context.Context) error {
-		if err := s.Store.CreateRepository(ctx, r); err != nil {
-			return err
-		}
-		if s.RepositoryAdded != nil {
-			if err := s.RepositoryAdded(ctx, r); err != nil {
-				return err
-			}
-			if r, err = s.Store.Repository(ctx, p.ID, r.ID); err != nil {
-				return fmt.Errorf("reloading repository: %w", err)
-			}
-		}
-		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryAdded, p.ID, repoSubject(r.ID), repoDetails(r))
-	})
-	if err != nil {
-		return domain.Repository{}, err
-	}
-	return r, nil
+	return rs[0], nil
 }
 
-// UpdateRepository changes a repository's integration branch and, when testCommand is not nil, its test command
-// (KIN-35) (Owner only).
-func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, projectID, id, branch string, testCommand *string) (domain.Repository, error) {
+// AddRepositories registers several repositories for a project, all or none (Owner only, KIN-323). A *domain.BatchError
+// names the one that stands in the way.
+func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) ([]domain.Repository, error) {
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if len(in) == 0 {
+		return nil, &domain.ValidationError{Field: "repositories", Code: "required"}
+	}
+	if len(in) > domain.MaxRepositoryBatch {
+		return nil, &domain.ValidationError{Field: "repositories", Code: "too_many_repositories"}
+	}
+	out := make([]domain.Repository, 0, len(in))
+	for _, x := range in {
+		r, err := domain.NewRepository(s.NewID(), p.ID, x.Owner, x.Name, x.IntegrationBranch, s.Now())
+		if err == nil {
+			err = r.SetRole(x.Role, s.Now())
+		}
+		if err != nil {
+			return nil, &domain.BatchError{Repository: x.Owner + "/" + x.Name, Err: err}
+		}
+		out = append(out, r)
+	}
+	err = s.inTx(ctx, func(ctx context.Context) error {
+		for i := range out {
+			if err := s.register(ctx, actor, &out[i]); err != nil {
+				return &domain.BatchError{Repository: out[i].FullName(), Err: err}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// register stores one new repository in the caller's transaction and has it read from GitHub.
+func (s *Service) register(ctx context.Context, actor auth.Principal, r *domain.Repository) error {
+	if err := s.Store.CreateRepository(ctx, *r); err != nil {
+		return err
+	}
+	if s.RepositoryAdded != nil {
+		if err := s.RepositoryAdded(ctx, *r); err != nil {
+			return err
+		}
+		read, err := s.Store.Repository(ctx, r.ProjectID, r.ID)
+		if err != nil {
+			return fmt.Errorf("reloading repository: %w", err)
+		}
+		*r = read
+	}
+	return s.record(ctx, auditapp.UserActor(actor), KindRepositoryAdded, r.ProjectID, repoSubject(r.ID), repoDetails(*r))
+}
+
+// UpdateRepository changes a repository (Owner only): its integration branch, test command (KIN-35), role, description and
+// whether it is the project's main one (KIN-323), which takes that place from another.
+func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, projectID, id string, change RepositoryChange) (domain.Repository, error) {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
 		return domain.Repository{}, err
@@ -532,18 +627,48 @@ func (s *Service) UpdateRepository(ctx context.Context, actor auth.Principal, pr
 		if r, err = s.Store.Repository(ctx, p.ID, id); err != nil {
 			return err
 		}
-		if err := r.SetIntegrationBranch(branch, s.Now()); err != nil {
+		was := r.IntegrationBranch
+		if err := r.SetIntegrationBranch(change.IntegrationBranch, s.Now()); err != nil {
 			return err
 		}
-		if testCommand != nil {
-			if err := r.SetTestCommand(*testCommand, s.Now()); err != nil {
+		if change.TestCommand != nil {
+			if err := r.SetTestCommand(*change.TestCommand, s.Now()); err != nil {
 				return err
 			}
+		}
+		if change.Role != nil {
+			if err := r.SetRole(*change.Role, s.Now()); err != nil {
+				return err
+			}
+		}
+		if change.Description != nil {
+			if err := r.SetDescription(*change.Description, s.Now()); err != nil {
+				return err
+			}
+		}
+		mainChanged := change.Main != nil && *change.Main != r.Main
+		if mainChanged { // the audit record of the new main repository stands for the one that loses its place
+			if err := s.Store.ClearMainRepository(ctx, p.ID); err != nil {
+				return err
+			}
+			r.Main = *change.Main
 		}
 		if err := s.Store.SaveRepository(ctx, r); err != nil {
 			return fmt.Errorf("saving repository: %w", err)
 		}
-		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryUpdated, p.ID, repoSubject(r.ID), repoDetails(r))
+		if r.IntegrationBranch != was && s.RepositoryAdded != nil { // whether the new branch exists is not known yet
+			if err := s.RepositoryAdded(ctx, r); err != nil {
+				return err
+			}
+			if r, err = s.Store.Repository(ctx, p.ID, id); err != nil {
+				return fmt.Errorf("reloading repository: %w", err)
+			}
+		}
+		details := repoDetails(r)
+		if mainChanged {
+			details["main"] = strconv.FormatBool(r.Main)
+		}
+		return s.record(ctx, auditapp.UserActor(actor), KindRepositoryUpdated, p.ID, repoSubject(r.ID), details)
 	})
 	if err != nil {
 		return domain.Repository{}, err

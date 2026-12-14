@@ -17,6 +17,7 @@ import { readLaunch } from "../telegram/webapp";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
 import { leaveTo, rememberStart } from "./leave";
+import { incomplete } from "./status";
 
 /** Failure codes of a one-click attempt with their own message. */
 const flowCodes = ["expired", "code_refused", "unreachable", "bad_response", "app_changed"] as const;
@@ -194,17 +195,17 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
 const AUTO_CHECK_MS = 15_000;
 
 /** Where to install the App on GitHub; undefined while its name is unknown. */
-const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
+export const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
 
 /**
  * Where the App is installed and what it may do there: not installed yet, suspended, permissions waiting for approval,
- * and the repositories it reaches. Coming back from GitHub (the tab becomes visible) looks again.
+ * and the repositories it reaches; `fold` puts them behind a toggle while nothing is left to do. Coming back from GitHub (the tab becomes visible) looks again.
  */
-export function AppInstallations({ app }: { app: GitHubApp }) {
+export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean }) {
   const { t } = useTranslation();
   const check = useCheckGitHub();
   const list = app.installations;
-  const todo = !!list && (list.length === 0 || list.some((i) => i.suspended || i.missing.length > 0));
+  const todo = incomplete(app);
   const busy = check.isPending || app.check.status === "pending";
   const lastAuto = useRef(0);
   const recheck = useRef(() => {});
@@ -248,8 +249,8 @@ export function AppInstallations({ app }: { app: GitHubApp }) {
     );
   }
   const shown = repos.data?.slice(0, 8) ?? [];
-  return (
-    <Card title={t("githubConnect.installedTitle")} headingLevel={3}>
+  const body = (
+    <>
       <ul className="github-accounts">
         {list.map((i) => (
           <li key={i.account}>
@@ -291,6 +292,21 @@ export function AppInstallations({ app }: { app: GitHubApp }) {
         )}
         {todo && again}
       </div>
+    </>
+  );
+  if (fold && !todo) {
+    return (
+      <details className="fold">
+        <summary>
+          {t("githubConnect.installedTitle")}: {list.map((i) => i.account).join(", ")}
+        </summary>
+        {body}
+      </details>
+    );
+  }
+  return (
+    <Card title={t("githubConnect.installedTitle")} headingLevel={3}>
+      {body}
     </Card>
   );
 }

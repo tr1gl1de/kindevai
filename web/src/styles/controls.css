@@ -1,0 +1,152 @@
+/* Atoms (KIN-332, RFC KIN-A-35 section 28): checkbox, radio, switch (web/src/ui/Choice.tsx), avatar (Avatar.tsx), the arrow
+   of a link to another site (ExternalLink.tsx). A feature places them, it never restyles them (test/ui.test.ts). */
+/* :where keeps this as weak as `input`, so any class of a caller still wins (.visually-hidden). */
+input:where([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  margin: 0;
+}
+/* The whole line is the target. */
+.check,
+.switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.check > span,
+.switch > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.check, .switch):has(input:disabled) {
+  cursor: not-allowed;
+}
+:is(.check, .switch):has(input[aria-disabled="true"]) {
+  cursor: progress;
+}
+:is(.check, .switch):has(input:disabled) > span {
+  color: var(--muted);
+}
+input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-visible) {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
+/* Its hint and error stand under the text, not under the box. */
+.check-block {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: var(--space-8);
+}
+.check-block > :is(.check, .switch) {
+  grid-column: 1 / -1;
+}
+.check-block > p {
+  grid-column: 2;
+}
+/* KIN-284: a finger needs the whole line; for a mouse the hint stands close under its text. */
+@media (min-width: 768px) and (pointer: fine) {
+  .check-block > .check {
+    min-height: 0;
+  }
+}
+.check-block > .switch ~ p {
+  grid-column: 1 / -1;
+}
+.switch {
+  gap: var(--space-12);
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 600;
+}
+.switch input {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+  cursor: inherit;
+  transition: background-color var(--motion-fast) var(--ease-move);
+}
+.switch input::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.switch input:checked {
+  background: var(--primary);
+}
+.switch input:checked::before {
+  transform: translateX(20px);
+  background: var(--primary-text);
+}
+.switch input:disabled {
+  opacity: 0.6;
+}
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.avatar-sm {
+  width: 28px;
+  height: 28px;
+}
+.avatar-lg {
+  width: 40px;
+  height: 40px;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.avatar-accent {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-text);
+}
+.external-icon {
+  margin-inline-start: var(--hairline);
+  vertical-align: -0.1em;
+}
+/* KIN-332: work goes on (ui/Progress `active`): a sheen passes over the bar. Transform only; a hidden tab draws none of it. */
+.progress-active {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+}
+.progress-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--surface) 60%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: progress-sheen calc(var(--motion-slow) * 7) var(--ease-move) infinite;
+  pointer-events: none;
+}
+@keyframes progress-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}

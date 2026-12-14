@@ -29,9 +29,9 @@ func issuePromptTask(t *testing.T, youtrack, localKey string) (Task, Plan, Plann
 func issuePrompts(tk Task, p Plan, c PlanningContext) map[string]string {
 	step := p.Steps[0]
 	return map[string]string{
-		"step":    StepPrompt(tk, p, step),
-		"planner": PlannerPrompt(PlannerInput{Task: tk, Repositories: []string{"app"}, Context: c}),
-		"discussion": DiscussionPrompt(DiscussionInput{Task: tk, Repositories: []string{"app"}, Revision: 1,
+		"step":    StepPrompt(tk, p, step, nil),
+		"planner": PlannerPrompt(PlannerInput{Task: tk, Repositories: []RepositoryInfo{{Name: "app"}}, Start: "app", Context: c}),
+		"discussion": DiscussionPrompt(DiscussionInput{Task: tk, Repositories: []RepositoryInfo{{Name: "app"}}, Start: "app", Revision: 1,
 			Risk: RiskL1, Plan: p, Context: c, Message: "Why?"}),
 		"implementer": ImplementerPrompt(ImplementerInput{Task: tk, Plan: p, Step: step}),
 		"review":      ReviewPrompt(ReviewInput{Task: tk, Plan: p, Step: step}),
@@ -120,9 +120,9 @@ func TestTaskTitleIsFencedInEveryPrompt(t *testing.T) {
 	step := PlanStep{Key: "s1", Title: evil, Repository: "app", Scope: []string{"web/**"}}
 	p := Plan{Summary: evil, Steps: []PlanStep{step}}
 	for name, prompt := range map[string]string{
-		"step":       StepPrompt(tk, p, step),
-		"planner":    PlannerPrompt(PlannerInput{Task: tk, Repositories: []string{"app"}}),
-		"discussion": DiscussionPrompt(DiscussionInput{Task: tk, Plan: p, Revision: 1, Repositories: []string{"app"}, Message: evil}),
+		"step":       StepPrompt(tk, p, step, nil),
+		"planner":    PlannerPrompt(PlannerInput{Task: tk, Repositories: []RepositoryInfo{{Name: "app"}}, Start: "app"}),
+		"discussion": DiscussionPrompt(DiscussionInput{Task: tk, Plan: p, Revision: 1, Repositories: []RepositoryInfo{{Name: "app"}}, Start: "app", Message: evil}),
 		"implement":  ImplementerPrompt(ImplementerInput{Task: tk, Plan: p, Step: step}),
 	} {
 		outside, inside := "", false

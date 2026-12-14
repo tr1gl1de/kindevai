@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
 // KIN-247: the Blockers & queue pages clicked through on a fresh `make demo` seed (playwright.demo.config.ts): from the
-// Overview tile to what waits for the Owner, to the pull request's CI, the filters kept in the URL over a reload, the
+// Overview to what waits for the Owner, to the pull request's CI, the filters kept in the URL over a reload, the
 // chain of blocked cards, then the agent queue in start order and per runner. It changes nothing in the demo.
 test.use({ actionTimeout: 15_000 });
 
@@ -15,9 +15,9 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.getByLabel("Password").fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  // The Overview tile opens what waits for me.
-  await page.getByRole("link", { name: /^\d+ for you$/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Blockers" })).toBeVisible();
+  // The Overview's count of blockers opens what waits for me.
+  await page.getByRole("link", { name: /^Blockers: \d+ of \d+$/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Waiting for you" })).toBeVisible();
   await expect(page).toHaveURL(/mine=1/);
   await expect(page.getByRole("heading", { level: 2, name: /^Waiting for you/ })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: /^Waiting for others/ })).toHaveCount(0);
@@ -34,7 +34,7 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await page.goBack();
   await page.getByRole("radio", { name: /^All/ }).click();
   await page.getByLabel("What holds it").selectOption({ label: "Waits for another card (2)" });
-  await expect(page).toHaveURL(/kind=dependency/);
+  await expect(page).toHaveURL(/\/blockers\?kind=dependency$/); // both changes, also when the second comes at once (KIN-300)
   await page.reload();
   await expect(page.getByRole("article")).toHaveCount(2);
   const chained = entry(page, "Charge saved cards for subscriptions");
@@ -49,10 +49,10 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   await expect(running.getByRole("article", { name: "Retry failed card captures with backoff" })).toContainText(/Working for \d+ min/);
   const secure = page.getByRole("region", { name: /^Up next/ }).getByRole("article", { name: "Add 3-D Secure 2 challenge flow" });
   await expect(secure).toContainText("High");
-  await expect(secure).toContainText("All suitable runners are busy");
+  await expect(secure).toContainText("All suitable machines are busy");
   await expect(secure).toContainText(/Estimate: starts in about/);
   await expect(page.getByRole("region", { name: /^On hold/ }).getByRole("article", { name: "Encrypt card fingerprints at rest" })).toBeVisible();
 
-  await page.getByRole("radio", { name: "Runner" }).click();
-  await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The runner that holds this work is offline");
+  await page.getByRole("radio", { name: "Machine" }).click();
+  await expect(page.getByRole("region", { name: "win-ws-07" })).toContainText("The machine that holds this work is offline");
 });

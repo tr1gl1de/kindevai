@@ -1,6 +1,9 @@
 // jsdom has no layout and no window.matchMedia: this stub answers min-width/max-width queries for a given width so
-// components that switch behaviour by viewport (KIN-136 shell modes) can be tested. Call the returned restore().
-export function stubViewport(width: number): () => void {
+// components that switch behaviour by viewport (KIN-136 shell modes) can be tested. Call the returned restore();
+// restore.resize(width) changes the window's width and tells the listeners (wrap it in act).
+export function stubViewport(initial: number): (() => void) & { resize: (width: number) => void } {
+  let width = initial;
+  const listeners = new Set<() => void>();
   const had = Object.prototype.hasOwnProperty.call(window, "matchMedia");
   const previous = window.matchMedia;
   const matches = (query: string) =>
@@ -13,19 +16,27 @@ export function stubViewport(width: number): () => void {
     });
   window.matchMedia = (query: string) =>
     ({
-      matches: matches(query),
+      get matches() {
+        return matches(query);
+      },
       media: query,
       onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_: string, fn: () => void) => listeners.delete(fn),
       addListener: () => {},
       removeListener: () => {},
       dispatchEvent: () => false,
-    }) as MediaQueryList;
-  return () => {
+    }) as unknown as MediaQueryList;
+  const restore = () => {
     if (had) window.matchMedia = previous;
     else delete (window as { matchMedia?: unknown }).matchMedia;
   };
+  return Object.assign(restore, {
+    resize: (w: number) => {
+      width = w;
+      for (const fn of listeners) fn();
+    },
+  });
 }
 
 /**

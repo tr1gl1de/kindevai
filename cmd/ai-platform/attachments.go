@@ -164,8 +164,23 @@ func attachAttachmentTokens(ch *runnersapp.Channel, signer *runnerfiles.Signer) 
 	}
 }
 
-// startAttachmentSweep runs the attachment sweeps (the plan chat's, then the cards', KIN-250) every `every` until
-// stop.
+// logKeptAttachments says at start that files from before the retention rules will go, and when (KIN-297); the panel
+// shows it on the Overview.
+func logKeptAttachments(ctx context.Context, wf *workflowapp.Service, logger *slog.Logger) {
+	k, err := wf.KeptAttachments(ctx)
+	if err != nil {
+		logger.Error("reading kept attachments", "err", err)
+		return
+	}
+	if k.Files > 0 {
+		logger.Warn("plan chat files from before the retention rules are kept until the date below; then the rules apply "+
+			"(files of finished tasks are removed): save the ones you need", "files", k.Files, "bytes", k.Bytes,
+			"until", k.Until.Format(time.RFC3339))
+	}
+}
+
+// startAttachmentSweep runs the retention sweeps (the plan chat's files, the cards', KIN-250, then the runners' CLI
+// sessions, KIN-239) every `every` until stop.
 func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog.Logger, sweeps ...func(context.Context) (int, error)) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
@@ -175,9 +190,9 @@ func startAttachmentSweep(ctx context.Context, every time.Duration, logger *slog
 		for {
 			for _, sweep := range sweeps {
 				if n, err := sweep(ctx); err != nil && ctx.Err() == nil {
-					logger.Error("attachment sweep", "err", err)
+					logger.Error("retention sweep", "err", err)
 				} else if n > 0 {
-					logger.Info("attachment sweep", "removed", n)
+					logger.Info("retention sweep", "removed", n)
 				}
 			}
 			select {

@@ -29,6 +29,8 @@ const (
 	KindGitHubCheckRequested = "integration.github_check_requested"
 	KindGitHubChecked        = "integration.github_checked"
 	KindRepositorySynced     = "integration.repository_synced"
+	KindBranchRequested      = "integration.branch_requested" // KIN-308: the Owner asked to create the integration branch
+	KindBranchCreated        = "integration.branch_created"   // what came of it: result created, exists, failed, dropped or unconfirmed
 )
 
 // Outbox and inbox topics of the GitHub App.
@@ -36,6 +38,7 @@ const (
 	AdapterGitHub       = "github"
 	TopicGitHubCheck    = "github.check_app"
 	TopicRepositorySync = "github.sync_repository"
+	TopicBranchCreate   = "github.create_branch"
 	TopicGitHubEvent    = "github.event"
 	SourceGitHub        = "github"
 )
@@ -69,17 +72,29 @@ type GitHubAPI interface {
 	Installations(ctx context.Context, c AppCredentials) ([]domain.Installation, error)
 	ForgetRepositories()
 	ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error)
-	ReadRepository(ctx context.Context, c AppCredentials, owner, name string) domain.SyncResult
+	// ReadRepository reads the repository's state; branch is its integration branch.
+	ReadRepository(ctx context.Context, c AppCredentials, owner, name, branch string) domain.SyncResult
+	// CreateBranch creates branch at the head of the repository's default branch; a branch that exists is left as it is
+	// (KIN-308).
+	CreateBranch(ctx context.Context, tok domain.Secret, owner, name, branch string) domain.BranchCreation
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of
 	// the head branch (KIN-36).
 	OpenPullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error)
+	// SetPullRequestSection replaces the platform's section in the body of pull request number (domain.WithSection).
+	SetPullRequestSection(ctx context.Context, tok domain.Secret, owner, name string, number int, text string) error
 	// CheckRuns lists a commit's latest check runs; PullRequest reads one; MergePullRequest merges it into base
 	// (merge commit) only while its head is sha: domain.ErrHeadMoved, domain.ErrNotMergeable (KIN-37).
 	CheckRuns(ctx context.Context, tok domain.Secret, owner, name, sha string) (runs []domain.CheckRun, total int, err error)
 	PullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int) (domain.PullRequestState, error)
+	// HasWorkflows reports GitHub Actions workflow files on branch (KIN-291).
+	HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error)
 	MergePullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int, sha, base string) (string, error)
+	// Unreleased compares head with the repository's main or master; SaveReleasePullRequest opens the pull request
+	// between them or updates the text of the open one the platform wrote (KIN-292).
+	Unreleased(ctx context.Context, tok domain.Secret, owner, name, head string) (domain.Unreleased, error)
+	SaveReleasePullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error)
 }
 
 // Inbox stores verified webhook deliveries durably, deduplicated by delivery id (messaging.Inbox).
@@ -565,7 +580,7 @@ func (s *GitHubService) HandleRepositorySync(ctx context.Context, d messaging.De
 	case err != nil:
 		return err
 	default:
-		res = s.API.ReadRepository(ctx, creds, r.Owner, r.Name)
+		res = s.API.ReadRepository(ctx, creds, r.Owner, r.Name, r.IntegrationBranch)
 	}
 	res.CheckResult = scrub(res.CheckResult)
 	var applied bool
@@ -783,6 +798,19 @@ func (s *GitHubService) OpenPullRequest(ctx context.Context, in PullRequestInput
 		Title: in.Title, Body: in.Body})
 }
 
+// SetPullRequestSection writes the platform's section of a pull request of the project's registered repository (KIN-326).
+func (s *GitHubService) SetPullRequestSection(ctx context.Context, projectID, repository string, number int, text string) error {
+	r, err := s.projectRepository(ctx, projectID, repository)
+	if err != nil {
+		return err
+	}
+	tok, err := s.RepositoryToken(ctx, projectID, repository)
+	if err != nil {
+		return err
+	}
+	return s.API.SetPullRequestSection(ctx, tok, r.Owner, r.Name, number, text)
+}
+
 // CIResult is the combined CI state of a commit: State, the failed checks named in Detail, and their output for a
 // CI fix round (KIN-106; untrusted, bounded).
 type CIResult struct {
@@ -810,6 +838,54 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 		res.Output = domain.FailedOutput(runs)
 	}
 	return res, nil
+}
+
+// PullRequestCheck is GitHub's own view of a pull request before a merge nobody approved (KIN-291): Clean means
+// nothing on it is failing, pending or missing; NotGreen that a check or a commit status is not green (commit
+// statuses are not check runs, so CIStatus does not see them); Unknown that GitHub is still working it out; HasCI that
+// the integration branch, which the pull request cannot change, has check runs on its tip or GitHub Actions workflows.
+type PullRequestCheck struct {
+	Clean, NotGreen, Unknown, HasCI bool
+	// Conflict with the base; Blocked by a rule (a required review or check, a branch behind its base); Merged by somebody.
+	Conflict, Blocked, Merged bool
+}
+
+// CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
+func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (PullRequestCheck, error) {
+	r, err := s.projectRepository(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	tok, err := s.RepositoryToken(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	pr, err := s.API.PullRequest(ctx, tok, r.Owner, r.Name, in.Number)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	if pr.HeadSHA != in.HeadSHA {
+		return PullRequestCheck{}, fmt.Errorf("pull request #%d: %w", in.Number, domain.ErrHeadMoved)
+	}
+	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
+		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == "",
+		Conflict: pr.MergeableState == "dirty", Merged: pr.Merged,
+		Blocked: pr.MergeableState == "blocked" || pr.MergeableState == "behind" || pr.MergeableState == "draft"}
+	base := r.IntegrationBranch
+	if base == "" {
+		base = domain.DefaultIntegrationBranch
+	}
+	_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, base)
+	if err != nil {
+		return PullRequestCheck{}, err
+	}
+	if out.HasCI = total > 0; !out.HasCI {
+		// CI that runs on pull requests only leaves nothing on the branch: an agent could delete it in its own.
+		if out.HasCI, err = s.API.HasWorkflows(ctx, tok, r.Owner, r.Name, base); err != nil {
+			return PullRequestCheck{}, err
+		}
+	}
+	return out, nil
 }
 
 // MergeInput asks to merge pull request Number of the project's Repository while its head is HeadSHA (KIN-37).
@@ -871,6 +947,52 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 		}
 	}
 	return sha, err
+}
+
+// releaseRepository is the project's repository with its integration branch and a token (KIN-292).
+func (s *GitHubService) releaseRepository(ctx context.Context, projectID, repository string) (domain.Repository, string, domain.Secret, error) {
+	r, err := s.projectRepository(ctx, projectID, repository)
+	if err != nil {
+		return r, "", domain.Secret{}, err
+	}
+	head := r.IntegrationBranch
+	if head == "" {
+		head = domain.DefaultIntegrationBranch
+	}
+	if err := domain.GuardBranch(head); err != nil {
+		return r, "", domain.Secret{}, fmt.Errorf("integration branch %q: %w", head, err)
+	}
+	tok, err := s.RepositoryToken(ctx, projectID, repository)
+	return r, head, tok, err
+}
+
+// Unreleased is what the project's repository has in its integration branch and not in main/master. The branches are
+// the registry's and GitHub's; no caller names them.
+func (s *GitHubService) Unreleased(ctx context.Context, projectID, repository string) (domain.Unreleased, error) {
+	r, head, tok, err := s.releaseRepository(ctx, projectID, repository)
+	if err != nil {
+		return domain.Unreleased{}, err
+	}
+	return s.API.Unreleased(ctx, tok, r.Owner, r.Name, head)
+}
+
+// ReleaseInput is the release pull request's text; Base is what Unreleased returned.
+type ReleaseInput struct {
+	ProjectID, Repository, Base, Title, Body string
+}
+
+// SaveReleasePullRequest opens or updates the pull request of the integration branch into Base (main or master). It
+// never merges: nothing in the platform can.
+func (s *GitHubService) SaveReleasePullRequest(ctx context.Context, in ReleaseInput) (domain.PullRequestRef, error) {
+	if !domain.IsProtectedBranch(in.Base) {
+		return domain.PullRequestRef{}, fmt.Errorf("release pull request into %q: %w", in.Base, domain.ErrNotMergeable)
+	}
+	r, head, tok, err := s.releaseRepository(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return domain.PullRequestRef{}, err
+	}
+	return s.API.SaveReleasePullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: in.Base, Head: head,
+		Title: in.Title, Body: domain.SignReleaseText(in.Title, in.Body)})
 }
 
 // projectRepository returns the registered repository ("owner/name") of the project (domain.ErrNotFound otherwise).

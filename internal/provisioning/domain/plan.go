@@ -27,7 +27,20 @@ type Step struct {
 	// it needs a separate confirmation.
 	Dangerous bool     `json:"dangerous"`
 	Packages  []string `json:"packages,omitempty"`
+	// DockerAccess: this step gives the runner access to Docker (or CI workloads the use of it), which is equivalent to
+	// root on the server; it needs a confirmation of its own (KIN-317). Empty when nothing is granted.
+	DockerAccess DockerAccess `json:"dockerAccess,omitempty"`
 }
+
+// DockerAccess says to whom the runner step gives access to Docker.
+type DockerAccess string
+
+// Docker access grants.
+const (
+	DockerAccessNew   DockerAccess = "new"   // a runner that is installed now
+	DockerAccessAdded DockerAccess = "added" // an existing runner that did not have it
+	DockerAccessCI    DockerAccess = "ci"    // an existing runner that has it; CI workloads now use it
+)
 
 // Plan is what the install will do. Blocked plans cannot be confirmed.
 type Plan struct {
@@ -55,8 +68,19 @@ func NewPlan(p Preflight) Plan {
 		pl.Steps = append(pl.Steps, Step{ID: StepDocker, Reason: "present"}) // its configuration is left as it is
 	}
 	runner := Step{ID: StepRunner, Run: true}
-	if p.AgentInstalled {
-		runner.Reason = "upgrade" // the binary is replaced, the existing unit and registration are kept
+	switch { // the binary is replaced; the registration and the operator's settings in the unit are kept
+	case p.AgentInstalled && p.AgentCIWorkloads:
+		runner.Reason = "upgrade"
+	case p.AgentInstalled: // the installer merges --ci-workloads and the docker group into the unit (KIN-255)
+		runner.Reason = "upgrade_merge"
+	}
+	switch { // the installer turns CI workloads on and puts the service into the docker group
+	case !p.AgentInstalled:
+		runner.DockerAccess = DockerAccessNew
+	case !p.AgentDockerAccess:
+		runner.DockerAccess = DockerAccessAdded
+	case !p.AgentCIWorkloads:
+		runner.DockerAccess = DockerAccessCI
 	}
 	pl.Steps = append(pl.Steps, runner)
 	if p.AgentEnrolled {
@@ -70,6 +94,11 @@ func NewPlan(p Preflight) Plan {
 // Dangerous reports whether a step that will run needs the separate confirmation.
 func (p Plan) Dangerous() bool {
 	return slices.ContainsFunc(p.Steps, func(s Step) bool { return s.Run && s.Dangerous })
+}
+
+// GrantsDocker reports whether the plan gives the runner access to Docker, which needs its own confirmation.
+func (p Plan) GrantsDocker() bool {
+	return slices.ContainsFunc(p.Steps, func(s Step) bool { return s.Run && s.DockerAccess != "" })
 }
 
 // Runs reports whether step id will run.

@@ -45,11 +45,16 @@ type NetworkProfile struct {
 	Enforcement   string        `json:"enforcement"` // off | monitor | strict
 	DNS           string        `json:"dns"`         // system | proxy
 	FailClosed    bool          `json:"failClosed"`
-	ExpectedIPv4  string        `json:"expectedIpv4,omitempty"`
+	ExpectedIPv4  string        `json:"expectedIpv4,omitempty"` // addresses and CIDR ranges, comma-separated (MatchAddress)
 	ExpectedIPv6  string        `json:"expectedIpv6,omitempty"`
 	Restricted    bool          `json:"restricted"` // Allow applies (and may be empty: nothing allowed)
 	Allow         []NetworkRule `json:"allow,omitempty"`
 	DiagnosticURL string        `json:"diagnosticUrl"`
+	// RequireIPv4 and RequireIPv6 are the address lists an AI CLI's traffic must leave from outside strict egress
+	// (KIN-289, EgressVerdict): every entry must match, so a project or CLI profile only adds conditions. Strict egress
+	// compares ExpectedIPv4/ExpectedIPv6 through its proxy instead.
+	RequireIPv4 []string `json:"requireIpv4,omitempty"`
+	RequireIPv6 []string `json:"requireIpv6,omitempty"`
 }
 
 // ScopedNetworkProfile applies to steps of Project (if set) run by the CLI Role (if set). The runner picks the
@@ -71,6 +76,8 @@ type NetworkConfig struct {
 	Default   NetworkProfile         `json:"default"`
 	Scoped    []ScopedNetworkProfile `json:"scoped,omitempty"`
 	Endpoints []NetworkEndpoint      `json:"endpoints,omitempty"`
+	// IPCheck is the Owner's decision about the egress address check of this runner (KIN-289, IPCheck…).
+	IPCheck string `json:"ipCheck,omitempty"`
 }
 
 // ConfigUpdate is the body of runner.config.update. Revision grows with every change; a runner ignores an

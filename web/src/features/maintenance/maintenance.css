@@ -1,7 +1,7 @@
 /* Maintenance mode banner (KIN-41). */
 .maintenance-banner {
-  margin-bottom: var(--space);
-  padding: 12px var(--space);
+  margin-bottom: var(--space-16);
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--warn-border);
   border-left-width: 4px;
   border-radius: var(--radius);
@@ -12,10 +12,10 @@
   --link: var(--warn-link);
 }
 .maintenance-banner h2 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
 .maintenance-banner p {
-  margin: 4px 0;
+  margin: var(--space-4) 0;
 }

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { DockerModes, GHRepository, GHRunner, NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { ghRunner } from "./fixtures";
 import { defaultPolicy } from "./policy";
@@ -67,7 +67,7 @@ async function refill(user: ReturnType<typeof userEvent.setup>, field: HTMLEleme
 }
 
 async function toReview(user: ReturnType<typeof userEvent.setup>, count = "2") {
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
   await user.click(screen.getByRole("button", { name: "Continue" }));
@@ -96,14 +96,19 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     const { container } = await renderApp("/github-runners/new");
     expect(await screen.findByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("Choose a server.")).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole("combobox", { name: "Server" }), "n1");
-    // Step 2 of the spec: size, live load, allocation and the protected and available budget.
+    expect(await screen.findByText("Choose a machine.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Machine" }), "n1");
+    // KIN-276: what is free in one line; step 2 of the spec (size, live load, allocation, budget) opens on demand.
+    expect(await screen.findByText("Free: 4 CPU · 8 GB")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Change budget and policy" })).toHaveAttribute("href", "/machines/n1/policy");
+    const more = screen.getByText("Capacity, load and budget in detail");
+    expect(more.closest("details")).not.toHaveAttribute("open");
+    await user.click(more);
     const facts = await screen.findByRole("region", { name: "Capacity and budget" });
     expect(within(facts).getByText("16 CPU · 32 GB")).toBeInTheDocument();
     // CI budget 8 CPU · 16 GB; protected = server − budget = 8 CPU · 16 GB too.
     expect(within(facts).getAllByText("8 CPU · 16 GB")).toHaveLength(2);
-    expect(within(facts).getByText("Protected for the server's applications")).toBeInTheDocument();
+    expect(within(facts).getByText("Protected for the machine's applications")).toBeInTheDocument();
     expect(within(facts).getByText("4 CPU · 8 GB")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Actual usage" })).toBeInTheDocument();
     await expectAccessible(container);
@@ -158,9 +163,9 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     const user = userEvent.setup();
     await renderApp("/github-runners/new");
     await toReview(user, "4");
-    expect(await screen.findByText(/This plan exceeds the server's CI capacity/)).toBeInTheDocument();
+    expect(await screen.findByText(/This plan exceeds the machine's CI capacity/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Deploy 4 runners" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
     expect(bodies).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Deploy anyway" }));
     await waitFor(() => expect(bodies.map((b) => b.confirmOversubscription)).toEqual([false, true]));
@@ -200,14 +205,14 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/new");
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByText("Advanced settings"));
     expect(screen.getByText(/limits cover every container of a job, but a malicious workflow can escape it/)).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: /Server's Docker/ }));
-    expect(screen.getByText(/Jobs get root on this server/)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /Machine's Docker/ }));
+    expect(screen.getByText(/Jobs get root on this machine/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("Confirm that you trust the repository, or choose another Docker mode.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /I trust every workflow/ }));
@@ -245,23 +250,38 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/new");
-    await user.selectOptions(await screen.findByRole("combobox", { name: "Server" }), "n1");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByText("Advanced settings"));
-    await user.click(screen.getByRole("radio", { name: /Server's Docker/ }));
+    await user.click(screen.getByRole("radio", { name: /Machine's Docker/ }));
     await user.click(screen.getByRole("checkbox", { name: /I trust every workflow/ }));
     await user.click(screen.getByRole("button", { name: "Continue" }));
     await user.click(await screen.findByRole("button", { name: "Deploy 1 runner" }));
-    const critical = await screen.findByRole("alertdialog", { name: "Deploy next to the server's other applications?" });
-    await user.click(within(critical).getByRole("button", { name: "Deploy with the server's Docker" }));
+    const critical = await screen.findByRole("alertdialog", { name: "Deploy next to the machine's other applications?" });
+    await user.click(within(critical).getByRole("button", { name: "Deploy with the machine's Docker" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
     await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Deployment" })).toBeInTheDocument();
     expect(stepUps).toBe(1);
     expect(bodies.at(-1)).toMatchObject({ confirmCriticalApps: true });
+  });
+
+  it("says when what is free is not known or not limited", async () => {
+    serve();
+    let refused = true;
+    let calls = 0;
+    server.use(http.get("/api/runners/:id/budget", () => (calls++, refused ? apiError(403, "forbidden") : json({ ...budget, capacity: { cpuMillis: 0, memoryBytes: 0 } }))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new?server=n1");
+    const retry = (await screen.findAllByRole("button", { name: "Try again" }))[0]!;
+    expect(calls).toBeLessThan(4); // asks again only when told to
+    refused = false;
+    await user.click(retry);
+    expect(await screen.findByText("No limit for runners on this machine")).toBeInTheDocument();
+    expect(screen.queryByText(/^Free:/)).not.toBeInTheDocument();
   });
 
   it("explains what the GitHub App needs when it reaches no repository", async () => {
@@ -300,7 +320,7 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     serve();
     const { container } = await renderApp("/github-runners/new", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Развернуть раннеры GitHub" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Добавить сервер" })).toHaveAttribute("href", "/servers/add");
+    expect(await screen.findByRole("link", { name: "Добавить машину" })).toHaveAttribute("href", "/machines/add");
     await expectAccessible(container);
   });
 });

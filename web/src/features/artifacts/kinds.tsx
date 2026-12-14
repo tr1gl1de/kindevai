@@ -1,4 +1,5 @@
 import type { ArtifactKind } from "../../api/types";
+import { Icon } from "../../ui/Icon";
 
 /** The preview a kind gets: the server serves these inline (text kinds as text/plain). */
 export type PreviewKind = "markdown" | "csv" | "text" | "image" | "pdf" | "none";
@@ -45,11 +46,10 @@ export function KindIcon({ kind }: { kind: ArtifactKind }) {
     }
   })();
   return (
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.5"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <Icon size={24} strokeWidth={1.5}>
       <path d="M6 3h8l4 4v14H6z" />
       <path d="M14 3v4h4" />
       {mark}
-    </svg>
+    </Icon>
   );
 }

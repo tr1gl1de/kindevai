@@ -1,0 +1,45 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--hairline) var(--space-8);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  /* KIN-161: a badge that changes state eases into its new tone. */
+  transition:
+    border-color var(--motion-base) var(--ease-enter),
+    background-color var(--motion-base) var(--ease-enter),
+    color var(--motion-base) var(--ease-enter);
+}
+/* State tones (KIN-120): the text names the state, the icon and colour repeat it. */
+.badge-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.tone-info {
+  border-color: var(--info);
+}
+.tone-info .badge-icon {
+  color: var(--info);
+}
+.tone-success {
+  border-color: var(--success);
+}
+.tone-success .badge-icon {
+  color: var(--success);
+}
+.tone-warning {
+  border-color: var(--warn-border);
+}
+.tone-warning .badge-icon {
+  color: var(--warn-border);
+}
+.tone-danger {
+  border-color: var(--danger);
+}
+.tone-danger .badge-icon {
+  color: var(--danger);
+}

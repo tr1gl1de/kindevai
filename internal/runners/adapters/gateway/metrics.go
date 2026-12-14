@@ -44,8 +44,9 @@ func MetricsMessages(rec MetricsRecorder, logger *slog.Logger) map[string]Messag
 // handles (all of them), so a runner never sends a type this Control Plane would close the connection for (KB
 // KIN-A-18).
 var grantTypes = map[string][]string{
-	protocol.GrantCLIStatus: {protocol.TypeCLIStatus}, // KIN-281
-	protocol.GrantMetrics:   {protocol.TypeMetrics},
+	protocol.GrantCLIStatus:    {protocol.TypeCLIStatus},    // KIN-281
+	protocol.GrantEgressStatus: {protocol.TypeEgressStatus}, // KIN-289
+	protocol.GrantMetrics:      {protocol.TypeMetrics},
 	protocol.GrantWorkloads: {protocol.TypeWorkloadsStatus, protocol.TypeWorkloadsLogs, protocol.TypeWorkloadsTokenRequest,
 		protocol.TypeWorkloadsLabelsRequest}, // KIN-214
 }

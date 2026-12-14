@@ -40,14 +40,15 @@ type Preflight struct {
 	Compose           string   `json:"composeVersion"` // "" when the Compose plugin is not installed
 	CgroupV2          bool     `json:"cgroupV2"`
 	ContainersRunning int      `json:"containersRunning"`
-	ManagedWorkloads  int      `json:"managedWorkloads"` // containers labelled io.kindevai.managed=true
-	AgentInstalled    bool     `json:"agentInstalled"`   // the kindevai-runner unit exists
-	AgentCIWorkloads  bool     `json:"agentCiWorkloads"` // its unit starts it with --ci-workloads
-	AgentEnrolled     bool     `json:"agentEnrolled"`    // and holds a registration
-	AgentState        string   `json:"agentState"`       // systemctl is-active
-	GitHub            string   `json:"github"`           // reachability of github.com: yes, no or unknown (no curl yet)
-	Registry          string   `json:"registry"`         // ghcr.io, where runner images come from: yes, no or unknown
-	Missing           []string `json:"missingTools"`     // of curl, tar, git, ca-certificates
+	ManagedWorkloads  int      `json:"managedWorkloads"`  // containers labelled io.kindevai.managed=true
+	AgentInstalled    bool     `json:"agentInstalled"`    // the kindevai-runner unit exists
+	AgentCIWorkloads  bool     `json:"agentCiWorkloads"`  // its unit starts it with --ci-workloads
+	AgentDockerAccess bool     `json:"agentDockerAccess"` // its service can already use Docker (root, or the docker group)
+	AgentEnrolled     bool     `json:"agentEnrolled"`     // and holds a registration
+	AgentState        string   `json:"agentState"`        // systemctl is-active
+	GitHub            string   `json:"github"`            // reachability of github.com: yes, no or unknown (no curl yet)
+	Registry          string   `json:"registry"`          // ghcr.io, where runner images come from: yes, no or unknown
+	Missing           []string `json:"missingTools"`      // of curl, tar, git, ca-certificates
 }
 
 // Net is one network interface and its throughput over the sample second.
@@ -144,6 +145,8 @@ func ParsePreflight(out string) (Preflight, error) {
 			p.AgentInstalled = v == "yes"
 		case "agent_ci_workloads":
 			p.AgentCIWorkloads = v == "yes"
+		case "agent_docker_access":
+			p.AgentDockerAccess = v == "yes"
 		case "agent_enrolled":
 			p.AgentEnrolled = v == "yes"
 		case "agent_state":
@@ -180,11 +183,6 @@ func (p Preflight) Blockers() []string {
 	}
 	if !p.PackageManager {
 		b = append(b, "no_apt")
-	}
-	if p.AgentInstalled && !p.AgentCIWorkloads {
-		// install.sh keeps an existing unit as it is: CI workloads would silently stay off. The Owner adds
-		// --ci-workloads to its ExecStart (and SupplementaryGroups=docker) first.
-		b = append(b, "agent_without_ci_workloads")
 	}
 	if p.GitHub == "no" {
 		b = append(b, "github_unreachable") // the runner release is downloaded from GitHub

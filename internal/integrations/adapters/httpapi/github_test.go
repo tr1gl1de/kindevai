@@ -103,6 +103,17 @@ func TestRepositoryShowsGitHubStateAndSync(t *testing.T) {
 	if w := e.do(t, "bob", "POST", "/api/projects/p1/repositories/"+repo.ID+"/sync", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("non-owner sync: %d", w.Code)
 	}
+	// KIN-308: creating the integration branch: the Owner only, never main, and only once the branch is known to be missing.
+	for _, tc := range []struct {
+		user, branch string
+		code         int
+		want         string
+	}{{"bob", "dev", http.StatusForbidden, "forbidden"}, {"owner", "main", http.StatusForbidden, "branch_protected"},
+		{"owner", "dev", http.StatusConflict, "branch_changed"}} {
+		if w := e.do(t, tc.user, "POST", "/api/projects/p1/repositories/"+repo.ID+"/branch", CreateBranchRequest{Branch: tc.branch}); w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+			t.Fatalf("%s creates %s: %d %s", tc.user, tc.branch, w.Code, w.Body)
+		}
+	}
 	if w := e.do(t, "owner", "POST", "/api/projects/p1/repositories/nope/sync", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown repo: %d", w.Code)
 	}

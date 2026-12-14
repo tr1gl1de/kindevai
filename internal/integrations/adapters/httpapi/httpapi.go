@@ -116,6 +116,10 @@ type Repository struct {
 	FullName          string     `json:"fullName"`
 	IntegrationBranch string     `json:"integrationBranch"`
 	TestCommand       string     `json:"testCommand"`
+	Role              string     `json:"role"`        // "" or one of domain.RepositoryRoles
+	Description       string     `json:"description"` // the Owner's or, with descriptionFromGithub, GitHub's
+	DescriptionFromGH bool       `json:"descriptionFromGithub"`
+	Main              bool       `json:"main"`
 	ProtectedBranches []string   `json:"protectedBranches"`
 	CreatedAt         time.Time  `json:"createdAt"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
@@ -129,14 +133,19 @@ type RepoGitHub struct {
 	Protection    string   `json:"protection"`    // unknown | protected | unprotected
 	Unprotected   []string `json:"unprotected"`   // existing main/master without a ruleset or branch protection
 	NoBranchRules bool     `json:"noBranchRules"` // unprotected because GitHub offers no branch rules on this plan (KIN-319)
-	Sync          Check    `json:"sync"`
+	BranchMissing bool     `json:"branchMissing"` // the integration branch is not on GitHub (KIN-282)
+	// BranchError is why the platform could not create it when the Owner asked (KIN-308): a code as in sync.
+	BranchError string `json:"branchError,omitempty"`
+	Sync        Check  `json:"sync"`
 }
 
 // ProjectIntegrations is a project's integration settings; YouTrackProject is "" when unbound.
 type ProjectIntegrations struct {
-	ProjectID       string       `json:"projectId"`
-	YouTrackProject string       `json:"youtrackProject"`
-	Repositories    []Repository `json:"repositories"`
+	ProjectID       string `json:"projectId"`
+	YouTrackProject string `json:"youtrackProject"`
+	// YouTrackLink is whether YouTrack has that project (KIN-321): found | missing | pending | unverified; "" when unbound.
+	YouTrackLink string       `json:"youtrackLink"`
+	Repositories []Repository `json:"repositories"`
 }
 
 // ShortNameRequest binds (or with "" unbinds) a YouTrack project.
@@ -149,12 +158,33 @@ type RepositoryRequest struct {
 	Owner             string `json:"owner"`
 	Name              string `json:"name"`
 	IntegrationBranch string `json:"integrationBranch"`
+	Role              string `json:"role,omitempty"`
 }
 
-// BranchRequest changes a repository's integration branch and, when present, its test command (KIN-35).
+// RepositoryBatchRequest registers several repositories, all or none (KIN-323).
+type RepositoryBatchRequest struct {
+	Repositories []RepositoryRequest `json:"repositories"`
+}
+
+// RepositoryBatch is its answer.
+type RepositoryBatch struct {
+	Repositories []Repository `json:"repositories"`
+}
+
+// repositoryError is an error of a batch with the repository it is about.
+type repositoryError struct {
+	httpx.ErrorBody
+	Repository string `json:"repository"`
+}
+
+// BranchRequest changes a repository's integration branch and, when present, its test command (KIN-35), role, description
+// and whether it is the project's main one (KIN-323).
 type BranchRequest struct {
 	IntegrationBranch string  `json:"integrationBranch"`
 	TestCommand       *string `json:"testCommand,omitempty"`
+	Role              *string `json:"role,omitempty"`
+	Description       *string `json:"description,omitempty"`
+	Main              *bool   `json:"main,omitempty"`
 }
 
 // Register mounts the routes.
@@ -163,15 +193,19 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/integrations/youtrack", h.putYouTrack)
 	mux.HandleFunc("DELETE /api/integrations/youtrack", h.deleteYouTrack)
 	mux.HandleFunc("POST /api/integrations/youtrack/check", h.checkYouTrack)
+	mux.HandleFunc("GET /api/integrations/youtrack/projects", h.youtrackProjects)
+	mux.HandleFunc("POST /api/integrations/youtrack/projects/refresh", h.refreshYouTrackProjects)
 	mux.HandleFunc("GET /api/projects/{id}/integrations", h.project)
 	mux.HandleFunc("PUT /api/projects/{id}/integrations/youtrack", h.bind)
 	mux.HandleFunc("POST /api/projects/{id}/repositories", h.addRepo)
+	mux.HandleFunc("POST /api/projects/{id}/repositories/batch", h.addRepos)
 	mux.HandleFunc("PUT /api/projects/{id}/repositories/{repo}", h.updateRepo)
 	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", h.removeRepo)
 	mux.HandleFunc("PUT /api/integrations/github", h.putGitHub)
 	mux.HandleFunc("DELETE /api/integrations/github", h.deleteGitHub)
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
+	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)
 	mux.HandleFunc("POST /api/webhooks/github", h.webhook)
 	h.registerManifest(mux)
 }
@@ -208,6 +242,14 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "repository_exists", Message: "repository already registered", Field: "name"})
 	case errors.Is(err, domain.ErrShortNameTaken):
 		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "short_name_taken", Message: "YouTrack project already bound", Field: "shortName"})
+	case errors.Is(err, domain.ErrYouTrackProjectUnknown):
+		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "youtrack_project_unknown", Message: "the YouTrack token sees no such project", Field: "shortName"})
+	case errors.Is(err, domain.ErrYouTrackProjectsPending):
+		httpx.WriteJSON(w, http.StatusConflict, httpx.ErrorBody{Error: "youtrack_projects_pending", Message: "the YouTrack projects are being read; try again in a moment", Field: "shortName"})
+	case errors.Is(err, domain.ErrBranchChanged):
+		httpx.WriteError(w, http.StatusConflict, "branch_changed", "the integration branch is not known to be missing; read the repository again")
+	case errors.Is(err, domain.ErrProtectedBranch):
+		httpx.WriteError(w, http.StatusForbidden, "branch_protected", "automation never writes to main or master")
 	case errors.Is(err, domain.ErrActiveTasks):
 		httpx.WriteError(w, http.StatusConflict, "active_tasks", "the project has active agent tasks")
 	case errors.As(err, &ve):
@@ -250,9 +292,10 @@ func repoView(r domain.Repository) Repository {
 		unprotected = []string{}
 	}
 	return Repository{ID: r.ID, Owner: r.Owner, Name: r.Name, FullName: r.FullName(), IntegrationBranch: r.IntegrationBranch,
-		TestCommand: r.TestCommand, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		TestCommand: r.TestCommand, Role: string(r.Role), Description: r.Description(),
+		DescriptionFromGH: r.OwnDescription == nil && r.GitHub.Description != "", Main: r.Main, ProtectedBranches: r.ProtectedBranches(), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		GitHub: RepoGitHub{Installed: g.InstallationID != 0, DefaultBranch: g.DefaultBranch, Protection: string(protection),
-			Unprotected: unprotected, NoBranchRules: g.NoBranchRules, Sync: checkView(g.Sync)}}
+			Unprotected: unprotected, NoBranchRules: g.NoBranchRules, BranchMissing: g.BranchMissing, BranchError: g.BranchError, Sync: checkView(g.Sync)}}
 }
 
 func githubView(v app.GitHubView) GitHub {
@@ -277,7 +320,8 @@ func githubView(v app.GitHubView) GitHub {
 }
 
 func projectView(p app.ProjectIntegrations) ProjectIntegrations {
-	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject, Repositories: make([]Repository, 0, len(p.Repositories))}
+	out := ProjectIntegrations{ProjectID: p.Project.ID, YouTrackProject: p.YouTrackProject,
+		YouTrackLink: string(p.YouTrackLink), Repositories: make([]Repository, 0, len(p.Repositories))}
 	for _, r := range p.Repositories {
 		out.Repositories = append(out.Repositories, repoView(r))
 	}
@@ -399,12 +443,49 @@ func (h *Handler) addRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repo, err := h.Service.AddRepository(r.Context(), p, r.PathValue("id"),
-		app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch})
+		app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch, Role: req.Role})
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, repoView(repo))
+}
+
+// addRepos registers several repositories at once; an error names the repository it is about.
+func (h *Handler) addRepos(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req RepositoryBatchRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	in := make([]app.RepositoryInput, 0, len(req.Repositories))
+	for _, x := range req.Repositories {
+		in = append(in, app.RepositoryInput{Owner: x.Owner, Name: x.Name, IntegrationBranch: x.IntegrationBranch, Role: x.Role})
+	}
+	repos, err := h.Service.AddRepositories(r.Context(), p, r.PathValue("id"), in)
+	var be *domain.BatchError
+	var ve *domain.ValidationError
+	switch {
+	case errors.As(err, &be) && errors.Is(err, domain.ErrRepositoryExists):
+		httpx.WriteJSON(w, http.StatusConflict, repositoryError{httpx.ErrorBody{Error: "repository_exists",
+			Message: "repository already registered", Field: "repositories"}, be.Repository})
+		return
+	case errors.As(err, &be) && errors.As(err, &ve):
+		httpx.WriteJSON(w, http.StatusUnprocessableEntity, repositoryError{httpx.ErrorBody{Error: "validation", Message: ve.Code,
+			Field: ve.Field}, be.Repository})
+		return
+	case err != nil:
+		h.fail(w, err)
+		return
+	}
+	out := RepositoryBatch{Repositories: make([]Repository, 0, len(repos))}
+	for _, repo := range repos {
+		out.Repositories = append(out.Repositories, repoView(repo))
+	}
+	httpx.WriteJSON(w, http.StatusCreated, out)
 }
 
 func (h *Handler) updateRepo(w http.ResponseWriter, r *http.Request) {
@@ -416,7 +497,8 @@ func (h *Handler) updateRepo(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	repo, err := h.Service.UpdateRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"), req.IntegrationBranch, req.TestCommand)
+	repo, err := h.Service.UpdateRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"),
+		app.RepositoryChange{IntegrationBranch: req.IntegrationBranch, TestCommand: req.TestCommand, Role: req.Role, Description: req.Description, Main: req.Main})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -513,6 +595,34 @@ func (h *Handler) syncRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	repo, err := gh.SyncRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, repoView(repo))
+}
+
+// CreateBranchRequest names the branch to create: the integration branch as the Owner saw it.
+type CreateBranchRequest struct {
+	Branch string `json:"branch"`
+}
+
+// createBranch has the platform create the missing integration branch (KIN-308); the answer is the repository being read
+// again, with the outcome once that is done.
+func (h *Handler) createBranch(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	gh, ok := h.github(w)
+	if !ok {
+		return
+	}
+	var req CreateBranchRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	repo, err := gh.CreateIntegrationBranch(r.Context(), p, r.PathValue("id"), r.PathValue("repo"), req.Branch)
 	if err != nil {
 		h.fail(w, err)
 		return

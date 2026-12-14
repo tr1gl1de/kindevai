@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -30,6 +29,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/datadir"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/diskusage"
+	"github.com/tr1gl1de/kindevai/internal/platform/nettest"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
@@ -112,7 +112,7 @@ type controlPlane struct {
 	channel   *runnersapp.Channel // chatCP: the runner channel (KIN-124 Prepare hooks)
 }
 
-// startCP runs the Control Plane on addr ("127.0.0.1:0" for a new one) over dataDir.
+// startCP runs the Control Plane on addr over dataDir: "127.0.0.1:0", or nettest.HoldAddr for one that restarts.
 func startCP(t *testing.T, dataDir, addr string) *controlPlane {
 	t.Helper()
 	return startCPWith(t, dataDir, addr, nil)
@@ -150,17 +150,7 @@ func startCPWithClock(t *testing.T, dataDir, addr string, sources checkoutSource
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	mux := http.NewServeMux()
 	gateway.Register(mux)
-	var (
-		ln  net.Listener
-		err error
-	)
-	deadline := time.Now().Add(e2eWait)
-	for {
-		if ln, err = (&net.ListenConfig{}).Listen(ctx, "tcp", addr); err == nil || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond) // the previous Control Plane's port is being released
-	}
+	ln, err := nettest.Listen(ctx, addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +427,7 @@ func (cp *controlPlane) describeRunners(t *testing.T) string {
 
 func (cp *controlPlane) mockTask(t *testing.T, project, scenario string) string {
 	t.Helper()
-	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, project, "Mock "+scenario)
+	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, project, "Mock "+scenario, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,13 +686,13 @@ func TestControlPlaneRestartContinuesTheExecution(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
 	dataDir := t.TempDir()
-	cp := startCP(t, dataDir, "127.0.0.1:0")
+	addr := nettest.HoldAddr(t) // no other test gets the port while the Control Plane is down (KIN-302)
+	cp := startCP(t, dataDir, addr)
 	id, key := cp.seed(t, "p1")
 	r := startRunner(t, t.TempDir(), cp.addr, id, key, nil, nil)
 	task := cp.mockTask(t, "p1", "gate")
 	d := cp.waitTask(t, task, stepRunning)
 	dir := attemptDir(r, d)
-	addr := cp.addr
 
 	cp.stop()
 	cp.clock.advance(2 * e2eLeaseTTL) // down longer than a lease

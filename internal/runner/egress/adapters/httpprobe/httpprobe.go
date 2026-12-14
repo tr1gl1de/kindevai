@@ -45,6 +45,9 @@ const (
 type Prober struct {
 	RootCAs        *x509.CertPool // nil: the system roots
 	RequestTimeout time.Duration  // per request; default 15s
+
+	dial    func(ctx context.Context, network, addr string) (net.Conn, error) // Measure's dialer; nil: the system's
+	hasIPv6 func() bool                                                       // nil: an IPv6 route exists
 }
 
 func (p *Prober) timeout() time.Duration {
@@ -244,11 +247,11 @@ func (p *Prober) check(ctx context.Context, client *http.Client, e protocol.Netw
 // family; only that family is compared, and a test that could observe no expected family is unverified.
 func ipVerdict(np protocol.NetworkProfile, r protocol.NetworkTestResult) string {
 	e4, e6, o4, o6 := np.ExpectedIPv4, np.ExpectedIPv6, r.ObservedIPv4, r.ObservedIPv6
-	if (e4 != "" && o4 != "" && o4 != e4) || (e6 != "" && o6 != "" && o6 != e6) {
+	ok4, ok6 := protocol.MatchAddress(e4, o4), protocol.MatchAddress(e6, o6)
+	if (e4 != "" && o4 != "" && !ok4) || (e6 != "" && o6 != "" && !ok6) {
 		return CodeIPMismatch
 	}
-	verified := (e4 != "" && o4 == e4) || (e6 != "" && o6 == e6)
-	if (e4 != "" || e6 != "") && !verified {
+	if (e4 != "" || e6 != "") && !ok4 && !ok6 {
 		return CodeIPUnverified
 	}
 	return ""

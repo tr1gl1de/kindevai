@@ -26,6 +26,8 @@ var (
 	// ErrInstallationUnknown: the read from GitHub that finds the App's installation is still pending (KIN-262).
 	// Unlike ErrNotInstalled it passes by itself, so deliveries are retried.
 	ErrInstallationUnknown = errors.New("the repository is still being read from github")
+	// ErrBranchChanged: the integration branch cannot be created now: it exists, was changed, or is being read (KIN-308).
+	ErrBranchChanged = errors.New("the repository's integration branch is not known to be missing")
 	// ErrBadSignature: a webhook delivery is not signed with the configured webhook secret.
 	ErrBadSignature = errors.New("webhook signature invalid")
 )
@@ -213,8 +215,11 @@ type BranchProtection struct {
 type RepoState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Description    string
+	Public         *bool // nil: GitHub did not say
 	Branches       []BranchProtection
 	NoBranchRules  bool // GitHub offers no branch rules here: a private repository on a Free plan (KIN-319)
+	BranchMissing  bool // the integration branch is not on GitHub (KIN-282)
 }
 
 // Protection derives the status and the unprotected branches. A protected name that does not exist needs no
@@ -242,10 +247,51 @@ type SyncResult struct {
 type GitHubState struct {
 	InstallationID int64
 	DefaultBranch  string
+	Description    string
+	Public         *bool // whether anyone can read it and open issues (KIN-291); nil: not read yet
 	Protection     ProtectionStatus
 	Unprotected    []string
 	NoBranchRules  bool // unprotected because GitHub offers no branch rules for it on this plan (KIN-319)
-	Sync           Check
+	BranchMissing  bool // the last read found no integration branch (KIN-282)
+	// BranchError is why the platform could not create the missing branch when the Owner asked (KIN-308): a stable code.
+	BranchError string
+	Sync        Check
+}
+
+// BranchCreation is the outcome of creating a repository's integration branch (KIN-308). When OK, the branch exists:
+// Created says whether this call made it (else it was there already and was not touched).
+type BranchCreation struct {
+	CheckResult
+	Created bool
+	From    string // the default branch it starts from
+	SHA     string // that branch's head
+}
+
+// MayCreateBranch checks that the platform may create branch as the repository's integration branch now: the last read
+// of the repository succeeded and did not find it, and it is the branch the Owner was shown. main/master never.
+func (r Repository) MayCreateBranch(branch string) error {
+	if err := GuardBranch(branch); err != nil {
+		return err
+	}
+	if branch != r.IntegrationBranch || r.GitHub.Sync.Status != CheckOK || r.GitHub.InstallationID == 0 || !r.GitHub.BranchMissing {
+		return ErrBranchChanged
+	}
+	return nil
+}
+
+// FinishBranchCreation applies read id, made after trying to create the integration branch, with the outcome of that
+// try; a superseded read is ignored (false).
+func (r *Repository) FinishBranchCreation(id string, made BranchCreation, read SyncResult, now time.Time) bool {
+	if read.OK && made.OK { // GitHub may answer a moment later from a copy that does not know the branch yet
+		read.State.BranchMissing = false
+	}
+	if !r.FinishSync(id, read, now) {
+		return false
+	}
+	if !made.OK && (!read.OK || read.State.BranchMissing) {
+		r.GitHub.BranchError = truncate(made.Code, 50)
+	}
+	return true
 }
 
 // StartSync marks a new read from GitHub as pending.
@@ -261,6 +307,9 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 	case res.OK:
 		r.GitHub.InstallationID = res.State.InstallationID
 		r.GitHub.DefaultBranch = truncate(res.State.DefaultBranch, 200)
+		r.GitHub.Description = cutRunes(OneLine(res.State.Description), MaxRepositoryDescription)
+		r.GitHub.Public = res.State.Public
+		r.GitHub.BranchMissing, r.GitHub.BranchError = res.State.BranchMissing, ""
 		r.GitHub.Protection, r.GitHub.Unprotected = res.State.Protection()
 		r.GitHub.NoBranchRules = res.State.NoBranchRules
 	case res.Code == "not_installed":

@@ -70,7 +70,7 @@ describe("page-level empty states", () => {
     expect(within(region).queryByRole("button", { name: "New task" })).not.toBeInTheDocument();
   });
 
-  it("runners: Add runner issues a token and shows the install command", async () => {
+  it("machines: Add machine issues a token and shows the install command", async () => {
     signedIn();
     server.use(
       http.get("/api/runners/enrollment-tokens", () => json([])),
@@ -78,15 +78,34 @@ describe("page-level empty states", () => {
         json({ enrollmentToken: { id: "t1", state: "pending", createdAt: "2026-12-07T10:00:00Z", expiresAt: "2026-12-07T11:00:00Z" }, token: "secret-token", install: { server: "", version: "", ciWorkloads: false } }, 201),
       ),
     );
-    const { container } = await renderApp("/runners");
-    const region = await emptyState("No runners yet");
-    expect(within(region).getByText(/machine where the AI CLIs run/)).toBeInTheDocument();
+    const { container } = await renderApp("/machines");
+    const region = await emptyState("No machines yet");
+    expect(within(region).getByText(/machine is where the AI CLIs run/)).toBeInTheDocument();
     // KIN-188: one term for adding a runner; with no runner it is offered once, in the empty state.
-    expect(screen.getAllByRole("button", { name: "Add runner" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Add machine" })).toHaveLength(1);
     expect(primaryOverflow(container)).toEqual([]);
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Add runner" }));
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Add machine" }));
     expect(await screen.findByText("secret-token")).toBeInTheDocument();
     expect(screen.getByText(/install\.sh \| sh -s -- runner --server/)).toBeInTheDocument();
+  });
+
+  // KIN-284: one thing to do, not a "Continue" that leads nowhere.
+  it("GitHub runner deployment: without a machine the only button adds one", async () => {
+    signedIn();
+    const { container } = await renderApp("/github-runners/new");
+    const region = await emptyState("No machines yet");
+    expect(within(region).getByRole("link", { name: "Add a machine" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+    expect(primaryOverflow(container)).toEqual([]);
+  });
+
+  // KIN-284: the Owner was told to ask the Owner.
+  it("board: without a project the Owner creates one", async () => {
+    signedIn();
+    await renderApp("/board");
+    const region = await emptyState("No projects yet");
+    expect(within(region).getByRole("link", { name: "Create project" })).toHaveAttribute("href", "/projects");
+    expect(within(region).queryByText(/Ask the Owner/)).not.toBeInTheDocument();
   });
 
   it("approvals: nothing waiting is a success, with why", async () => {
@@ -101,7 +120,7 @@ describe("page-level empty states", () => {
     signedIn();
     await renderApp("/alerts");
     const region = await emptyState("No active alerts.", "success");
-    expect(within(region).getByText(/Kindevai watches runners, integrations and CI/)).toBeInTheDocument();
+    expect(within(region).getByText(/Kindevai watches machines, integrations and CI/)).toBeInTheDocument();
   });
 
   it("audit: an empty log greets with Kibi", async () => {
@@ -115,7 +134,7 @@ describe("page-level empty states", () => {
     expect(within(region).getByText("Nothing has been recorded yet.")).toBeInTheDocument();
   });
 
-  it("users: only the Owner so far — Invite moves to the invitation form", async () => {
+  it("users: only the Owner so far — Invite opens the invitation form", async () => {
     signedIn();
     server.use(
       http.get("/api/users", () => json([owner])),
@@ -123,20 +142,20 @@ describe("page-level empty states", () => {
     );
     const { container } = await renderApp("/users");
     const region = await emptyState("Just you so far");
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a teammate" }));
-    expect(screen.getByLabelText("Project")).toHaveFocus();
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a person" }));
+    expect(within(screen.getByRole("dialog", { name: "Invite a person" })).getByLabelText("Project")).toBeInTheDocument();
     // The invitation list below is a nested small list: no second Kibi.
     expect(container.querySelectorAll("svg.kibi")).toHaveLength(1);
     await expectAccessible(container);
   });
 
-  it("users: without a project, Invite moves to the step that comes first", async () => {
+  it("users: without a project, Invite says what comes first", async () => {
     signedIn();
     server.use(http.get("/api/users", () => json([owner])));
     await renderApp("/users");
     const region = await emptyState("Just you so far");
-    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a teammate" }));
-    expect(screen.getByRole("link", { name: "Go to projects" })).toHaveFocus();
+    await userEvent.setup().click(within(region).getByRole("button", { name: "Invite a person" }));
+    expect(within(screen.getByRole("dialog", { name: "Invite a person" })).getByRole("link", { name: "Go to projects" })).toBeInTheDocument();
   });
 
   it("errors never show Kibi", async () => {

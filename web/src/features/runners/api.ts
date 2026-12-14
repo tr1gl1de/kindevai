@@ -4,6 +4,7 @@ import { runnersKey } from "./queries";
 import type {
   AgentUpdateBulkResult,
   AgentUpdateRequested,
+  CLIInstall,
   CreateEnrollmentTokenResult,
   EnrollmentToken,
   MirrorPrune,
@@ -119,6 +120,15 @@ export function useUpdateAgents() {
   });
 }
 
+/** KIN-290: asks the runner to install a listed CLI, or to update its own copy; 403 step_up_required asks for step-up. */
+export function useInstallCli(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (cli: string) => api<CLIInstall>("POST", `${path(id)}/clis/${encodeURIComponent(cli)}/install`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.runners }),
+  });
+}
+
 export function useEnrollmentTokens(refetchInterval?: number | false) {
   return useQuery({
     queryKey: keys.tokens,
@@ -169,12 +179,12 @@ export function useRunnerAction(id: string) {
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
-export function useStorageMachine(id: string, days: 7 | 30) {
-  return useQuery({
-    queryKey: ["storage-machine", id, days] as const,
-    refetchInterval: 5 * 60_000,
-    placeholderData: keepPreviousData, // keep the chart while the other window loads
-    queryFn: ({ signal }) =>
-      api<StorageMachineDetail>("GET", `/api/storage/machines/${encodeURIComponent(id)}?days=${days}`, undefined, signal),
-  });
-}
+export const useStorageMachine = (id: string, days: 7 | 30) => useQuery(storageMachine(id, days));
+
+const storageMachine = (id: string, days: 7 | 30) => ({
+  queryKey: ["storage-machine", id, days] as const,
+  refetchInterval: 5 * 60_000,
+  placeholderData: keepPreviousData, // keep the chart while the other window loads
+  queryFn: ({ signal }: { signal: AbortSignal }) =>
+    api<StorageMachineDetail>("GET", `/api/storage/machines/${encodeURIComponent(id)}?days=${days}`, undefined, signal),
+});

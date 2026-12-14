@@ -61,8 +61,8 @@ async function serverId(page: Page, host = SERVER): Promise<string> {
 async function toRunnersStep(page: Page, repo = REPO) {
   await page.goto("/github-runners/new");
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Server" }).selectOption({ label: SERVER });
-  await expect(page.getByRole("region", { name: "Capacity and budget" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
+  await expect(page.getByText(/^Free: /)).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Repository" })).toBeFocused();
   await page.getByRole("radio", { name: repo }).check();
@@ -100,8 +100,10 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
 
   // Each step checks its own fields: nothing chosen, nothing moves.
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Choose a server.")).toBeVisible();
-  await page.getByRole("combobox", { name: "Server" }).selectOption({ label: SERVER });
+  await expect(page.getByText("Choose a machine.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
+  await expect(page.getByText(/^Free: /)).toBeVisible();
+  await page.getByText("Capacity, load and budget in detail").click();
   const facts = page.getByRole("region", { name: "Capacity and budget" });
   await expect(facts).toContainText("16 CPU");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -120,7 +122,7 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   // The plan, then the deploy: the progress screen follows the new runner.
   await expect(page.getByRole("heading", { level: 2, name: "Plan and confirm" })).toBeFocused();
   await expect(page.getByText("Own Docker (dind)")).toBeVisible();
-  await expect(page.getByText("This plan exceeds the server's CI capacity.")).toHaveCount(0);
+  await expect(page.getByText("This plan exceeds the machine's CI capacity.")).toHaveCount(0);
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Deployment" })).toBeFocused();
   await expect(page.getByText(/^0 of 1 runner ready/)).toBeVisible();
@@ -140,11 +142,11 @@ test("a plan beyond the server's CI capacity deploys only after the owner confir
   await toRunnersStep(page);
   await fillRunners(page, "2", "2", "2");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText(/^This plan exceeds the server's CI capacity/)).toBeVisible();
+  await expect(page.getByText(/^This plan exceeds the machine's CI capacity/)).toBeVisible();
 
   // The server answers 409 oversubscribed: a confirmation, and cancel deploys nothing.
   await page.getByRole("button", { name: "Deploy 2 runners" }).click();
-  const confirm = page.getByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+  const confirm = page.getByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(confirm).toBeHidden();
@@ -166,7 +168,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   const modes = page.getByRole("group", { name: "Docker in jobs" });
   await expect(modes.getByText(/^Own Docker in a privileged sidecar/)).toBeVisible();
   await expect(modes.getByText(/^No Docker in jobs/)).toBeVisible();
-  await expect(modes.getByText(/^Jobs use the server's own Docker/)).toBeVisible();
+  await expect(modes.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
 
   // No Docker: the plan repeats its risk.
   await modes.getByRole("radio", { name: /^No Docker/ }).check();
@@ -177,24 +179,24 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
 
   // The server's Docker: warnings, and Continue refuses without the trust opt-in.
   await page.getByText("Advanced settings").click();
-  await modes.getByRole("radio", { name: /^Server's Docker/ }).check();
-  await expect(modes.getByText(/^Jobs get root on this server/)).toBeVisible();
-  await expect(modes.getByText("This server hosts other applications: a job could stop or read them.")).toBeVisible();
+  await modes.getByRole("radio", { name: /^Machine's Docker/ }).check();
+  await expect(modes.getByText(/^Jobs get root on this machine/)).toBeVisible();
+  await expect(modes.getByText("This machine hosts other applications: a job could stop or read them.")).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   const trust = modes.getByRole("checkbox", { name: /I trust every workflow of this repository/ });
   await expect(modes.getByText("Confirm that you trust the repository, or choose another Docker mode.")).toBeVisible();
   await expect(trust).toBeFocused();
   await trust.check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the server's own Docker/ })).toBeVisible();
+  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the machine's own Docker/ })).toBeVisible();
 
   // Deploy: the server's other applications are confirmed first, then one step-up (a wrong password is refused).
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();
-  const critical = page.getByRole("alertdialog", { name: "Deploy next to the server's other applications?" });
+  const critical = page.getByRole("alertdialog", { name: "Deploy next to the machine's other applications?" });
   await expect(critical).toBeVisible();
-  await critical.getByRole("button", { name: "Deploy with the server's Docker" }).click();
+  await critical.getByRole("button", { name: "Deploy with the machine's Docker" }).click();
   // When the earlier tests filled the server's CI capacity, that is confirmed before the step-up too.
-  const over = page.getByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+  const over = page.getByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
   await expect(over.or(page.getByRole("alertdialog", { name: "Confirm it’s you" }))).toBeVisible();
   if (await over.isVisible()) await over.getByRole("button", { name: "Deploy anyway" }).click();
   await confirmStepUp(page, true);
@@ -206,7 +208,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
 test("the policy editor flags invalid and conflicting thresholds, then saves the policy and a schedule", async ({ page }) => {
   await signIn(page);
   const id = await serverId(page);
-  await page.goto(`/servers/${id}/policy`);
+  await page.goto(`/machines/${id}/policy`);
   const original = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown };
   await expect(page.getByRole("heading", { level: 1, name: `Resource policy of ${SERVER}` })).toBeVisible();
   const form = page.getByRole("form", { name: "Resource policy" });
@@ -214,58 +216,65 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   const suspend = form.getByRole("region", { name: "Suspend runners when" });
   const recovery = form.getByRole("region", { name: "Resume runners when" });
 
+  await form.getByRole("heading", { name: "Fine tuning" }).click();
+
   // Conflicts are warned about as they are typed; errors block the save and say what to fix.
   await recovery.getByLabel("CPU use below, %").fill("85");
   await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
   await critical.getByLabel("Available memory below, %").fill("30");
   await suspend.getByLabel("CPU use above, %").fill("101");
-  await page.getByRole("button", { name: "Save policy" }).click();
+  // An error in the closed part opens it and takes the focus.
+  await form.getByRole("heading", { name: "Fine tuning" }).click();
+  await expect(suspend).toBeHidden();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(suspend.getByLabel("CPU use above, %")).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
   await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
   await expect(page.getByText("Percentages go from 0 to 100.")).toBeVisible();
 
   // A budget larger than the server protects nothing.
   await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("64");
-  await expect(page.getByText("The budget is larger than the server: it protects nothing.")).toBeVisible();
+  await expect(page.getByText("The budget is larger than the machine: it protects nothing.")).toBeVisible();
   await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("12");
 
   await suspend.getByLabel("CPU use above, %").fill("90");
   await critical.getByLabel("Available memory below, %").fill("5");
   await recovery.getByLabel("CPU use below, %").fill("50");
-  await page.getByRole("button", { name: "Save policy" }).click();
-  await expect(page.getByText("Policy saved. The server applies it within seconds.")).toBeVisible();
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
   expect(view.policy.suspend.cpuAbovePercent).toBe(90);
   expect(view.budget.cpuMillis).toBe(12_000);
 
   // The schedule: a bad time zone and an empty schedule are refused; a valid window saves.
-  const schedule = page.getByRole("form", { name: "Schedule" });
+  const schedule = form.getByRole("region", { name: "Schedule" });
   await schedule.getByRole("radio", { name: "Only on a schedule" }).check();
   await schedule.getByLabel("Time zone").fill("Mars/Olympus");
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
+  await form.getByRole("button", { name: "Save changes" }).click();
   await expect(schedule.getByText("Enter a known time zone name, e.g. Europe/Berlin.")).toBeVisible();
   await schedule.getByLabel("Time zone").fill("Europe/Berlin");
   await schedule.getByRole("button", { name: "Remove window 1" }).click();
   await expect(schedule.getByText("This schedule has no window: the runners will not run until you add one.")).toBeVisible();
   await schedule.getByRole("button", { name: "Add window" }).click();
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByText("Schedule saved.")).toBeVisible();
-  const sched = (await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: { timezone: string; windows: unknown[] } | null };
-  expect(sched.schedule?.timezone).toBe("Europe/Berlin");
-  expect(sched.schedule?.windows).toHaveLength(1);
+  await form.getByRole("button", { name: "Save changes" }).click();
+  // The notice of the first save may still be there: the server says when the schedule is in.
+  await expect.poll(async () => {
+    const v = (await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: { timezone: string; windows: unknown[] } | null };
+    return [v.schedule?.timezone, v.schedule?.windows.length];
+  }).toEqual(["Europe/Berlin", 1]);
 
   // Back to the default thresholds and no budget, then always on, so the rest of the demo run is unchanged.
   await page.getByRole("button", { name: "Reset thresholds to defaults" }).click();
   await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("0");
-  await page.getByRole("button", { name: "Save policy" }).click();
+  await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => {
     const v = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown; budget: { cpuMillis: number } };
     return JSON.stringify([v.policy, v.budget.cpuMillis]);
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
-  await schedule.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByText("Schedule saved.").last()).toBeVisible();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved. The machine applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 
@@ -300,7 +309,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await stop.getByRole("button", { name: "Stop selected", exact: true }).click();
   await expect(page.getByText("2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => seeded.some((s) => s.id === r.id) && r.manualOff).length).toBe(2);
-  await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Stopped by you");
+  await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Operation running: Stopping");
 
   // Started again at once, they are refused: the stop holds each runner's operation lock until its server reports
   // back (the demo has no agent), and the list says which runners were not sent and why.

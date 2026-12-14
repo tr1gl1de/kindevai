@@ -1,23 +1,33 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Runner, RunnerInstall } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { Command } from "../../ui/Command";
 import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { Dialog } from "../../ui/Dialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
+import { Segmented } from "../../ui/Segmented";
+import { Spinner } from "../../ui/Spinner";
+import { useRunnerChecks } from "../network/runnerChecks";
 import { useCreateEnrollmentToken, useEnrollmentTokens, useRunner, useRunnerAction } from "./api";
 import { addressReach, ciApplies, defaultInstallOptions, installCommand, installDocsUrl, platforms, serverAddress, type InstallOptions } from "./install";
 import { runnersKey } from "./queries";
-import { ProjectsForm } from "./RunnerPage";
+import { ProjectsForm } from "./ProjectsForm";
+import { needsCli } from "../machines/readiness";
 import "./runners.css";
+
+// KIN-290: the next step after the machine is online; loaded then.
+const EgressCheckSection = lazy(() => import("./EgressCheck").then((m) => ({ default: m.EgressCheckSection })));
+const CliSetupCard = lazy(() => import("./CliSetup").then((m) => ({ default: m.CliSetupCard })));
 
 const POLL_MS = 3000;
 
@@ -69,6 +79,8 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   const runner = useRunner(runnerId ?? "", POLL_MS);
   const r = runnerId ? runner.data : undefined;
   const state = r && stateOf(r);
+  const checks = useRunnerChecks(POLL_MS); // KIN-289: no AI work until the Owner chose about its public IPv4
+  const undecided = checks.data?.some((c) => c.runnerId === runnerId && c.mode === "undecided");
   const asked = useRef(false);
   useEffect(() => {
     if (asked.current) return; // one token per opening, also under StrictMode
@@ -84,12 +96,36 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
   }, [qc, state]);
 
   const waiting = (issued && !dead && !runnerId) || state === "approved";
-  const text = r ? t(`addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
+  const online = undecided ? "addRunner.state_online_ipv4" : r && needsCli(r) ? "addRunner.state_online_cli" : "addRunner.state_online";
+  const text = r ? t(state === "online" ? online : `addRunner.state_${stateOf(r)}`, { name: r.hostname }) : dead ? t("addRunner.tokenDead") : issued ? t("addRunner.waiting") : "";
   return (
-    <Dialog title={t("runners.add")} onClose={onClose}>
+    <Dialog
+      title={t("runners.add")}
+      onClose={onClose}
+      footer={
+        <>
+          {r ? (
+            <Link to={`/machines/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
+              {t("addRunner.open")}
+            </Link>
+          ) : (
+            <Link to="/machines/add" className={buttonClass("ghost")}>
+              {t("addRunner.overSsh")}
+            </Link>
+          )}
+          {state && state !== "pending" ? (
+            <Button variant="primary" onClick={onClose}>
+              {t("users.done")}
+            </Button>
+          ) : (
+            <Button onClick={onClose}>{t("addRunner.close")}</Button>
+          )}
+        </>
+      }
+    >
       {/* One region for the whole flow, so each change of the state is announced. */}
       <output ref={status} tabIndex={-1} className="add-runner-status">
-        {waiting && <span className="spinner" aria-hidden="true" />}
+        {waiting && <Spinner />}
         <span>{text}</span>
       </output>
       {runnerId ? (
@@ -107,24 +143,6 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
       ) : (
         <Loading />
       )}
-      <div className="dialog-actions add-runner-actions">
-        {r ? (
-          <Link to={`/runners/${encodeURIComponent(r.id)}`} className={buttonClass("ghost")}>
-            {t("addRunner.open")}
-          </Link>
-        ) : (
-          <Link to="/servers/add" className={buttonClass("ghost")}>
-            {t("addRunner.overSsh")}
-          </Link>
-        )}
-        {state && state !== "pending" ? (
-          <Button variant="primary" onClick={onClose}>
-            {t("users.done")}
-          </Button>
-        ) : (
-          <Button onClick={onClose}>{t("addRunner.close")}</Button>
-        )}
-      </div>
     </Dialog>
   );
 }
@@ -182,9 +200,9 @@ function AddressNotice({ address }: { address: string }) {
   return (
     <p className="warning" role="note">
       {t(`addRunner.reach_${reach}`)}{" "}
-      <a href={installDocsUrl(i18n.language)} target="_blank" rel="noopener noreferrer">
+      <ExternalLink href={installDocsUrl(i18n.language)}>
         {t("addRunner.reachLink")}
-      </a>
+      </ExternalLink>
     </p>
   );
 }
@@ -198,15 +216,13 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
   return (
     <details className="learn-more add-runner-options">
       <summary>{t("addRunner.options")}</summary>
-      <fieldset className="segmented" aria-describedby={value.platform === "linux" ? undefined : `${id}-platform`}>
-        <legend>{t("addRunner.platform")}</legend>
-        {platforms.map((p) => (
-          <label key={p}>
-            <input type="radio" name={`${id}-platform`} checked={value.platform === p} onChange={() => onChange({ ...value, platform: p })} />
-            {t(`addRunner.platform_${p}`)}
-          </label>
-        ))}
-      </fieldset>
+      <Segmented
+        label={t("addRunner.platform")}
+        describedBy={value.platform === "linux" ? undefined : `${id}-platform`}
+        options={platforms.map((p) => ({ value: p, label: t(`addRunner.platform_${p}`) }))}
+        value={value.platform}
+        onChange={(platform) => onChange({ ...value, platform })}
+      />
       {value.platform !== "linux" && (
         <p id={`${id}-platform`} className="field-hint">
           {t(`addRunner.hint_${value.platform}`)}
@@ -214,34 +230,24 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
       )}
       {!mac && (
         <>
-          <fieldset className="segmented" aria-describedby={`${id}-service`}>
-            <legend>{t("addRunner.service")}</legend>
-            <label>
-              <input type="radio" name={`${id}-service`} checked={!system} disabled={ci} onChange={() => onChange({ ...value, system: false })} />
-              {t("addRunner.service_user")}
-            </label>
-            <label>
-              <input type="radio" name={`${id}-service`} checked={system} onChange={() => onChange({ ...value, system: true })} />
-              {t("addRunner.service_system")}
-            </label>
-          </fieldset>
+          <Segmented
+            label={t("addRunner.service")}
+            describedBy={`${id}-service`}
+            options={[
+              { value: false, label: t("addRunner.service_user"), disabled: ci },
+              { value: true, label: t("addRunner.service_system") },
+            ]}
+            value={system}
+            onChange={(on) => onChange({ ...value, system: on })}
+          />
           <p id={`${id}-service`} className="field-hint">
             {t(system ? "addRunner.hint_system" : "addRunner.hint_user")}
           </p>
           {install.ciWorkloads && (
             <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={value.ci}
-                  aria-describedby={`${id}-ci`}
-                  onChange={(e) => onChange({ ...value, ci: e.target.checked })}
-                />
-                <span>{t("addRunner.ci")}</span>
-              </label>
-              <p id={`${id}-ci`} className="field-hint">
-                {t("addRunner.hint_ci")}
-              </p>
+              <Checkbox checked={value.ci} onChange={(e) => onChange({ ...value, ci: e.target.checked })} hint={t("addRunner.hint_ci")}>
+                {t("addRunner.ci")}
+              </Checkbox>
             </>
           )}
         </>
@@ -265,6 +271,12 @@ function EnrolledRunner({ runner: r }: { runner: Runner }) {
         ]}
       />
       {r.status === "pending" && <Approval runner={r} />}
+      {stateOf(r) === "online" && (
+        <Suspense fallback={<Loading />}>
+          <EgressCheckSection runner={r} headingLevel={3} />
+          <CliSetupCard runner={r} headingLevel={3} />
+        </Suspense>
+      )}
     </div>
   );
 }
@@ -275,7 +287,8 @@ function stateOf(r: Runner): "pending" | "approved" | "online" | "blocked" {
   return r.availability === "online" ? "online" : "approved";
 }
 
-function Approval({ runner }: { runner: Runner }) {
+/** Compare the fingerprint, then approve the machine for projects. Shared with the setup guide, which ticks its project. */
+export function Approval({ runner, project }: { runner: Runner; project?: string }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const action = useRunnerAction(runner.id);
@@ -286,6 +299,7 @@ function Approval({ runner }: { runner: Runner }) {
       </p>
       <ProjectsForm
         runner={runner}
+        preselect={project}
         headingLevel={3}
         busy={action.isPending}
         onSubmit={async (projectIds) => {

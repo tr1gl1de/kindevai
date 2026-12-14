@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,8 +30,7 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 	base, stop := startServe(t, dataDir)
 	defer stop()
 	tok, _ := os.ReadFile(filepath.Join(dataDir, "secrets", "setup-token"))
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
+	client := newClient(t)
 	do := func(method, path, body string, want int, out any) {
 		t.Helper()
 		req, _ := http.NewRequestWithContext(t.Context(), method, base+path, strings.NewReader(body))
@@ -109,7 +107,7 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 	use("local")
 	do("POST", path+"/issues", `{"title":"Kept"}`, 201, nil)
 	use("youtrack")
-	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 409, &refused)
+	do("PATCH", "/api/issues/WEB-2", `{"version":1,"title":"Changed"}`, 409, &refused)
 	var board struct {
 		Provider string `json:"provider"`
 		Issues   []struct {
@@ -117,9 +115,10 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 		} `json:"issues"`
 	}
 	do("GET", path+"/board", "", 200, &board)
-	if board.Provider != "youtrack" || len(board.Issues) != 1 || board.Issues[0].Title != "Kept" {
+	if board.Provider != "youtrack" || len(board.Issues) != 2 || board.Issues[0].Title != "Kept" ||
+		board.Issues[1].Title != "Fix the form" { // the cancelled task's card stays too (KIN-296)
 		t.Fatalf("archive = %+v", board)
 	}
 	use("local")
-	do("PATCH", "/api/issues/WEB-1", `{"version":1,"title":"Changed"}`, 200, nil)
+	do("PATCH", "/api/issues/WEB-2", `{"version":1,"title":"Changed"}`, 200, nil)
 }

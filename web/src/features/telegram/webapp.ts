@@ -321,8 +321,12 @@ export type MainButtonState =
   | { is_visible: false }
   | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };
 
-/** Sets up Telegram's Main button at the bottom of the Mini App; its colours follow the Telegram theme. */
+/**
+ * Sets up Telegram's Main button at the bottom of the Mini App; its colours follow the Telegram theme. The app's own
+ * tab bar steps aside while it is there (KIN-271, styles/tab-bar.css).
+ */
 export function setupMainButton(state: MainButtonState) {
+  document.documentElement.toggleAttribute("data-tg-main-button", state.is_visible);
   postEvent("web_app_setup_main_button", state);
 }
 

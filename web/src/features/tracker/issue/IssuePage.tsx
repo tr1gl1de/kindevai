@@ -3,15 +3,17 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { IssueDetail, Me } from "../../../api/types";
-import { Button } from "../../../ui/Button";
+import { Badge } from "../../../ui/Badge";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
 import { errorMessage } from "../../../ui/errors";
-import { Breadcrumb, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
+import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../../ui/feedback";
+import { PageHeader } from "../../../ui/PageHeader";
 import { Skeleton } from "../../../ui/Skeleton";
 import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { UnsavedChangesGuard } from "../../../ui/unsaved";
 import { CardAttachments } from "../../cardAttachments/CardAttachments";
+import { TaskStateBadge } from "../../tasks/badges";
 import { ArchiveNotice } from "../ArchiveNotice";
 import { rememberBoard } from "../board/lastBoard";
 import { AgentPanel } from "./AgentPanel";
@@ -63,17 +65,7 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
   useEffect(() => rememberBoard(issue.projectId), [issue.projectId]);
   return (
     <article className="issue-page">
-      <Breadcrumb back={{ to: `/projects/${encodeURIComponent(issue.projectId)}/board`, label: t("issue.back"), className: "tap-link" }} />
-      <header className="issue-head">
-        <PageHeading>
-          <span className="issue-key">{issue.key}</span> {issue.title}
-        </PageHeading>
-        <p className="muted small">
-          {issue.createdByName ? t("issue.meta", { name: issue.createdByName }) : t("issue.metaUnknown")}
-          {" · "}
-          <RelativeTime iso={issue.createdAt} />
-        </p>
-      </header>
+      <IssueHead issue={issue} />
       {stale}
       {archived && <ArchiveNotice what="card" projectId={issue.projectId} youtrack={issue.youtrackProject} />}
       <div className="issue-layout">
@@ -95,14 +87,17 @@ function IssueView({ issue, me, stale }: { issue: IssueDetail; me: Me; stale: Re
           <Links issue={issue} />
           <Comments issue={issue} me={me} />
           <History issue={issue} columns={settings.data?.columns ?? []} />
-          {issue.canManage && <DeleteIssue issue={issue} />}
         </div>
       </div>
     </article>
   );
 }
 
-function DeleteIssue({ issue }: { issue: IssueDetail }) {
+/**
+ * The card's name, the state of its agent's task, whether other cards hold it, and in "…" what is done once. Running the
+ * agent stays in its panel, next to the reason why it may not start.
+ */
+function IssueHead({ issue }: { issue: IssueDetail }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const notify = useNotify();
@@ -110,10 +105,30 @@ function DeleteIssue({ issue }: { issue: IssueDetail }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <div className="issue-delete">
-      <Button variant="danger" onClick={() => setOpen(true)}>
-        {t("issue.delete")}
-      </Button>
+    <>
+      <PageHeader
+        back={{ to: `/projects/${encodeURIComponent(issue.projectId)}/board`, label: t("issue.back"), className: "tap-link" }}
+        title={
+          <>
+            <span className="issue-key">{issue.key}</span> {issue.title}
+          </>
+        }
+        status={
+          <>
+            {issue.task && <TaskStateBadge state={issue.task.state} />}
+            {!!issue.blockedBy?.length && issue.task?.state !== "BLOCKED" && <Badge tone="warning">{t("issue.blockedState")}</Badge>}
+          </>
+        }
+        menu={{
+          label: t("issue.more", { key: issue.key }),
+          items: issue.canManage ? [{ id: "delete", label: t("issue.delete"), danger: true, onSelect: () => setOpen(true) }] : [],
+        }}
+      />
+      <p className="issue-meta muted small">
+        {issue.createdByName ? t("issue.meta", { name: issue.createdByName }) : t("issue.metaUnknown")}
+        {" · "}
+        <RelativeTime iso={issue.createdAt} />
+      </p>
       {open && (
         <ConfirmDialog
           title={t("issue.deleteTitle", { key: issue.key })}
@@ -142,6 +157,6 @@ function DeleteIssue({ issue }: { issue: IssueDetail }) {
           {error && <FormAlert message={error} />}
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

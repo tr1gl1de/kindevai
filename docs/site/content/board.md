@@ -1,12 +1,20 @@
-# Kanban board
+# Board
 
 Every project has a board: its tasks as cards in columns, without an external tracker. Open it from **Board** in the
 navigation (the last board you used) or with **Open board** on the project page.
 
+![The board with its columns: 1 the menu item, 2 the Add card button](shot:board)
+
+1. **Board** in the menu opens the last board you used.
+2. **Add card** under a column creates a card there.
+
+A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent. In a project
+with tasks from YouTrack it has no card.
+
 ## Columns
 
 A new board has six columns: Backlog, To do, In progress, Review, Blocked and Done. The number next to a column's name
-counts its cards. Done shows the newest 50.
+counts its cards. Done shows the newest 50. Any other column starts with 50 cards, and **Show 50 more** adds the next ones.
 
 A column can have a **WIP limit** (work in progress). Over the limit it gets a strong outline and a warning. The limit
 only warns: you can still move cards in. Columns and limits are set in [Task tracker](tracker.md#set-up-the-board).
@@ -17,9 +25,10 @@ only warns: you can still move cards in. Columns and limits are set in [Task tra
 |---|---|
 | Key, e.g. `PAY-3` | The card's permanent ID |
 | Priority | Critical, High or Low; a normal priority is not shown |
-| Blocked strip | The open cards this one waits for, or the reason someone wrote down |
+| Blocked strip | What holds the card, and who can help when a person has to act |
 | Labels, estimate | As set on the card |
-| Agent task | The state of the agent's task, when the card has one |
+| Blocks `PAY-4` | The unfinished cards that wait for this one |
+| Agent task | The state of the agent's task, when the card has one, with the AI CLI and what it does now, or the card's place in the [agent queue](blockers.md) |
 | Circle | The person's initials, or a spark for the agent |
 
 Select a card's title to open [its page](card.md): description, comments, links, files and the agent.
@@ -43,20 +52,39 @@ Select a card's title to open [its page](card.md): description, comments, links,
     Open the card's **…** menu: **Move to …** another column, to the top or to the bottom. On a phone this is the
     quickest way to another column, because the board shows one column at a time.
 
-If someone changed the card before you, it goes back to its place, the board reloads and a message tells you.
+If a move is refused, for example because someone changed the card before you, the card goes back to its place and says
+why until your next move. Cards that other people or agents change light up for a moment.
 
-If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first.
+If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. Only
+the Owner and project admins can do this: they are the ones who may stop the agent.
 
 ## Adding and finding cards
 
 **Add card** at the foot of a column creates a card there: type a title and press ++enter++. The form stays open for the
-next card.
+next card; **Open** in the message leads to the one just created.
 
 Filter by text or key, assignee, label, priority, or **Blocked only**. The filters are part of the page address, so you
-can bookmark a filtered board or send the link to a teammate.
+can bookmark a filtered board or send the link to a teammate. On a phone, **Filters** opens everything but the search.
 
 The board updates itself every 5 seconds while its tab is visible.
 
 ## Who can do what
 
 Every project member can create and move cards. People outside the project do not see its board.
+
+## A read-only board { #archive }
+
+If the project takes its tasks from YouTrack, its board is an **archive**: the page says **This board is read-only**, and
+nobody can change the cards. [Switch the source](tracker.md#switch-the-source) to work on them again.
+
+## Limits { #limits }
+
+| What | Limit |
+|---|---|
+| Cards in a project | 10,000 |
+| Columns | 12 |
+| Labels | 200 in a project, 20 on a card |
+| New cards | About 60 a minute for one person. The board then says "Too many new cards in a minute" |
+| Changes of any kind: moves, edits, comments, links | About 120 a minute for one person |
+
+The limits of a single card are on [its own page](card.md#limits).

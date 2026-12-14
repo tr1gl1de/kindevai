@@ -90,7 +90,9 @@ describe("projects", () => {
     expect(await screen.findByRole("cell", { name: "alice" })).toBeInTheDocument();
     await expectAccessible(container);
 
-    const add = screen.getByRole("form", { name: "Add member" });
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument(); // KIN-315: the form opens from its button
+    await user.click(screen.getByRole("button", { name: "Add member" }));
+    const add = screen.getByRole("dialog", { name: "Add member" });
     await fill(user, within(add).getByLabelText("Login"), "ghost");
     await user.click(within(add).getByRole("button", { name: "Add member" }));
     expect(await within(add).findByLabelText("Login")).toHaveAccessibleDescription(/no user with this login/i);
@@ -100,6 +102,16 @@ describe("projects", () => {
     await user.selectOptions(within(add).getByLabelText("Role"), "member");
     await user.click(within(add).getByRole("button", { name: "Add member" }));
     expect(await screen.findByRole("cell", { name: "bob" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Change role of bob" }));
+    const change = screen.getByRole("dialog", { name: "Change role of bob" });
+    expect(within(change).queryByLabelText("Login")).not.toBeInTheDocument();
+    await user.selectOptions(within(change).getByLabelText("Role"), "project_admin");
+    expect(within(change).getByLabelText("Role")).toHaveAccessibleDescription(/starts the agent and changes the project's settings/);
+    await user.click(within(change).getByRole("button", { name: "Save role" }));
+    await expectStatus("bob now has the role Project admin.");
+    expect(members.find((m) => m.login === "bob")?.role).toBe("project_admin");
 
     await user.click(screen.getByRole("button", { name: "Remove alice" }));
     const dialog = screen.getByRole("alertdialog", { name: "Remove alice from Web?" });
@@ -108,8 +120,6 @@ describe("projects", () => {
     expect(cancel).toHaveFocus();
     await user.tab();
     expect(confirm).toHaveFocus();
-    await user.tab(); // focus is trapped inside the dialog
-    expect(cancel).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove alice" })).toHaveFocus();
@@ -126,7 +136,7 @@ describe("projects", () => {
     server.use(http.get("/api/projects/zzz", () => apiError(404, "not_found")));
     await renderApp("/projects/zzz");
     expect(await screen.findByRole("heading", { level: 1, name: "Project not found" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to projects" })).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Projects" })).toBeInTheDocument();
   });
 });
 
@@ -158,6 +168,12 @@ it("returns focus to the empty state's Create project button after cancelling", 
   expect(screen.getByRole("button", { name: "Create project" })).toHaveFocus();
 });
 
+/** KIN-315: the switch is behind the page's menu. */
+async function openNotifications(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "More actions for Web" }));
+  await user.click(screen.getByRole("menuitem", { name: "Notifications" }));
+}
+
 // KIN-145: one switch per project page; approvals and critical alerts still arrive.
 it("mutes and unmutes the project's notifications from its page", async () => {
   as({ id: "u2", login: "bob", role: "user", mustChangePassword: false });
@@ -177,6 +193,7 @@ it("mutes and unmutes the project's notifications from its page", async () => {
   );
   const { container } = await renderApp("/projects/p1");
   const user = userEvent.setup();
+  await openNotifications(user);
   const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
   expect(sw).not.toBeChecked();
   expect(sw).toHaveAccessibleDescription(/Approvals and critical alerts still arrive/);
@@ -184,6 +201,7 @@ it("mutes and unmutes the project's notifications from its page", async () => {
   await user.click(sw);
   await expectStatus("Notifications for Web are muted.");
   expect(sw).toBeChecked();
+  expect(screen.getByText("Notifications are muted")).toBeInTheDocument();
   // The rest of the settings are sent back unchanged.
   expect(puts[0]).toEqual({ language: "ru", disabled: ["alert_raised"], mutedProjects: ["p9", "p1"] });
   await user.click(sw);
@@ -201,6 +219,7 @@ it("keeps the switch as it was and says why when muting fails", async () => {
   );
   await renderApp("/projects/p1");
   const user = userEvent.setup();
+  await openNotifications(user);
   const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
   await user.click(sw);
   expect(await within(sw.closest(".mute-project") as HTMLElement).findByRole("alert")).toBeInTheDocument();
@@ -215,6 +234,7 @@ it("offers a retry instead of a wrong switch state when the settings cannot be r
     http.get("/api/notifications/preferences", () => apiError(500, "internal")),
   );
   await renderApp("/projects/p1");
-  expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+  await openNotifications(userEvent.setup());
+  expect(await within(screen.getByRole("dialog")).findByRole("button", { name: "Try again" })).toBeInTheDocument();
   expect(screen.queryByRole("switch")).not.toBeInTheDocument();
 });

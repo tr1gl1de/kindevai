@@ -11,24 +11,28 @@ import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
+import { DURATION } from "../../ui/motion/motion";
+import { useEnterMotion } from "../../ui/motion/useEnterMotion";
 import { Skeleton } from "../../ui/Skeleton";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
-import { AllocationCard, UsageCard } from "../servers/ServerPage";
+import { AllocationCard, UsageCard } from "../servers/nodeCards";
 import { useDeploy, useDockerModes, useGHRunners, useRefreshRepositories, useRepositories } from "./api";
 import { deployIssues, initialDeploy, MAX_COUNT, parseLabels, planFit, toDeployRequest, type DeployField, type DeployForm, type DeployIssue, type LabelError } from "./deploy";
 import { cores, ONLINE_STATES } from "./model";
 import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
+import { numberFormat } from "../../ui/intl";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -86,50 +90,54 @@ export function DeployPage() {
     }
     go(STEPS[STEPS.indexOf(step) + 1]!);
   }
+  const panel = useRef<HTMLDivElement>(null);
+  const at = (x: string | undefined) => STEPS.indexOf(x as Step);
+  useEnterMotion(panel, step, (from) => ({ opacity: 0, transform: `translateX(${at(step) < at(from) ? -8 : 8}px)` }), DURATION.fast);
+  const machines = useRunners();
+  const noMachine = !!machines.data && usable(machines.data).length === 0; // its empty state has the one thing to do
   const back = () => go(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]!);
 
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/github-runners">{t("ghRunners.back")}</Link>
-      </p>
-      <PageHeading>{t("ghDeploy.title")}</PageHeading>
+      <PageHeader back={{ to: "/github-runners", label: t("ghRunners.back") }} title={t("ghDeploy.title")} />
       <Intro text={t("ghDeploy.intro")} more={t("ghDeploy.introMore")} />
       <StepList current={step} />
-      {step === "server" && (
-        <StepPanel title={t("ghDeploy.step_server")} focus={moved} footer={<Nav onNext={next} />}>
-          <ServerStep form={form} set={set} error={fe.errors.server} register={fe.register("server")} />
-        </StepPanel>
-      )}
-      {step === "repository" && (
-        <StepPanel title={t("ghDeploy.step_repository")} focus={moved} footer={<Nav onBack={back} onNext={next} />}>
-          <RepositoryStep form={form} set={set} error={fe.errors.repository} register={fe.register("repository")} />
-        </StepPanel>
-      )}
-      {step === "runners" && (
-        <StepPanel title={t("ghDeploy.step_runners")} focus={moved} footer={<Nav onBack={back} onNext={next} />}>
-          <RunnersStep form={form} set={set} errors={fe.errors} register={fe.register} extra={extra} setExtra={setExtra} schedTried={schedTried} />
-        </StepPanel>
-      )}
-      {step === "review" && (
-        <StepPanel title={t("ghDeploy.step_review")} focus={moved}>
-          <ReviewStep
-            form={form}
-            extra={extra}
-            onBack={back}
-            onEdit={(s) => go(s)}
-            onDeployed={(ids, scheduleFailed) => {
-              setDeployed({ ids, at: Date.now(), scheduleFailed });
-              go("progress");
-            }}
-          />
-        </StepPanel>
-      )}
-      {step === "progress" && deployed && (
-        <StepPanel title={t("ghDeploy.step_progress")} focus={moved}>
-          <ProgressStep ids={deployed.ids} since={deployed.at} scheduleFailed={deployed.scheduleFailed} labels={parseLabels(form.labels).labels} />
-        </StepPanel>
-      )}
+      <div ref={panel}>
+        {step === "server" && (
+          <StepPanel title={t("ghDeploy.step_server")} focus={moved} footer={!noMachine && <Nav onNext={next} />}>
+            <ServerStep form={form} set={set} error={fe.errors.server} register={fe.register("server")} />
+          </StepPanel>
+        )}
+        {step === "repository" && (
+          <StepPanel title={t("ghDeploy.step_repository")} focus={moved} footer={<Nav onBack={back} onNext={next} />}>
+            <RepositoryStep form={form} set={set} error={fe.errors.repository} register={fe.register("repository")} />
+          </StepPanel>
+        )}
+        {step === "runners" && (
+          <StepPanel title={t("ghDeploy.step_runners")} focus={moved} footer={<Nav onBack={back} onNext={next} />}>
+            <RunnersStep form={form} set={set} errors={fe.errors} register={fe.register} extra={extra} setExtra={setExtra} schedTried={schedTried} />
+          </StepPanel>
+        )}
+        {step === "review" && (
+          <StepPanel title={t("ghDeploy.step_review")} focus={moved}>
+            <ReviewStep
+              form={form}
+              extra={extra}
+              onBack={back}
+              onEdit={(s) => go(s)}
+              onDeployed={(ids, scheduleFailed) => {
+                setDeployed({ ids, at: Date.now(), scheduleFailed });
+                go("progress");
+              }}
+            />
+          </StepPanel>
+        )}
+        {step === "progress" && deployed && (
+          <StepPanel title={t("ghDeploy.step_progress")} focus={moved}>
+            <ProgressStep ids={deployed.ids} since={deployed.at} scheduleFailed={deployed.scheduleFailed} labels={parseLabels(form.labels).labels} />
+          </StepPanel>
+        )}
+      </div>
     </>
   );
 }
@@ -203,7 +211,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
     return (
       <EmptyState title={t("ghDeploy.noServers")} level={3}>
         <p className="muted">{t("ghDeploy.noServersHint")}</p>
-        <Link className={buttonClass("primary")} to="/servers/add">
+        <Link className={buttonClass("primary")} to="/machines/add">
           {t("ghDeploy.addServer")}
         </Link>
       </EmptyState>
@@ -223,7 +231,7 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
           ))}
         </SelectField>
         <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link to="/servers/add">{t("ghDeploy.addServer")}</Link>
+          {t("ghDeploy.orAdd")} <Link to="/machines/add">{t("ghDeploy.addServer")}</Link>
         </p>
       </div>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
@@ -231,7 +239,10 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
   );
 }
 
-/** Size, live load (third-party and Kindevai use), allocated limits vs actual use, protected and available budget. */
+/**
+ * What is free on the server in one line (KIN-276), with the way to its budget; the rest opens on demand: size, live load
+ * (third-party and Kindevai use), allocated limits vs actual use, protected and available budget.
+ */
 function ServerFacts({ server }: { server: Runner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
@@ -239,7 +250,7 @@ function ServerFacts({ server }: { server: Runner }) {
   const policy = useNodePolicy(server.id);
   const budget = useNodeBudget(server.id);
   const hw = metrics.data?.hardware;
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const b = policy.data?.budget;
   const protectedText = () => {
     if (!b || (b.cpuMillis === 0 && b.memoryBytes === 0)) return t("ghDeploy.protectedNone");
@@ -248,47 +259,61 @@ function ServerFacts({ server }: { server: Runner }) {
     return t("ghPolicy.cpuMemory", { cpu, memory: mem });
   };
   const bd = budget.data;
+  const limited = !!bd && (bd.capacity.cpuMillis > 0 || bd.capacity.memoryBytes > 0);
+  const free =
+    bd && limited
+      ? t("ghPolicy.cpuMemory", {
+          cpu: bd.capacity.cpuMillis > 0 ? n(Math.max(0, bd.available.cpuMillis) / 1000) : "—",
+          memory: bd.capacity.memoryBytes > 0 ? formatBytes(Math.max(0, bd.available.memoryBytes), lng) : "—",
+        })
+      : t("ghPolicy.noLimit");
   return (
-    <div className="gh-server-facts">
-      <Card title={t("ghDeploy.budgetTitle")} headingLevel={3}>
-        {policy.isPending || budget.isPending ? (
-          <Skeleton lines={3} />
-        ) : (
-          <DescriptionList
-            className="gh-facts"
-            items={[
-              { key: "size", label: t("ghPolicy.serverSize"), value: hw ? t("ghPolicy.cpuMemory", { cpu: n(hw.threads), memory: formatBytes(hw.memoryBytes, lng) }) : "—" },
-              {
-                key: "ci",
-                label: t("ghDeploy.ciBudget"),
-                value: b && (b.cpuMillis > 0 || b.memoryBytes > 0)
-                  ? t("ghPolicy.cpuMemory", { cpu: b.cpuMillis > 0 ? n(b.cpuMillis / 1000) : "—", memory: b.memoryBytes > 0 ? formatBytes(b.memoryBytes, lng) : "—" })
-                  : t("ghDeploy.ciBudgetNone"),
-              },
-              { key: "protected", label: t("ghPolicy.protected"), value: protectedText() },
-              {
-                key: "available",
-                label: t("ghPolicy.available"),
-                value: !bd
-                  ? "—"
-                  : bd.capacity.cpuMillis > 0 || bd.capacity.memoryBytes > 0
-                    ? t("ghPolicy.cpuMemory", {
-                        cpu: bd.capacity.cpuMillis > 0 ? n(Math.max(0, bd.available.cpuMillis) / 1000) : "—",
-                        memory: bd.capacity.memoryBytes > 0 ? formatBytes(Math.max(0, bd.available.memoryBytes), lng) : "—",
-                      })
-                    : t("ghPolicy.noLimit"),
-              },
-            ]}
-          />
-        )}
-        <p>
-          <Link className="gh-tap" to={`/servers/${encodeURIComponent(server.id)}/policy`}>
-            {t("ghDeploy.editBudget")}
-          </Link>
+    <div className="gh-server">
+      {/* The details below stay mounted: their card reads the budget too, and mounting it again after an error would ask again. */}
+      {budget.isPending ? (
+        <Skeleton lines={1} />
+      ) : budget.isError ? (
+        <ErrorState message={errorMessage(t, budget.error)} onRetry={() => void budget.refetch()} />
+      ) : (
+        <p className="gh-free">
+          <strong>{limited ? t("ghDeploy.free", { size: free }) : t("ghDeploy.freeUnlimited")}</strong>
         </p>
-      </Card>
-      <UsageCard q={metrics} headingLevel={3} />
-      <AllocationCard id={server.id} metrics={metrics.data} headingLevel={3} />
+      )}
+      <Link className="gh-tap" to={`/machines/${encodeURIComponent(server.id)}/policy`}>
+        {t("ghDeploy.editBudget")}
+      </Link>
+      <details className="fold gh-server-more">
+        <summary>{t("ghDeploy.serverMore")}</summary>
+        <div className="gh-server-facts">
+          <Card title={t("ghDeploy.budgetTitle")} headingLevel={3}>
+            {policy.isPending || budget.isPending ? (
+              <Skeleton lines={3} />
+            ) : (
+              <DescriptionList
+                className="gh-facts"
+                items={[
+                  { key: "size", label: t("ghPolicy.serverSize"), value: hw ? t("ghPolicy.cpuMemory", { cpu: n(hw.threads), memory: formatBytes(hw.memoryBytes, lng) }) : "—" },
+                  {
+                    key: "ci",
+                    label: t("ghDeploy.ciBudget"),
+                    value: b && (b.cpuMillis > 0 || b.memoryBytes > 0)
+                      ? t("ghPolicy.cpuMemory", { cpu: b.cpuMillis > 0 ? n(b.cpuMillis / 1000) : "—", memory: b.memoryBytes > 0 ? formatBytes(b.memoryBytes, lng) : "—" })
+                      : t("ghDeploy.ciBudgetNone"),
+                  },
+                  { key: "protected", label: t("ghPolicy.protected"), value: protectedText() },
+                  {
+                    key: "available",
+                    label: t("ghPolicy.available"),
+                    value: bd ? free : "—",
+                  },
+                ]}
+              />
+            )}
+          </Card>
+          <UsageCard q={metrics} headingLevel={3} />
+          <AllocationCard id={server.id} metrics={metrics.data} headingLevel={3} />
+        </div>
+      </details>
     </div>
   );
 }
@@ -452,7 +477,7 @@ function RunnersStep({
         <h3>{t("ghDeploy.autoTitle")}</h3>
         <p className="muted">
           {!p ? t("ghDeploy.autoUnknown") : p.enabled ? t(p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume") : t("ghDeploy.autoOff")}{" "}
-          <Link to={`/servers/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
+          <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>
       <details className="gh-advanced" open={advancedHasError || undefined}>
@@ -621,7 +646,7 @@ function ReviewStep({
   const repo = repos.data?.find((r) => r.id === form.repositoryId);
   const req = toDeployRequest(form);
   const fit = budget.data ? planFit(budget.data, req.count, req.cpuMillis, req.memoryBytes) : null;
-  const n = (v: number) => new Intl.NumberFormat(lng, { maximumFractionDigits: 2 }).format(v);
+  const n = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
 
   // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
   // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.

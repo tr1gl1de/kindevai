@@ -42,6 +42,8 @@ type Attachment struct {
 	// the chat shows the file was there, and its digest still guards the task's commits.
 	PurgedAt    time.Time
 	PurgeReason PurgeReason
+	// KeepUntil holds a file from before the retention rules (KIN-297): they do not remove it earlier. Zero: no hold.
+	KeepUntil time.Time
 }
 
 // Purged reports that the attachment's file was removed.
@@ -120,6 +122,19 @@ func (l AttachmentLimits) FailedTaskGrace() time.Duration {
 		return l.FailedGrace
 	}
 	return l.TerminalGrace
+}
+
+// FinishedGrace is how long what a task in one of States leaves behind is kept.
+type FinishedGrace struct {
+	States []TaskState
+	Grace  time.Duration
+}
+
+// FinishedGraces are the retention periods of finished tasks: the files (KIN-229) and the runners' CLI sessions
+// (KIN-239) follow the same ones. A FAILED task may be retried, so it has its own.
+func (l AttachmentLimits) FinishedGraces() []FinishedGrace {
+	return []FinishedGrace{{[]TaskState{TaskCompleted, TaskCancelled}, l.TerminalGrace},
+		{[]TaskState{TaskFailed}, l.FailedTaskGrace()}}
 }
 
 // DefaultAttachmentLimits fit the 1 vCPU / 1 GB Control Plane: 20 MiB per file, 50 MiB and 10 files per message,

@@ -15,10 +15,10 @@ Every screen is captured in light and dark, English and Russian: `<screen>-<them
 
 | Screen | Files | What it shows |
 |---|---|---|
-| Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, runners, approvals and alerts |
+| Overview | `overview-*.png` | Tasks completed, PRs merged, agent hours, lead time, the capacity of your machines and what waits for you |
 | Task timeline | `task-merged-*.png` | A task from its plan to two merged pull requests, with the files the agent returned |
-| Runner and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
-| Approvals | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
+| Machine and CLI limits | `runner-limits-*.png` | A machine's Claude Code and Codex subscription limits, with their reset times |
+| Waiting for you: decisions | `approvals-*.png` | Plans and merges that wait for the Owner, as the risk policy asks |
 | Telegram Mini App | `miniapp-*.png` | The Overview and a task inside Telegram, in phone frames |
 | Core flow (video) | `core-flow-en.webm` | ~40 s: a new task, Plan with AI, an approval, the merge, the Telegram message and the Mini App it opens |
 
@@ -47,7 +47,7 @@ The Telegram message in the recording is the bot's own text: `internal/alerts/do
 Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo` / `kindevai-demo`.
 
 1. **Overview — "what did the AI team do?"** The KPIs for 7 or 30 days: tasks completed, pull requests merged,
-   agent hours, median lead time; runners online, approvals waiting, open alerts. Three projects share the platform.
+   agent hours, median lead time; machines online and everything that waits for your decision. Three projects share the platform.
 2. **A finished task — "how does work happen?"** Tasks → *Save cards for returning customers*. The header: project,
    YouTrack issue, two pull requests (API and web), CI passed, merged, approved by the reviewer, agent time. The
    timeline goes from the plan through each step to the merge. The context panel on the right lists the files the
@@ -55,12 +55,12 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
 3. **Live run — "give it a task".** Tasks → **New task**, a title such as *Show a receipt link after payment* →
    **Create task** → **Plan with AI**. The demo plans, implements, reviews, opens the pull request, passes CI and
    merges, a few seconds per phase. The finished run leaves a report in **Files**.
-4. **Control — "nothing risky ships on its own".** While it runs: **Approvals** → *Drop the legacy CSV exporter* →
+4. **Control — "nothing risky ships on its own".** While it runs: **Waiting for you → Decisions** → *Drop the legacy CSV exporter* →
    *Run the plan* → **Approve revision 1**. The plan runs; its merge then waits for a second approval, as the project's risk
    policy (L2) asks. Approve it too and the task completes.
-5. **Your machines, your subscriptions.** Runners → `build-01`: the Claude Code and Codex limits the runner reports
+5. **Your machines, your subscriptions.** Machines → `build-01` → Limits and policy: the Claude Code and Codex limits the runner reports
    (5-hour and weekly windows, reset times), the projects this machine may work on (one machine serves all three),
-   repository mirrors. **Open terminal** opens the runner terminal (in the demo a simulated shell; the Owner
+   repository mirrors. **Terminal** leads to the runner terminal (in the demo a simulated shell; the Owner
    confirms the step first and every session is audited).
 6. **Telegram.** Play the end of `core-flow-en.webm` or show `miniapp-*.png`: the bot reports the merge and its
    **Open task** button opens the task in the Mini App. The local demo has no bot: Telegram needs a public HTTPS
@@ -81,13 +81,13 @@ Start: `make demo`, open the printed `http://localhost:<port>`, sign in as `demo
   worktrees. One machine can serve several projects; the Owner approves each machine and picks its projects.
 - **Uses the CLI subscriptions you have.** Claude Code and Codex limits per machine, with reset times; runner status
   flags a subscription that is nearly used up.
-- **Runner terminal.** The Owner can open a terminal on a runner from the browser, after a step-up confirmation;
+- **Machine terminal.** The Owner can open a terminal on a runner from the browser, after a step-up confirmation;
   sessions are audited.
 - **Telegram built in.** Notifications about merges, pull requests, approvals and returned files; each button opens
   the right page in the Mini App.
 - **Sign-in without passwords.** Passkeys and Telegram sign-in; the password is optional.
-- **Guided setup.** A first-run wizard creates the Owner; a four-step guide connects a project, GitHub, a runner and
-  Telegram.
+- **Guided setup.** Six checked steps lead from an empty panel to the first finished task: GitHub, a repository, a
+  machine, the sign-in of Claude Code or Codex, and a safe sample task.
 - **Self-hosted and small.** One Go process with SQLite and the web app built in, designed for a 1 vCPU / 1 GB
   server.
 

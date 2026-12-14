@@ -15,7 +15,7 @@
 > runners, how it works, security model, configuration reference, upgrades and troubleshooting (EN/RU). Sources in
 > [`docs/site/`](docs/site/); this README keeps the full reference.
 
-Kindevai is a self-hosted platform that turns YouTrack tasks into code changes executed by AI CLIs (Codex, Claude
+Kindevai is a self-hosted platform that turns tasks from its own board or YouTrack into code changes executed by AI CLIs (Codex, Claude
 Code, ZCode) on external runners, under the owner's approval rules. The project is under active development; the
 specification lives in the YouTrack Knowledge Base (project `KIN`, root article `KIN-A-1`).
 
@@ -23,7 +23,7 @@ specification lives in the YouTrack Knowledge Base (project `KIN`, root article 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/demo/overview-dark-en.png">
-  <img src="docs/demo/overview-light-en.png" alt="Kindevai Overview: tasks completed, pull requests merged, agent hours, runners and approvals">
+  <img src="docs/demo/overview-light-en.png" alt="Kindevai Overview: tasks completed, pull requests merged, agent hours, machines and what waits for a decision">
 </picture>
 
 The presentation kit in [`docs/demo/`](docs/demo/README.md) has the key screens in light and dark, English and
@@ -48,7 +48,7 @@ feature highlights and a demo-day checklist. `make demo` serves the same fake da
 | `internal/` | Go packages of the Control Plane (`internal/runner/...`: the runner, `internal/protocol`: shared wire messages) |
 | `web/` | React + TypeScript Dashboard (Vite); `web/embed.go` embeds the build |
 | `docs/brand/` | Brand assets: Kindevai lockup, mark and wordmark (SVG; light, dark, mono); Telegram bot avatar, Mini App photo and bot texts in `telegram/` |
-| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it |
+| `docs/site/` | Documentation site (MkDocs Material, EN + RU), published to GitHub Pages by `.github/workflows/docs.yml`; `make docs` builds it, `make docs-screenshots` makes all its pictures from the demo again (after a UI change), `make test-docs-shots` checks that the buttons and fields they point at still exist |
 | `scripts/` | Developer helpers (task worktrees, time tracking, `measure-cp.sh` and `measure-tracker.sh` load measurements) |
 | `.claude/` | Claude Code rules, agents and skills used to develop this repo |
 
@@ -66,7 +66,7 @@ system-wide. To upgrade, run it again with `--upgrade` (see [Upgrading with one 
 # Control Plane on http://127.0.0.1:8080
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane
 
-# Runner: open Runners -> Add runner and copy the command (your address is filled in); it asks for the one-time
+# Runner: open Machines -> Add machine and copy the command (your address is filled in); it asks for the one-time
 # token shown there (input hidden, never an argument)
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --server https://kindevai.example.com
 ```
@@ -111,12 +111,18 @@ then enter it in the Dashboard wizard together with the Owner login, password (1
 The token expires after an hour and is renewed automatically; after setup it is deleted and setup can never be
 run again, including after a restart.
 
-Right after the Owner is created, the **setup guide** (`/setup`, Owner only) walks through four steps: create a
-project, connect the GitHub App and a repository (with the main/master ruleset reminder), install and approve a
-runner (enrollment token, the `install.sh runner` command, the page waits for the machine to appear), and set up
-the Telegram bot and link your own account (Telegram needs HTTPS: start with `--public-url https://…`). Each step's
-status comes from the real state; every step can be skipped and the guide resumes at the first open one. Until all
-four are done, Overview shows "Finish setup N/4"; "Hide setup guide" removes that reminder for the installation.
+Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
+steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
+a machine (the `install.sh runner` command, approval, its public IPv4), the sign-in of Claude Code or Codex there, and a
+sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
+that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
+(`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
+the head of the default branch, only once per press and only if it is not there (an existing branch is never moved,
+`main`/`master` are refused), and audits the request and its outcome. The sample task adds a short overview to the
+README; `POST /api/setup/sample-task` creates it with "Ask me about this task" on, so it neither starts nor merges without
+the Owner, whatever the risk level or the project's autonomy. The guide is finished once any task has a pull request.
+Until then the menu shows "Setup: N of 6" and the Overview a checklist; "Hide setup guide" removes both, and the guide
+stays in Settings. Telegram, YouTrack and invitations are optional and linked from there.
 
 ### Signing in
 
@@ -153,7 +159,7 @@ audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegr
 linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`.
 
-After recovery, open **Review what changed** (Audit log → *Review recent security changes*, `/audit/review`). It lists
+After recovery, open **Review what changed** (Settings → Audit log → *Review recent security changes*, `/audit/review`). It lists
 the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
 (the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and
 whether it still grants access, plus other security changes (password resets, sign-in methods, roles, policies,
@@ -180,6 +186,12 @@ project admin delete cards and configure columns, WIP limits, the key and the pr
 `GET /api/issues/{key}/history`, `/api/issues/{key}/comments`, `/api/issues/{key}/links`,
 `GET/PUT /api/projects/{id}/tracker`, `/api/projects/{id}/labels`.
 
+Limits: 10,000 cards, 12 columns and 200 labels per project; 20 labels, 2,000 comments (16 KiB each) and 200 links per
+card (`422 validation`: `too_many_comments`, `too_many_links`); per user 60 new cards and 120 changes of any kind a minute (`429
+rate_limited`). The agent's context holds the newest 20 comments by people. Moving a card with an active agent task to a
+backlog, to do or done column cancels the task and needs the Owner or a project admin. Taking a blocking link off a card is
+audited (`tracker.blocker_removed`).
+
 **Run with agent** (`POST /api/issues/{key}/run`, Owner and project admin) creates the card's one workflow task and
 starts planning with the card's description, comments and links as untrusted context; a card blocked by a card that
 is not done does not start unless the Owner forces it (`{"force": true}`, audited). Moving an agent's card into the
@@ -188,7 +200,8 @@ done) and posts the plan and the outcome as agent comments; YouTrack projects ke
 
 A project takes its tasks from one source, chosen on its **Tracker** tab (`/projects/{id}/tracker`, KIN-248): the
 built-in board (the default) or YouTrack. The switch needs a project without active agent tasks (`409 active_tasks`)
-and moves no data. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
+and moves no data. While the source is YouTrack the built-in board is a read-only archive (KIN-261): every write answers
+`409 not_local_tracker`, the Owner's too. On the built-in board the project's YouTrack intake is paused and nothing is written to YouTrack;
 linking a YouTrack project makes YouTrack the source. The tab also edits the key, the columns, the auto-run column
 and the state map.
 
@@ -205,8 +218,8 @@ by itself. API: `GET /api/projects/{id}/tracker/import`, `POST …/import/previe
 approvals, CI and merges, runners, CLI limits, the network, review findings, failures, blocked-by cards (with the
 chain up to the root blocker) and cards put into a blocked column. Each one says who must act, what to do, since
 when, where, and how many tasks it holds up. Filters: `projectId`, `issue`, `taskId`, `mine=1`, `kind`, `who`;
-`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Blockers & queue** (`/blockers`;
-the second tab, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
+`sort=age|impact`. Members see their projects only. Board cards carry the same blockers. In the Dashboard: **Waiting for you → Blockers** (`/blockers`;
+the **Agent queue** button there, `/queues`, shows what runs now and what starts next per runner and AI CLI). A card's new blocker (a
 `blocks` link to an open card, or a move into a blocked column) is one Telegram message to the people it waits for,
 under the "task or card is blocked" setting; `startapp=issue_<KEY-n>`, `board_<project>` and `blockers_all` open the
 Mini App there (KIN-249).
@@ -224,12 +237,12 @@ rules apply: the type comes from the bytes, 20 MiB per file, 10 files and 50 MiB
 its planner gets the files like a plan chat message's, and the publish leak guard covers them. Retention as for the
 plan chat: files go `--attachments-terminal-grace` after the card's task is COMPLETED or CANCELLED (or the card sits in
 a done column without a running task), `--attachments-failed-grace` after it FAILED, and after
-`--attachments-max-age-days` in any case; deleting the card deletes its files. A removed file keeps its name and size
+`--attachments-max-age-days` in any case, also on the archive board of a YouTrack project; deleting the card deletes its files. A removed file keeps its name and size
 and is shown as removed with the reason.
 
 ### Runners
 
-The Owner adds a machine on the **Runners** page: **Add runner** opens a dialog with the ready
+The Owner adds a machine on the **Machines** page: **Add machine** opens a dialog with the ready
 `install.sh … runner --server <URL>` command (the first `--public-url` origin, else the browser's address; a release
 build pins its own `--version`) and, apart from it, a one-time enrollment token (256 bits, valid 10 minutes, only its
 SHA-256 is stored). The installer asks for the token on the terminal, so it never appears in argv or shell history.
@@ -243,15 +256,15 @@ projects, disable/enable or revoke it (revocation is final; re-enroll with a new
 `POST /api/runners/enrollment-tokens/{id}/revoke`, `GET /api/runners`, `GET /api/runners/{id}`,
 `POST /api/runners/{id}/{approve|disable|enable|revoke}`, `PUT /api/runners/{id}/projects`.
 
-**Agent version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
+**Runner version and command gating** (KIN-231). On every connect a runner reports its agent release and the command
 kinds it implements. `GET /api/runners` returns `agentVersion`, `agentStatus` (`current`, `outdated` — older than the
 Control Plane's release, or from before version reporting — `newer`, `unknown` for dev builds or a runner that never
-connected) and `controlPlaneVersion`; **Servers** marks an outdated agent. The Control Plane never queues a command the
+connected) and `controlPlaneVersion`; **Machines** marks an outdated agent. The Control Plane never queues a command the
 agent did not advertise (an older agent would silently ignore it): the action fails with `409 agent_update_required`
 instead. Runners from before this release implement the commands that existed then.
 
-**Update agent** (KIN-232). On **Servers**, an outdated agent that can update itself gets an **Update agent** action on
-its server page, and the list offers **Update outdated agents (n)**. Owner only, after a confirmation and a step-up;
+**Update runner** (KIN-232). On **Machines**, an outdated agent that can update itself gets an **Update runner** action on
+its page, and the list offers **Update outdated runners (n)**. Owner only, after a confirmation and a step-up;
 `runners.agent_update_requested` and `runners.agent_update_result` are audited. The Control Plane sends only its own
 release version (`agent.update`), never a URL or a checksum. The runner opts in with `ai-runner run --self-update=system`
 (or `user`; `install.sh` sets it, Linux with systemd only; `--self-update=` turns it off) and then may only start `kindevai-runner-update.service`
@@ -260,7 +273,7 @@ release only from `https://github.com/tr1gl1de/kindevai/releases`, over HTTPS, d
 its SHA-256 against the release's `SHA256SUMS`; it refuses a version that is not newer than the installed one. It
 keeps the previous binary as `ai-runner.prev`, swaps in the new one with a rename and restarts the runner; if the new
 agent does not connect to the Control Plane within 2 minutes, the previous binary comes back and runs again. The
-outcome (`updated`, `rolled_back`, `failed`) shows on the server page. Build provenance is not checked here (that needs
+outcome (`updated`, `rolled_back`, `failed`) shows on the machine page. Build provenance is not checked here (that needs
 `gh`): use `install.sh --verify-attestation` when you require it. An agent without the opt-in shows the `install.sh`
 command instead (API: `POST /api/runners/{id}/agent-update`, `POST /api/runners/agent-update` with `runnerIds`; `409`
 `agent_update_required`, `agent_current`, `agent_update_running`, or `no_release_version` for a development build of
@@ -281,7 +294,7 @@ with `integrity` = `unsolicited`, `target_mismatch` or `agent_version_mismatch`.
 #### Provisioning a server over SSH
 
 Instead of logging in yourself, the Owner can let the Control Plane prepare an **Ubuntu or Debian** server (x86_64 or
-aarch64, systemd, apt, github.com reachable): Infrastructure → Servers → **Add server via SSH** walks through the steps
+aarch64, systemd, apt, github.com reachable): **Machines → Add machine → Connect over SSH** walks through the steps
 below, which are also available over the API. It needs `--public-url`, because the new runner connects back to it.
 
 1. **Host key.** `POST /api/provisioning/hostkey {host, port}` connects without logging in and returns the server's key
@@ -302,15 +315,19 @@ below, which are also available over the API. It needs `--public-url`, because t
    `awaiting_confirmation` with the preflight and the plan: missing tools (`curl`, `git`, `tar`, `ca-certificates`),
    `docker.io` from the distribution's repository if Docker is missing, the runner, and its registration. Steps that
    change the system (packages, Docker) are marked dangerous.
-4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous}` needs a step-up (scope
-   `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. The Control Plane issues a
+4. **Install.** `POST /api/provisioning/jobs/{id}/confirm {confirmDangerous, confirmDockerAccess}` needs a
+   step-up (scope `provision:<job id>`) and, when there are dangerous steps, `confirmDangerous: true`. When the runner
+   gets access to Docker, new or already installed without it, the plan's `runner` step has `dockerAccess` and the
+   server refuses without `confirmDockerAccess: true` (409 `confirm_docker_access`, KIN-317): that access is
+   root-equivalent. If the service changed since the check, the install stops before it grants anything. The Control Plane issues a
    one-time enrollment token and runs its own `install.sh runner --ci-workloads --token-file <0600 file>`; the runner
-   then appears on the Runners page for the usual fingerprint check and approval. Progress: `GET
+   then appears on the Machines page for the usual fingerprint check and approval. Progress: `GET
    /api/provisioning/jobs/{id}` or the server-sent events of `GET /api/provisioning/jobs/{id}/events`; `POST
    /api/provisioning/jobs/{id}/cancel` stops a job before the install.
 
 Running it again is safe: Docker is installed only if missing, an enrolled runner is upgraded but not registered again,
-and its service file is kept. Provisioning never restarts or reconfigures an existing Docker daemon, never touches
+keeping the settings in its service file; a runner installed without CI workloads gets `--ci-workloads` merged into that
+file (the plan says so, KIN-255). Provisioning never restarts or reconfigures an existing Docker daemon, never touches
 other containers, volumes, networks or Compose projects, the firewall, routing, the SSH configuration, never upgrades
 the OS and never reboots. With `--ci-workloads` the runner's service also joins the `docker` group, which is
 root-equivalent on that server, and a polkit rule (`/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules`) lets it
@@ -381,7 +398,7 @@ available CI budget, pick a private repository the GitHub App reaches (the App n
 labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
 server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
 step follows each runner until it runs on the server and is registered on GitHub. A server's thresholds, CI budget,
-schedule and `onBoot` are edited at Servers → server → Policies → **Edit policy, budget and schedule**; a runner's own
+schedule and `onBoot` are edited at Machines → the machine → Limits and policy → **Edit policy, budget and schedule**; a runner's own
 limits, priority and schedule on its page. A minimal workflow that runs on the managed runners picks them by their
 labels (the defaults are `self-hosted` and `kindevai`):
 
@@ -471,12 +488,12 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 
 | Symptom | Cause and fix |
 |---|---|
-| Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Server refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
-| The SSH wizard stops with `agent_without_ci_workloads` | A runner is already installed there without the flag; add it to the service file (see the upgrade guide) and run the wizard again. |
+| Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Machine refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
+| The SSH wizard fails with "its service starts without --ci-workloads" | The installer merges the flag into the runner's service file, but a drop-in in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without it. Add the flag there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
 | `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
-| `host-socket` is "Not available on this server", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
+| `host-socket` is "Not available on this machine", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
 | A `dind` runner fails with "dind sidecar image not allowed" | The sidecar image is not `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
 | `409 public_repository` / `409 critical_apps` | `host-socket` is never allowed for a public repository; on a server with other containers or marked as hosting critical apps it needs an explicit confirmation. |
 | `409 public_repository_dind` | `dind` for a public repository needs the Owner's explicit confirmation and a step-up (the runner page asks for both on **Start**; a bulk start never confirms). Prefer `isolated`. |
@@ -560,7 +577,9 @@ ai-runner fingerprint                                    # compare with the runn
   (default `1h`, `0` = with the next sweep). A FAILED task can be retried, so its files stay for
   `--attachments-failed-grace` / `KINDEV_ATTACHMENTS_FAILED_GRACE` (default `168h` = 7 days, `0` = the terminal
   grace; KIN-256); a retry cancels the pending removal and failing again starts the grace over. Sent files of a task still open go
-  after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). The Owner or a
+  after `--attachments-max-age-days` / `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` (default 30, 0 = off). Files from before these
+  rules (v0.1.0) stay 30 days from the first start after the upgrade, whatever the periods, then the rules apply: the
+  Overview lists their tasks (`GET /api/attachments/kept`) and the log names the date (KIN-297). The Owner or a
   project admin can delete a sent file at any time (e.g. a secret sent by mistake). A removed file keeps its name,
   size and SHA-256: the chat shows it as removed with the reason, its download answers 410, and every removal is
   audited (once per task for the sweep). On the runner the copies live in the attempt's state directory and are
@@ -615,7 +634,8 @@ ai-runner fingerprint                                    # compare with the runn
   after 5 s. A lost runner's attempt becomes `UNKNOWN` when its 60 s lease (renewed by heartbeats) runs out and
   nothing is started again until the runner reconciles: a live process continues (a restarted runner adopts it from
   its journal under `attempts/`), a gone one fails and is retried once.
-- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state, and a task page with the plan
+- Tasks & Executions (`/tasks`, KIN-25): the task list filtered by project and state (the active
+  tasks unless asked otherwise), and a task page with the plan
   revision, steps by stage, attempts (runner, CLI) and each attempt's output and events, read by polling in bounded
   pages. The Owner and project admins create tasks, plan them with the mock planner, cancel them and retry a failed
   one (`POST /api/tasks/{id}/retry`: the current plan becomes a new revision, checked by the risk policy again).
@@ -668,6 +688,21 @@ ai-runner fingerprint                                    # compare with the runn
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
   (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
   are not read: CI must report check runs (GitHub Actions does).
+- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
+  step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
+  approval, merge into dev without approval, pull request into main, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
+  that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
+  The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
+  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
+  "no CI" needs its own switch, 10 minutes without a check run, no check runs or workflow files on the base branch and a
+  pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
+  task. The task page and the Telegram message list what ran without approval. API:
+  `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Pull request into main (KIN-292): where the Owner turned it on, a merge into the integration branch opens one pull
+  request from it into `main` or `master` (whichever the repository has), or brings the text of the open one up to date:
+  the tasks it carries and the number of commits. A description a person wrote is left alone. Creating this pull request
+  is the only write towards main/master the platform can make: the GitHub transport refuses every merge, push and other
+  change there whatever the settings say. A person reviews and merges it.
 - CI fix rounds in practice (KIN-106): the implementer of a CI fix round is told the failed checks' output title and
   summary (bounded, as untrusted text), not only their names; audit entries, block reasons and the PR card keep the
   names only (a summary may echo log lines). If the runner holding the step's branch is disabled or revoked, the round
@@ -718,25 +753,27 @@ ai-runner fingerprint                                    # compare with the runn
   repository starts fast. The checkout is only read (no hooks, no config executed, nothing written), must have
   `origin` pointing at the same repository, and is never referenced by the mirror, so the sandbox gets no access to
   it; an unusable seed is logged and the repository is cloned normally. Seeds are set only on the runner: the
-  Control Plane never sends a path, and the runner page lists only the seeded repository names.
-- Overview (KIN-158, `GET /api/overview?period=7d|30d`): what the agents delivered in the last 7 or 30 days against
-  the period before — tasks completed, pull requests merged, agent hours, median time from task to merge — plus
-  runners online (Owner), approvals waiting and open alerts; tasks by state, agent hours per day (with a data table)
-  and recent activity (merges, approvals, failures). Read-only and scoped to the projects the user belongs to.
-- Storage (Owner): the Overview shows each machine's fullest disk; **Infrastructure → Storage** (`/infrastructure/storage`)
+  Control Plane never sends a path, and the machine page lists only the seeded repository names.
+- Overview (KIN-158, KIN-273): what waits for the user (approvals, blocked tasks and open alerts, each task once), what
+  the agents work on now, and for the Owner the capacity: machines online, CLI limits, disks, GitHub runners and what
+  needs attention there. Then what the agents delivered in the last 7 or 30 days against the period before
+  (`GET /api/overview?period=7d|30d`): tasks completed, pull requests merged, agent hours, median time from task to
+  merge; agent hours per day (with a data table), tasks by state, the state of each integration (Owner) and recent
+  activity. Read-only and scoped to the projects the user belongs to.
+- Storage (Owner): the Overview shows the fullest disk and names every machine that runs short; **Settings → Storage** (`/infrastructure/storage`)
   adds the hourly fill history for 7 or 30 days with the 75/85/95% levels, every volume with both forecasts and the
   space consumers. A runner measures its consumers (repos, workspaces and worktrees, CLI sessions, the event spool,
   `docker system df`) only when started with `ai-runner run --measure-space`: every 6 h, metadata only, paced to
   2 000 entries/s, at most 1 000 000 entries and 10 min, no symlinks, one filesystem. Nothing is deleted automatically.
 - Repository mirrors (Owner, KIN-168): the same measurement breaks the repos category down per mirror (`owner/name`
-  and size, names only), shown on the runner page and the Storage page. **Prune unused mirrors** on the runner page
+  and size, names only), shown on the machine page and the Storage page. **Prune unused mirrors** on the machine page
   (online, approved runner; confirmation and step-up) sends the runner only the repositories to keep — those of its
   projects and of running tasks on it. The runner itself deletes mirrors under its own `repos/` outside that set,
   never one with a worktree, workspace record, running preparation or push, and never a `--repo-seed` checkout; it
   reports what it freed (audited: `runner.mirrors_prune_requested`, `runner.mirrors_pruned`).
 - Runner terminal (runner side, KIN-138): **off by default**. Only the runner host's own `ai-runner run --allow-terminal`
   enables it (`--terminal-shell` picks the shell, default `$SHELL`; `--terminal-sessions` 1–3, default 1); the Control
-  Plane cannot switch it on and only shows `terminal` read-only on the runner page. The shell runs as the runner's
+  Plane cannot switch it on and only shows `terminal` read-only on the machine page. The shell runs as the runner's
   OS user **outside any task sandbox** on a PTY carried over the existing outbound WSS (no inbound port). Every
   message carries an Ed25519 grant signed by the Control Plane for this runner, session, user and expiry; session ids
   are single use. Limits on the runner: idle 15 min without input, 60 min maximum, then SIGHUP → 5 s → SIGKILL to
@@ -751,13 +788,13 @@ ai-runner fingerprint                                    # compare with the runn
   (generated once, stored encrypted) and bound to the runner's current connection, so a recorded open cannot be
   replayed after a reconnect. Every session is audited (`runner.terminal_opened` / `runner.terminal_closed`: user,
   IP, duration, bytes, reason) and raises an info alert with a Telegram notice to the Owners. Open sessions are
-  listed on the runner page, where the Owner can end them. Optional recording `--terminal-recording`
+  listed on the machine page, where the Owner can end them. Optional recording `--terminal-recording`
   (`KINDEV_TERMINAL_RECORDING`, off): asciicast v2 of the **output only** (typed input is never stored) under
   `<data>/artifacts/terminal/<runner>/<session>.cast` (0600, ≤ 32 MiB per session), kept
   `--terminal-recording-retention-days` (30), part of `ai-platform export`, downloadable by the Owner only.
   The origin check accepts the request's own Host or any `--public-url` origin, so a reverse proxy that rewrites Host
   still works (KIN-140).
-- Runner terminal in the browser (KIN-140): the runner page's **Runner terminal** card opens an xterm.js terminal
+- Runner terminal in the browser (KIN-140): the machine page's **Machine terminal** card opens an xterm.js terminal
   (loaded only on demand) after the step-up dialog; a runner without `--allow-terminal` shows why it is off. The card
   always warns that the shell runs **outside the task sandbox as the runner OS user** and is audited, counts down the
   idle and maximum time, shows the one-minute warning, and never reconnects on its own (a new session needs a new
@@ -841,7 +878,7 @@ write, and a concurrent edit makes it re-read and recompute (after three conflic
 
 The platform talks to GitHub only as a **GitHub App** (fine-grained PATs are post-MVP).
 
-**One click:** **Integrations → Connect GitHub** (Owner, with a step-up) opens GitHub's "create a GitHub App" page with
+**One click:** **Settings → Integrations → Connect GitHub** (Owner, with a step-up) opens GitHub's "create a GitHub App" page with
 the manifest filled in, for a personal account or an organisation. GitHub sends the Owner back with a one-time code, which
 the platform exchanges through the outbox; the App ID, private key and webhook secret go straight into the encrypted
 vault. The way back is accepted once, within 30 minutes, only in the session that started it. Without a public HTTPS
@@ -872,7 +909,7 @@ Subscribe the App to the events Push, Pull request, Check suite and Check run, s
 - **Repository state:** after the App is configured, a repository is registered, or **Refresh** is pressed, the
   platform reads (in the background, via the outbox) whether the App is installed, the default branch and whether
   `main`/`master` are protected by a ruleset or branch protection. Unprotected `main`/`master` show a warning — add a
-  ruleset that only you can bypass.
+  ruleset that only you can bypass (GitHub has none for a private repository on a Free plan, and the warning says so).
 - **main/master guard:** independently of GitHub settings, every GitHub request passes a guard in code: only the
   platform's known writes are allowed (default deny — no GraphQL, settings or branch protection changes), and a write
   is refused when it targets `main` or `master` (ref update, pull request base, merge, file commit, including commits
@@ -890,11 +927,13 @@ Owner API: `PUT|DELETE /api/integrations/github`, `POST /api/integrations/github
 
 ### Network profiles and the network test
 
-**Dashboard → Network** (Owner) manages network profiles: an upstream proxy (`http://`, `https://` or `socks5://`,
+**Settings → Network** (Owner) manages network profiles: an upstream proxy (`http://`, `https://` or `socks5://`,
 entered as a URL — credentials in it are taken out — or as fields over the API), the expected public egress IPv4/IPv6,
 the enforcement mode (`off`, `monitor`, `strict`), DNS policy (runner resolver or remote DNS through the proxy),
 fail-closed and an allowlist of destinations (host, `*.suffix` or CIDR with ports). The proxy password is stored
 encrypted in the credentials vault and never returned; audit entries record only that it changed.
+
+DNS, fail-closed and the allowlist act only in `strict`; in the other modes they are stored, but AI CLIs do not follow them.
 
 Profiles are assigned along **System → Runner → Project → CLI**. A lower level may switch the proxy but never relaxes
 security: enforcement, DNS and fail-closed only tighten and an allowlist only narrows, so strict egress set for the
@@ -907,6 +946,38 @@ The **network test** (button "Test the network") runs a preflight on a runner �
 diagnostic endpoint (default `https://api64.ipify.org`, configurable per profile) compared with the expected one, and
 reachability of the AI providers, GitHub and YouTrack — and shows the result, failure reason and time. On the runner
 machine itself: `ai-runner test-network` (it also says whether strict egress is available there and why not).
+
+**Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
+that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
+
+- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the IPv4 check on this machine". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+  after confirming their identity, and the change is audited.
+- **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
+  to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
+  the system one; project and CLI profiles only add conditions and cannot weaken the runner's check.
+- **When it is checked.** Before every start of Claude Code or Codex (planning, implementation, review, plan chat) the
+  runner measures the address the same way the CLI connects. If the address is wrong or cannot be determined, the CLI
+  does not start; the step waits (WAITING, reason `network`) and retries at the usual network interval (2 to 30 minutes).
+  Only the Owner sees the addresses, on the machine page; the step's reason and the alert do not name them.
+- **While a CLI works** the address is measured every minute, and within 5 seconds after the machine's network address
+  changes (which is what a dropped VPN on the machine itself looks like). On a wrong address the CLI is stopped. **The
+  remaining window:** seconds when a VPN on the machine drops; a little over a minute when it drops on a router, on the
+  Windows host of WSL2 or at the proxy; about three minutes when the address cannot be measured. Only `strict` rules a
+  leak out.
+- **Proxy.** The runner passes `HTTPS_PROXY`, `ALL_PROXY`, `HTTP_PROXY` and `NO_PROXY` of its service to the CLI and
+  measures through the same proxy (`http://` and `https://` are supported). A proxy in `env` of
+  `~/.claude/settings.json` is taken into account for Claude Code. The proxy of a network profile does not apply to the
+  CLI outside `strict`. A password in the proxy URL is then visible to the agent, like everything else of the runner's user
+  outside `strict`; prefer a proxy that needs none.
+- **IPv6** is measured apart. If the machine also reaches the internet over IPv6, no CLI starts until that address is
+  confirmed: the confirm button stores its `/64` as well. Otherwise turn IPv6 off on the machine.
+- **Not checked:** GitHub Actions runners, the runner's own `git`, a CLI you start by hand in the terminal, and VPN split
+  tunnelling that sends the check address and the AI provider different ways.
+
+**Upgrade.** Runners that are already approved keep working without the check, and the Machines page asks you to choose.
+You can confirm an address once the agent is updated; an older agent cannot check. If the runner's service already has
+proxy variables, the CLIs start using them once the agent is updated. On the machine, `ai-runner test-network` shows the
+same.
 
 **Strict egress** (Linux and WSL2): a step whose effective profile is `strict` runs only in a per-attempt sandbox —
 new user, network and mount namespaces created by the runner without root. Inside, the only interface is the
@@ -962,6 +1033,15 @@ follows. Running attempts are not touched. An attempt whose CLI has just gone is
 retry budget, then goes to another CLI or runner, or waits for one. A CLI found only outside the service's `PATH`
 (`~/.local/bin`, nvm, npm's prefix) is never run: the runner logs where it is and the API says `outsidePath`.
 
+The machine page shows this per CLI with the next step, and **Install Claude Code** / **Install Codex** when one is missing
+(KIN-290; Owner, step-up, audited, one at a time). Nothing is installed by itself. The Control Plane sends only the CLI's id
+(`cli.install`); the runner takes the vendor's official npm package, checks the registry's ECDSA signature with a pinned key
+and the signed SHA-512, runs no package script, needs neither Node.js nor root, and installs into
+`<dir>/.local/share/kindevai-clis`, which it searches after its `PATH` and only while nobody else can write there. The download
+uses the proxy of the default network profile. An installation you made is never changed. The same by hand:
+`ai-runner cli-install claude|codex`. On by default; `ai-runner run --cli-install=off` (or
+`KINDEV_RUNNER_CLI_INSTALL=off`) turns the panel's button off. Linux, WSL2 and macOS on x64 and arm64.
+
 The Claude token stays on the host (`<dir>/.kindev/claude-oauth-token`, 0600) and reaches Claude Code as
 `CLAUDE_CODE_OAUTH_TOKEN`; it needs no refresh, so nothing is lost in the sandbox, and it is masked in attempt
 output. Inside the sandbox an agent can read the login it runs with but never write the host's: login files remain
@@ -971,7 +1051,12 @@ token) fails before the CLI starts as a logged-out CLI: the step is held and the
 `auth`); the runner also warns at start-up and a month before the token expires. For `--resume` between attempts,
 each task gets its own session store in the data directory (`cli-sessions/<project>/<task>/<cli>`), bound at
 `~/.claude/projects` / `~/.codex/sessions` in the sandbox: an attempt sees its own task's sessions only, never another
-task's or yours; stores unused for 30 days are removed. A task's store is limited to 256 MiB and 20,000 entries
+task's or yours. A transcript may hold what the agent read from an attachment, so it goes when the task's chat files
+do: after `--attachments-terminal-grace` for a COMPLETED or CANCELLED task, after `--attachments-failed-grace` for a
+FAILED one (a retry before that resumes its session, a later one starts a new session). The Control Plane tells the
+runners (`sessions.purge`, KIN-239), an offline one when it connects again; runners older than this, and stores unused
+for 30 days in any case, follow the 30-day expiry. Only this store is ever removed, never `~/.claude` or `~/.codex`
+of the user the runner works as. A task's store is limited to 256 MiB and 20,000 entries
 (files, directories, symlinks): before each attempt the oldest session files go until it is within 3/4 of both (the
 attempt's output says so), and while the attempt runs the runner measures the store every 2 seconds and stops an
 attempt that goes over either limit, or whose store it cannot measure (it fails with the reason; it may overshoot
@@ -984,8 +1069,8 @@ for Claude Code (telemetry to `*.datadoghq.com` is optional).
 
 Every plan revision gets its effective risk from a deterministic **Policy Evaluator**: the project's rules (paths,
 migrations, auth/security, database schema — globs, `**` matches any folders) can only raise the level the AI proposed,
-never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait in the
-**Approvals** page for the Owner, plus a separate *merge into dev* request decided after verification. A decision
+never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait under
+**Waiting for you → Decisions** for the Owner, plus a separate *merge into dev* request decided after verification. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. A running step that changes files outside its approved scope (or above the approved risk) is stopped
 until the Owner approves the extra files. Only the Owner decides and edits the policy; Project Admins see their
@@ -1015,7 +1100,7 @@ the database, so a second process on the same data refuses to start — even ove
 host takes the record over at once; from another host it expires 30 seconds after the last heartbeat, and an instance
 that loses its record stops.
 
-1. **Maintenance mode** (Owner, *Maintenance* in the menu): no new steps are handed out, running ones finish, runners
+1. **Maintenance mode** (Owner, *Settings → Maintenance*): no new steps are handed out, running ones finish, runners
    keep reconciling, and changes in the UI/API are paused for everyone (signing in, webhooks and safety actions still work:
    cancelling a task, revoking/disabling a runner, disabling a user, rejecting an approval). A banner shows the reason and how many steps are still running. Wait until none are.
 2. **Export** (works while serving; an online, consistent SQLite snapshot):
@@ -1143,7 +1228,7 @@ must no longer show the "main/master not protected" warning.
 
 ### 4. Connect GitHub (GitHub App)
 
-The short way: Dashboard → **Integrations → Connect GitHub**, confirm on GitHub, **Install App**, then go on with step 10
+The short way: Dashboard → **Settings → Integrations → Connect GitHub**, confirm on GitHub, **Install App**, then go on with step 10
 ([GitHub App](#github-app)). By hand:
 
 1. In the account or organisation that owns the repositories: **Settings → Developer settings → GitHub Apps → New
@@ -1161,7 +1246,7 @@ The short way: Dashboard → **Integrations → Connect GitHub**, confirm on Git
    private key** at the bottom of **General**.
 7. Copy the **App ID** from the App's **General** page (not the Client ID).
 8. Install the App (**Install App** in the App's menu) **only on the repositories** the platform works in.
-9. Dashboard → **Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
+9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret, click **Save GitHub App**, then
    **Test App**: it must answer "Authenticated as …". Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
     `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
@@ -1174,7 +1259,7 @@ The short way: Dashboard → **Integrations → Connect GitHub**, confirm on Git
 1. Create a dedicated YouTrack user for the platform and a permanent token for it. The user needs to read issues
    and Knowledge Base articles, comment, apply commands (state changes), and update articles if you want KB
    write-back.
-2. **Integrations** page: enter the YouTrack base URL and the token, then **Test connection**.
+2. **Settings → Integrations** → **YouTrack** → **Set up**: enter the base URL and the token, then **Test connection**.
 3. Per project: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
    to their YouTrack logins: only the account of whoever applied the tag can start a task. Optionally map task
    states to YouTrack states (`PUT /api/projects/{id}/integrations/youtrack/states`) and set up the webhook. Polling
@@ -1232,11 +1317,12 @@ sudo sysctl --system
    sha256sum --check --ignore-missing SHA256SUMS
    tar -xzf kindevai-runner_*_linux_amd64.tar.gz ai-runner && sudo install -m 0755 ai-runner /usr/local/bin/
    ```
-2. **Runners → Add runner** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
+2. **Machines → Add machine** shows a one-time token (valid 10 minutes). Enroll with the commands at the top of
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
-3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects.
+3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. Once it is online, confirm its
+   public IPv4 there or skip the check: until then it gets no AI steps.
 4. Log the CLIs in where the runner runs, as the runner's user. The credentials stay on that host:
    ```bash
    claude setup-token                               # on any machine with a browser
@@ -1303,7 +1389,8 @@ What happens:
 3. On a terminal it asks before upgrading; `--yes` skips the question, and without a terminal none is asked. It then
    keeps the old binary as `<binary>.prev` and swaps in the new one with a rename.
 4. **Runner**: it merges the service file instead of keeping it as it is. Kindevai's own settings come from the new
-   release (`Restart`, `TimeoutStopSec`, `KillMode`, the hardening options, the CI settings). Everything that is yours
+   release (`Restart`, `TimeoutStopSec`, `KillMode`, the hardening options, the CI settings; your own
+   `SupplementaryGroups` stay next to `docker`). Everything that is yours
    stays: every flag on the `ExecStart` line (`--max-parallel-steps`, `--allow-terminal`, `--ci-workloads`, …),
    `Environment=` variables (proxy, CLI home), `User=` and any other setting or section. Comments come from the
    template. The previous file is kept as `<unit>.bak`. When nothing changes, the file is not touched.
@@ -1316,7 +1403,7 @@ What happens:
    installer prints the newest pre-migration backup and the commands to restore it.
 
 **From the Dashboard.** Once the Control Plane is upgraded, runners installed by this `install.sh` can be updated from
-**Servers** with **Update agent** (see [Agent version and command gating](#runners)): the same SHA-256 check and
+**Machines** with **Update runner** (see [Runner version and command gating](#runners)): the same SHA-256 check and
 rollback, run on the server by `kindevai-runner-update.service`. The installer adds that unit, the
 `--self-update` flag to the runner's service and, for a system install, a polkit rule that lets the runner start only
 that unit. To opt out, set `--self-update=` (empty) on the runner's `ExecStart` line; the merge keeps it (a removed flag
@@ -1381,7 +1468,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
 3. **GitHub App** (only to use GitHub runners): add the Repository permission **Administration: Read and write**
    (**Permissions & events**) and approve it on each installation. Until then the existing integration works as before; only runner registration is
    refused.
-4. **Enable CI workloads on a server**: new servers added with **Add server via SSH** get it automatically. On an
+4. **Enable CI workloads on a server**: new servers added with **Add machine via SSH** get it automatically. On an
    existing runner, run as root `install.sh runner --ci-workloads` — it writes the polkit rule
    `/etc/polkit-1/rules.d/50-kindevai-runner-slices.rules` (the `kindevai-runner` user may only `set-property`, `start`
    and `stop` the `kindevai-ghr*.slice` units) and merges these settings into the existing service file, keeping your
@@ -1400,7 +1487,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
    its runners within 25 s on a shutdown. Requirements: Linux with Docker and the `docker` group, systemd, and a
    working strict egress sandbox — on such a server AI attempts run only in the strict sandbox (an attempt with a
    non-strict network profile is refused), because the runner's user can reach Docker.
-5. **Check**: Servers shows live metrics for the server, and the GitHub runners deploy wizard offers it.
+5. **Check**: Machines shows live metrics for the server, and the GitHub runners deploy wizard offers it.
 
 **Rollback.** An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`), so
 roll back by restoring the export taken in step 1 with the older image (managed runners created since then are lost
@@ -1412,10 +1499,10 @@ service; the polkit rule can stay or be deleted.
 
 1. GitHub App: Administration: Read and write, approved on the installation of a **private** repository
    ([GitHub App](#github-app)).
-2. Infrastructure → Servers → **Add server via SSH**: address, compare and trust the host key, sign in (root, or a
+2. **Machines → Add machine → Connect over SSH**: address, compare and trust the host key, sign in (root, or a
    user with sudo; password or key), review the checks and the plan, confirm with a step-up. Then compare the new
-   runner's fingerprint on the Runners page and approve it.
-3. Optionally Servers → server → Policies: CI budget, thresholds, schedule.
+   runner's fingerprint on the Machines page and approve it.
+3. Optionally Machines → the machine → Limits and policy: CI budget, thresholds, schedule.
 4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
    `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
 5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.

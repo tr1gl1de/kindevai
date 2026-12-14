@@ -1,20 +1,25 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate } from "react-router";
 import type { Project, TaskList, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { DataTable, type Column, LIST_CARDS_BELOW } from "../../ui/DataTable";
+import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { FilterBar } from "../../ui/FilterBar";
+import { Intro } from "../../ui/Intro";
+import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { focusFirstField, useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
+import { useUrlParams } from "../../ui/useUrlParams";
 import { isApiError } from "../../api/client";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
 import { useCreateTask, useTasks } from "./api";
+import { RepositoryField } from "./RepositoryField";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -22,30 +27,39 @@ import { RelativeTime } from "../../ui/RelativeTime";
 export const taskStates: TaskState[] = ["CREATED", "ANALYZING", "READY", "AWAITING_APPROVAL", "RUNNING", "VERIFYING",
   "BLOCKED", "COMPLETED", "FAILED", "CANCELLED"];
 
-/** Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). */
+/** KIN-277: what is not over — a failed task waits for someone to retry or cancel it, so it stays in view. */
+const ACTIVE = taskStates.filter((s) => s !== "COMPLETED" && s !== "CANCELLED").join(",");
+const ALL = "all";
+
+/**
+ * Tasks & Executions: the visible projects' tasks, filtered by project and state (kept in the URL). Without a state in
+ * the address the list shows the active ones.
+ */
 export function TasksPage() {
   const { t } = useTranslation();
-  const [params, setParams] = useSearchParams();
+  const [params, changeParams] = useUrlParams();
   const projectId = params.get("projectId") ?? "";
   const rawState = params.get("state") ?? "";
-  const state = (taskStates as string[]).includes(rawState) ? (rawState as TaskState) : "";
+  const state = rawState === ALL || (taskStates as string[]).includes(rawState) ? (rawState as TaskState | typeof ALL) : "";
   const projects = useProjects();
-  const list = useTasks({ projectId, state });
+  const list = useTasks({ projectId, state: state === ALL ? "" : state || ACTIVE });
+  // No active task: is this the very first one, or are the others finished?
+  const noActive = state === "" && list.data?.tasks.length === 0;
+  const every = useTasks({ projectId, state: "" }, false, noActive);
+  const finished = noActive && (every.data?.tasks.length ?? 0) > 0;
   const names = new Map((projects.data ?? []).map((p) => [p.id, p.name]));
   const owner = useMe(false).data?.role === "owner"; // the signed-in user App already loaded
   const manageable = (projects.data ?? []).filter((p) => p.myRole === "owner" || p.myRole === "project_admin");
 
-  const setFilter = (key: "projectId" | "state", value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    setParams(next, { replace: true });
-  };
-  const filtered = projectId !== "" || state !== "";
+  const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
+  const filtered = projectId !== "" || (state !== "" && state !== ALL);
   const canCreate = manageable.length > 0;
   // KIN-182: New task is the header's primary action; the form opens at the top of the page, not under the list.
-  const [creating, setCreating] = useState(false);
-  const empty = !filtered && list.data?.tasks.length === 0; // the empty state offers New task itself
+  // The palette's "New task" (KIN-283) asks for it in the address.
+  const [opened, setCreating] = useState(false);
+  const asked = params.has("new");
+  const creating = opened || (asked && canCreate);
+  const empty = !filtered && !finished && list.data?.tasks.length === 0; // the empty state offers New task itself
   const newButton = useRef<HTMLButtonElement>(null); // the header's button, or the empty state's
   // When the form closes (created or cancelled), focus returns to New task: the empty state's button may give way to the
   // header's once the first task arrives, so it waits for whichever is there.
@@ -53,6 +67,7 @@ export function TasksPage() {
   const close = (created: boolean) => {
     returnFocus.current = created ? "created" : "cancelled";
     setCreating(false);
+    if (asked) changeParams((p) => p.delete("new"));
   };
   useEffect(() => {
     if (!returnFocus.current || creating || !newButton.current) return;
@@ -62,17 +77,23 @@ export function TasksPage() {
 
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("tasks.title")}</PageHeading>
-        {canCreate && !creating && !empty && (
-          <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
-            {t("tasks.new")}
-          </Button>
-        )}
-      </div>
-      <p className="muted">{t("tasks.intro")}</p>
+      <PageHeader
+        title={t("tasks.title")}
+        action={
+          canCreate && !creating && !empty && (
+            <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
+              {t("tasks.new")}
+            </Button>
+          )
+        }
+      />
+      <Intro text={t("tasks.intro")} more={t("tasks.totalHint")} />
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
-      <div className="task-filters">
+      <FilterBar
+        label={t("tasks.filters")}
+        active={[projectId, state].filter(Boolean).length}
+        onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
+      >
         <SelectField label={t("tasks.filterProject")} value={projectId} onChange={(e) => setFilter("projectId", e.target.value)}>
           <option value="">{t("tasks.allProjects")}</option>
           {(projects.data ?? []).map((p) => (
@@ -82,15 +103,16 @@ export function TasksPage() {
           ))}
         </SelectField>
         <SelectField label={t("tasks.filterState")} value={state} onChange={(e) => setFilter("state", e.target.value)}>
-          <option value="">{t("tasks.allStates")}</option>
+          <option value="">{t("tasks.activeStates")}</option>
+          <option value={ALL}>{t("tasks.allStates")}</option>
           {taskStates.map((s) => (
             <option key={s} value={s}>
               {t(`tasks.state_${s}`)}
             </option>
           ))}
         </SelectField>
-      </div>
-      {list.isPending ? (
+      </FilterBar>
+      {list.isPending || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
@@ -98,16 +120,22 @@ export function TasksPage() {
         <>
           <AgentTimeSummary total={list.data.total} />
           {list.data.tasks.length === 0 ? (
-            <EmptyState
-              title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
-              action={
-                !filtered && (
-                  <NoTasksActions canCreate={canCreate && !creating} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
-                )
-              }
-            >
-              <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
-            </EmptyState>
+            finished ? (
+              <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
+                <p>{t("tasks.emptyActiveText")}</p>
+              </EmptyState>
+            ) : (
+              <EmptyState
+                title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
+                action={
+                  !filtered && (
+                    <NoTasksActions canCreate={canCreate && !creating} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
+                  )
+                }
+              >
+                <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
+              </EmptyState>
+            )
           ) : (
             <TaskTable items={list.data.tasks} names={names} />
           )}
@@ -131,7 +159,6 @@ function AgentTimeSummary({ total }: { total: TaskList["total"] }) {
           <AgentTimeValue ms={total.ms} status={total.status} />
         </span>
       </p>
-      <p className="muted small">{t("tasks.totalHint")}</p>
       {total.status === "incomplete" && <p className="small">{t("tasks.incompleteHint")}</p>}
     </section>
   );
@@ -150,6 +177,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "project",
+      inList: "facts",
       className: "cell-clip",
       header: t("tasks.colProject"),
       render: (task) => names.get(task.projectId) ?? task.projectId,
@@ -157,6 +185,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     },
     {
       key: "state",
+      inList: "status",
       header: t("tasks.colState"),
       render: (task) => (
         <>
@@ -178,6 +207,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
     { key: "calendar", header: t("tasks.colCalendar"), render: (task) => <CalendarValue time={task.time} />, hideBelow: 1100, className: "cell-nowrap" },
     {
       key: "created",
+      inList: "facts",
       hideBelow: 880,
       className: "cell-nowrap",
       header: t("tasks.colCreated"),
@@ -193,7 +223,7 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
         rows={items}
         rowKey={(task) => task.id}
         rowHref={(task) => `/tasks/${encodeURIComponent(task.id)}`}
-        cardsBelow={LIST_CARDS_BELOW}
+        listBelow={DENSE_LIST_BELOW}
       />
     </div>
   );
@@ -238,6 +268,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [projectId, setProjectId] = useState(projects.some((p) => p.id === preselect) ? preselect : (projects[0]?.id ?? ""));
+  const [repository, setRepository] = useState("");
   const [formError, setFormError] = useState<string>();
   const { errors, show, clear, register } = useFieldErrors(fields);
   const formId = useId();
@@ -251,7 +282,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
       return;
     }
     create.mutate(
-      { projectId, title: title.trim() },
+      { projectId, title: title.trim(), ...(repository && { repository }) },
       {
         onSuccess: (d) => {
           notify(t("tasks.created", { title: d.task.title }));
@@ -285,7 +316,10 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
           }}
         />
         {projects.length > 1 && (
-          <SelectField label={t("tasks.project")} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <SelectField label={t("tasks.project")} value={projectId} onChange={(e) => {
+              setProjectId(e.target.value);
+              setRepository(""); // another project, other repositories
+            }}>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -293,6 +327,7 @@ function CreateTask({ projects, preselect, onClose }: { projects: Project[]; pre
             ))}
           </SelectField>
         )}
+        <RepositoryField projectId={projectId} value={repository} onChange={setRepository} />
         <div className="form-actions">
           <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("tasks.creating")}>
             {t("tasks.create")}

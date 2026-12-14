@@ -2,13 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
-import type { Me } from "../../api/types";
+import type { Me, Project } from "../../api/types";
 import { TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { slugify, useCreateProject, useProjects } from "./api";
+import { YouTrackOffer } from "../integrations/YouTrackOffer";
 import { RoleLabel } from "./RoleLabel";
 import { Skeleton } from "../../ui/Skeleton";
 
@@ -16,6 +18,7 @@ export function ProjectsPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<Project>();
   const isOwner = me.role === "owner";
   const empty = projects.data?.length === 0;
   const newButton = useRef<HTMLButtonElement>(null); // the heading button, or the empty state's while there is no project
@@ -28,15 +31,23 @@ export function ProjectsPage({ me }: { me: Me }) {
 
   return (
     <>
-      <div className="page-head">
-        <PageHeading>{t("projects.title")}</PageHeading>
-        {isOwner && !creating && !empty && (
-          <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
-            {t("projects.new")}
-          </button>
-        )}
-      </div>
-      {creating && <NewProjectForm onDone={() => setCreating(false)} onCancel={() => setCreating(false)} />}
+      <PageHeader
+        title={t("projects.title")}
+        action={
+          isOwner && !creating && !empty && (
+            <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
+              {t("projects.new")}
+            </button>
+          )
+        }
+      />
+      {creating && <NewProjectForm
+          onDone={(p) => {
+            setCreated(p);
+            setCreating(false);
+          }}
+          onCancel={() => setCreating(false)} />}
+      {created && !creating && <YouTrackOffer key={created.id} project={created} />}
       {projects.isPending && <Skeleton variant="table" columns={3} />}
       {projects.isError && <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />}
       {empty && !creating && (
@@ -74,7 +85,7 @@ const fields = ["name", "slug"] as const;
 type F = (typeof fields)[number];
 
 /** Creates a project; onCancel adds a Cancel button (the setup guide has none: it offers Skip instead). */
-export function NewProjectForm({ onDone, onCancel }: { onDone: () => void; onCancel?: () => void }) {
+export function NewProjectForm({ onDone, onCancel }: { onDone: (project: Project) => void; onCancel?: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const create = useCreateProject();
@@ -101,7 +112,7 @@ export function NewProjectForm({ onDone, onCancel }: { onDone: () => void; onCan
     try {
       const p = await create.mutateAsync({ name: name.trim(), slug });
       notify(t("projects.created", { name: p.name }));
-      onDone();
+      onDone(p);
     } catch (err) {
       if (isApiError(err, "slug_taken")) show({ slug: t("validation.slug_taken") });
       else if (isApiError(err, "validation") && (err.field === "name" || err.field === "slug"))

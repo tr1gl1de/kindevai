@@ -43,11 +43,15 @@ export const handlers = [
   ),
   http.get("/api/runners", () => json([])),
   http.get("/api/runners/enrollment-tokens", () => json([])), // the Runners page lists pending tokens (KIN-228)
+  http.get("/api/network/runner-checks", () => json([])), // KIN-289
   http.get("/api/ghrunners", () => json({ runners: [] })), // KIN-219: the Overview tile
   // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
   http.get("/api/projects/:id/members", () => json([])),
-  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", repositories: [] })),
+  http.get("/api/projects/:id/repositories", () => json({ repositories: [] })), // KIN-325
+  http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", youtrackLink: "", repositories: [] })),
+  http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")), // KIN-322
+  http.post("/api/integrations/youtrack/projects/refresh", () => apiError(409, "not_configured")),
   http.get("/api/runners/:id/terminal/sessions", () => json([])),
   http.get("/api/runners/:id/usage", () =>
     json({ generatedAt: "2026-12-07T10:00:00Z", staleAfterSeconds: 1800, highPercent: 90, refreshMinSeconds: 300, snapshots: [] }),
@@ -55,6 +59,7 @@ export const handlers = [
   http.get("/api/runners/:id/terminal/recordings", () => json({ enabled: false, recordings: [] })),
   http.get("/api/runners/:id/mirrors", () => json({ measuredAt: null, mirrors: [], prune: null })),
   // KIN-146: the setup guide is dismissed unless a test says otherwise, so other Overview tests see no banner.
+  http.get("/api/attachments/kept", () => json({ files: 0, bytes: 0, until: null, tasks: [] })), // KIN-297
   http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: "2026-12-01T10:00:00Z" })),
   http.get("/api/integrations", () => json({ youtrack: null, github: null })),
   http.get("/api/integrations/github/manifest", () => json({ available: true, webhook: true, flow: null })), // KIN-280
@@ -70,6 +75,15 @@ export const handlers = [
   ),
   http.get("/api/agent-queues", () =>
     json({ generatedAt: "2026-12-12T09:00:00Z", paused: false, runners: [], agents: [], running: [], queue: [], truncated: false }),
+  ),
+  // KIN-291: no project lets its agents work alone and nothing ran without asking unless a test says otherwise.
+  http.get("/api/projects/:id/autonomy", () =>
+    json({ project: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, repositories: [],
+      pause: null, exposures: [], canEdit: true }),
+  ),
+  http.get("/api/tasks/:id/autonomy", () =>
+    json({ inForce: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, askMe: null,
+      pause: null, actions: [], canEdit: true }),
   ),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
   http.get("/api/notifications/preferences", () =>

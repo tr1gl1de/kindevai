@@ -42,7 +42,7 @@ func principal(a projects.Actor) auth.Principal {
 // StartForIssue creates (or retries) the card's task and starts planning.
 func (a Adapter) StartForIssue(ctx context.Context, r trackerapp.RunRequest) (string, error) {
 	id, err := a.WF.StartForLocalIssue(ctx, workflowapp.LocalIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID,
-		IssueKey: r.IssueKey, Title: r.Title, Principal: principal(r.Actor)})
+		IssueKey: r.IssueKey, Title: r.Title, Repository: r.Repository, Principal: principal(r.Actor)})
 	var ve *workflow.ValidationError
 	switch {
 	case errors.Is(err, workflowapp.ErrIssueTaskActive):
@@ -110,6 +110,34 @@ func (a Adapter) CancelForIssue(ctx context.Context, issueID string, actor proje
 	err = a.Cancel(ctx, principal(actor), t.TaskID, "the card was moved out of the agent's columns")
 	if errors.Is(err, workflowapp.ErrForbidden) { // only the Owner and the project's admins stop the agent
 		return fmt.Errorf("%w: %w", tracker.ErrForbidden, err)
+	}
+	return err
+}
+
+// Cards implements the workflow's TaskCards (KIN-296): a task created on the Tasks page gets its card.
+type Cards struct{ Tracker *trackerapp.Service }
+
+var _ workflowapp.TaskCards = Cards{}
+
+// CardForTask adds the card; "" when the project's tasks come from another tracker.
+func (c Cards) CardForTask(ctx context.Context, p auth.Principal, projectID, title, repository string) (id, key string, err error) {
+	id, key, err = c.Tracker.CardForTask(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner},
+		projectID, title, repository)
+	return id, key, cardError(err)
+}
+
+// cardError translates the tracker's refusal of a task's card into the workflow's errors.
+func cardError(err error) error {
+	var ve *tracker.ValidationError
+	switch {
+	case errors.Is(err, tracker.ErrTooManyIssues):
+		return fmt.Errorf("%w: %w", workflowapp.ErrBoardFull, err)
+	case errors.Is(err, tracker.ErrNotFound):
+		return fmt.Errorf("%w: %w", workflow.ErrNotFound, err)
+	case errors.Is(err, tracker.ErrForbidden):
+		return fmt.Errorf("%w: %w", workflowapp.ErrForbidden, err)
+	case errors.As(err, &ve):
+		return &workflow.ValidationError{Field: ve.Field, Code: ve.Code}
 	}
 	return err
 }

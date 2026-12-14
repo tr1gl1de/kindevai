@@ -10,12 +10,14 @@ export const integrationsKey = ["integrations"] as const;
 /** How often the page asks for the result of a running connection test. */
 export const CHECK_POLL_MS = 1500;
 
-export function useIntegrations() {
+/** interval: how often to look again while nothing is tested (the Overview, KIN-273). */
+export function useIntegrations({ enabled = true, interval = false }: { enabled?: boolean; interval?: number | false } = {}) {
   return useQuery({
     queryKey: integrationsKey,
+    enabled,
     queryFn: ({ signal }) => api<Integrations>("GET", "/api/integrations", undefined, signal),
     // The test runs in the background (outbox); poll until it has a result.
     refetchInterval: (q) =>
-      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : false,
+      q.state.data?.youtrack?.check.status === "pending" || q.state.data?.github?.check.status === "pending" ? CHECK_POLL_MS : interval,
   });
 }

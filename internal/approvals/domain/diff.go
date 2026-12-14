@@ -17,6 +17,25 @@ type PlanSnapshot struct {
 	Contracts  []string
 	Migrations []string
 	Docs       []string
+	// Repositories the steps change, in their order, with the planner's reason ("" without one) (KIN-325).
+	Repositories []RepositorySnapshot
+}
+
+// RepositorySnapshot is a repository the plan changes.
+type RepositorySnapshot struct {
+	Name string
+	Why  string
+}
+
+// reasons are the reasons given, as the diff compares them.
+func (p PlanSnapshot) reasons() []string {
+	var out []string
+	for _, r := range p.Repositories {
+		if r.Why != "" {
+			out = append(out, r.Name+": "+r.Why)
+		}
+	}
+	return out
 }
 
 // StepSnapshot is one plan step.
@@ -106,6 +125,7 @@ func DiffPlans(prev, cur PlanSnapshot) []Change {
 	set("", "contracts", prev.Contracts, cur.Contracts)
 	set("", "migrations", prev.Migrations, cur.Migrations)
 	set("", "docs", prev.Docs, cur.Docs)
+	set("", "repositories", prev.reasons(), cur.reasons())
 	find := func(steps []StepSnapshot, key string) (StepSnapshot, bool) {
 		i := slices.IndexFunc(steps, func(s StepSnapshot) bool { return s.Key == key })
 		if i < 0 {

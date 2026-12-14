@@ -3,47 +3,27 @@
 .board-page {
   min-width: 0;
 }
+/* KIN-278: a board is as wide as its columns need. */
+.content:has(.board-page) {
+  max-width: none;
+}
 .board-intro {
-  max-width: var(--measure-long);
+  max-width: var(--width-form);
   margin-top: 0;
 }
 
 /* ---- a board or card of a YouTrack project (KIN-261) */
 .tracker-archive {
-  margin-bottom: var(--space);
+  margin-bottom: var(--space-16);
 }
 .tracker-archive p {
-  max-width: var(--measure-long);
+  max-width: var(--width-form);
   margin: 0;
 }
 .tracker-archive-links {
   display: flex;
   flex-wrap: wrap;
-  column-gap: var(--space);
-}
-
-/* ---- filters */
-.board-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px 16px;
-  margin: 0 0 var(--space);
-}
-.board-filters .field {
-  margin: 0;
-}
-.board-filter-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: var(--tap);
-  cursor: pointer;
-}
-.board-filter-check input {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--control);
+  column-gap: var(--space-16);
 }
 
 /* ---- columns: a row that scrolls on its own; the page never scrolls sideways */
@@ -51,13 +31,13 @@
   position: relative; /* contains the visually-hidden labels, which would otherwise widen the page */
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(272px, 1fr);
-  gap: 12px;
+  grid-auto-columns: minmax(240px, 1fr); /* KIN-278: four at 1440 px, and the edge of the fifth says there are more */
+  gap: var(--space-12);
   align-items: start;
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  padding-bottom: 12px;
+  padding-bottom: var(--space-12);
   scroll-snap-type: x proximity;
 }
 .board-grid[data-one-column] {
@@ -68,20 +48,20 @@
 .board-loading {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
+  gap: var(--space-12);
 }
 
 .board-column {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
-  padding: 12px;
+  padding: var(--space-12);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   scroll-snap-align: start;
-  transition: border-color var(--motion-fast);
+  transition: border-color var(--motion-fast) var(--ease-move);
 }
 .board-column[data-over] {
   border-color: var(--accent);
@@ -94,7 +74,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .board-column-head h2 {
   margin: 0;
@@ -104,8 +84,8 @@
 }
 .board-column-count {
   min-width: 28px;
-  padding: 0 8px;
-  border-radius: 999px;
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-full);
   border: 1px solid var(--border-strong);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
@@ -124,7 +104,7 @@
 }
 .board-wip-warning {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--warn-bg);
   border: 1px solid var(--warn-border);
@@ -135,17 +115,21 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+.board-more {
+  display: grid;
+  gap: var(--space-4);
+}
 .board-column-empty,
 .board-column-note {
   margin: 0;
-  padding: 8px 4px;
+  padding: var(--space-8) var(--space-4);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
 .board-cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: 8px; /* an empty column still takes a drop */
   margin: 0;
   padding: 0;
@@ -157,15 +141,25 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 8px 10px 12px;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
   touch-action: manipulation;
+  -webkit-touch-callout: none; /* a long press drags the card: no preview of its link */
   cursor: grab;
+}
+/* KIN-278: changed by someone else. From the highlight to the card's own colour. */
+.board-card[data-fresh="true"] {
+  animation-name: fresh-card;
+}
+@keyframes fresh-card {
+  from {
+    background-color: color-mix(in srgb, var(--primary) 30%, var(--bg));
+  }
 }
 /* Priority as a stripe on the left edge; the card also says it in words. */
 .board-card[data-priority="critical"] {
@@ -188,7 +182,7 @@
 .board-card-top {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: 32px;
 }
 /* A long key or priority name goes to a second line as a whole; neither breaks inside. */
@@ -196,7 +190,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
+  gap: 0 var(--space-8);
   min-width: 0;
 }
 .board-card-key {
@@ -210,7 +204,7 @@
 .board-priority {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--hairline);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   font-weight: 700;
@@ -224,8 +218,8 @@
 .board-card-actions {
   display: flex;
   align-items: center;
-  margin-inline-start: auto;
-  margin-block: -6px;
+  margin-inline: auto calc(-1 * var(--space-8)); /* to the card's edge: room for the priority beside the key */
+  margin-block: calc(-1 * var(--space-8));
 }
 .board-move-handle {
   display: inline-grid;
@@ -238,6 +232,12 @@
   background: none;
   color: var(--muted);
   cursor: grab;
+}
+/* KIN-278: a mouse needs no 44 px, and the width is the card's. */
+@media (pointer: fine) and (min-width: 768px) {
+  .board-move-handle {
+    width: 32px;
+  }
 }
 .board-move-handle:hover,
 .board-move-handle[aria-pressed="true"] {
@@ -256,8 +256,8 @@
   display: block;
   width: 100%;
   min-height: var(--tap);
-  margin-block: -12px;
-  padding: 12px 0;
+  margin-block: calc(-1 * var(--space-12));
+  padding: var(--space-12) 0;
   border: 0;
   background: none;
   color: inherit;
@@ -272,10 +272,10 @@
 .board-card-blocked {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--space-8);
   margin: 0;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-sm);
   background: var(--warn-bg);
   border-inline-start: 3px solid var(--warn-border);
   color: var(--warn-text);
@@ -286,14 +286,31 @@
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
 }
+/* KIN-278: the server refused the card's last move. */
+.board-card-refused {
+  margin: 0;
+  padding: var(--space-4) var(--space-8);
+  border-inline-start: 3px solid var(--danger);
+  color: var(--danger);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.board-card-blocks {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
 .board-card-blocked svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: var(--hairline);
 }
 .board-card-labels {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -301,10 +318,10 @@
 .board-card-labels li {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 8px;
+  gap: var(--space-4);
+  padding: 0 var(--space-8);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
@@ -313,14 +330,14 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--muted);
 }
 .board-card-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: var(--space-8);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
@@ -328,32 +345,13 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--space-4) var(--space-8);
 }
 .board-card-estimate {
   color: var(--muted);
 }
 .board-assignee {
   margin-inline-start: auto;
-}
-.board-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.board-avatar[data-agent] {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-text);
 }
 
 /* ---- quick create */
@@ -363,7 +361,7 @@
 }
 .board-create {
   display: grid;
-  gap: 6px;
+  gap: var(--space-8);
 }
 .board-create label {
   font-weight: 600;
@@ -376,7 +374,7 @@
 .board-create-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* ---- phones and the Mini App: one column, chosen with the switcher */
@@ -386,8 +384,8 @@
   max-width: 100%;
   flex-wrap: nowrap;
   overflow-x: auto;
-  margin: 0 0 12px;
-  padding: 2px;
+  margin: 0 0 var(--space-12);
+  padding: var(--hairline);
 }
 .board-switcher label:has(input:focus-visible) {
   outline: 3px solid var(--focus);
@@ -408,12 +406,12 @@
   container: issue / inline-size;
   min-width: 0;
 }
-.issue-head h1 {
-  margin-bottom: 4px;
+.issue-page .page-heading {
+  margin-bottom: 0;
   overflow-wrap: anywhere;
 }
-.issue-head p {
-  margin: 0 0 var(--space);
+.issue-meta {
+  margin: var(--space-4) 0 var(--space-16);
 }
 .issue-key {
   display: block;
@@ -426,14 +424,14 @@
 }
 .issue-layout {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   align-items: start;
   grid-template-columns: minmax(0, 1fr);
 }
 .issue-side,
 .issue-rest {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -452,7 +450,7 @@
   }
 }
 .issue-page .card h3 {
-  margin: 12px 0 4px;
+  margin: var(--space-12) 0 var(--space-4);
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
@@ -466,13 +464,13 @@
 .issue-form-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 
 /* description editor */
 .issue-editor {
   display: grid;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .issue-editor .field,
 .issue-editor .segmented,
@@ -484,15 +482,15 @@
 }
 .issue-preview {
   min-height: 120px;
-  padding: 12px;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
 }
 .issue-conflict {
   display: grid;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--space-8);
+  padding: var(--space-12);
   border: 1px solid var(--warn-border);
   border-radius: var(--radius);
   background: var(--warn-bg);
@@ -516,11 +514,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 8px;
+  gap: var(--space-8);
 }
 .issue-blocked {
-  margin-bottom: 12px;
-  padding: 8px 12px;
+  margin-bottom: var(--space-12);
+  padding: var(--space-8) var(--space-12);
   border-radius: var(--radius);
   background: var(--warn-bg);
   border-inline-start: 3px solid var(--warn-border);
@@ -533,7 +531,7 @@
   margin-top: 0;
 }
 .issue-blocked p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
 }
 .issue-blocked ul,
 .issue-runs ul,
@@ -548,14 +546,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  padding: 6px 0;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-8) 0;
 }
 
 /* details */
 .issue-details > .card-body {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: minmax(0, 1fr);
 }
 .issue-details .field {
@@ -565,23 +563,33 @@
 }
 .issue-details .field > .button {
   width: fit-content;
-  margin-top: 8px;
+  margin-top: var(--space-8);
+}
+/* KIN-278: two short lists share a line where both fit; one that needs a hint (the repository, KIN-344) has its own. */
+@container issue (min-width: 340px) and (max-width: 719.98px) {
+  .issue-details > .card-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .issue-details > .card-body > :not(:has(> select)),
+  .issue-details > .card-body > :has(> .field-hint) {
+    grid-column: 1 / -1;
+  }
 }
 .issue-field-label {
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-4);
   font-weight: 600;
 }
 .issue-column {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
 }
 .issue-property {
   display: grid;
   justify-items: start;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .issue-property .field {
   width: 100%;
@@ -593,10 +601,10 @@
   width: 100%;
 }
 .issue-labels-form .issue-form-actions {
-  margin-top: 12px;
+  margin-top: var(--space-12);
 }
 .issue-labels-form fieldset {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-8);
   padding: 0;
   border: 0;
   min-inline-size: 0;
@@ -608,7 +616,7 @@
 .issue-labels-form fieldset label {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-height: var(--tap);
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -626,8 +634,8 @@
 .issue-links-list li {
   display: flex;
   align-items: center;
-  gap: 4px 8px;
-  padding: 4px 0;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-4) 0;
 }
 .issue-links-list li > a {
   flex: 1;
@@ -640,8 +648,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 8px 16px;
-  margin-top: 12px;
+  gap: var(--space-8) var(--space-16);
+  margin-top: var(--space-12);
 }
 .issue-add-link .field {
   flex: 1 1 160px;
@@ -653,12 +661,12 @@
 
 /* comments: the agent's have a stripe, a tinted surface and an "Agent" badge (never colour alone) */
 .issue-comment {
-  padding: 12px 0;
+  padding: var(--space-12) 0;
   border-bottom: 1px solid var(--border);
 }
 .issue-comment[data-author="agent"] {
-  margin: 12px 0;
-  padding: 12px;
+  margin: var(--space-12) 0;
+  padding: var(--space-12);
   border: 1px solid var(--border);
   border-inline-start: 4px solid var(--accent);
   border-radius: var(--radius);
@@ -668,11 +676,11 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: var(--space-4) var(--space-12);
 }
 .issue-comment-head > .menu-wrap {
   margin-inline-start: auto;
-  margin-block: -8px;
+  margin-block: calc(-1 * var(--space-8));
 }
 .issue-page .card .markdown-view ul {
   list-style: disc;
@@ -681,18 +689,18 @@
   margin-bottom: 0;
 }
 .issue-comment .markdown-view > :first-child {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 .issue-comment .markdown-view > :last-child {
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
 }
 .issue-comment-form {
-  margin-top: 16px;
+  margin-top: var(--space-16);
 }
 
 /* history */
 .issue-history li {
-  padding: 8px 0 8px 12px;
+  padding: var(--space-8) 0 var(--space-8) var(--space-12);
   border-inline-start: 2px solid var(--border);
 }
 .issue-history li[data-author="agent"] {
@@ -700,9 +708,6 @@
 }
 .issue-history li p {
   margin: 0;
-}
-.issue-delete {
-  margin-top: 8px;
 }
 /* 44 px links where the pointer is coarse or the screen narrow (WCAG 2.5.8, ux.md) */
 @media (pointer: coarse), (max-width: 767.98px) {

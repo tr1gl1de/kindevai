@@ -1,0 +1,111 @@
+# First task: from an idea to the merge
+
+You write a card, the agent does the work, and you approve the risky parts. Take something small for the first time: a
+text, a button, a fix with a clear result.
+
+## Before you start
+
+- [ ] The project has [a repository with a test command](first-project.md).
+- [ ] [A machine](runners.md) is **Online**, approved for this project, its [IP address is confirmed](network.md#ipv4) and
+      the agent is [signed in](cli-login.md).
+- [ ] The repository has automatic checks on pull requests.
+
+!!! tip "The very first time"
+    The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
+    repository.
+
+Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
+[step 3](#plan).
+
+## 1. Write the card
+
+1. In the menu open **Board**.
+2. Under a column, for example **Backlog**, click **Add card**, type a title and press ++enter++.
+
+![The board: 1 the menu item, 2 the Add card button](shot:board)
+
+Now click the card's title and then **Edit title and description**.
+
+![The card's form: 1 title, 2 description, 3 Save](shot:card-edit)
+
+1. **Title**: what should change, in one sentence.
+2. **Description**: what you expect and how you will know it is done. The agent plans from this text.
+3. Click **Save**.
+
+| A weak description | A good one |
+|---|---|
+| "Improve the payment page" | "After a successful payment the page shows a **Download receipt** link. The link opens the PDF. A failed payment shows no link." |
+
+## 2. Start the agent
+
+![The Agent panel of a card with the Run with agent button](shot:card-run)
+
+1. On the card's page click **Run with agent** and confirm.
+
+**You should see** the state of the agent's task in the same place. **Open agent task** shows every step.
+
+**If the button is missing:** [A card](card.md#run-the-agent) lists the reasons.
+
+## 3. Wait for the plan { #plan }
+
+The agent reads the card and the repository and writes a plan. This takes a few minutes. The plan gets a risk level:
+
+| Level | What it usually is | What happens |
+|---|---|---|
+| **L0, L1** | Text, a small fix, tests | Work starts by itself |
+| **L2, L3** | Database, sign-in and security, automatic checks | It waits for the Owner |
+
+## 4. Approve { #approve }
+
+A plan that waits shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
+
+![Decisions: 1 the menu item with the number of things that wait, 2 a plan that waits](shot:approvals)
+
+1. Open **Waiting for you → Decisions**.
+2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
+
+The top of the page says what you approve: the plan revision, the risk and why, and every file the plan may change.
+If the plan changes several repositories, the list above the files says why it touches each.
+
+![Your decision under what it applies to: 1 approve, 2 reject](shot:approval)
+
+Then decide:
+
+1. **Approve revision**: the agent starts to work.
+2. **Reject revision**: write in the comment why. Nothing is changed in the code.
+
+Is something unclear? Open the task and write to the AI in the plan chat. Its answer can change the plan. Then you approve
+the new revision.
+
+A risky task asks twice: first **Run the plan**, later **Merge into dev**. Both are under the task; the second can be decided once CI and the review have passed. Should the agent not ask in this project? The
+Owner can [let it work alone](autonomy.md).
+
+## 5. Watch or do something else
+
+The task moves by itself:
+
+1. The agent changes the code on your machine, in a separate folder.
+2. Your tests run. If they fail, the agent fixes its work.
+3. A second agent reviews the change.
+4. A pull request into `dev` opens on GitHub, and your automatic checks run.
+5. Everything is green: the change is merged into `dev`.
+
+**You should see** the state **Completed** and the mark **Merged** next to the pull request.
+
+![A finished task: the pull requests are merged, and the activity lists every step](shot:task-done)
+
+## 6. Look at the result
+
+Open the link **PR #…** on the task's page: GitHub shows every changed line. The change is in `dev`, not in `main`. You
+decide when to release it.
+
+## If the task stops
+
+It says why. Open **Waiting for you → Blockers**: each entry names the reason, who has to act and the button that leads there. See
+[Blockers and queue](blockers.md).
+
+| You want to | What to do |
+|---|---|
+| Try again after a failure | **Retry with agent** on the card |
+| Stop the work | Open the task and cancel it |
+| Change something in the result | Write a comment on the card and click **Run again** |

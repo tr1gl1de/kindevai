@@ -62,6 +62,7 @@ type stack struct {
 	d   *sql.DB
 	wf  *wfapp.Service
 	apv *app.Service
+	api *httpapi.Handler
 }
 
 func newStack(t *testing.T) stack {
@@ -85,14 +86,15 @@ func newStack(t *testing.T) stack {
 		Tx: tx, Now: time.Now, NewID: newID}
 	apv.Workflow = bridge.Port{Svc: w}
 	mux := http.NewServeMux()
-	(&httpapi.Handler{Service: apv}).Register(mux)
+	api := &httpapi.Handler{Service: apv}
+	api.Register(mux)
 	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if p, ok := people[r.Header.Get("X-Test-User")]; ok {
 			r = r.WithContext(auth.WithPrincipal(r.Context(), p))
 		}
 		mux.ServeHTTP(rw, r)
 	})
-	return stack{h: h, d: d, wf: w, apv: apv}
+	return stack{h: h, d: d, wf: w, apv: apv, api: api}
 }
 
 func (s stack) do(t *testing.T, user, method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {

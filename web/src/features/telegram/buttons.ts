@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { navPageOf } from "../../app/navigation";
 import { useTelegramLaunch } from "./TelegramContext";
 import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
 
-const DETAIL = /^\/(projects|tasks|runners|approvals)\/[^/]+$/;
+const DETAIL = /^\/(projects|tasks|machines|github-runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
 
 const BOARD = /^\/projects\/[^/]+\/board$/;
@@ -16,8 +17,13 @@ export function parentPath(pathname: string): string | null {
   // KIN-249: a board is under its project; a card opened by a link leads to the last board.
   if (BOARD.test(pathname)) return pathname.replace(/\/board$/, "");
   if (CARD.test(pathname)) return "/board";
+  if (/^\/machines\/[^/]+\/policy$/.test(pathname)) return pathname.replace(/\/policy$/, "");
   const detail = DETAIL.exec(pathname);
-  return detail ? `/${detail[1]}` : null;
+  if (detail) return `/${detail[1]}`;
+  if (pathname.startsWith("/audit/")) return "/audit";
+  if (pathname === "/queues") return "/inbox"; // KIN-274: opened from "Waiting for you"
+  // KIN-271: a section of the settings hub.
+  return navPageOf(pathname) === "settings" && pathname !== "/settings" ? "/settings" : null;
 }
 
 /**

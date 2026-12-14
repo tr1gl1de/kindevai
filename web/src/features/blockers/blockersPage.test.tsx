@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -38,14 +38,18 @@ const list = (blockers: Blocker[], more: Partial<BlockerList> = {}): BlockerList
   ...more,
 });
 
-/** Signs in and answers the blockers with blockers; returns the query strings asked for. */
+/** The menu's own request for its counter (KIN-274). */
+const COUNTER = "?mine=1";
+
+/** Signs in and answers the blockers with blockers; returns the query strings the page asked for. */
 function serve(blockers: Blocker[], me: Me = owner, more: Partial<BlockerList> = {}) {
   const asked: string[] = [];
   server.use(
     http.get("/api/auth/me", () => json(me)),
     http.get("/api/projects", () => json([alpha])),
     http.get("/api/blockers", ({ request }) => {
-      asked.push(new URL(request.url).search);
+      const { search } = new URL(request.url);
+      if (search !== COUNTER) asked.push(search);
       return json(list(blockers, more));
     }),
   );
@@ -55,6 +59,22 @@ function serve(blockers: Blocker[], me: Me = owner, more: Partial<BlockerList> =
 const item = (title: string) => screen.findByRole("article", { name: title });
 
 describe("blockers page", () => {
+  it("keeps both filters changed one right after the other (KIN-300)", async () => {
+    const asked = serve([chained]);
+    await renderApp("/blockers?mine=1");
+    const all = await screen.findByRole("radio", { name: /^All/ });
+    const kind = await screen.findByLabelText("What holds it");
+    await item("Charge saved cards");
+    act(() => {
+      fireEvent.click(all);
+      fireEvent.change(kind, { target: { value: "dependency" } }); // before the page is drawn with the first change
+    });
+    await waitFor(() => expect(asked).toContain("?kind=dependency"));
+    expect(asked).not.toContain("?kind=dependency&mine=1");
+    expect(all).toBeChecked();
+    expect(kind).toHaveValue("dependency");
+  });
+
   it("says what holds each task, who acts, what to do and where; mine first", async () => {
     serve([limit, chained, note, approval]);
     const { container } = await renderApp("/blockers");
@@ -146,22 +166,23 @@ describe("blockers page", () => {
     serve([approval, chained]);
     await renderApp("/blockers", "ru");
     const card = await item("Encrypt card fingerprints");
-    expect(within(card).getByText("План ждёт согласования")).toBeInTheDocument();
+    expect(within(card).getByText("План ждёт одобрения")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "Посмотреть и решить для «Encrypt card fingerprints»" })).toBeInTheDocument();
     expect(within(await item("Charge saved cards")).getByText("3 задачи")).toBeInTheDocument();
   });
 
-  it("is one menu entry for both views", async () => {
+  it("is a filter of Waiting for you, and the agents' queue is one click away", async () => {
     serve([approval]);
     const user = userEvent.setup();
     await renderApp("/blockers");
     await item("Encrypt card fingerprints");
-    const views = screen.getByRole("navigation", { name: "Blockers and queue" });
-    expect(within(views).getByRole("link", { name: "Blockers" })).toHaveAttribute("aria-current", "page");
-    await user.click(within(views).getByRole("link", { name: "Agent queue" }));
+    const views = screen.getByRole("navigation", { name: "Show what waits" });
+    expect(within(views).getByRole("link", { name: /^Blockers/ })).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("link", { name: "Agent queue" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Agent queue" })).toHaveFocus();
     const menu = screen.getByRole("navigation", { name: "Main" });
-    expect(within(menu).getByRole("link", { name: "Blockers & queue" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("link", { name: /^Waiting/ })).toHaveAttribute("aria-current", "page");
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Waiting for you" })).toHaveAttribute("href", "/inbox");
   });
 });
 

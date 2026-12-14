@@ -1,13 +1,17 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
+import { DataTable, type Column } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
+import { FormDialog } from "../../ui/FormDialog";
 import { formatDateTime } from "../../ui/format";
+import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { fieldError } from "./fieldError";
 import {
@@ -21,24 +25,59 @@ import {
   type IntakeState,
   type YouTrackUserLink,
 } from "./intakeApi";
-import { Intro } from "../../ui/Intro";
 
-/** Owner-only: how YouTrack issues come in — polling, the optional webhook and the YouTrack ↔ account links. */
+/**
+ * Owner-only: how YouTrack issues come in (KIN-279: what is set, each form on demand) — polling, the optional webhook and
+ * the YouTrack ↔ account links.
+ */
 export function IntakeSettingsSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const settings = useIntakeSettings();
+  const [open, setOpen] = useState<"poll" | "webhook">();
+  const close = () => setOpen(undefined);
+  const s = settings.data;
   return (
-    <section aria-labelledby="intake-title" className="section">
-      <h2 id="intake-title">{t("intake.title")}</h2>
-      <Intro text={t("intake.intro")} more={t("intake.introMore")} />
+    <section aria-labelledby="intake-title">
+      <h3 id="intake-title">{t("intake.title")}</h3>
+      <p className="muted">{t("intake.intro")}</p>
       {settings.isPending && <Loading />}
       {settings.isError && <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />}
-      {settings.isSuccess && (
+      {s && (
         <>
-          <Health health={settings.data.health} />
-          <PollInterval key={settings.data.pollIntervalSeconds} current={settings.data.pollIntervalSeconds} />
-          <Webhook settings={settings.data} />
-          <UserLinks links={settings.data.links} />
+          <div className="system-rows">
+            <div className="system-row">
+              <Health health={s.health} />
+            </div>
+            <div className="system-row">
+              <div>
+                <p>
+                  <strong>{t("intake.pollTitle")}</strong>
+                </p>
+                <p className="muted small">{t("intake.pollEvery", { count: s.pollIntervalSeconds })}</p>
+              </div>
+              <Button size="sm" aria-label={t("intake.changePoll")} onClick={() => setOpen("poll")}>
+                {t("intake.change")}
+              </Button>
+            </div>
+            <div className="system-row">
+              <div>
+                <p>
+                  <strong>{t("intake.webhookTitle")}</strong>
+                </p>
+                <p className="muted small">
+                  {s.webhookSecret.set
+                    ? t("intake.webhookSecretSet", { date: s.webhookSecret.updatedAt ? formatDateTime(s.webhookSecret.updatedAt, i18n.language) : "" })
+                    : t("intake.webhookOff")}
+                </p>
+              </div>
+              <Button size="sm" aria-label={t("intake.setUpWebhook")} onClick={() => setOpen("webhook")}>
+                {t("integrations.setUp")}
+              </Button>
+            </div>
+          </div>
+          <UserLinks links={s.links} />
+          {open === "poll" && <PollInterval current={s.pollIntervalSeconds} onDone={close} />}
+          {open === "webhook" && <Webhook settings={s} onDone={close} />}
         </>
       )}
     </section>
@@ -61,7 +100,7 @@ function Health({ health }: { health: IntakeSettings["health"] }) {
   );
 }
 
-function PollInterval({ current }: { current: number }) {
+function PollInterval({ current, onDone }: { current: number; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSavePollInterval();
@@ -69,8 +108,7 @@ function PollInterval({ current }: { current: number }) {
   const [value, setValue] = useState(String(current));
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     const n = Number(value);
     if (!Number.isInteger(n) || n < 15 || n > 3600) {
@@ -80,6 +118,7 @@ function PollInterval({ current }: { current: number }) {
     try {
       await save.mutateAsync(n);
       notify(t("intake.pollSaved"));
+      onDone();
     } catch (err) {
       if (isApiError(err, "validation")) show({ pollIntervalSeconds: fieldError(t, err.detail) });
       else setFormError(errorMessage(t, err));
@@ -87,9 +126,16 @@ function PollInterval({ current }: { current: number }) {
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("intake.pollTitle")} className="card form-card inline-form">
-      <h3>{t("intake.pollTitle")}</h3>
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("intake.pollTitle")}
+      saveLabel={t("intake.savePoll")}
+      size="sm"
+      dirty={value !== String(current)}
+      saving={save.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <TextField
         ref={register("pollIntervalSeconds")}
         label={t("intake.pollInterval")}
@@ -105,12 +151,7 @@ function PollInterval({ current }: { current: number }) {
           clear("pollIntervalSeconds");
         }}
       />
-      <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.savePoll")}
-        </button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }
 
@@ -121,8 +162,8 @@ function generateSecret(): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
 }
 
-function Webhook({ settings }: { settings: IntakeSettings }) {
-  const { t, i18n } = useTranslation();
+function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () => void }) {
+  const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveWebhookSecret();
   const disable = useDisableWebhook();
@@ -132,8 +173,7 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
   const [formError, setFormError] = useState<string>();
   const [confirm, setConfirm] = useState(false);
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     if (!secret.trim()) {
       show({ webhookSecret: t("form.required") });
@@ -142,9 +182,8 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
     try {
       await save.mutateAsync(secret.trim());
       save.reset();
-      setSecret("");
-      setGenerated(false);
       notify(t("intake.webhookSaved"));
+      onDone();
     } catch (err) {
       save.reset();
       if (isApiError(err, "validation")) show({ webhookSecret: fieldError(t, err.detail) });
@@ -157,24 +196,33 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
     try {
       await disable.mutateAsync();
       notify(t("intake.webhookDisabled"));
+      onDone();
     } catch (err) {
       setFormError(errorMessage(t, err));
-    } finally {
       setConfirm(false);
     }
   }
 
   const ws = settings.webhookSecret;
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("intake.webhookTitle")} className="card form-card">
-      <h3>{t("intake.webhookTitle")}</h3>
-      <p className="muted">{t("intake.webhookHint", { path: settings.webhookPath, header: settings.webhookHeader })}</p>
-      <p>
-        {ws.set
-          ? t("intake.webhookSecretSet", { date: ws.updatedAt ? formatDateTime(ws.updatedAt, i18n.language) : "" })
-          : t("intake.webhookOff")}
-      </p>
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("intake.webhookTitle")}
+      saveLabel={t("intake.saveWebhook")}
+      dirty={secret !== ""}
+      saving={save.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+      actions={
+        ws.set && (
+          <Button variant="ghost" onClick={() => setConfirm(true)}>
+            {t("intake.disableWebhook")}
+          </Button>
+        )
+      }
+    >
+      <p>{t("intake.webhookAbout")}</p>
+      <p className="muted small webhook-call">{t("intake.webhookHint", { path: `${window.location.origin}${settings.webhookPath}`, header: settings.webhookHeader })}</p>
       <TextField
         ref={register("webhookSecret")}
         label={t("intake.webhookSecret")}
@@ -193,12 +241,7 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
         }}
       />
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={save.isPending}>
-          {save.isPending ? t("form.submitting") : t("intake.saveWebhook")}
-        </button>
-        <button
-          type="button"
-          className="button"
+        <Button
           onClick={() => {
             setSecret(generateSecret());
             setGenerated(true);
@@ -206,18 +249,13 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
           }}
         >
           {t("intake.generateSecret")}
-        </button>
+        </Button>
         {generated && secret && <CopyButton text={secret} failedHint={t("intake.generatedSecret")} />}
-        {ws.set && (
-          <button type="button" className="button subtle" onClick={() => setConfirm(true)}>
-            {t("intake.disableWebhook")}
-          </button>
-        )}
       </div>
       {confirm && (
         <ConfirmDialog
           title={t("intake.disableWebhook")}
-          text={t("intake.webhookOff")}
+          text={t("intake.disableWebhookText")}
           confirmLabel={t("intake.disableWebhook")}
           cancelLabel={t("users.cancel")}
           busy={disable.isPending}
@@ -225,114 +263,75 @@ function Webhook({ settings }: { settings: IntakeSettings }) {
           onCancel={() => setConfirm(false)}
         />
       )}
-    </form>
+    </FormDialog>
   );
 }
 
 const linkFields = ["login", "youtrackLogin"] as const;
 
+/** Whose issues run for whom: the list, adding one in a dialog. */
 function UserLinks({ links }: { links: YouTrackUserLink[] }) {
   const { t } = useTranslation();
   const notify = useNotify();
-  const link = useLinkYouTrackUser();
   const unlink = useUnlinkYouTrackUser();
-  const { errors, show, clear, register, count } = useFieldErrors(linkFields);
-  const [values, setValues] = useState({ login: "", youtrackLogin: "" });
-  const [formError, setFormError] = useState<string>();
-  const [listError, setListError] = useState<string>();
+  const motion = useListMotion();
+  const [error, setError] = useState<string>();
   const [confirm, setConfirm] = useState<YouTrackUserLink | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
-    setFormError(undefined);
-    const missing: Partial<Record<(typeof linkFields)[number], string>> = {};
-    if (!values.login.trim()) missing.login = t("form.required");
-    if (!values.youtrackLogin.trim()) missing.youtrackLogin = t("form.required");
-    if (Object.keys(missing).length) {
-      show(missing);
-      return;
-    }
-    try {
-      const l = await link.mutateAsync({ login: values.login.trim(), youtrackLogin: values.youtrackLogin.trim() });
-      notify(t("intake.linked", { login: l.login, youtrackLogin: l.youtrackLogin }));
-      setValues({ login: "", youtrackLogin: "" });
-    } catch (err) {
-      const f = isApiError(err) ? err.field : undefined;
-      if (isApiError(err, "youtrack_login_taken")) show({ youtrackLogin: t("intake.loginTaken") });
-      else if (isApiError(err, "validation") && (f === "login" || f === "youtrackLogin")) show({ [f]: fieldError(t, err.detail) });
-      else setFormError(errorMessage(t, err));
-    }
-  }
+  const [adding, setAdding] = useState(false);
 
   async function doUnlink(l: YouTrackUserLink) {
-    setListError(undefined);
+    setError(undefined);
+    const request = unlink.mutateAsync(l.userId);
+    motion.expectChange(request);
     try {
-      await unlink.mutateAsync(l.userId);
+      await request;
       notify(t("intake.unlinked", { login: l.login || l.youtrackLogin }));
     } catch (err) {
-      setListError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(null);
-      queueMicrotask(() => heading.current?.focus());
     }
   }
 
-  const field = (k: (typeof linkFields)[number]) => ({
-    ref: register(k),
-    error: errors[k],
-    autoCapitalize: "none",
-    autoComplete: "off",
-    spellCheck: false,
-    value: values[k],
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
-      setValues((v) => ({ ...v, [k]: e.target.value }));
-      clear(k);
+  const columns: Column<YouTrackUserLink>[] = [
+    { key: "youtrack", header: t("intake.youtrackLogin"), render: (l) => l.youtrackLogin },
+    { key: "login", inList: "facts", header: t("intake.account"), render: (l) => l.login },
+    {
+      key: "actions",
+      inList: "actions",
+      hideHeader: true,
+      className: "cell-actions",
+      header: t("members.actions"),
+      render: (l) => (
+        <Button size="sm" variant="ghost" aria-label={t("intake.unlinkLabel", { login: l.login || l.youtrackLogin })} onClick={() => setConfirm(l)}>
+          {t("intake.unlink")}
+        </Button>
+      ),
     },
-  });
+  ];
 
   return (
     <>
-      <h3 ref={heading} tabIndex={-1}>
-        {t("intake.usersTitle")}
-      </h3>
-      <p className="muted">{t("intake.usersHint")}</p>
-      <FormAlert message={listError} />
-      {links.length === 0 ? (
-        <p className="muted">{t("intake.noLinks")}</p>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("intake.account")}</th>
-                <th scope="col">{t("intake.youtrackLogin")}</th>
-                <th scope="col">
-                  <span className="visually-hidden">{t("members.actions")}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {links.map((l) => (
-                <tr key={l.userId}>
-                  <td>{l.login}</td>
-                  <td>{l.youtrackLogin}</td>
-                  <td className="row-actions">
-                    <button
-                      type="button"
-                      className="button subtle"
-                      aria-label={t("intake.unlinkLabel", { login: l.login || l.youtrackLogin })}
-                      onClick={() => setConfirm(l)}
-                    >
-                      {t("intake.unlink")}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="system-row">
+        <div>
+          <h4>{t("intake.usersTitle")}</h4>
+          <p className="muted small">{t("intake.usersHint")}</p>
         </div>
-      )}
+        <Button size="sm" onClick={() => setAdding(true)}>
+          {t("intake.linkUser")}
+        </Button>
+      </div>
+      <FormAlert message={error} />
+      <DataTable
+        caption={t("intake.usersTitle")}
+        columns={columns}
+        rows={links}
+        rowKey={(l) => l.userId}
+        listBelow={420}
+        motion={motion}
+        empty={<p className="muted">{t("intake.noLinks")}</p>}
+      />
+      {adding && <LinkUser onDone={() => setAdding(false)} />}
       {confirm && (
         <ConfirmDialog
           title={t("intake.unlinkTitle", { login: confirm.login || confirm.youtrackLogin, youtrackLogin: confirm.youtrackLogin })}
@@ -344,16 +343,65 @@ function UserLinks({ links }: { links: YouTrackUserLink[] }) {
           onCancel={() => setConfirm(null)}
         />
       )}
-      <form noValidate onSubmit={onSubmit} aria-label={t("intake.linkUser")} className="card form-card inline-form">
-        <FormAlert message={count ? t("form.summary", { count }) : formError} />
-        <TextField label={t("intake.account")} {...field("login")} />
-        <TextField label={t("intake.youtrackLogin")} {...field("youtrackLogin")} />
-        <div className="form-actions">
-          <button type="submit" className="button primary" disabled={link.isPending}>
-            {link.isPending ? t("form.submitting") : t("intake.linkUser")}
-          </button>
-        </div>
-      </form>
     </>
+  );
+}
+
+function LinkUser({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation();
+  const notify = useNotify();
+  const link = useLinkYouTrackUser();
+  const { errors, show, clear, register, count } = useFieldErrors(linkFields);
+  const [values, setValues] = useState({ login: "", youtrackLogin: "" });
+  const [formError, setFormError] = useState<string>();
+
+  async function submit() {
+    setFormError(undefined);
+    const missing: Partial<Record<(typeof linkFields)[number], string>> = {};
+    if (!values.login.trim()) missing.login = t("form.required");
+    if (!values.youtrackLogin.trim()) missing.youtrackLogin = t("form.required");
+    if (Object.keys(missing).length) {
+      show(missing);
+      return;
+    }
+    try {
+      const l = await link.mutateAsync({ login: values.login.trim(), youtrackLogin: values.youtrackLogin.trim() });
+      notify(t("intake.linked", { login: l.login, youtrackLogin: l.youtrackLogin }));
+      onDone();
+    } catch (err) {
+      const f = isApiError(err) ? err.field : undefined;
+      if (isApiError(err, "youtrack_login_taken")) show({ youtrackLogin: t("intake.loginTaken") });
+      else if (isApiError(err, "validation") && (f === "login" || f === "youtrackLogin")) show({ [f]: fieldError(t, err.detail) });
+      else setFormError(errorMessage(t, err));
+    }
+  }
+
+  const field = (k: (typeof linkFields)[number]) => ({
+    ref: register(k),
+    error: errors[k],
+    autoCapitalize: "none",
+    autoComplete: "off",
+    spellCheck: false,
+    value: values[k],
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      setValues((v) => ({ ...v, [k]: e.target.value }));
+      clear(k);
+    },
+  });
+
+  return (
+    <FormDialog
+      title={t("intake.linkUser")}
+      saveLabel={t("intake.linkSave")}
+      size="sm"
+      dirty={values.login !== "" || values.youtrackLogin !== ""}
+      saving={link.isPending}
+      error={count ? t("form.summary", { count }) : formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
+      <TextField label={t("intake.youtrackLogin")} hint={t("intake.youtrackLoginHint")} {...field("youtrackLogin")} />
+      <TextField label={t("intake.account")} hint={t("intake.accountHint")} {...field("login")} />
+    </FormDialog>
   );
 }

@@ -1,6 +1,10 @@
+import { useEffect } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import type { BlockerList, Overview, OverviewPeriod } from "../../api/types";
+import type { KeptAttachments, Overview, OverviewPeriod } from "../../api/types";
+import { useWaiting } from "../inbox/useWaiting";
+import { useIntegrations } from "../integrations/queries";
+import { waitingItems } from "./waiting";
 
 /** The Overview dashboard (KIN-158), refreshed every minute; the previous period stays on screen while switching. */
 export function useOverview(period: OverviewPeriod) {
@@ -12,12 +16,30 @@ export function useOverview(period: OverviewPeriod) {
   });
 }
 
-/** The blockers' counts for the Blockers tile (KIN-247), as often as the rest of the Overview. */
-export function useBlockerSummary() {
+const MINUTE_MS = 60_000;
+
+/** What the Overview's "Waiting for you" is made of: the inbox (KIN-274) and the Owner's broken connections. */
+export function useWaitingItems(owner: boolean) {
+  const { items: inbox, approvals, blockers, alerts } = useWaiting(MINUTE_MS);
+  const integrations = useIntegrations({ enabled: owner, interval: MINUTE_MS });
+  return { items: waitingItems(inbox, integrations.data), inbox, approvals, blockers, alerts, integrations };
+}
+
+/** Files from before the retention rules that an upgrade keeps for a while (KIN-297). */
+export function useKeptFiles(enabled: boolean) {
   return useQuery({
-    queryKey: ["blockers", "summary"] as const,
-    queryFn: ({ signal }) => api<BlockerList>("GET", "/api/blockers?mine=1", undefined, signal),
-    select: (d) => d.summary,
-    refetchInterval: 60_000,
+    queryKey: ["kept-files"] as const,
+    queryFn: ({ signal }) => api<KeptAttachments>("GET", "/api/attachments/kept", undefined, signal),
+    enabled,
   });
+}
+
+/**
+ * KIN-187: tells the page once the card's first answers are in (onSettled must be stable), so the page shows everything
+ * in one step and nothing moves under the user.
+ */
+export function useSettled(loading: boolean, onSettled?: () => void) {
+  useEffect(() => {
+    if (!loading) onSettled?.();
+  }, [loading, onSettled]);
 }

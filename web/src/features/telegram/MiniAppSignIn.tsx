@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import { ErrorState, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { coreErrorMessage } from "../../ui/coreErrors";
 import { AuthLayout } from "../identity/AuthLayout";
 import { LoginPage } from "../identity/LoginPage";
 import { useMiniAppLogin } from "./queries";
@@ -36,7 +36,7 @@ export function MiniAppSignIn({ initData }: { initData: string }) {
       )}
       {login.isError && !notLinked && (
         <ErrorState
-          message={errorMessage(t, login.error)}
+          message={coreErrorMessage(t, login.error)}
           onRetry={isApiError(login.error, "telegram_auth_expired") ? undefined : () => login.mutate(initData)}
         />
       )}

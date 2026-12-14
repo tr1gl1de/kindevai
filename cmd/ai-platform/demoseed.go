@@ -29,6 +29,8 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/identity/adapters/tokenfile"
 	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	integrationsapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
+	networkdb "github.com/tr1gl1de/kindevai/internal/network/adapters/sqlite"
+	network "github.com/tr1gl1de/kindevai/internal/network/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
@@ -162,17 +164,17 @@ type demoProject struct {
 	Members    []demoMember
 }
 
-type demoRepo struct{ Owner, Name, Test string }
+type demoRepo struct{ Owner, Name, Test, Role, Description string }
 
 type demoMember struct{ Login, Role string }
 
 var demoProjects = []demoProject{
 	{Slug: "acme-payments", Name: "Acme Payments", Repos: []demoRepo{
-		{"acme-payments", "payments-api", "go test ./..."}, {"acme-payments", "checkout-web", "npm test"}},
+		{"acme-payments", "payments-api", "go test ./...", "backend", "Orders, refunds and the payment providers"}, {"acme-payments", "checkout-web", "npm test", "frontend", "The checkout pages"}},
 		Members: []demoMember{{"anna.k", string(projects.RoleProjectAdmin)}, {"ivan.p", string(projects.RoleMember)}}},
-	{Slug: "atlas-mobile", Name: "Atlas Mobile", Repos: []demoRepo{{"atlas-mobile", "atlas-app", "npm test"}},
+	{Slug: "atlas-mobile", Name: "Atlas Mobile", Repos: []demoRepo{{"atlas-mobile", "atlas-app", "npm test", "mobile", "The iOS and Android app"}},
 		Members: []demoMember{{"li.wei", string(projects.RoleProjectAdmin)}, {"ivan.p", string(projects.RoleMember)}}},
-	{Slug: "nimbus-data", Name: "Nimbus Data", Repos: []demoRepo{{"nimbus-data", "ingest-pipeline", "pytest -q"}},
+	{Slug: "nimbus-data", Name: "Nimbus Data", Repos: []demoRepo{{"nimbus-data", "ingest-pipeline", "pytest -q", "service", "Loads partner data into the warehouse"}},
 		Members: []demoMember{{"sofia.m", string(projects.RoleProjectAdmin)}}},
 }
 
@@ -562,7 +564,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	s.apv.Now, s.apv.NewID = clk.Now, ids.Next
 	wirePlanner(s.wf, inst, s.msg, integ)
 	wirePublishing(s.wf, inst, s.msg, integ.GitHub)
-	wireCI(s.wf, s.apv, s.msg, integ.GitHub)
+	wireCI(s.wf, apv.Gate, s.msg, integ.GitHub)
 	s.wf.Now, s.wf.NewID = clk.Now, ids.Next
 	s.wf.Runners, s.wf.Agents, s.wf.Dispatcher = s.pool, demoRouter{}, s.disp
 	s.wf.PullRequests, s.wf.CI = s.gh, s.gh
@@ -683,13 +685,16 @@ func (s *demoSeeder) projectsAndRepos(audit *auditModule, users identityapp.Acco
 				return fmt.Errorf("member %s: %w", m.Login, err)
 			}
 		}
-		for _, r := range dp.Repos {
+		for i, r := range dp.Repos {
+			main := i == 0 && len(dp.Repos) > 1
 			repo, err := integ.Service.AddRepository(s.ctx, s.owner, p.ID, integrationsapp.RepositoryInput{Owner: r.Owner,
 				Name: r.Name, IntegrationBranch: "dev"})
 			if err != nil {
 				return fmt.Errorf("repository %s/%s: %w", r.Owner, r.Name, err)
 			}
-			if _, err := integ.Service.UpdateRepository(s.ctx, s.owner, p.ID, repo.ID, "dev", &r.Test); err != nil {
+			if _, err := integ.Service.UpdateRepository(s.ctx, s.owner, p.ID, repo.ID,
+				integrationsapp.RepositoryChange{IntegrationBranch: "dev", TestCommand: &r.Test, Role: &r.Role,
+					Description: &r.Description, Main: &main}); err != nil {
 				return err
 			}
 		}
@@ -718,6 +723,11 @@ func (s *demoSeeder) runners(audit *auditModule, tel *runnersapp.Telemetry) erro
 		}
 		s.runnerIDs[r.Host] = id
 		if _, err := svc.Approve(s.ctx, s.owner, id, all); err != nil {
+			return err
+		}
+		// KIN-289: the fake machines have no public address to confirm.
+		if err := networkdb.New(s.inst.DB).SetRunnerCheck(s.ctx, network.RunnerCheck{RunnerID: id, Mode: network.CheckSkip,
+			DecidedAt: s.clk.Now()}); err != nil {
 			return err
 		}
 		if err := s.report(tel, id, r); err != nil {

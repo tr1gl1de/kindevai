@@ -1,20 +1,22 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Account } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { Menu } from "../../ui/Menu";
 import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
-import { focusFirstField, useFieldErrors } from "../../ui/form";
+import { useFieldErrors } from "../../ui/form";
+import { FormDialog } from "../../ui/FormDialog";
 import { useNotify } from "../../ui/notify";
+import { PageHeader } from "../../ui/PageHeader";
 import { useCreateUser, useResetPassword, useSetDisabled, useUsers } from "./accountsApi";
 import { InvitationsSection } from "./InvitationsSection";
-import { INVITATIONS_ID } from "./invitationsApi";
 
 type Confirm = { kind: "disable" | "reset"; user: Account } | null;
 
@@ -28,6 +30,7 @@ export function UsersPage() {
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [secret, setSecret] = useState<{ login: string; password: string } | null>(null);
   const [actionError, setActionError] = useState<string>();
+  const [adding, setAdding] = useState<"invite" | "account">();
 
   async function run(c: NonNullable<Confirm>) {
     setActionError(undefined);
@@ -59,14 +62,20 @@ export function UsersPage() {
 
   const columns: Column<Account>[] = [
     { key: "login", header: t("users.login"), render: (u) => u.login, sortValue: (u) => u.login },
-    { key: "role", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
+    { key: "role", inList: "facts", header: t("users.role"), render: (u) => t(`users.role_${u.role}`) },
     {
       key: "status",
+      inList: "status",
       header: t("users.status"),
-      render: (u) => (u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")),
+      render: (u) => (
+        <Badge tone={u.disabled || u.mustChangePassword ? "neutral" : "success"}>
+          {u.disabled ? t("users.disabled") : u.mustChangePassword ? t("users.mustChange") : t("users.active")}
+        </Badge>
+      ),
     },
     {
       key: "actions",
+      inList: "actions",
       header: t("users.actions"),
       render: (u) =>
         u.role !== "owner" && (
@@ -90,11 +99,25 @@ export function UsersPage() {
     },
   ];
 
+  const invite = (
+    <Button variant="primary" onClick={() => setAdding("invite")}>
+      {t("users.inviteAction")}
+    </Button>
+  );
+
   return (
     <>
-      <PageHeading>{t("users.title")}</PageHeading>
+      <PageHeader
+        title={t("users.title")}
+        secondary={
+          <Button disabled={secret !== null} onClick={() => setAdding("account")}>
+            {t("users.new")}
+          </Button>
+        }
+        action={users.data?.length !== 1 && invite}
+      />
+      <p className="muted">{t("users.intro")}</p>
       {secret && <TemporaryPassword key={secret.password} {...secret} onDone={() => setSecret(null)} />}
-      <NewUser blocked={secret !== null} onCreated={(login, password) => setSecret({ login, password })} />
       <FormAlert message={actionError} />
       <DataTable
         caption={t("users.title")}
@@ -106,11 +129,7 @@ export function UsersPage() {
       {users.data?.length === 1 && (
         <EmptyState
           title={t("users.onlyYouTitle")}
-          action={
-            <Button variant="primary" onClick={() => focusFirstField(INVITATIONS_ID)}>
-              {t("users.inviteAction")}
-            </Button>
-          }
+          action={invite}
         >
           <p>{t("users.onlyYouText")}</p>
         </EmptyState>
@@ -126,20 +145,28 @@ export function UsersPage() {
           onCancel={() => setConfirm(null)}
         />
       )}
-      <InvitationsSection />
+      <InvitationsSection inviting={adding === "invite"} onInvited={() => setAdding(undefined)} />
+      {adding === "account" && (
+        <NewUser
+          onClose={() => setAdding(undefined)}
+          onCreated={(login, password) => {
+            setSecret({ login, password });
+            setAdding(undefined);
+          }}
+        />
+      )}
     </>
   );
 }
 
-function NewUser({ blocked, onCreated }: { blocked: boolean; onCreated: (login: string, password: string) => void }) {
+function NewUser({ onClose, onCreated }: { onClose: () => void; onCreated: (login: string, password: string) => void }) {
   const { t } = useTranslation();
   const create = useCreateUser();
   const { errors, show, clear, register } = useFieldErrors(["login"] as const);
   const [login, setLogin] = useState("");
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(login.trim().toLowerCase())) {
       show({ login: t("validation.login_format") });
@@ -149,7 +176,6 @@ function NewUser({ blocked, onCreated }: { blocked: boolean; onCreated: (login: 
       const r = await create.mutateAsync({ login: login.trim() });
       create.reset(); // drop the response (with the password) from the mutation
       onCreated(r.user?.login ?? login.trim(), r.temporaryPassword);
-      setLogin("");
     } catch (err) {
       if (isApiError(err, "login_taken")) show({ login: t("users.loginTaken") });
       else if (isApiError(err, "validation")) show({ login: validationMessage(t, err.detail) ?? t("errors.unknown") });
@@ -158,8 +184,8 @@ function NewUser({ blocked, onCreated }: { blocked: boolean; onCreated: (login: 
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("users.new")} className="card form-card inline-form">
-      <FormAlert message={formError} />
+    <FormDialog title={t("users.new")} saveLabel={t("users.create")} size="sm" dirty={login !== ""} saving={create.isPending} error={formError} onSubmit={() => void submit()} onClose={onClose}>
+      <p>{t("users.newText")}</p>
       <TextField
         ref={register("login")}
         label={t("users.login")}
@@ -174,12 +200,7 @@ function NewUser({ blocked, onCreated }: { blocked: boolean; onCreated: (login: 
           clear("login");
         }}
       />
-      <div className="form-actions">
-        <Button type="submit" variant="primary" disabled={blocked} loading={create.isPending} loadingText={t("form.submitting")}>
-          {t("users.create")}
-        </Button>
-      </div>
-    </form>
+    </FormDialog>
   );
 }
 

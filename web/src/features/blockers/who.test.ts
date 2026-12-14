@@ -19,12 +19,12 @@ describe("a board card's blocker line", () => {
   it("says what holds the card and who unblocks it, people before waits that end by themselves", async () => {
     const en = await tFor("en");
     expect(cardBlockerLine(en, [busy, plan])).toBe("The plan waits for approval · Who acts: The Owner");
-    expect(cardBlockerLine(en, [busy])).toBe("All suitable runners are busy");
+    expect(cardBlockerLine(en, [busy])).toBe("All suitable machines are busy");
     expect(cardBlockerLine(en, [link("PAY-9", "anna.k"), link("PAY-8", "ivan.p"), link("PAY-7", "ivan.p")]))
       .toBe("Blocked by PAY-9, PAY-8, PAY-7 · Who acts: anna.k, ivan.p");
     expect(cardBlockerLine(en, [{ ...plan, kind: "manual", action: "unblock_issue", who: { kind: "user", label: "ivan.p" } }], "The merchant ID"))
       .toBe("Blocked: The merchant ID · Who acts: ivan.p");
     expect(cardBlockerLine(en, undefined)).toBe("");
-    expect(cardBlockerLine(await tFor("ru"), [plan])).toBe("План ждёт согласования · Кто действует: Владелец");
+    expect(cardBlockerLine(await tFor("ru"), [plan])).toBe("План ждёт одобрения · Кто действует: Владелец");
   });
 });

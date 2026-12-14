@@ -18,12 +18,14 @@ export function page<K extends string, M extends Record<K, ComponentType<any>>>(
     const key = catalogueKey(i18n);
     let Lazy = perCatalogue.get(key);
     if (!Lazy) {
+      const attempt = () => Promise.all([load(), loadFullCatalogue(i18n)]);
       Lazy = lazy(() =>
-        Promise.all([load(), loadFullCatalogue(i18n)]).then(
+        attempt().catch(attempt).then( // a second try at once: a short break in the network goes unseen
           ([m]) => pick(m),
           (e: unknown) => {
-            // React.lazy keeps a rejection: forget this one so the next visit to the page tries again.
-            perCatalogue.delete(key);
+            // React.lazy keeps a rejection: forget this one so the next visit to the page tries again. Not at once: React
+            // renders the page once more to hand the error on, and a new download then would go on for ever (KIN-283).
+            setTimeout(() => perCatalogue.delete(key), 1000);
             throw e;
           },
         ),

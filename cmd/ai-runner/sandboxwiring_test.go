@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -88,6 +89,15 @@ type wiringFixture struct {
 // PATH, a network configuration of the given enforcement, and fake sandboxes in place of nsbox.
 func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringFixture {
 	t.Helper()
+	p := strictProfile()
+	p.Enforcement = enforcement
+	return newNetworkFixture(t, protocol.NetworkConfig{Default: p}, supported, nil, "cat >/dev/null")
+}
+
+// newNetworkFixture is newWiringFixture with the whole network configuration, the address the machine seems to have and
+// the rest of the fake CLI's script.
+func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, address func() string, script string) *wiringFixture {
+	t.Helper()
 	d, err := datadir.Open(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +114,7 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 	}
 	bin, home := t.TempDir(), t.TempDir()
 	ran := filepath.Join(t.TempDir(), "claude-args")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + ran + "\ncat >/dev/null\n"
+	script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + ran + "\n" + script + "\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // executable fake CLI
 		t.Fatal(err)
 	}
@@ -114,10 +124,8 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	p := strictProfile()
-	p.Enforcement = enforcement
 	if err := (configstore.File{Path: networkConfigPath(d)}).Save(
-		protocol.ConfigUpdate{Network: protocol.NetworkConfig{Default: p}}); err != nil {
+		protocol.ConfigUpdate{Network: n}); err != nil {
 		t.Fatal(err)
 	}
 	strict := strictEgress(d, exe, logger)
@@ -130,7 +138,17 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 		}
 		return "", exec.ErrNotFound
 	}
-	wireAgents(x, d, cliAgents(home, lookPath), strict, false)
+	agents := cliAgents(home, lookPath)
+	exits := exitCheck(agents, configstore.File{Path: networkConfigPath(d)}.Load, logger)
+	exits.Poll, exits.Every, exits.Retry = 10*time.Millisecond, 10*time.Millisecond, time.Millisecond
+	exits.Measure = func(_ context.Context, e egress.Exit) protocol.EgressRoute {
+		if address == nil {
+			t.Error("the address was measured")
+			return protocol.EgressRoute{}
+		}
+		return protocol.EgressRoute{CLIs: e.CLIs, IPv4: address()}
+	}
+	wireAgents(x, d, agents, strict, exits, false)
 	t.Cleanup(func() { x.KillAll(); x.Close(); closeSpool() })
 	events := func() ([]string, []protocol.Failure) {
 		evs, err := ch.Spool.Read(0, 1000, 1<<20)
@@ -239,4 +257,115 @@ func TestBypassOutsideTheSandboxIsRefused(t *testing.T) {
 func strictProfile() protocol.NetworkProfile {
 	return protocol.NetworkProfile{Enforcement: "strict", DNS: "proxy", Proxy: &protocol.NetworkProxy{Scheme: "socks5",
 		Host: "proxy.example", Port: 1080, Username: "u", Password: "p@ss"}, DiagnosticURL: "https://ip.example"}
+}
+
+// checked is a network configuration outside strict egress with the IPv4 check in mode check.
+func checked(check string) protocol.NetworkConfig {
+	return protocol.NetworkConfig{IPCheck: check, Default: protocol.NetworkProfile{Enforcement: "off", DNS: "system",
+		RequireIPv4: []string{"203.0.113.7"}}}
+}
+
+// KIN-289 AC 2: outside strict egress a CLI starts only from the confirmed address; otherwise the step waits for the
+// network, with a reason that names no address.
+func TestCLIAttemptNeedsTheConfirmedAddress(t *testing.T) {
+	t.Parallel()
+	project := checked(protocol.IPCheckOn)
+	project.Scoped = []protocol.ScopedNetworkProfile{{Project: "P1", Profile: protocol.NetworkProfile{Enforcement: "off",
+		RequireIPv4: []string{"203.0.113.7", "198.51.100.1"}}}}
+	for name, c := range map[string]struct {
+		n    protocol.NetworkConfig
+		ip   string
+		code string // "" the CLI ran
+	}{
+		"confirmed":                {checked(protocol.IPCheckOn), "203.0.113.7", ""},
+		"VPN off":                  {checked(protocol.IPCheckOn), "198.51.100.1", protocol.EgressIPMismatch},
+		"unknown address":          {checked(protocol.IPCheckOn), "", protocol.EgressIPUnverified},
+		"undecided":                {checked(protocol.IPCheckUndecided), "203.0.113.7", protocol.EgressUndecided},
+		"a mode from the future":   {checked("paranoid"), "203.0.113.7", protocol.EgressUndecided},
+		"project cannot weaken it": {project, "198.51.100.1", protocol.EgressIPMismatch},
+		"skipped":                  {checked(protocol.IPCheckSkip), "198.51.100.1", ""},
+		"older Control Plane":      {checked(""), "198.51.100.1", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newNetworkFixture(t, c.n, false, func() string { return c.ip }, "cat >/dev/null")
+			if err := f.x.Assign(t.Context(), cliAssign(false)); err != nil {
+				t.Fatal(err)
+			}
+			_, fails := f.waitEnd(t)
+			_, err := os.Stat(f.ran)
+			if c.code == "" {
+				if err != nil {
+					t.Fatalf("the CLI did not run: %+v", fails)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("the CLI ran")
+			}
+			if len(fails) != 1 || fails[0].Code != protocol.FailureNetwork || !strings.Contains(fails[0].Reason, c.code) ||
+				strings.Contains(fails[0].Reason, "198.51.100.1") || strings.Contains(fails[0].Reason, "203.0.113.7") {
+				t.Fatalf("failures %+v", fails)
+			}
+		})
+	}
+}
+
+// KIN-289 AC 3: a VPN dropped while the CLI runs stops it, and the step waits for the network.
+func TestCLIAttemptStopsWhenTheAddressChanges(t *testing.T) {
+	t.Parallel()
+	var dropped atomic.Bool
+	f := newNetworkFixture(t, checked(protocol.IPCheckOn), false, func() string {
+		if dropped.Load() {
+			return "198.51.100.1"
+		}
+		return "203.0.113.7"
+	}, "exec sleep 60")
+	if err := f.x.Assign(t.Context(), cliAssign(false)); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(f.ran); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the CLI did not start")
+		}
+	}
+	dropped.Store(true)
+	_, fails := f.waitEnd(t)
+	if len(fails) != 1 || fails[0].Code != protocol.FailureNetwork || !strings.Contains(fails[0].Reason, protocol.EgressIPMismatch) {
+		t.Fatalf("failures %+v", fails)
+	}
+}
+
+// KIN-289: strict egress compares the address behind its proxy, so a checked runner needs one in the profile.
+func TestStrictCLIAttemptNeedsADecisionAndAnAddress(t *testing.T) {
+	t.Parallel()
+	with := func(check, ip string) protocol.NetworkConfig {
+		p := strictProfile()
+		p.ExpectedIPv4 = ip
+		return protocol.NetworkConfig{Default: p, IPCheck: check}
+	}
+	for name, c := range map[string]struct {
+		n    protocol.NetworkConfig
+		runs bool
+	}{
+		"checked with an address": {with(protocol.IPCheckOn, "203.0.113.7"), true},
+		"checked without one":     {with(protocol.IPCheckOn, ""), false},
+		"undecided":               {with(protocol.IPCheckUndecided, "203.0.113.7"), false},
+		"skipped":                 {with(protocol.IPCheckSkip, ""), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newNetworkFixture(t, c.n, true, nil, "cat >/dev/null")
+			if err := f.x.Assign(t.Context(), cliAssign(false)); err != nil {
+				t.Fatal(err)
+			}
+			_, fails := f.waitEnd(t)
+			if opened, _ := f.boxes.state(); (opened == 1) != c.runs {
+				t.Fatalf("sandboxes %d, failures %+v", opened, fails)
+			}
+		})
+	}
 }

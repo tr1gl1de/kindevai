@@ -33,9 +33,9 @@
 | `--runner-output-retention-days` | `KINDEV_RUNNER_OUTPUT_RETENTION_DAYS` | `14` | сколько дней хранится вывод раннера после завершения |
 | `--runner-event-retention-days` | `KINDEV_RUNNER_EVENT_RETENTION_DAYS` | `30` | сколько дней хранятся остальные события |
 | `--runner-output-limit-mb` | `KINDEV_RUNNER_OUTPUT_LIMIT_MB` | `1024` | общий объём вывода раннеров; первым вытесняется самый старый завершённый |
-| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | общий объём вложений чата плана; `0` выключает загрузку |
-| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | через сколько удалить файлы вложений задачи в COMPLETED или CANCELLED; `0` — при следующей очистке |
-| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | через сколько удалить файлы вложений задачи в FAILED (перезапуск отменяет удаление); `0` — как terminal grace |
+| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | общий объём файлов чата плана и [карточек](card.md#limits); `0` выключает загрузку |
+| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | через сколько удалить файлы задачи в COMPLETED или CANCELLED либо карточки в «Готово» и сессии CLI задачи на раннерах; `0` — при следующей очистке |
+| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | через сколько удалить файлы вложений задачи в FAILED и её сессии CLI на раннерах (перезапуск отменяет удаление); `0` — как terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | через сколько дней удалить отправленные файлы ещё открытой задачи; `0` — выключено |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | общий объём файлов агентов; `0` — без квоты |
 | `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | удалять файлы агентов старше N дней (`0` — хранить вместе с задачей) |
@@ -66,6 +66,7 @@
 | `run` | демон |
 | `test-network` | проверка выхода в сеть и доступности strict egress здесь |
 | `cli-login claude\|codex\|status` | залогинить AI CLI для раннера (`--cli-home`, `--token-file`) |
+| `cli-install claude\|codex` | установить Claude Code или Codex для раннера или обновить установленную так копию (`--cli-home`, `--data-dir`) |
 | `version` | напечатать версию |
 
 Все команды принимают `--data-dir` (по умолчанию `/var/lib/kindevai-runner` от root, иначе
@@ -79,6 +80,7 @@
 | `--git-base-url` | `KINDEV_RUNNER_GIT_BASE_URL` | `https://github.com` | откуда забираются репозитории; токены уходят только на этот хост |
 | `--workspace-min-free-mib` | — | `2048` | сколько свободного места нужно перед подготовкой рабочей копии |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | `HOME` пользователя | отдельный каталог для логинов CLI |
+| `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [установка Claude Code / Codex из панели](runners-reference.md#cli-install): `on` или `off` |
 | `--max-parallel-steps` | — | `0` (без лимита) | максимум одновременно назначенных шагов |
 | `--measure-space` | — | выкл. | измерять потребителей места раз в 6 ч (страница «Хранилище») |
 | `--usage-probe` | — | выкл. | обновлять лимиты Claude Code запросом `claude -p /usage` без расхода токенов |
@@ -93,7 +95,7 @@
 
 ## Установщик (`install.sh`)
 
-См. [Установка → параметры установщика](installation.md#start). `… | sh -s -- --help` выводит их для текущей версии.
+См. [Установка → параметры установщика](installation-reference.md#variants). `… | sh -s -- --help` выводит их для текущей версии.
 
 ## Настройки в панели
 
@@ -106,4 +108,4 @@
 | **Агенты** | разрешённые CLI, маршрутизация ролей (планировщик / исполнитель / ревьюер), аварийная остановка |
 | **Сеть** | прокси, ожидаемый внешний IP, режим, политика DNS, allowlist |
 | **Настройки → Telegram** | бот, Mini App |
-| **Серверы → Политики** | пороги регулятора, CI-бюджет, расписание, `onBoot` |
+| **Машины** → машина → **Лимиты и политика** | пороги регулятора, CI-бюджет, расписание, `onBoot` |

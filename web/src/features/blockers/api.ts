@@ -28,3 +28,15 @@ export function useIssueBlockers(key: string, enabled: boolean) {
     refetchIntervalInBackground: false,
   });
 }
+
+/** What holds one task (KIN-277): under ["blockers"], so that a decision or an action on the task reloads it too. */
+export function useTaskBlockers(taskId: string, enabled: boolean) {
+  const query = `?taskId=${encodeURIComponent(taskId)}`;
+  return useQuery({
+    queryKey: ["blockers", query] as const,
+    queryFn: ({ signal }) => api<BlockerList>("GET", `/api/blockers${query}`, undefined, signal),
+    enabled,
+    refetchInterval: BLOCKERS_POLL_MS,
+    refetchIntervalInBackground: false,
+  });
+}

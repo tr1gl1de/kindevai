@@ -36,18 +36,20 @@ type integrationsModule struct {
 func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *auditModule, githubAPI string, logger *slog.Logger) *integrationsModule {
 	repo := integrationsdb.New(inst.DB)
 	svc := &integrationsapp.Service{
-		Vault:    &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now},
-		Store:    repo,
-		Projects: integrationProjects{&projectsapp.Service{Repo: projectsdb.New(inst.DB)}},
-		Tx:       db.Transactor{DB: inst.DB},
-		Audit:    audit.Service,
-		Outbox:   msg.Outbox,
-		Probe:    &youtrack.Probe{},
-		Now:      time.Now,
-		NewID:    rand.Text,
-		Logger:   logger,
+		Vault:          &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now},
+		Store:          repo,
+		Projects:       integrationProjects{&projectsapp.Service{Repo: projectsdb.New(inst.DB)}},
+		Tx:             db.Transactor{DB: inst.DB},
+		Audit:          audit.Service,
+		Outbox:         msg.Outbox,
+		Probe:          &youtrack.Probe{},
+		YouTrackLister: &youtrack.Client{},
+		Now:            time.Now,
+		NewID:          rand.Text,
+		Logger:         logger,
 	}
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackCheck, svc.HandleYouTrackCheck)
+	msg.Outbox.Handle(integrationsapp.TopicYouTrackProjects, svc.HandleYouTrackProjects) // KIN-321
 	gh := &integrationsapp.GitHubService{
 		Vault:    svc.Vault,
 		Store:    repo,
@@ -65,6 +67,7 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 	svc.RepositoryAdded = gh.RepositoryAdded
 	msg.Outbox.Handle(integrationsapp.TopicGitHubCheck, gh.HandleGitHubCheck)
 	msg.Outbox.Handle(integrationsapp.TopicRepositorySync, gh.HandleRepositorySync)
+	msg.Outbox.Handle(integrationsapp.TopicBranchCreate, gh.HandleBranchCreate) // KIN-308
 	msg.Inbox.Handle(integrationsapp.TopicGitHubEvent, gh.HandleGitHubEvent)
 	return &integrationsModule{Service: svc, GitHub: gh, HTTP: &integrationshttp.Handler{Service: svc, GitHub: gh, Logger: logger}}
 }
@@ -92,6 +95,27 @@ func (w workflowRepositories) Repositories(ctx context.Context, projectID string
 	out := make([]string, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, r.FullName())
+	}
+	return out, nil
+}
+
+var _ workflowapp.RepositoryCatalog = workflowRepositories{}
+
+// RepositoryInfo describes the project's repositories, in the order of Repositories (KIN-325).
+func (w workflowRepositories) RepositoryInfo(ctx context.Context, projectID string) ([]workflow.RepositoryInfo, error) {
+	if _, err := w.projects.Lookup(ctx, projectID); errors.Is(err, projects.ErrNotFound) {
+		return nil, workflow.ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	rs, err := w.repos.RepositoriesOf(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workflow.RepositoryInfo, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, workflow.RepositoryInfo{Name: r.FullName(), Role: string(r.Role), Description: r.Description(), Main: r.Main,
+			Public: r.GitHub.Public})
 	}
 	return out, nil
 }

@@ -1,7 +1,38 @@
-# Blockers and agent queue
+# Blockers and queue
 
-**Blockers & queue** in the navigation answers two questions: what is stuck and who can help, and what the agents do now
-and next. The page has two views: **Blockers** and **Agent queue**. Both update every 5 seconds while the tab is visible.
+**Why does a task stand still, and what can I do?** This page answers both.
+
+## Unblock a task in three clicks
+
+![The Blockers page: 1 the menu item, 2 the filter For me, 3 the button that leads to the place to act](shot:blockers)
+
+1. Open **Waiting for you → Blockers**.
+2. Choose **For me**. Only what waits for you stays.
+3. Read the bold line and click the button next to it, for example **Review and decide**.
+
+Nothing under **For me**? Then somebody else has to act, or the task continues by itself.
+
+### The most frequent reasons
+
+| The page says | What to do |
+|---|---|
+| "The plan waits for approval" | [Read and approve it](first-task.md#approve) |
+| "The merge waits for approval" | Look at the pull request, then approve |
+| "All machines of the project are offline" | Turn the machine on. [More](troubleshooting.md#machine) |
+| "No machine can do this work" | No machine is approved for the project, or it lacks the program. Check **Machines** |
+| "The AI CLI cannot run: usage limit or sign-in" | Wait for the reset or [sign in again](cli-login.md) |
+| "CI checks fail on the pull request" | Open the pull request on GitHub and look at the red check. Fix it, then click **Resume** on the task |
+| "The repository has no CI checks" | Add checks, or the Owner clicks **Merge without CI** on the task |
+| "GitHub refused the merge" | Fix what GitHub says, then **Retry merge** |
+| "The machine cannot reach the network" | [Test the network](network.md#test) |
+| "Waits for another card" | Finish that card, or remove the link |
+
+## What else is on the page
+
+**Waiting for you** opens with **All**: everything you can act on, one entry per task, and an alert can be acknowledged,
+resolved or dismissed right there. The number in the menu counts these entries. The filters show one kind: **Decisions**,
+**Blockers**, **Alerts**. **Blockers** also says what waits for others. The button **Agent queue** shows what the agents
+do now and next. Blockers and the queue update every 5 seconds while the tab is visible.
 
 ## Blockers
 
@@ -28,10 +59,13 @@ who works on it. **Start with** names that card: finishing it moves the whole ch
 
 Choose **For me**, a project, what holds the task, or who acts. Sort by the longest wait or by the number of tasks held
 up. The filters are part of the page address, so you can bookmark them or send the link.
+On a phone, **Filters** opens them.
 
-The **Blockers** tile on the Overview shows the total and how many wait for you.
+The Overview lists what waits for you in **Waiting for you**; its **Blockers** link shows how many of them are yours.
 
 ## Agent queue
+
+![The agent queue: what runs now and what starts next](shot:queues)
 
 - **Running now**: the task, its phase (planning, coding, review, publishing), the AI CLI, the runner and how long it has
   been working.

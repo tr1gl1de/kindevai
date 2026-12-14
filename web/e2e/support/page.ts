@@ -1,3 +1,5 @@
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test as base, type Page } from "@playwright/test";
 import { DEMO_NOW, pinLiveValues, type Ids } from "./demo";
 import { telegramTheme, type Variant } from "./matrix";
@@ -44,6 +46,7 @@ export function miniAppFragment(v: Variant): string {
 
 export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
   await page.clock.setFixedTime(new Date(DEMO_NOW));
+  if (s.gallery) await serveGallery(page);
   await page.addInitScript(([key, lang]) => window.localStorage.setItem(key!, lang!), [LOCALE_KEY, v.lang]);
   // Every API call goes through route.fetch() (no streaming endpoints exist; an SSE/WebSocket one would need a bypass).
   await page.route("**/api/**", async (route) => {
@@ -55,6 +58,10 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
     }
     if (s.fail?.test(path)) {
       return route.fulfill({ status: 500, json: { error: "internal", message: "internal" } });
+    }
+    // The event stream of something the screen answers itself: open, with nothing to say.
+    if (s.answers && path.endsWith("/events") && path.slice(0, -"/events".length) in s.answers) {
+      return route.fulfill({ contentType: "text/event-stream", body: "retry: 600000\n\n" });
     }
     const answer = route.request().method() === "GET" ? s.answers?.[path] : undefined;
     if (answer !== undefined) return route.fulfill({ json: answer });
@@ -69,9 +76,22 @@ export async function prepare(page: Page, v: Variant, s: Screen, delayMs = 0) {
   });
 }
 
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
+
+/** KIN-333: the development gallery, built by `make visual-build`, under the server's own security headers (CSP). */
+async function serveGallery(page: Page) {
+  const root = fileURLToPath(new URL("../../build/gallery/", import.meta.url));
+  await page.route("**/gallery/**", async (route) => {
+    const csp = (await page.request.get("/")).headers()["content-security-policy"];
+    if (!csp) throw new Error("the server sends no Content-Security-Policy");
+    const file = new URL(route.request().url()).pathname.slice("/gallery/".length);
+    await route.fulfill({ path: join(root, file), contentType: TYPES[extname(file)], headers: { "content-security-policy": csp } });
+  });
+}
+
 export async function settle(page: Page) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(page.locator('[aria-busy="true"]:not(.gallery *)')).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }

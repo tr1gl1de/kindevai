@@ -4,13 +4,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Me, Member, Project, RiskPolicy, TaskList, TaskListItem } from "../../api/types";
 import { primaryOverflow } from "../../test/hierarchy";
 import { json, owner, server } from "../../test/msw";
-import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { expectAccessible, fill, renderApp } from "../../test/render";
+import { baseCss } from "../../test/baseCss";
 
 const web: Project = { id: "p1", slug: "web", name: "Web", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };
 const bob: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
@@ -58,12 +57,16 @@ function setup(me: Me = owner, project: Project = web) {
     ),
     http.get("/api/projects/p1/risk-policy", () => json(policy)),
     http.put("/api/projects/p1/risk-policy", async ({ request }) => json({ custom: true, ...((await request.json()) as object) })),
+    http.get("/api/projects/p1/tracker", () =>
+      json({ projectId: "p1", provider: "local", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {},
+        columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),
+    ),
     http.get("/api/projects/p1/agents", () => json({ agents: [], bindings: [] })),
   );
   return { queried: () => queried };
 }
 
-/** The value next to a label in the header's "at a glance" list. */
+/** The value next to a label in one of the overview's lists. */
 function stat(label: string, group = "Project at a glance"): string {
   const list = screen.getByRole("region", { name: group });
   const dt = within(list).getByText(label);
@@ -73,26 +76,69 @@ function stat(label: string, group = "Project at a glance"): string {
 const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent);
 
 describe("project page (KIN-160)", () => {
-  it("shows the header with the slug, my role and the project's counters", async () => {
+  it("has one summary, on the overview, and nothing but the name above the tabs (KIN-315)", async () => {
     const api = setup();
     const { container } = await renderApp("/projects/p1");
     expect(await screen.findByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
     expect(screen.getByText("web")).toBeInTheDocument();
-    await waitFor(() => expect(stat("Active tasks")).toBe("2"));
+    await waitFor(() => expect(stat("In progress")).toBe("1"));
+    expect(stat("Awaiting approval")).toBe("1");
+    expect(stat("Failed")).toBe("1");
     expect(stat("Completed")).toBe("1");
-    expect(await waitFor(() => stat("Members"))).toBe("2");
-    await waitFor(() => expect(stat("Repositories")).toBe("1"));
+    expect(container.querySelectorAll(".project-kpis, .project-stats")).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "Overview" })).not.toBeInTheDocument();
     expect(api.queried()).toContain("projectId=p1");
-    // KIN-145's switch stays on the page.
-    expect(screen.getByRole("switch", { name: "Mute notifications for this project" })).toBeInTheDocument();
+    const before = screen.getByRole("tablist").compareDocumentPosition(screen.getByRole("region", { name: "Project at a glance" }));
+    expect(before & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // KIN-145's switch moved to the menu.
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "More actions for Web" }));
+    await user.click(screen.getByRole("menuitem", { name: "Notifications" }));
+    expect(await screen.findByRole("switch", { name: "Mute notifications for this project" })).toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  it("shows the Owner what is set up, with a way to each part (KIN-315)", async () => {
+    setup();
+    const machine = (id: string, hostname: string, status: string, projects: { id: string; name: string }[]) => ({ id, hostname, status, projects });
+    server.use(
+      http.get("/api/runners", () =>
+        json([
+          machine("r1", "build-01", "approved", [{ id: "p1", name: "Web" }]),
+          machine("r2", "build-02", "approved", [{ id: "p9", name: "Other" }]),
+          machine("r3", "build-03", "revoked", [{ id: "p1", name: "Web" }]),
+        ]),
+      ),
+      http.get("/api/projects/p1/autonomy", () =>
+        json({
+          project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
+          repositories: [], pause: { by: "owner", at: "2026-12-12T10:00:00Z" }, exposures: [], canEdit: true,
+        }),
+      ),
+    );
+    await renderApp("/projects/p1");
+    const card = await screen.findByRole("region", { name: "What is set up" });
+    expect(within(card).getByRole("link", { name: "acme/web" })).toHaveAttribute("href", "/projects/p1/repositories");
+    expect(within(card).getByRole("link", { name: "build-01" })).toHaveAttribute("href", "/machines/r1?tab=access");
+    expect(within(card).queryByText(/build-0[23]/)).not.toBeInTheDocument(); // another project's, and a revoked one
+    expect(within(card).getByRole("link", { name: "Work alone up to dev" })).toHaveAttribute("href", "/projects/p1/autonomy");
+    expect(within(card).getByText("Paused")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "bob, alice" })).toHaveAttribute("href", "/projects/p1/members");
+  });
+
+  it("says that no machine may work in the project and leads to them", async () => {
+    setup();
+    server.use(http.get("/api/runners", () => json([])));
+    await renderApp("/projects/p1");
+    expect(await screen.findByRole("link", { name: "No machine may work here yet: choose one" })).toHaveAttribute("href", "/machines");
   });
 
   it("offers every section as a tab to the Owner and the reading ones to a member", async () => {
     setup();
     const first = await renderApp("/projects/p1");
     expect(await screen.findByRole("tablist", { name: "Project sections" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Risk policy", "AI agents"]);
+    expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker", "Autonomy", "Risk policy", "AI agents"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     first.unmount();
 
@@ -100,9 +146,9 @@ describe("project page (KIN-160)", () => {
     await renderApp("/projects/p1");
     await screen.findByRole("tablist", { name: "Project sections" });
     expect(tabNames()).toEqual(["Overview", "Members", "Repositories & YouTrack", "Tracker"]);
-    // Without access to the repository registry the counter is left out rather than shown as zero.
-    await waitFor(() => expect(stat("Members")).toBe("2"));
-    expect(screen.queryByText("Repositories", { selector: "dt" })).not.toBeInTheDocument();
+    // What only those who manage the project may read is left out rather than shown as empty.
+    const card = await screen.findByRole("region", { name: "What is set up" });
+    expect(within(card).getAllByRole("term").map((x) => x.textContent)).toEqual(["Members"]);
   });
 
   it("opens a tab from a deep link, links each tab and moves focus to the section heading", async () => {
@@ -133,12 +179,12 @@ describe("project page (KIN-160)", () => {
   it("shows the project's KPIs and recent tasks on the overview", async () => {
     setup();
     const { container } = await renderApp("/projects/p1");
-    const overview = await screen.findByRole("region", { name: "Overview" });
+    const overview = await screen.findByRole("tabpanel", { name: "Overview" });
     expect(await within(overview).findByRole("link", { name: "Fix VAT rounding" })).toHaveAttribute("href", "/tasks/t1");
     expect(within(overview).getByText("Awaiting approval", { selector: "dt" })).toBeInTheDocument();
     expect(within(overview).getByText("Failed", { selector: "dt" })).toBeInTheDocument();
     expect(within(overview).getByText("1 hr 30 min")).toBeInTheDocument();
-    expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1");
+    expect(within(overview).getByRole("link", { name: "All tasks of this project" })).toHaveAttribute("href", "/tasks?projectId=p1&state=all");
     await expectAccessible(container);
   });
 
@@ -146,65 +192,63 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1/repositories");
     const youtrack = await screen.findByRole("region", { name: "YouTrack" });
-    expect(await within(youtrack).findByLabelText("YouTrack project")).toHaveValue("KIN");
+    expect(await within(youtrack).findByText("KIN")).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Repositories" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
-    expect(screen.getAllByLabelText("YouTrack project")).toHaveLength(1);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument(); // KIN-315: every form opens from its button
     expect(primaryOverflow(container)).toEqual([]);
     await expectAccessible(container);
   });
 
+  const tracker = async () => {
+    const form = await screen.findByRole("form", { name: "Board settings" });
+    return { form, key: within(form).getByLabelText("Project key") };
+  };
+
   it("makes Save primary only with unsaved changes and keeps it in a sticky footer", async () => {
     setup();
-    const { container } = await renderApp("/projects/p1/risk-policy");
-    const section = await screen.findByRole("region", { name: "Risk policy" });
-    const save = await within(section).findByRole("button", { name: "Save risk policy" });
+    const { container } = await renderApp("/projects/p1/tracker");
+    const { form, key } = await tracker();
+    const save = within(form).getByRole("button", { name: "Save board settings" });
     expect(save).not.toHaveClass("primary");
-    expect(save.closest(".form-footer")).toHaveClass("sticky");
-    expect(within(section).queryByText("Unsaved changes")).not.toBeInTheDocument();
+    expect(within(form).queryByText("Unsaved changes")).not.toBeInTheDocument();
 
-    const user = userEvent.setup();
-    await fill(user, within(section).getByLabelText("Paths: patterns"), "\nbilling/**");
-    expect(within(section).getByText("Unsaved changes")).toBeInTheDocument();
+    await fill(userEvent.setup(), key, "2");
+    expect(within(form).getByText("Unsaved changes")).toBeInTheDocument();
     expect(save).toHaveClass("primary");
+    expect(save.closest(".form-footer")).toHaveClass("sticky");
     expect(primaryOverflow(container)).toEqual([]);
-
-    await user.click(save);
-    await expectStatus("Risk policy saved.");
-    await waitFor(() => expect(within(section).queryByText("Unsaved changes")).not.toBeInTheDocument());
   });
 
   it("asks before unsaved changes are lost on a tab change or a link", async () => {
     setup();
-    await renderApp("/projects/p1/risk-policy");
-    const section = await screen.findByRole("region", { name: "Risk policy" });
+    await renderApp("/projects/p1/tracker");
+    const { key } = await tracker();
     const user = userEvent.setup();
-    const paths = await within(section).findByLabelText("Paths: patterns");
-    await fill(user, paths, "\nbilling/**");
+    await fill(user, key, "2");
+    const typed = (key as HTMLInputElement).value;
+    const answer = (button: string) =>
+      user.click(within(screen.getByRole("alertdialog", { name: "Discard unsaved changes?" })).getByRole("button", { name: button }));
 
     await user.click(screen.getByRole("tab", { name: "Members" }));
-    let dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });
-    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
-    expect(screen.getByRole("tab", { name: "Risk policy" })).toHaveAttribute("aria-selected", "true");
-    expect(within(section).getByLabelText("Paths: patterns")).toHaveValue("**/auth/**\nbilling/**");
+    await answer("Keep editing");
+    expect(screen.getByRole("tab", { name: "Tracker" })).toHaveAttribute("aria-selected", "true");
+    expect(key).toHaveValue(typed);
 
     // The arrow keys ask too; until the change is confirmed focus does not move to a tab that is not selected.
-    screen.getByRole("tab", { name: "Risk policy" }).focus();
+    screen.getByRole("tab", { name: "Tracker" }).focus();
     await user.keyboard("{ArrowRight}");
-    dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });
-    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
-    expect(screen.getByRole("tab", { name: "AI agents" })).not.toHaveFocus();
-    expect(screen.getByRole("tab", { name: "Risk policy" })).toHaveAttribute("aria-selected", "true");
+    await answer("Keep editing");
+    expect(screen.getByRole("tab", { name: "Autonomy" })).not.toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Tracker" })).toHaveAttribute("aria-selected", "true");
 
     // A link elsewhere in the app (the sidebar) is held back the same way.
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Tasks" }));
-    dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });
-    await user.click(within(dialog).getByRole("button", { name: "Keep editing" }));
+    await answer("Keep editing");
     expect(screen.getByRole("heading", { level: 1, name: "Web" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Members" }));
-    dialog = screen.getByRole("alertdialog", { name: "Discard unsaved changes?" });
-    await user.click(within(dialog).getByRole("button", { name: "Discard changes" }));
+    await answer("Discard changes");
     expect(screen.getByRole("tab", { name: "Members" })).toHaveAttribute("aria-selected", "true");
 
     // Clean again: switching tabs asks nothing.
@@ -214,7 +258,7 @@ describe("project page (KIN-160)", () => {
 
   it("has one primary action at most on every tab", async () => {
     setup();
-    for (const tab of ["", "/members", "/repositories", "/risk-policy", "/agents"]) {
+    for (const tab of ["", "/members", "/repositories", "/autonomy", "/risk-policy", "/agents"]) {
       const { container, unmount } = await renderApp(`/projects/p1${tab}`);
       await screen.findByRole("tablist", { name: "Project sections" });
       await waitFor(() => expect(screen.queryByText("Loading…")).not.toBeInTheDocument());
@@ -227,11 +271,11 @@ describe("project page (KIN-160)", () => {
     setup();
     await renderApp("/projects/p1");
     const links = [
-      await screen.findByRole("link", { name: "Back to projects" }),
+      await screen.findByRole("link", { name: "Projects" }),
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");
-    const css = readFileSync(join(process.cwd(), "src/styles.css"), "utf8");
+    const css = baseCss();
     expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
   });
 
@@ -239,8 +283,8 @@ describe("project page (KIN-160)", () => {
     setup();
     const { container } = await renderApp("/projects/p1", "ru");
     expect(await screen.findByRole("tablist", { name: "Разделы проекта" })).toBeInTheDocument();
-    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Политика риска", "ИИ-агенты"]);
-    await waitFor(() => expect(stat("Активные задачи", "Проект кратко")).toBe("2"));
+    expect(tabNames()).toEqual(["Обзор", "Участники", "Репозитории и YouTrack", "Трекер", "Самостоятельность", "Политика риска", "ИИ-агенты"]);
+    await waitFor(() => expect(stat("В работе", "Проект кратко")).toBe("1"));
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);
   });

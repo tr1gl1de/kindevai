@@ -242,7 +242,7 @@ func issueCols(desc bool) string {
 		d = "i.description"
 	}
 	return `i.id, i.project_id, i.number, i.column_id, i.rank, i.title, ` + d + `, i.priority, i.assignee, i.estimate_minutes,
-	  i.blocked_note, COALESCE(i.created_by, ''), i.created_at, i.updated_at, i.version,
+	  i.blocked_note, i.repository, COALESCE(i.created_by, ''), i.created_at, i.updated_at, i.version,
 	  COALESCE((SELECT group_concat(label_id) FROM tracker_issue_labels l WHERE l.issue_id = i.id), '')`
 }
 
@@ -253,7 +253,7 @@ func scanIssue(s scanner) (domain.Issue, error) {
 	var rank, prio, assignee, created, updated, labels string
 	var est sql.NullInt64
 	if err := s.Scan(&i.ID, &i.ProjectID, &i.Number, &i.ColumnID, &rank, &i.Title, &i.Description, &prio, &assignee,
-		&est, &i.BlockedNote, &i.CreatedBy, &created, &updated, &i.Version, &labels); err != nil {
+		&est, &i.BlockedNote, &i.Repository, &i.CreatedBy, &created, &updated, &i.Version, &labels); err != nil {
 		return domain.Issue{}, err
 	}
 	i.Rank, i.Priority, i.Assignee = domain.Rank(rank), domain.Priority(prio), domain.Assignee(assignee)
@@ -335,10 +335,10 @@ func nullUser(id string) any {
 // CreateIssue inserts a card with version 1.
 func (r *Repository) CreateIssue(ctx context.Context, i *domain.Issue) error {
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, description,
-		priority, assignee, estimate_minutes, blocked_note, created_by, created_at, updated_at, version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		priority, assignee, estimate_minutes, blocked_note, repository, created_by, created_at, updated_at, version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
 		i.ID, i.ProjectID, i.Number, i.ColumnID, string(i.Rank), i.Title, i.Description, string(i.Priority),
-		string(i.Assignee), estimateArg(i.EstimateMinutes), i.BlockedNote, nullUser(i.CreatedBy), ts(i.CreatedAt),
+		string(i.Assignee), estimateArg(i.EstimateMinutes), i.BlockedNote, i.Repository, nullUser(i.CreatedBy), ts(i.CreatedAt),
 		ts(i.UpdatedAt))
 	if db.IsUniqueViolation(err) {
 		return domain.ErrConflict
@@ -366,10 +366,10 @@ func (r *Repository) setLabels(ctx context.Context, issueID string, labels []str
 // SaveIssue updates a card if its version is still i.Version (else domain.ErrConflict) and advances the version.
 func (r *Repository) SaveIssue(ctx context.Context, i *domain.Issue) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `UPDATE tracker_issues SET column_id = ?, rank = ?, title = ?, description = ?,
-		priority = ?, assignee = ?, estimate_minutes = ?, blocked_note = ?, updated_at = ?, version = version + 1
+		priority = ?, assignee = ?, estimate_minutes = ?, blocked_note = ?, repository = ?, updated_at = ?, version = version + 1
 		WHERE id = ? AND version = ?`,
 		i.ColumnID, string(i.Rank), i.Title, i.Description, string(i.Priority), string(i.Assignee),
-		estimateArg(i.EstimateMinutes), i.BlockedNote, ts(i.UpdatedAt), i.ID, i.Version)
+		estimateArg(i.EstimateMinutes), i.BlockedNote, i.Repository, ts(i.UpdatedAt), i.ID, i.Version)
 	if err != nil {
 		return fmt.Errorf("saving card: %w", err)
 	}

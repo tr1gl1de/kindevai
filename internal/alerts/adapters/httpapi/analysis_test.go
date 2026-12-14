@@ -48,7 +48,7 @@ func TestAnalysisTaskAPI(t *testing.T) {
 	if err := json.Unmarshal(body, &p); code != 200 || err != nil {
 		t.Fatalf("preview = %d %s", code, body)
 	}
-	if !strings.HasPrefix(p.Summary, "Разобрать алерт") || strings.Contains(p.Description, "s3cr3t") || !p.Configured ||
+	if !strings.HasPrefix(p.Summary, "Разобрать сбой") || strings.Contains(p.Description, "s3cr3t") || !p.Configured ||
 		len(p.Targets) != 1 || p.Targets[0].YouTrackProject != "ALPHA" || p.Task != nil {
 		t.Fatalf("preview = %+v", p)
 	}

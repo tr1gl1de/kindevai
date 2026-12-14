@@ -9,12 +9,14 @@ import { Card } from "../../ui/Card";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
-import { EmptyState, ErrorState, FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
+import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
 import { Meter, meterTone } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { Toolbar } from "../../ui/Toolbar";
 import { StepUpDialog } from "../identity/StepUpDialog";
@@ -47,7 +49,9 @@ export function GHRunnerPage() {
   const { id = "" } = useParams();
   const runner = useGHRunner(id);
   const back = { to: "/github-runners", label: t("ghRunners.back") };
-  if (runner.isPending) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
+  // The reason's text quotes the server's policy: the page waits for it, so the text does not push the rest (KIN-271).
+  const loading = useFirstLoad(runner, useResourcePolicy(runner.data?.nodeId ?? "", !!runner.data?.reason));
+  if (runner.isPending || loading) return <PageSkeleton back={back} title={t("ghRunners.title")} />;
   if (isApiError(runner.error, "not_found")) {
     return <PageError title={t("ghRunners.title")} back={back} message={t("ghRunners.notFound")} />;
   }
@@ -64,16 +68,18 @@ function RunnerView({ r }: { r: GHRunner }) {
   const server = names.get(r.nodeId);
   return (
     <>
-      <p className="breadcrumbs">
-        <Link to="/github-runners">{t("ghRunners.back")}</Link>
-      </p>
-      <div className="page-head page-head-badges">
-        <PageHeading>{r.name}</PageHeading>
-        <StateBadge state={r.actual} />
-        <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
-          {t(`ghRunners.registration_${r.registration}`)}
-        </Badge>
-      </div>
+      <PageHeader
+        back={{ to: "/github-runners", label: t("ghRunners.back") }}
+        title={r.name}
+        status={
+          <>
+            <StateBadge state={r.actual} />
+            <Badge tone={r.registration === "registered" ? "success" : r.registration === "lost" ? "danger" : "neutral"}>
+              {t(`ghRunners.registration_${r.registration}`)}
+            </Badge>
+          </>
+        }
+      />
       <p className="muted gh-summary">
         <Name>{r.repository}</Name> · <Name>{server ?? t("ghRunners.unknownServer")}</Name> ·{" "}
         {t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}
@@ -88,7 +94,7 @@ function RunnerView({ r }: { r: GHRunner }) {
           <DescriptionList
             items={[
               { label: t("ghRunners.colRepo"), value: <Name>{r.repository}</Name> },
-              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/servers/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
+              { label: t("ghRunners.colServer"), value: server ? <Link className="gh-tap" to={`/machines/${encodeURIComponent(r.nodeId)}`}>{server}</Link> : t("ghRunners.unknownServer") },
               {
                 label: t("ghRunners.colLabels"),
                 value: r.labels.length ? (

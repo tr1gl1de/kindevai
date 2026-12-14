@@ -6,7 +6,7 @@ import { StorageMeter } from "./StorageMeter";
 import "./runners.css";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18). The
-// dashboard's compact block and the usage lines the Storage page shares with it; the page's sections stay in
+// usage and drop lines of the Storage page; the Overview shares the drops (KIN-273). The page's sections stay in
 // OutputStorage.tsx, which loads with that page (KIN-190: first-visit JS).
 
 const badgeLevel = { ok: "ok", high: "high", full: "critical" } as const;
@@ -37,18 +37,4 @@ export function Drops({ o }: { o: RunnerOutputStorage }) {
     return <p className="muted">{t("storageOutput.droppedRecently", { count: o.droppedEvents, hours: o.dropsWindowHours, date })}</p>;
   }
   return null;
-}
-
-/** Compact block of the dashboard's Storage card. */
-export function OutputStorageSummary({ o }: { o: RunnerOutputStorage }) {
-  const { t } = useTranslation();
-  return (
-    <div className={`volume output-storage state-${o.state}`}>
-      <p className="volume-head">
-        <span className="volume-role">{t("storageOutput.title")}</span>
-      </p>
-      <Usage o={o} />
-      <Drops o={o} />
-    </div>
-  );
 }

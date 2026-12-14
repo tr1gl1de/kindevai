@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func validCLIStatus() protocol.CLIStatus {
 // silent instead of being disconnected for an unknown type.
 func TestAuthorizedGrantsCLIStatusOnlyWhenHandled(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, opts{messages: CLIStatusMessages(&app.CLIStatuses{Now: time.Now}, nil)})
+	e := newEnv(t, opts{messages: CLIStatusMessages(&app.CLIStatuses{Now: time.Now}, nil, nil)})
 	e.approve(t)
 	if _, a := e.connect(t); !slices.Equal(a.Capabilities, []string{protocol.GrantCLIStatus}) {
 		t.Fatalf("authorized %+v", a)
@@ -35,7 +36,7 @@ func TestAuthorizedGrantsCLIStatusOnlyWhenHandled(t *testing.T) {
 func TestCLIStatusReachesTheStoreAndInvalidOnesAreDropped(t *testing.T) {
 	t.Parallel()
 	store := &app.CLIStatuses{Now: time.Now}
-	e := newEnv(t, opts{messages: CLIStatusMessages(store, nil)})
+	e := newEnv(t, opts{messages: CLIStatusMessages(store, nil, nil)})
 	e.approve(t)
 	c, _ := e.connect(t)
 	bad := validCLIStatus()
@@ -53,7 +54,7 @@ func TestCLIStatusReachesTheStoreAndInvalidOnesAreDropped(t *testing.T) {
 func TestCLIStatusOfANewerRunner(t *testing.T) {
 	t.Parallel()
 	store := &app.CLIStatuses{Now: time.Now}
-	e := newEnv(t, opts{messages: CLIStatusMessages(store, nil)})
+	e := newEnv(t, opts{messages: CLIStatusMessages(store, nil, nil)})
 	e.approve(t)
 	c, _ := e.connect(t)
 	st := validCLIStatus()
@@ -66,5 +67,27 @@ func TestCLIStatusOfANewerRunner(t *testing.T) {
 	if r.Status.Layout != protocol.LayoutCustom || r.Status.CLIs[0].Login != protocol.LoginUnknown ||
 		r.Status.CLIs[1].Login != protocol.LoginSignedIn {
 		t.Fatalf("stored %+v", r.Status)
+	}
+}
+
+type installRec struct{ got chan protocol.CLIInstallState }
+
+func (r installRec) Observe(_ context.Context, _ string, s protocol.CLIInstallState) error {
+	r.got <- s
+	return nil
+}
+
+// KIN-290: an install in the status reaches its observer, with a code this Control Plane knows.
+func TestCLIStatusCarriesTheInstall(t *testing.T) {
+	t.Parallel()
+	rec := installRec{make(chan protocol.CLIInstallState, 1)}
+	e := newEnv(t, opts{messages: CLIStatusMessages(&app.CLIStatuses{Now: time.Now}, rec, nil)})
+	e.approve(t)
+	c, _ := e.connect(t)
+	st := validCLIStatus()
+	st.Install = &protocol.CLIInstallState{RequestID: "q1", CLI: "codex", Phase: protocol.InstallFailed, Code: "brand_new", At: "2026-12-12T10:00:00Z"}
+	send(t, c, protocol.TypeCLIStatus, st)
+	if got := <-rec.got; got.RequestID != "q1" || got.Code != protocol.InstallErrInternal {
+		t.Fatalf("%+v", got)
 	}
 }

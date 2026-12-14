@@ -6,7 +6,7 @@ import type { CLIUsageSnapshot, Runner, RunnerUsage } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 
-// KIN-143: CLI usage limits on the runner page and in the runners list (Owner).
+// KIN-143: CLI usage limits on the runner page and in the machines list (Owner).
 const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 const runner: Runner = {
   id: "r1", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "wsl-box", os: "linux", arch: "amd64",
@@ -44,7 +44,7 @@ function ownerServer(snapshots: CLIUsageSnapshot[]) {
 describe("CLI limits on the runner page (KIN-143)", () => {
   it("shows a card per CLI with an accessible bar per window, reset time, badge, source and age", async () => {
     ownerServer([claude, codex]);
-    const { container } = await renderApp("/runners/r1");
+    const { container } = await renderApp("/machines/r1?tab=limits");
     const card = await screen.findByRole("region", { name: "CLI limits" });
     const cc = await within(card).findByRole("region", { name: "Claude Code" });
     const five = within(cc).getByRole("progressbar", { name: "5-hour" });
@@ -70,7 +70,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
 
   it("explains an empty state", async () => {
     ownerServer([]);
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=limits");
     const card = await screen.findByRole("region", { name: "CLI limits" });
     expect(await within(card).findByRole("heading", { name: "No limit data yet — it appears after the next run" })).toBeInTheDocument();
   });
@@ -84,12 +84,12 @@ describe("CLI limits on the runner page (KIN-143)", () => {
         return calls === 1 ? json({ clis: ["claude", "codex"] }, 202) : apiError(429, "refresh_too_soon");
       }),
     );
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=limits");
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Refresh" });
-    expect(button).toHaveAccessibleDescription("Asks the runner for fresh numbers, at most once in 5 min per CLI.");
+    expect(button).toHaveAccessibleDescription("Asks the machine for fresh numbers, at most once in 5 min per CLI.");
     await user.click(button);
-    await expectStatus("Refresh requested. New numbers arrive with the runner's next heartbeat.");
+    await expectStatus("Refresh requested. New numbers arrive with the machine's next heartbeat.");
     expect(await screen.findByText("Refresh available in 5 min")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeDisabled();
     expect(calls).toBe(1);
@@ -102,7 +102,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
         new Response(JSON.stringify({ error: "refresh_too_soon" }), { status: 429, headers: { "Retry-After": "125", "Content-Type": "application/json" } }),
       ),
     );
-    await renderApp("/runners/r1");
+    await renderApp("/machines/r1?tab=limits");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Refresh" }));
     expect(await screen.findByText("Refresh available in 3 min")).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
 
   it("speaks Russian", async () => {
     ownerServer([claude]);
-    await renderApp("/runners/r1", "ru");
+    await renderApp("/machines/r1?tab=limits", "ru");
     const card = await screen.findByRole("region", { name: "Лимиты CLI" });
     expect(await within(card).findByRole("progressbar", { name: "5 часов" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^68\s%$/));
     expect(within(card).getByText("Почти исчерпан")).toBeInTheDocument();
@@ -120,7 +120,7 @@ describe("CLI limits on the runner page (KIN-143)", () => {
   });
 });
 
-describe("CLI limits in the runners list (KIN-143)", () => {
+describe("CLI limits in the machines list (KIN-143)", () => {
   it("shows the highest fresh window as a small bar with its figure; no data reads as such", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -129,8 +129,8 @@ describe("CLI limits in the runners list (KIN-143)", () => {
         json([{ ...runner, usage: [claude, codex] }, { ...runner, id: "r2", hostname: "mac-mini", usage: [] }]),
       ),
     );
-    await renderApp("/runners");
-    await screen.findByRole("heading", { level: 1, name: "Runners" });
+    await renderApp("/machines");
+    await screen.findByRole("heading", { level: 1, name: "Machines" });
     const main = screen.getByRole("main");
     const row = (await within(main).findByRole("link", { name: "wsl-box" })).closest("tr")!;
     const bar = within(row).getByRole("progressbar", { name: "Highest CLI limit: Weekly · Opus of Claude Code" });
@@ -148,8 +148,8 @@ describe("CLI limits in the runners list (KIN-143)", () => {
       http.get("/api/runners/enrollment-tokens", () => json([])),
       http.get("/api/runners", () => json([{ ...runner, usage: [calm, rejected] }])),
     );
-    await renderApp("/runners");
-    await screen.findByRole("heading", { level: 1, name: "Runners" });
+    await renderApp("/machines");
+    await screen.findByRole("heading", { level: 1, name: "Machines" });
     const main = screen.getByRole("main");
     const row = (await within(main).findByRole("link", { name: "wsl-box" })).closest("tr")!;
     expect(within(row).getByRole("progressbar", { name: /of Codex$/ })).toHaveAttribute("aria-valuetext", "100%");

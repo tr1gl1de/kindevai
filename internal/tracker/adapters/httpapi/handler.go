@@ -181,6 +181,7 @@ func (h *Handler) board(w http.ResponseWriter, r *http.Request) {
 			t = &ts
 		}
 		v := cardView(i, i.Key(b.Settings.Key).String(), b.BlockedBy[i.ID], t, b.Names)
+		v.Blocks = b.Blocks[i.ID]
 		v.Blockers = cardBlockers(b.Blockers[i.ID])
 		out.Issues = append(out.Issues, v)
 	}
@@ -219,7 +220,7 @@ func cardView(i domain.Issue, key string, blockedBy []string, t *app.TaskSummary
 	}
 	v := IssueCardView{ID: i.ID, Key: key, Number: i.Number, ColumnID: i.ColumnID, Rank: string(i.Rank), Title: i.Title,
 		Priority: string(i.Priority), Assignee: string(i.Assignee), AssigneeName: names[i.Assignee.UserID()],
-		LabelIDs: labels, EstimateMinutes: i.EstimateMinutes, BlockedNote: i.BlockedNote, BlockedBy: blockedBy,
+		LabelIDs: labels, EstimateMinutes: i.EstimateMinutes, BlockedNote: i.BlockedNote, Repository: i.Repository, BlockedBy: blockedBy,
 		UpdatedAt: i.UpdatedAt, Version: i.Version}
 	if t != nil {
 		v.Task = &IssueTaskView{ID: t.TaskID, State: t.State, BlockReason: t.BlockReason}
@@ -244,7 +245,8 @@ func (h *Handler) createIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := h.Service.CreateIssue(r.Context(), a, app.CreateIssue{ProjectID: r.PathValue("id"), ColumnID: in.ColumnID,
 		Input: domain.IssueInput{Title: in.Title, Description: in.Description, Priority: domain.Priority(in.Priority),
-			Assignee: domain.Assignee(in.Assignee), Labels: in.LabelIDs, EstimateMinutes: in.EstimateMinutes}})
+			Assignee: domain.Assignee(in.Assignee), Labels: in.LabelIDs, EstimateMinutes: in.EstimateMinutes,
+			Repository: in.Repository}})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -291,7 +293,7 @@ func (h *Handler) patchIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := h.Service.PatchIssue(r.Context(), a, r.PathValue("key"), app.IssuePatch{Version: in.Version,
 		Title: in.Title, Description: in.Description, Priority: in.Priority, Assignee: in.Assignee, Labels: in.LabelIDs,
-		EstimateMinutes: in.EstimateMinutes, BlockedNote: in.BlockedNote})
+		EstimateMinutes: in.EstimateMinutes, BlockedNote: in.BlockedNote, Repository: in.Repository})
 	if err != nil {
 		h.fail(w, err)
 		return

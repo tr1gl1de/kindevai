@@ -10,6 +10,7 @@ import type {
 } from "../../../api/types";
 import { apiError, json, owner, server } from "../../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../../test/render";
+import { stubViewport } from "../../../test/viewport";
 import { issueFixture, settingsFixture } from "./fixtures";
 
 const member: Me = { id: "u2", login: "anna.k", role: "user", mustChangePassword: false };
@@ -155,7 +156,7 @@ describe("reading a card", () => {
       "Assignee: Unassigned → anna.k",
       "Created the card",
     ]);
-    expect(screen.getByRole("link", { name: "Board" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link", { name: "Board", current: "page" })[0]).toHaveAttribute("aria-current", "page");
     await expectAccessible(container);
   });
 
@@ -181,6 +182,19 @@ describe("reading a card", () => {
     server.use(http.get("/api/issues/DEMO-404", () => apiError(404, "not_found")));
     await renderApp("/issues/DEMO-404");
     expect(await screen.findByText("This card does not exist, or you cannot see its project.")).toBeInTheDocument();
+  });
+});
+
+describe("the repository to start in (KIN-325)", () => {
+  it("is chosen on the card of a project with several repositories, in Russian too", async () => {
+    const { sent } = setup({ issue: { repository: "acme/gone" } });
+    server.use(http.get("/api/projects/p1/repositories", () => json({ repositories: [{ name: "acme/api" }, { name: "acme/web", role: "frontend" }] })));
+    await open("ru");
+    const field = await screen.findByLabelText("Начать с репозитория");
+    await waitFor(() => expect(within(field).getAllByRole("option").map((o) => o.textContent)).toEqual(["По умолчанию: acme/api", "acme/api", "acme/web · Фронтенд", "acme/gone"]));
+    expect(field).toHaveValue("acme/gone"); // it left the project; nothing changes it but a person
+    await userEvent.selectOptions(field, "acme/web");
+    await waitFor(() => expect(sent.patches[0]).toMatchObject({ repository: "acme/web" }));
   });
 });
 
@@ -377,7 +391,28 @@ describe("comments", () => {
     await waitFor(() => expect(mine).toHaveTextContent("Mine, better"));
     expect(sent.comments).toEqual([["m1", "Mine, better"]]);
     expect(within(screen.getByRole("listitem", { name: "Comment by ivan.p" })).queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete card" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^More actions/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the head of the card (KIN-278)", () => {
+  it("shows the agent task's state and that other cards hold it", async () => {
+    setup({ issue: { task: { id: "t3", state: "RUNNING" }, links: [blocker], blockedBy: ["DEMO-9"] } });
+    await open();
+    const head = within(document.querySelector<HTMLElement>(".issue-page .page-head")!);
+    expect(head.getByText("Running")).toBeInTheDocument();
+    expect(head.getByText("Blocked")).toBeInTheDocument();
+  });
+
+  it("leaves the context panel closed: what it would show is beside the description already", async () => {
+    const restore = stubViewport(1440);
+    try {
+      setup();
+      await open();
+      expect(screen.getByRole("button", { name: "Context panel" })).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -476,7 +511,7 @@ describe("Run with agent", () => {
     setup({ issue: { task: { id: "t3", state: "BLOCKED", blockReason: "runner" } }, blockers: [held({ kind: "no_runner", action: "add_runner", where: { href: "/runners" } })] });
     await open("ru");
     const agent = (await screen.findByRole("heading", { level: 3, name: "Что держит" })).parentElement!;
-    expect(within(agent).getByRole("link", { name: "Открыть раннеры" })).toHaveAttribute("href", "/runners");
+    expect(within(agent).getByRole("link", { name: "Открыть машины" })).toHaveAttribute("href", "/runners");
   });
 
   it("the Owner may run a blocked card after a confirmation that names the blockers", async () => {
@@ -602,7 +637,9 @@ describe("deleting", () => {
     const { sent } = setup();
     server.use(http.delete("/api/issues/DEMO-5", () => apiError(409, "active_task"), { once: true }));
     await open();
-    await user.click(screen.getByRole("button", { name: "Delete card" }));
+    const more = screen.getByRole("button", { name: "More actions for DEMO-5" });
+    await user.click(more);
+    await user.click(screen.getByRole("menuitem", { name: "Delete card" }));
     const dialog = screen.getByRole("alertdialog", { name: "Delete DEMO-5?" });
     await user.click(within(dialog).getByRole("button", { name: "Delete card" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("The agent is still working on this card.");

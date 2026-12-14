@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router";
 import { isApiError } from "../../../api/client";
-import type { BoardColumn } from "../../../api/types";
+import type { BoardColumn, IssueCard } from "../../../api/types";
 import { Button } from "../../../ui/Button";
 import { errorMessage } from "../../../ui/errors";
 import { useNotify } from "../../../ui/notify";
@@ -14,10 +15,16 @@ const MAX_TITLE = 200;
  * Quick create at the foot of a column: "Add card" opens a one-field form; Enter creates the card in this column and
  * keeps the form open for the next one, Escape closes it. Errors stay next to the field with the text kept.
  */
-export function QuickCreate({ projectId, column }: { projectId: string; column: BoardColumn }) {
+export function QuickCreate({ projectId, column, onCreated }: {
+  projectId: string;
+  column: BoardColumn;
+  /** Right before the board is read again with the new card. */
+  onCreated: (card: IssueCard) => void;
+}) {
   const { t } = useTranslation();
   const notify = useNotify();
-  const create = useCreateIssue(projectId);
+  const navigate = useNavigate();
+  const create = useCreateIssue(projectId, onCreated);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
@@ -47,7 +54,9 @@ export function QuickCreate({ projectId, column }: { projectId: string; column: 
       {
         onSuccess: (card) => {
           setTitle("");
-          notify(t("board.created", { key: card.key, column: name }));
+          notify(t("board.created", { key: card.key, column: name }), {
+            action: { label: t("board.openCreated"), run: () => void navigate(`/issues/${encodeURIComponent(card.key)}`) },
+          });
           input.current?.focus();
         },
         onError: (err) => {

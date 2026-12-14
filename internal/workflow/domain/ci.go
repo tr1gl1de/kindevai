@@ -86,6 +86,10 @@ const (
 // waiting forever: a repository without CI is never merged automatically (KIN-105).
 const NoCIBlockAfter = 30 * time.Minute
 
+// NoCIMergeAfter is how long a head must have had no check run before the project's autonomy may merge it without CI
+// (KIN-291): CI that is only slow to start gets the time to appear.
+const NoCIMergeAfter = 10 * time.Minute
+
 // RecordCI stores the CI result of head; a result of another head than the artifact's current one, or of an
 // artifact whose pull request is not open, is ignored. It reports whether the artifact changed.
 func (a *GitArtifact) RecordCI(head string, st CIState, detail string, now time.Time) bool {
@@ -117,6 +121,7 @@ func (a *GitArtifact) recordCI(head string, st CIState, detail string, noChecks 
 		return false
 	}
 	a.CI, a.CIHeadSHA, a.CIDetail, a.NoChecksSince, a.CIWaivedHead, a.UpdatedAt = st, head, detail, since, waived, now
+	a.CIWaivedByPolicy = a.CIWaivedByPolicy && waived != ""
 	return true
 }
 
@@ -172,8 +177,26 @@ func (a *GitArtifact) WaiveCI(now time.Time) error {
 		return fmt.Errorf("%s has CI (%s) on %s: merge without CI is only for a head with no check runs: %w",
 			a.Branch, ciName(a.CI), a.HeadSHA, ErrInvalidTransition)
 	}
-	a.CIWaivedHead, a.UpdatedAt = a.HeadSHA, now
+	a.CIWaivedHead, a.CIWaivedByPolicy, a.UpdatedAt = a.HeadSHA, false, now
 	return nil
+}
+
+// WaiveCIByPolicy is WaiveCI by the project's autonomy (KIN-291), under the same conditions.
+func (a *GitArtifact) WaiveCIByPolicy(now time.Time) error {
+	if err := a.WaiveCI(now); err != nil {
+		return err
+	}
+	a.CIWaivedByPolicy = true
+	return nil
+}
+
+// DropPolicyWaiver takes the autonomy's waiver back; the Owner's own stays. It reports whether there was one.
+func (a *GitArtifact) DropPolicyWaiver(now time.Time) bool {
+	if !a.CIWaivedByPolicy {
+		return false
+	}
+	a.CIWaivedHead, a.CIWaivedByPolicy, a.UpdatedAt = "", false, now
+	return true
 }
 
 func ciName(s CIState) string {
@@ -223,6 +246,14 @@ func (a *GitArtifact) Merged(sha string, now time.Time) {
 // MergeFailed records why the merge was refused.
 func (a *GitArtifact) MergeFailed(reason string, now time.Time) {
 	a.Merge, a.MergeError, a.UpdatedAt = MergeFailed, reasonText(reason), now
+}
+
+// HeldFor is how long the gate has held the merge for exactly this reason.
+func (a *GitArtifact) HeldFor(why string, now time.Time) time.Duration {
+	if a.Merge != MergeWaiting || a.MergeError != reasonText(why) {
+		return 0
+	}
+	return now.Sub(a.UpdatedAt)
 }
 
 // NextMerge is the artifact of an execution's change set (in order) to merge next: the first one not merged yet,

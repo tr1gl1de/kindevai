@@ -46,6 +46,8 @@ type Config struct {
 	// Env is extra KEY=VALUE variables set by the operator (e.g. a proxy on the host, CODEX_HOME). Nothing else of
 	// the runner's environment (where Control Plane secrets may live) is inherited.
 	Env []string
+	// ProxyEnv are the proxy variables of the runner's service (ProxyVars, KIN-289), for a CLI outside the sandbox.
+	ProxyEnv []string
 	// MaxLine bounds one output line kept for parsing (longer lines are passed through but not parsed);
 	// DefaultMaxLine when zero.
 	MaxLine int
@@ -93,7 +95,7 @@ func (a *Adapter) Command(req domain.AgentRequest, p domain.Permissions) (Comman
 }
 
 func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Command, error) {
-	env, err := a.env()
+	env, err := a.env(req.Confined)
 	if err != nil {
 		return Command{}, err
 	}
@@ -152,13 +154,19 @@ func openPrompt(name string) (*os.File, error) {
 	return f, nil
 }
 
-// env is the CLI's whole environment: operator variables, the dialect's, then the fixed base (which wins).
-func (a *Adapter) env() ([]string, error) {
+// env is the CLI's whole environment: operator variables, the dialect's, then the fixed base (which wins), and outside
+// the sandbox (confined) the host's proxy.
+func (a *Adapter) env(confined bool) ([]string, error) {
 	login, _, err := a.Dialect.LoginEnv(a.Config.Home)
 	if err != nil {
 		return nil, err
 	}
-	return a.baseEnv(login), nil
+	env := a.baseEnv(login)
+	if confined {
+		return env, nil
+	}
+	p, _ := a.HostProxy() // unreadable CLI settings fail the address check (Exit), not a run without it
+	return append(env, p.env()...), nil
 }
 
 // baseEnv is env with the given login variables.

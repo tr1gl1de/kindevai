@@ -49,6 +49,8 @@ export async function smallTouchTargets(page: Page, min = TAP): Promise<SmallTar
     };
     const out: { target: string; width: number; height: number }[] = [];
     for (const el of Array.from(document.querySelectorAll(sel))) {
+      // The gallery draws the pressed state, which is a little smaller; a target is measured at rest (KIN-333).
+      if ((el as HTMLElement).dataset.show === "active") continue;
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none" || (el as HTMLElement).inert) continue;
       if ((el as HTMLInputElement).type === "hidden" || el.closest("[hidden], [inert]")) continue;

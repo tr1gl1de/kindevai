@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
@@ -11,8 +11,10 @@ import type {
   Integrations,
   ProjectIntegrations,
   ProjectRepository,
+  RepositoryChange,
   RepositoryRequest,
   YouTrackConnection,
+  YouTrackProjects,
   YouTrackRequest,
 } from "../../api/types";
 
@@ -148,12 +150,45 @@ export function useSyncRepository(id: string) {
   });
 }
 
+/** Asks the platform to create the repository's missing integration branch on GitHub (KIN-308), then to read it again. */
+export function useCreateBranch(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (repo: ProjectRepository) =>
+      api<ProjectRepository>("POST", `${projectPath(id)}/repositories/${encodeURIComponent(repo.id)}/branch`, { branch: repo.integrationBranch }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
+  });
+}
+
+const youtrackProjectsKey = ["integrations", "youtrack-projects"] as const;
+const youtrackProjectsPath = "/api/integrations/youtrack/projects";
+
+/** The YouTrack projects to choose from (KIN-322); polls while they are being read. */
+export function useYouTrackProjects(query: string) {
+  return useQuery({
+    queryKey: [...youtrackProjectsKey, query],
+    queryFn: ({ signal }) => api<YouTrackProjects>("GET", `${youtrackProjectsPath}?query=${encodeURIComponent(query)}`, undefined, signal),
+    placeholderData: keepPreviousData, // the list does not blink while the search changes
+    refetchInterval: (q) => (q.state.data?.check.status === "pending" ? CHECK_POLL_MS : false),
+  });
+}
+
+/** Has the server read the projects from YouTrack again. */
+export function useRefreshYouTrackProjects() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<YouTrackProjects>("POST", `${youtrackProjectsPath}/refresh`),
+    onSettled: () => qc.invalidateQueries({ queryKey: youtrackProjectsKey }),
+  });
+}
+
 export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (shortName: string) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, { shortName }),
     onSuccess: (pi) => {
       qc.setQueryData(keys.project(id), pi);
+      void qc.invalidateQueries({ queryKey: youtrackProjectsKey }); // which projects are taken
       // KIN-248: a new link makes YouTrack the project's tracker; the intake status shows the link.
       return Promise.all([qc.invalidateQueries({ queryKey: trackerSettingsKey(id) }), qc.invalidateQueries({ queryKey: ["integrations", "intake", "project", id] })]);
     },
@@ -165,19 +200,31 @@ function invalidateRepositories(qc: QueryClient, id: string) {
   return Promise.all([qc.invalidateQueries({ queryKey: keys.project(id) }), qc.invalidateQueries({ queryKey: ["setup-guide"] })]);
 }
 
-export function useAddRepository(id: string) {
+/** Registers several repositories, all or none (KIN-324); an error's body names the one in the way (`repository`). */
+export function useAddRepositories(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: RepositoryRequest) => api<ProjectRepository>("POST", `${projectPath(id)}/repositories`, req),
+    mutationFn: (repositories: RepositoryRequest[]) =>
+      api<{ repositories: ProjectRepository[] }>("POST", `${projectPath(id)}/repositories/batch`, { repositories }),
     onSuccess: () => invalidateRepositories(qc, id),
+  });
+}
+
+/** Registers one in a project that may have been created a moment ago (the setup guide, KIN-282). */
+export function useRegisterRepository() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, ...req }: RepositoryRequest & { projectId: string }) =>
+      api<ProjectRepository>("POST", `${projectPath(projectId)}/repositories`, req),
+    onSuccess: (_, { projectId }) => invalidateRepositories(qc, projectId),
   });
 }
 
 export function useUpdateRepository(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ repoId, integrationBranch, testCommand }: { repoId: string; integrationBranch: string; testCommand?: string }) =>
-      api<ProjectRepository>("PUT", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`, { integrationBranch, testCommand }),
+    mutationFn: ({ repoId, ...change }: RepositoryChange & { repoId: string }) =>
+      api<ProjectRepository>("PUT", `${projectPath(id)}/repositories/${encodeURIComponent(repoId)}`, change),
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(id) }),
   });
 }

@@ -41,7 +41,7 @@ func TestReviewLoopThroughTheRunnerChannel(t *testing.T) {
 	if _, err := cp.inst.DB.ExecContext(ctx, "UPDATE project_repositories SET test_command = 'make test' WHERE id = 'r1'"); err != nil {
 		t.Fatal(err)
 	}
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
 	if err != nil {
 		t.Fatal(err)
 	}

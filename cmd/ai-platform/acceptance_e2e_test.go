@@ -56,7 +56,8 @@ type acceptGitHub struct {
 	pr          map[string]any
 	merges      []string // "<sha> <merge_method>"
 	requests    []string
-	protected   []string // requests naming main or master
+	protected   []string       // requests naming main or master
+	release     map[string]any // KIN-292: the open pull request dev → main
 }
 
 func (f *acceptGitHub) set(fn func(f *acceptGitHub)) {
@@ -98,6 +99,18 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"protected": true})
 	case strings.HasPrefix(route, "GET /repos/acme/app/rules/branches/"):
 		reply(200, []any{map[string]any{"type": "pull_request"}})
+	case route == "GET /repos/acme/app/pulls" && r.URL.Query().Get("base") == "main":
+		if f.release == nil {
+			reply(200, []any{})
+			return
+		}
+		reply(200, []any{f.release})
+	case route == "GET /repos/acme/app/compare/main...dev":
+		reply(200, map[string]any{"ahead_by": 2, "commits": []any{map[string]any{"sha": acceptHead}, map[string]any{"sha": acceptMergeSHA}}})
+	case route == "POST /repos/acme/app/pulls" && strings.Contains(string(body), `"base":"main"`):
+		_ = json.Unmarshal(body, &f.release)
+		f.release["number"], f.release["html_url"], f.release["base"] = 40, "https://github.com/acme/app/pull/40", map[string]any{"ref": "main"}
+		reply(201, f.release)
 	case route == "GET /repos/acme/app/pulls":
 		if f.pr == nil || f.pr["state"] != "open" {
 			reply(200, []any{})
@@ -109,7 +122,7 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(body, &in)
 		if f.pr == nil {
 			f.pr = map[string]any{"number": acceptPR, "html_url": "https://github.com/acme/app/pull/12", "state": "open",
-				"merged": false, "head": map[string]any{"ref": in.Head, "sha": acceptHead}, "base": map[string]any{"ref": in.Base}}
+				"merged": false, "mergeable_state": "clean", "head": map[string]any{"ref": in.Head, "sha": acceptHead}, "base": map[string]any{"ref": in.Base}}
 		}
 		reply(201, f.pr)
 	case route == "GET /repos/acme/app/commits/"+acceptHead+"/check-runs":
@@ -118,6 +131,8 @@ func (f *acceptGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			run = map[string]any{"name": "ci", "status": "completed", "conclusion": f.conclusion}
 		}
 		reply(200, map[string]any{"total_count": 1, "check_runs": []any{run}})
+	case route == "GET /repos/acme/app/commits/dev/check-runs": // KIN-291: dev has CI of its own
+		reply(200, map[string]any{"total_count": 1, "check_runs": []any{map[string]any{"name": "ci", "status": "completed", "conclusion": "success"}}})
 	case route == "GET /repos/acme/app/pulls/"+strconv.Itoa(acceptPR) && f.pr != nil:
 		reply(200, f.pr)
 	case route == "PUT /repos/acme/app/pulls/"+strconv.Itoa(acceptPR)+"/merge" && f.pr != nil:
@@ -235,6 +250,7 @@ type acceptanceEnv struct {
 	msg      *messagingModule
 	start    func()         // starts the outbox and inbox dispatchers
 	api      *http.ServeMux // the tracker's routes: boards, cards, runs, blockers (KIN-253)
+	trk      *trackerModule
 }
 
 func newAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
@@ -265,7 +281,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
 	wirePlanner(apv.Workflow, inst, msg, integ)
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)
-	wireCI(apv.Workflow, apv.Approvals, msg, integ.GitHub)
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)
 	wireWriteBack(apv.Workflow, inst, msg, integ, "https://ai.example.com")
 	// The built-in tracker, as serve wires it: YouTrack tasks go the same way with it (KIN-253).
 	identity, err := newIdentity(t.Context(), inst, audit, msg.Outbox, logger)
@@ -298,7 +314,7 @@ func newStoppedAcceptanceEnv(t *testing.T, ytDownFor int) *acceptanceEnv {
 		t.Fatal(err)
 	}
 	start := func() { t.Cleanup(msg.start(ctx)) } // stops before inst.Close (cleanups are last in, first out)
-	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api}
+	return &acceptanceEnv{cp: cp, integ: integ, gh: gh, yt: yt, runnerID: runnerID, other: other, pool: pool, msg: msg, start: start, api: api, trk: trk}
 }
 
 // enrollRunner enrolls one more runner on a seeded Control Plane and approves it for projects.

@@ -60,3 +60,17 @@ func TestDiffPlansListsAddedAndRemovedItems(t *testing.T) {
 		t.Fatalf("reordered scope differs: %+v", d)
 	}
 }
+
+// KIN-325: a new reason to touch a repository is a change the Owner sees.
+func TestDiffShowsChangedReasons(t *testing.T) {
+	t.Parallel()
+	prev := PlanSnapshot{Repositories: []RepositorySnapshot{{Name: "acme/api", Why: "New endpoint"}, {Name: "acme/web"}}}
+	cur := PlanSnapshot{Repositories: []RepositorySnapshot{{Name: "acme/api", Why: "New endpoint and table"}, {Name: "acme/web"}}}
+	cs := DiffPlans(prev, cur)
+	if len(cs) != 1 || cs[0].Field != "repositories" || len(cs[0].Added) != 1 || cs[0].Added[0] != "acme/api: New endpoint and table" {
+		t.Fatalf("changes %+v", cs)
+	}
+	if cs := DiffPlans(cur, cur); len(cs) != 0 {
+		t.Fatalf("no change, yet %+v", cs)
+	}
+}

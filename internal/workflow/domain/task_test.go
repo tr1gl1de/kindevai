@@ -198,7 +198,7 @@ func TestAcceptPlanRoutesByRisk(t *testing.T) {
 	}
 	for _, tt := range tests {
 		task := Task{ID: "t", State: TaskAnalyzing}
-		if err := task.AcceptPlan(1, tt.risk, t0); err != nil || task.State != tt.want || task.PlanRevision != 1 {
+		if err := task.AcceptPlan(1, tt.risk, tt.risk.RequiresApproval(), t0); err != nil || task.State != tt.want || task.PlanRevision != 1 {
 			t.Errorf("%s: err %v, task %+v", tt.risk, err, task)
 		}
 	}
@@ -207,21 +207,21 @@ func TestAcceptPlanRoutesByRisk(t *testing.T) {
 func TestAcceptPlanRevisionFromAChatReplacesTheCurrentOne(t *testing.T) {
 	t.Parallel()
 	task := Task{ID: "t", State: TaskAwaitingApproval, PlanRevision: 1}
-	if err := task.AcceptPlan(2, RiskL3, t0); err != nil || task.State != TaskAwaitingApproval || task.PlanRevision != 2 {
+	if err := task.AcceptPlan(2, RiskL3, RiskL3.RequiresApproval(), t0); err != nil || task.State != TaskAwaitingApproval || task.PlanRevision != 2 {
 		t.Fatalf("err %v, task %+v", err, task)
 	}
-	if err := task.AcceptPlan(3, RiskL1, t0); err != nil || task.State != TaskReady || task.PlanRevision != 3 {
+	if err := task.AcceptPlan(3, RiskL1, RiskL1.RequiresApproval(), t0); err != nil || task.State != TaskReady || task.PlanRevision != 3 {
 		t.Fatalf("err %v, task %+v", err, task)
 	}
-	if err := task.AcceptPlan(3, RiskL1, t0); !errors.Is(err, ErrStaleRevision) {
+	if err := task.AcceptPlan(3, RiskL1, RiskL1.RequiresApproval(), t0); !errors.Is(err, ErrStaleRevision) {
 		t.Fatalf("revision numbers only grow: %v", err)
 	}
-	if err := task.AcceptPlan(4, "L9", t0); err == nil {
+	if err := task.AcceptPlan(4, "L9", false, t0); err == nil {
 		t.Fatal("unknown risk accepted")
 	}
 	for _, s := range []TaskState{TaskCreated, TaskRunning, TaskVerifying, TaskCompleted, TaskBlocked, TaskCancelled} {
 		task := Task{ID: "t", State: s, PlanRevision: 1}
-		if err := task.AcceptPlan(2, RiskL0, t0); !errors.Is(err, ErrInvalidTransition) || task.PlanRevision != 1 {
+		if err := task.AcceptPlan(2, RiskL0, RiskL0.RequiresApproval(), t0); !errors.Is(err, ErrInvalidTransition) || task.PlanRevision != 1 {
 			t.Errorf("%s: accept plan = %v", s, err)
 		}
 	}

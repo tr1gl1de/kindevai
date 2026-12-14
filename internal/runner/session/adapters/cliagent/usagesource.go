@@ -173,6 +173,8 @@ type ClaudeProbe struct {
 	Adapter *Adapter
 	Timeout time.Duration // 60 s when zero
 	Now     func() time.Time
+	// Allowed refuses a probe while the CLI may not use this machine's network (KIN-289); nil: always allowed.
+	Allowed func(ctx context.Context) error
 
 	disabled atomic.Bool
 }
@@ -198,7 +200,12 @@ func (p *ClaudeProbe) Refresh(ctx context.Context) (limits.Snapshot, error) {
 	if !ok {
 		return limits.Snapshot{}, errors.New("claude is not installed")
 	}
-	env, err := a.env()
+	if p.Allowed != nil {
+		if err := p.Allowed(ctx); err != nil {
+			return limits.Snapshot{}, err
+		}
+	}
+	env, err := a.env(false)
 	if err != nil {
 		return limits.Snapshot{}, err
 	}

@@ -33,9 +33,9 @@ the authoritative list of your version.
 | `--runner-output-retention-days` | `KINDEV_RUNNER_OUTPUT_RETENTION_DAYS` | `14` | days runner output is kept after its execution finished |
 | `--runner-event-retention-days` | `KINDEV_RUNNER_EVENT_RETENTION_DAYS` | `30` | days other runner events are kept |
 | `--runner-output-limit-mb` | `KINDEV_RUNNER_OUTPUT_LIMIT_MB` | `1024` | total stored runner output; oldest finished output is evicted first |
-| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | total plan chat attachments; `0` turns uploads off |
-| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | remove a COMPLETED or CANCELLED task's attachment files after this; `0` = with the next sweep |
-| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | remove a FAILED task's attachment files after this (a retry cancels it); `0` = the terminal grace |
+| `--attachments-quota-mb` | `KINDEV_ATTACHMENTS_QUOTA_MB` | `2048` | total files of plan chats and [cards](card.md#limits); `0` turns uploads off |
+| `--attachments-terminal-grace` | `KINDEV_ATTACHMENTS_TERMINAL_GRACE` | `1h` | remove the files of a COMPLETED or CANCELLED task, or of a card in Done, and the task's CLI sessions on the runners after this; `0` = with the next sweep |
+| `--attachments-failed-grace` | `KINDEV_ATTACHMENTS_FAILED_GRACE` | `168h` | remove a FAILED task's attachment files and its CLI sessions on the runners after this (a retry cancels it); `0` = the terminal grace |
 | `--attachments-max-age-days` | `KINDEV_ATTACHMENTS_MAX_AGE_DAYS` | `30` | remove sent attachment files of a task still open after this many days; `0` = off |
 | `--artifacts-quota-mb` | `KINDEV_ARTIFACTS_QUOTA_MB` | `2048` | total agent artifacts; `0` = no quota |
 | `--artifacts-retention-days` | `KINDEV_ARTIFACTS_RETENTION_DAYS` | `0` | delete artifacts older than N days (`0` = keep with their task) |
@@ -66,6 +66,7 @@ the authoritative list of your version.
 | `run` | the daemon |
 | `test-network` | egress check and whether strict egress is available here |
 | `cli-login claude\|codex\|status` | log the AI CLIs in for the runner (`--cli-home`, `--token-file`) |
+| `cli-install claude\|codex` | install Claude Code or Codex for the runner, or update the copy installed this way (`--cli-home`, `--data-dir`) |
 | `version` | print the version |
 
 All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, otherwise
@@ -79,6 +80,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 | `--git-base-url` | `KINDEV_RUNNER_GIT_BASE_URL` | `https://github.com` | where repositories are fetched from; tokens go only to this host |
 | `--workspace-min-free-mib` | — | `2048` | free space needed before a workspace is prepared |
 | `--cli-home` | `KINDEV_RUNNER_CLI_HOME` | the user's `HOME` | dedicated home for CLI logins |
+| `--cli-install` | `KINDEV_RUNNER_CLI_INSTALL` | `on` | [install of Claude Code / Codex from the panel](runners-reference.md#cli-install): `on` or `off` |
 | `--max-parallel-steps` | — | `0` (no limit) | most workflow steps assigned at once |
 | `--measure-space` | — | off | measure space consumers every 6 h (Storage page) |
 | `--usage-probe` | — | off | refresh Claude Code limits with a zero-token `claude -p /usage` |
@@ -93,7 +95,7 @@ All commands take `--data-dir` (default `/var/lib/kindevai-runner` as root, othe
 
 ## Installer (`install.sh`)
 
-See [Installation → Installer options](installation.md#start). `… | sh -s -- --help` prints them for the current
+See [Installation → Installer options](installation-reference.md#variants). `… | sh -s -- --help` prints them for the current
 version.
 
 ## Settings in the Dashboard
@@ -107,4 +109,4 @@ Most behaviour is configured in the UI, stored in the database and audited:
 | **Agents** | CLIs enabled, role routing (planner / implementer / reviewer), emergency stop |
 | **Network** | proxy, expected egress IP, enforcement mode, DNS policy, allowlist |
 | **Settings → Telegram** | bot, Mini App |
-| **Servers → Policies** | governor thresholds, CI budget, schedule, `onBoot` |
+| **Machines** → the machine → **Limits and policy** | governor thresholds, CI budget, schedule, `onBoot` |

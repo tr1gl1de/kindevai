@@ -8,6 +8,12 @@ Select a card's title on the [board](board.md) to open its page. The address end
 **Edit title and description** opens the form. The description is Markdown; **Preview** shows how it will look. Raw HTML
 and images are not shown, only text.
 
+![The card form: 1 title, 2 description, 3 Save](shot:card-edit)
+
+1. **Title**: what should change, in one sentence.
+2. **Description**: the details and the expected result.
+3. **Save**.
+
 Write what should change and how you will know it is done: the agent plans from this text, the latest 20 comments by
 people, the files and the links.
 
@@ -18,9 +24,10 @@ and you choose which one stays.
 
 | Field | Notes |
 |---|---|
-| Column | Change it from the **…** menu. If the agent is working on the card, moving it to Backlog, To do or Done cancels that task; the page asks first. |
+| Column | Change it from the **…** menu. If the agent is working on the card, moving it to Backlog, To do or Done cancels that task; the page asks first. Only the Owner and project admins can do this. |
 | Priority, assignee, labels | A new label becomes available to the whole project. |
 | Estimate | `2h`, `1d 4h`, `30m`. A day is 8 hours, a week is 5 days. |
+| Start in repository | Only in a project with [several repositories](first-project.md#several): the one the agent reads when it plans. Without a choice it is the project's main repository. The plan may still change the others. |
 | Why it is blocked | Shown for a card in a Blocked column, and on the board. |
 
 ## Links
@@ -31,7 +38,11 @@ is enough.
 Two cards cannot wait for each other, directly or through other cards. Such a link is refused, because neither card
 could ever start.
 
-## Run the agent
+Removing a link that blocks a card is recorded in the audit log, because the agent may start on the card afterwards.
+
+## Run the agent { #run-the-agent }
+
+![The Agent panel with the Run with agent button](shot:card-run)
 
 **Run with agent** starts a task for the card. The page shows the task's state as it changes and links to the task
 itself, with its plan, steps and pull requests.
@@ -51,14 +62,38 @@ it is **Run again** and starts a new task. The old ones stay under **Previous ru
 Comments by the agent have an **Agent** badge and a link to their task. You can edit and delete your own comments; the
 Owner and project admins can delete any.
 
-Files are limited to 10 per card, 20 MiB each and 50 MiB together. They are removed some time after the work is done.
+**Files do not stay forever.** The card keeps the file's name, its size and the reason it was removed; the file itself goes:
+
+| When | After |
+|---|---|
+| The agent's task is completed or cancelled, or the card is in Done and no task is running | 1 hour |
+| The agent's task failed | 7 days |
+| In any case, also on the read-only board of a YouTrack project | 30 days |
+
+Keep the originals somewhere else. Whoever runs the server can [change these times](configuration.md).
 
 **History** lists who changed what, the agent included.
+
+To delete the card, open the **…** menu next to its title.
+
+## Limits { #limits }
+
+| What | Limit for one card |
+|---|---|
+| Title | 200 characters |
+| Description | 64 KiB of text |
+| Comments | 2,000, each up to 16 KiB. The agent reads the latest 20 by people |
+| Links | 200, in both directions together |
+| Labels | 20 |
+| Files | 10 at a time, 20 MiB each, 50 MiB together |
+
+At a limit the page says so and nothing is lost: write on in a new card and link it. How often you may change cards is under
+[Board](board.md#limits).
 
 ## Who can do what
 
 | Action | Who |
 |---|---|
-| Edit, move, link, comment, attach files | Every project member |
-| Run the agent, delete the card or any comment | Owner, project admin |
+| Edit, move, link, comment, attach files | Every project member, unless [the board is an archive](board.md#archive) |
+| Run or stop the agent, delete the card or any comment | Owner, project admin |
 | Run a blocked card | Owner |

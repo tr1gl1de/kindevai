@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
-// KIN-266: "Add runner" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
+// KIN-266: "Add machine" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
 // this panel's address, the token copied from the dialog, the machine appearing, its approval, and online. The runner is
 // revoked at the end, so it takes no work from the other flows.
 test.use({ actionTimeout: 15_000, permissions: ["clipboard-read", "clipboard-write"] });
@@ -42,9 +42,9 @@ const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readTe
 
 test("add a runner: copy the command, paste the token, approve, online", async ({ page, baseURL }) => {
   await signIn(page);
-  await page.goto("/runners");
-  await page.getByRole("button", { name: "Add runner" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add runner" });
+  await page.goto("/machines");
+  await page.getByRole("button", { name: "Add machine" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add machine" });
 
   await dialog.getByRole("button", { name: "Copy command" }).click();
   await expect(page.getByText("Copied to the clipboard.")).toBeVisible();
@@ -74,15 +74,26 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   await expect(dialog.locator(".fingerprint")).toHaveText(/SHA256:\S+/.exec(stdout)![0]);
 
   await dialog.getByRole("checkbox").first().check();
-  await dialog.getByRole("button", { name: "Approve runner" }).click();
+  await dialog.getByRole("button", { name: "Approve machine" }).click();
   await expect(dialog.getByText(/is approved\. Waiting/)).toBeVisible();
   // It accepts no project's work and sees no AI CLI or login of the machine the test runs on.
   daemon = spawn(agent, ["run", "--data-dir", data, "--projects", "none"], { stdio: "ignore", env: { HOME: dir, PATH: "/usr/bin:/bin" } });
-  await expect(dialog.getByText(/is online and ready for work/)).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByText(/is online/)).toBeVisible({ timeout: 60_000 });
+  // KIN-289: it gets no AI work until its public IPv4 is confirmed or the check is skipped.
+  await expect(dialog.getByRole("heading", { name: "Public IPv4 for AI" })).toBeVisible();
+  await expect(dialog.getByText(/gets no AI work until you confirm/)).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
+  // KIN-290: the next step is an AI CLI: the runner has none here, and nothing is installed by itself.
+  const clis = dialog.getByRole("region", { name: "AI CLIs" });
+  await expect(clis.getByText("Not installed")).toHaveCount(2, { timeout: 30_000 });
+  await expect(clis.getByRole("button", { name: "Install Claude Code" })).toBeEnabled();
 
-  const href = await dialog.getByRole("link", { name: "Open runner" }).getAttribute("href");
-  const revoked = await page.request.post(`/api${href}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
+  // KIN-275: its page says the same, with the controls at hand.
+  await dialog.getByRole("link", { name: "Open machine" }).click();
+  await expect(page.getByRole("region", { name: /gets no AI work yet: 2 steps left/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm or skip" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
+  const id = new URL(page.url()).pathname.split("/").at(-1)!;
+  const revoked = await page.request.post(`/api/runners/${id}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
   expect(revoked.ok()).toBe(true);
-  await dialog.getByRole("button", { name: "Done" }).click();
-  await expect(dialog).toHaveCount(0);
 });

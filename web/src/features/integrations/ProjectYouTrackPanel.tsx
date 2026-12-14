@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { TextField } from "../../ui/Field";
-import { FormFooter } from "../../ui/FormFooter";
+import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
@@ -13,7 +14,8 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useTrackerSettings } from "../tracker/settings/api";
 import { fieldError } from "./fieldError";
-import { YouTrackLink } from "./ProjectIntegrationsPanel";
+import { useProjectIntegrations } from "./api";
+import { YouTrackBinding } from "./YouTrackBinding";
 import { StateText } from "./IntakeSettingsSection";
 import {
   TASK_STATES,
@@ -30,38 +32,108 @@ import "./integrations.css";
 
 const knownReasons = ["local_tracker", "unknown_user", "not_allowed", "tag_not_allowed", "issue_not_found", "other_project", "invalid_issue", "unavailable"];
 
-/** The project's YouTrack intake for its members: status, "run by issue ID" and why recent issues did (not) become tasks. */
+type Form = "project" | "tag" | "states" | "run";
+
+/**
+ * The project's YouTrack intake for its members: what is set, "run by issue ID" and why recent issues did (not) become
+ * tasks. Each form opens from a button (KIN-315).
+ */
 export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; isOwner: boolean }) {
   const { t, i18n } = useTranslation();
   const data = useProjectYouTrack(project.id);
+  const link = useProjectIntegrations(project.id, isOwner);
+  const [open, setOpen] = useState<Form>();
+  const close = () => setOpen(undefined);
+  const manages = isOwner || project.myRole === "owner" || project.myRole === "project_admin";
+  const change = (form: Form, label: string, text: string = t("intake.change")) => (
+    <Button size="sm" aria-label={label} onClick={() => setOpen(form)}>
+      {text}
+    </Button>
+  );
+  const binding = data.data?.connected ? data.data.binding : null;
   return (
     <Section title={t("intake.projectTitle")}>
-      {isOwner && <YouTrackLink project={project} />}
-      {data.isPending && <Loading />}
+      {(data.isPending || (isOwner && link.isPending)) && <Loading />}
       {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
+      {isOwner && link.isError && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
       {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
-      {data.isSuccess && data.data.connected && !data.data.binding && <p className="muted">{t("intake.notBound")}</p>}
-      {data.isSuccess && data.data.connected && data.data.binding && (
-        <>
-          <LocalTrackerNote project={project} />
-          <p>{t("intake.boundTo", { shortName: data.data.binding.shortName, tag: data.data.binding.triggerTag })}</p>
-          <p aria-live="polite">
-            {t("intake.statusTitle")}: <StateText state={data.data.status} />{" "}
-            <span className="muted">
-              {data.data.lastPolledAt
-                ? t("intake.lastPolled", { date: formatDateTime(data.data.lastPolledAt, i18n.language) })
-                : t("intake.neverPolled")}
-            </span>
-          </p>
-          {isOwner && <TriggerTag key={data.data.binding.triggerTag} project={project} current={data.data.binding.triggerTag} />}
-          <AutoPlan project={project} on={data.data.binding.autoPlan} />
-          {/* Not keyed by the map: a background refetch must not wipe unsaved edits (the form keeps its own values). */}
-          <StateMap project={project} states={data.data.binding.states ?? {}} />
-          <RunIssue project={project} shortName={data.data.binding.shortName} />
-          <Recent data={data.data} />
-        </>
-      )}
+      {data.isSuccess && data.data.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
+      {binding && <LocalTrackerNote project={project} />}
+      <div className="system-rows">
+        {isOwner && link.isSuccess && (
+          <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
+            {link.data.youtrackProject || t("integrations.noYoutrackProject")}
+            {link.data.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: link.data.youtrackProject })}</span>}
+          </Row>
+        )}
+        {data.isSuccess && binding && (
+          <>
+            <Row title={t("intake.triggerTag")} action={isOwner && change("tag", t("intake.changeTag"))}>
+              {t("intake.boundTo", { shortName: binding.shortName, tag: binding.triggerTag })}
+            </Row>
+            <div className="system-row">
+              <p aria-live="polite">
+                {t("intake.statusTitle")}: <StateText state={data.data.status} />{" "}
+                <span className="muted">
+                  {data.data.lastPolledAt
+                    ? t("intake.lastPolled", { date: formatDateTime(data.data.lastPolledAt, i18n.language) })
+                    : t("intake.neverPolled")}
+                </span>
+              </p>
+            </div>
+            <div className="system-row">
+              <AutoPlan project={project} on={binding.autoPlan} canEdit={manages} />
+            </div>
+            <div className="system-row">
+              <States states={binding.states ?? {}} />
+              {manages && change("states", t("intake.changeStates"))}
+            </div>
+            <Row title={t("intake.runTitle")} action={change("run", t("intake.runTitle"), t("intake.run"))}>
+              {t("intake.runHint")}
+            </Row>
+          </>
+        )}
+      </div>
+      {data.isSuccess && binding && <Recent data={data.data} />}
+      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} onDone={close} />}
+      {binding && open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
+      {binding && open === "states" && <StateMap project={project} states={binding.states ?? {}} onDone={close} />}
+      {binding && open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}
     </Section>
+  );
+}
+
+function Row({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="system-row">
+      <div>
+        <p>
+          <strong>{title}</strong>
+        </p>
+        <p className="muted small">{children}</p>
+      </div>
+      {action}
+    </div>
+  );
+}
+
+/** Which YouTrack state a task's state is written as. */
+function States({ states }: { states: Record<string, string> }) {
+  const { t } = useTranslation();
+  const mapped = TASK_STATES.filter((s) => states[s]);
+  return (
+    <div>
+      <h3 className="system-row-title">{t("intake.statesTitle")}</h3>
+      {mapped.length === 0 ? (
+        <p className="muted small">{t("intake.statesNone")}</p>
+      ) : (
+        <ul className="system-row-list">
+          {mapped.map((s) => (
+            <li key={s}>{t("intake.stateMapped", { task: t(`tasks.state_${s}`), youtrack: states[s] ?? "" })}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -80,7 +152,7 @@ function LocalTrackerNote({ project }: { project: Project }) {
   );
 }
 
-function TriggerTag({ project, current }: { project: Project; current: string }) {
+function TriggerTag({ project, current, onDone }: { project: Project; current: string; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveTriggerTag(project.id);
@@ -88,12 +160,12 @@ function TriggerTag({ project, current }: { project: Project; current: string })
   const [tag, setTag] = useState(current);
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     try {
       await save.mutateAsync(tag.trim());
       notify(t("intake.tagSaved"));
+      onDone();
     } catch (err) {
       if (isApiError(err, "validation")) show({ triggerTag: fieldError(t, err.detail) });
       else setFormError(errorMessage(t, err));
@@ -101,8 +173,16 @@ function TriggerTag({ project, current }: { project: Project; current: string })
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("intake.triggerTitle")} className="card form-card inline-form">
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("intake.triggerTitle")}
+      saveLabel={t("intake.saveTag")}
+      size="sm"
+      dirty={tag.trim() !== current}
+      saving={save.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <TextField
         ref={register("triggerTag")}
         label={t("intake.triggerTag")}
@@ -116,18 +196,17 @@ function TriggerTag({ project, current }: { project: Project; current: string })
           clear("triggerTag");
         }}
       />
-      <FormFooter dirty={tag.trim() !== current} saving={save.isPending} label={t("intake.saveTag")} />
-    </form>
+    </FormDialog>
   );
 }
 
 /** KIN-85: whether intake tasks go to the AI planner at once; the Owner and the project admin switch it. */
-function AutoPlan({ project, on }: { project: Project; on: boolean }) {
+function AutoPlan({ project, on, canEdit }: { project: Project; on: boolean; canEdit: boolean }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveAutoPlan(project.id);
   const [formError, setFormError] = useState<string>();
-  if (project.myRole !== "owner" && project.myRole !== "project_admin") {
+  if (!canEdit) {
     return <p className="muted">{on ? t("intake.autoPlanOn") : t("intake.autoPlanOff")}</p>;
   }
 
@@ -142,13 +221,13 @@ function AutoPlan({ project, on }: { project: Project; on: boolean }) {
   }
 
   return (
-    <div className="card form-card inline-form">
+    <div>
       <FormAlert message={formError} />
       <label className="check">
         <input type="checkbox" checked={on} disabled={save.isPending} onChange={(e) => void toggle(e.target.checked)} />
         <span>{t("intake.autoPlan")}</span>
       </label>
-      <p className="muted">{t("intake.autoPlanHint")}</p>
+      <p className="muted small">{t("intake.autoPlanHint")}</p>
     </div>
   );
 }
@@ -162,9 +241,9 @@ function validStateValue(v: string): boolean {
 
 /**
  * KIN-107: which YouTrack state a task's issue is moved to when the task enters a state. The Owner and the project
- * admin edit it; an empty field changes nothing (comments only, the default). Members read the mapped states.
+ * admin edit it; an empty field changes nothing (comments only, the default).
  */
-function StateMap({ project, states }: { project: Project; states: Record<string, string> }) {
+function StateMap({ project, states, onDone }: { project: Project; states: Record<string, string>; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveStateMap(project.id);
@@ -173,26 +252,7 @@ function StateMap({ project, states }: { project: Project; states: Record<string
   const [formError, setFormError] = useState<string>();
   const label = (s: TaskStateName) => t(`tasks.state_${s}`);
 
-  if (project.myRole !== "owner" && project.myRole !== "project_admin") {
-    const mapped = TASK_STATES.filter((s) => states[s]);
-    return (
-      <section aria-labelledby="youtrack-states" className="card form-card inline-form">
-        <h3 id="youtrack-states">{t("intake.statesTitle")}</h3>
-        {mapped.length === 0 ? (
-          <p className="muted">{t("intake.statesNone")}</p>
-        ) : (
-          <ul>
-            {mapped.map((s) => (
-              <li key={s}>{t("intake.stateMapped", { task: label(s), youtrack: states[s] ?? "" })}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    );
-  }
-
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     const out: Record<string, string> = {};
     const bad: Partial<Record<TaskStateName, string>> = {};
@@ -209,6 +269,7 @@ function StateMap({ project, states }: { project: Project; states: Record<string
     try {
       await save.mutateAsync(out);
       notify(t("intake.statesSaved"));
+      onDone();
     } catch (err) {
       if (isApiError(err, "validation")) setFormError(t("intake.stateValueError"));
       else setFormError(errorMessage(t, err));
@@ -216,12 +277,17 @@ function StateMap({ project, states }: { project: Project; states: Record<string
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-labelledby="youtrack-states" aria-describedby="youtrack-states-hint" className="card form-card">
-      <h3 id="youtrack-states">{t("intake.statesTitle")}</h3>
-      <p className="muted" id="youtrack-states-hint">
-        {t("intake.statesHint")}
-      </p>
-      <FormAlert message={formError} />
+    <FormDialog
+      title={t("intake.statesTitle")}
+      saveLabel={t("intake.saveStates")}
+      size="lg"
+      dirty={TASK_STATES.some((s) => (values[s] ?? "").trim() !== (states[s] ?? ""))}
+      saving={save.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
+      <p className="muted">{t("intake.statesHint")}</p>
       <div className="state-map">
         {TASK_STATES.map((s) => (
           <TextField
@@ -240,17 +306,11 @@ function StateMap({ project, states }: { project: Project; states: Record<string
           />
         ))}
       </div>
-      <FormFooter
-        dirty={TASK_STATES.some((s) => (values[s] ?? "").trim() !== (states[s] ?? ""))}
-        saving={save.isPending}
-        label={t("intake.saveStates")}
-        sticky
-      />
-    </form>
+    </FormDialog>
   );
 }
 
-function RunIssue({ project, shortName }: { project: Project; shortName: string }) {
+function RunIssue({ project, shortName, onDone }: { project: Project; shortName: string; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const run = useRunIssue(project.id);
@@ -258,8 +318,7 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
   const [issueId, setIssueId] = useState("");
   const [formError, setFormError] = useState<string>();
 
-  async function onSubmit(ev: FormEvent) {
-    ev.preventDefault();
+  async function submit() {
     setFormError(undefined);
     if (!issueId.trim()) {
       show({ issueId: t("form.required") });
@@ -268,7 +327,7 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
     try {
       const e = await run.mutateAsync(issueId.trim());
       notify(t("intake.runQueued", { issueId: e.issueId }));
-      setIssueId("");
+      onDone();
     } catch (err) {
       if (isApiError(err, "validation")) show({ issueId: fieldError(t, err.detail) });
       else setFormError(errorMessage(t, err));
@@ -276,10 +335,17 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
   }
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-label={t("intake.runTitle")} className="card form-card inline-form">
-      <h3>{t("intake.runTitle")}</h3>
+    <FormDialog
+      title={t("intake.runTitle")}
+      saveLabel={t("intake.run")}
+      size="sm"
+      dirty={issueId.trim() !== ""}
+      saving={run.isPending}
+      error={formError}
+      onSubmit={() => void submit()}
+      onClose={onDone}
+    >
       <p className="muted">{t("intake.runHint")}</p>
-      <FormAlert message={formError} />
       <TextField
         ref={register("issueId")}
         label={t("intake.issueId")}
@@ -294,8 +360,7 @@ function RunIssue({ project, shortName }: { project: Project; shortName: string 
           clear("issueId");
         }}
       />
-      <FormFooter dirty={issueId.trim() !== ""} saving={run.isPending} label={t("intake.run")} track={false} />
-    </form>
+    </FormDialog>
   );
 }
 

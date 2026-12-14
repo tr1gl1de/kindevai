@@ -22,6 +22,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/nettest"
 )
 
 var testKey = sync.OnceValue(func() *rsa.PrivateKey {
@@ -117,7 +118,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !token:
 		w.WriteHeader(http.StatusUnauthorized)
 	case r.URL.Path == "/repos/acme/api":
-		_, _ = io.WriteString(w, `{"full_name":"acme/api","default_branch":"main"}`)
+		_, _ = io.WriteString(w, `{"full_name":"acme/api","default_branch":"main","description":"Orders and payments"}`)
 	case strings.HasPrefix(r.URL.Path, "/repos/acme/api/branches/"):
 		b := strings.TrimPrefix(r.URL.Path, "/repos/acme/api/branches/")
 		if !f.branches[b] {
@@ -162,9 +163,7 @@ func TestCheckApp(t *testing.T) {
 	if res := bad.CheckApp(t.Context(), creds(t)); res.OK || res.Code != "unauthorized" || res.Detail != "HTTP 401" {
 		t.Fatalf("unauthorized: %+v", res)
 	}
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	down := &github.Client{BaseURL: closed.URL, HTTP: &http.Client{Transport: &http.Transport{}}, Now: func() time.Time { return t0 }}
+	down := &github.Client{BaseURL: "http://" + nettest.HoldAddr(t), HTTP: &http.Client{Transport: &http.Transport{}}, Now: func() time.Time { return t0 }}
 	if res := down.CheckApp(t.Context(), creds(t)); res.Code != "unreachable" || strings.Contains(res.Detail, "127.0.0.1") {
 		t.Fatalf("unreachable: %+v", res)
 	}
@@ -174,8 +173,8 @@ func TestReadRepository(t *testing.T) {
 	t.Parallel()
 	f := &fakeGitHub{installed: true, branches: map[string]bool{"main": true, "master": true}, rules: map[string]bool{"master": true}}
 	c, _ := newClient(t, f)
-	res := c.ReadRepository(t.Context(), creds(t), "acme", "api")
-	if !res.OK || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
+	res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev")
+	if !res.OK || !res.State.BranchMissing || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" || res.State.Description != "Orders and payments" {
 		t.Fatalf("read: %+v", res)
 	}
 	st, open := res.State.Protection()
@@ -186,14 +185,14 @@ func TestReadRepository(t *testing.T) {
 		t.Fatal("token in result")
 	}
 
-	f.rules["main"] = true
+	f.rules["main"], f.branches["dev"] = true, true
 	c2, _ := newClient(t, f)
-	if res := c2.ReadRepository(t.Context(), creds(t), "acme", "api"); !res.OK || res.Detail != "protected" {
+	if res := c2.ReadRepository(t.Context(), creds(t), "acme", "api", "dev"); !res.OK || res.State.BranchMissing || res.Detail != "protected" {
 		t.Fatalf("protected: %+v", res)
 	}
 
 	none, _ := newClient(t, &fakeGitHub{})
-	if res := none.ReadRepository(t.Context(), creds(t), "acme", "api"); res.OK || res.Code != "not_installed" {
+	if res := none.ReadRepository(t.Context(), creds(t), "acme", "api", "dev"); res.OK || res.Code != "not_installed" {
 		t.Fatalf("not installed: %+v", res)
 	}
 }
@@ -216,8 +215,8 @@ func TestReadRepositoryWithoutBranchRulesOnThePlan(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			c, _ := newClient(t, &fakeGitHub{installed: true, branches: tc.branches, denyRules: planLimit})
-			res := c.ReadRepository(t.Context(), creds(t), "acme", "api")
-			if !res.OK || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
+			res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev")
+			if !res.OK || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" || res.State.BranchMissing {
 				t.Fatalf("read: %+v", res)
 			}
 			st, open := res.State.Protection()
@@ -239,8 +238,8 @@ func TestReadRepositoryFailsOnOtherRefusals(t *testing.T) {
 		`not json`: "forbidden",
 	} {
 		c, _ := newClient(t, &fakeGitHub{installed: true, branches: map[string]bool{"main": true}, denyRules: body})
-		if res := c.ReadRepository(t.Context(), creds(t), "acme", "api"); res.OK || res.Code != code {
-			t.Errorf("%s: %+v, want %s", body, res, code)
+		if res := c.ReadRepository(t.Context(), creds(t), "acme", "api", "dev"); res.OK || res.Code != code || !strings.HasSuffix(res.Detail, ", step: rules") {
+			t.Errorf("%s: %+v, want %s at the step rules", body, res, code)
 		}
 	}
 }

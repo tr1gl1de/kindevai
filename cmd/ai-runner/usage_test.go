@@ -21,14 +21,14 @@ func TestUsageWiring(t *testing.T) {
 		"claude": {Dialect: cliagent.Claude{}, Config: cliagent.Config{Binary: "/bin/claude", Home: "/home/r"}},
 		"codex":  {Dialect: cliagent.Codex{}, Config: cliagent.Config{Binary: "/bin/codex", Home: "/home/r"}},
 	}}
-	tr := usageTracker(g, false, slog.New(slog.DiscardHandler))
+	tr := usageTracker(g, false, nil, slog.New(slog.DiscardHandler))
 	if _, ok := tr.Refreshers["codex"].(cliagent.CodexRollout); !ok {
 		t.Fatalf("codex refresher %T", tr.Refreshers["codex"])
 	}
 	if tr.Refreshers["claude"] != nil || len(tr.CLIs) != 2 || g.Usage == nil {
 		t.Fatalf("tracker %+v", tr)
 	}
-	if tr = usageTracker(g, true, slog.New(slog.DiscardHandler)); tr.Refreshers["claude"] == nil {
+	if tr = usageTracker(g, true, nil, slog.New(slog.DiscardHandler)); tr.Refreshers["claude"] == nil {
 		t.Fatal("--usage-probe did not enable the probe")
 	}
 }

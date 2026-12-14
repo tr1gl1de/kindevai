@@ -34,7 +34,7 @@ func TestAnalysisDraftDescribesTheAlertInTheRequestedLanguage(t *testing.T) {
 		}
 	}
 	ru := domain.DraftAnalysis(domain.LangRU, a, "Alpha")
-	if ru.Summary != "Разобрать алерт: CI упал на acme/app dev (failure)." {
+	if ru.Summary != "Разобрать сбой: CI упал на acme/app dev (failure)." {
 		t.Fatalf("RU summary = %q", ru.Summary)
 	}
 	for _, want := range []string{"Проект: Alpha", "Повторений: 1", domain.AnalysisMarker("A1")} {

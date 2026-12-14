@@ -10,9 +10,10 @@ import (
 // KIN-231: the runner advertises the command kinds its handlers take; workloads.* only with --ci-workloads.
 func TestAdvertisedCommands(t *testing.T) {
 	t.Parallel()
-	base := advertisedCommands(false, false)
+	base := advertisedCommands(false, false, false)
 	for _, k := range []string{protocol.CommandAssign, protocol.CommandCancel, protocol.CommandConfigUpdate,
-		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune} {
+		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune,
+		protocol.CommandSessionsPurge} {
 		if !slices.Contains(base, k) {
 			t.Errorf("%s not advertised", k)
 		}
@@ -20,7 +21,7 @@ func TestAdvertisedCommands(t *testing.T) {
 	if slices.Contains(base, protocol.CommandWorkloadsApply) || slices.Contains(base, protocol.CommandWorkloadsAction) {
 		t.Errorf("workloads advertised without --ci-workloads: %v", base)
 	}
-	ci := advertisedCommands(true, false)
+	ci := advertisedCommands(true, false, false)
 	if !slices.Contains(ci, protocol.CommandWorkloadsApply) || !slices.Contains(ci, protocol.CommandWorkloadsAction) {
 		t.Errorf("workloads not advertised with --ci-workloads: %v", ci)
 	}
@@ -32,10 +33,10 @@ func TestAdvertisedCommands(t *testing.T) {
 // KIN-232: agent.update is advertised only with --self-update (an update unit exists to run it).
 func TestAdvertisedSelfUpdate(t *testing.T) {
 	t.Parallel()
-	if slices.Contains(advertisedCommands(true, false), protocol.CommandAgentUpdate) {
+	if slices.Contains(advertisedCommands(true, false, false), protocol.CommandAgentUpdate) {
 		t.Fatal("agent.update advertised without --self-update")
 	}
-	kinds := advertisedCommands(false, true)
+	kinds := advertisedCommands(false, true, false)
 	if !slices.Contains(kinds, protocol.CommandAgentUpdate) {
 		t.Fatalf("agent.update not advertised: %v", kinds)
 	}

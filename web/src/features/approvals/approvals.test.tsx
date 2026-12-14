@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
+import { lookAtThePage } from "../../test/time";
 
 const H1 = "1".repeat(64);
 const H2 = "2".repeat(64);
@@ -64,6 +65,29 @@ const detail = (a: Approval, canDecide: boolean, taskState: TaskState = "AWAITIN
 });
 
 describe("approval center (owner)", () => {
+  // KIN-325: above the buttons, because it is part of what is approved.
+  it("says which repositories the plan changes and why before the decision", async () => {
+    const d = detail(exec, true);
+    d.revision.plan.steps.push({ key: "web", title: "Billing page", repository: "acme/web", scope: ["src/billing"], dependsOn: ["backend"], capabilities: [] });
+    d.revision.plan.repositories = [{ repository: "acme/api", why: "Stores the invoices" }, { repository: "acme/web", why: "" }];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    const reasons = (await screen.findByText("Repositories it changes: 2")).nextElementSibling as HTMLElement;
+    expect(reasons).toHaveTextContent("acme/apiStores the invoices");
+    expect(reasons).toHaveTextContent("acme/webBilling page"); // no reason given: its steps
+    const decide = screen.getByRole("button", { name: "Approve revision 2" });
+    expect(reasons.compareDocumentPosition(decide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not list repositories for a plan in one", async () => {
+    const d = detail(exec, true);
+    d.revision.plan.repositories = [{ repository: "acme/api" }];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+    expect(screen.queryByText(/Repositories it changes/)).not.toBeInTheDocument();
+  });
+
   it("lists pending requests, shows why the risk was raised and the revision diff, and approves with a comment", async () => {
     let body: unknown;
     let decided = false;
@@ -83,18 +107,18 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 1, name: "Approvals" })).toBeInTheDocument();
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: /^Approvals/ })).toBeInTheDocument(); // the name carries the waiting count
-    const rows = await screen.findAllByRole("link", { name: "Add billing tables" });
-    expect(rows).toHaveLength(2);
-    const execRow = rows[0]!.closest("tr")!;
-    expect(within(execRow).getByText("Run the plan")).toBeInTheDocument();
-    expect(within(execRow).getByText("L2")).toBeInTheDocument();
-    expect(within(rows[1]!.closest("tr")!).getByText("Merge into dev")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Waiting for you" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Show what waits" });
+    expect(within(nav).getByRole("link", { name: /^Decisions/ })).toHaveAttribute("aria-current", "page"); // the name carries the waiting count
+    // KIN-274: the requests of one task are one entry, each with its own decision.
+    const entry = await screen.findByRole("article", { name: "Add billing tables" });
+    expect(within(entry).getByText("Run the plan")).toBeInTheDocument();
+    expect(within(entry).getAllByText("L2")).toHaveLength(2);
+    expect(within(entry).getByText("Merge into dev")).toBeInTheDocument();
+    expect(within(entry).queryByRole("button")).not.toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(rows[0]!);
+    await user.click(within(entry).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
     expect(screen.getByText(/raised from L1 to L2/i)).toBeInTheDocument();
     expect(screen.getByText("**/migrations/**")).toBeInTheDocument();
@@ -102,9 +126,10 @@ describe("approval center (owner)", () => {
     expect(within(diff).getByText("Billing tables and API")).toBeInTheDocument();
     expect(within(diff).getByText("db/migrations, internal/billing")).toBeInTheDocument();
     const others = screen.getByRole("region", { name: "Other requests for this task" });
-    expect(within(others).getByText("Merge into dev")).toBeInTheDocument();
+    expect(within(others).getByText("Merge into dev, revision 2")).toBeInTheDocument();
     await expectAccessible(container);
 
+    lookAtThePage();
     await fill(user, screen.getByLabelText("Comment"), "migration reviewed");
     await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
     await expectStatus("Approved.");
@@ -134,11 +159,14 @@ describe("approval center (owner)", () => {
     );
     try {
       await renderApp("/approvals/a2", "en", { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" });
-      await screen.findByRole("heading", { level: 2, name: "Your decision" });
+      await screen.findByRole("heading", { level: 3, name: "Your decision" });
       const main = () =>
         postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
       await waitFor(() => expect(main().at(-1)).toMatchObject({ is_visible: true, text: "Approve revision 2" }));
       expect(postEvent.mock.calls.filter(([t]) => t === "web_app_setup_back_button").at(-1)?.[1]).toBe('{"is_visible":true}');
+      const press = () => act(() => host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {}));
+      press(); // KIN-277: meant for what the Main button did before this page
+      lookAtThePage();
       // Two quick presses, before the re-render that disables the button: one decision.
       act(() => {
         host.Telegram?.WebView?.receiveEvent?.("main_button_pressed", {});
@@ -167,6 +195,7 @@ describe("approval center (owner)", () => {
     await renderApp("/approvals/a2");
     const user = userEvent.setup();
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
+    lookAtThePage();
     await user.click(screen.getByRole("button", { name: "Reject revision 2" }));
     const comment = screen.getByLabelText("Comment");
     expect(comment).toHaveAttribute("aria-invalid", "true");
@@ -196,7 +225,9 @@ describe("approval center (owner)", () => {
 
     state = "VERIFYING"; // the page still shows VERIFYING, but the task moved on meanwhile: the server refuses
     await renderApp("/approvals/a3");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Approve revision 2" }));
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await userEvent.setup().click(approve);
     expect(await screen.findByRole("alert")).toHaveTextContent(/not ready/i);
   });
 
@@ -208,11 +239,102 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals/a9");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
-    const files = screen.getByRole("region", { name: "Files beyond the approved scope" });
+    const files = screen.getByRole("list", { name: "Files beyond the approved scope" });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
-    expect(screen.getByText(/step backend changed files/i)).toBeInTheDocument();
+    expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
+  });
+
+  // KIN-277: what is approved stands before the button that approves it; hashes are in the details.
+  it.each([
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности"],
+  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details) => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
+    const { container } = await renderApp("/approvals/a2", lng);
+    const request = await screen.findByRole("region", { name: title });
+    const approve = within(request).getByRole("button", { name: button });
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+    const list = within(request).getByRole("list", { name: files });
+    const facts = [within(request).getByText("Billing tables and API"), within(request).getByText(risk), within(request).getByText(why),
+      ...within(list).getAllByRole("listitem")];
+    expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["db/migrations", "internal/billing"]);
+    for (const fact of facts) {
+      expect(fact.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(fact.closest("details")).toBeNull(); // nothing of it is folded away
+    }
+    expect(request).not.toHaveTextContent(H2.slice(0, 12));
+    expect(within(screen.getByRole("region", { name: details })).getByText(H2)).toBeInTheDocument();
+  });
+
+  it("names a whole-repository scope in words", async () => {
+    const d = detail(exec, true);
+    d.revision.plan.steps[0]!.scope = ["."];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    expect(within(await screen.findByRole("list", { name: "Files the plan may change in acme/api" })).getByText("The whole repository")).toBeInTheDocument();
+  });
+
+  // KIN-277: an approval is a security boundary: only one deliberate press decides, and only once.
+  it("ignores a press that arrives as the buttons appear, and decides once however often they are pressed", async () => {
+    const writes: string[] = [];
+    let answer = () => {};
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => (writes.length === 0 ? json(detail(exec, true)) : apiError(500, "internal"))),
+      http.post("/api/approvals/a2/:what", async ({ params }) => {
+        writes.push(String(params.what));
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json({ ...exec, state: "approved" });
+      }),
+    );
+    await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    await user.click(approve);
+    await user.click(screen.getByRole("button", { name: "Reject revision 2" }));
+    expect(writes).toEqual([]);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    lookAtThePage();
+    await user.tripleClick(approve);
+    await waitFor(() => expect(writes).toEqual(["approve"]));
+    answer();
+    // The page could not be read again after the decision: it is still not offered a second time.
+    expect(await screen.findByText("Your decision is recorded.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /revision 2/ })).not.toBeInTheDocument();
+    expect(writes).toEqual(["approve"]);
+  });
+
+  it("offers no decision when the plan shown is not the one the request is about", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json({ ...detail(exec, true), revision: rev(2, H1, "Another plan", ["."]) })));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no longer current/);
+    expect(screen.queryByRole("button", { name: /revision 2/ })).not.toBeInTheDocument();
+  });
+
+  it("starts afresh on another request: no comment or tap of the last one", async () => {
+    const writes: string[] = [];
+    const next: Approval = { ...integ, planRevision: 2 };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json(detail(exec, true, "VERIFYING"))),
+      http.get("/api/approvals/a3", () => json(detail(next, true, "VERIFYING"))),
+      http.post("/api/approvals/:id/:what", ({ params }) => {
+        writes.push(`${String(params.id)} ${String(params.what)}`);
+        return json(next);
+      }),
+    );
+    await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    await fill(user, await screen.findByLabelText("Comment"), "only for the plan");
+    await user.click(screen.getByRole("link", { name: "Merge into dev, revision 2" }));
+    await screen.findByRole("region", { name: "Merge revision 2 into dev" });
+    expect(screen.getByLabelText("Comment")).toHaveValue("");
+    await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
+    expect(writes).toEqual([]);
   });
 
   it("shows an empty state", async () => {
@@ -253,7 +375,7 @@ describe("approval center in Russian", () => {
   it("translates the list", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals", () => json([exec])));
     await renderApp("/approvals", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Согласования" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Ждут вас" })).toBeInTheDocument();
     expect(await screen.findByText("Выполнение плана")).toBeInTheDocument();
   });
 });
@@ -293,17 +415,20 @@ describe("project risk policy", () => {
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
-    const paths = within(section).getByLabelText("Paths: patterns");
+    expect(within(section).getByText("**/auth/**")).toBeInTheDocument(); // what is set is read without opening the form
+    await user.click(within(section).getByRole("button", { name: "Change the rules" }));
+    const dialog = screen.getByRole("dialog", { name: "Risk policy" });
+    const paths = within(dialog).getByLabelText("Paths: patterns");
     await user.clear(paths);
     await user.type(paths, "billing/**{enter}../x");
-    await user.click(within(section).getByRole("button", { name: "Save risk policy" }));
-    expect(await within(section).findByText(/relative path pattern/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    expect(await within(dialog).findByText(/relative path pattern/i)).toBeInTheDocument();
     expect(paths).toHaveAttribute("aria-invalid", "true");
 
     await user.clear(paths);
     await fill(user, paths, "billing/**");
-    await user.selectOptions(within(section).getByLabelText("Paths: minimum risk"), "L3");
-    await user.click(within(section).getByRole("button", { name: "Save risk policy" }));
+    await user.selectOptions(within(dialog).getByLabelText("Paths: minimum risk"), "L3");
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
     await expectStatus("Risk policy saved.");
     expect((body as { rules: RiskPolicy["rules"] }).rules[0]).toEqual({ category: "paths", risk: "L3", patterns: ["billing/**"] });
   });
@@ -318,7 +443,7 @@ describe("project risk policy", () => {
     const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
     expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
-    expect(within(section).queryByRole("button", { name: "Save risk policy" })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Change the rules" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 });

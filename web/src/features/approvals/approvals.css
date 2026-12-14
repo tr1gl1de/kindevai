@@ -1,7 +1,7 @@
 /* Approval Center (KIN-24): the risk policy rules. */
 .policy-rules {
   display: grid;
-  gap: var(--space);
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
 /* KIN-122: one path pattern per line — monospace, like the patterns in the read-only view. */
@@ -11,4 +11,67 @@
   font-family: var(--font-mono);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
+}
+/* The request page (KIN-277): what is decided, then the decision, in one card. */
+.approval-decision {
+  max-width: var(--width-form);
+  margin-top: var(--space-16);
+}
+.approval-decision h2 {
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
+.approval-summary {
+  margin: 0 0 var(--space-12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-facts {
+  margin: 0;
+}
+.approval-facts dd {
+  overflow-wrap: anywhere;
+}
+.approval-scope + .approval-scope {
+  margin-top: var(--space-8);
+}
+.approval-outcome p {
+  margin: 0 0 var(--space-8);
+  overflow-wrap: anywhere;
+}
+.approval-form {
+  margin-top: var(--space-16);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--border);
+}
+.approval-form h3 {
+  margin: 0 0 var(--space-4);
+}
+.approval-form > p {
+  margin: 0 0 var(--space-12);
+}
+.approval-steps {
+  display: grid;
+  gap: var(--space-16);
+  margin: 0 0 var(--space-16);
+  padding-left: var(--space-24);
+  overflow-wrap: anywhere;
+}
+.approval-steps h3 {
+  margin: 0;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.approval-steps p {
+  margin: 0 0 var(--space-4);
+}
+/* On a phone the label stands over its value, so that paths get the whole width. */
+@media (max-width: 767.98px) {
+  .approval-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .approval-facts dd {
+    margin-bottom: var(--space-8);
+  }
 }

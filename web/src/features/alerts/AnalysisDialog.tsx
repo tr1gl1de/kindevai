@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Alert, AlertAnalysisTask } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { ExternalLink } from "../../ui/ExternalLink";
+import { SelectField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
@@ -12,9 +14,7 @@ export function AnalysisStatus({ task }: { task: AlertAnalysisTask }) {
   const { t } = useTranslation();
   if (task.issueId && task.issueUrl && /^https?:\/\//i.test(task.issueUrl)) {
     return (
-      <a href={task.issueUrl} target="_blank" rel="noopener noreferrer">
-        {t("alerts.analysisIssue", { issue: task.issueId })}
-      </a>
+      <ExternalLink href={task.issueUrl}>{t("alerts.analysisIssue", { issue: task.issueId })}</ExternalLink>
     );
   }
   if (task.failure) {
@@ -33,7 +33,6 @@ export function AnalysisDialog({ alert, onClose }: { alert: Alert; onClose: () =
   const preview = useAnalysisPreview(alert.id, lang);
   const suggest = useSuggestAnalysis();
   const notify = useNotify();
-  const selectId = useId();
   const [picked, setTarget] = useState<string>();
   const [error, setError] = useState<string>();
   const targets = preview.data?.targets ?? [];
@@ -72,19 +71,13 @@ export function AnalysisDialog({ alert, onClose }: { alert: Alert; onClose: () =
         ) : targets.length === 0 ? (
           <FormAlert message={t("alerts.analysisNoTarget")} />
         ) : (
-          <p>
-            <label htmlFor={selectId}>{t("alerts.analysisTarget")}</label>{" "}
-            <select id={selectId} value={target ?? ""} onChange={(e) => setTarget(e.target.value)}>
-              {targets.map((x) => (
-                <option key={x.projectId} value={x.projectId}>
-                  {t("alerts.analysisTargetOption", {
-                    project: x.projectName,
-                    youtrack: x.youtrackProject,
-                  })}
-                </option>
-              ))}
-            </select>
-          </p>
+          <SelectField label={t("alerts.analysisTarget")} value={target ?? ""} onChange={(e) => setTarget(e.target.value)}>
+            {targets.map((x) => (
+              <option key={x.projectId} value={x.projectId}>
+                {t("alerts.analysisTargetOption", { project: x.projectName, youtrack: x.youtrackProject })}
+              </option>
+            ))}
+          </SelectField>
         )}
         <h3>{t("alerts.analysisSummary")}</h3>
         <p className="draft">{d.summary}</p>

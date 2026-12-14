@@ -286,8 +286,7 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
     await page.goto("/approvals");
     await settle(page);
     await page.waitForTimeout(1200);
-    await press(page, page.getByRole("row").filter({ hasText: "Drop the legacy CSV exporter" }).filter({ hasText: "Run the plan" })
-      .getByRole("link").first());
+    await press(page, page.getByRole("link", { name: "Review and decide (Run the plan: Drop the legacy CSV exporter)" }));
     await settle(page);
     await page.waitForTimeout(1500);
     await press(page, page.getByRole("button", { name: /^Approve revision/ }));

@@ -595,7 +595,7 @@ func TestCLIUsageLimitHitNotifiesTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	sent := f.out.sent(t)
-	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "claude on runner r1 has used up its five_hour limit window") {
+	if len(sent) != 1 || sent[0].ChatID != 100 || !strings.Contains(sent[0].Text, "claude on machine r1 has used up its five_hour limit window") {
 		t.Fatalf("sent = %+v", sent)
 	}
 }

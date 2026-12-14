@@ -60,7 +60,7 @@ func parseNullTS(s sql.NullString) (*time.Time, error) {
 type scanner interface{ Scan(dest ...any) error }
 
 const taskCols = `id, project_id, title, youtrack_issue, state, block_reason, blocked_from, reason, plan_revision,
-	created_by, created_at, updated_at, local_issue_id, blocked_at, version`
+	created_by, created_at, updated_at, local_issue_id, blocked_at, version, repository`
 
 // taskSelect reads a task with its local card's key (KIN-242): the key "<KEY>-<n>" is derived from the tracker's
 // card number and project key, both immutable once the card exists, so it is read, never stored with the task.
@@ -72,7 +72,7 @@ func scanTask(row scanner) (domain.Task, error) {
 	var issue, blockReason, blockedFrom, createdBy, localIssue, blockedAt, localKey sql.NullString
 	var created, updated string
 	err := row.Scan(&t.ID, &t.ProjectID, &t.Title, &issue, &t.State, &blockReason, &blockedFrom, &t.Reason.Detail,
-		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &localKey)
+		&t.PlanRevision, &createdBy, &created, &updated, &localIssue, &blockedAt, &t.Version, &t.Repository, &localKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, domain.ErrNotFound
 	}
@@ -106,10 +106,10 @@ func blockedAt(t time.Time) any {
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
 		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
-		blockedAt(t.BlockedAt))
+		blockedAt(t.BlockedAt), t.Repository)
 	switch {
 	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
 		strings.Contains(err.Error(), "local_issue_id")):
@@ -157,9 +157,9 @@ func (r *Repository) TaskByIssue(ctx context.Context, projectID, youtrackIssue s
 // SaveTask writes the task's mutable fields if its version is unchanged and increments the version.
 func (r *Repository) SaveTask(ctx context.Context, t *domain.Task) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE tasks SET title = ?, state = ?, block_reason = ?, blocked_from = ?,
-		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, version = version + 1 WHERE id = ? AND version = ?`,
+		reason = ?, plan_revision = ?, updated_at = ?, blocked_at = ?, repository = ?, version = version + 1 WHERE id = ? AND version = ?`,
 		t.Title, t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom), t.Reason.Detail, t.PlanRevision,
-		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.ID, t.Version)
+		ts(t.UpdatedAt), blockedAt(t.BlockedAt), t.Repository, t.ID, t.Version)
 	if err := oneRow(res, err, "saving task"); err != nil {
 		return err
 	}
@@ -793,17 +793,19 @@ func attemptJSON(a domain.Attempt) (sql.NullString, string, error) {
 func (r *Repository) SaveArtifact(ctx context.Context, a domain.GitArtifact) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO change_set_artifacts(execution_id, repository, branch,
 		task_id, step_id, base_sha, head_sha, state, pr_number, pr_url, pr_base, error, ci_state, ci_head_sha, ci_detail,
-		ci_no_checks_since, ci_waived_head, merge_state, merge_sha, merge_error, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ci_no_checks_since, ci_waived_head, ci_waived_by_policy, merge_state, merge_sha, merge_error, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(execution_id, repository, branch) DO UPDATE SET step_id = excluded.step_id,
 		base_sha = excluded.base_sha, head_sha = excluded.head_sha, state = excluded.state, pr_number = excluded.pr_number,
 		pr_url = excluded.pr_url, pr_base = excluded.pr_base, error = excluded.error, ci_state = excluded.ci_state,
 		ci_head_sha = excluded.ci_head_sha, ci_detail = excluded.ci_detail,
 		ci_no_checks_since = excluded.ci_no_checks_since, ci_waived_head = excluded.ci_waived_head,
+		ci_waived_by_policy = excluded.ci_waived_by_policy,
 		merge_state = excluded.merge_state,
 		merge_sha = excluded.merge_sha, merge_error = excluded.merge_error, updated_at = excluded.updated_at`,
 		a.ExecutionID, a.Repository, a.Branch, a.TaskID, a.StepID, a.BaseSHA, a.HeadSHA, a.State, max(a.PRNumber, 0),
-		a.PRURL, a.PRBase, a.Error, a.CI, a.CIHeadSHA, a.CIDetail, optTS(a.NoChecksSince), a.CIWaivedHead, a.Merge, a.MergeSHA, a.MergeError, ts(a.CreatedAt),
+		a.PRURL, a.PRBase, a.Error, a.CI, a.CIHeadSHA, a.CIDetail, optTS(a.NoChecksSince), a.CIWaivedHead, a.CIWaivedByPolicy,
+		a.Merge, a.MergeSHA, a.MergeError, ts(a.CreatedAt),
 		ts(a.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("saving the change set artifact: %w", err)
@@ -812,14 +814,15 @@ func (r *Repository) SaveArtifact(ctx context.Context, a domain.GitArtifact) err
 }
 
 const artifactCols = `execution_id, repository, branch, task_id, step_id, base_sha, head_sha, state, pr_number, pr_url,
-	pr_base, error, ci_state, ci_head_sha, ci_detail, ci_no_checks_since, ci_waived_head, merge_state, merge_sha,
-	merge_error, created_at, updated_at`
+	pr_base, error, ci_state, ci_head_sha, ci_detail, ci_no_checks_since, ci_waived_head, ci_waived_by_policy, merge_state,
+	merge_sha, merge_error, created_at, updated_at`
 
 func scanArtifact(row scanner) (domain.GitArtifact, error) {
 	var a domain.GitArtifact
 	var created, updated, noChecks string
 	if err := row.Scan(&a.ExecutionID, &a.Repository, &a.Branch, &a.TaskID, &a.StepID, &a.BaseSHA, &a.HeadSHA, &a.State,
-		&a.PRNumber, &a.PRURL, &a.PRBase, &a.Error, &a.CI, &a.CIHeadSHA, &a.CIDetail, &noChecks, &a.CIWaivedHead, &a.Merge, &a.MergeSHA, &a.MergeError,
+		&a.PRNumber, &a.PRURL, &a.PRBase, &a.Error, &a.CI, &a.CIHeadSHA, &a.CIDetail, &noChecks, &a.CIWaivedHead,
+		&a.CIWaivedByPolicy, &a.Merge, &a.MergeSHA, &a.MergeError,
 		&created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, domain.ErrNotFound
@@ -863,6 +866,17 @@ func (r *Repository) TaskArtifacts(ctx context.Context, taskID string) ([]domain
 func (r *Repository) BranchArtifacts(ctx context.Context, repository, branch string) ([]domain.GitArtifact, error) {
 	return r.artifacts(ctx, `SELECT `+artifactCols+` FROM change_set_artifacts
 		WHERE repository = ? AND branch = ? ORDER BY created_at`, repository, branch)
+}
+
+// MergedArtifacts implements app.ChangeSets (KIN-292).
+func (r *Repository) MergedArtifacts(ctx context.Context, repository string, commits []string) ([]domain.GitArtifact, error) {
+	b, err := json.Marshal(commits)
+	if err != nil {
+		return nil, err
+	}
+	return r.artifacts(ctx, `SELECT `+artifactCols+` FROM change_set_artifacts
+		WHERE repository = ? AND merge_state = 'merged' AND merge_sha <> '' AND merge_sha IN (SELECT value FROM json_each(?))
+		ORDER BY updated_at, execution_id`, repository, string(b))
 }
 
 // VerifyingArtifacts implements app.ChangeSets (KIN-37): the open, unmerged artifacts of VERIFYING tasks and of

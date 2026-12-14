@@ -1,35 +1,58 @@
-/* Project page (KIN-160): the header's counters and the overview's indicators as tiles. */
+/* Project page (KIN-160, KIN-315): the overview's numbers as tiles, then what is set beside the latest tasks. */
 .project-slug {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
+  display: flex;
+  gap: var(--space-12);
+  margin: var(--space-4) 0 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }
-.project-stats .details,
+.project-overview {
+  display: grid;
+  gap: var(--space-16);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  margin-top: var(--space-16);
+}
+.project-overview > * {
+  min-width: 0;
+  margin: 0;
+}
+.project-overview > .project-kpis {
+  grid-column: 1 / -1;
+}
+.project-setup .details {
+  align-items: center;
+}
+.project-setup dd {
+  overflow-wrap: anywhere;
+}
+.project-machines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-16);
+}
 .project-kpis .details {
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: 12px;
-  margin: var(--space) 0;
+  gap: var(--space-12);
+  margin: 0;
 }
-.project-stats .details-row,
 .project-kpis .details-row {
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  gap: 2px;
-  padding: 12px 16px;
+  gap: var(--hairline);
+  padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
-.project-stats dt,
 .project-kpis dt {
   font-weight: 400;
   color: var(--muted);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-.project-stats dd,
 .project-kpis dd {
   margin: 0;
   font-weight: 700;
@@ -38,7 +61,7 @@
   font-variant-numeric: tabular-nums;
 }
 .project-tabs {
-  margin-top: var(--space);
+  margin-top: var(--space-16);
 }
 /* KIN-245: "Open board" right after the role, at the far end of the heading row. */
 @media (min-width: 768px) {

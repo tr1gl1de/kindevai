@@ -1,6 +1,6 @@
 /**
  * KIN-174: the catalogue keys a first visit needs (app shell, sign-in, Mini App sign-in, Overview, context panel and
- * the error messages `ui/errors.ts` can show), as prefixes of the full dotted key. The build splits each catalogue
+ * the error messages `ui/coreErrors.ts` can show), as prefixes of the full dotted key. The build splits each catalogue
  * into this core and the rest (tooling/catalogueSplit.ts); the rest loads with any other page. `make build` fails when
  * first-visit code names a key outside this list: add its prefix here.
  */
@@ -11,34 +11,36 @@ export const CORE_KEYS = [
   "userMenu.",
   "language.",
   "login.",
-  "errors.",
+  // KIN-270: what ui/coreErrors.ts names; the codes only pages meet (ui/errors.ts) load with the rest
+  "errors.unknown",
+  "errors.network",
+  "errors.rate_limited",
+  "errors.forbidden",
+  "errors.internal",
+  "errors.unauthenticated",
+  "errors.cross_origin",
+  "errors.not_found",
+  "errors.maintenance",
   "form.",
-  "validation.",
   "overview.",
-  "workspace.",
-  // KIN-268: the context panel's short forms (runners/UsageSummary.tsx); the runner page's card loads with the rest
-  "cliUsage.panelLabel",
-  "cliUsage.none",
-  "cliUsage.highest",
-  "cliUsage.stale",
-  "cliUsage.level_",
+  "workspace.treeLabel", // KIN-271: the panel's card loads with the rest, when the panel opens
+  "workspace.projects",
+  "workspace.tasks",
+  "workspace.panel",
+  // KIN-268: what the Overview says about CLI limits (runners/usage.ts); the panel and the runner page load the rest
   "cliUsage.window_",
   "cliUsage.unknown",
   "cliUsage.noReset",
   "cliUsage.resetDue",
   "cliUsage.resetsIn",
   // KIN-268: the Overview's tile and meters; forecasts and volumes' details load with the Storage page
-  "storage.title",
-  "storage.empty",
   "storage.controlPlane",
-  "storage.noReport",
   "storage.diskHeavyPaused",
   "storage.role_",
   "storage.level_",
   "storage.fullest",
   "storage.used",
   "storage.stale",
-  "storage.openDetails",
   // KIN-190: the dashboard's output-storage block (runners/OutputStorageSummary.tsx); the Storage page loads the rest
   "storageOutput.title",
   "storageOutput.state_",
@@ -53,29 +55,20 @@ export const CORE_KEYS = [
   "maintenance.banner", // KIN-165: the banner only; the Maintenance page loads with the rest
   "maintenance.draining",
   "maintenance.manage",
-  // KIN-190: the Overview setup banner only; the setup guide page loads with the rest
-  "setupGuide.banner",
-  "setupGuide.checklistLabel",
-  "setupGuide.step_",
-  "setupGuide.status_",
-  "setupGuide.dismiss",
-  // KIN-190: Mini App sign-in and the sign-in errors (ui/errors.ts); linking and settings load with the rest
+  // KIN-190: Mini App sign-in and the sign-in errors (ui/coreErrors.ts); linking and settings load with the rest
   "telegram.signIn",
   "telegram.signingIn",
   "telegram.notLinked",
   "telegram.err_",
   "telegramWeb.signIn",
   "telegramWeb.or",
-  "recover.recovery_", // KIN-190: the errors ui/errors.ts names; the recovery page loads with the rest
-  "invite.invitation_",
   "users.role_",
   "tasks.state_",
   "runners.availability_",
-  "runners.invalid_transition",
-  "integrations.notConnected",
-  "intake.not_bound",
-  "approvals.err_",
   "approvals.scope_", // KIN-179: the recent activity feed names approval scopes
-  "ghRunners.tile", // KIN-219: the Overview tile of GitHub runners and the reasons it names
+  "ghRunners.tile", // KIN-219: GitHub runners in the Overview's "Capacity" and the reasons it names
   "ghRunners.reason_",
+  // KIN-273: why a task waits for the user and what an agent does now; alert texts load with the first alert
+  "blockers.kind_",
+  "queues.phase_",
 ] as const;

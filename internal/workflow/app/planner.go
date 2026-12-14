@@ -124,6 +124,7 @@ func (s *Service) createPlanningRun(ctx context.Context, t *domain.Task, request
 	prepare := youtrack && s.IssueContext != nil && s.Outbox != nil
 	run := domain.NewPlanningRun(s.NewID(), t.ID, requestedBy, prepare, now)
 	run.Session, run.SessionRunner, run.SessionAgent = prev.Session, prev.SessionRunner, prev.SessionAgent
+	run.Repository = prev.Repository
 	switch {
 	case youtrack && !prepare:
 		run.Context.Note = "the issue text is unavailable (YouTrack is not connected); plan from the title and the repository"
@@ -344,7 +345,7 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 			}
 			return s.blockPlanning(ctx, &t, reason, now)
 		}
-		repos, err := s.Projects.Repositories(ctx, t.ProjectID)
+		repos, err := s.repositories(ctx, t.ProjectID)
 		if err != nil {
 			return err
 		}
@@ -360,6 +361,7 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 			}
 		}
 		feedback := run.Feedback
+		start := run.StartIn(repos, t.Repository)
 		fence, resume, err := run.Assign(c.ID, choice, now, s.leaseTTL())
 		if err != nil {
 			return err
@@ -371,10 +373,10 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		prompt := domain.PlannerPrompt(domain.PlannerInput{Task: t, Repositories: repos, Context: run.Context,
+		prompt := domain.PlannerPrompt(domain.PlannerInput{Task: t, Repositories: repos, Start: start, Context: run.Context,
 			Feedback: feedback, Resumed: resume != "", Attachments: len(files)})
 		return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
-			ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: repos[0], Agent: choice.Agent,
+			ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: start, Agent: choice.Agent,
 			Model: choice.Model, Role: RolePlanner, Prompt: prompt, Resume: resume, Attachments: files})
 	})
 }
@@ -467,9 +469,18 @@ func (s *Service) failPlanningTask(ctx context.Context, taskID, reason string, n
 		if err != nil {
 			return err
 		}
+		needsOwner, err := s.planNeedsOwner(ctx, t, rev)
+		if err != nil {
+			return err
+		}
 		to := domain.TaskReady
-		if rev.Risk().RequiresApproval() {
+		if needsOwner {
 			to = domain.TaskAwaitingApproval
+			if s.Starts != nil {
+				if err := s.Starts.RequestStart(ctx, t, rev); err != nil {
+					return err
+				}
+			}
 		}
 		if err := t.Transition(to, domain.Reason{}, now); err != nil {
 			return err

@@ -1,0 +1,36 @@
+import { useTranslation } from "react-i18next";
+import { Link, NavLink } from "react-router";
+import { Glyph } from "../../app/NavIcon";
+import { SectionPages } from "../../app/SectionPages";
+import { sections } from "./sections";
+import "./settingsHub.css";
+
+/**
+ * A settings page with the sections next to it (KIN-271). Where there is no room for the column, the link to the list of
+ * sections stays (settingsHub.css).
+ */
+export function SettingsLayout() {
+  const { t } = useTranslation();
+  return (
+    <div className="settings-hub">
+      <nav className="settings-nav" aria-label={t("nav.settings")}>
+        <Link to="/settings" className="settings-home">
+          {t("nav.settings")}
+        </Link>
+        <ul>
+          {sections.map(({ name, to, icon }) => (
+            <li key={name}>
+              <NavLink to={to}>
+                <Glyph>{icon}</Glyph>
+                {t(`settings.${name}`)}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="settings-page">
+        <SectionPages />
+      </div>
+    </div>
+  );
+}

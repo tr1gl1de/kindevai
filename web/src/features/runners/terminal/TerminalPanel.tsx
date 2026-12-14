@@ -183,6 +183,10 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
 
   const open = state.phase === "open";
   useEffect(() => {
+    // KIN-275: the card may stand low on its tab, and the shell would open below the edge of the screen.
+    if (open) panelRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [open]);
+  useEffect(() => {
     if (!open) return;
     const tick = () => setClockAt({ now: Date.now(), lastInput: lastInputRef.current });
     tick();
@@ -304,10 +308,10 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
           {EXTRA_KEYS.map((k) => {
             const modifier = k.id === "ctrl" || k.id === "alt";
             return (
-              <button
+              <Button
                 key={k.id}
-                type="button"
-                className="button button-sm extra-key"
+                size="sm"
+                className="extra-key"
                 aria-label={t(`keys.${k.id}`)}
                 aria-pressed={modifier ? mods[k.id as Modifier] : undefined}
                 disabled={!open}
@@ -316,7 +320,7 @@ export function TerminalPanel({ runnerId, runnerName, onReconnect, onClose }: Pr
                 onClick={() => pressKey(k.id)}
               >
                 {k.label}
-              </button>
+              </Button>
             );
           })}
         </div>

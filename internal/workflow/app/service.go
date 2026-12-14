@@ -10,8 +10,10 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -93,6 +95,55 @@ type Projects interface {
 	Repositories(ctx context.Context, projectID string) ([]string, error)
 }
 
+// RepositoryCatalog tells what the project's repositories are (KIN-325), in the order of Projects.Repositories.
+type RepositoryCatalog interface {
+	RepositoryInfo(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error)
+}
+
+// repositories are the project's repositories with what is known of them: their names alone without a catalog.
+func (s *Service) repositories(ctx context.Context, projectID string) ([]domain.RepositoryInfo, error) {
+	if s.Catalog != nil {
+		return s.Catalog.RepositoryInfo(ctx, projectID)
+	}
+	names, err := s.Projects.Repositories(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.RepositoryInfo, 0, len(names))
+	for _, n := range names {
+		out = append(out, domain.RepositoryInfo{Name: n})
+	}
+	return out, nil
+}
+
+// chosenRepository checks the repository a person chose for a task of the project; "" stays "".
+func (s *Service) chosenRepository(ctx context.Context, projectID, name string) (string, error) {
+	names, err := s.Projects.Repositories(ctx, projectID)
+	if err != nil {
+		return "", fmt.Errorf("project %s: %w", projectID, err)
+	}
+	if name == "" {
+		return "", nil
+	}
+	i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
+	if i < 0 {
+		return "", &domain.ValidationError{Field: "repository", Code: "repository_not_in_project"}
+	}
+	return names[i], nil
+}
+
+// ProjectRepositories lists the repositories of a project p may see, to choose one for a task.
+func (s *Service) ProjectRepositories(ctx context.Context, p auth.Principal, projectID string) ([]domain.RepositoryInfo, error) {
+	v, err := s.visible(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := v[projectID]; !ok {
+		return nil, domain.ErrNotFound
+	}
+	return s.repositories(ctx, projectID)
+}
+
 // RiskPolicy is the deterministic Policy Evaluator (approvals context, KIN-24). The planner's proposed risk is
 // never trusted on its own: the effective risk of a revision always comes from here, and a result below the
 // proposal is refused.
@@ -111,6 +162,29 @@ type Events interface {
 	TaskVerifying(ctx context.Context, t domain.Task) error
 }
 
+// StartDecision is the approvals context's answer to "may this plan run now" (KIN-291).
+type StartDecision string
+
+// Start decisions.
+const (
+	StartAllowed       StartDecision = "allowed"
+	StartNeedsApproval StartDecision = "needs_approval" // the Owner has been asked
+	StartPaused        StartDecision = "paused"         // the project's automatic starts are paused
+)
+
+// StartGate is the approvals context's say over a plan running, each call in the use case's transaction. It is asked
+// when a plan is accepted and again when the task starts, so a tighter setting reaches a task that is READY already.
+type StartGate interface {
+	// PlanNeedsOwner reports whether the revision waits for the Owner's approval.
+	PlanNeedsOwner(ctx context.Context, t domain.Task, rev domain.PlanRevision) (bool, error)
+	// RequestStart makes sure the Owner is asked.
+	RequestStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) error
+	AuthorizeStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) (StartDecision, error)
+}
+
+// ErrStartHeld: the task did not start; it waits for the Owner's approval or for the project's pause to end.
+var ErrStartHeld = errors.New("the task may not start now")
+
 // TaskNotifier is told, inside the use case's transaction, about a task's lifecycle event (KIN-62, KIN-144): it
 // finished (COMPLETED or FAILED; a cancellation is someone's own decision and is not announced), its pull request
 // was opened or merged, it needs input or got blocked, or the agent returned files. It runs once per change, so the
@@ -125,6 +199,7 @@ type Service struct {
 	Projects Projects
 	Policy   RiskPolicy   // required for SubmitPlan
 	Events   Events       // optional
+	Starts   StartGate    // agent autonomy (KIN-291); nil: L2/L3 plans wait for the Owner, READY tasks start
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
@@ -158,6 +233,10 @@ type Service struct {
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.
 	TestCommands TestCommands
+	// PullSections writes the links between the pull requests of a task over several repositories (KIN-326); nil: none.
+	PullSections PullRequestSections
+	// Catalog describes the project's repositories for the planner and the task form; nil: names only.
+	Catalog RepositoryCatalog
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository
@@ -169,6 +248,12 @@ type Service struct {
 	AttachmentFiles  AttachmentFiles
 	Uploads          *UploadGate
 	AttachmentLimits domain.AttachmentLimits
+	// SessionPurges and RunnerSessions remove finished tasks' CLI sessions from the runners in SweepSessions (KIN-239);
+	// any of them nil: the runners' own expiry only.
+	SessionPurges  SessionPurges
+	RunnerSessions RunnerSessions
+	// Cards gives a task created on the Tasks page its card on the built-in board (KIN-296); nil: no cards.
+	Cards TaskCards
 	// CardFiles are the local tracker's card attachments (KIN-250; optional): a card's task's planner gets them, the
 	// leak guard lists them and they count against the attachments quota.
 	CardFiles CardFiles
@@ -195,6 +280,7 @@ type Service struct {
 	// Both are required once a review-loop step publishes: without them its publish cannot be recorded.
 	ChangeSets   ChangeSets
 	PullRequests PullRequests
+	Releases     ReleasePullRequests // the pull request into main/master (KIN-292; with Integrate); nil: none
 	// CI reads CI on the change set's heads and merges pull requests; Integrate is the integrate_dev gate (KIN-37;
 	// with ChangeSets and Outbox). Without them CI is not followed and nothing is merged.
 	// IssueSync writes task changes back to their YouTrack issue, Docs keeps the documentation decisions and
@@ -237,15 +323,24 @@ func (s *Service) maxAttempts() int {
 
 // CreateTask creates a CREATED task, optionally linked to a YouTrack issue (one task per issue and project).
 func (s *Service) CreateTask(ctx context.Context, projectID, title, youtrackIssue, createdBy string) (domain.Task, error) {
+	t, err := s.newTask(ctx, projectID, title, youtrackIssue, createdBy)
+	if err != nil {
+		return domain.Task{}, err
+	}
+	if err := s.Repo.CreateTask(ctx, &t); err != nil {
+		return domain.Task{}, err
+	}
+	return t, nil
+}
+
+// newTask validates a task of an existing project; it is not stored yet.
+func (s *Service) newTask(ctx context.Context, projectID, title, youtrackIssue, createdBy string) (domain.Task, error) {
 	t, err := domain.NewTask(s.NewID(), projectID, title, youtrackIssue, createdBy, s.now())
 	if err != nil {
 		return domain.Task{}, err
 	}
 	if _, err := s.Projects.Repositories(ctx, projectID); err != nil {
 		return domain.Task{}, fmt.Errorf("project %s: %w", projectID, err)
-	}
-	if err := s.Repo.CreateTask(ctx, &t); err != nil {
-		return domain.Task{}, err
 	}
 	return t, nil
 }
@@ -338,7 +433,11 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 		if rev, err = domain.NewPlanRevision(t.ID, t.PlanRevision+1, plan, risk, repos, author, now); err != nil {
 			return err
 		}
-		if err := t.AcceptPlan(rev.Number(), rev.Risk(), now); err != nil {
+		needsOwner, err := s.planNeedsOwner(ctx, *t, rev)
+		if err != nil {
+			return err
+		}
+		if err := t.AcceptPlan(rev.Number(), rev.Risk(), needsOwner, now); err != nil {
 			return err
 		}
 		if err := s.Repo.CreateRevision(ctx, rev); err != nil {
@@ -355,21 +454,47 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 	return rev, nil
 }
 
+func (s *Service) planNeedsOwner(ctx context.Context, t domain.Task, rev domain.PlanRevision) (bool, error) {
+	if s.Starts == nil {
+		return rev.Risk().RequiresApproval(), nil
+	}
+	return s.Starts.PlanNeedsOwner(ctx, t, rev)
+}
+
 // StartExecution runs the current plan revision of a READY task: the task goes RUNNING and the plan's root steps
-// become READY for claims.
+// become READY for claims. ErrStartHeld when the start gate says no: a task the Owner must approve now goes back to
+// AWAITING_APPROVAL, a paused one stays READY.
 func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Execution, error) {
 	var e domain.Execution
+	held := false
 	_, err := s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
-		if err := t.Transition(domain.TaskRunning, domain.Reason{}, now); err != nil {
-			return err
+		if !domain.TaskTransitionAllowed(t.State, domain.TaskRunning) {
+			return t.Transition(domain.TaskRunning, domain.Reason{}, now)
 		}
 		rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 		if err != nil {
 			return fmt.Errorf("plan revision %d: %w", t.PlanRevision, err)
 		}
+		if s.Starts != nil && t.State == domain.TaskReady {
+			switch d, err := s.Starts.AuthorizeStart(ctx, *t, rev); {
+			case err != nil:
+				return fmt.Errorf("authorizing the start: %w", err)
+			case d == StartNeedsApproval:
+				held = true
+				return t.Transition(domain.TaskAwaitingApproval, domain.Reason{}, now)
+			case d != StartAllowed:
+				return ErrStartHeld
+			}
+		}
+		if err := t.Transition(domain.TaskRunning, domain.Reason{}, now); err != nil {
+			return err
+		}
 		e = domain.NewExecution(s.NewID(), rev, s.NewID, now)
 		return s.Repo.CreateExecution(ctx, &e)
 	})
+	if err == nil && held { // the move to AWAITING_APPROVAL is committed
+		err = ErrStartHeld
+	}
 	if err != nil {
 		return domain.Execution{}, err
 	}
@@ -494,7 +619,14 @@ func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domai
 	if t.State == domain.TaskFailed {
 		kind = EventFailed
 	}
-	return s.notify(ctx, t, TaskEvent{Kind: kind, Seq: versionSeq(t)})
+	ev := TaskEvent{Kind: kind, Seq: versionSeq(t)}
+	if kind == EventMerged && s.Integrate != nil { // KIN-291: the one message about the task says what nobody approved
+		var err error
+		if ev.Auto, err = s.Integrate.AutoActions(ctx, t.ID); err != nil {
+			return err
+		}
+	}
+	return s.notify(ctx, t, ev)
 }
 
 // Claim gives runnerID the READY step with a new fencing token and a lease, only while the task is RUNNING (not

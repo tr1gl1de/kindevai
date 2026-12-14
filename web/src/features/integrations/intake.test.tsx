@@ -83,12 +83,13 @@ describe("YouTrack intake settings (owner)", () => {
     );
     const { container } = await renderApp("/integrations");
     const user = userEvent.setup();
-    expect(await screen.findByRole("heading", { level: 2, name: "YouTrack intake" })).toBeInTheDocument();
-    expect(await screen.findByText(/Webhook disabled: polling alone/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "Issues that become tasks" })).toBeInTheDocument();
+    expect(await screen.findByText(/Off: YouTrack is asked on schedule/)).toBeInTheDocument();
     await expectAccessible(container);
 
-    const poll = screen.getByRole("form", { name: "Polling" });
-    const interval = within(poll).getByLabelText("Poll interval, seconds");
+    await user.click(screen.getByRole("button", { name: "Change how often YouTrack is asked" }));
+    const poll = screen.getByRole("dialog", { name: "How often YouTrack is asked" });
+    const interval = within(poll).getByLabelText("Seconds between requests");
     await user.clear(interval);
     await fill(user, interval, "5");
     await user.click(within(poll).getByRole("button", { name: "Save interval" }));
@@ -97,8 +98,10 @@ describe("YouTrack intake settings (owner)", () => {
     await fill(user, interval, "120");
     await user.click(within(poll).getByRole("button", { name: "Save interval" }));
     await expectStatus("Poll interval saved.");
+    expect(await screen.findByText("Every 120 seconds")).toBeInTheDocument();
 
-    const hook = screen.getByRole("form", { name: "Webhook (optional)" });
+    await user.click(screen.getByRole("button", { name: "Set up the webhook" }));
+    const hook = screen.getByRole("dialog", { name: "Webhook (optional)" });
     await user.click(within(hook).getByRole("button", { name: "Generate secret" }));
     const secretInput = within(hook).getByLabelText("Webhook secret");
     const secret = (secretInput as HTMLInputElement).value;
@@ -106,23 +109,24 @@ describe("YouTrack intake settings (owner)", () => {
     await user.click(within(hook).getByRole("button", { name: "Save secret" }));
     await expectStatus("Webhook secret saved.");
     expect(bodies).toEqual([{ secret }]);
-    expect(container.innerHTML).not.toContain(secret);
+    expect(document.body.innerHTML).not.toContain(secret);
     expect(await screen.findByText(/Webhook enabled, secret updated/)).toBeInTheDocument();
 
-    const link = screen.getByRole("form", { name: "Link user" });
-    await fill(user, within(link).getByLabelText("Platform login"), "alice");
+    await user.click(screen.getByRole("button", { name: "Link a person" }));
+    const link = screen.getByRole("dialog", { name: "Link a person" });
+    await fill(user, within(link).getByLabelText("Login in Kindevai"), "alice");
     await fill(user, within(link).getByLabelText("YouTrack login"), "taken");
-    await user.click(within(link).getByRole("button", { name: "Link user" }));
+    await user.click(within(link).getByRole("button", { name: "Link" }));
     expect(await within(link).findByText("This YouTrack login is already linked to another account.")).toBeInTheDocument();
     await user.clear(within(link).getByLabelText("YouTrack login"));
     await fill(user, within(link).getByLabelText("YouTrack login"), "a.smith");
-    await user.click(within(link).getByRole("button", { name: "Link user" }));
+    await user.click(within(link).getByRole("button", { name: "Link" }));
     await expectStatus("alice is linked to YouTrack login a.smith.");
     await user.click(await screen.findByRole("button", { name: "Unlink alice" }));
     const dialog = screen.getByRole("alertdialog", { name: "Unlink alice from YouTrack login a.smith?" });
     await user.click(within(dialog).getByRole("button", { name: "Unlink" }));
     await expectStatus("alice unlinked.");
-    expect(await screen.findByText("No YouTrack logins linked yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nobody is linked yet: tagged issues start nothing.")).toBeInTheDocument();
   });
 });
 
@@ -155,10 +159,11 @@ describe("project YouTrack panel", () => {
     expect(screen.getByText(/Creating an issue is not the same as the right to start AI/)).toBeInTheDocument();
     expect(screen.getByText(/Whoever applied the trigger tag is not linked to an account that may start AI/)).toBeInTheDocument();
     expect(screen.queryByText("YouTrack: alice.yt")).not.toBeInTheDocument(); // the reporter is not who tagged it
-    expect(screen.queryByLabelText("Trigger tag")).not.toBeInTheDocument(); // Owner only
+    expect(screen.queryByRole("button", { name: "Change the trigger tag" })).not.toBeInTheDocument(); // Owner only
     await expectAccessible(container);
 
-    const form = screen.getByRole("form", { name: "Run by issue ID" });
+    await user.click(screen.getByRole("button", { name: "Run by issue ID" }));
+    const form = screen.getByRole("dialog", { name: "Run by issue ID" });
     await user.click(within(form).getByRole("button", { name: "Run" }));
     expect(within(form).getByLabelText("Issue ID")).toHaveFocus();
     await fill(user, within(form).getByLabelText("Issue ID"), "X-1");
@@ -188,7 +193,7 @@ describe("project YouTrack panel", () => {
     const { container } = await renderApp("/projects/p1/repositories", "ru");
     expect(await screen.findByText(/Проблемы: последние запросы к YouTrack/)).toBeInTheDocument();
     expect(screen.getByText("Ещё не проверялось.")).toBeInTheDocument();
-    expect(screen.getByRole("form", { name: "Запустить по ID задачи" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Запустить по ID задачи" })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -207,6 +212,7 @@ describe("project YouTrack panel", () => {
     );
     await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Change the trigger tag" }));
     const input = await screen.findByLabelText("Trigger tag");
     await user.clear(input);
     await user.type(input, "a}}b");
@@ -262,7 +268,9 @@ describe("project YouTrack panel", () => {
     );
     const first = await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
-    const form = await screen.findByRole("form", { name: "YouTrack states" });
+    expect(await screen.findByText("Completed → Done")).toBeInTheDocument(); // what is set is read without the form
+    await user.click(screen.getByRole("button", { name: "Change YouTrack states" }));
+    const form = await screen.findByRole("dialog", { name: "YouTrack states" });
     const labels = ["Created", "Analyzing", "Ready", "Awaiting approval", "Running", "Verifying", "Completed", "Blocked", "Failed", "Cancelled"];
     expect(within(form).getAllByRole("textbox")).toHaveLength(10);
     for (const l of labels) expect(within(form).getByLabelText(l)).toBeInTheDocument();
@@ -289,7 +297,7 @@ describe("project YouTrack panel", () => {
     await renderApp("/projects/p1/repositories", "ru");
     expect(await screen.findByRole("heading", { name: "Статусы YouTrack" })).toBeInTheDocument();
     expect(screen.getByText("Выполняется → In Progress")).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Статусы YouTrack" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Изменить статусы YouTrack" })).not.toBeInTheDocument();
   });
 
   it("tells members when no task state is written to YouTrack", async () => {

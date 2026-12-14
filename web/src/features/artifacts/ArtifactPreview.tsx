@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artifact } from "../../api/types";
 import { buttonClass, Button } from "../../ui/Button";
+import { Dialog } from "../../ui/Dialog";
 import { formatBytes } from "../../ui/format";
 import { artifactUrl, CSV_PREVIEW_ROWS, useCanLink, fetchArtifact, IMAGE_PREVIEW_BYTES, TEXT_PREVIEW_BYTES } from "./api";
 import { parseCsv } from "./csv";
@@ -13,6 +13,7 @@ import { MarkdownView } from "./markdown";
 import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { numberFormat } from "../../ui/intl";
 
 /**
  * The preview of one artifact (KIN-135) in a modal dialog: markdown rendered without HTML, CSV as a table of at most
@@ -33,60 +34,25 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
   const { t } = useTranslation();
   const canLink = useCanLink(taskId, a.id);
   const [sharing, setSharing] = useState(Boolean(share));
-  const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const host = ref.current?.closest(".dialog-backdrop");
-    const others = [...document.body.children].filter((el) => el !== host && !el.hasAttribute("inert"));
-    others.forEach((el) => el.setAttribute("inert", ""));
-    closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      // A confirmation opened over the preview handles its own keys.
-      if (document.querySelector('[role="alertdialog"]')) return;
-      if (e.key === "Escape") onClose();
-      if (e.key !== "Tab") return;
-      const items = [...(ref.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), iframe, [tabindex='0']") ?? [])];
-      const first = items[0];
-      const last = items[items.length - 1];
-      if (!first || !last) return;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+  return (
+    <Dialog
+      title={a.name}
+      size="lg"
+      initialFocus="control"
+      returnFocus={opener}
+      onClose={onClose}
+      icon={
+        <span className={`file-card-icon file-kind-${a.kind}`}>
+          <KindIcon kind={a.kind} />
+        </span>
       }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      others.forEach((el) => el.removeAttribute("inert"));
-      if (opener?.isConnected) opener.focus();
-    };
-  }, [onClose, opener]);
-
-  return createPortal(
-    <div className="dialog-backdrop">
-      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- same modal pattern as ConfirmDialog (inert page, own focus trap) */}
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} className="dialog artifact-dialog">
-        <div className="artifact-dialog-head">
-          <span className={`file-card-icon file-kind-${a.kind}`}>
-            <KindIcon kind={a.kind} />
-          </span>
-          <h2 id={`${id}-title`} className="artifact-dialog-title">
-            {a.name}
-          </h2>
-          <Button ref={closeRef} variant="ghost" size="sm" onClick={onClose}>
-            {t("artifacts.close")}
-          </Button>
-        </div>
-        <div className="artifact-dialog-body">
-          {canLink && sharing && <ShareLinks taskId={taskId} a={a} />}
-          <Body key={a.id} taskId={taskId} a={a} />
-        </div>
-        <div className="dialog-actions">
+      headerEnd={
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          {t("artifacts.close")}
+        </Button>
+      }
+      footer={
+        <>
           {canLink ? (
             <Button aria-expanded={sharing} onClick={() => setSharing((v) => !v)}>
               {t("artifacts.share")}
@@ -96,10 +62,12 @@ export function ArtifactPreview({ taskId, a, opener, share, canDelete = false, o
           )}
           <DownloadLink taskId={taskId} a={a} size="md" variant="secondary" />
           {canDelete && <DeleteArtifactButton taskId={taskId} a={a} size="md" anchor={opener} onDeleted={onClose} />}
-        </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      }
+    >
+      {canLink && sharing && <ShareLinks taskId={taskId} a={a} />}
+      <Body key={a.id} taskId={taskId} a={a} />
+    </Dialog>
   );
 }
 
@@ -183,7 +151,7 @@ function CsvTable({ text, cut }: { text: string; cut: boolean }) {
   const csv = parseCsv(text, CSV_PREVIEW_ROWS);
   const [head, ...rows] = csv.rows;
   if (!head) return <p className="muted">{t("artifacts.emptyFile")}</p>;
-  const n = (x: number) => new Intl.NumberFormat(i18n.language).format(x);
+  const n = (x: number) => numberFormat(i18n.language).format(x);
   return (
     <>
       {(csv.truncated || cut) && (

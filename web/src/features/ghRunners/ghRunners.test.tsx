@@ -59,17 +59,24 @@ describe("GitHub runners list", () => {
     expect(within(row).getByText(fullText("acme/web"))).toBeInTheDocument();
     expect(within(row).getByText(fullText("build-02"))).toBeInTheDocument();
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
-    expect(within(row).getByText("Wanted: Should run")).toBeInTheDocument();
     expect(within(row).getByText("Low memory")).toBeInTheDocument();
-    expect(within(row).getByText("Resumes by itself once the server's load is back to normal.")).toBeInTheDocument();
     expect(within(row).getByText("Usage not reported")).toBeInTheDocument();
+    // What brings it back, what is wanted and GitHub's side open under the row.
+    expect(screen.queryByText("Resumes by itself once the machine's load is back to normal.")).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /Details: kdv-build02-c/ }));
+    const more = within(row.nextElementSibling as HTMLElement);
+    expect(more.getByText("Resumes by itself once the machine's load is back to normal.")).toBeInTheDocument();
+    expect(more.getByText("Should run")).toBeInTheDocument();
+    expect(more.getByText("Registered")).toBeInTheDocument();
+    expect(more.getByText("self-hosted")).toBeInTheDocument();
     const idleRow = screen.getByRole("link", { name: "kdv-build01-a" }).closest("tr")!;
     expect(within(idleRow).getByText("Limit 2 CPU · 4 GB")).toBeInTheDocument();
-    expect(within(idleRow).getByText(/CPU use: 3.5% of the server/)).toBeInTheDocument();
-    expect(within(idleRow).getByText("Registered")).toBeInTheDocument();
+    expect(within(idleRow).getByText("Memory: 512 MB of 4 GB")).toBeInTheDocument();
+    await user.click(within(idleRow).getByRole("button", { name: /Details: kdv-build01-a/ }));
+    expect(screen.getByText("3.5% of the machine")).toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.selectOptions(screen.getByLabelText("Server"), "n1");
+    await user.selectOptions(screen.getByLabelText("Machine"), "n1");
     expect(screen.queryByRole("link", { name: "kdv-build02-c" })).not.toBeInTheDocument();
     expect(screen.getByText("2 runners shown of 3")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("State"), "busy");
@@ -79,6 +86,69 @@ describe("GitHub runners list", () => {
     expect(screen.getByText("No runner matches these filters.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByRole("link", { name: "kdv-build02-c" })).toBeInTheDocument();
+  });
+
+  it("keeps the whole name in the link and the id apart from the part that may be cut (KIN-276)", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-0193c5a27b41-abcdefgh23456789" })]);
+    await renderApp("/github-runners");
+    const link = await screen.findByRole("link", { name: "kdv-0193c5a27b41-abcdefgh23456789" });
+    expect(link).toHaveTextContent("kdv-0193c5a27b41-abcdefgh23456789");
+    expect(link.querySelector(".gh-name-id")).toHaveTextContent("-abcdefgh23456789");
+  });
+
+  it("says why a runner of a repository that became public does not run, not \"Other reason\"", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "disabled", desired: "disabled", reason: "public_repository" })]);
+    await renderApp("/github-runners");
+    expect(await screen.findByText("Repository became public (host socket disabled)")).toBeInTheDocument();
+    // What to do about it is in view without opening anything.
+    expect(screen.getByText(/^Make the repository private again and start the runner/)).toBeVisible();
+  });
+
+  it("keeps the reason in view while an operation runs", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "suspended", reason: "memory_pressure", operation: { id: "o", op: "restart", since: "2026-12-01T08:58:00Z" } })]);
+    await renderApp("/github-runners");
+    expect(await screen.findByText("Operation running: Restarting")).toBeInTheDocument();
+    expect(screen.getByText("Low memory")).toBeInTheDocument();
+  });
+
+  it("sends a bulk action once however often it is pressed", async () => {
+    serve();
+    let posts = 0;
+    let answer = () => {};
+    server.use(
+      http.post("/api/ghrunners/bulk", async () => {
+        posts++;
+        await new Promise<void>((resolve) => (answer = resolve));
+        return json({ results: [{ id: "g1" }] });
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-a" }));
+    // A double click on the bar only opens the question.
+    await user.dblClick(screen.getByRole("button", { name: "Remove selected" }));
+    expect(posts).toBe(0);
+    await user.dblClick(within(screen.getByRole("alertdialog", { name: "Remove 1 runner?" })).getByRole("button", { name: "Remove selected" }));
+    await waitFor(() => expect(posts).toBe(1));
+    answer();
+    await expectStatus("1 runner: request sent.");
+    expect(posts).toBe(1);
+  });
+
+  it("shows the bulk actions, removal among them, only while runners are selected, and gives the focus back (KIN-276)", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    const box = await screen.findByRole("checkbox", { name: "Select kdv-build01-a" });
+    const bar = () => screen.queryByRole("group", { name: "Actions on the selected runners" });
+    expect(bar()).not.toBeInTheDocument();
+    await user.click(box);
+    for (const name of ["Start selected", "Stop selected", "Force-stop selected", "Remove selected"]) {
+      expect(within(bar()!).getByRole("button", { name })).toBeVisible();
+    }
+    await user.click(within(bar()!).getByRole("button", { name: "Clear selection" }));
+    expect(bar()).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select all shown" })).toHaveFocus();
   });
 
   it("stops the selected runners after a confirmation and reports runners it could not reach", async () => {
@@ -161,7 +231,7 @@ describe("GitHub runner page", () => {
     expect(within(reason).getByText("Low memory")).toBeInTheDocument();
     expect(
       await within(reason).findByText(
-        "Free memory on the server stayed below 15% for 2 min, so runners were paused one by one to protect it.",
+        "Free memory on the machine stayed below 15% for 2 min, so runners were paused one by one to protect it.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -169,11 +239,11 @@ describe("GitHub runner page", () => {
         "It resumes by itself when CPU stays below 50% and free memory above 30% for 5 min; one runner starts every 1 min.",
       ),
     ).toBeInTheDocument();
-    expect(within(reason).getByText("Server detail: MemAvailable 9%")).toBeInTheDocument();
+    expect(within(reason).getByText("Machine detail: MemAvailable 9%")).toBeInTheDocument();
     const events = await screen.findByRole("region", { name: "Events" });
     const items = await within(events).findAllByRole("listitem");
     expect(items[0]).toHaveTextContent(/Suspended.*Low memory.*available 9% < 15%/);
-    expect(items[1]).toHaveTextContent(/Held back.*No fresh server metrics.*Whole server/);
+    expect(items[1]).toHaveTextContent(/Held back.*No fresh machine metrics.*Whole machine/);
     await expectAccessible(container);
   });
 
@@ -235,6 +305,31 @@ describe("GitHub runner page", () => {
     await expectStatus("Force stop: sent to kdv-build01-b.");
   });
 
+  it("removes a runner only after the confirmation that names it and a step-up", async () => {
+    serve([idle]);
+    let posts = 0;
+    server.use(
+      http.delete("/api/ghrunners/g1", () => {
+        posts++;
+        if (posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "ghrunner_remove:g1", methods: ["password"] }, 403);
+        return json({ ...idle, desired: "removed" }, 202);
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "ghrunner_remove:g1", method: "password", expiresAt: "2026-12-01T09:05:00Z" })),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Remove kdv-build01-a?" });
+    expect(dialog).toHaveTextContent(/This cannot be undone/);
+    expect(posts).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(posts).toBe(1);
+    await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
+    await waitFor(() => expect(posts).toBe(2));
+  });
+
   it("fetches the container log on demand", async () => {
     serve([idle]);
     let logs = { pending: false, data: "", truncated: false, at: null as string | null };
@@ -248,7 +343,7 @@ describe("GitHub runner page", () => {
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
     const card = await screen.findByRole("region", { name: "Container log" });
-    expect(await within(card).findByText("No log fetched yet. The server must be online to send one.")).toBeInTheDocument();
+    expect(await within(card).findByText("No log fetched yet. The machine must be online to send one.")).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Fetch latest log" }));
     expect(await within(card).findByText(/Listening for Jobs/, {}, { timeout: 6000 })).toBeInTheDocument();
     expect(within(card).getByText(/Only the last lines are shown\./)).toBeInTheDocument();
@@ -275,7 +370,7 @@ describe("GitHub runner page", () => {
     server.use(http.get("/api/runners/:id/resource-policy", () => apiError(500, "internal")));
     await renderApp("/github-runners/g9");
     const reason = await screen.findByRole("region", { name: "Why it is not running" });
-    expect(await within(reason).findByText("Free some space on the server; the runner then resumes by itself.")).toBeInTheDocument();
+    expect(await within(reason).findByText("Free some space on the machine; the runner then resumes by itself.")).toBeInTheDocument();
     expect(reason).not.toHaveTextContent("—");
   });
 
@@ -291,50 +386,6 @@ describe("GitHub runner page", () => {
     const reason = await screen.findByRole("region", { name: "Почему он не работает" });
     expect(within(reason).getByText("Мало памяти")).toBeInTheDocument();
     expect(await within(reason).findByText(/Он возобновится сам, когда CPU будет ниже 50%/)).toBeInTheDocument();
-  });
-});
-
-describe("Overview GitHub runners tile", () => {
-  it("counts online, idle, busy, offline, suspended and failed runners and names why capacity is unavailable", async () => {
-    const runners = [
-      idle, busy, suspended,
-      ghRunner({ id: "g4", actual: "offline", reason: "connectivity" }),
-      ghRunner({ id: "g5", actual: "failed", reason: "image_pull_failed" }),
-    ];
-    serve(runners);
-    // KIN-228: the tile is on the page (loading) before the runner list arrives; hold the list until the test has seen
-    // that state, so the counts are always awaited instead of racing the response.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    server.use(
-      http.get("/api/overview", () => apiError(500, "internal")),
-      http.get("/api/ghrunners", async () => {
-        await held;
-        return json({ runners });
-      }),
-    );
-    const { container } = await renderApp("/");
-    let tile: HTMLElement;
-    try {
-      tile = await screen.findByRole("region", { name: "GitHub runners" });
-      expect(within(tile).getByText("Loading…")).toBeInTheDocument();
-    } finally {
-      release(); // never leave the request hanging past the test
-    }
-    const counts = await within(tile).findByRole("list", { name: "Runner states" });
-    const value = (label: string) => within(counts).getByText(label).closest("li");
-    expect(value("Online")).toHaveTextContent("2");
-    expect(value("Idle")).toHaveTextContent("1");
-    expect(value("Busy")).toHaveTextContent("1");
-    expect(value("Offline")).toHaveTextContent("1");
-    expect(value("Suspended")).toHaveTextContent("1");
-    expect(value("Failed")).toHaveTextContent("1");
-    expect(within(tile).getByText("5 runners · limits 10 CPU, 20 GB")).toBeInTheDocument();
-    const why = within(tile).getByRole("list", { name: "Unavailable because of" });
-    expect(within(why).getByText("Low memory").closest("li")).toHaveTextContent("1 runner");
-    expect(within(why).getByText("Server not connected")).toBeInTheDocument();
-    expect(within(tile).getByRole("link", { name: "Open GitHub runners" })).toHaveAttribute("href", "/github-runners");
-    await expectAccessible(container);
   });
 });
 
@@ -396,7 +447,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
   it("warns on the runner page when jobs use the server's Docker", async () => {
     serve([ghRunner({ id: "g9", name: "kdv-build01-h", dockerMode: "host-socket", trustedHostSocket: true, resourceGuarantee: false })]);
     const { container } = await renderApp("/github-runners/g9");
-    expect(await screen.findByText(/Jobs use the server's own Docker: they are root on the server/)).toBeInTheDocument();
+    expect(await screen.findByText(/Jobs use the machine's own Docker: they are root on the machine/)).toBeInTheDocument();
     expect(screen.getByText(/Limits are not guaranteed/)).toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -419,7 +470,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(cpu);
     await fill(user, cpu, "3");
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the server's CI capacity?" });
+    const dialog = await screen.findByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
     await user.click(within(dialog).getByRole("button", { name: "Save anyway" }));
     await waitFor(() =>
       expect(bodies).toEqual([
@@ -446,7 +497,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     expect(within(form).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
     expect(within(form).getByLabelText("Time zone")).toHaveValue("UTC");
     await expectAccessible(container);
-    await user.click(within(form).getByRole("radio", { name: "As the server's schedule" }));
+    await user.click(within(form).getByRole("radio", { name: "As the machine's schedule" }));
     await user.click(within(form).getByRole("button", { name: "Save schedule" }));
     await waitFor(() => expect(bodies).toEqual([{ schedule: null }]));
   });

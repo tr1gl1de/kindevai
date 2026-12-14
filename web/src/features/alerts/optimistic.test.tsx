@@ -37,7 +37,7 @@ describe("optimistic quick actions", () => {
     );
     await renderApp("/alerts");
     const user = userEvent.setup();
-    const row = (await screen.findByText("Runner r1 is unreachable (no heartbeats)")).closest("tr")!;
+    const row = (await screen.findByText("Machine r1 is unreachable (no heartbeats)")).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /^Acknowledge/ }));
     expect(await within(row).findByText("Acknowledged")).toBeInTheDocument();
     release();
@@ -55,7 +55,7 @@ describe("optimistic quick actions", () => {
     );
     await renderApp("/alerts");
     const user = userEvent.setup();
-    const row = (await screen.findByText("Runner r1 is unreachable (no heartbeats)")).closest("tr")!;
+    const row = (await screen.findByText("Machine r1 is unreachable (no heartbeats)")).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: /^More actions/ }));
     await user.click(screen.getByRole("menuitem", { name: "Resolve" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
@@ -76,12 +76,14 @@ describe("optimistic quick actions", () => {
     );
     await renderApp("/projects/p1");
     const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "More actions for Web" }));
+    await user.click(screen.getByRole("menuitem", { name: "Notifications" }));
     const sw = await screen.findByRole("switch", { name: "Mute notifications for this project" });
     expect(sw).not.toBeChecked();
     await user.click(sw);
     expect(sw).toBeChecked();
     release();
-    const box = sw.closest("div")!;
+    const box = sw.closest<HTMLElement>(".mute-project")!;
     expect(await within(box).findByRole("alert")).toBeInTheDocument();
     expect(sw).not.toBeChecked();
   });

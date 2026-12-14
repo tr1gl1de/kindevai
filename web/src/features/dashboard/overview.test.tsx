@@ -1,8 +1,9 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
-import type { CLIUsageSnapshot, Me, Overview, Runner } from "../../api/types";
+import { describe, expect, it, vi } from "vitest";
+import type { Me, Overview } from "../../api/types";
+import * as catalogue from "../../i18n";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -76,28 +77,7 @@ describe("overview dashboard", () => {
     const lead = await tile("Median lead time");
     expect(within(lead).getByText("3 hr 20 min")).toBeInTheDocument();
     expect(delta(lead)).toHaveTextContent(/^▼−1 hr 40 min faster than the previous 7 days$/);
-    const runners = await tile("Runners online");
-    expect(within(runners).getByText("2 / 3")).toBeInTheDocument();
-    expect(within(runners).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
-    expect(within(await tile("Approvals waiting")).getByRole("link", { name: "Review approvals" })).toHaveAttribute("href", "/approvals");
-    expect(within(await tile("Open alerts")).getByRole("link", { name: "Open alerts" })).toHaveAttribute("href", "/alerts");
-    // KIN-179: the row knows its tile count, so the stylesheet splits 8 tiles 4 + 4 (not 5 + 3) in a medium column.
-    expect(runners.closest("ul")).toHaveAttribute("data-tiles", "8");
     await expectAccessible(container);
-  });
-
-  it("counts the blockers and links to the ones that wait for the user (KIN-247)", async () => {
-    signedIn();
-    serve();
-    const { unmount } = await renderApp("/");
-    expect(within(await tile("Blockers")).getByRole("link", { name: "Open blockers" })).toHaveAttribute("href", "/blockers");
-    unmount();
-    server.use(http.get("/api/blockers", () =>
-      json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [], summary: { total: 8, mine: 3, byKind: {}, byWho: {} }, truncated: false })));
-    await renderApp("/");
-    const blockers = await tile("Blockers");
-    expect(await within(blockers).findByText("8")).toBeInTheDocument();
-    expect(within(blockers).getByRole("link", { name: "3 for you" })).toHaveAttribute("href", "/blockers?mine=1");
   });
 
   it("switches between 7 and 30 days", async () => {
@@ -147,7 +127,7 @@ describe("overview dashboard", () => {
     const feed = await screen.findByRole("region", { name: "Recent activity" });
     expect(within(feed).getAllByRole("listitem")).toHaveLength(5);
     expect(within(feed).queryByRole("link", { name: "Task 5" })).not.toBeInTheDocument();
-    const more = within(feed).getByRole("button", { name: "Show all 8" });
+    const more = within(feed).getByRole("button", { name: "All (8)" });
     expect(more).toHaveAttribute("aria-expanded", "false");
     await user.click(more);
     expect(within(feed).getAllByRole("listitem")).toHaveLength(8);
@@ -158,7 +138,7 @@ describe("overview dashboard", () => {
     unmount();
     await renderApp("/", "ru");
     const ru = await screen.findByRole("region", { name: "Последние события" });
-    expect(within(ru).getByRole("button", { name: "Показать все 8" })).toBeInTheDocument();
+    expect(within(ru).getByRole("button", { name: "Все (8)" })).toBeInTheDocument();
   });
 
   it("shows the three newest events on a phone", async () => {
@@ -172,7 +152,7 @@ describe("overview dashboard", () => {
       await renderApp("/");
       const feed = await screen.findByRole("region", { name: "Recent activity" });
       expect(within(feed).getAllByRole("listitem")).toHaveLength(3);
-      expect(within(feed).getByRole("button", { name: "Show all 6" })).toBeInTheDocument();
+      expect(within(feed).getByRole("button", { name: "All (6)" })).toBeInTheDocument();
     } finally {
       restore();
     }
@@ -191,84 +171,17 @@ describe("overview dashboard", () => {
     unmount();
     await renderApp("/", "ru");
     const ru = await screen.findByRole("region", { name: "Последние события" });
-    expect(within(ru).getByText("Запрошено согласование · Слияние в dev")).toBeInTheDocument();
+    expect(within(ru).getByText("Запрошено одобрение · Слияние в dev")).toBeInTheDocument();
   });
 
-  it("shows the integrations' real status with a link to the setup guide", async () => {
-    signedIn();
-    serve();
-    server.use(
-      http.get("/api/integrations", () =>
-        json({
-          youtrack: { baseUrl: "https://yt", token: { set: true, updatedAt: null }, updatedAt: "2026-12-01T00:00:00Z",
-            check: { status: "ok", requestedAt: null } },
-          github: null,
-        }),
-      ),
-    );
-    await renderApp("/");
-    const card = await screen.findByRole("region", { name: "Integrations" });
-    const list = await within(card).findByRole("list", { name: "Integration status" });
-    expect(within(list).getByText("YouTrack").closest("li")).toHaveTextContent("Connected");
-    expect(within(list).getByText("GitHub").closest("li")).toHaveTextContent("Not set up");
-    expect(within(list).getByText("Telegram bot").closest("li")).toHaveTextContent("Not set up");
-    expect(within(card).getByRole("link", { name: "Finish in the setup guide" })).toHaveAttribute("href", "/setup");
-  });
-
-  // KIN-268: YouTrack is optional while every project uses the built-in board.
-  it.each([
-    ["en", false, "Not used", "neutral", "Manage integrations", "card integrations-card"],
-    ["ru", false, "Не используется", "neutral", "Управлять интеграциями", "card integrations-card"],
-    ["en", true, "Not set up", "warning", "Manage integrations", "card integrations-card warn"],
-  ] as const)("shows a missing YouTrack (%s, a project on YouTrack: %s) as %s", async (lng, usesYouTrack, text, tone, link, classes) => {
-    signedIn();
-    serve();
-    server.use(
-      http.get("/api/setup/guide", () => json({ dismissed: true, dismissedAt: null, hasRepository: true, usesYouTrack, publicUrl: "" })),
-      http.get("/api/integrations", () =>
-        json({ youtrack: null, github: { appId: 1, updatedAt: "2026-12-01T00:00:00Z", check: { status: "ok", requestedAt: null } } })),
-      http.get("/api/telegram/settings", () => json({ configured: true, botUsername: "kbot", appShortName: "app", tokenSet: true, updatedAt: null })),
-    );
-    await renderApp("/", lng);
-    const list = await screen.findByRole("list", { name: lng === "ru" ? "Состояние интеграций" : "Integration status" });
-    const badge = within(within(list).getByText("YouTrack").closest("li")!).getByText(text);
-    expect(badge).toHaveClass(`tone-${tone}`);
-    const card = list.closest("section")!;
-    expect(card).toHaveClass(classes, { exact: true });
-    // The setup guide has no YouTrack step: its link would be a dead end here.
-    expect(within(card).getByRole("link", { name: link })).toHaveAttribute("href", "/integrations");
-  });
-
-  it("labels the demo's integrations as demo, never 'Not set up', in English and Russian (KIN-183)", async () => {
-    signedIn();
-    serve();
-    server.use(
-      http.get("/api/health", () => json({ status: "ok", version: "test", demo: true })),
-      http.get("/api/integrations", () => json({ youtrack: null, github: null })),
-    );
-    const { unmount } = await renderApp("/");
-    let card = await screen.findByRole("region", { name: "Integrations" });
-    let list = await within(card).findByRole("list", { name: "Integration status" });
-    await waitFor(() => expect(within(list).getByText("GitHub").closest("li")).toHaveTextContent("Demo"));
-    for (const name of ["YouTrack", "GitHub", "Telegram bot"]) expect(within(list).getByText(name).closest("li")).toHaveTextContent("Demo");
-    expect(card).not.toHaveTextContent(/Not set up|Finish/);
-    expect(within(card).getByRole("link", { name: "Manage integrations" })).toHaveAttribute("href", "/integrations");
-    unmount();
-    await renderApp("/", "ru");
-    card = await screen.findByRole("region", { name: "Интеграции" });
-    list = await within(card).findByRole("list");
-    await waitFor(() => expect(list).toHaveTextContent("Демо"));
-    expect(card).not.toHaveTextContent(/Не настроен/);
-  });
-
-  it("is scoped for members: no runner, storage or integration tiles", async () => {
+  it("is scoped for members: no capacity and no integrations", async () => {
     signedIn({ ...owner, role: "user" });
     serve({ ...busy, runners: null });
     await renderApp("/");
     expect(await tile("Tasks completed")).toBeInTheDocument();
-    expect(screen.queryByRole("article", { name: "Runners online" })).not.toBeInTheDocument();
-    expect((await tile("Tasks completed")).closest("ul")).toHaveAttribute("data-tiles", "7");
-    expect(screen.queryByRole("region", { name: "Storage" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Waiting for you" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Working now" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Capacity" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Integrations" })).not.toBeInTheDocument();
   });
 
@@ -306,24 +219,26 @@ describe("overview dashboard", () => {
     server.use(http.get("/api/overview", () => (fail ? apiError(500, "internal") : json(busy))));
     const user = userEvent.setup();
     await renderApp("/");
-    expect(await screen.findByLabelText("Loading metrics")).toHaveAttribute("aria-busy", "true");
+    expect((await screen.findByText("Loading metrics")).parentElement).toHaveAttribute("aria-busy", "true");
     expect(await screen.findByRole("alert")).toHaveTextContent(/went wrong on the server/i);
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await tile("Tasks completed")).toBeInTheDocument();
   });
 
-  it("reserves the loaded layout while the metrics load: the KPI grid's columns and the cards below (KIN-187)", async () => {
+  it("holds the blocks' places while they load and shows them together (KIN-187)", async () => {
     signedIn();
-    server.use(http.get("/api/overview", () => new Promise<Response>(() => {})));
+    let answer = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    server.use(http.get("/api/overview", () => json(busy)), http.get("/api/agent-queues", () => held.then(() => apiError(500, "internal"))));
     await renderApp("/");
-    const row = await screen.findByLabelText("Loading metrics");
-    // The same container and tile count as the real KPI row, so its container queries give it the same columns.
-    expect(row.closest(".kpi-section")).not.toBeNull();
-    expect(row).toHaveAttribute("data-tiles", "8");
-    expect(row.querySelectorAll(".stat-tile")).toHaveLength(8);
-    // The three activity cards (agent hours, tasks by state, recent activity) are reserved too.
-    expect(document.querySelectorAll(".overview-grid .skeleton-card")).toHaveLength(3);
+    await screen.findByText("Loading metrics");
+    // What waits, the pair under it, the metrics and the three details.
+    expect(document.querySelectorAll(".skeleton-card")).toHaveLength(7);
+    expect(document.querySelector(".overview[hidden]")).not.toBeNull();
+    answer();
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(screen.queryByText("Loading metrics")).not.toBeInTheDocument();
   });
 
   it("shows a failed metrics read at once, even while the setup banner still loads (KIN-187)", async () => {
@@ -337,6 +252,15 @@ describe("overview dashboard", () => {
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
+  it("does not hold the page back for one answer that never comes", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/storage/overview", () => new Promise<Response>(() => {})));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Capacity" })).getByText("Loading…")).toBeInTheDocument();
+  });
+
   it("keeps the numbers but says so when a refresh fails, with retry", async () => {
     signedIn();
     let fail = false;
@@ -346,11 +270,11 @@ describe("overview dashboard", () => {
     expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
     fail = true;
     await act(() => client.refetchQueries({ queryKey: ["overview"] })); // the minute's background refresh
-    expect(await screen.findByText(/These numbers may be out of date/)).toBeInTheDocument();
+    expect(await screen.findByText(/This may be out of date/)).toBeInTheDocument();
     expect(within(await tile("Tasks completed")).getByText("12")).toBeInTheDocument();
     fail = false;
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(/These numbers may be out of date/)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/This may be out of date/)).not.toBeInTheDocument());
   });
 
   it("links a merged pull request only when its address is https", async () => {
@@ -371,30 +295,22 @@ describe("overview dashboard", () => {
     expect(delta(await tile("PRs merged"))).toHaveTextContent(/^–No change vs the previous 7 days$/);
   });
 
-  // KIN-185: on a phone the metrics come first; the setup checklist and the first-merge card follow the KPI row.
-  it("puts the KPI row before the setup checklist on phones", async () => {
-    const restore = stubViewport(390);
+  it.each([1440, 390])("goes from what waits to what runs, the capacity, the metrics and the details at %i px (KIN-273)", async (width) => {
+    const restore = stubViewport(width);
     try {
       signedIn();
       setupPending();
       serve();
       await renderApp("/");
-      const banner = await screen.findByRole("region", { name: /Finish setup/ });
-      const kpi = await screen.findByRole("region", { name: "Key metrics" });
-      expect(kpi.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await tile("Tasks completed");
+      const names = screen.getAllByRole("region").map((r) => r.querySelector("h2")?.textContent);
+      expect(names.filter((n) => n && n !== "Notifications")).toEqual([
+        "Waiting for you", "Finish setup 1/6", "Working now", "Capacity", "Key metrics", "Agent hours per day", "Tasks by state", "Integrations",
+        "Recent activity",
+      ]);
     } finally {
       restore();
     }
-  });
-
-  it("keeps the setup checklist first on wide screens", async () => {
-    signedIn();
-    setupPending();
-    serve();
-    await renderApp("/");
-    const banner = await screen.findByRole("region", { name: /Finish setup/ });
-    const kpi = await screen.findByRole("region", { name: "Key metrics" });
-    expect(kpi.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
   });
 
   it("is in Russian too", async () => {
@@ -478,102 +394,54 @@ describe("first merged change (KIN-162)", () => {
   });
 });
 
-const snapshot = (cli: string, used: number | null, extra: Partial<CLIUsageSnapshot> = {}): CLIUsageSnapshot => ({
-  cli, account: "", status: "allowed", source: "probe", observedAt: "2026-12-07T14:00:00Z", receivedAt: "2026-12-07T14:00:00Z",
-  ageSeconds: 60, stale: false, nearLimit: false, heldUntil: null,
-  windows: [{ kind: "five_hour", usedPercent: used, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "ok" }],
-  ...extra,
-});
+// KIN-297: an upgrade keeps the plan chat files from before the retention rules for a while and says so here.
+describe("files from before the retention rules", () => {
+  const keep = { files: 27, bytes: 5_000_000, until: "2027-01-11T10:00:00Z",
+    tasks: [{ id: "t1", title: "Add login", files: 2 }, { id: "t2", title: "Fix VAT export", files: 1 }] };
 
-const runner = (id: string, usage: CLIUsageSnapshot[], status: Runner["status"] = "approved"): Runner => ({
-  id, status, availability: "online", fingerprint: "SHA256:x", publicKey: "k", hostname: id, os: "linux", arch: "amd64",
-  version: "0.1.0", enrolledAt: "2026-11-24T10:00:00Z", approvedAt: null, disabledAt: null, revokedAt: null, lastSeenAt: null,
-  projects: [], lastHeartbeatAt: null, capabilities: null, usage,
-});
-
-describe("CLI usage limits on the overview (KIN-172)", () => {
-  it("shows each CLI's fullest window across runners with its reset time, as text and a meter", async () => {
+  it("says until when they stay, how many there are and in which tasks", async () => {
     signedIn();
     serve();
-    server.use(
-      http.get("/api/runners", () =>
-        json([
-          runner("build-01", [snapshot("claude", 42), snapshot("codex", 10)]),
-          runner("mac-mini", [
-            snapshot("claude", 96, { nearLimit: true, windows: [{ kind: "weekly", usedPercent: 96, resetsAt: "2026-12-09T00:00:00Z",
-              windowMinutes: 10080, state: "high" }] }),
-          ]),
-          runner("old-box", [snapshot("codex", 99, { stale: true })]), // stale: never shown as current
-          runner("gone", [snapshot("gemini", 100)], "revoked"),
-        ]),
-      ),
-    );
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
     const { container } = await renderApp("/");
-    const card = await screen.findByRole("region", { name: "CLI usage limits" });
-    const list = await within(card).findByRole("list", { name: "CLI usage limits" });
-    const claude = within(list).getByText("Claude Code").closest("li")!;
-    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "96");
-    expect(claude).toHaveTextContent(/96% used on mac-mini/);
-    expect(claude).toHaveTextContent(/resets/);
-    expect(within(claude).getByText("Near the limit")).toBeInTheDocument();
-    const codex = within(list).getByText("Codex").closest("li")!;
-    expect(within(codex).getByRole("progressbar", { name: "Codex" })).toHaveAttribute("value", "10");
-    expect(within(list).queryByText("gemini")).not.toBeInTheDocument();
-    expect(within(list).queryByText(/^(claude|codex)$/)).not.toBeInTheDocument(); // KIN-202
-    expect(within(card).getByRole("link", { name: "Open runners" })).toHaveAttribute("href", "/runners");
+    const notice = await screen.findByRole("region", { name: "Old files are kept until January 11, 2027" });
+    expect(notice).toHaveTextContent("27 files (5 MB)");
+    expect(within(notice).getByRole("link", { name: "Add login" })).toHaveAttribute("href", "/tasks/t1");
+    expect(within(notice).getAllByRole("listitem")[1]).toHaveTextContent("Fix VAT export 1 file");
+    expect(notice).toHaveTextContent("Only the latest tasks are listed.");
     await expectAccessible(container);
   });
 
-  it("puts a held window before a fuller one", async () => {
+  it("is in Russian too, and absent without such files", async () => {
     signedIn();
     serve();
-    server.use(
-      http.get("/api/runners", () =>
-        json([
-          runner("build-01", [snapshot("claude", 60, { windows: [
-            { kind: "five_hour", usedPercent: 60, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" },
-            { kind: "weekly", usedPercent: 70, resetsAt: "2026-12-09T00:00:00Z", windowMinutes: 10080, state: "ok" },
-          ] })]),
-        ]),
-      ),
-    );
-    await renderApp("/");
-    const card = await screen.findByRole("region", { name: "CLI usage limits" });
-    const claude = (await within(card).findByText("Claude Code")).closest("li")!;
-    expect(within(claude).getByText("Limit reached")).toBeInTheDocument();
-    expect(within(claude).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "60");
-  });
-
-  it("says there is no fresh data when every snapshot is stale", async () => {
-    signedIn();
-    serve();
-    server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 99, { stale: true })])])));
-    await renderApp("/");
-    const card = await screen.findByRole("region", { name: "CLI usage limits" });
-    expect(within(card).getByText(/No fresh usage data/)).toBeInTheDocument();
-    expect(within(card).queryByRole("progressbar")).not.toBeInTheDocument();
-  });
-
-  it("is hidden while no runner reported its CLI usage", async () => {
-    signedIn();
-    serve();
-    server.use(http.get("/api/runners", () => json([runner("build-01", [])])));
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const first = await renderApp("/", "ru");
+    expect(await screen.findByRole("region", { name: "Старые файлы хранятся до 11 января 2027 г." })).toHaveTextContent("27 файлов");
+    first.unmount();
+    server.use(http.get("/api/attachments/kept", () => json({ files: 0, bytes: 0, until: null, tasks: [] })));
     await renderApp("/");
     expect(await tile("Tasks completed")).toBeInTheDocument();
-    await screen.findByRole("region", { name: "Integrations" });
-    expect(screen.queryByRole("region", { name: "CLI usage limits" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
   });
 
-  it("is in Russian too", async () => {
+  it("shows the page without the notice when its strings do not arrive", async () => {
     signedIn();
     serve();
-    server.use(http.get("/api/runners", () => json([runner("build-01", [snapshot("claude", 100, { windows: [{ kind: "five_hour",
-      usedPercent: 100, resetsAt: "2026-12-07T18:00:00Z", windowMinutes: 300, state: "full" }] })])])));
-    await renderApp("/", "ru");
-    const card = await screen.findByRole("region", { name: "Лимиты CLI агентов" });
-    expect(await within(card).findByText("Лимит исчерпан")).toBeInTheDocument();
-    expect(within(card).getByRole("progressbar", { name: "Claude Code" })).toHaveAttribute("value", "100");
-    // KIN-202: product names, never the CLI ids.
-    expect(within(card).queryByText("claude")).not.toBeInTheDocument();
+    server.use(http.get("/api/attachments/kept", () => json(keep)));
+    const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
+    expect(load).toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: /Old files/ })).not.toBeInTheDocument();
+    load.mockRestore();
+  });
+
+  it("does not hold back the page when the read fails", async () => {
+    signedIn();
+    serve();
+    server.use(http.get("/api/attachments/kept", () => apiError(500, "internal")));
+    await renderApp("/");
+    expect(await tile("Tasks completed")).toBeVisible();
   });
 });

@@ -3,10 +3,11 @@
 // the stylesheets are the contract here; Playwright checks the rendered result at 360/768/1440 px.
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { baseCss } from "./baseCss";
 
 const src = fileURLToPath(new URL("..", import.meta.url));
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "");
-const base = strip(readFileSync(`${src}/styles.css`, "utf8"));
+const base = strip(baseCss());
 const sheets: Record<string, string> = {
   "styles.css": base,
   ...Object.fromEntries(
@@ -70,7 +71,6 @@ describe("layout", () => {
     expect(decl(":root", "--header")).toBe("64px");
     expect(decl(".topbar", "min-height")).toBe("var(--header)");
     expect(decl(".sidebar", "display", DESKTOP)).toBe("flex");
-    expect(decl(".button.menu-button", "display", DESKTOP)).toBe("none");
     expect(decl(".sidebar", "align-self", DESKTOP)).toBe("start");
     // Sticky header: focus and anchors land below it (WCAG 2.4.11).
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
@@ -83,14 +83,11 @@ describe("layout", () => {
     expect(decl(".user-menu-login", "position", "@media (max-width: 600px)")).toBe("absolute");
   });
 
-  it("hides the navigation drawer below 1024 px until the Menu button opens it", () => {
-    expect(decl(".sidebar", "display", "@media (max-width: 1023.98px)")).toBe("none");
-    expect(decl('.shell[data-nav="open"] .sidebar', "display", "@media (max-width: 1023.98px)")).toBe("flex");
-  });
-
   it("keeps the content within 1600 px and long text within 72ch", () => {
-    expect(decl(".content", "max-width")).toBe("1600px");
-    expect(decl(".content p", "max-width")).toBe("72ch");
+    expect(decl(".content", "max-width")).toBe("var(--width-list)");
+    expect(decl(".content p", "max-width")).toBe("var(--width-text)");
+    expect(decl(":root", "--width-list")).toBe("1600px");
+    expect(decl(":root", "--width-text")).toBe("72ch");
   });
 });
 
@@ -108,7 +105,7 @@ describe("phones and the Telegram Mini App", () => {
       );
     }
     expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".notice", "bottom")).toBe("calc(var(--space) + var(--safe-bottom))");
+    expect(decl(".notices", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom) + var(--bottom-bar))");
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
@@ -117,18 +114,11 @@ describe("phones and the Telegram Mini App", () => {
     expect(targets.map((s) => [s, decl(s, "min-height", TOUCH), decl(s, "display", TOUCH)])).toEqual(
       targets.map((s) => [s, "var(--tap)", "inline-flex"]),
     );
-    expect(decl("summary", "padding-block", TOUCH)).toBe("10px");
-    expect(decl(".stat-footer a", "min-height", TOUCH)).toBe("var(--tap)");
-    expect(decl(".storage-more a", "min-height", TOUCH)).toBe("var(--tap)");
+    expect(decl("summary", "padding-block", TOUCH)).toBe("var(--space-12)");
     // KIN-155: found by the rendered touch-target check of the visual suite.
     for (const s of [".activity-subject a", ".task-chip a", "a.attachment-name"]) expect(decl(s, "min-height", TOUCH)).toBe("var(--tap)");
     // Not every link in a list item: one inside running text must not turn into a 44 px block.
     expect(decl("li > a", "display", TOUCH)).toBeUndefined();
-  });
-
-  it("wraps a long column label of the card layout instead of running it into the value", () => {
-    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "hyphens")).toBe("auto");
-    expect(decl(".table-wrap.table-cards .data-table td[data-label]::before", "min-width")).toBe("0");
   });
 
   it("has no hover-only affordances: nothing is shown only on hover", () => {
@@ -139,38 +129,52 @@ describe("phones and the Telegram Mini App", () => {
   });
 });
 
-// KIN-136: "business IDE" — a 360 px context panel as a third column from 1440 px, a drawer from 1024 px, and a section
-// after the page below that and in the Telegram Mini App (the shell has no "ide" class there).
-const WIDE = "@media (min-width: 1440px)";
-const MID = "@media (min-width: 1024px) and (max-width: 1439.98px)";
+// KIN-271: the tab bar below 1024 px and in the Telegram Mini App.
+describe("tab bar", () => {
+  it("sits on the safe area, with tabs of at least 44 px, and the page, the toast and the focus keep clear of it", () => {
+    expect(decl(".tab-bar", "position")).toBe("fixed");
+    expect(decl(".tab-bar", "padding")).toBe("0 var(--safe-right) var(--safe-bottom) var(--safe-left)");
+    expect(decl(".tab-link", "min-height")).toBe("var(--tap)");
+    expect(parseInt(decl(":root:has(.tab-bar)", "--bottom-bar") ?? "", 10)).toBeGreaterThan(44);
+    expect(decl(":root", "--bottom-bar")).toBe("0px");
+    expect(decl(".shell", "padding-bottom")).toBe("var(--bottom-bar)");
+    expect(decl(":root:has(.tab-bar)", "scroll-padding-bottom")).toBe("calc(var(--bottom-bar) + var(--safe-bottom))");
+  });
 
+  it("gives way to Telegram's Main button and to the on-screen keyboard", () => {
+    expect(decl(":root[data-tg-main-button] .tab-bar", "display")).toBe("none");
+    expect(decl(":root[data-tg-main-button]:has(.tab-bar)", "--bottom-bar")).toBe("0px");
+    const keyboard = all.filter((r) => r.media === "@media (pointer: coarse)" && /:focus\) \.tab-bar$/.test(r.selector));
+    expect(keyboard.map((r) => r.decls.display)).toEqual(["none"]);
+  });
+});
+
+// KIN-136, KIN-271: "business IDE" — a 360 px context panel as a third column (the shell asks for it from 1440 px) or a
+// drawer over the page everywhere else, never a section under it.
 describe("business IDE layout", () => {
   it("declares the context panel width as a token near 360 px", () => {
     expect(decl(":root", "--context-panel")).toBe("360px");
   });
 
-  it("adds the context panel as a third column from 1440 px and drops it when collapsed", () => {
-    expect(decl(".shell.ide", "grid-template-columns", WIDE)).toBe("var(--sidebar) minmax(0, 1fr) var(--context-panel)");
-    expect(decl(".shell.ide", "grid-template-areas", WIDE)).toBe('"header header header" "sidebar main panel"');
-    expect(decl('.shell.ide[data-panel="collapsed"]', "grid-template-columns", WIDE)).toBe("var(--sidebar) minmax(0, 1fr)");
+  it("adds the context panel as a third column only while it is open there", () => {
+    const column = '.shell[data-panel="column"]';
+    expect(decl(column, "grid-template-columns")).toBe("var(--sidebar) minmax(0, 1fr) var(--context-panel)");
+    expect(decl(column, "grid-template-areas")).toBe('"header header header" "sidebar main panel"');
+    expect(decl(".shell", "grid-template-areas", DESKTOP)).toBe('"header header" "sidebar main"');
     // The panel scrolls on its own under the sticky header.
-    expect(decl(".shell.ide .context-panel", "position", WIDE)).toBe("sticky");
-    expect(decl(".shell.ide .context-panel", "top", WIDE)).toBe("var(--header)");
-    expect(decl(".shell.ide .context-panel", "max-height", WIDE)).toBe("calc(100vh - var(--header))");
-    expect(decl(".shell.ide .context-panel", "overflow-y", WIDE)).toBe("auto");
+    expect(decl(`${column} .context-panel`, "position")).toBe("sticky");
+    expect(decl(`${column} .context-panel`, "top")).toBe("var(--header)");
+    expect(decl(`${column} .context-panel`, "max-height")).toBe("calc(100vh - var(--header))");
+    expect(decl(".context-panel", "overflow-y")).toBe("auto");
   });
 
-  it("opens the context panel as a drawer over the page between 1024 and 1439 px, animated with a motion token", () => {
-    expect(decl(".shell.ide .context-panel", "position", MID)).toBe("fixed");
-    expect(decl(".shell.ide .context-panel", "width", MID)).toBe("var(--context-panel)");
-    expect(decl(".shell.ide .context-panel", "overflow-y", MID)).toBe("auto");
-    expect(decl(".shell.ide .context-panel", "animation", MID)).toMatch(/var\(--motion-slow\)/);
-  });
-
-  it("places the context panel after the page everywhere else (phones, tablets, Telegram)", () => {
-    expect(decl(".shell", "grid-template-areas")).toBe('"header" "sidebar" "main" "panel"');
-    expect(decl(".shell", "grid-template-areas", DESKTOP)).toBe('"header header" "sidebar main" "sidebar panel"');
-    expect(decl(".context-panel", "grid-area")).toBe("panel");
+  it("opens the context panel as a drawer elsewhere, above the tab bar, animated with a motion token", () => {
+    const drawer = '.shell[data-panel="drawer"] .context-panel';
+    expect(decl(drawer, "position")).toBe("fixed");
+    expect(decl(drawer, "width")).toBe("var(--context-panel)");
+    expect(decl(drawer, "bottom")).toBe("calc(var(--bottom-bar) + var(--safe-bottom))");
+    expect(decl(drawer, "animation")).toMatch(/var\(--motion-slow\)/);
+    expect(decl(".shell", "grid-template-areas")).toBe('"header" "main"');
   });
 
   it("styles the tree and the panel with tokens only", () => {
@@ -248,7 +252,7 @@ describe("motion", () => {
 
   it("times every animation with a motion token (KIN-161: spinner aside)", () => {
     const offenders = all
-      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner")
+      .filter((r) => r.decls.animation !== undefined && !r.media.includes("prefers-reduced-motion") && r.selector !== ".spinner" && r.decls.animation !== "none")
       .filter((r) => !/var\(--motion-(fast|base|slow)\)/.test(r.decls.animation!))
       .map((r) => `${r.file} ${r.selector} { animation: ${r.decls.animation} }`);
     expect(offenders).toEqual([]);
@@ -260,8 +264,7 @@ describe("motion", () => {
     expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
     expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
     expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
-    expect(decl('.notice[data-visible="false"]', "opacity")).toBe("0");
-    expect(decl('.shell[data-nav="open"] .sidebar', "animation", "@media (max-width: 1023.98px)")).toMatch(/drawer-in var\(--motion-base\)/);
+    expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
     expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
   });
@@ -270,5 +273,36 @@ describe("motion", () => {
     const reduced = all.filter((r) => r.media === "@media (prefers-reduced-motion: reduce)" && r.selector === "*");
     expect(reduced.map((r) => r.decls.transition)).toContain("none !important");
     expect(reduced.map((r) => r.decls.animation)).toContain("none !important");
+    // KIN-272: '*' matches no pseudo-element. One rule each: an unknown one voids the whole selector list.
+    for (const pseudo of ["*::before", "*::after", "*::backdrop", "*::-webkit-progress-value", "::view-transition-group(*)", "::view-transition-old(*)", "::view-transition-new(*)"]) {
+      const own = all.filter((r) => r.media === "@media (prefers-reduced-motion: reduce)" && r.selector === pseudo);
+      expect([pseudo, ...own.map((r) => [r.decls.animation, r.decls.transition])]).toEqual([pseudo, ["none !important", "none !important"]]);
+    }
+  });
+
+  it("opens a dialog in 180 ms, a sheet from the bottom edge, and closes both in 120 ms (KIN-272)", () => {
+    const phone = "@media (max-width: 767.98px)";
+    expect(decl(".dialog", "animation")).toBe("dialog-in var(--motion-base) var(--ease-enter)");
+    expect(decl(".dialog[data-leaving]", "animation")).toBe("dialog-out var(--motion-fast) var(--ease-exit) forwards");
+    expect(decl(".dialog", "animation-name", phone)).toBe("sheet-in");
+    expect(decl(".dialog[data-leaving]", "animation-name", phone)).toBe("sheet-out");
+    expect(decl(".dialog[data-still]", "animation")).toBe("none");
+    expect(decl(".dialog[data-still]::backdrop", "animation")).toBe("none");
+  });
+
+  it("moves by transform and opacity only, so nothing is laid out again (KIN-272)", () => {
+    // Colours of a control or a new row repaint in place; a meter's fill is drawn inside the native bar.
+    const paint = /^(opacity|transform|color|background-color|border-color|box-shadow|filter)$/;
+    const offenders = all
+      .filter((r) => r.decls.transition !== undefined && r.selector !== ".meter-track::-webkit-progress-value" && !r.media.includes("prefers-reduced-motion"))
+      .flatMap((r) => r.decls.transition!.split(/,(?![^(]*\))/).map((x) => [r, x.trim().split(/\s/)[0]!] as const))
+      .filter(([, prop]) => prop !== "none" && !paint.test(prop))
+      .map(([r, prop]) => `${r.file} ${r.selector}: ${prop}`);
+    expect(offenders).toEqual([]);
+    const frames = Object.entries(sheets).flatMap(([file, css]) =>
+      [...css.matchAll(/@keyframes ([\w-]+) \{((?:[^{}]*\{[^{}]*\})*)/g)].flatMap((m) => [...m[2]!.matchAll(/([\w-]+)\s*:/g)].map((d) => [`${file} ${m[1]}`, d[1]!] as const)),
+    );
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter(([, prop]) => !paint.test(prop))).toEqual([]);
   });
 });

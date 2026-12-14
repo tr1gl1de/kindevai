@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { CLIUsageSnapshot, CLIUsageWindow } from "../../api/types";
 import { meterTone, type MeterTone } from "../../ui/Meter";
 import { formatDuration, formatSecondsAgo } from "../../ui/format";
+import { dateFormat, numberFormat } from "../../ui/intl";
 
 // KIN-143: how CLI usage limits (KIN-142 snapshots) read in the UI — window names, tones, reset and age texts.
 // Pure functions of the snapshot, the clock and the language, so the cards stay thin and the rules testable.
@@ -54,7 +55,7 @@ export function highestWindow(s: CLIUsageSnapshot): CLIUsageWindow | null {
 /** "68%" / "68 %" in the UI language; unknown when null. */
 export function formatPercent(t: TFunction, p: number | null, lng: string): string {
   if (p === null) return t("cliUsage.unknown");
-  return new Intl.NumberFormat(lng, { style: "percent", maximumFractionDigits: 0 }).format(p / 100);
+  return numberFormat(lng, { style: "percent", maximumFractionDigits: 0 }).format(p / 100);
 }
 
 /** A wait in whole minutes ("2 hr 14 min"; never "0 min"); from a day on in days and hours ("1 day 6 hr"). */
@@ -64,11 +65,11 @@ export function formatWait(ms: number, lng: string): string {
 
 /** The clock time of an instant: "2:30 PM" / "14:30" today, with the day otherwise ("Mon, 8 Dec, 14:30"), in the user's zone. */
 export function formatClock(at: Date, now: Date, lng: string, timeZone?: string): string {
-  const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(d);
+  const day = (d: Date) => dateFormat("en-CA", { timeZone, dateStyle: "short" }).format(d);
   const opts: Intl.DateTimeFormatOptions = day(at) === day(now)
     ? { timeZone, hour: "numeric", minute: "2-digit" }
     : { timeZone, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
-  return new Intl.DateTimeFormat(lng, opts).format(at);
+  return dateFormat(lng, opts).format(at);
 }
 
 /** "resets in 2 hr 14 min (14:30)"; a reset already due waits for the next snapshot; unknown when not reported. */

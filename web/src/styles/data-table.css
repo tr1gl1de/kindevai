@@ -1,0 +1,289 @@
+/* Data tables (KIN-156, web/src/ui/DataTable.tsx) */
+.table-caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 700;
+  padding: var(--space-8) 0;
+}
+.sort-button {
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  cursor: pointer;
+}
+.sort-icon {
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.linked-row {
+  position: relative;
+}
+.linked-row:hover,
+.linked-row:focus-within {
+  background: var(--surface);
+}
+.row-link {
+  font-weight: 600;
+}
+/* The whole row is the link's click target; other controls in the row stay above it. */
+.row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.linked-row button,
+.linked-row a:not(.row-link),
+.linked-row input,
+.linked-row select,
+.linked-row textarea,
+.linked-row label {
+  position: relative;
+  z-index: var(--z-raised);
+}
+/* KIN-182: dense list rows while the list is a table (DataTable's priority columns keep it one beside the context panel).
+   Short values (times, names, badges) stay on one line; the main column (cell-main) takes the rest of the width and
+   cuts a long title with an ellipsis, its key kept beside it. */
+.cell-nowrap,
+.data-table .badge {
+  white-space: nowrap;
+}
+/* A name column (a project) stays on one line too, cut with an ellipsis past 12rem, so a long name neither doubles
+   every row's height nor scrolls the table sideways. */
+td.cell-clip .cell-value {
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+td.cell-main {
+  width: 100%;
+  max-width: 0;
+  min-width: 10rem;
+}
+td.cell-main .cell-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+td.cell-main .cell-value > * {
+  flex: none;
+  white-space: nowrap;
+}
+td.cell-main .row-link {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The focus ring is drawn inside the link's box, which clips what overflows it. */
+td.cell-main .row-link:focus-visible {
+  outline-offset: -2px;
+}
+td.cell-main .cell-value > .muted {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+/* KIN-268: a row's details (DataTable's details): the toggle at the row's end, the facts on a full line under it. */
+.details-toggle {
+  font: inherit;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--link);
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  cursor: pointer;
+}
+.details-toggle:hover {
+  text-decoration: underline;
+}
+.details-chevron {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--motion-fast) var(--ease-enter);
+}
+.details-toggle[aria-expanded="true"] .details-chevron {
+  transform: rotate(180deg);
+}
+.cell-toggle {
+  text-align: end;
+  white-space: nowrap;
+}
+tr:has(+ .details-row-line) > td {
+  border-bottom: 0;
+}
+.row-details {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--space-12);
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .details-toggle {
+    min-height: var(--tap);
+  }
+}
+/* KIN-270: the same rows without room for columns (web/src/ui/DataList.tsx; DataTable decides by its own width): title,
+   state and one line of facts, so a row stays under 96 px. */
+.table-sort {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-bottom: var(--space-8);
+}
+.table-sort label {
+  font-weight: 600;
+}
+.table-sort select {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  min-height: var(--tap);
+}
+.data-list {
+  --list-line: 28px; /* a badge's height */
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.data-list-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  min-height: var(--tap);
+  padding: var(--space-12) 0;
+  border-bottom: 1px solid var(--border);
+}
+.data-list-main {
+  flex: 1 1 12rem; /* wide actions wrap under the text; one button or a toggle stays beside it */
+  min-width: 0;
+}
+/* Two lines of a long title; the whole of it is on the record's page. */
+.data-list-title {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.linked-row .data-list-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+/* The ring around the row, which the link covers: around the clamped title it would be cut. */
+.data-list-title .row-link:focus-visible {
+  outline: none;
+}
+.data-list-title .row-link:focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+  border-radius: var(--radius-sm);
+}
+.data-list-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-top: var(--space-4);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.data-list-status {
+  flex: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 100%;
+  white-space: nowrap;
+}
+.data-list-status:has(> :not(.badge, .visually-hidden)) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.data-list-status > :not(.badge, .visually-hidden) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* One line of whole facts, the most telling first: what has no room wraps to a line that is not shown. */
+.data-list-facts {
+  position: relative; /* holds the hidden labels inside the clipped line */
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 0;
+  min-width: 0;
+  height: var(--list-line);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.data-list-fact {
+  height: var(--list-line);
+  line-height: var(--list-line);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.data-list-fact * {
+  white-space: nowrap; /* also a name, which breaks at its slashes elsewhere (ui/CliText) */
+}
+.data-list-fact wbr {
+  display: none;
+}
+.data-list-fact > div {
+  display: inline;
+}
+.data-list-fact + .data-list-fact::before {
+  content: "\a0·\a0" / "";
+}
+.data-list-below {
+  position: relative;
+  margin-top: var(--space-4);
+}
+.data-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+}
+.data-list-row > .row-details {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.data-list-toggle {
+  margin-left: auto;
+}
+.data-list-toggle[aria-expanded="true"] .details-chevron {
+  transform: rotate(180deg);
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .data-list-title > a:not(.row-link) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+/* KIN-279: the buttons of a row stand side by side at its end. */
+.cell-actions {
+  width: 1%;
+  white-space: nowrap;
+  text-align: end;
+}
+.cell-actions .row-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}

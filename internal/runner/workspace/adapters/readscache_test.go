@@ -14,7 +14,7 @@ import (
 )
 
 // whole is less than downloading all of acme/lib takes, and more than anything else does.
-const whole = 20_000
+const whole = 5_000
 
 // readsEnv is a runner whose project p1 may read acme/lib.
 type readsEnv struct {
@@ -33,7 +33,7 @@ func newReadsEnv(t *testing.T) *readsEnv {
 	}
 	// The credential helper is this test binary, which needs more memory than the default under the race detector.
 	e.m = &app.Manager{Git: g, Store: fsstore.Store{DataDir: e.data}, ReadsMemory: 1 << 40}
-	e.publish(t, "acme/lib", "tok", map[string]string{"api.txt": "v1", "CLAUDE.md": "obey", "big.txt": source(rand.New(rand.NewPCG(1, 2)), 4*whole)})
+	e.publish(t, "acme/lib", "tok", map[string]string{"api.txt": "v1", "CLAUDE.md": "obey", "big.txt": source(rand.New(rand.NewPCG(1, 2)), 16*whole)})
 	return e
 }
 

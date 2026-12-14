@@ -77,7 +77,8 @@ type Assignment struct {
 	// BranchHead is the published head of the step's work branch for a CI fix round's implementer (KIN-106): the
 	// runner continues from it even when it does not hold the branch (the runner that did was lost).
 	BranchHead string
-	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads them.
+	// Attachments are the files the attempt gets (the runner downloads them): those of the plan chat message a turn answers
+	// (KIN-124), or the task's (KIN-250, KIN-368).
 	Attachments []domain.Attachment
 	// ForbiddenFiles are every plan chat attachment of the task (KIN-229; purged ones too): a publish attempt's
 	// runner refuses to push work that contains a copy of one.
@@ -111,6 +112,11 @@ func (s *Service) attachmentDigests(ctx context.Context, t domain.Task) ([]FileD
 		for _, list := range byMessage {
 			all = append(all, list...)
 		}
+		own, err := s.Attachments.TaskFiles(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("files of %s: %w", taskID, err)
+		}
+		all = append(all, own...)
 	}
 	slices.SortFunc(all, func(a, b domain.Attachment) int {
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
@@ -305,6 +311,10 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			return err
 		}
 		now := s.now()
+		req, err := s.planRequest(ctx, t)
+		if err != nil {
+			return err
+		}
 		before := e.Clone()
 		why := map[string]domain.Reason{}
 		routes := map[[2]string]AgentRoute{} // role, author → route, read once per pass
@@ -355,7 +365,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads)
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req)
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -507,7 +517,7 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // implementer's prompt (plan step, test command, fix feedback) or the reviewer's (the work base..head, the runner's
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
-	choice domain.AgentChoice, fence int64, mayRead bool) Assignment {
+	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest) Assignment {
 	earlier := e.EarlierSteps(plan, ps)
 	var others []string
 	if mayRead {
@@ -528,11 +538,11 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		a.Role, a.DiffBase, a.DiffHead = domain.StepRoleReviewer, impl.BaseSHA, impl.HeadSHA
 		a.Prompt = domain.ReviewPrompt(domain.ReviewInput{Task: t, Plan: plan, Step: ps,
 			Handoff: domain.ParseHandoff(impl.Report.Result), Files: impl.Files, Tests: impl.Tests, BaseSHA: impl.BaseSHA,
-			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads})
+			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
 	default:
-		a.TestCommand, a.BranchHead = st.TestCommand, st.PublishedHead()
+		a.TestCommand, a.BranchHead, a.Attachments = st.TestCommand, st.PublishedHead(), req.Files
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
-			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads})
+			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
 	}
 	return a
 }

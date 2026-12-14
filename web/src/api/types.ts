@@ -1456,6 +1456,12 @@ export interface TaskDetail {
   publication?: Publication | null;
   /** The documentation decision of the latest completed run (KIN-38). */
   docs?: DocsDecision | null;
+  /** What the person asked for (KIN-368, Markdown). For a task with a card: the text its plan was made from. */
+  description?: string;
+  /** The files given with the task; a task with a card has them on the card. */
+  files?: DiscussionAttachment[];
+  /** The reader manages the task and it was not planned yet: files can still be added. */
+  canAddFiles?: boolean;
 }
 
 /** A task's YouTrack write-back: pending writes await publication (retried), failed ones were given up. */
@@ -1749,6 +1755,21 @@ export interface AttachmentLimits {
   maxFileBytes: number;
   maxMessageBytes: number;
   maxFiles: number;
+}
+
+/** GET /api/attachments/limits (KIN-368): what a new task or card may carry and how long its files are kept. */
+export interface RequestLimits {
+  /** false: uploads are off. */
+  files: boolean;
+  maxFileBytes: number;
+  maxTotalBytes: number;
+  maxFiles: number;
+  /** Bytes of the description. */
+  maxDescription: number;
+  finishedGraceSec: number;
+  failedGraceSec: number;
+  /** 0: no such limit. */
+  maxAgeDays: number;
 }
 
 /** Codes of a refused attachment (the error field of the response). */

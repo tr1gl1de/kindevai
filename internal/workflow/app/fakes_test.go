@@ -84,6 +84,16 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 	return domain.Task{}, domain.ErrNotFound
 }
 
+func (r *memRepo) TaskDescription(_ context.Context, id string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	return t.Description, nil
+}
+
 func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Task, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

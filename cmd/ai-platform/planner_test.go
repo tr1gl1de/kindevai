@@ -132,7 +132,7 @@ func TestPlannerThroughTheRunnerChannel(t *testing.T) {
 			t.Parallel()
 			cp, runnerID := plannerCP(t, plannerRouter{agent: c.agent, model: c.model})
 			ctx := t.Context()
-			task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
+			task, err := cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -265,7 +265,7 @@ func TestPlannerChangesThroughTheScopePort(t *testing.T) {
 	t.Parallel()
 	cp, runnerID := plannerCP(t, plannerRouter{agent: "claude"})
 	ctx := t.Context()
-	task, err := cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Read only", "")
+	task, err := cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Read only"})
 	if err != nil {
 		t.Fatal(err)
 	}

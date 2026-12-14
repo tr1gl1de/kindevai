@@ -38,6 +38,9 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
 
   const list = reachable.data?.filter((r) => !r.archived) ?? [];
   const byHand = typing || (!reachable.isPending && list.length === 0);
+  // Nothing to choose from, and no App that works. With a list on screen GitHub has answered: the two must not disagree.
+  const check = github.data?.github?.check.status;
+  const blind = github.isSuccess && !reachable.isPending && list.length === 0 && check !== "ok" && check !== "pending";
   const dirty = byHand ? typed.owner.trim() !== "" || typed.name.trim() !== "" : chosen.length > 0;
   useUnsavedChanges(dirty); // the link to the GitHub connection leaves the page
   const here = new Set(registered.map((r) => r.fullName.toLowerCase()));
@@ -89,10 +92,10 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
       onClose={onDone}
     >
       {reachable.isPending && <Loading />}
-      {github.isSuccess && github.data.github?.check.status !== "ok" && github.data.github?.check.status !== "pending" && (
+      {blind && (
         // Said before typing, not found out afterwards: without a working App nothing can be read (Nielsen 5).
         <p className="warning">
-          {t(github.data.github ? "repositories.githubNotWorking" : "repositories.githubMissing")} <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
+          {t(github.data?.github ? "repositories.githubNotWorking" : "repositories.githubMissing")} <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
         </p>
       )}
       {byHand &&

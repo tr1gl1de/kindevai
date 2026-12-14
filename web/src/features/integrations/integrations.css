@@ -153,6 +153,7 @@ p.system-state {
   align-items: end;
   justify-content: space-between;
   gap: var(--space-12) var(--space-16);
+  margin-bottom: var(--space-8); /* on a phone the list starts with its own control: two targets never touch */
 }
 .repo-tools > :only-child {
   margin-inline-start: auto;

@@ -146,6 +146,15 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(made).toBe(1);
   });
 
+  it("says that the GitHub plan has no branch rules instead of how to add one (KIN-319)", async () => {
+    panel({ ...connected, guide: { repository }, repo: repo({ protection: "unprotected", unprotected: ["main"], noBranchRules: true }) });
+    await renderApp("/setup");
+    await screen.findByText("3 of 6 steps done");
+    await userEvent.setup().click(toggle(/repository/i));
+    expect(await screen.findByText(/does not offer branch rules for private repositories on your plan/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "How to protect it" })).not.toBeInTheDocument();
+  });
+
   it("says how to create the missing branch and looks again", async () => {
     const state = panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: repo({ branchMissing: true }) });
     server.use(

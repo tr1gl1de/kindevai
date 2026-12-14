@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -201,6 +202,10 @@ const repoCols = `id, project_id, owner, name, integration_branch, created_at, u
 
 type scanner interface{ Scan(dest ...any) error }
 
+// noBranchRules ends the list in gh_unprotected when GitHub offers no branch rules for the repository on its plan
+// (KIN-319). The list holds only main and master, so the mark cannot be taken for a branch.
+const noBranchRules = "no-branch-rules"
+
 func scanRepo(row scanner) (domain.Repository, error) {
 	var r domain.Repository
 	var created, updated, protection, unprotected, syncStatus string
@@ -227,6 +232,9 @@ func scanRepo(row scanner) (domain.Repository, error) {
 	g.Protection, g.Sync.Status = domain.ProtectionStatus(protection), domain.CheckStatus(syncStatus)
 	if unprotected != "" {
 		g.Unprotected = strings.Split(unprotected, ",")
+		if last := len(g.Unprotected) - 1; g.Unprotected[last] == noBranchRules {
+			g.Unprotected, g.NoBranchRules = g.Unprotected[:last], true
+		}
 	}
 	return r, nil
 }
@@ -240,8 +248,12 @@ func repoArgs(repo domain.Repository) []any {
 	if status == "" {
 		status = domain.CheckNone
 	}
+	unprotected := g.Unprotected
+	if g.NoBranchRules {
+		unprotected = append(slices.Clone(unprotected), noBranchRules)
+	}
 	return []any{repo.ID, repo.ProjectID, repo.Owner, repo.Name, repo.IntegrationBranch, ts(repo.CreatedAt), ts(repo.UpdatedAt),
-		g.InstallationID, g.DefaultBranch, string(protection), strings.Join(g.Unprotected, ","), string(status), g.Sync.ID,
+		g.InstallationID, g.DefaultBranch, string(protection), strings.Join(unprotected, ","), string(status), g.Sync.ID,
 		g.Sync.Code, g.Sync.Detail, nullTS(g.Sync.RequestedAt), nullTS(g.Sync.CheckedAt), repo.TestCommand, g.Public, g.BranchMissing,
 		g.BranchError}
 }

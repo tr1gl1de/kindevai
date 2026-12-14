@@ -191,6 +191,7 @@ func (f *failure) Unwrap() error { return codeErrors[f.code] }
 var codeErrors = map[string]error{
 	"unauthorized":       domain.ErrGitHubUnauthorized,
 	"forbidden":          domain.ErrGitHubForbidden,
+	"plan_limit":         domain.ErrGitHubForbidden,
 	"permission_missing": domain.ErrGitHubPermissionMissing,
 	"not_found":          domain.ErrGitHubNotFound,
 	"unprocessable":      domain.ErrGitHubUnprocessable,
@@ -363,6 +364,8 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			detail = status + ": " + domain.RunnerPermissionHint
 		}
 		return code, -1, &failure{"permission_missing", detail}
+	case code == http.StatusForbidden && planLimit(msg.Message):
+		return code, -1, &failure{"plan_limit", status}
 	case code == http.StatusForbidden:
 		return code, -1, &failure{"forbidden", status}
 	case code == http.StatusNotFound:
@@ -389,6 +392,12 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 func missingPermission(msg string) bool {
 	m := strings.ToLower(msg)
 	return strings.Contains(m, "not accessible by integration") || strings.Contains(m, "permissions requested are not granted")
+}
+
+// planLimit tells GitHub's refusal of a feature the account's plan does not include for a private repository (KIN-319):
+// "Upgrade to GitHub Pro or make this repository public to enable this feature." (an organisation: "GitHub Team").
+func planLimit(msg string) bool {
+	return strings.HasPrefix(msg, "Upgrade to GitHub ") && strings.Contains(msg, " or make this repository public to enable this feature")
 }
 
 // rateLimited tells a rate-limit answer, how long to wait (Retry-After, else the primary limit's reset time, else
@@ -609,6 +618,16 @@ func (c *Client) prune(now time.Time) {
 	}
 }
 
+// refusedAt is the failed read; when GitHub refused access it also says at which step (KIN-319). The panel puts the step
+// into words (github.step_<step>).
+func refusedAt(step string, err error) domain.SyncResult {
+	res := result(err)
+	if errors.Is(err, domain.ErrGitHubForbidden) || errors.Is(err, domain.ErrGitHubPermissionMissing) {
+		res.Detail += ", step: " + step
+	}
+	return domain.SyncResult{CheckResult: res}
+}
+
 // ReadRepository finds the App's installation on the repository (App JWT), then, with a token restricted to it,
 // reads the default branch, whether main/master exist and are protected by a ruleset or branch protection, and whether
 // the integration branch exists.
@@ -622,21 +641,21 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 	}
 	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/installation", jwt, nil, &inst, http.StatusOK, http.StatusNotFound)
 	if err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("installation", err)
 	}
 	if code == http.StatusNotFound || inst.ID == 0 {
 		return domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed", Detail: "the App is not installed on the repository"}}
 	}
 	tok, err := c.InstallationToken(ctx, creds, inst.ID, name)
 	if err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("token", err)
 	}
 	var repo struct {
 		DefaultBranch string `json:"default_branch"`
 		Private       *bool  `json:"private"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name), tok.Reveal(), nil, &repo, http.StatusOK); err != nil {
-		return domain.SyncResult{CheckResult: result(err)}
+		return refusedAt("repository", err)
 	}
 	state := domain.RepoState{InstallationID: inst.ID, DefaultBranch: repo.DefaultBranch}
 	if repo.Private != nil {
@@ -644,17 +663,18 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 		state.Public = &public
 	}
 	for _, b := range (domain.Repository{}).ProtectedBranches() {
-		bp, err := c.branchProtection(ctx, tok, owner, name, b)
+		bp, offered, err := c.branchProtection(ctx, tok, owner, name, b)
 		if err != nil {
-			return domain.SyncResult{CheckResult: result(err)}
+			return refusedAt("rules", err)
 		}
 		state.Branches = append(state.Branches, bp)
+		state.NoBranchRules = state.NoBranchRules || !offered
 	}
 	if branch != "" {
 		code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), tok.Reveal(), nil, nil,
 			http.StatusOK, http.StatusNotFound)
 		if err != nil {
-			return domain.SyncResult{CheckResult: result(err)}
+			return refusedAt("branch", err)
 		}
 		state.BranchMissing = code == http.StatusNotFound
 	}
@@ -664,7 +684,8 @@ func (c *Client) ReadRepository(ctx context.Context, creds app.AppCredentials, o
 
 // branchProtection reads one branch: GET .../branches/{b} gives existence and classic protection, GET
 // .../rules/branches/{b} lists the ruleset rules that apply to it (also for a branch that does not exist yet).
-func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner, name, branch string) (domain.BranchProtection, error) {
+// offered is false when GitHub has no branch rules for the repository on its plan; every other refusal is an error.
+func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner, name, branch string) (protection domain.BranchProtection, offered bool, err error) {
 	bp := domain.BranchProtection{Branch: branch}
 	var br struct {
 		Protected bool `json:"protected"`
@@ -672,17 +693,21 @@ func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner,
 	code, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/branches/"+url.PathEscape(branch), tok.Reveal(), nil, &br,
 		http.StatusOK, http.StatusNotFound)
 	if err != nil {
-		return bp, err
+		return bp, true, err
 	}
 	bp.Exists, bp.Protected = code == http.StatusOK, br.Protected
 	var rules []json.RawMessage
 	code, err = c.call(ctx, http.MethodGet, repoPath(owner, name)+"/rules/branches/"+url.PathEscape(branch), tok.Reveal(), nil, &rules,
 		http.StatusOK, http.StatusNotFound)
+	var f *failure
+	if errors.As(err, &f) && f.code == "plan_limit" {
+		return bp, false, nil
+	}
 	if err != nil {
-		return bp, err
+		return bp, true, err
 	}
 	if code == http.StatusOK && len(rules) > 0 {
 		bp.Protected = true
 	}
-	return bp, nil
+	return bp, true, nil
 }

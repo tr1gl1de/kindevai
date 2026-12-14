@@ -112,7 +112,7 @@ the key has changed? Click **Set up** there.
 | 1 | **App ID** | The number | `123456` | GitHub, **General** page of the App |
 | 2 | **Private key** | The whole text of the `.pem` file, with the first and the last line | `-----BEGIN RSA PRIVATE KEY-----` … | Open the downloaded file in a text editor |
 | 3 | **Webhook secret** | The secret from step 1 | | Without a webhook: any 16 random characters |
-| 4 | **Save GitHub App** | Click it, then **Test App** | | |
+| 4 | **Save GitHub App** | Click it: the connection is tested at once | | |
 
 **You should see** "Authenticated as …" with the App's name.
 

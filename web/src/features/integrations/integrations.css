@@ -32,6 +32,10 @@ textarea.code-value {
 }
 
 /* KIN-280: the one-click GitHub App: the other way stays folded, notices and lists of accounts and repositories. */
+/* The webhook address is one long word: it breaks anywhere rather than widening a phone's dialog. */
+.github-guide code {
+  overflow-wrap: anywhere;
+}
 .github-way > summary {
   padding-block: var(--space-12);
   cursor: pointer;

@@ -88,7 +88,7 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
         <>
           <p className="system-address">{connection.baseUrl}</p>
           <CheckResult check={connection.check} />
-          <IntakeSettingsSection />
+          <IntakeSettingsSection check={connection.check.status} />
         </>
       )}
       {editing && <YouTrackForm connection={connection} onDone={() => setEditing(false)} />}
@@ -129,9 +129,9 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
       return;
     }
     try {
-      await save.mutateAsync({ baseUrl: baseUrl.trim(), token: token.trim() });
+      const saved = await save.mutateAsync({ baseUrl: baseUrl.trim(), token: token.trim() });
       save.reset(); // drop the request (with the token) from the mutation cache
-      notify(t("integrations.saved"));
+      notify(t(saved.check.status === "none" ? "integrations.savedUntested" : "integrations.saved"));
       onDone();
     } catch (err) {
       save.reset();

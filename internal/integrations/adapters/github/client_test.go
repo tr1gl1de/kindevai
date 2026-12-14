@@ -51,6 +51,7 @@ type fakeGitHub struct {
 	appStatus int
 	rules     map[string]bool // branch -> ruleset applies
 	branches  map[string]bool // branch -> exists (classic protection off)
+	denyRules string          // answer 403 to every read of branch rules with this body
 	hits      []string
 }
 
@@ -125,6 +126,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.WriteString(w, `{"name":"`+b+`","protected":false}`)
 	case strings.HasPrefix(r.URL.Path, "/repos/acme/api/rules/branches/"):
+		if f.denyRules != "" {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, f.denyRules)
+			return
+		}
 		if f.rules[strings.TrimPrefix(r.URL.Path, "/repos/acme/api/rules/branches/")] {
 			_, _ = io.WriteString(w, `[{"type":"pull_request","ruleset_id":1}]`)
 			return
@@ -189,6 +195,53 @@ func TestReadRepository(t *testing.T) {
 	none, _ := newClient(t, &fakeGitHub{})
 	if res := none.ReadRepository(t.Context(), creds(t), "acme", "api"); res.OK || res.Code != "not_installed" {
 		t.Fatalf("not installed: %+v", res)
+	}
+}
+
+// planLimit is GitHub's answer to reading the branch rules of a private repository on a Free plan (KIN-319), word for word.
+const planLimit = `{"message":"Upgrade to GitHub Pro or make this repository public to enable this feature.",` +
+	`"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}`
+
+// KIN-319: GitHub offers no branch rules for a private repository on a Free plan. The repository is read all the same and
+// counts as not protected, also when main does not exist yet.
+func TestReadRepositoryWithoutBranchRulesOnThePlan(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		branches map[string]bool
+		open     string
+	}{
+		"main exists":       {map[string]bool{"main": true, "dev": true}, "main"},
+		"no main or master": {map[string]bool{"dev": true}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c, _ := newClient(t, &fakeGitHub{installed: true, branches: tc.branches, denyRules: planLimit})
+			res := c.ReadRepository(t.Context(), creds(t), "acme", "api")
+			if !res.OK || res.State.InstallationID != 77 || res.State.DefaultBranch != "main" {
+				t.Fatalf("read: %+v", res)
+			}
+			st, open := res.State.Protection()
+			if st != domain.ProtectionUnprotected || strings.Join(open, ",") != tc.open || !res.State.NoBranchRules || res.Detail != "unprotected" {
+				t.Fatalf("protection: %s %v (%+v)", st, open, res)
+			}
+		})
+	}
+}
+
+// KIN-319: only that answer is tolerated; any other refusal fails the read.
+func TestReadRepositoryFailsOnOtherRefusals(t *testing.T) {
+	t.Parallel()
+	for body, code := range map[string]string{
+		`{"message":"Resource not accessible by integration"}`:        "permission_missing",
+		`{"message":"Forbidden"}`:                                     "forbidden",
+		`{"message":"Repository access blocked"}`:                     "forbidden",
+		`{"message":"Upgrade to GitHub Enterprise to use this API."}`: "forbidden",
+		`not json`: "forbidden",
+	} {
+		c, _ := newClient(t, &fakeGitHub{installed: true, branches: map[string]bool{"main": true}, denyRules: body})
+		if res := c.ReadRepository(t.Context(), creds(t), "acme", "api"); res.OK || res.Code != code {
+			t.Errorf("%s: %+v, want %s", body, res, code)
+		}
 	}
 }
 

@@ -748,6 +748,8 @@ export interface RepositoryGitHub {
   protection: "unknown" | "protected" | "unprotected";
   /** Existing main/master without a ruleset or branch protection. */
   unprotected: string[];
+  /** Unprotected because GitHub offers no branch rules here: a private repository on a Free plan (KIN-319). */
+  noBranchRules?: boolean;
   /** The last read from GitHub; failure codes as in ConnectionCheck plus not_installed. */
   sync: ConnectionCheck;
 }

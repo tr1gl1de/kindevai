@@ -50,17 +50,26 @@ type LimitsView struct {
 
 // ThreadView is GET /api/tasks/{id}/discussion.
 type ThreadView struct {
-	Messages   []MessageView `json:"messages"`
-	Limits     LimitsView    `json:"limits"`
-	CanWrite   bool          `json:"canWrite"`
-	InFlight   bool          `json:"inFlight"`
-	Used       int           `json:"used"`
-	HasSession bool          `json:"hasSession"`
+	Messages []MessageView `json:"messages"`
+	Limits   LimitsView    `json:"limits"`
+	CanWrite bool          `json:"canWrite"`
+	InFlight bool          `json:"inFlight"`
+	// Running is the attempt working on the answer (or the plan) now, absent while none runs (KIN-371).
+	Running    *RunningAttemptView `json:"running,omitempty"`
+	Used       int                 `json:"used"`
+	HasSession bool                `json:"hasSession"`
 	// Drafts are the reader's uploaded attachments not sent yet; AttachmentLimits is absent when attachments are off.
 	Drafts           []AttachmentView      `json:"drafts"`
 	AttachmentLimits *AttachmentLimitsView `json:"attachmentLimits,omitempty"`
 	// CanDeleteAttachments: the reader manages the project and may delete sent files (KIN-229), in any task state.
 	CanDeleteAttachments bool `json:"canDeleteAttachments,omitempty"`
+}
+
+// RunningAttemptView names a running attempt: its thinking is at …/steps/{stepId}/attempts/{fence}/thinking.
+type RunningAttemptView struct {
+	StepID string `json:"stepId"`
+	Fence  int64  `json:"fence"`
+	Agent  string `json:"agent,omitempty"`
 }
 
 // PostMessageRequest is POST /api/tasks/{id}/discussion/messages.
@@ -131,6 +140,10 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
 		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts, h.now()),
 		CanDeleteAttachments: th.CanDeleteAttachments}
+	if th.Running != nil {
+		v := RunningAttemptView(*th.Running)
+		out.Running = &v
+	}
 	for _, m := range th.Messages {
 		v := messageView(m)
 		if list := th.Attachments[m.ID]; len(list) > 0 {

@@ -8,6 +8,8 @@ import { useProjects } from "../projects/api";
 import { useAgentQueues } from "./api";
 import { GroupWork, RunnerLoad } from "./QueueItems";
 import { runnerName } from "./runnerName";
+import { Icon } from "../../ui/Icon";
+import { queuesIcon } from "../../ui/icons";
 
 /** The runner page's Work section (KIN-247): what this machine does now and what waits for it. */
 export function RunnerWork({ runnerId }: { runnerId: string }) {
@@ -19,7 +21,7 @@ export function RunnerWork({ runnerId }: { runnerId: string }) {
     <Card
       title={t("queues.runnerWork")}
       className="page-section"
-      actions={<Link className={buttonClass("ghost", "sm")} to="/queues?view=runners">{t("queues.openQueue")}</Link>}
+      actions={<Link className={buttonClass("ghost", "sm")} to="/queues?view=runners"><Icon of={queuesIcon} size={16} />{t("queues.openQueue")}</Link>}
     >
       {q.isPending ? (
         <Loading />

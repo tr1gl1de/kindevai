@@ -7,6 +7,8 @@ import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { FilterBar } from "../../ui/FilterBar";
+import { Icon } from "../../ui/Icon";
+import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
@@ -245,11 +247,13 @@ function NoTasksActions({ canCreate, owner, newRef, onNew }: {
       )}
       {owner && !canCreate && (
         <Link className={buttonClass("primary")} to="/projects">
+          <Icon of={projectsIcon} />
           {t("tasks.emptyCreateProject")}
         </Link>
       )}
       {owner && canCreate && (
         <Link className={buttonClass()} to="/integrations">
+          <Icon of={integrationsIcon} />
           {t("tasks.emptyYouTrack")}
         </Link>
       )}

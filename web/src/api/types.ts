@@ -1443,6 +1443,18 @@ export interface PlanningRun {
   updatedAt: string;
 }
 
+/**
+ * GET …/attempts/{fence}/thinking (KIN-371): the last part of what a running attempt's agent thinks; live only, plain
+ * untrusted text. `from` is later than `after=` when the older part is gone; ask on with `after=next`.
+ */
+export interface AttemptThinking {
+  state: "text" | "waiting" | "hidden" | "none" | "ended" | "off";
+  text?: string;
+  from: number;
+  next: number;
+  active: boolean;
+}
+
 export interface TaskDetail {
   task: Task;
   revision: TaskRevision | null;
@@ -1793,6 +1805,8 @@ export interface DiscussionLimits {
 }
 
 export interface DiscussionThread {
+  /** The attempt working on the answer (or the plan) now (KIN-371). */
+  running?: { stepId: string; fence: number; agent?: string };
   messages: DiscussionMessage[];
   limits: DiscussionLimits;
   canWrite: boolean;

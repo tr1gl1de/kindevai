@@ -338,7 +338,7 @@ func (s *Service) schedulePlanningRun(ctx context.Context, id string) error {
 			}
 			return s.Planning.SavePlanningRun(ctx, &run)
 		}
-		c, choice, reason, ok, err := s.routePlanner(ctx, t.ProjectID)
+		c, choice, reason, ok, err := s.routePlanner(ctx, t.ProjectID, t.Agent)
 		if err != nil {
 			return err
 		}
@@ -404,8 +404,9 @@ func (s *Service) plannerReads(ctx context.Context, projectID string, c Candidat
 	return domain.OtherRepositories(repos, start), nil
 }
 
-// routePlanner picks the runner and CLI for the planner role (KIN-33 routing; no capabilities beyond the CLI).
-func (s *Service) routePlanner(ctx context.Context, projectID string) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+// routePlanner picks the runner and CLI for the planner role (KIN-33 routing; no capabilities beyond the CLI), the CLI the
+// person chose for the task first.
+func (s *Service) routePlanner(ctx context.Context, projectID, prefer string) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if s.Agents == nil {
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitAgent, Detail: DetailNoAgent}, false, nil
 	}
@@ -428,7 +429,7 @@ func (s *Service) routePlanner(ctx context.Context, projectID string) (Candidate
 	if err != nil {
 		return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, err
 	}
-	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.Chain, r.Cooling, r.NearLimit)
+	c, choice, reason, ok := domain.PickRoute(cands, nil, held, r.prefer(prefer).Chain, r.Cooling, r.NearLimit)
 	return c, choice, reason, ok, nil
 }
 
@@ -895,18 +896,18 @@ func (s *Service) PlannerSession(ctx context.Context, taskID string) (PlannerSes
 	return PlannerSession{Session: run.Session, RunnerID: run.SessionRunner, Agent: run.SessionAgent}, nil
 }
 
-// planningVisible checks that the planning attempt (step, fence) belongs to the task.
-func (s *Service) planningVisible(ctx context.Context, taskID, stepID string, fence int64) error {
+// planningRunning checks that the planning attempt (step, fence) belongs to the task, and tells whether it still runs.
+func (s *Service) planningRunning(ctx context.Context, taskID, stepID string, fence int64) (bool, error) {
 	id, _ := domain.PlanningRunID(stepID)
 	if s.Planning == nil {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
 	run, err := s.Planning.PlanningRun(ctx, id)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if run.TaskID != taskID || fence < 1 || fence > run.Fence {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
-	return nil
+	return run.State == domain.PlanningRunning && run.Fence == fence, nil
 }

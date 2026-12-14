@@ -470,3 +470,18 @@ func (s *store) SetBoardAccess(_ context.Context, projectID string, a domain.Boa
 }
 
 func (s *store) ClearBoards(context.Context) error { return nil }
+
+// take removes and returns the queued messages of a topic.
+func (o *outbox) take(topic string) []messaging.Message {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var out []messaging.Message
+	o.msgs = slices.DeleteFunc(o.msgs, func(m messaging.Message) bool {
+		if m.Topic != topic {
+			return false
+		}
+		out = append(out, m)
+		return true
+	})
+	return out
+}

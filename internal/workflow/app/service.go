@@ -45,6 +45,8 @@ type Repository interface {
 	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
 	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.
 	UnlinkLocalIssue(ctx context.Context, taskID string) error
+	// ReleaseIssue lets a finished task go of its YouTrack issue, so a new task can take the issue (KIN-379).
+	ReleaseIssue(ctx context.Context, taskID string) error
 	SaveTask(ctx context.Context, t *domain.Task) error
 
 	CreateRevision(ctx context.Context, r domain.PlanRevision) error // revisions are never updated
@@ -223,14 +225,16 @@ type Service struct {
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
-	Viewers     *Viewers
-	Runners     RunnerPool  // required for Schedule
-	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
-	Access      Access      // project visibility for the task API (KIN-23)
-	Outbox      Outbox      // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
+	Viewers    *Viewers
+	Runners    RunnerPool  // required for Schedule
+	Agents     AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access     Access      // project visibility for the task API (KIN-23)
+	Outbox     Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
+	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
+	Thinking    LiveThinking
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string

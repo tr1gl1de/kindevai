@@ -12,6 +12,11 @@ export const en = {
     clearFilters: "Clear filters",
     showResults: "Show results",
     learnMore: "Learn more",
+    // KIN-383: the button of a hidden value (ui/SecretField)
+    show: "Show",
+    hide: "Hide",
+    showNamed: "Show: {{name}}",
+    hideNamed: "Hide: {{name}}",
     // KIN-186: relative times in the units of every duration ("3 min" / "3 min ago")
     timeAgo: "{{duration}} ago",
     timeIn: "in {{duration}}",
@@ -4194,6 +4199,20 @@ export const en = {
       quota_exceeded: "The file storage is full. Ask the Owner to free some space.",
       upload_busy: "Too many uploads at once. Upload again a little later.",
     },
+  },
+  // KIN-371: what the agent of a running attempt thinks
+  thinking: {
+    title: "Thinking",
+    now: "thinking now",
+    loading: "Loading…",
+    waiting: "Nothing yet. Thoughts arrive as a short summary, and not every model shows them.",
+    hidden: "The model is thinking, but {{agent}} does not show its thoughts.",
+    none: "The machine sends no thoughts. If it stays so, update the agent on it.",
+    failed: "The thoughts cannot be read. Trying again.",
+    cut: "The beginning is not shown: this is the last part only.",
+    toEnd: "To the latest thoughts",
+    notKept: "Shown only while the work goes on: thoughts are not stored.",
+    ended: "Thoughts are not stored: they are shown only while the work goes on.",
   },
   planDiscussion: {
     title: "Plan discussion",

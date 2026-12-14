@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
 import { formatDateTime } from "../../ui/format";
@@ -167,7 +168,7 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
           clear("baseUrl");
         }}
       />
-      <TextField
+      <SecretField
         ref={register("token")}
         label={t("integrations.token")}
         hint={
@@ -178,10 +179,6 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
         keepHint
         error={errors.token}
         measure="full"
-        type="password"
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
         value={token}
         onChange={(e) => {
           setToken(e.target.value);

@@ -10,6 +10,8 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { errorMessage } from "../../ui/errors";
 import { FormAlert, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { formatBytes, formatDateTime } from "../../ui/format";
+import type { IconNode } from "../../ui/Icon";
+import { accessIcon, activityIcon, ghRunnersIcon, limitsIcon, overviewIcon, storageIcon } from "../../ui/icons";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
 import { Segmented } from "../../ui/Segmented";
@@ -51,6 +53,14 @@ import "./machines.css";
 
 const TABS = ["overview", "work", "github", "limits", "storage", "access"] as const;
 export type MachineTab = (typeof TABS)[number];
+const TAB_ICONS: Record<MachineTab, IconNode> = {
+  overview: overviewIcon,
+  work: activityIcon,
+  github: ghRunnersIcon,
+  limits: limitsIcon,
+  storage: storageIcon,
+  access: accessIcon,
+};
 
 /** What there is to see: a machine that waits for approval has done nothing yet, a revoked one never will again. */
 const tabsOf = (r: Runner): readonly MachineTab[] =>
@@ -141,6 +151,7 @@ function Machine({ runner: r }: { runner: Runner }) {
         tabs={ids.map((x) => ({
           id: x,
           label: x === "github" && github > 0 ? `${t("machines.tab_github")} · ${github}` : t(`machines.tab_${x}`),
+          icon: TAB_ICONS[x],
           content: content[x],
         }))}
       />

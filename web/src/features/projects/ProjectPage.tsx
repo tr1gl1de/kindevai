@@ -5,6 +5,8 @@ import { isApiError } from "../../api/client";
 import type { Me, Project } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
+import { Icon, type IconNode } from "../../ui/Icon";
+import { agentIcon, autonomyIcon, boardIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
 import { Tabs } from "../../ui/Tabs";
 import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -35,6 +37,15 @@ const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").the
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
+const TAB_ICONS: Record<Tab, IconNode> = {
+  overview: overviewIcon,
+  members: usersIcon,
+  repositories: repositoriesIcon,
+  tracker: trackerIcon,
+  autonomy: autonomyIcon,
+  "risk-policy": riskPolicyIcon,
+  agents: agentIcon,
+};
 const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 
 export function ProjectPage({ me }: { me: Me }) {
@@ -128,6 +139,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
         status={<RoleLabel role={p.myRole} />}
         secondary={
           <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+            <Icon of={boardIcon} />
             {t("board.open")}
           </Link>
         }
@@ -154,7 +166,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
               void navigate(x === "overview" ? base : `${base}/${x}`);
             })
           }
-          tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), content: panel(x) }))}
+          tabs={available.map((x) => ({ id: x, label: t(`projectPage.tab_${x}`), icon: TAB_ICONS[x], content: panel(x) }))}
         />
       </div>
     </>

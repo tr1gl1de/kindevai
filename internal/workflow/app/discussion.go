@@ -263,6 +263,8 @@ type DiscussionThread struct {
 	Messages []domain.DiscussionMessage // the newest MaxDiscussionList, oldest first
 	Limits   domain.DiscussionLimits
 	CanWrite bool // p may write and the task's plan may change now
+	// Running is the attempt that works on it now (nil: none runs yet), to follow its thinking (KIN-371).
+	Running  *RunningAttempt
 	InFlight bool // an answer (or a planner run) is in progress: no new message until it ends
 	Used     int  // the task's user messages (against Limits.MaxMessagesPerPlan)
 	Session  bool // the planner's native session exists (a turn resumes it where it lives)
@@ -275,6 +277,13 @@ type DiscussionThread struct {
 	CanDeleteAttachments bool
 	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
 	Artifacts map[string][]domain.Artifact
+}
+
+// RunningAttempt names a running attempt and its AI CLI.
+type RunningAttempt struct {
+	StepID string
+	Fence  int64
+	Agent  string
 }
 
 // PlanDiscussion returns the task's plan discussion to anyone who sees the task (domain.ErrNotFound otherwise).
@@ -310,6 +319,9 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 		return out, err
 	}
 	out.InFlight, out.Session = inFlight, prev.Session != ""
+	if prev.State == domain.PlanningRunning {
+		out.Running = &RunningAttempt{StepID: prev.StepID(), Fence: prev.Fence, Agent: prev.Agent}
+	}
 	out.CanWrite = (p.Owner || role == RoleOwner || role == RoleProjectAdmin) && discussable(t) == nil
 	if s.attachmentsOn() == nil {
 		if out.Attachments, err = s.Attachments.MessageAttachments(ctx, t.ID); err != nil {
@@ -398,7 +410,7 @@ func (s *Service) scheduleDiscussionRun(ctx context.Context, run *domain.Plannin
 	if discussable(t) != nil {
 		return s.failTurn(ctx, run, "the task's plan can no longer change ("+string(t.State)+")", now)
 	}
-	c, choice, reason, ok, err := s.routeDiscussion(ctx, t.ProjectID, *run)
+	c, choice, reason, ok, err := s.routeDiscussion(ctx, t, *run)
 	if err != nil {
 		return err
 	}
@@ -476,9 +488,9 @@ func (s *Service) discussionInput(ctx context.Context, t domain.Task, run domain
 
 // routeDiscussion prefers the runner and CLI holding the planner's session (it is resumed there); otherwise the
 // planner role is routed like the planner (a fresh session).
-func (s *Service) routeDiscussion(ctx context.Context, projectID string, run domain.PlanningRun) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+func (s *Service) routeDiscussion(ctx context.Context, t domain.Task, run domain.PlanningRun) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if run.Session != "" && s.Agents != nil {
-		r, err := s.Agents.Route(ctx, projectID, RolePlanner, "")
+		r, err := s.Agents.Route(ctx, t.ProjectID, RolePlanner, "")
 		if err != nil {
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("routing the planner: %w", err)
 		}
@@ -488,7 +500,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 			_, cooling = r.Cooling(run.SessionRunner, run.SessionAgent)
 		}
 		if i >= 0 && !cooling {
-			cands, err := s.Runners.Candidates(ctx, projectID)
+			cands, err := s.Runners.Candidates(ctx, t.ProjectID)
 			if err != nil {
 				return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("runner candidates: %w", err)
 			}
@@ -499,7 +511,7 @@ func (s *Service) routeDiscussion(ctx context.Context, projectID string, run dom
 			}
 		}
 	}
-	return s.routePlanner(ctx, projectID)
+	return s.routePlanner(ctx, t.ProjectID, t.Agent)
 }
 
 // failTurn ends a chat turn without an answer: the run and its message FAIL with why (the message may be sent again).

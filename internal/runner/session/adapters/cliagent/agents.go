@@ -69,6 +69,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err != nil {
 		return app.AgentCommand{}, err
 	}
+	if err := makeThoughtsPipe(dir); err != nil {
+		return app.AgentCommand{}, err
+	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
 		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
@@ -134,9 +137,13 @@ func (g *Agents) Follow(agent, dir string, h app.AgentFollow) (app.AgentFollower
 	}
 	f := &follower{dir: dir, h: h, parser: d.Parser(), maxLine: maxLine, poll: poll, save: save,
 		stop: make(chan struct{}), done: make(chan struct{})}
+	if h.Stdout != nil { // an attempt an older agent-exec started still has the thinking in its file
+		f.raw = &splitter{next: h.Stdout, max: DefaultMaxLine}
+	}
 	if g.Usage != nil {
 		f.usage, f.observe = UsageExtractor(agent), g.Usage
 	}
+	f.thoughts.dir, f.thoughts.fd = dir, -1
 	f.out.from, f.errs.from = h.From.Stdout, h.From.Stderr
 	go f.run()
 	return f, nil
@@ -159,6 +166,8 @@ type follower struct {
 	poll    time.Duration
 	save    time.Duration
 
+	thoughts  thoughtsIn
+	raw       *splitter // the raw output on its way to h.Stdout, without thinking
 	out, errs tracked
 	line      []byte
 	skipping  bool
@@ -184,6 +193,9 @@ func (f *follower) run() {
 		case <-f.stop:
 			f.readAll() // the process ended: what it wrote is complete
 			f.flushLine()
+			if f.raw != nil {
+				_ = f.raw.flush()
+			}
 			f.progress(true)
 			return
 		case <-t.C:
@@ -197,10 +209,18 @@ func (f *follower) closeFiles() {
 			_ = t.file.Close()
 		}
 	}
+	f.thoughts.close()
 }
 
 func (f *follower) readAll() {
-	f.read(&f.out, StdoutFile, f.h.Stdout, f.lines)
+	if f.h.OnThought != nil {
+		f.thoughts.read(f.h.OnThought)
+	}
+	var raw io.Writer
+	if f.raw != nil {
+		raw = f.raw
+	}
+	f.read(&f.out, StdoutFile, raw, f.lines)
 	f.read(&f.errs, StderrFile, f.h.Stderr, func(b []byte, _ int64) { _, _ = f.tail.Write(b) })
 }
 

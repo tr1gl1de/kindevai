@@ -10,6 +10,8 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { EmptyState, ErrorState, Loading } from "../../ui/feedback";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { useProjects } from "../projects/api";
+import { Icon } from "../../ui/Icon";
+import { projectsIcon } from "../../ui/icons";
 import "./runners.css";
 
 /** Explicit project list: approval of a pending runner, or a change of an approved/disabled one. */
@@ -37,6 +39,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
     return (
       <EmptyState title={t("runners.noProjectsYet")}>
         <Link className={buttonClass()} to="/projects">
+          <Icon of={projectsIcon} />
           {t("runners.toProjects")}
         </Link>
       </EmptyState>

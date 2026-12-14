@@ -13,6 +13,8 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { Icon } from "../../ui/Icon";
+import { ghRunnersIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
@@ -803,6 +805,7 @@ function ProgressStep({ ids, since, scheduleFailed, labels }: { ids: string[]; s
       )}
       <div className="form-actions">
         <Link className={buttonClass("primary")} to="/github-runners">
+          <Icon of={ghRunnersIcon} />
           {t("ghDeploy.toList")}
         </Link>
       </div>

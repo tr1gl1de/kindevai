@@ -30,6 +30,8 @@ export const handlers = [
   http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
   http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176
   http.get("/api/projects", () => json([])),
+  // KIN-371: the agent has no thoughts to show unless a test says otherwise.
+  http.get("/api/tasks/:id/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: false })),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.

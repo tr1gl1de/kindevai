@@ -7,6 +7,7 @@ import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { activityIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { StateBadge } from "../approvals/badges";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
@@ -119,11 +120,12 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
-          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          { id: "plan", label: t("tasks.planTitle"), icon: planIcon, content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
+            icon: stepsIcon,
             content: (
               <>
                 <PullRequestsSection prs={d.pullRequests ?? []} />
@@ -134,6 +136,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           {
             id: "details",
             label: t("tasks.details"),
+            icon: infoIcon,
             content: <DetailsTab d={d} projectName={projectName} />,
           },
         ]}

@@ -27,6 +27,14 @@ export interface Screen {
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
 
+const thoughts = `The payout is computed in the account currency, so the conversion belongs in settle(), before the fee.
+
+There are two callers: the nightly job and the manual payout. Both pass the merchant, so the currency is known.
+
+**Checking the rounding**
+The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
+`;
+
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
 const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
@@ -322,6 +330,31 @@ export const screens: Screen[] = [
       await page.mouse.move(0, 0);
     },
   },
+  // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
+  {
+    name: "task-thinking",
+    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
+    answer: {
+      path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/(thinking|events))?$/,
+      json: async (get, path) => {
+        if (path.endsWith("/thinking")) {
+          return { state: "text", from: 0, next: thoughts.length, active: true, text: thoughts };
+        }
+        if (path.endsWith("/events")) return { events: [{ seq: 1, kind: "execution.started", at }], next: 1, more: false };
+        const d = (await get(path)) as { execution: { steps: { attempts: object[] }[] } };
+        const step = d.execution.steps[0]!;
+        step.attempts = [{ ...step.attempts[0], state: "RUNNING", agent: "claude", finishedAt: null, workEndedAt: null, workStatus: "none" }];
+        return d;
+      },
+    },
+    open: async (page) => {
+      await page.locator(".attempt-list summary").first().click();
+      await page.locator(".thinking summary").click();
+      await page.locator(".thinking-text").waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.mouse.move(0, 0);
+    },
+  },
   { name: "approval", path: (ids) => `/approvals/${ids.approval}` },
   // KIN-274: "Waiting for you": everything at once, then its filters (blockers, approvals, alerts).
   { name: "inbox", path: () => "/inbox" },
@@ -485,6 +518,7 @@ export const screens: Screen[] = [
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
   // KIN-333, KIN-339: every component of web/src/ui in every state; `make gallery` shows the same pages.
+  { name: "gallery-navigation", path: () => "/gallery/gallery.html?layer=navigation", gallery: true, signedOut: true },
   { name: "gallery", path: () => "/gallery/gallery.html", gallery: true, signedOut: true },
   { name: "gallery-molecules", path: () => "/gallery/gallery.html?layer=molecules", gallery: true, signedOut: true },
   { name: "gallery-organisms", path: () => "/gallery/gallery.html?layer=organisms", gallery: true, signedOut: true },

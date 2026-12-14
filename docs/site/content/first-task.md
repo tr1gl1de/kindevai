@@ -1,3 +1,6 @@
+---
+icon: kindevai/tasks
+---
 # First task: from an idea to the merge
 
 You write a card, the agent does the work, and you approve the risky parts. Take something small for the first time: a
@@ -89,6 +92,9 @@ The task moves by itself:
 3. A second agent reviews the change.
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
 5. Everything is green: the change is merged into `dev`.
+
+Want to look over the agent's shoulder? Open the running attempt on the task's page and then **Thinking**. It is shown
+[live only and never stored](security.md#thinking).
 
 **You should see** the state **Completed** and the mark **Merged** next to the pull request.
 

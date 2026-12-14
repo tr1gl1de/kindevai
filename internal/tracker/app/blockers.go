@@ -557,6 +557,22 @@ func (s *Blockers) onCards(ctx context.Context, projectID string) (map[string][]
 	return out, stamp(work), nil
 }
 
+// OnIssues returns what holds the tasks of the project's YouTrack issues, by issue id (KIN-378), without links: they depend
+// on the viewer. Trusted: the caller checked access.
+func (s *Blockers) OnIssues(ctx context.Context, projectID string) (map[string][]Blocker, error) {
+	all, err := s.collect(ctx, []string{projectID}, false)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]Blocker{}
+	for _, b := range all {
+		if b.CardID == "" && b.IssueKey != "" {
+			out[b.IssueKey] = append(out[b.IssueKey], b)
+		}
+	}
+	return out, nil
+}
+
 // stamp identifies the workflow's blockers of a board: they change with steps, approvals and the runners' presence,
 // none of which bumps the board version.
 func stamp(work []WorkBlocker) string {

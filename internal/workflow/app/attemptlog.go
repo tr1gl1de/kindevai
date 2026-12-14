@@ -137,29 +137,39 @@ func (s *Service) AttemptWorkspace(ctx context.Context, p auth.Principal, taskID
 
 // attemptVisible checks that p may see the task and that the step attempt with fence is the task's.
 func (s *Service) attemptVisible(ctx context.Context, p auth.Principal, taskID, stepID string, fence int64) error {
+	_, err := s.attemptRunning(ctx, p, taskID, stepID, fence)
+	return err
+}
+
+// attemptRunning is attemptVisible and whether the attempt still runs, as far as the Control Plane knows.
+func (s *Service) attemptRunning(ctx context.Context, p auth.Principal, taskID, stepID string, fence int64) (bool, error) {
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	v, err := s.visible(ctx, p)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, ok := v[t.ProjectID]; !ok {
-		return domain.ErrNotFound
+		return false, domain.ErrNotFound
 	}
 	if _, ok := domain.PlanningRunID(stepID); ok {
-		return s.planningVisible(ctx, t.ID, stepID, fence)
+		return s.planningRunning(ctx, t.ID, stepID, fence)
 	}
 	e, err := s.Repo.ExecutionByStep(ctx, stepID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	st := e.Step(stepID)
-	if e.TaskID != t.ID || st == nil || !slices.ContainsFunc(st.Attempts, func(a domain.Attempt) bool { return a.Fence == fence }) {
-		return domain.ErrNotFound
+	if e.TaskID != t.ID || st == nil {
+		return false, domain.ErrNotFound
 	}
-	return nil
+	i := slices.IndexFunc(st.Attempts, func(a domain.Attempt) bool { return a.Fence == fence })
+	if i < 0 {
+		return false, domain.ErrNotFound
+	}
+	return st.Attempts[i].State == domain.AttemptRunning || st.Attempts[i].State == domain.AttemptUnknown, nil
 }
 
 // RepositoryRead is another repository an attempt's agent could read: the commit it got a copy of, or why it got none (a

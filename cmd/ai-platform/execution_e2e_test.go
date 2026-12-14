@@ -37,12 +37,14 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/spool"
 	connapp "github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	conndomain "github.com/tr1gl1de/kindevai/internal/runner/connection/domain"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/journal"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/mockagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/process"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/spoolevents"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
 	runnershttp "github.com/tr1gl1de/kindevai/internal/runners/adapters/httpapi"
 	runnersdb "github.com/tr1gl1de/kindevai/internal/runners/adapters/sqlite"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
@@ -52,9 +54,12 @@ import (
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// The test binary doubles as the mock agent child process (`ai-runner mock-agent`).
+// The test binary doubles as the mock agent child process (`ai-runner mock-agent`) and as `ai-runner agent-exec`.
 func TestMain(m *testing.M) {
 	if os.Getenv("KINDEV_TEST_MOCK_AGENT") == "1" {
+		if len(os.Args) > 1 && os.Args[1] == "agent-exec" {
+			os.Exit(cliagent.ExecMain(os.Args[2:], os.Stderr))
+		}
 		os.Exit(mockagent.Main(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	code := m.Run()
@@ -127,8 +132,14 @@ func startCPWith(t *testing.T, dataDir, addr string, sources checkoutSources) *c
 // startCPWithClock is startCPWith with the workflow on clock (a restarted Control Plane keeps its predecessor's).
 func startCPWithClock(t *testing.T, dataDir, addr string, sources checkoutSources, clock *e2eClock) *controlPlane {
 	t.Helper()
+	return startCPTuned(t, dataDir, addr, sources, clock, slog.New(slog.DiscardHandler), nil)
+}
+
+// startCPTuned is startCPWithClock with a logger and further wiring before anything runs.
+func startCPTuned(t *testing.T, dataDir, addr string, sources checkoutSources, clock *e2eClock, logger *slog.Logger,
+	tune func(inst *bootstrap.Installation, wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel)) *controlPlane {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	logger := slog.New(slog.DiscardHandler)
 	inst := bootstrapWhenUnlocked(t, ctx, dataDir)
 	audit := newAudit(inst, logger)
 	msg := newMessaging(inst, logger)
@@ -148,6 +159,9 @@ func startCPWithClock(t *testing.T, dataDir, addr string, sources checkoutSource
 		attachCheckoutSource(channel, sources, runnerReads(inst))
 	}
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)
+	if tune != nil {
+		tune(inst, apv.Workflow, gateway, channel)
+	}
 	mux := http.NewServeMux()
 	gateway.Register(mux)
 	ln, err := nettest.Listen(ctx, addr)
@@ -277,6 +291,13 @@ func startRunner(t *testing.T, dir, addr, id string, key ed25519.PrivateKey, all
 func startRunnerWith(t *testing.T, dir, addr, id string, key ed25519.PrivateKey, allow []string, launches *countingLauncher,
 	ws sessionapp.Workspaces, changesEvery time.Duration) *runner {
 	t.Helper()
+	return startRunnerTuned(t, dir, addr, id, key, allow, launches, ws, changesEvery, nil)
+}
+
+// startRunnerTuned is startRunnerWith with further wiring before the runner starts; tune returns more link handlers.
+func startRunnerTuned(t *testing.T, dir, addr, id string, key ed25519.PrivateKey, allow []string, launches *countingLauncher,
+	ws sessionapp.Workspaces, changesEvery time.Duration, tune func(x *sessionapp.Executor, ch *connapp.Channel) []connapp.LinkHandler) *runner {
+	t.Helper()
 	sp, err := spool.Open(spool.Config{Dir: filepath.Join(dir, "events")})
 	if err != nil {
 		t.Fatal(err)
@@ -295,6 +316,10 @@ func startRunnerWith(t *testing.T, dir, addr, id string, key ed25519.PrivateKey,
 		Events: spoolevents.Events{Channel: ch}, Policy: sessiondomain.Policy{Projects: allow}, Grace: 300 * time.Millisecond,
 		Workspaces: ws, ChangesEvery: changesEvery}
 	ch.Commands, ch.Processes = x.Command, x
+	handlers := []connapp.LinkHandler{ch, &connapp.Reporter{Probe: e2eProbe(dir), HeartbeatEvery: e2eHeartbeat}}
+	if tune != nil {
+		handlers = append(handlers, tune(x, ch)...)
+	}
 	if err := x.Recover(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -307,8 +332,7 @@ func startRunnerWith(t *testing.T, dir, addr, id string, key ed25519.PrivateKey,
 		t.Fatal(err)
 	}
 	conn := &connapp.Connector{Dialer: controlplane.New(), MinBackoff: 20 * time.Millisecond, MaxBackoff: 100 * time.Millisecond,
-		Handlers: []connapp.LinkHandler{ch, &connapp.Reporter{Probe: e2eProbe(dir), HeartbeatEvery: e2eHeartbeat}},
-		Halt:     x.StopAll}
+		Handlers: handlers, Halt: x.StopAll}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	r := &runner{dir: dir, id: id, key: key, launches: launches, x: x, spool: sp, cancel: cancel, done: make(chan struct{})}
 	go func() {

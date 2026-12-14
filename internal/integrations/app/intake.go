@@ -563,22 +563,23 @@ func (in *Intake) HandleIssue(ctx context.Context, e messaging.InboundEvent) err
 	if !b.AutoPlan {
 		return nil
 	}
-	return in.autoPlan(ctx, b.ProjectID, rec.TaskID, s.ID, initiator)
+	_, err = in.autoPlan(ctx, b.ProjectID, rec.TaskID, s.ID, initiator)
+	return err
 }
 
 // autoPlan hands a task the intake just created to the planner (KIN-85) in the same transaction. Only a new task
 // gets here, so a redelivered or changed issue never plans twice; the workflow refuses a second start as well.
-func (in *Intake) autoPlan(ctx context.Context, projectID, taskID, issueID, initiator string) error {
+func (in *Intake) autoPlan(ctx context.Context, projectID, taskID, issueID, initiator string) (string, error) {
 	outcome, err := in.Tasks.AutoStartPlanning(ctx, taskID, initiator)
 	if err != nil {
-		return err
+		return "", err
 	}
 	details := map[string]string{"issue": issueID, "initiator": initiator}
 	if outcome == AutoPlanStarted {
-		return in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningStarted, projectID, "task:"+taskID, details)
+		return outcome, in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningStarted, projectID, "task:"+taskID, details)
 	}
 	details["reason"] = outcome
-	return in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningSkipped, projectID, "task:"+taskID, details)
+	return outcome, in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningSkipped, projectID, "task:"+taskID, details)
 }
 
 func (in *Intake) reject(ctx context.Context, rec domain.IntakeRecord, reason string) error {

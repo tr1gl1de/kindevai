@@ -3,6 +3,8 @@ import { Link } from "react-router";
 import { buttonClass } from "../../ui/Button";
 import { errorMessage } from "../../ui/errors";
 import { EmptyState, ErrorState } from "../../ui/feedback";
+import { Icon } from "../../ui/Icon";
+import { queuesIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Incomplete, type Part } from "./Incomplete";
@@ -42,6 +44,7 @@ export function InboxPage() {
             title={t("inbox.emptyTitle")}
             action={
               <Link className={buttonClass()} to="/queues">
+                <Icon of={queuesIcon} />
                 {t("inbox.emptyAction")}
               </Link>
             }

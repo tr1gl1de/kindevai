@@ -6,15 +6,21 @@
 export const LAYERS = {
   /** One element with its states; knows nothing of what surrounds it. */
   atom: [
+    "Avatar",
     "Badge",
     "BrandLogo",
     "Button",
     "Card",
+    "Choice",
     "CliText",
+    "ExternalLink",
     "Icon",
+    "Input",
     "Kibi",
+    "Progress",
     "RelativeTime",
     "Skeleton",
+    "Spinner",
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
@@ -87,7 +93,7 @@ export const RAW_ALLOWED: Record<string, readonly [number, number, number, numbe
   "features/integrations": [0, 4, 0, 0, 0, 0],
   "features/maintenance": [2, 0, 0, 0, 0, 0],
   "features/network": [0, 2, 0, 0, 0, 0],
-  "features/planDiscussion": [3, 0, 0, 1, 2, 2],
+  "features/planDiscussion": [3, 0, 0, 1, 0, 2],
   "features/projects": [4, 0, 0, 0, 0, 1],
   "features/runners": [1, 6, 0, 0, 2, 0],
   "features/servers": [0, 2, 0, 0, 0, 0],

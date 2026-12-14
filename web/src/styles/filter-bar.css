@@ -36,18 +36,6 @@
 .filter-sheet .field {
   max-width: none;
 }
-.filter-check {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  cursor: pointer;
-}
-.filter-check input {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--control);
-}
 @media (max-width: 767.98px) {
   .filter-bar > .field {
     flex: 1 1 10rem; /* the search shares its line with "Filters" */

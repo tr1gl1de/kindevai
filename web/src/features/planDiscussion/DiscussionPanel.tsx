@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
 import { TextAreaField } from "../../ui/Field";
+import { Spinner } from "../../ui/Spinner";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -153,7 +154,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
       {th.canWrite && <p className="muted">{t("planDiscussion.used", { used: th.used, max: th.limits.maxMessagesPerPlan })}</p>}
       {th.inFlight && (
         <p className="discussion-busy" aria-live="polite">
-          <span className="spinner" aria-hidden="true" /> {t("planDiscussion.inFlight")}
+          <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
       {th.canWrite ? (
@@ -216,7 +217,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
         <span className="badge">{t("planDiscussion.aboutRevision", { n: m.planRevision })}</span>
         {m.role === "user" && (
           <span className={`badge discussion-status status-${m.status}`}>
-            {isOpen(m) && <span className="spinner" aria-hidden="true" />}
+            {isOpen(m) && <Spinner size="sm" />}
             {t(`planDiscussion.status.${m.status}`)}
           </span>
         )}

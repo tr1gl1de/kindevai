@@ -4,16 +4,10 @@ import { Link, useLocation } from "react-router";
 import type { Me } from "../api/types";
 import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
+import { Avatar } from "../ui/Avatar";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
 import { Icon } from "../ui/Icon";
-
-/** Two letters for the avatar: the first letters of the login's first two words, else its first two letters. */
-export function initials(login: string): string {
-  const words = login.split(/[\s._@-]+/).filter(Boolean).map((w) => Array.from(w));
-  const [first = [], second] = words;
-  return (second ? [first[0], second[0]] : first.slice(0, 2)).join("").toUpperCase() || Array.from(login)[0] || "?";
-}
 
 /**
  * The header's user menu (KIN-157): a disclosure button (avatar initials and login) whose panel holds who is signed in,
@@ -69,9 +63,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
         aria-controls={open ? id : undefined}
         onClick={() => setOpenOn(open ? null : pathname)}
       >
-        <span className="avatar" aria-hidden="true">
-          {initials(me.login)}
-        </span>
+        <Avatar name={me.login} />
         <span className="visually-hidden">{t("userMenu.label")}:</span>{" "}
         <span className="user-menu-login">{me.login}</span>
         <Icon name="chevronDown" className="user-menu-chevron" />
@@ -79,9 +71,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
       {open && (
         <section id={id} aria-label={name} className="user-menu-panel">
           <div className="user-menu-who">
-            <span className="avatar avatar-lg" aria-hidden="true">
-              {initials(me.login)}
-            </span>
+            <Avatar name={me.login} size="lg" />
             <span className="user-menu-identity">
               <span className="user-menu-name">{me.login}</span>
               <span className="user-menu-role">{t(`users.role_${me.role}`)}</span>

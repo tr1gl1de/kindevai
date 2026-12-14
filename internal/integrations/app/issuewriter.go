@@ -185,6 +185,8 @@ func (w *IssueWriter) classify(ctx context.Context, key string, err error) error
 		return w.fail(ctx, key, fmt.Sprintf("http_%d", se.Status), err)
 	case errors.Is(err, domain.ErrIssueNotFound):
 		return w.fail(ctx, key, "not_found", err)
+	case messaging.IsPermanent(err): // an answer over our limit (KIN-347): no retry, so it is settled now
+		return w.fail(ctx, key, "unavailable", err)
 	}
 	return err
 }

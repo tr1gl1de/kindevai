@@ -448,7 +448,7 @@ func (s *IssueSync) classify(ctx context.Context, d messaging.Delivery, p writeP
 	if errors.As(err, &se) {
 		code = fmt.Sprintf("http_%d", se.Status)
 	}
-	if d.Attempt >= s.maxAttempts() {
+	if d.Attempt >= s.maxAttempts() || messaging.IsPermanent(err) {
 		return s.fail(ctx, d, p, code, err) // the outbox gives up now: the write is not "awaiting publication" any more
 	}
 	if merr := s.Store.MarkIssueWrite(ctx, d.Key, domain.WritePending, code, d.Attempt, s.now()); merr != nil &&

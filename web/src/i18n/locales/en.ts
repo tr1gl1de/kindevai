@@ -961,6 +961,7 @@ export const en = {
     partlyMerged: "Merged, and stays merged",
     partlyLeft: "Not merged",
     partlyWhat: "What you can do:",
+    partlyRed: "CI is red: the agent fixes it by itself, up to 3 times. If it is still red after that, fix CI and choose Resume.",
     partlyRetry: "Remove the cause on GitHub, for example a required review, then choose Retry merge.",
     partlyByHand: "Merge the pull request on GitHub yourself, then choose Retry merge: the task finds it merged and goes on. Do not push to its branch: Kindevai merges only the commit it has checked.",
     partlyRevert: "To go back, revert the merged pull requests on GitHub (the Revert button on each) and cancel the task.",

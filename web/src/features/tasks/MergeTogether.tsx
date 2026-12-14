@@ -16,8 +16,9 @@ export function MergeTogether({ prs }: { prs: PullRequest[] }) {
   const left = run.filter((p) => p.merge !== "merged");
   if (left.length === 0) return null;
   if (merged.length === 0) return <p className="muted">{t("tasks.togetherRule")}</p>;
-  const stuck = left.some((p) => p.merge === "failed" || p.ci === "failed" || p.state === "failed");
-  if (!stuck) return <p className="muted">{t("tasks.togetherGoing", { merged: merged.map(name).join(", "), left: left.map(name).join(", ") })}</p>;
+  const refused = left.some((p) => p.merge === "failed");
+  const red = left.some((p) => p.ci === "failed");
+  if (!refused && !red) return <p className="muted">{t("tasks.togetherGoing", { merged: merged.map(name).join(", "), left: left.map(name).join(", ") })}</p>;
   return (
     <section className="card warn merge-partly" aria-labelledby="merge-partly">
       <h3 id="merge-partly">{t("tasks.partlyTitle", { merged: merged.length, total: run.length })}</h3>
@@ -29,8 +30,9 @@ export function MergeTogether({ prs }: { prs: PullRequest[] }) {
       </dl>
       <p>{t("tasks.partlyWhat")}</p>
       <ul>
-        <li>{t("tasks.partlyRetry")}</li>
-        <li>{t("tasks.partlyByHand")}</li>
+        {red && <li>{t("tasks.partlyRed")}</li>}
+        {refused && <li>{t("tasks.partlyRetry")}</li>}
+        {refused && <li>{t("tasks.partlyByHand")}</li>}
         <li>{t("tasks.partlyRevert")}</li>
       </ul>
     </section>

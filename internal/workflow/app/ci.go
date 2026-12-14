@@ -306,6 +306,14 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 				if cur.Merge == domain.MergeFailed {
 					return nil // a refused merge waits for the Owner
 				}
+				// Another pull request of the task holds it: waking it now would only block it again (KIN-327).
+				_, _, arts, err := s.mergeScope(ctx, cur.ExecutionID)
+				if err != nil {
+					return err
+				}
+				if next, hold, stop := domain.NextTogether(arts); next == nil || hold != "" || stop != "" {
+					return nil
+				}
 				if err := t.Resume(now); err != nil {
 					return err
 				}

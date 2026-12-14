@@ -111,6 +111,14 @@ describe("task header (KIN-159)", () => {
       await expectAccessible(container);
     });
 
+    it("names Resume, not Retry merge, when CI turned red after the first merge", async () => {
+      page(task([{ ...api, merge: "merged", mergeWaitsForOthers: undefined }, { ...web, ci: "failed" }]));
+      await renderApp("/tasks/t1#ci");
+      const partly = await screen.findByRole("region", { name: "Only a part is merged: 1 of 2" });
+      expect(partly).toHaveTextContent(/fix CI and choose Resume/);
+      expect(partly).not.toHaveTextContent(/Retry merge/);
+    });
+
     it("says nothing of the kind for one repository or an earlier run", async () => {
       page(task([{ ...api, merge: "merged" }, { ...api, number: 9, branch: "b2", merge: "failed", mergeWaitsForOthers: undefined }, { ...web, current: false }]));
       await renderApp("/tasks/t1#ci");

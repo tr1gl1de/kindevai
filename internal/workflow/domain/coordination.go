@@ -180,7 +180,7 @@ func NextTogether(arts []GitArtifact) (next *GitArtifact, hold, stop string) {
 		}
 	}
 	if next != nil && len(waits) > 0 {
-		hold = HoldOthers + strings.Join(waits, ", ")
+		hold = HoldOthers + named(waits)
 	}
 	return next, hold, stop
 }
@@ -188,6 +188,16 @@ func NextTogether(arts []GitArtifact) (next *GitArtifact, hold, stop string) {
 // MergeStarted reports a change set of which something is merged.
 func MergeStarted(arts []GitArtifact) bool {
 	return slices.ContainsFunc(arts, func(a GitArtifact) bool { return a.Merge == MergeMerged })
+}
+
+// maxNamed bounds the pull requests a sentence names: the reason of a blocked task has room for little more.
+const maxNamed = 5
+
+func named(names []string) string {
+	if n := len(names) - maxNamed; n > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(names[:maxNamed], ", "), n)
+	}
+	return strings.Join(names, ", ")
 }
 
 // Name is the pull request as people write it: "acme/web#7"; the repository alone before it is open.
@@ -224,7 +234,7 @@ func PartlyMerged(arts []GitArtifact) string {
 			left = append(left, arts[i].Name())
 		}
 	}
-	return "Merged and staying merged: " + strings.Join(merged, ", ") + ". Not merged: " + strings.Join(left, ", ") +
+	return "Merged and staying merged: " + named(merged) + ". Not merged: " + named(left) +
 		". Remove the cause on GitHub and retry the merge, or merge the pull request there yourself and then retry; " +
 		"to go back, revert the merged ones on GitHub."
 }

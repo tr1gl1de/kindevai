@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -211,5 +212,21 @@ func TestPartlyMerged(t *testing.T) {
 	web.Merged("n", t0)
 	if got := PartlyMerged([]GitArtifact{api, web}); got != "" {
 		t.Fatalf("all merged: %q", got)
+	}
+}
+
+func TestPartlyMergedStaysShortForTwentyRepositories(t *testing.T) {
+	t.Parallel()
+	var arts []GitArtifact
+	for i := range 20 {
+		a := GitArtifact{Repository: fmt.Sprintf("a-long-organisation/a-long-service-name-%d", i), PRNumber: 1000 + i}
+		if i < 10 {
+			a.Merged("m", t0)
+		}
+		arts = append(arts, a)
+	}
+	got := PartlyMerged(arts)
+	if n := utf8.RuneCountInString(got); n > MaxReasonLen*9/10 || !strings.Contains(got, "and 5 more. Not merged: ") || !strings.HasSuffix(got, "revert the merged ones on GitHub.") {
+		t.Fatalf("%d characters: %s", n, got)
 	}
 }

@@ -197,3 +197,62 @@ func TestAPullRequestMergedByHandDoesNotHoldTheOthers(t *testing.T) {
 		t.Fatalf("task %s: %s", tk.State, tk.Reason.Detail)
 	}
 }
+
+// A green pull request does not wake a task that another one holds: the CI reconciliation would otherwise unblock and block
+// it again every minute, each time with a notification.
+func TestAGreenPullRequestDoesNotWakeATaskAnotherOneHolds(t *testing.T) {
+	t.Parallel()
+	blocked := func(t *testing.T, e ciEnv, task domain.Task) domain.Task {
+		t.Helper()
+		tk, _ := e.state(t, task.ID)
+		if tk.State != domain.TaskBlocked || tk.BlockReason != domain.WaitCI {
+			t.Fatalf("task %s %s", tk.State, tk.BlockReason)
+		}
+		return tk
+	}
+	for name, hold := range map[string]func(t *testing.T, e ciEnv, task domain.Task){
+		"a refused merge": func(t *testing.T, e ciEnv, task domain.Task) {
+			e.ci.checkErrs = map[string]error{"web": ErrHeadMoved}
+			e.bothGreen(t, task, "d1")
+		},
+		"no CI": func(t *testing.T, e ciEnv, task domain.Task) {
+			e.checkCI(t, task.ID, "web", CIStatus{State: domain.CIPending, NoChecks: true}, "d1")
+			e.clock.Add(domain.NoCIBlockAfter + time.Minute)
+			e.checkCI(t, task.ID, "web", CIStatus{State: domain.CIPending, NoChecks: true}, "d2")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, task := togetherEnv(t)
+			hold(t, e, task)
+			before := blocked(t, e, task)
+			for i := range 3 {
+				e.clock.Add(time.Minute)
+				e.checkCI(t, task.ID, "api", CIStatus{State: domain.CIPassed}, fmt.Sprint("again", i))
+			}
+			if after := blocked(t, e, task); after.Version != before.Version {
+				t.Fatalf("the task changed %d times", after.Version-before.Version)
+			}
+			if got := e.mergedRepositories(); got != "" {
+				t.Fatalf("merged %q", got)
+			}
+		})
+	}
+}
+
+// Once the obstacle is gone by itself, the green checks take the task on without the Owner.
+func TestATaskBlockedOnMissingCIGoesOnOnceAllAreGreen(t *testing.T) {
+	t.Parallel()
+	e, task := togetherEnv(t)
+	e.checkCI(t, task.ID, "api", CIStatus{State: domain.CIPassed}, "d0")
+	e.checkCI(t, task.ID, "web", CIStatus{State: domain.CIPending, NoChecks: true}, "d1")
+	e.clock.Add(domain.NoCIBlockAfter + time.Minute)
+	e.checkCI(t, task.ID, "web", CIStatus{State: domain.CIPending, NoChecks: true}, "d2")
+	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskBlocked {
+		t.Fatalf("task %s", tk.State)
+	}
+	e.checkCI(t, task.ID, "web", CIStatus{State: domain.CIPassed}, "d3")
+	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted || e.mergedRepositories() != "api web" {
+		t.Fatalf("task %s, merged %q", tk.State, e.mergedRepositories())
+	}
+}

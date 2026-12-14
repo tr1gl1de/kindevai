@@ -32,7 +32,7 @@ Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an
 1. **Title**: what should change, in one sentence.
 2. **What should be done**: the goal, how to check the result, and what to leave alone. The agent plans from this text and
    works by it. Markdown works; **Preview** shows how it will look.
-3. **Files**: a mockup, a log, a document. Choose them, drop them on the form or paste a screenshot. The agent reads them but
+3. **Files**: a mockup, a log, a document. Click **Attach files**, drop them on the form or paste a screenshot. The agent reads them but
    does not put them into the repository. The form says how many fit and when they are deleted.
 4. Click **Create card**, or press ++ctrl+enter++ (++cmd+enter++ on a Mac) anywhere in the form.
 

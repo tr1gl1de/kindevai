@@ -69,6 +69,7 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
       <Decision review={review} />
       <p className="approval-task muted small">
         {a.projectName && `${a.projectName} · `}
+        {a.startedByMember && `${t("approvals.startedByMember", { member: a.startedByMember })} · `}
         <Link to={`/tasks/${encodeURIComponent(d.task.id)}`}>{t("approvals.openTask")}</Link>
       </p>
     </section>

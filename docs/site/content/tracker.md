@@ -137,7 +137,7 @@ A new board has six columns: Backlog, To do, In progress, Review, Blocked and Do
 - **Columns** — add (up to 12), rename, reorder with the arrow buttons, delete. Only an empty column can be deleted.
     - **Category** tells the agent what a column means. At least one column must have the Done category.
     - **WIP limit** only warns when a column holds more cards.
-- **Start the agent from a column** — when the Owner or a project admin moves a card assigned to the agent into this
+- **Start the agent from a column** — when somebody who [may start agents](autonomy.md#members) moves a card assigned to the agent into this
   column, the agent starts, unless an open card blocks it.
 - **Where cards go as the agent works** — the category for each task state. The card moves to the first column of that
   category; without such a column it stays.

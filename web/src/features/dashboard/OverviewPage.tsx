@@ -47,10 +47,12 @@ export function OverviewPage() {
   const [setupSettled, setSetupSettled] = useState(!owner);
   const [capacitySettled, setCapacitySettled] = useState(!owner);
   const [integrationsSettled, setIntegrationsSettled] = useState(!owner);
+  const [startsSettled, setStartsSettled] = useState(!owner);
   const onFirstMerge = useCallback(() => setFirstMergeSettled(true), []);
   const onSetup = useCallback(() => setSetupSettled(true), []);
   const onCapacity = useCallback(() => setCapacitySettled(true), []);
   const onIntegrations = useCallback(() => setIntegrationsSettled(true), []);
+  const onStarts = useCallback(() => setStartsSettled(true), []);
   const listsLoading = useFirstLoad(waiting.approvals, waiting.blockers, waiting.alerts, queues);
   const kept = useKeptFiles(me !== undefined);
   const keptFiles = (kept.data?.files ?? 0) > 0;
@@ -62,7 +64,7 @@ export function OverviewPage() {
   const details = useOnDemand(loadDetails);
   const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
   const settled =
-    firstMergeSettled && setupSettled && capacitySettled && (integrationsSettled || details.got === null) && keptSettled && !listsLoading &&
+    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading &&
     details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
@@ -90,6 +92,7 @@ export function OverviewPage() {
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}
+        {owner && details.got && <details.got.MemberStartsNotice onSettled={onStarts} />}
         {kept.data && notice && <notice.KeptFilesNotice kept={kept.data} />}
         {firstRun ? (
           owner && (

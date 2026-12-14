@@ -40,9 +40,9 @@ describe("invitations (owner)", () => {
     await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
     expect(within(form).getByLabelText("Project")).toHaveAccessibleDescription("Choose a project");
     await user.selectOptions(within(form).getByLabelText("Project"), "Alpha");
-    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/Creates and moves cards/);
+    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/Creates tasks and cards/);
     await user.selectOptions(within(form).getByLabelText("Role"), "Project admin");
-    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/also starts the agent/);
+    expect(within(form).getByLabelText("Role")).toHaveAccessibleDescription(/every task of the project/);
     await user.selectOptions(within(form).getByLabelText("Valid for"), "1 day");
     await user.click(within(form).getByRole("button", { name: "Create invitation link" }));
 

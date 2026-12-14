@@ -214,6 +214,20 @@ describe("task list", () => {
     expect(boardKey("p1")).toEqual(["board", "p1"]); // spelled out in useCreateTask to keep the board out of the first load
   });
 
+  it("offers New task to a member where the project allows it, and says whom to ask where it does not (KIN-384)", async () => {
+    const ivan = { id: "u2", login: "ivan", role: "user" as const, mustChangePassword: false };
+    const p = (canStartAgent: boolean) => [{ id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "member", canStartAgent }];
+    server.use(http.get("/api/auth/me", () => json(ivan)), http.get("/api/projects", () => json(p(true))));
+    const { unmount } = await renderApp("/tasks");
+    expect(await screen.findByRole("button", { name: "New task" })).toBeInTheDocument();
+    expect(screen.queryByText(/project admins create tasks here/)).toBeNull();
+    unmount();
+    server.use(http.get("/api/projects", () => json(p(false))));
+    await renderApp("/tasks");
+    expect(await screen.findByText(/project admins create tasks here/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New task" })).toBeNull();
+  });
+
   // KIN-182: with 25 tasks the form sat under the whole list; New task is the page header's primary action.
   it("offers New task in the page header, above the list, and opens the form over it", async () => {
     server.use(

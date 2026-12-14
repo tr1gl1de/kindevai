@@ -251,6 +251,42 @@ describe("the guide to the first task (KIN-282)", () => {
     ]);
   });
 
+  it("goes on where a switch to the new name was cut short, and loses no settings (KIN-362)", async () => {
+    const old = { ...repo({ sync: { status: "failed", code: "renamed", detail: "acme/shop", requestedAt: null, checkedAt: at } }), testCommand: "make test", role: "backend" };
+    const added = { ...repo(), id: "r2", name: "shop", fullName: "acme/shop" };
+    panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: old });
+    let here: object[] = [old];
+    const asked: string[] = [];
+    let settings: unknown;
+    server.use(
+      http.get("/api/projects/p1/integrations", () => json({ projectId: "p1", youtrackProject: "", repositories: here })),
+      http.post("/api/projects/p1/repositories", () => {
+        asked.push("POST");
+        here = [old, added];
+        return json(added, 201);
+      }),
+      http.put("/api/projects/p1/repositories/r2", async ({ request }) => {
+        asked.push("PUT");
+        if (asked.length < 3) return apiError(500, "internal");
+        settings = await request.json();
+        return json(added);
+      }),
+      http.delete("/api/projects/p1/repositories/r1", () => {
+        asked.push("DELETE");
+        return new Response(null, { status: 204 });
+      }),
+    );
+    await renderApp("/setup");
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: /Connect under the new name/ });
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(asked).toEqual(["POST", "PUT"]); // the old entry, which has the settings, stays
+    await user.click(screen.getByRole("button", { name: /Connect under the new name/ }));
+    await waitFor(() => expect(asked).toEqual(["POST", "PUT", "PUT", "DELETE"]));
+    expect(settings).toEqual({ integrationBranch: "dev", testCommand: "make test", role: "backend" });
+  });
+
   it("keeps the old entry when the new name is taken, and says what to do when the App cannot see it (KIN-362)", async () => {
     const failed = (detail: string | null) => repo({ sync: { status: "failed", code: "renamed", detail, requestedAt: null, checkedAt: at } });
     const state = panel({ ...connected, guide: { repository: { ...repository, ready: false } }, repo: failed("acme/shop") });
@@ -263,7 +299,7 @@ describe("the guide to the first task (KIN-282)", () => {
     );
     await renderApp("/setup");
     await userEvent.setup().click(await screen.findByRole("button", { name: /Connect under the new name/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("acme/shop is already connected. All that is left is to remove the old entry acme/online-shop");
+    expect(await screen.findByRole("alert")).toHaveTextContent("acme/shop is already connected in another project");
     await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
     expect(await screen.findByText(/Add it to the App's installation on GitHub/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Connect under the new name/ })).not.toBeInTheDocument();

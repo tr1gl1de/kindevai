@@ -28,7 +28,8 @@ const (
 )
 
 var (
-	branchPathRE     = regexp.MustCompile(`(?i)^(/repos/[^/]+/[^/]+)/branches/[^/].*$`)
+	branchPathRE     = regexp.MustCompile(`(?i)^(/repos/[^/]+/[^/]+)/branches/[^/]+$`) // as the client asks: slashes escaped
+	newBranchPathRE  = regexp.MustCompile(`(?i)^(/repos/[^/]+/[^/]+)/branches/[^/].*$`)
 	repositoryPathRE = regexp.MustCompile(`^/repositories/([1-9][0-9]{0,17})(/.*)?$`)
 )
 
@@ -53,7 +54,7 @@ func (c *Client) redirect(r *http.Request, location string) int64 {
 		}
 		return id
 	}
-	from, at := branchPathRE.FindStringSubmatch(asked), branchPathRE.FindStringSubmatch(target)
+	from, at := branchPathRE.FindStringSubmatch(asked), newBranchPathRE.FindStringSubmatch(target)
 	if r.Method == http.MethodGet && from != nil && at != nil && strings.EqualFold(from[1], at[1]) && asked != target {
 		return branchRenamed
 	}

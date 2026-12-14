@@ -5,7 +5,8 @@ const PSEUDO = /:(hover|focus-visible|active)(?![\w-])/g;
 
 /**
  * Repeats every rule with :hover, :focus-visible or :active for `data-show`, right after the original, so the cascade is
- * the same. It reads the rules the app really has: the gallery cannot show a state the stylesheet does not draw.
+ * the same. It reads the rules the app really has: the gallery cannot show a state the stylesheet does not draw. Nested style
+ * rules are not looked into: the sheets have none (test/stylesheets.test.ts).
  */
 export function drawStates(sheets: Iterable<CSSStyleSheet> = document.styleSheets) {
   const repeat = (parent: CSSStyleSheet | CSSGroupingRule) => {

@@ -1,3 +1,6 @@
+---
+icon: kindevai/network
+---
 # Proxy, VPN and IP address
 
 By default every machine goes to the internet directly. You need this page only in one of these cases:

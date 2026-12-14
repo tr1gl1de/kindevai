@@ -1,3 +1,6 @@
+---
+icon: kindevai/maintenance
+---
 # Updating and backups
 
 Update in this order: **backup → panel → machines**. The panel and the machines should have the same version.

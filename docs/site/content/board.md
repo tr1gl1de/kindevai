@@ -1,3 +1,6 @@
+---
+icon: kindevai/board
+---
 # Board
 
 Every project has a board: its tasks as cards in columns, without an external tracker. Open it from **Board** in the

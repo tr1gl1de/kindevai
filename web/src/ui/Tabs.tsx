@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Icon, type IconNode } from "./Icon";
 import { DURATION } from "./motion/motion";
 import { useEnterMotion } from "./motion/useEnterMotion";
 import { useTabRow } from "./useTabRow";
@@ -6,6 +7,7 @@ import { useTabRow } from "./useTabRow";
 export interface TabItem {
   id: string;
   label: string;
+  icon?: IconNode;
   content: ReactNode;
 }
 
@@ -87,6 +89,7 @@ export function Tabs({
               onClick={() => choose(x.id)}
               onKeyDown={onKeyDown}
             >
+              {x.icon && <Icon of={x.icon} />}
               {x.label}
             </button>
           );

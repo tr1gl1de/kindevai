@@ -84,7 +84,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             {t("nav.security")}
           </Link>
           <Link to="/account/notifications" className="user-menu-item" onClick={() => setOpenOn(null)}>
-            <NavIcon page="alerts" />
+            <NavIcon page="notifications" />
             {t("nav.notifications")}
           </Link>
           <div className="user-menu-fields">

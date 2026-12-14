@@ -12,10 +12,12 @@ import { ContextPanelSlotContext } from "../ui/ContextPanelSlot";
 import { Icon } from "../ui/Icon";
 import { sidePanelIcon } from "../ui/icons";
 import { Skeleton } from "../ui/Skeleton";
+import { PlaceContext } from "../ui/feedback";
 import { useMediaQuery } from "../ui/useMediaQuery";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { navPageOf, navSections } from "./navigation";
 import { NavGroup, NavItem } from "./NavLinks";
+import { placeIcon } from "./NavIcon";
 import { page } from "./page";
 import { ProjectTree } from "./ProjectTree";
 import { Search } from "./Search";
@@ -45,7 +47,8 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const wide = useMediaQuery("(min-width: 1440px)");
   const column = wide && !telegram;
   const owner = me.role === "owner";
-  const current = navPageOf(useLocation().pathname);
+  const { pathname } = useLocation();
+  const current = navPageOf(pathname);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   // A page that fills the panel opens it by itself: today a task (its files and its runner).
   const panel = useContextPanel(me.id, column, taskId !== null);
@@ -101,7 +104,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
         <MaintenanceBanner owner={owner} />
         {/* On phones and in the Mini App a page keeps its own content instead of putting it behind a button. */}
         <ContextPanelSlotContext.Provider value={telegram || !desktop ? "page" : panel.shown ? slot : null}>
-          {children}
+          <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
         </ContextPanelSlotContext.Provider>
       </main>
       {panel.shown && (

@@ -8,7 +8,7 @@ import { navPath, navSections } from "../../app/navigation";
 import { Button } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon } from "../../ui/Icon";
-import { addIcon, searchIcon } from "../../ui/icons";
+import { addIcon, queuesIcon, searchIcon } from "../../ui/icons";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/queries";
@@ -136,13 +136,13 @@ function PaletteDialog({ owner, onClose, isPaletteKey, machines = none }: Palett
       name: t("palette.pages"),
       entries: [
         ...navSections(owner).flatMap((s) => s.pages).map((p) => page(navPath[p], t(`nav.${p}`), <NavIcon page={p} />)),
-        page("/queues", t("queues.title"), <NavIcon page="agents" />),
+        page("/queues", t("queues.title"), <Icon of={queuesIcon} className="nav-icon" />),
         ...(owner
           ? sections.map((s) =>
               page(s.to, t(`settings.${s.name}`), <Icon of={s.icon} className="nav-icon" />, t(`settings.${s.name}Hint`)))
           : []),
         page("/account/security", t("nav.security"), <NavIcon page="security" />),
-        page("/account/notifications", t("nav.notifications"), <NavIcon page="alerts" />),
+        page("/account/notifications", t("nav.notifications"), <NavIcon page="notifications" />),
       ],
     },
   ];

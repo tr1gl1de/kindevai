@@ -52,6 +52,20 @@ function projectRoutes(me: Me, state: { v: ProjectYouTrack }, myRole?: Project["
 }
 
 describe("YouTrack intake settings (owner)", () => {
+  it.each([
+    ["failed", /Not working: no connection to YouTrack/],
+    ["none", /Waiting for the connection test/],
+  ] as const)("does not say that tasks come in while the connection is %s (KIN-351)", async (status, text) => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: { ...connection, check: { ...connection.check, status } } })),
+      http.get("/api/integrations/youtrack/intake", () => json(settings())),
+    );
+    await renderApp("/integrations");
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText("Working")).not.toBeInTheDocument();
+  });
+
   it("saves the poll interval, sets a write-only webhook secret and links YouTrack logins", async () => {
     let s = settings();
     const bodies: unknown[] = [];

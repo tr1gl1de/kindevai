@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Project, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -10,7 +11,7 @@ import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
-import { useAddRepositories, useReachableRepositories } from "./api";
+import { useAddRepositories, useIntegrations, useReachableRepositories } from "./api";
 import { ChoiceList, type Choice } from "./ChoiceList";
 import { fieldError } from "./fieldError";
 
@@ -25,6 +26,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
   const notify = useNotify();
   const add = useAddRepositories(project.id);
   const reachable = useReachableRepositories(); // KIN-280: choose instead of typing
+  const github = useIntegrations();
   const { errors, show, clear, register, count } = useFieldErrors(fields);
   const [chosen, setChosen] = useState<string[]>([]);
   const [typed, setTyped] = useState({ owner: "", name: "" });
@@ -84,6 +86,12 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
       onClose={onDone}
     >
       {reachable.isPending && <Loading />}
+      {github.isSuccess && github.data.github?.check.status !== "ok" && github.data.github?.check.status !== "pending" && (
+        // Said before typing, not found out afterwards: without a working App nothing can be read (Nielsen 5).
+        <p className="warning">
+          {t(github.data.github ? "repositories.githubNotWorking" : "repositories.githubMissing")} <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
+        </p>
+      )}
       {byHand &&
         (["owner", "name"] as const).map((f) => (
           <TextField

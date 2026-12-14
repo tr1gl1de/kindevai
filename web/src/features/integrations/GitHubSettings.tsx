@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck, GitHubApp } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { Command } from "../../ui/Command";
+import { CopyButton } from "../../ui/CopyButton";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
@@ -15,6 +17,7 @@ import { useNotify } from "../../ui/notify";
 import { useGitHubManifest, useSaveGitHub } from "./api";
 import { fieldError } from "./fieldError";
 import { AppInstallations, CreateApp, FlowNotice } from "./GitHubConnect";
+import { generateSecret } from "./secret";
 import "./integrations.css";
 
 /** Failure codes of the GitHub client with their own message; others read as "unknown". */
@@ -78,17 +81,23 @@ function AppCheck({ check }: { check: ConnectionCheck }) {
   );
 }
 
-/** How to create the App: webhook URL, minimal permissions and events. */
+/** How to create the App, where it is done: on GitHub (webhook URL, minimal permissions, events, the key), then here. */
 function SetupGuide() {
   const { t } = useTranslation();
   const webhookUrl = `${window.location.origin}/api/webhooks/github`;
   return (
-    <details className="card">
+    <details className="card github-guide">
       <summary>{t("github.guideTitle")}</summary>
+      <p>
+        <strong>{t("github.guideOnGitHub")}</strong>{" "}
+        <ExternalLink href="https://github.com/settings/apps">{t("github.privateKeyLink")}</ExternalLink>
+      </p>
+      <p className="muted small">{t("github.privateKeyOrg")}</p>
       <ol>
         <li>{t("github.guideCreate")}</li>
         <li>
-          {t("github.guideWebhook")} <span className="code-value">{webhookUrl}</span>
+          {t("github.guideWebhook")}
+          <Command command={webhookUrl} copyLabel={t("users.copy")} failedHint={t("github.webhookUrlCopy")} />
         </li>
         <li>
           {t("github.guidePermissions")}
@@ -106,6 +115,11 @@ function SetupGuide() {
         <li>{t("github.guideKey")}</li>
         <li>{t("github.guideAppId")}</li>
         <li>{t("github.guideInstall")}</li>
+      </ol>
+      <p>
+        <strong>{t("github.guideHere")}</strong>
+      </p>
+      <ol start={9}>
         <li>{t("github.guideConnect")}</li>
         <li>{t("github.guideRepo")}</li>
         <li>{t("github.guideRuleset")}</li>
@@ -175,6 +189,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
   const [appId, setAppId] = useState(app ? String(app.appId) : "");
   const [privateKey, setPrivateKey] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
+  const [generated, setGenerated] = useState(false);
   const [formError, setFormError] = useState<string>();
 
   async function submit() {
@@ -191,6 +206,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       await save.mutateAsync({ appId: appId.trim(), privateKey: privateKey.trim(), webhookSecret: webhookSecret.trim() });
       setPrivateKey("");
       setWebhookSecret("");
+      setGenerated(false);
       save.reset(); // drop the request (with the key) from the mutation cache
       notify(t("github.saved"));
       onDone?.();
@@ -228,11 +244,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
         hint={
           <>
             {app?.privateKey.set && <>{setHint(app.privateKey, "")} </>}
-            {t("github.privateKeyHint")}{" "}
-            <ExternalLink href="https://github.com/settings/apps">
-              {t("github.privateKeyLink")}
-            </ExternalLink>
-            . {t("github.privateKeyOrg")}
+            {t("github.privateKeyHint")}
           </>
         }
         keepHint
@@ -250,19 +262,32 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       <TextField
         ref={register("webhookSecret")}
         label={t("github.webhookSecret")}
-        hint={setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
+        hint={generated ? t("github.generatedSecret") : setHint(app?.webhookSecret, t("github.webhookSecretHint"))}
         keepHint
         error={errors.webhookSecret}
-        type="password"
+        type={generated ? "text" : "password"}
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
         value={webhookSecret}
         onChange={(e) => {
           setWebhookSecret(e.target.value);
+          setGenerated(false);
           clear("webhookSecret");
         }}
       />
+      <div className="form-actions">
+        <Button
+          onClick={() => {
+            setWebhookSecret(generateSecret());
+            setGenerated(true);
+            clear("webhookSecret");
+          }}
+        >
+          {t("intake.generateSecret")}
+        </Button>
+        {generated && webhookSecret && <CopyButton text={webhookSecret} failedHint={t("github.generatedSecret")} />}
+      </div>
     </>
   );
   if (onDone) {

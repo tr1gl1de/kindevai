@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
+import type { ConnectionCheck } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -14,6 +15,7 @@ import { formatDateTime } from "../../ui/format";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { fieldError } from "./fieldError";
+import { generateSecret } from "./secret";
 import {
   useDisableWebhook,
   useIntakeSettings,
@@ -28,9 +30,9 @@ import {
 
 /**
  * Owner-only: how YouTrack issues come in (KIN-279: what is set, each form on demand) — polling, the optional webhook and
- * the YouTrack ↔ account links.
+ * the YouTrack ↔ account links. `check`: the connection's last test, without which nothing can come in.
  */
-export function IntakeSettingsSection() {
+export function IntakeSettingsSection({ check }: { check: ConnectionCheck["status"] }) {
   const { t, i18n } = useTranslation();
   const settings = useIntakeSettings();
   const [open, setOpen] = useState<"poll" | "webhook">();
@@ -46,7 +48,7 @@ export function IntakeSettingsSection() {
         <>
           <div className="system-rows">
             <div className="system-row">
-              <Health health={s.health} />
+              <Health health={s.health} check={check} />
             </div>
             <div className="system-row">
               <div>
@@ -90,8 +92,16 @@ export function StateText({ state }: { state: IntakeState }) {
   return <strong>{t(`intake.state_${known.includes(state) ? state : "degraded"}`)}</strong>;
 }
 
-function Health({ health }: { health: IntakeSettings["health"] }) {
+/** Polling that has not failed yet says "ok": without a connection that passed its test it must not read as "working". */
+function Health({ health, check }: { health: IntakeSettings["health"]; check: ConnectionCheck["status"] }) {
   const { t } = useTranslation();
+  if (check !== "ok" && health.state === "ok") {
+    return (
+      <p aria-live="polite">
+        {t("intake.statusTitle")}: <strong>{t(check === "failed" ? "intake.state_notConnected" : "intake.state_untested")}</strong>
+      </p>
+    );
+  }
   return (
     <p aria-live="polite">
       {t("intake.statusTitle")}: <StateText state={health.state} />
@@ -153,13 +163,6 @@ function PollInterval({ current, onDone }: { current: number; onDone: () => void
       />
     </FormDialog>
   );
-}
-
-/** 48 URL-safe random characters from the browser's CSPRNG. */
-function generateSecret(): string {
-  const bytes = new Uint8Array(36);
-  crypto.getRandomValues(bytes);
-  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_");
 }
 
 function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () => void }) {

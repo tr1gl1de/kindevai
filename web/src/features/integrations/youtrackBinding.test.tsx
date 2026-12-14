@@ -114,7 +114,7 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     const state = panel([], { readAt: null, check: { status: "failed", code: "unreachable", detail: "timeout", requestedAt: null, checkedAt: at } });
     state.answer = json({ ...state.link, youtrackProject: "SHOP", youtrackLink: "unverified" });
     const { user, dialog } = await openForm();
-    expect(await within(dialog).findByText(/YouTrack could not be reached.*\(timeout\)/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Kindevai could not open this address.*\(timeout\)/)).toBeInTheDocument();
     await fill(user, within(dialog).getByLabelText("Short name in YouTrack"), "SHOP");
     await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to SHOP. YouTrack did not confirm that this project exists.");

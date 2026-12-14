@@ -88,7 +88,7 @@ export function YouTrackCard({ connection }: { connection: YouTrackConnection | 
         <>
           <p className="system-address">{connection.baseUrl}</p>
           <CheckResult check={connection.check} />
-          <IntakeSettingsSection />
+          <IntakeSettingsSection check={connection.check.status} />
         </>
       )}
       {editing && <YouTrackForm connection={connection} onDone={() => setEditing(false)} />}

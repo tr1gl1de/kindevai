@@ -89,7 +89,8 @@ export function TasksPage() {
       />
       <Intro text={t("tasks.intro")} more={t("tasks.totalHint")} />
       {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
-      <FilterBar
+      {/* With no task at all there is nothing to filter or to add up (Carbon, empty states). */}
+      {!empty && <FilterBar
         label={t("tasks.filters")}
         active={[projectId, state].filter(Boolean).length}
         onClear={() => changeParams((p) => ["projectId", "state"].forEach((k) => p.delete(k)))}
@@ -111,14 +112,14 @@ export function TasksPage() {
             </option>
           ))}
         </SelectField>
-      </FilterBar>
+      </FilterBar>}
       {list.isPending || (noActive && every.isLoading) ? (
         <Skeleton variant="table" columns={4} />
       ) : list.isError ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : (
         <>
-          <AgentTimeSummary total={list.data.total} />
+          {!empty && <AgentTimeSummary total={list.data.total} />}
           {list.data.tasks.length === 0 ? (
             finished ? (
               <EmptyState title={t("tasks.emptyActive")} action={<Button onClick={() => setFilter("state", ALL)}>{t("tasks.showAll")}</Button>}>
@@ -128,12 +129,12 @@ export function TasksPage() {
               <EmptyState
                 title={t(filtered ? "tasks.emptyFiltered" : "tasks.emptyAll")}
                 action={
-                  !filtered && (
-                    <NoTasksActions canCreate={canCreate && !creating} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
+                  !filtered && !creating && (
+                    <NoTasksActions canCreate={canCreate} owner={owner} newRef={newButton} onNew={() => setCreating(true)} />
                   )
                 }
               >
-                <p>{t(filtered ? "tasks.emptyFilteredText" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
+                <p>{t(filtered ? "tasks.emptyFilteredText" : creating ? "tasks.emptyCreating" : owner && manageable.length === 0 ? "tasks.emptyNoProject" : "tasks.emptyAllText")}</p>
               </EmptyState>
             )
           ) : (

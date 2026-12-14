@@ -38,6 +38,7 @@ export const LAYERS = {
     "Segmented",
     "StatTile",
     "Tabs",
+    "TechnicalDetails",
     "Toolbar",
     "Wizard",
     "feedback",

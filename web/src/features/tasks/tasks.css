@@ -279,9 +279,6 @@ td.ws-path {
   gap: var(--space-4);
   max-width: var(--width-text);
 }
-.task-now-detail {
-  color: var(--muted);
-}
 .task-actions-bar {
   display: grid;
   flex: 0 1 auto;

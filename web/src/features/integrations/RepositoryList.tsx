@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import type { Project, ProjectRepository } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
@@ -41,6 +42,9 @@ function problemOf(t: TFunction, r: ProjectRepository): string | undefined {
   if (gh?.sync.status === "ok" && gh.branchMissing) return t("setupGuide.branchMissing", { branch: r.integrationBranch, repo: r.fullName });
   return undefined;
 }
+
+/** Failures that are mended at the App, not at the repository: the row's problem leads there. */
+const AT_THE_APP = ["unauthorized", "forbidden", "not_found", "not_installed", "permission_missing", "bad_key", "not_configured"];
 
 /** The project's repositories, readable from one to twenty and more (KIN-324): a line each, the rest behind its toggle. */
 export function RepositoryList({ project, repositories }: { project: Project; repositories: ProjectRepository[] }) {
@@ -172,7 +176,7 @@ export function RepositoryList({ project, repositories }: { project: Project; re
         <FormAlert message={error} />
         {/* A badge in a row changes silently: how the reading goes is said here. */}
         <output className="visually-hidden">
-          {reading > 0 ? t("repositories.readingCount", { count: reading }) : problems.length > 0 ? t("repositories.problemCount", { count: problems.length }) : t("repositories.noProblems")}
+          {reading > 0 ? t("repositories.readingCount", { count: reading }) : problems.length > 0 ? t("repositories.problemCount", { count: problems.length }) : repositories.length > 0 && t("repositories.noProblems")}
         </output>
       </div>
       {problems.length > 0 && (
@@ -181,6 +185,12 @@ export function RepositoryList({ project, repositories }: { project: Project; re
             {problems.map(({ r, text }) => (
               <li key={r.id}>
                 {text}
+                {r.github?.sync.status === "failed" && AT_THE_APP.includes(r.github.sync.code ?? "") && (
+                  <>
+                    {" "}
+                    <Link to="/integrations#github-title">{t("repositories.openGithub")}</Link>
+                  </>
+                )}
               </li>
             ))}
           </ul>

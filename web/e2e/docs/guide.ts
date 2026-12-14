@@ -291,7 +291,7 @@ export const shots: Shot[] = [
     key: "repository-list",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
     crop: (page, t) => page.getByRole("region", { name: t("integrations.repositories"), exact: true }).getByRole("table"),
-    marks: [labelled("repositories.edit"), labelled("ui.details")],
+    marks: [labelled("repositories.edit"), at("ui.details", (s) => s.locator(".details-toggle").first())],
   },
   {
     key: "repository-command",

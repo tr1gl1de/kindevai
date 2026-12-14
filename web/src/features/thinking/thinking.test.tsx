@@ -55,6 +55,14 @@ describe("AttemptThinking", () => {
     expect(region.closest("[aria-live]")).toHaveAttribute("aria-live", "off"); // a stream does not flood a screen reader
   });
 
+  it("shows a thought's title as one", async () => {
+    answers(answer({ text: "**Reading the repository**\nIt has **two** callers", next: 50 }));
+    window.localStorage.setItem("kindevai.thinking", "open");
+    await renderWithI18n(block());
+    expect((await screen.findByText("Reading the repository")).tagName).toBe("STRONG");
+    expect(screen.getByRole("region", { name: "Thinking" })).toHaveTextContent("It has **two** callers");
+  });
+
   it("remembers in the browser whether it was open, and nothing else", async () => {
     answers(answer({ text: "a secret thought", next: 16 }));
     await renderWithI18n(block());

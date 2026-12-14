@@ -1,7 +1,9 @@
 import type { TFunction } from "i18next";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../ui/Button";
+import { Icon } from "../../ui/Icon";
+import { closedIcon, openIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { useOpenChoice } from "./openChoice";
 import { useThinking, type Thinking, type ThinkingOf } from "./useThinking";
@@ -45,6 +47,7 @@ export function ThinkingBlock({ thinking, agent, open, onOpen }: {
     <div className="thinking" aria-live="off">
       <details open={open} onToggle={(e) => e.currentTarget.open !== open && onOpen(e.currentTarget.open)}>
         <summary>
+          <Icon of={open ? openIcon : closedIcon} size={16} />
           {t("thinking.title")}
           {thinking.active && <span className="thinking-now muted small">{t("thinking.now")}</span>}
         </summary>
@@ -66,6 +69,10 @@ function why(t: TFunction, { state }: Thinking, agent: string): string {
   return t(state ? "thinking.waiting" : "thinking.loading");
 }
 
+/** The CLIs begin a thought with a line "**Title**": the only markup that is read, and it is still text. */
+const withTitles = (text: string): ReactNode[] =>
+  text.split(/^\*\*([^*\n]+)\*\*$/m).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+
 /** How near to the end still counts as following it. */
 const NEAR_PX = 24;
 
@@ -84,7 +91,7 @@ function Stream({ text, cut }: { text: string; cut: boolean }) {
       <section ref={ref} className="thinking-text" tabIndex={0} aria-label={t("thinking.title")}
         onScroll={({ currentTarget: el }) => setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX)}>
         {cut && <span className="muted">{`${t("thinking.cut")}\n`}</span>}
-        {text}
+        {withTitles(text)}
       </section>
       {!following && (
         <Button variant="ghost" size="sm" onClick={() => { setFollowing(true); ref.current?.focus({ preventScroll: true }); }}>

@@ -4,10 +4,19 @@
   margin-block: var(--space-8) var(--space-16);
 }
 .thinking summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: fit-content;
   min-height: var(--tap);
-  align-content: center;
   color: var(--link);
   cursor: pointer;
+  list-style: none;
+}
+.thinking details > summary::before,
+.thinking details > summary::-webkit-details-marker {
+  content: none; /* the icon says it; inside an attempt its own chevron would stand here too */
+  display: none;
 }
 .thinking-now {
   margin-left: var(--space-8);
@@ -29,6 +38,7 @@
   }
 }
 .thinking-text {
+  max-width: var(--width-text);
   max-height: 14rem;
   overflow: auto;
   overscroll-behavior: contain; /* at the end of the text the page stays where it is */

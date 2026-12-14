@@ -25,16 +25,6 @@
   margin: 0 0 var(--space-8);
   font-weight: 700;
 }
-/* An allocation is a promise, not a measurement: its fill is hatched and outlined, so it never reads as usage. */
-.server-allocated .meter-track {
-  border: 1px solid var(--meter-fill);
-}
-.server-allocated .meter-track::-webkit-progress-value {
-  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
-}
-.server-allocated .meter-track::-moz-progress-bar {
-  background: repeating-linear-gradient(135deg, var(--meter-fill) 0 4px, color-mix(in srgb, var(--meter-fill) 45%, var(--surface)) 4px 8px);
-}
 .server-live {
   margin-top: var(--space-12);
 }
@@ -130,19 +120,6 @@
   margin-bottom: var(--space-4);
   font-weight: 700;
 }
-.server-radio {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: var(--tap);
-  cursor: pointer;
-}
-.server-radio input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: var(--control);
-}
 .server-key {
   font-family: var(--font-mono);
   font-size: var(--size-code);
@@ -185,12 +162,6 @@
   padding-inline-start: var(--space-24);
 }
 
-/* KIN-220: the policy card's link to the editor keeps a 44 px target. */
-.server-policy-edit {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--tap);
-}
 
 /* KIN-231: the agent release with the "outdated" badge beside it. */
 .agent-version {

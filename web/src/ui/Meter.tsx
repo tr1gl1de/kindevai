@@ -29,6 +29,7 @@ export function Meter({
   valueText,
   tone,
   active,
+  planned,
   size = "default",
   className,
   children,
@@ -40,6 +41,8 @@ export function Meter({
   tone: MeterTone;
   /** The work it measures goes on right now (ui/Progress). */
   active?: boolean;
+  /** A promise, not a measurement: hatched, so it never reads as usage. */
+  planned?: boolean;
   size?: "default" | "compact" | "mini" | "bar";
   className?: string;
   children?: ReactNode;
@@ -47,7 +50,7 @@ export function Meter({
   const id = useId();
   const width = value === null ? null : Math.min(100, Math.max(0, value));
   const bare = size === "mini" || size === "bar";
-  const classes = ["meter", `meter-${tone}`, size !== "default" && `meter-${size}`, className].filter(Boolean).join(" ");
+  const classes = ["meter", `meter-${tone}`, size !== "default" && `meter-${size}`, planned && "meter-planned", className].filter(Boolean).join(" ");
   return (
     <div className={classes}>
       {!bare && (

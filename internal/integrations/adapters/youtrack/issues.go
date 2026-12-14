@@ -14,6 +14,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
 // maxIssuesBytes bounds one issues response (a page of 50 snapshots is a few KiB; summaries are short).
@@ -126,8 +127,8 @@ func (c *Client) Issue(ctx context.Context, baseURL string, token domain.Secret,
 // errBadResponse: YouTrack answered 200 with a body that cannot be used (malformed or too large).
 var errBadResponse = errors.New("malformed response")
 
-// errTooLarge: the body is over maxIssuesBytes; asking again does not help.
-var errTooLarge = fmt.Errorf("%w: too large", errBadResponse)
+// errTooLarge: the body is over maxIssuesBytes; asking again does not help, so the outbox does not (KIN-347).
+var errTooLarge = messaging.Permanent(fmt.Errorf("%w: over Kindevai's limit of %d KiB", errBadResponse, maxIssuesBytes>>10))
 
 // tagEventFields are the fields of a tag activity: who changed which tags when.
 const tagEventFields = "id,timestamp,author(login),added(name),removed(name)"

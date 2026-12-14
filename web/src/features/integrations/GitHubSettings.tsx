@@ -33,6 +33,7 @@ const knownCodes = [
   "unprocessable",
   "permission_missing",
   "bad_response",
+  "too_large",
   "bad_key",
   "timeout",
   "not_configured",

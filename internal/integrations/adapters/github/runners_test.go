@@ -158,10 +158,13 @@ func TestInstallationRepositoriesPaginatesSearchesAndCaches(t *testing.T) {
 				if i == 7 {
 					name = "Payments-API"
 				}
-				items = append(items, fmt.Sprintf(`{"id":%d,"name":%q,"full_name":"acme/%s","owner":{"login":"acme"},"private":true,"archived":%t,"default_branch":"dev"}`,
-					1000+i, name, name, i == 8))
+				items = append(items, mustJSON(realRepo(1000+i, "acme", name, i == 8)))
 			}
-			_, _ = fmt.Fprintf(w, `{"total_count":%d,"repositories":[%s]}`, total, strings.Join(items, ","))
+			body := fmt.Sprintf(`{"total_count":%d,"repository_selection":"all","repositories":[%s]}`, total, strings.Join(items, ","))
+			if len(items) == 100 && len(body) < 500<<10 {
+				t.Errorf("a page of real repositories is over 500 KiB, the fake sends %d bytes", len(body))
+			}
+			_, _ = io.WriteString(w, body)
 		default:
 			w.WriteHeader(http.StatusTeapot)
 		}

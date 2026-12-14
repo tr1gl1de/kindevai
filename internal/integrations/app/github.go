@@ -424,6 +424,8 @@ func installationsCode(err error) string {
 		return "rate_limited"
 	case errors.Is(err, domain.ErrGitHubUnavailable):
 		return "unavailable"
+	case errors.Is(err, domain.ErrGitHubAnswerTooLarge):
+		return "too_large"
 	}
 	return "unexpected_status"
 }

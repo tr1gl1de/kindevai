@@ -181,6 +181,9 @@ func (s *Service) HandleSync(ctx context.Context, _ messaging.Delivery) error {
 		case errors.Is(err, ErrGitHubPermission):
 			s.logger().Warn("GitHub refused listing a repository's runners", "repository", byRepo[id].FullName, "err", err)
 			continue // one repository's permission problem does not stop the others
+		case errors.Is(err, ErrGitHubAnswerTooLarge): // asking again gives the same answer
+			s.logger().Warn("a repository's runner list is larger than Kindevai reads", "repository", byRepo[id].FullName, "err", err)
+			continue
 		case err != nil:
 			retry = errors.Join(retry, err) // rate limit or outage: the rest go on, the outbox retries later
 			continue

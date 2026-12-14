@@ -148,6 +148,14 @@ type update struct {
 	} `json:"callback_query"`
 }
 
+// A callback carries the whole message it was pressed on: up to 4096 characters, six bytes each as Telegram escapes them,
+// and as much again of the message it replies to. maxUpdates of those fit into maxAnswerBytes (KIN-347); an answer that
+// does not would be asked for again for ever, as the offset only moves past updates that were read.
+const (
+	maxUpdates     = 20
+	maxAnswerBytes = 4 << 20
+)
+
 type apiResponse struct {
 	OK          bool            `json:"ok"`
 	Description string          `json:"description"`
@@ -167,6 +175,7 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 	q := url.Values{}
 	q.Set("timeout", strconv.Itoa(int(p.cfg.LongPoll/time.Second)))
 	q.Set("allowed_updates", `["callback_query"]`)
+	q.Set("limit", strconv.Itoa(maxUpdates))
 	if p.offset > 0 {
 		q.Set("offset", strconv.FormatInt(p.offset, 10))
 	}
@@ -226,7 +235,14 @@ func (p *Poller) call(ctx context.Context, token, method, path string, body []by
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var r apiResponse
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&r)
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
+	if len(raw) > maxAnswerBytes {
+		return nil, fmt.Errorf("telegram: the answer is over Kindevai's limit of %d KiB", maxAnswerBytes>>10)
+	}
+	if err != nil {
+		return nil, errors.New("telegram: reading the answer failed")
+	}
+	_ = json.Unmarshal(raw, &r)
 	if resp.StatusCode != http.StatusOK || !r.OK {
 		d := r.Description
 		if len(d) > 200 {

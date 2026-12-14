@@ -107,3 +107,33 @@ func TestRunChecksANewBindingAtOnce(t *testing.T) {
 		}
 	})
 }
+
+// While YouTrack cannot be asked, a new binding causes one early poll, not one per tick.
+func TestRunDoesNotHurryForEver(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newIntakeEnv(t)
+		allows := &countingHealth{health: health{open: true}}
+		e.intake.Health = allows
+		go e.intake.Run(t.Context())
+		time.Sleep(50 * time.Second)
+		synctest.Wait()
+		allows.mu.Lock()
+		defer allows.mu.Unlock()
+		if allows.asked > 2 {
+			t.Fatalf("polled %d times in 50 s", allows.asked)
+		}
+	})
+}
+
+type countingHealth struct {
+	health
+	asked int
+}
+
+func (h *countingHealth) Allow(a string) bool {
+	h.mu.Lock()
+	h.asked++
+	h.mu.Unlock()
+	return h.health.Allow(a)
+}

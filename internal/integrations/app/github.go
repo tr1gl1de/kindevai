@@ -82,6 +82,8 @@ type GitHubAPI interface {
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of
 	// the head branch (KIN-36).
 	OpenPullRequest(ctx context.Context, tok domain.Secret, owner, name string, in domain.PullRequestInput) (domain.PullRequestRef, error)
+	// SetPullRequestSection replaces the platform's section in the body of pull request number (domain.WithSection).
+	SetPullRequestSection(ctx context.Context, tok domain.Secret, owner, name string, number int, text string) error
 	// CheckRuns lists a commit's latest check runs; PullRequest reads one; MergePullRequest merges it into base
 	// (merge commit) only while its head is sha: domain.ErrHeadMoved, domain.ErrNotMergeable (KIN-37).
 	CheckRuns(ctx context.Context, tok domain.Secret, owner, name, sha string) (runs []domain.CheckRun, total int, err error)
@@ -794,6 +796,19 @@ func (s *GitHubService) OpenPullRequest(ctx context.Context, in PullRequestInput
 	}
 	return s.API.OpenPullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: base, Head: in.Head,
 		Title: in.Title, Body: in.Body})
+}
+
+// SetPullRequestSection writes the platform's section of a pull request of the project's registered repository (KIN-326).
+func (s *GitHubService) SetPullRequestSection(ctx context.Context, projectID, repository string, number int, text string) error {
+	r, err := s.projectRepository(ctx, projectID, repository)
+	if err != nil {
+		return err
+	}
+	tok, err := s.RepositoryToken(ctx, projectID, repository)
+	if err != nil {
+		return err
+	}
+	return s.API.SetPullRequestSection(ctx, tok, r.Owner, r.Name, number, text)
 }
 
 // CIResult is the combined CI state of a commit: State, the failed checks named in Detail, and their output for a

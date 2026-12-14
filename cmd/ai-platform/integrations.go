@@ -114,7 +114,8 @@ func (w workflowRepositories) RepositoryInfo(ctx context.Context, projectID stri
 	}
 	out := make([]workflow.RepositoryInfo, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, workflow.RepositoryInfo{Name: r.FullName(), Role: string(r.Role), Description: r.Description(), Main: r.Main})
+		out = append(out, workflow.RepositoryInfo{Name: r.FullName(), Role: string(r.Role), Description: r.Description(), Main: r.Main,
+			Public: r.GitHub.Public})
 	}
 	return out, nil
 }

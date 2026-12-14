@@ -742,7 +742,7 @@ func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
 	}
 	out := RepositoryChoices{Repositories: make([]RepositoryChoice, 0, len(rs))}
 	for _, x := range rs {
-		out.Repositories = append(out.Repositories, RepositoryChoice(x))
+		out.Repositories = append(out.Repositories, RepositoryChoice{Name: x.Name, Role: x.Role, Description: x.Description, Main: x.Main})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

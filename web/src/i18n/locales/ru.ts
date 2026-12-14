@@ -4348,6 +4348,7 @@ export const ru: Messages = {
       workflow_pull_request_opened: "Открыт пул-реквест",
       workflow_pull_request_reused: "Использован открытый пул-реквест",
       workflow_pull_request_failed: "Не удалось открыть пул-реквест",
+      workflow_pull_request_links_failed: "Не удалось записать ссылки между пул-реквестами",
       workflow_ci_failed: "CI упал на пул-реквесте",
       workflow_ci_fix_started: "Начат раунд исправления CI",
       workflow_ci_budget_exhausted: "Раунды исправления CI исчерпаны",

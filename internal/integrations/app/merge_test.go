@@ -30,6 +30,13 @@ func (g *githubAPI) PullRequest(_ context.Context, _ domain.Secret, owner, name 
 	return g.pr, nil
 }
 
+func (g *githubAPI) SetPullRequestSection(_ context.Context, _ domain.Secret, owner, name string, number int, text string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "section "+owner+"/"+name+" #"+strconv.Itoa(number)+" "+text)
+	return nil
+}
+
 func (g *githubAPI) MergePullRequest(_ context.Context, tok domain.Secret, owner, name string, number int, sha, base string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

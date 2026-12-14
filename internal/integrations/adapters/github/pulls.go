@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 )
@@ -63,4 +64,22 @@ func (c *Client) openPullRequest(ctx context.Context, tok domain.Secret, owner, 
 		}
 	}
 	return domain.PullRequestRef{}, false, nil
+}
+
+// SetPullRequestSection puts text between the platform's marks in the body of pull request number and leaves the rest of the
+// body as it is (KIN-326). Nothing is sent when the section already says so; base and state are never part of the request.
+func (c *Client) SetPullRequestSection(ctx context.Context, tok domain.Secret, owner, name string, number int, text string) error {
+	var cur struct {
+		Body string `json:"body"`
+	}
+	path := repoPath(owner, name) + "/pulls/" + strconv.Itoa(number)
+	if _, err := c.call(ctx, http.MethodGet, path, tok.Reveal(), nil, &cur, http.StatusOK); err != nil {
+		return err
+	}
+	body := domain.WithSection(cur.Body, text)
+	if domain.SameText(cur.Body, body) {
+		return nil
+	}
+	_, err := c.call(ctx, http.MethodPatch, path, tok.Reveal(), map[string]any{"body": body}, nil, http.StatusOK)
+	return err
 }

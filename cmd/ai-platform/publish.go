@@ -22,6 +22,8 @@ func wirePublishing(wf *workflowapp.Service, inst *bootstrap.Installation, msg *
 	wf.ChangeSets = workflowdb.New(inst.DB)
 	wf.PullRequests = workflowPullRequests{gh: gh}
 	msg.Outbox.Handle(workflowapp.TopicOpenPullRequest, wf.HandleOpenPullRequest)
+	wf.PullSections = workflowPullSections{gh: gh} // KIN-326: the pull requests of one task name each other
+	msg.Outbox.Handle(workflowapp.TopicPullRequestLinks, wf.HandlePullRequestLinks)
 	wf.Releases = workflowReleases{gh: gh} // KIN-292: where the Owner turned it on
 	msg.Outbox.Handle(workflowapp.TopicReleasePullRequest, wf.HandleReleasePullRequest)
 }
@@ -53,6 +55,17 @@ func (p workflowPullRequests) OpenPullRequest(ctx context.Context, r workflowapp
 		return workflowapp.PullRequest{}, err
 	}
 	return workflowapp.PullRequest{Number: pr.Number, URL: pr.URL, Base: pr.Base, Reused: pr.Reused}, nil
+}
+
+// workflowPullSections writes the platform's section of a pull request with the GitHub App (KIN-326).
+type workflowPullSections struct {
+	gh *integrationsapp.GitHubService
+}
+
+var _ workflowapp.PullRequestSections = workflowPullSections{}
+
+func (p workflowPullSections) SetPullRequestSection(ctx context.Context, s workflowapp.PullRequestSection) error {
+	return ciError(p.gh.SetPullRequestSection(ctx, s.ProjectID, s.Repository, s.Number, s.Text))
 }
 
 // workflowReleases translates the integrations context's release pull request (KIN-292) for the workflow.

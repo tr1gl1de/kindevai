@@ -724,7 +724,7 @@ func (s *Service) mergeScope(ctx context.Context, executionID string) (domain.Ex
 			arts = append(arts, a)
 		}
 	}
-	return e, t, arts, nil
+	return e, t, domain.MergeOrder(e, arts), nil
 }
 
 // currentRun reports the task's finished current run: only its change set may be merged.

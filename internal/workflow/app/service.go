@@ -233,6 +233,8 @@ type Service struct {
 	IssueContext IssueContextSource
 	// TestCommands gives a repository's test command for the review loop's implementer attempts (KIN-35); nil: none.
 	TestCommands TestCommands
+	// PullSections writes the links between the pull requests of a task over several repositories (KIN-326); nil: none.
+	PullSections PullRequestSections
 	// Catalog describes the project's repositories for the planner and the task form; nil: names only.
 	Catalog RepositoryCatalog
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its

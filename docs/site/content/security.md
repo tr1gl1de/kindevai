@@ -127,6 +127,28 @@ Runners mask the secrets they hold and secret-shaped strings (tokens, API keys, 
 before output is spooled; the Control Plane masks every chunk again before storing it and once more when the UI
 reads it.
 
+## What the agent thinks { #thinking }
+
+While an attempt runs, its line on the task's page has a folded block **Thinking** (also the planner's attempt and the
+plan chat). It shows what Claude Code or Codex says about its thinking.
+
+- **Live only.** The runner cuts the thoughts out of the CLI's output before anything is written to its disk and sends
+  them apart from the log. The Control Plane holds the last 32 KB per attempt in memory and deletes them when the attempt
+  ends. Kindevai writes them to no database, file, log, export or message. On a slow connection a part is left out.
+- **For whoever may open the attempt's log**, with secrets masked in the same way.
+- **No extra tokens.** Kindevai does not change the model, its effort or its budget. Claude Code is asked for the readable
+  summary; Anthropic bills the same thinking tokens with and without it. For Codex nothing is changed: its own setting
+  `model_reasoning_summary` decides.
+- **Not every model shows its thoughts.** Then the block says so. What you see is a summary, never the raw reasoning.
+
+!!! warning "What Kindevai does not control"
+    Claude Code and Codex keep their own session files on the machine, to continue a conversation, and thoughts can be in
+    them. From its own store for the strict sandbox the runner deletes a task's sessions after the task has finished.
+    Without the strict sandbox they are in the `~/.claude` or `~/.codex` of the runner's user and stay as long as the CLI
+    keeps them. Logs recorded by older versions may hold thoughts until their [retention](configuration.md) ends.
+
+To switch it off for the whole installation, start the Control Plane with `KINDEV_LIVE_THINKING=false`.
+
 ## Accounts and sessions { #accounts }
 
 - First Owner via a one-time setup token from the host; then sign-in by **passkey**, **Telegram** or

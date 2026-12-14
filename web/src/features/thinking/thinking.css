@@ -1,0 +1,41 @@
+/* KIN-371: what the agent thinks. It asks its container for room, never the page: a task page, a chat, a side panel. */
+.thinking {
+  container: thinking / inline-size;
+  margin-block: var(--space-8) var(--space-16);
+}
+.thinking summary {
+  min-height: var(--tap);
+  align-content: center;
+  color: var(--link);
+  cursor: pointer;
+}
+.thinking-now {
+  margin-left: var(--space-8);
+  white-space: nowrap;
+}
+.thinking-now::before {
+  content: "";
+  display: inline-block;
+  width: var(--space-8);
+  height: var(--space-8);
+  margin-right: var(--space-4);
+  border-radius: var(--radius-full);
+  background: currentcolor;
+  animation: thinking-now calc(var(--motion-slow) * 8) var(--ease-move) infinite alternate;
+}
+@keyframes thinking-now {
+  to {
+    opacity: 0.3;
+  }
+}
+.thinking-text {
+  max-height: 14rem;
+  font-size: var(--size-compact);
+  line-height: 1.5;
+}
+@container thinking (min-width: 600px) {
+  .thinking-text {
+    max-height: 20rem;
+    padding: var(--space-16);
+  }
+}

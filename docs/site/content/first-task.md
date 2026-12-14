@@ -90,6 +90,9 @@ The task moves by itself:
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
 5. Everything is green: the change is merged into `dev`.
 
+Want to look over the agent's shoulder? Open the running attempt on the task's page and then **Thinking**. It is shown
+[live only and never stored](security.md#thinking).
+
 **You should see** the state **Completed** and the mark **Merged** next to the pull request.
 
 ![A finished task: the pull requests are merged, and the activity lists every step](shot:task-done)

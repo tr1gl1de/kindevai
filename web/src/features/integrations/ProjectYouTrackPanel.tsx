@@ -15,7 +15,7 @@ import { useNotify } from "../../ui/notify";
 import { useTrackerSettings } from "../tracker/settings/api";
 import { fieldError } from "./fieldError";
 import { useProjectIntegrations } from "./api";
-import { YouTrackBinding } from "./ProjectIntegrationsPanel";
+import { YouTrackBinding } from "./YouTrackBinding";
 import { StateText } from "./IntakeSettingsSection";
 import {
   TASK_STATES,
@@ -63,6 +63,7 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
         {isOwner && link.isSuccess && (
           <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
             {link.data.youtrackProject || t("integrations.noYoutrackProject")}
+            {link.data.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: link.data.youtrackProject })}</span>}
           </Row>
         )}
         {data.isSuccess && binding && (

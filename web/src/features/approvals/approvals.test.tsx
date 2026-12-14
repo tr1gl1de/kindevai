@@ -69,7 +69,7 @@ describe("approval center (owner)", () => {
   it("says which repositories the plan changes and why before the decision", async () => {
     const d = detail(exec, true);
     d.revision.plan.steps.push({ key: "web", title: "Billing page", repository: "acme/web", scope: ["src/billing"], dependsOn: ["backend"], capabilities: [] });
-    d.revision.plan.repositories = [{ repository: "acme/api", why: "Stores the invoices" }, { repository: "acme/web" }];
+    d.revision.plan.repositories = [{ repository: "acme/api", why: "Stores the invoices" }, { repository: "acme/web", why: "" }];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
     const reasons = (await screen.findByText("Repositories it changes: 2")).nextElementSibling as HTMLElement;

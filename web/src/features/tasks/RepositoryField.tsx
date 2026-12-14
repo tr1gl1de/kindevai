@@ -20,8 +20,8 @@ export function useRepositoryChoices(projectId: string) {
  */
 export function RepositoryField({ projectId, value, error, onChange }: { projectId: string; value: string; error?: string; onChange: (name: string) => void }) {
   const { t } = useTranslation();
-  const list = useRepositoryChoices(projectId).data ?? [];
-  if (list.length < 2 && !value) return null;
+  const { data: list } = useRepositoryChoices(projectId);
+  if (!list || (list.length < 2 && !value)) return null;
   const start = (list.find((r) => r.main) ?? list[0])?.name ?? "";
   return (
     <SelectField label={t("tasks.startRepository")} hint={t("tasks.startRepositoryHint")} error={error} value={value} onChange={(e) => onChange(e.target.value)}>

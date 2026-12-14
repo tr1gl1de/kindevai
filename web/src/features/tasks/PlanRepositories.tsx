@@ -17,7 +17,7 @@ export function PlanRepositories({ repositories = [], steps }: { repositories?: 
             <li key={r.repository}>
               <strong>{r.repository}</strong>
               {/* Without a reason its steps tell what happens there. */}
-              <p>{r.why ?? steps.filter((s) => s.repository === r.repository).map((s) => s.title).join("; ")}</p>
+              <p>{r.why || steps.filter((s) => s.repository === r.repository).map((s) => s.title).join("; ")}</p>
             </li>
           ))}
         </ul>

@@ -89,7 +89,7 @@ plugins:
             Proxy, VPN and IP address: Прокси, VPN и IP-адрес
             Telegram: Telegram
             Work with tasks: Работа с задачами
-            What differs in v0.2.0: Чем отличается v0.2.0
+            What differs in v0.2: Чем отличается v0.2
             First task: Первая задача
             Board: Доска
             A card: Карточка
@@ -129,7 +129,7 @@ nav:
   - Keep it running:
       - "Something isn't working": troubleshooting.md
       - Updating and backups: upgrading.md
-      - What differs in v0.2.0: v0-2-0.md
+      - What differs in v0.2: v0-2-0.md
       - GitHub Actions runners: github-runners.md
   - Reference:
       - How it works inside: how-it-works.md

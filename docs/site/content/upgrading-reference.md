@@ -172,7 +172,7 @@ files, the automatic copy does not. You can also set longer periods before the f
 ### Update agents from the panel { #update-agent }
 
 Once the Control Plane is upgraded, **Machines** marks every runner whose agent is older than the
-Control Plane with **Runner outdated**. In v0.2.0 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
+Control Plane with **Runner outdated**. In v0.2 that list is **Infrastructure → Servers**. Runners with v0.1.0 cannot be
 updated from the panel yet: run the `install.sh` command on their machine once.
 
 - **Update runner** on a server's page updates that runner; **Update outdated runners (n)** on the list updates all
@@ -215,8 +215,27 @@ service file (keeping your own flags, previous file `kindevai-runner.service.bak
 ## Roll back { #roll-back }
 
 An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`). The installer rolls
-a failed upgrade back by itself; to go back later, restore the [pre-migration backup](#pre-migration-backup) (or the
-export taken before the upgrade) and start the older image or binary.
+a failed upgrade back by itself; to go back later, put back the [pre-migration backup](#pre-migration-backup) (or the
+export taken before the upgrade) **first**, then start the older version. Everything done in the panel since the update is lost; what
+is on GitHub stays.
+
+**Docker:** the commands under [Automatic backup before migrations](#pre-migration-backup), then the old `KINDEV_IMAGE_TAG`.
+
+**Installer**, here from v0.3.0 to v0.2.1. The file's name says the schema the old version knows: `v0069` is v0.2.0 and v0.2.1.
+
+```bash
+sudo -i                                   # a system service; without root see below
+d=/var/lib/kindevai
+ls $d/backups
+b=$d/backups/pre-migration-20261214T130826Z-v0069-to-v0081.db
+systemctl stop kindevai
+cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.2.1
+```
+
+Installed without root? Then `d=~/.local/share/kindevai`, no `sudo -i`, and `systemctl --user stop kindevai`.
+
+Runners may stay on the newer version: a v0.3.0 runner works with a v0.2.1 panel. It reconnects within about a minute.
 
 ## Restore or move to a new host { #restore }
 

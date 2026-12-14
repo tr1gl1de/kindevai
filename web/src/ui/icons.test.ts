@@ -13,8 +13,9 @@ const containing = (re: RegExp) => sources.filter((f) => re.test(readFileSync(jo
 
 describe("icons", () => {
   it("gives every meaning a shape of its own", () => {
-    const seen = new Map<unknown, string>();
-    const shared = Object.entries(icons).flatMap(([name, shape]) => {
+    const seen = new Map<string, string>();
+    const shared = Object.entries(icons).flatMap(([name, node]) => {
+      const shape = JSON.stringify(node);
       const other = seen.get(shape);
       seen.set(shape, name);
       return other ? [`${other} = ${name}`] : [];
@@ -32,9 +33,16 @@ describe("icons", () => {
     );
   });
 
+  it("hides no shape in a stylesheet", () => {
+    const sheets = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".css"));
+    expect(sheets.filter((f) => readFileSync(join(src, f), "utf8").includes("data:image/svg"))).toEqual([]);
+  });
+
   it("ships the notice Lucide's licence asks for", () => {
     const root = join(src, "..");
     const licence = readFileSync(join(root, "node_modules/lucide/LICENSE"), "utf8").trim();
     expect(readFileSync(join(root, "public/third-party-licenses.txt"), "utf8")).toContain(licence);
+    const { version } = JSON.parse(readFileSync(join(root, "node_modules/lucide/package.json"), "utf8")) as { version: string };
+    expect(readFileSync(join(root, "public/third-party-licenses.txt"), "utf8")).toContain(`lucide ${version}\n`);
   });
 });

@@ -2,11 +2,6 @@
 .server-meter-cell {
   min-width: 120px;
 }
-.server-cell-meter {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
 .server-cell-meter .meter {
   flex: 1 1 auto;
 }
@@ -18,8 +13,6 @@
 }
 .server-subhead {
   margin: var(--space-12) 0 var(--space-4);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .server-allocation-source {
   margin: 0 0 var(--space-8);
@@ -47,11 +40,6 @@
 .server-form {
   display: grid;
   gap: var(--space-12);
-}
-.server-key {
-  font-family: var(--font-mono);
-  font-size: var(--size-code);
-  line-height: var(--leading-code);
 }
 .server-mismatch p {
   margin: 0 0 var(--space-8);

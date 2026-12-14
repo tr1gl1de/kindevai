@@ -74,7 +74,7 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, actions 
       )}
       {card.blocks && <p className="board-card-blocks">{blocksLine(t, card.blocks)}</p>}
       {labels.length > 0 && (
-        <ul className="plain-list board-card-labels" aria-label={t("board.labels")}>
+        <ul className="plain-list tags board-card-labels" aria-label={t("board.labels")}>
           {labels.map((l) => (
             <li key={l.id}>
               <Tag color={safeColor(l.color)}>{l.name}</Tag>

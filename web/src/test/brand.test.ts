@@ -62,7 +62,7 @@ describe("typography", () => {
     expect(css).toMatch(/--font-ui:\s*"Nunito Sans Variable",[^;]*system-ui/);
     expect(css).toMatch(/--font-mono:\s*"JetBrains Mono Variable",[^;]*monospace/);
     expect(css).toMatch(/font-family:\s*var\(--font-ui\)/);
-    expect(css).toMatch(/code,\s*pre,\s*kbd,\s*samp\s*\{[^}]*font-family:\s*var\(--font-mono\)/);
+    expect(css).toMatch(/code,\s*pre,\s*kbd,\s*samp[^{}]*\{[^}]*font-family:\s*var\(--font-mono\)/);
   });
 
   it("serves the fonts from the app bundle, never from a font CDN", () => {

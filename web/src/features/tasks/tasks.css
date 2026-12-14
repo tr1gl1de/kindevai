@@ -23,8 +23,6 @@
 }
 .stages h3 {
   margin: 0 0 var(--space-8);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
 }
 .step-card h4 {
   margin: 0;
@@ -236,19 +234,11 @@ td.ws-path {
   margin-bottom: var(--space-16);
 }
 .task-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--space-8) var(--space-12);
 }
 .task-title-row h1 {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.task-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
 }
 .task-chip {
   display: inline-flex;
@@ -297,12 +287,6 @@ td.ws-path {
   flex: 0 1 auto;
   gap: var(--space-8);
   max-width: 17rem;
-}
-.task-actions-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
 }
 .task-action-hint {
   margin: 0;

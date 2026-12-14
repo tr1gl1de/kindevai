@@ -22,7 +22,7 @@ export function SystemCard({ id, title, about, status, actions, children }: {
   const demo = useDemo();
   return (
     <Card id={id} title={title} actions={actions} className="system-card">
-      <p className="system-state">
+      <p className="row system-state">
         {demo ? <Badge>{t("demo.integration")}</Badge> : <Badge tone={INTEGRATION_TONE[status]}>{t(`overview.integration_${status}`)}</Badge>}
         <span className="muted">{about}</span>
       </p>

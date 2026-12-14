@@ -53,7 +53,7 @@ export function Overview({ runner: r, metrics, checks, managed, onOpen }: {
 
   if (loading) return <Skeleton variant="card" lines={6} />;
   return (
-    <div className="machine-stack">
+    <div className="stack machine-stack">
       <Setup runner={r} check={check} onOpen={onOpen} />
       {r.status === "pending" ? (
         <Approval runner={r} />

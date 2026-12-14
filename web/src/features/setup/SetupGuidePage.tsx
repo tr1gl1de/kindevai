@@ -143,7 +143,7 @@ function StepRow({ step, number, open, onToggle, fact, children }: {
         {step.done ? <Icon of={doneIcon} size={16} /> : number}
       </span>
       <div className="setup-step">
-        <h2>
+        <h2 className="heading-text">
           {step.id === "owner" ? (
             head
           ) : (
@@ -284,7 +284,7 @@ function Later({ guide, youtrack }: { guide: SetupGuide; youtrack: boolean }) {
   const canLink = youtrack && !!project && link?.youtrackProject === "";
   return (
     <section className="setup-later" aria-labelledby="setup-later">
-      <h2 id="setup-later">{t("setupGuide.laterTitle")}</h2>
+      <h2 id="setup-later" className="heading-text">{t("setupGuide.laterTitle")}</h2>
       <ul className="plain-list touch-links">
         {([["/settings/telegram", "laterTelegram"], ["/integrations", "laterYouTrack"], ["/users", "laterPeople"]] as const).map(([to, key]) => (
           <li key={to}>

@@ -198,7 +198,7 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         <p className="muted">{t("servers.nothingAllocated")}</p>
       ) : (
         <>
-          <h3 className="server-subhead">{t("servers.actualInAllocation")}</h3>
+          <h3 className="heading-text server-subhead">{t("servers.actualInAllocation")}</h3>
       <UsageMeter
         size="compact"
         label={t("servers.workloadsCpu")}
@@ -244,7 +244,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
                   { key: "docker", label: t("servers.docker"), value: docker === null ? t("servers.notReported") : docker || t("servers.dockerPresent") },
                 ]}
               />
-              <h3 className="server-subhead">{t("servers.disks")}</h3>
+              <h3 className="heading-text server-subhead">{t("servers.disks")}</h3>
               {m?.filesystems?.length ? (
                 <ul className="server-plain-list">
                   {m.filesystems.map((f) => (
@@ -256,7 +256,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
               ) : (
                 <p className="muted">—</p>
               )}
-              <h3 className="server-subhead">{t("servers.network")}</h3>
+              <h3 className="heading-text server-subhead">{t("servers.network")}</h3>
               {m?.network?.length ? (
                 <ul className="server-plain-list">
                   {m.network.map((n) => (

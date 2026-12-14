@@ -98,7 +98,7 @@ function RunnerView({ r }: { r: GHRunner }) {
               {
                 label: t("ghRunners.colLabels"),
                 value: r.labels.length ? (
-                  <ul className="plain-list gh-labels">
+                  <ul className="plain-list tags gh-labels">
                     {r.labels.map((l) => (
                       <li key={l}>
                         <code>{l}</code>
@@ -147,7 +147,7 @@ function ReasonCard({ r }: { r: GHRunner }) {
       ) : (
         <>
           {texts.why && <p>{texts.why}</p>}
-          <h3 className="gh-resume-title">{t("ghRunners.howToResume")}</h3>
+          <h3 className="heading-text gh-resume-title">{t("ghRunners.howToResume")}</h3>
           <p>{texts.resume}</p>
         </>
       )}
@@ -199,7 +199,7 @@ function Actions({ r }: { r: GHRunner }) {
         </output>
       )}
       <FormAlert message={error} />
-      <Toolbar label={t("ghRunners.actionsLabel", { name: r.name })} className="gh-actions">
+      <Toolbar label={t("ghRunners.actionsLabel", { name: r.name })} className="actions">
         {ACTIONS.map((a) => (
           <Button
             key={a.op}
@@ -395,7 +395,7 @@ function Decision({ d }: { d: GovernorDecision }) {
   const reason = d.reason === "recovered" ? t("ghRunners.reason_recovered") : <ReasonLabel reason={d.reason} />;
   return (
     <li className="gh-event">
-      <RelativeTime iso={d.at} className="gh-event-time" />
+      <RelativeTime iso={d.at} className="muted small" />
       <div>
         <Badge tone={isAction(d.action) ? DECISION_TONE[d.action] : "neutral"}>
           {isAction(d.action) ? t(`ghRunners.decision_${d.action}`) : d.action}

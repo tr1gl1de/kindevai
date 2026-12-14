@@ -67,8 +67,3 @@
   font-weight: 400;
   text-decoration: line-through;
 }
-.attachment-purged {
-  color: var(--muted);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
-}

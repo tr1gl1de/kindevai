@@ -1,10 +1,11 @@
 /** The gallery's own texts. Not in i18n/locales: those ship with the app, this page does not. */
 const en = {
   layer: "Layer",
-  layers: { atoms: "Atoms", molecules: "Molecules" },
+  layers: { atoms: "Atoms", molecules: "Molecules", organisms: "Organisms" },
   intros: {
     atoms: "The smallest parts of the interface, each in every state. Larger parts and screens are built only from these.",
     molecules: "A few atoms that do one job together, each in every state. Organisms and screens are built from them.",
+    organisms: "Parts of a screen with their own behaviour: lists, forms, dialogs, charts. Screens put them together with data.",
   },
   theme: "Theme",
   themes: { system: "System", light: "Light", dark: "Dark", telegramLight: "Telegram light", telegramDark: "Telegram dark" },
@@ -88,15 +89,29 @@ const en = {
   withAction: "With an action",
   vs: "vs the previous 7 days",
   same: "No change",
+  tasks: "Tasks",
+  details: "Details",
+  showData: "Show data",
+  day: "Day",
+  chart: "Tasks a day for a week",
+  welcome: "Welcome back",
+  linkEnded: "The link no longer works",
+  narrow: "Narrow place",
+  filter: "Filter projects",
+  find: "Find",
+  changed: "Changed",
+  typeAndLeave: "Type, then press the link",
+  removeAsk: "Remove Online shop?",
 };
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends string ? string : { [N in keyof (typeof en)[K]]: string } };
 
 const ru: Strings = {
   layer: "Слой",
-  layers: { atoms: "Атомы", molecules: "Молекулы" },
+  layers: { atoms: "Атомы", molecules: "Молекулы", organisms: "Организмы" },
   intros: {
     atoms: "Самые маленькие части интерфейса, каждая во всех состояниях. Крупные части и экраны собираются только из них.",
     molecules: "Несколько атомов с одной общей задачей, каждая молекула во всех состояниях. Из них собраны организмы и экраны.",
+    organisms: "Части экрана со своим поведением: списки, формы, диалоги, графики. Экраны соединяют их с данными.",
   },
   theme: "Тема",
   themes: { system: "Системная", light: "Светлая", dark: "Тёмная", telegramLight: "Telegram, светлая", telegramDark: "Telegram, тёмная" },
@@ -180,6 +195,19 @@ const ru: Strings = {
   withAction: "С действием",
   vs: "по сравнению с предыдущими 7 днями",
   same: "Без изменений",
+  tasks: "Задачи",
+  details: "Подробности",
+  showData: "Показать данные",
+  day: "День",
+  chart: "Задачи по дням за неделю",
+  welcome: "С возвращением",
+  linkEnded: "Ссылка больше не работает",
+  narrow: "Узкое место",
+  filter: "Отбор проектов",
+  find: "Найти",
+  changed: "Изменено",
+  typeAndLeave: "Введите текст и нажмите ссылку",
+  removeAsk: "Удалить проект «Интернет-магазин»?",
 };
 
 export const strings: Record<"en" | "ru", Strings> = { en, ru };

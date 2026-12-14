@@ -83,7 +83,7 @@ for (const s of screens) {
       }
       if (s.name === "github-runners-deploy" && variant.viewport.width >= 1440) {
         // KIN-276: "Continue" is in view without scrolling on a 1440×900 screen.
-        const next = (await page.locator(".gh-nav .button").first().boundingBox())!;
+        const next = (await page.locator(".wizard-panel > .form-actions .button").first().boundingBox())!;
         expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
       if (s.name === "approval") {

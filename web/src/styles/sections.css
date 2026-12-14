@@ -22,12 +22,6 @@
 .card-body > :last-child {
   margin-bottom: 0;
 }
-.card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .card-footer {
   display: flex;
   flex-wrap: wrap;

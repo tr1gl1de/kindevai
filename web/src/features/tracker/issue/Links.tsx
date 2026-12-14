@@ -155,7 +155,7 @@ function AddLink({ issue }: { issue: IssueDetail }) {
       <datalist id={listId}>
         {board.data?.issues.filter((c) => c.key !== issue.key).map((c) => <option key={c.id} value={c.key}>{c.title}</option>)}
       </datalist>
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         <Button type="submit" loading={change.isPending} loadingText={t("issue.adding")}>
           {t("issue.addLink")}
         </Button>

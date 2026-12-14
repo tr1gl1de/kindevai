@@ -134,8 +134,3 @@
   align-content: center;
   cursor: pointer;
 }
-.tracker-import-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}

@@ -85,7 +85,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   return (
     <Card title={t("issue.agentPanel")} className="issue-agent">
       {/* Always in place, so a change of the task's state is announced. */}
-      <output ref={stateRef} tabIndex={-1} className="issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
+      <output ref={stateRef} tabIndex={-1} className="row issue-task">{task && <TaskState state={task.state} reason={task.blockReason} />}</output>
       {task && (
         <p>
           <Link className={buttonClass(active ? "primary" : "secondary")} to={`/tasks/${encodeURIComponent(task.id)}`}>
@@ -120,7 +120,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
       )}
       <FormAlert message={error} />
       {!active && !archived && (
-        <div className="issue-form-actions">
+        <div className="actions issue-form-actions">
           <Button
             variant="primary"
             disabled={!!reason || blocked}

@@ -420,7 +420,7 @@ function Plan({ revision: r }: { revision: PlanRevision }) {
       <ol className="approval-steps">
         {r.plan.steps.map((s) => (
           <li key={s.key}>
-            <h3>
+            <h3 className="heading-text">
               {s.title} <code className="muted">{s.key}</code>
             </h3>
             <p className="muted">

@@ -134,7 +134,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
             // The source, not the rendered text: what the user compares (and copies from) with the form below.
             <TextAreaField label={t("issue.conflictTheirDescription")} value={conflict.description} readOnly rows={6} measure="full" />
           )}
-          <div className="issue-form-actions">
+          <div className="actions issue-form-actions">
             <Button
               loading={save.isPending}
               loadingText={t("issue.saving")}
@@ -185,7 +185,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
           onChange={(e) => setText(e.target.value)}
         />
       )}
-      <div className="issue-form-actions">
+      <div className="actions issue-form-actions">
         {!conflict && (
           <Button type="submit" variant="primary" loading={save.isPending} loadingText={t("issue.saving")}>
             {t("issue.save")}

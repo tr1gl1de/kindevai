@@ -228,7 +228,7 @@ export function MessageAttachments({ taskId, files, canDelete }: { taskId: strin
               <li key={a.id} className="attachment-item purged">
                 <span className="attachment-name">{a.name}</span>
                 <span className="muted">{meta}</span>
-                <span className="attachment-purged">{t(`planDiscussion.attachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
+                <span className="muted small">{t(`planDiscussion.attachments.purged.${a.purgeReason ?? "deleted"}`)}</span>
               </li>
             );
           }

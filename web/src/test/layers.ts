@@ -32,6 +32,7 @@ export const LAYERS = {
     "FieldGroup",
     "FilePicker",
     "Intro",
+    "ItemAbout",
     "Menu",
     "Meter",
     "Segmented",

@@ -55,7 +55,7 @@ export function SetupChecklist({ onSettled, primary, fallback }: { onSettled?: (
         </Link>
         <button
           type="button"
-          className="button subtle"
+          className="button ghost"
           disabled={dismiss.isPending}
           onClick={() => {
             setError(undefined);

@@ -197,7 +197,7 @@ function Picker({ issueKey, data }: { issueKey: string; data: CardFiles }) {
               )}
               {p.error && <span className="field-error" role="alert">{pendingError(t, p, i18n.language)}</span>}
               {p.error && (
-                <button type="button" className="button subtle" onClick={() => commit(now.current.filter((x) => x.key !== p.key))}
+                <button type="button" className="button ghost" onClick={() => commit(now.current.filter((x) => x.key !== p.key))}
                   aria-label={t("cardAttachments.dismiss", { name: p.name })}>
                   {t("cardAttachments.dismissShort")}
                 </button>

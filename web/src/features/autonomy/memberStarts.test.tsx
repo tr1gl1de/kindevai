@@ -97,11 +97,13 @@ describe("members start agents (KIN-384)", () => {
         return json({ projects: [] });
       }),
     );
-    await renderApp("/");
+    const { client } = await renderApp("/");
+    client.setQueryData(["member-starts", "p1"], { enabled: false, decided: false, setBy: "", setAt: null, canEdit: true });
     const notice = await screen.findByRole("region", { name: "Members can start agents if you allow it" });
     expect(notice).toHaveTextContent("Projects: Web.");
     await user.click(within(notice).getByRole("button", { name: "Leave as it is" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Members can start agents if you allow it" })).not.toBeInTheDocument());
     expect(sent).toEqual([{ projects: ["p1"], allow: false }]);
+    expect(client.getQueryState(["member-starts", "p1"])?.isInvalidated).toBe(true); // the project's tab reads the answer
   });
 });

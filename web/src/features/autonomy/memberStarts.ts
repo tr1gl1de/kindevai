@@ -31,6 +31,9 @@ export function useAnswerMemberStartsNotice() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { projects: string[]; allow: boolean }) => api<MemberStartsNotice>("POST", noticePath, body),
-    onSuccess: (v) => qc.setQueryData(noticeKey, v),
+    onSuccess: (v, { projects }) => {
+      qc.setQueryData(noticeKey, v);
+      for (const id of projects) void qc.invalidateQueries({ queryKey: key(id) }); // the project's Autonomy tab
+    },
   });
 }

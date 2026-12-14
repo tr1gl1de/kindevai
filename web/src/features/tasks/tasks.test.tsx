@@ -881,6 +881,11 @@ describe("attempt workspace", () => {
         { path: "<img src=x onerror=alert(1)>/CLAUDE.md", sha256: "c".repeat(64), size: 10, symlink: true },
         { path: ".claude/rules/old.md", sha256: "d".repeat(64), size: 5 },
       ],
+      reads: [
+        { repository: "acme/lib", branch: "dev", sha: sha("9"), leftOut: 3 },
+        { repository: "acme/huge", missing: "too_large" },
+        { repository: "acme/odd", missing: "from-the-future" },
+      ],
     },
     changes: {
       at: "2026-11-24T10:01:40Z", branch: "feature/t1--s1", baseSha: sha("b"), headSha: sha("e"),
@@ -928,6 +933,10 @@ describe("attempt workspace", () => {
     expect(agents).toHaveTextContent("Changed during the attempt");
     expect(within(instr).getByText(".claude/rules/old.md").closest("tr")).toHaveTextContent("Removed during the attempt");
     expect(within(instr).getByText(".claude/skills/new/SKILL.md").closest("tr")).toHaveTextContent("Added during the attempt");
+
+    const reads = within(screen.getByRole("list", { name: "Other repositories of attempt 2" })).getAllByRole("listitem"); // KIN-329
+    expect(reads.map((r) => r.textContent)).toEqual([
+      "acme/lib dev, commit 999999999999 · left out: 3", "acme/huge Not given: too large", "acme/odd Not given: could not be copied"]);
 
     const changed = screen.getByRole("list", { name: "Changed files of attempt 2" });
     expect(within(changed).getAllByRole("listitem")).toHaveLength(4);

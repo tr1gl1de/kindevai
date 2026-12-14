@@ -30,6 +30,8 @@ import "./projects.css";
 
 const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
 
+const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").then((m) => ({ default: m.ReadAccessPanel }))); // KIN-329
+
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;
 type Tab = (typeof TABS)[number];
@@ -165,6 +167,11 @@ function Repositories({ project, owner }: { project: Project; owner: boolean }) 
   return (
     <>
       {owner && <ProjectIntegrationsPanel project={project} />}
+      {owner && (
+        <Suspense fallback={null}>
+          <ReadAccessPanel projectId={project.id} />
+        </Suspense>
+      )}
       <ProjectYouTrackPanel project={project} isOwner={owner} />
     </>
   );

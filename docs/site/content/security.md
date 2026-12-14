@@ -62,6 +62,42 @@ without root:
     that user can (SSH keys, other repositories). The permission bypass then stays off and the CLI asks before
     acting. Use strict egress for untrusted tasks.
 
+## Reading a project's other repositories { #read-access }
+
+Off by default. Only the Owner turns it on, per project, with a step-up; both directions are in the audit log. While it is on,
+the agent of one repository gets copies of others: the planner and the plan chat those of the project (up to 20), a step only
+those its approved plan names. **The AI provider (Claude or Codex) therefore sees their code.**
+
+On every machine:
+
+- The server checks the switch and the project's list of repositories each time it issues a key. A repository of another
+  project is refused, whatever the GitHub App can see.
+- The key is separate, for one repository, and can only read its contents. The runner holds it in memory while git fetches;
+  the agent never gets it. Keys that can write stay limited to the repository of the step.
+- The copy holds the files of the integration branch and nothing else: no `.git`, so no remote, hooks or git settings; no
+  links, no submodules, no executable files; large-file (LFS) pointers stay pointers. `CLAUDE.md`, `AGENTS.md`, `.claude`,
+  `.codex`, `.mcp.json` and the like are left out, so they cannot give the agent orders.
+- The copy is deleted when the attempt ends, also after a crash of the runner. Limits: 512 MB and 100,000 files per
+  repository, 1 GB per attempt, five minutes for all of them, and never below the free space a workspace needs.
+- A repository that cannot be copied does not stop the task. The agent is told; the attempt's **Workspace** says why.
+
+What depends on the machine:
+
+| | Strict sandbox | No strict sandbox |
+|---|---|---|
+| Agent changes the copy | Impossible: mounted read-only, nothing in it can be run directly | Write-protected, but the agent has the same user and could lift that. The change goes nowhere |
+| Agent reads something else on the machine | Hidden | Possible, as [without the switch](#sandbox): whatever the runner's user can read, including copies of other running attempts |
+| Agent pushes to another repository | No key and no way out except the allowlist | No key from Kindevai. A GitHub sign-in saved for the runner's user would work: do not keep one there |
+
+A machine whose runner is too old works as before, without the copies; the project's page says so.
+
+**Turning it off** works at once for attempts that start afterwards. Running ones keep their copies until they end; stop the
+task if you cannot wait. What agents already read stays in their conversations, plans and logs, and with the AI provider.
+
+!!! warning "Public and private repositories in one project"
+    An agent that reads private code can copy it into the repository it changes. If that one is public, so is the code. The
+    review sees the diff; better keep such repositories in separate projects.
+
 ## Runner identity
 
 - Enrollment uses a one-time token (256 bits, 10 minutes, only its SHA-256 stored) read from a hidden prompt or a
@@ -100,5 +136,6 @@ reads it.
 | Runner terminal (`ai-runner run --allow-terminal`) | **off**, only the runner host can enable it | An Owner shell on the runner host **outside the sandbox**; step-up, audited, time-limited. |
 | CI workloads (`--ci-workloads`) | off | The runner joins the `docker` group (root-equivalent). AI attempts then run only in the strict sandbox. |
 | `host-socket` GitHub runners (`--allow-host-socket`) | off | Jobs reach the host's Docker socket — root on the node, no resource limits. Never for public repositories. |
+| [Reading a project's other repositories](#read-access) | off, per project | The agent and the AI provider see the code of all repositories of the project. Step-up, audited. |
 | Artifact share links | on (needs HTTPS) | Anyone with the link can download one file; one-time and 24 h by default. Turn off with `--artifact-shares=false`. |
 

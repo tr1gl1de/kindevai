@@ -426,6 +426,7 @@ function Plan({ revision: r }: { revision: PlanRevision }) {
               {s.repository}
               {s.role && ` · ${t(s.role === "reviewer" ? "tasks.role_reviewer" : "tasks.role_implementer")}`}
               {s.dependsOn.length > 0 && ` · ${t("tasks.dependsOn", { keys: s.dependsOn.join(", ") })}`}
+              {!!s.reads?.length && ` · ${t("tasks.reads", { repositories: s.reads.join(", ") })}`}
             </p>
             {s.scope.length > 0 ? <Paths paths={s.scope} label={t("approvals.stepScope", { step: s.key })} /> : <p className="muted">{t("tasks.scopeNone")}</p>}
           </li>

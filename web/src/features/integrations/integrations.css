@@ -182,3 +182,11 @@ textarea.code-value {
   padding: 0;
   list-style: none;
 }
+.read-access {
+  display: grid;
+  gap: var(--space-16);
+}
+.read-access > * {
+  min-width: 0;
+  margin: 0;
+}

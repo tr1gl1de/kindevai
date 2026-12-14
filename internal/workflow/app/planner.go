@@ -246,7 +246,7 @@ func (s *Service) HandlePlanningContext(ctx context.Context, d messaging.Deliver
 	}
 	c, err := s.IssueContext.IssueContext(ctx, t.ProjectID, t.Issue())
 	if err != nil {
-		if !errors.Is(err, ErrContextUnavailable) && d.Attempt < MaxContextFetchAttempts {
+		if !errors.Is(err, ErrContextUnavailable) && !messaging.IsPermanent(err) && d.Attempt < MaxContextFetchAttempts {
 			return err
 		}
 		why := "YouTrack unreachable"

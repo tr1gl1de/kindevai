@@ -130,6 +130,7 @@ type IssueQuery struct {
 // IssueSource reads issues from the YouTrack REST API. Errors carry no credentials or response bodies.
 type IssueSource interface {
 	// UpdatedIssues returns one page of the binding's tagged issues updated around or after Since, oldest first.
+	// ErrYouTrackTagMissing or ErrYouTrackProjectMissing when YouTrack does not know what the query names.
 	UpdatedIssues(ctx context.Context, baseURL string, token domain.Secret, q IssueQuery) ([]domain.IssueSnapshot, error)
 	Issue(ctx context.Context, baseURL string, token domain.Secret, issueID string) (domain.IssueSnapshot, error) // domain.ErrIssueNotFound
 	// TagEvents returns the issue's tag history (KIN-50): domain.ErrIssueNotFound, ErrTagHistoryUnusable when the
@@ -143,10 +144,16 @@ var ErrTagHistoryUnusable = errors.New("youtrack: tag history unusable")
 // StatusError is an unexpected HTTP status from YouTrack.
 type StatusError struct {
 	Status     int
+	Detail     string        // YouTrack's explanation of a 4xx: one short line, without credentials; may be empty
 	RetryAfter time.Duration // from Retry-After on 429/503, 0 if absent
 }
 
-func (e *StatusError) Error() string { return fmt.Sprintf("youtrack: HTTP %d", e.Status) }
+func (e *StatusError) Error() string {
+	if e.Detail != "" {
+		return fmt.Sprintf("youtrack: HTTP %d: %s", e.Status, e.Detail)
+	}
+	return fmt.Sprintf("youtrack: HTTP %d", e.Status)
+}
 
 // Permanent reports a client error that retrying cannot fix (4xx other than 408 and 429).
 func (e *StatusError) Permanent() bool {
@@ -179,8 +186,10 @@ type Intake struct {
 	FetchAttempts int
 	Tick          time.Duration // how often Run checks whether a poll is due (default 5s)
 
-	mu     sync.Mutex
-	resume map[string]int // binding/cursor -> issues already read when a poll stopped at the page cap
+	mu      sync.Mutex
+	resume  map[string]int          // binding/cursor -> issues already read when a poll stopped at the page cap
+	checks  map[string]bindingCheck // project -> what YouTrack last said about its binding (KIN-348)
+	hurried map[string]string       // project -> the binding an early poll was made for
 }
 
 func (in *Intake) now() time.Time { return in.Integrations.Now().UTC() }
@@ -249,18 +258,22 @@ func (in *Intake) PollOnce(ctx context.Context) error {
 		return err
 	}
 	bindings, err := in.activeBindings(ctx)
-	if err != nil || len(bindings) == 0 {
+	if err != nil {
 		return err
+	}
+	if bindings = in.due(bindings); len(bindings) == 0 {
+		return nil
 	}
 	if !in.Health.Allow(AdapterYouTrack) {
 		return nil
 	}
 	var errs []error
 	for _, b := range bindings {
-		if err := in.pollBinding(ctx, settings, b); err != nil {
-			if ctx.Err() != nil {
-				return err
-			}
+		err := in.pollBinding(ctx, settings, b)
+		if ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		if err := in.settle(b, err); err != nil {
 			in.logger().Warn("youtrack poll failed", "project", b.ProjectID, "youtrackProject", b.ShortName, "err", err)
 			errs = append(errs, err)
 		}
@@ -387,7 +400,7 @@ func (in *Intake) receive(ctx context.Context, p issuePayload, delivery string) 
 }
 
 // Run polls until ctx ends. Every tick it re-reads the poll interval, so a changed interval or a new binding is
-// picked up within a tick; after failures it backs off exponentially up to 15 minutes, and never polls sooner than
+// picked up within a tick (a binding never asked about is polled at once, KIN-348); after failures it backs off exponentially up to 15 minutes, and never polls sooner than
 // a Retry-After from YouTrack.
 func (in *Intake) Run(ctx context.Context) {
 	tick := in.Tick
@@ -406,7 +419,7 @@ func (in *Intake) Run(ctx context.Context) {
 		if failures > 0 {
 			wait = NextPoll(interval, failures, lastErr)
 		}
-		if last.IsZero() || !time.Now().Before(last.Add(wait)) {
+		if last.IsZero() || !time.Now().Before(last.Add(wait)) || failures == 0 && in.unchecked(ctx) {
 			last = time.Now()
 			if lastErr = in.PollOnce(ctx); ctx.Err() != nil {
 				return
@@ -696,7 +709,7 @@ func (in *Intake) HandleFetch(ctx context.Context, d messaging.Delivery) error {
 	case errors.As(err, &se) && se.Permanent():
 		return in.fetchFailed(ctx, p, domain.ReasonUnavailable, messaging.Permanent(err))
 	case err != nil:
-		if p.Channel == domain.ChannelManual && d.Attempt >= in.fetchAttempts() {
+		if p.Channel == domain.ChannelManual && (d.Attempt >= in.fetchAttempts() || messaging.IsPermanent(err)) {
 			return in.fetchFailed(ctx, p, domain.ReasonUnavailable, err)
 		}
 		return err
@@ -816,6 +829,7 @@ func (in *Intake) mayRun(ctx context.Context, actor auth.Principal, projectID st
 type IntakeStatus struct {
 	State        messaging.State
 	LastPolledAt *time.Time
+	Waiting      string // what the binding waits for: WaitingCheck, WaitingTag, WaitingProject or "" (KIN-348)
 }
 
 // IntakeEntry is an intake decision with the initiator's login.
@@ -849,6 +863,11 @@ func (in *Intake) ProjectIntake(ctx context.Context, actor auth.Principal, proje
 	case err == nil:
 		v.Binding = &b
 		v.Status.LastPolledAt = b.LastPolledAt
+		if v.Connected {
+			if err := in.describeWait(ctx, b, &v.Status); err != nil {
+				return v, err
+			}
+		}
 	case !errors.Is(err, domain.ErrNotFound):
 		return v, err
 	}

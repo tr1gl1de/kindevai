@@ -309,6 +309,22 @@ func TestContextPackageIsFetchedThroughTheOutbox(t *testing.T) {
 	}
 }
 
+// KIN-347: a failure that is not retried does not leave the run preparing for ever.
+func TestPlanningGoesOnAfterAPermanentContextFailure(t *testing.T) {
+	t.Parallel()
+	e := newPlannerEnv()
+	ob, src := &alertOutbox{}, &fakeIssueContext{err: messaging.Permanent(errors.New("over our limit"))}
+	e.svc.Outbox, e.svc.IssueContext = ob, src
+	task := e.newTask(t, "KIN-9")
+	if _, err := e.svc.StartPlanning(t.Context(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.deliverContext(t, ob, 1)
+	if r := e.run(t, task.ID); r.State != domain.PlanningQueued || !strings.Contains(r.Context.Note, "unavailable") {
+		t.Fatalf("run %+v", r)
+	}
+}
+
 // AC: replanning creates a new revision, continuing the planner's CLI session on the same runner.
 func TestReplanningCreatesANewRevisionInTheSameSession(t *testing.T) {
 	t.Parallel()

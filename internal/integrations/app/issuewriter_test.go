@@ -206,6 +206,7 @@ func TestHandleCreateIssueErrors(t *testing.T) {
 		"forbidden":      {func(_ *app.IssueWriter, c *issueClient) { c.err = &app.StatusError{Status: 403} }, true, "unauthorized"},
 		"bad request":    {func(_ *app.IssueWriter, c *issueClient) { c.err = &app.StatusError{Status: 400} }, true, "http_400"},
 		"unavailable":    {func(_ *app.IssueWriter, c *issueClient) { c.err = &app.StatusError{Status: 503} }, false, ""},
+		"too large":      {func(_ *app.IssueWriter, c *issueClient) { c.err = messaging.Permanent(errors.New("over our limit")) }, true, "unavailable"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

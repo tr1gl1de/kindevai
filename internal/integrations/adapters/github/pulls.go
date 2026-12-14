@@ -53,12 +53,12 @@ func (c *Client) OpenPullRequest(ctx context.Context, tok domain.Secret, owner, 
 // (one someone opened into another base is never adopted).
 func (c *Client) openPullRequest(ctx context.Context, tok domain.Secret, owner, name, branch, base string) (domain.PullRequestRef, bool, error) {
 	q := url.Values{"state": {"open"}, "head": {owner + ":" + branch}, "base": {base}, "per_page": {"5"}}
-	var list []pullJSON
-	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/pulls?"+q.Encode(), tok.Reveal(), nil, &list,
+	var found list[pullJSON]
+	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/pulls?"+q.Encode(), tok.Reveal(), nil, &found,
 		http.StatusOK); err != nil {
 		return domain.PullRequestRef{}, false, err
 	}
-	for _, p := range list {
+	for _, p := range found.Items {
 		if p.Base.Ref == base {
 			return p.ref(true), true, nil
 		}

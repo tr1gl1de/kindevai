@@ -10,6 +10,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/youtrack"
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
 // KIN-252: an issue is read by its internal id with its newest comments; the state field may have another name, and
@@ -33,6 +34,9 @@ func TestExportIssueReadsFieldsAndNewestComments(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`[{"text":"b","created":1732450000123,"author":null},{"text":"c","created":1732450000124,"author":{"login":"jdoe","fullName":" "}}]`))
 	})
+	mux.HandleFunc("GET /api/issues/KIN-8", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"description":"` + strings.Repeat("a", 5<<20) + `"}`))
+	})
 	mux.HandleFunc("GET /api/issues/2-8", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"description":"` + strings.Repeat("a", 5<<20) + `"}`))
 	})
@@ -53,6 +57,9 @@ func TestExportIssueReadsFieldsAndNewestComments(t *testing.T) {
 	}
 	if _, err := c.ExportIssue(t.Context(), srv.URL, secret, "2-8", 2); !errors.Is(err, app.ErrIssueUnusable) {
 		t.Fatalf("too large = %v", err)
+	}
+	if _, err := c.IssueDescription(t.Context(), srv.URL, secret, "KIN-8"); !messaging.IsPermanent(err) || !strings.Contains(err.Error(), "Kindevai's limit") {
+		t.Fatalf("an answer over our limit is asked for again: %v", err) // KIN-347
 	}
 	if _, err := c.ExportIssue(t.Context(), srv.URL, secret, "../admin", 2); err == nil {
 		t.Fatal("an id that is not an internal id is accepted")

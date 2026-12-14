@@ -11,6 +11,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	iapp "github.com/tr1gl1de/kindevai/internal/integrations/app"
 	idomain "github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -121,11 +122,14 @@ func TestErrorMapping(t *testing.T) {
 		{idomain.ErrGitHubNotFound, app.ErrGitHubNotFound},
 		{idomain.ErrGitHubRateLimited, app.ErrGitHubRateLimited},
 		{idomain.ErrGitHubUnavailable, app.ErrGitHubUnavailable},
+		{messaging.Permanent(idomain.ErrGitHubAnswerTooLarge), app.ErrGitHubAnswerTooLarge},
 	}
 	for _, c := range cases {
 		a := adapter(&fakeAPI{err: c.err}, nil)
 		if err := a.SetLabels(t.Context(), repo, 1, []string{"x"}); !errors.Is(err, c.want) {
 			t.Errorf("%v -> %v", c.err, err)
+		} else if messaging.IsPermanent(err) != messaging.IsPermanent(c.err) || errors.Is(err, app.ErrGitHubUnavailable) != errors.Is(c.err, idomain.ErrGitHubUnavailable) {
+			t.Errorf("%v -> %v: wrong kind", c.err, err)
 		}
 	}
 	if _, err := adapter(&fakeAPI{}, idomain.ErrNotConfigured).Repositories(t.Context()); !errors.Is(err, app.ErrGitHubNotSetUp) {

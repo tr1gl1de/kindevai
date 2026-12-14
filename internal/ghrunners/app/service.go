@@ -77,6 +77,8 @@ var (
 	ErrGitHubRateLimited = errors.New("github: rate limited")
 	ErrGitHubUnavailable = errors.New("github: unavailable")
 	ErrGitHubNotSetUp    = errors.New("github: the app is not configured")
+	// ErrGitHubAnswerTooLarge: GitHub answered with more than Kindevai reads (KIN-347): no outage, and no use retrying.
+	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")
 )
 
 // GitHubRunner is a runner registration as GitHub lists it.

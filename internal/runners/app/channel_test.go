@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
@@ -393,6 +394,36 @@ func TestCommandsResentAfterAckTimeout(t *testing.T) {
 	if a, b := commandsSent(t, f, 1)[0], commandsSent(t, f, 1)[0]; a.Seq != 1 || b.Seq != 1 {
 		t.Fatalf("sent %d then %d", a.Seq, b.Seq)
 	}
+}
+
+// KIN-349: the wait for an ACK starts when the command is sent. Counted from the last ACK, every command after a quiet half
+// minute was re-sent at once and reported as not acknowledged.
+func TestAckTimeoutCountsFromSending(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newChannelEnv()
+		e.ch.AckTimeout, e.ch.Now = 30*time.Second, time.Now
+		sess, f := newSession("r1")
+		runServe(t, e.ch, sess)
+		_ = e.ch.Send(t.Context(), "r1", "c1", protocol.CommandCancel, protocol.Cancel{})
+		first := commandsSent(t, f, 1)[0]
+		if err := handle(t, e.ch, sess, protocol.TypeCommandAck, protocol.Ack{Epoch: first.Epoch, Seq: 1}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Minute)
+		_ = e.ch.Send(t.Context(), "r1", "c2", protocol.CommandCancel, protocol.Cancel{})
+		commandsSent(t, f, 1)
+		time.Sleep(28 * time.Second)
+		synctest.Wait()
+		select {
+		case m := <-f.out:
+			t.Fatalf("re-sent before the timeout: %+v", m)
+		default:
+		}
+		if again := commandsSent(t, f, 1)[0]; again.Seq != 2 { // the runner stays silent: now it is late
+			t.Fatalf("re-sent command %d", again.Seq)
+		}
+	})
 }
 
 func TestCommandWindow(t *testing.T) {

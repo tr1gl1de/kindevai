@@ -22,6 +22,7 @@ type RepositoryRead struct {
 // Why a repository the plan needs for reading is not there. The attempt runs without it.
 const (
 	ReadMissingNotInProject = "not_in_project" // not registered in this project (any more)
+	ReadMissingOff          = "off"            // the Owner turned reading other repositories off
 	ReadMissingNoAccess     = "no_access"      // the Control Plane got no credential for it
 	ReadMissingFetch        = "fetch_failed"   // git could not fetch it
 	ReadMissingTooLarge     = "too_large"      // over the runner's limits

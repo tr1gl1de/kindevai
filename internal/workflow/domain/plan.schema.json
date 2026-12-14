@@ -44,6 +44,12 @@
         "key": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$", "description": "Unique step id."},
         "title": {"type": "string", "minLength": 1, "maxLength": 200},
         "repository": {"type": "string", "description": "One of the project's repositories (owner/name)."},
+        "reads": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {"type": "string"},
+          "description": "Other repositories of the project (owner/name) the step must look at but not change."
+        },
         "role": {"enum": ["implementer", "reviewer"], "description": "Default implementer."},
         "scope": {
           "type": "array",

@@ -434,9 +434,14 @@ func (s *Service) scheduleDiscussionRun(ctx context.Context, run *domain.Plannin
 		return err
 	}
 	in.Attachments = len(files)
+	reads, err := s.plannerReads(ctx, t.ProjectID, c, repos, start)
+	if err != nil {
+		return err
+	}
+	in.Reads = len(reads) > 0
 	return s.Dispatcher.Assign(ctx, c.ID, Assignment{StepID: run.StepID(), StepKey: plannerStepKey, Fence: fence,
 		ExecutionID: run.StepID(), TaskID: t.ID, ProjectID: t.ProjectID, Repository: start, Agent: choice.Agent,
-		Model: choice.Model, Role: RolePlanner, Prompt: domain.DiscussionPrompt(in), Resume: resume, Attachments: files})
+		Model: choice.Model, Role: RolePlanner, Prompt: domain.DiscussionPrompt(in), Resume: resume, Attachments: files, Reads: reads})
 }
 
 // discussionInput gathers a turn's prompt: the current revision, the planner's context package, the history before

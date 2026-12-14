@@ -16,6 +16,7 @@ import (
 // checkoutSources is the integrations context's GitHubService (KIN-28 App, KIN-26 registry).
 type checkoutSources interface {
 	CheckoutSource(ctx context.Context, projectID, fullName string) (integrationsapp.CheckoutSource, error)
+	ReadSource(ctx context.Context, projectID, fullName string) (integrationsapp.CheckoutSource, error) // KIN-329
 }
 
 // attachCheckoutSource completes execution.assign right before it is sent on the runner's authenticated session
@@ -23,7 +24,10 @@ type checkoutSources interface {
 // that repository only. The command log keeps the body without them, so no token is ever stored. An assignment
 // whose repository is not registered for its project goes out unchanged (the attempt runs in an empty
 // directory); an error leaves the stored body to be sent (Channel.Prepare's rule: the stream never stalls).
-func attachCheckoutSource(ch *runnersapp.Channel, src checkoutSources) {
+//
+// The project's other repositories the attempt may read (KIN-329) get theirs the same way; supports says whether a runner's
+// agent handles them.
+func attachCheckoutSource(ch *runnersapp.Channel, src checkoutSources, supports func(ctx context.Context, runnerID string) (bool, error)) {
 	prev := ch.Prepare
 	ch.Prepare = func(ctx context.Context, runnerID string, q runners.QueuedCommand) (json.RawMessage, error) {
 		body := q.Body
@@ -52,6 +56,7 @@ func attachCheckoutSource(ch *runnersapp.Channel, src checkoutSources) {
 		if !s.Token.IsZero() {
 			a.Credential = &protocol.GitCredential{Token: s.Token.Reveal()}
 		}
+		fillReads(ctx, src, supports, ch.Logger, runnerID, &a)
 		return json.Marshal(a)
 	}
 }

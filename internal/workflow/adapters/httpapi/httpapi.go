@@ -270,6 +270,7 @@ type PlanStepView struct {
 	Scope        []string `json:"scope"`
 	DependsOn    []string `json:"dependsOn"`
 	Capabilities []string `json:"capabilities"`
+	Reads        []string `json:"reads"` // other repositories the step looks at (KIN-329)
 }
 
 // PlanningView is the task's latest planner run (KIN-34). The context package's text is not served: only which
@@ -320,7 +321,7 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 		CreatedAt: rev.CreatedAt()}
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),
-			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})
+			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities), Reads: orEmpty(s.Reads)})
 	}
 	for _, name := range p.TouchedRepositories() {
 		v.Repositories = append(v.Repositories, PlanRepositoryView{Repository: name, Why: p.RepositoryReason(name)})
@@ -532,6 +533,17 @@ type PreparedView struct {
 	BaseSHA               string                `json:"baseSha"`
 	Instructions          []InstructionFileView `json:"instructions"`
 	InstructionsTruncated bool                  `json:"instructionsTruncated,omitempty"`
+	Reads                 []RepositoryReadView  `json:"reads"`
+}
+
+// RepositoryReadView is another repository the agent could read (KIN-329): the commit of its copy, or why there is none
+// (missing: not_in_project | off | no_access | fetch_failed | too_large | no_space | timeout | failed).
+type RepositoryReadView struct {
+	Repository string `json:"repository"`
+	Branch     string `json:"branch,omitempty"`
+	SHA        string `json:"sha,omitempty"`
+	LeftOut    int    `json:"leftOut,omitempty"`
+	Missing    string `json:"missing,omitempty"`
 }
 
 // ChangesView is the latest workspace.changes of an attempt.
@@ -930,9 +942,13 @@ func workspaceView(ws app.AttemptWorkspace) WorkspaceView {
 	var out WorkspaceView
 	if p := ws.Prepared; p != nil {
 		v := &PreparedView{At: p.At, Repository: p.Repository, Branch: p.Branch, Base: p.Base, BaseSHA: p.BaseSHA,
-			Instructions: make([]InstructionFileView, 0, len(p.Instructions)), InstructionsTruncated: p.InstructionsTruncated}
+			Instructions: make([]InstructionFileView, 0, len(p.Instructions)), InstructionsTruncated: p.InstructionsTruncated,
+			Reads: make([]RepositoryReadView, 0, len(p.Reads))}
 		for _, f := range p.Instructions {
 			v.Instructions = append(v.Instructions, InstructionFileView(f))
+		}
+		for _, r := range p.Reads {
+			v.Reads = append(v.Reads, RepositoryReadView(r))
 		}
 		out.Prepared = v
 	}

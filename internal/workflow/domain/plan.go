@@ -107,7 +107,10 @@ type PlanStep struct {
 	Capabilities []string `json:"capabilities"` // runner capabilities the step needs (a set)
 	DependsOn    []string `json:"dependsOn"`    // keys of steps that must succeed first (a set)
 	Key          string   `json:"key"`
-	Repository   string   `json:"repository"` // a repository of the task's project
+	// Reads are other repositories of the project the step needs to look at, not change (KIN-329; a set). Omitted when
+	// empty, so plans without them keep their canonical JSON and hash. They take effect only while the Owner's switch is on.
+	Reads      []string `json:"reads,omitempty"`
+	Repository string   `json:"repository"` // a repository of the task's project
 	// Role is the platform role that runs the step (KIN-33): "" (implementer) or "reviewer". Omitted when empty,
 	// so plans without roles keep their canonical JSON and hash.
 	Role  string   `json:"role,omitempty"`
@@ -155,10 +158,20 @@ func (p Plan) Normalize() Plan {
 		n.Steps = append(n.Steps, PlanStep{
 			Capabilities: normSet(s.Capabilities), DependsOn: normSet(s.DependsOn), Key: strings.TrimSpace(s.Key),
 			Repository: strings.TrimSpace(s.Repository), Role: strings.TrimSpace(s.Role), Scope: normSet(s.Scope),
-			Title: strings.TrimSpace(s.Title),
+			Title: strings.TrimSpace(s.Title), Reads: normReads(s),
 		})
 	}
 	return n
+}
+
+// normReads are the step's other repositories; nil when there is none.
+func normReads(s PlanStep) []string {
+	own := strings.TrimSpace(s.Repository)
+	out := slices.DeleteFunc(normSet(s.Reads), func(r string) bool { return strings.EqualFold(r, own) })
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // CanonicalJSON is the normalized plan as compact JSON with sorted keys and unescaped HTML characters.
@@ -252,6 +265,10 @@ func ValidatePlan(p Plan, projectRepos []string) error {
 			return invalid(f("title"), "title_format")
 		case s.Repository == "" || !slices.Contains(projectRepos, s.Repository):
 			return invalid(f("repository"), "repository_not_in_project")
+		case len(s.Reads) > MaxReads:
+			return invalid(f("reads"), "too_many_repositories")
+		case slices.ContainsFunc(s.Reads, func(r string) bool { return !slices.Contains(projectRepos, r) }):
+			return invalid(f("reads"), "repository_not_in_project")
 		case len(s.Capabilities) > maxListItems || slices.ContainsFunc(s.Capabilities, func(c string) bool { return !capabilityRe.MatchString(c) }):
 			return invalid(f("capabilities"), "capability_format")
 		case s.Role != "" && s.Role != StepRoleImplementer && s.Role != StepRoleReviewer:

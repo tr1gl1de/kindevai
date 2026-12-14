@@ -34,6 +34,7 @@ type Reads struct {
 
 var missingText = map[string]string{
 	"not_in_project": "it is not a repository of this project",
+	"off":            "the Owner turned reading other repositories off",
 	"no_access":      "the platform has no access to it",
 	"fetch_failed":   "it could not be fetched",
 	"too_large":      "it is too large to copy",

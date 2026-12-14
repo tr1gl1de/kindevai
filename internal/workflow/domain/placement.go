@@ -29,6 +29,8 @@ type RunnerCandidate struct {
 	// now, so the runner ranks after the others (it would refuse to start the CLI).
 	NoAI          bool
 	EgressFailing bool
+	// ReadsOthers: its agent can copy the project's other repositories for reading (KIN-329).
+	ReadsOthers bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).

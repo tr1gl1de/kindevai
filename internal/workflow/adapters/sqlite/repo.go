@@ -636,6 +636,9 @@ func taskWhere(f app.TaskFilter) (string, []any, bool) {
 		states = append(states, string(st))
 	}
 	in("t.state", states)
+	if f.OfYouTrack {
+		conds = append(conds, "t.youtrack_issue IS NOT NULL")
+	}
 	return strings.Join(conds, " AND "), args, true
 }
 

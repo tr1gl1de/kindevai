@@ -126,11 +126,12 @@ it looks in fewer folders than your terminal.
 | "GitHub rejected the App credentials…" | The App ID and the key belong to different Apps, or the key was deleted. Copy the **App ID** again and [create a new key](github.md#key) |
 | "This is not a GitHub App private key…" | Paste the whole `.pem` file with its first and last line. A client secret does not fit |
 | "Enter the numeric App ID…" | You copied the **Client ID**. The App ID is only digits |
-| "The App is not installed on this repository…" | [Install it](github.md#connect) on this repository, then click **Refresh** |
+| "The App has no access to this repository…" | [Add the repository](github.md#connect) to the App's installation, then click **Refresh** |
+| "GitHub did not let the App in…" (HTTP 403) | Open the App's installation on GitHub: the repository must be selected and new permissions accepted |
 | "The GitHub App lacks a permission…" | Add it and [approve the change](github.md#administration) |
 | "… has no branch “dev” yet" in the setup guide | Open the repository on GitHub, click the branch name, type `dev` and click **Create branch**. Then click **Check again** in the guide |
 | "Not protected on GitHub: main…" | [Protect the main branch](installation.md#protect-main) |
-| "GitHub could not be reached. Check the network." | The panel's computer has no way to `api.github.com` |
+| "The Kindevai server could not open GitHub…" | The panel's computer has no way to `api.github.com` |
 | "No webhook received yet." | On your own computer this is normal. On a server check the webhook address and that the secret is the same in both places |
 
 ## A task stands still { #task }

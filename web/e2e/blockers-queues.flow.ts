@@ -25,7 +25,7 @@ test("blockers say who acts and where, and the queue says what starts next", asy
   // A refused merge leads to the pull request on the task page, not to its top.
   const merge = entry(page, "Settle payouts in the merchant's currency");
   await expect(merge).toContainText("GitHub refused the merge");
-  await merge.getByRole("link", { name: /^Open CI status/ }).click();
+  await merge.getByRole("link", { name: /^Open the task's pull request/ }).click();
   await expect(page).toHaveURL(/\/tasks\/[^/]+#ci$/);
   await expect(page.getByRole("heading", { name: "Pull requests" })).toBeFocused();
   await expect(page.getByRole("heading", { name: "Pull requests" })).toBeInViewport();

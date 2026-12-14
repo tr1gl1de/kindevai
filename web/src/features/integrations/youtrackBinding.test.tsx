@@ -64,6 +64,7 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     await expectAccessible(container);
     await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
     expect(within(dialog).getByRole("group", { name: "YouTrack project" })).toHaveAccessibleDescription(/required|enter|fill/i);
+    expect(within(dialog).getByRole("group", { name: "YouTrack project" })).toHaveFocus();
     expect(state.put).toEqual([]);
     await user.click(choice);
     await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
@@ -117,6 +118,41 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     await fill(user, within(dialog).getByLabelText("Short name in YouTrack"), "SHOP");
     await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
     await expectStatus("Alpha is linked to SHOP. YouTrack did not confirm that this project exists.");
+  });
+
+  it("saves a typed name while YouTrack is not connected", async () => {
+    const state = panel([]);
+    server.use(
+      http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")),
+      http.post("/api/integrations/youtrack/projects/refresh", () => apiError(409, "not_configured")),
+    );
+    state.answer = json({ ...state.link, youtrackProject: "SHOP", youtrackLink: "unverified" });
+    const { user, dialog } = await openForm();
+    expect(await within(dialog).findByText(/YouTrack is not connected yet/)).toBeInTheDocument();
+    await fill(user, within(dialog).getByLabelText("Short name in YouTrack"), "SHOP");
+    await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
+    await expectStatus("Alpha is linked to SHOP. YouTrack did not confirm that this project exists.");
+  });
+
+  it("waits for the first reading, then shows the projects", async () => {
+    const state = panel([shop], { readAt: null, check: { status: "pending", requestedAt: at, checkedAt: null } });
+    const { dialog } = await openForm();
+    expect(await within(dialog).findByText("Reading the projects from YouTrack…")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // not a reason to type yet
+    state.list = { ...state.list, readAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } };
+    expect(await within(dialog).findByRole("radio", { name: /Online shop/ })).toBeInTheDocument();
+  });
+
+  it("keeps the older list when a new reading fails, and finds what was typed in it", async () => {
+    panel([shop], { check: { status: "failed", code: "unauthorized", requestedAt: null, checkedAt: at } });
+    const { user, dialog } = await openForm();
+    expect(await within(dialog).findByText(/YouTrack rejected the token/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Enter the short name instead" }));
+    await fill(user, within(dialog).getByLabelText("Short name in YouTrack"), "shop");
+    await user.click(within(dialog).getByRole("button", { name: "Choose from the list" }));
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    expect(within(dialog).getByRole("radio", { name: /Online shop/ })).toBeChecked();
   });
 
   it("shows a link saved earlier that YouTrack does not have", async () => {

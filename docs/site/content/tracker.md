@@ -62,7 +62,7 @@ You can also click **Enter the short name instead** and type the letters before 
 message says that it was not checked.
 
 Kindevai offers the same form right after you create a project, and in the setup guide under **Not needed right now**.
-Both are optional.
+Both are optional. In the guide, run the sample task first: it needs the built-in board.
 
 This also makes YouTrack the project's source, so the project must have no active tasks.
 

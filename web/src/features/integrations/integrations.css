@@ -160,6 +160,3 @@ textarea.code-value {
   justify-content: space-between;
   gap: var(--space-8) var(--space-16);
 }
-.choice-state p {
-  margin: 0;
-}

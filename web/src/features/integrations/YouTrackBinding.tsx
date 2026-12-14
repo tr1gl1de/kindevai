@@ -99,12 +99,11 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
       {!current && <p className="muted">{t("integrations.youtrackLinkHint")}</p>}
       {unconnected && <p className="muted">{t("integrations.youtrackNotConnected")}</p>}
       {!unconnected && (
-        <div className="choice-state" aria-live="polite" aria-busy={reading}>
-          {reading ? (
-            <p className="muted">{t("integrations.youtrackReading")}</p>
-          ) : (
-            <p className="muted">{data?.readAt && <>{t("integrations.youtrackReadAt")} <RelativeTime iso={data.readAt} /></>}</p>
-          )}
+        <div className="choice-state">
+          <div className="muted">
+            <output aria-busy={reading}>{reading && t("integrations.youtrackReading")}</output>
+            {!reading && data?.readAt && <>{t("integrations.youtrackReadAt")} <RelativeTime iso={data.readAt} /></>}
+          </div>
           <Button size="sm" disabled={reading} onClick={() => refresh.mutate()}>
             {t("integrations.youtrackRefresh")}
           </Button>
@@ -116,7 +115,7 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
         <TextField
           ref={register("shortName")}
           label={t("integrations.youtrackShortName")}
-          hint={t("integrations.youtrackProjectHint")}
+          hint={t(current ? "integrations.youtrackProjectHintUnlink" : "integrations.youtrackProjectHint")}
           error={errors.shortName}
           autoCapitalize="characters"
           autoComplete="off"
@@ -132,6 +131,7 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
               <FilterText type="search" form="none" label={t("integrations.youtrackSearch")} value={query} onChange={setQuery} />
             )}
             <ChoiceList
+              ref={register("shortName")}
               kind="radio"
               label={t("integrations.youtrackProject")}
               choices={choices}
@@ -146,7 +146,10 @@ export function YouTrackBinding({ project, current, onDone }: { project: Pick<Pr
         )
       )}
       {!list.isError && data?.readAt && (
-        <Button variant="ghost" size="sm" className="choice-other" onClick={() => setTyping(!typing)}>
+        <Button variant="ghost" size="sm" className="choice-other" onClick={() => {
+            choose(shortName.trim().toUpperCase()); // as the list has it
+            setTyping(!typing);
+          }}>
           {t(typing ? "integrations.youtrackFromList" : "integrations.youtrackByHand")}
         </Button>
       )}

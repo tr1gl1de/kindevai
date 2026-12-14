@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 
 export interface Choice {
   id: string;
@@ -12,17 +12,19 @@ export interface Choice {
  * A list to choose from, one (radio) or several (checkbox) at a time, that scrolls in its own frame when it is long
  * (KIN-322). What cannot be chosen stays in the list and says why in its note.
  */
-export function ChoiceList({ label, kind, choices, selected, error, onChange }: {
+export function ChoiceList({ label, kind, choices, selected, error, ref, onChange }: {
   label: string;
   kind: "radio" | "checkbox";
   choices: Choice[];
   selected: readonly string[];
   error?: string;
+  /** Takes the focus after a failed save (ui/form). */
+  ref?: Ref<HTMLFieldSetElement>;
   onChange: (id: string, on: boolean) => void;
 }) {
   const id = useId();
   return (
-    <fieldset className="choice-list" aria-describedby={error ? `${id}-error` : undefined}>
+    <fieldset ref={ref} tabIndex={-1} className="choice-list" aria-describedby={error ? `${id}-error` : undefined}>
       <legend>{label}</legend>
       <div className="choice-list-items">
         {choices.map((c) => (

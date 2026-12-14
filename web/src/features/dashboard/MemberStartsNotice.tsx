@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loadFullCatalogue } from "../../i18n";
 import { Button } from "../../ui/Button";
@@ -29,7 +29,7 @@ export function MemberStartsNotice({ onSettled }: { onSettled?: () => void }) {
   useSettled(q.isPending || (some && !words), onSettled);
   const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
-  const send = useCallback(async (allow: boolean) => {
+  async function send(allow: boolean) {
     setError(undefined);
     try {
       await answer.mutateAsync({ projects: projects.map((p) => p.id), allow });
@@ -39,7 +39,7 @@ export function MemberStartsNotice({ onSettled }: { onSettled?: () => void }) {
       if (su) setStepUp(su);
       else setError(coreErrorMessage(t, err));
     }
-  }, [answer, projects, notify, t]);
+  }
   if (!some || !words) return null;
   return (
     <Card title={t("memberStarts.noticeTitle")}>

@@ -215,9 +215,9 @@ describe("task list", () => {
   });
 
   it("offers New task to a member where the project allows it, and says whom to ask where it does not (KIN-384)", async () => {
-    const member = { id: "u2", login: "ivan", role: "user" as const, mustChangePassword: false };
+    const ivan = { id: "u2", login: "ivan", role: "user" as const, mustChangePassword: false };
     const p = (canStartAgent: boolean) => [{ id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "member", canStartAgent }];
-    server.use(http.get("/api/auth/me", () => json(member)), http.get("/api/projects", () => json(p(true))));
+    server.use(http.get("/api/auth/me", () => json(ivan)), http.get("/api/projects", () => json(p(true))));
     const { unmount } = await renderApp("/tasks");
     expect(await screen.findByRole("button", { name: "New task" })).toBeInTheDocument();
     expect(screen.queryByText(/project admins create tasks here/)).toBeNull();

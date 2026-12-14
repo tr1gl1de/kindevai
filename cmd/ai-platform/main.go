@@ -240,6 +240,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
+	wireReadAccess(inst, integ, netSvc)                                                           // KIN-329 reading a project's other repositories
 	attachCheckoutSource(channel, integ.GitHub)                                                   // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
 	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package

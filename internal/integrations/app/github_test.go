@@ -109,6 +109,13 @@ func (g *githubAPI) InstallationToken(_ context.Context, c app.AppCredentials, i
 	return domain.NewSecret("ghs_token-for-" + repo)
 }
 
+func (g *githubAPI) ReadToken(_ context.Context, _ app.AppCredentials, _ int64, repo string) (domain.Secret, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "read token "+repo)
+	return domain.NewSecret("ghs_read-only-for-" + repo)
+}
+
 // inbox is a fake app.Inbox deduplicating by delivery id.
 type inbox struct {
 	mu     sync.Mutex

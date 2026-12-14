@@ -4495,6 +4495,8 @@ export const ru: Messages = {
       integration_repository_added: "Репозиторий добавлен",
       integration_repository_updated: "Репозиторий изменён",
       integration_repository_removed: "Репозиторий удалён",
+      integration_read_access_on: "Агентам разрешено читать другие репозитории проекта",
+      integration_read_access_off: "Агентам запрещено читать другие репозитории проекта",
       integration_github_configured: "GitHub App настроено",
       integration_github_disconnected: "GitHub App отключено",
       integration_github_check_requested: "Запрошена проверка GitHub App",

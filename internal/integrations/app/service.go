@@ -58,6 +58,7 @@ type Store interface {
 	ClearMainRepository(ctx context.Context, projectID string) error
 
 	YouTrackProjectStore
+	ReadAccessStore
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.
@@ -120,6 +121,8 @@ type Service struct {
 	RepositoryAdded func(ctx context.Context, r domain.Repository) error
 	// Trackers: nil means every linked project uses YouTrack.
 	Trackers Trackers
+	// ReadRunners lists the runners that work for a project (KIN-329); nil: none is shown.
+	ReadRunners func(ctx context.Context, projectID string) ([]ReadAccessRunner, error)
 }
 
 // usesYouTrack reports whether the project's tracker is YouTrack.

@@ -362,7 +362,7 @@ describe("GitHub App (owner)", () => {
     await fill(user, within(dialog).getByLabelText("App ID"), "42");
     await fill(user, within(dialog).getByLabelText("Private key"), PEM);
     await user.click(within(dialog).getByRole("button", { name: "Save GitHub App" }));
-    await expectStatus("GitHub App saved. Testing the connection.");
+    await expectStatus("Saved, but the test did not start. Click Test App.");
     expect(bodies[0]?.webhookSecret).toBe(made);
     expect(document.body.innerHTML).not.toContain(made);
   });

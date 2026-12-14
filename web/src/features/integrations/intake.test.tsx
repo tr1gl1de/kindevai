@@ -54,7 +54,7 @@ function projectRoutes(me: Me, state: { v: ProjectYouTrack }, myRole?: Project["
 describe("YouTrack intake settings (owner)", () => {
   it.each([
     ["failed", /Not working: no connection to YouTrack/],
-    ["none", /Waiting for the connection test/],
+    ["none", /The connection is not tested yet/],
   ] as const)("does not say that tasks come in while the connection is %s (KIN-351)", async (status, text) => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

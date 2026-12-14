@@ -203,12 +203,12 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
       return;
     }
     try {
-      await save.mutateAsync({ appId: appId.trim(), privateKey: privateKey.trim(), webhookSecret: webhookSecret.trim() });
+      const saved = await save.mutateAsync({ appId: appId.trim(), privateKey: privateKey.trim(), webhookSecret: webhookSecret.trim() });
       setPrivateKey("");
       setWebhookSecret("");
       setGenerated(false);
       save.reset(); // drop the request (with the key) from the mutation cache
-      notify(t("github.saved"));
+      notify(t(saved.check.status === "none" ? "github.savedUntested" : "github.saved"));
       onDone?.();
     } catch (err) {
       save.reset();

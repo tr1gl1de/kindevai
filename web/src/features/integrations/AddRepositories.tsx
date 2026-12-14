@@ -11,6 +11,7 @@ import { FormDialog } from "../../ui/FormDialog";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
+import { useUnsavedChanges } from "../../ui/unsaved";
 import { useAddRepositories, useIntegrations, useReachableRepositories } from "./api";
 import { ChoiceList, type Choice } from "./ChoiceList";
 import { fieldError } from "./fieldError";
@@ -37,6 +38,8 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
 
   const list = reachable.data?.filter((r) => !r.archived) ?? [];
   const byHand = typing || (!reachable.isPending && list.length === 0);
+  const dirty = byHand ? typed.owner.trim() !== "" || typed.name.trim() !== "" : chosen.length > 0;
+  useUnsavedChanges(dirty); // the link to the GitHub connection leaves the page
   const here = new Set(registered.map((r) => r.fullName.toLowerCase()));
   const choices = list
     .filter((r) => r.fullName.toLowerCase().includes(query.toLowerCase()))
@@ -79,7 +82,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
     <FormDialog
       title={t("integrations.addRepositories")}
       saveLabel={byHand || chosen.length < 2 ? t("integrations.addRepository") : t("repositories.addCount", { count: chosen.length })}
-      dirty={byHand ? typed.owner.trim() !== "" || typed.name.trim() !== "" : chosen.length > 0}
+      dirty={dirty}
       saving={add.isPending}
       error={count > 1 ? t("form.summary", { count }) : formError}
       onSubmit={() => void submit()}

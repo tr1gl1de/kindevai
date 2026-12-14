@@ -129,9 +129,9 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
       return;
     }
     try {
-      await save.mutateAsync({ baseUrl: baseUrl.trim(), token: token.trim() });
+      const saved = await save.mutateAsync({ baseUrl: baseUrl.trim(), token: token.trim() });
       save.reset(); // drop the request (with the token) from the mutation cache
-      notify(t("integrations.saved"));
+      notify(t(saved.check.status === "none" ? "integrations.savedUntested" : "integrations.saved"));
       onDone();
     } catch (err) {
       save.reset();

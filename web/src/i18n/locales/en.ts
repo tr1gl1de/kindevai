@@ -2890,6 +2890,7 @@ export const en = {
     youtrackAbout: "Only if your tasks live in YouTrack. The built-in board works without it.",
     telegramAbout: "Messages from the bot and the panel inside Telegram.",
     notConnected: "Not connected",
+    savedUntested: "Saved, but the test did not start. Click Test connection.",
   },
   // KIN-324: the project's repositories (features/integrations/RepositoryList, RepositoryForm, AddRepositories).
   repositories: {
@@ -3082,7 +3083,7 @@ export const en = {
     accountHint: "As on the Users page.",
     youtrackLoginHint: "As in the person's YouTrack profile.",
     state_notConnected: "Not working: no connection to YouTrack. The reason is above.",
-    state_untested: "Waiting for the connection test.",
+    state_untested: "The connection is not tested yet.",
   },
   github: {
     title: "GitHub",
@@ -3126,7 +3127,7 @@ export const en = {
     guideRepo: "On the project's page register the repository as owner/name and click Refresh: the App must show as installed.",
     guideRuleset: "Protect main and master with a ruleset that only you can bypass; the platform never writes to them and warns when they are unprotected. For a private repository GitHub offers rulesets only on a paid plan.",
     code_unauthorized: "GitHub rejected the App credentials. Check the App ID and generate a new private key.",
-    code_forbidden: "GitHub did not let the App in. Open the App's installation on GitHub: the repository must be selected and new permissions accepted. If both are right, try again in an hour: the request limit may have been reached.",
+    code_forbidden: "GitHub did not let the App in. Open the App's installation on GitHub: the repository must be selected and new permissions accepted. In an organisation its owner may have closed access.",
     code_plan_limit: "GitHub does not offer this for a private repository on your plan.",
     code_not_found: "GitHub found nothing under this name. Check the repository's name and that the App's installation includes it; for the App itself, check the App ID.",
     code_not_installed: "The App has no access to this repository. Add the repository to the App's installation on GitHub, then refresh it here.",
@@ -3160,7 +3161,8 @@ export const en = {
     guideOnGitHub: "First on GitHub:",
     guideHere: "Then here:",
     webhookUrlCopy: "Select the address and copy it by hand.",
-    generatedSecret: "Copy the secret now and paste it into Webhook secret on GitHub: it is not shown again after saving.",
+    generatedSecret: "Copy the secret now and paste it into Webhook secret on GitHub: it is not shown later, and webhooks are refused while GitHub has another one.",
+    savedUntested: "Saved, but the test did not start. Click Test App.",
   },
   githubConnect: {
     form: "One-click connection",

@@ -526,7 +526,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, earlier, reads), Reads: others}
+		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads), Reads: others}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:

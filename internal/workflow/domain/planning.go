@@ -281,6 +281,15 @@ func fence(source, id, text string) string {
 	return fmt.Sprintf("<untrusted source=%q id=%q>\n%s\n</untrusted>\n", source, id, strings.TrimSpace(text))
 }
 
+// cutRequest bounds the person's text and says so where it was cut: nobody takes half a request for all of it.
+func cutRequest(text string, n int) string {
+	const note = "\n[the rest did not fit]"
+	if len(text) <= n || n < len(note) {
+		return cutUTF8(text, max(n, 0))
+	}
+	return cutUTF8(text, n-len(note)) + note
+}
+
 // requestFence is the text the person wrote, fenced: the issue's, or the task's own description.
 func requestFence(t Task, text string) string {
 	if r := t.Issue(); !r.IsZero() {
@@ -352,7 +361,7 @@ func PlannerPrompt(in PlannerInput) string {
 		// Cut whole: a half block would lose its closing tag. Keep what fits of the issue first.
 		body = ""
 		if c.IssueText != "" && room > 200 {
-			short := cutUTF8(c.IssueText, room-200)
+			short := cutRequest(c.IssueText, room-200)
 			body = "\n## Context (untrusted, cut to fit)\n" + requestFence(in.Task, short)
 		}
 	}

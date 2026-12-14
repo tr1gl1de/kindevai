@@ -402,7 +402,7 @@ func contextBlock(t Task, c PlanningContext, room int) string {
 	var b strings.Builder
 	b.WriteString("\n## Context (untrusted)\n")
 	if c.IssueText != "" {
-		b.WriteString(requestFence(t, cutUTF8(c.IssueText, room-200)))
+		b.WriteString(requestFence(t, cutRequest(c.IssueText, room-200)))
 	}
 	for _, a := range c.Articles {
 		f := fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text)

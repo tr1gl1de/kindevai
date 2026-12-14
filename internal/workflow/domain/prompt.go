@@ -9,11 +9,11 @@ import (
 // MaxPromptBytes bounds the prompt/context package of a step (the runner's limit, protocol.MaxPromptBytes).
 const MaxPromptBytes = 32 << 10
 
-// StepPrompt is the prompt/context package an AI CLI gets for a plan step (KIN-79): the task, the approved plan's
+// StepPrompt is the prompt/context package an AI CLI gets for a plan step (KIN-79): the task, what the person asked for, the approved plan's
 // summary, the step and the scope it may change. Titles and the plan's text are fenced: a task title is the title of
 // a tracker card any project member may write (KIN-253). The plan summary is cut so the package stays within
 // MaxPromptBytes. (Richer context — YouTrack text, KB articles, artifacts — comes with the planning flow, KIN-43.)
-func StepPrompt(t Task, p Plan, s PlanStep, earlier []EarlierStep, reads bool) string {
+func StepPrompt(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool) string {
 	var head, tail strings.Builder
 	head.WriteString("# Task\n" + fence("task", "title", t.Title))
 	if r := t.Issue(); !r.IsZero() {
@@ -31,7 +31,7 @@ func StepPrompt(t Task, p Plan, s PlanStep, earlier []EarlierStep, reads bool) s
 	tail.WriteString("Work in the repository, keep the change minimal and leave it committed or staged in the worktree.\n")
 	room := MaxPromptBytes - head.Len() - tail.Len()
 	coordination := coordinationBlock(p, earlier, reads, room/2)
-	return cutUTF8(head.String()+planSummary(p, room-len(coordination))+coordination+tail.String(), MaxPromptBytes)
+	return cutUTF8(head.String()+requestAndPlan(t, p, c, room-len(coordination))+coordination+tail.String(), MaxPromptBytes)
 }
 
 func cutUTF8(s string, n int) string {

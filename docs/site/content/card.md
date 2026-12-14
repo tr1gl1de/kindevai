@@ -27,6 +27,7 @@ and you choose which one stays.
 | Column | Change it from the **…** menu. If the agent is working on the card, moving it to Backlog, To do or Done cancels that task; the page asks first. Only the Owner and project admins can do this. |
 | Priority, assignee, labels | A new label becomes available to the whole project. |
 | Estimate | `2h`, `1d 4h`, `30m`. A day is 8 hours, a week is 5 days. |
+| Start in repository | Only in a project with [several repositories](first-project.md#several): the one the agent reads when it plans. Without a choice it is the project's main repository. The plan may still change the others. |
 | Why it is blocked | Shown for a card in a Blocked column, and on the board. |
 
 ## Links

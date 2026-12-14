@@ -185,6 +185,19 @@ describe("reading a card", () => {
   });
 });
 
+describe("the repository to start in (KIN-325)", () => {
+  it("is chosen on the card of a project with several repositories, in Russian too", async () => {
+    const { sent } = setup({ issue: { repository: "acme/gone" } });
+    server.use(http.get("/api/projects/p1/repositories", () => json({ repositories: [{ name: "acme/api" }, { name: "acme/web", role: "frontend" }] })));
+    await open("ru");
+    const field = await screen.findByLabelText("Начать с репозитория");
+    await waitFor(() => expect(within(field).getAllByRole("option").map((o) => o.textContent)).toEqual(["Как в проекте (acme/api)", "acme/api", "acme/web · Фронтенд", "acme/gone"]));
+    expect(field).toHaveValue("acme/gone"); // it left the project; nothing changes it but a person
+    await userEvent.selectOptions(field, "acme/web");
+    await waitFor(() => expect(sent.patches[0]).toMatchObject({ repository: "acme/web" }));
+  });
+});
+
 describe("editing", () => {
   const edit = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
     await user.click(await screen.findByRole("button", { name: "Edit title and description" }));

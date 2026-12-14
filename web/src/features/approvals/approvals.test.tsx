@@ -65,6 +65,29 @@ const detail = (a: Approval, canDecide: boolean, taskState: TaskState = "AWAITIN
 });
 
 describe("approval center (owner)", () => {
+  // KIN-325: above the buttons, because it is part of what is approved.
+  it("says which repositories the plan changes and why before the decision", async () => {
+    const d = detail(exec, true);
+    d.revision.plan.steps.push({ key: "web", title: "Billing page", repository: "acme/web", scope: ["src/billing"], dependsOn: ["backend"], capabilities: [] });
+    d.revision.plan.repositories = [{ repository: "acme/api", why: "Stores the invoices" }, { repository: "acme/web" }];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    const reasons = (await screen.findByText("Repositories it changes: 2")).nextElementSibling as HTMLElement;
+    expect(reasons).toHaveTextContent("acme/apiStores the invoices");
+    expect(reasons).toHaveTextContent("acme/webBilling page"); // no reason given: its steps
+    const decide = screen.getByRole("button", { name: "Approve revision 2" });
+    expect(reasons.compareDocumentPosition(decide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("does not list repositories for a plan in one", async () => {
+    const d = detail(exec, true);
+    d.revision.plan.repositories = [{ repository: "acme/api" }];
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+    expect(screen.queryByText(/Repositories it changes/)).not.toBeInTheDocument();
+  });
+
   it("lists pending requests, shows why the risk was raised and the revision diff, and approves with a comment", async () => {
     let body: unknown;
     let decided = false;

@@ -65,6 +65,7 @@ A plan that waits shows up under **Waiting for you → Decisions**, and in [Tele
 2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
 
 The top of the page says what you approve: the plan revision, the risk and why, and every file the plan may change.
+If the plan changes several repositories, the list above the files says why it touches each.
 
 ![Your decision under what it applies to: 1 approve, 2 reject](shot:approval)
 

@@ -29,7 +29,7 @@ describe("icons", () => {
 
   it("draws no shape by hand but the brand's, Telegram's and the charts'", () => {
     expect(containing(/<(path|circle|rect|polyline|line|polygon)[\s>]/).sort()).toEqual(
-      ["features/telegram/TelegramLoginButton.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ColumnChart.tsx", "ui/chart/LineChart.tsx"].filter((f) => sources.includes(f)),
+      ["features/telegram/TelegramLoginButton.tsx", "ui/BrandLogo.tsx", "ui/Comb.tsx", "ui/Kibi.tsx", "ui/chart/ColumnChart.tsx", "ui/chart/LineChart.tsx"].filter((f) => sources.includes(f)),
     );
   });
 

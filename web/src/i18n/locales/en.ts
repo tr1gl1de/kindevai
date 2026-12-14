@@ -4150,6 +4150,20 @@ export const en = {
       binary: "File",
     },
   },
+  // KIN-371: what the agent of a running attempt thinks
+  thinking: {
+    title: "Thinking",
+    now: "thinking now",
+    loading: "Loading…",
+    waiting: "Nothing yet. Thoughts arrive as a short summary, and not every model shows them.",
+    hidden: "The model is thinking, but {{agent}} does not show its thoughts.",
+    none: "The machine sends no thoughts. If it stays so, update the agent on it.",
+    failed: "The thoughts cannot be read. Trying again.",
+    cut: "The beginning is not shown: this is the last part only.",
+    toEnd: "To the latest thoughts",
+    notKept: "Shown only while the work goes on: thoughts are not stored.",
+    ended: "Thoughts are not stored: they are shown only while the work goes on.",
+  },
   planDiscussion: {
     title: "Plan discussion",
     intro: "Ask the AI to explain or change the plan. A plan in its answer becomes a new revision that needs approval again.",

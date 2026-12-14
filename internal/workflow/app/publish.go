@@ -207,6 +207,11 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 		if err := s.ChangeSets.SaveArtifact(ctx, a); err != nil {
 			return err
 		}
+		if a.State == domain.ArtifactOpen {
+			if err := s.queueLinks(ctx, a.ExecutionID); err != nil {
+				return err
+			}
+		}
 		return s.record(ctx, entry)
 	})
 	if serr != nil {

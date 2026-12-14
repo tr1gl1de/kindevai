@@ -15,7 +15,8 @@ type RepositoryInfo struct {
 	Name        string // owner/name
 	Role        string // backend, frontend, …; "" when nobody said
 	Description string
-	Main        bool // planning starts here when the task names none
+	Main        bool  // planning starts here when the task names none
+	Public      *bool // whether anyone can read it on GitHub; nil: not known
 }
 
 // RepositoryNames lists the names.

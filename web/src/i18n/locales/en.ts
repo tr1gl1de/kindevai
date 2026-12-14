@@ -4360,6 +4360,7 @@ export const en = {
       workflow_pull_request_opened: "Pull request opened",
       workflow_pull_request_reused: "Open pull request reused",
       workflow_pull_request_failed: "Pull request could not be opened",
+      workflow_pull_request_links_failed: "Links between pull requests could not be written",
       workflow_ci_failed: "CI failed on a pull request",
       workflow_ci_fix_started: "CI fix round started",
       workflow_ci_budget_exhausted: "CI fix rounds used up",

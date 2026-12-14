@@ -119,3 +119,41 @@ func TestOpenPullRequestRefusesAProtectedBase(t *testing.T) {
 		t.Fatal("a pull request was created")
 	}
 }
+
+// KIN-326: only the platform's section changes, the body people wrote stays, and an unchanged section sends nothing.
+func TestSetPullRequestSectionKeepsTheRestOfTheBody(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	body, patches := "Please look at the migration first.", []map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path != "/repos/acme/api/pulls/7" || r.Header.Get("Authorization") != "Bearer ghs_tok" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if r.Method == http.MethodPatch {
+			var p map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&p)
+			patches = append(patches, p)
+			body, _ = p["body"].(string)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "body": body})
+	}))
+	t.Cleanup(srv.Close)
+	c := &github.Client{BaseURL: srv.URL, HTTP: srv.Client()}
+	tok, _ := domain.NewSecret("ghs_tok")
+	for _, text := range []string{"1. acme/web#3", "1. acme/web#3", "1. acme/web#3\n2. acme/ops#4"} {
+		if err := c.SetPullRequestSection(t.Context(), tok, "acme", "api", 7, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(patches) != 2 || len(patches[0]) != 1 {
+		t.Fatalf("patches %v", patches)
+	}
+	if !strings.HasPrefix(body, "Please look at the migration first.") || strings.Count(body, "acme/web#3") != 1 || !strings.Contains(body, "acme/ops#4") {
+		t.Fatalf("body %q", body)
+	}
+}

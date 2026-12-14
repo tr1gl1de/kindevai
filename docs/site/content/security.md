@@ -80,7 +80,7 @@ On every machine:
   reads**: a README can try to talk it into something. The agent is told that it is data; scope check, review and CI decide.
 - The copy is deleted when the attempt ends, also after a crash of the runner. Limits: 512 MB and 100,000 files per
   repository, 1 GB and 200,000 files per attempt, five minutes for all of them. Nothing is copied when the disk is below the
-  runner's `--workspace-min-free-mib`.
+  runner's `--workspace-min-free-mib`. On Linux git may also take at most 256 MB of memory per repository; macOS has no such cap.
 - A repository that cannot be copied does not stop the task. The agent is told; the attempt's **Workspace** says why.
 
 What depends on the machine:

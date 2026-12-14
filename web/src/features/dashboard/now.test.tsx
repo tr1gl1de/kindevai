@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type {
   StorageOverview, StorageVolume,
 } from "../../api/types";
 import * as catalogue from "../../i18n";
+import { stubMotion } from "../../test/motion";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -145,6 +146,33 @@ describe("working now", () => {
     expect(within(card).getByText(/Up next: 1/)).toHaveTextContent("Up next: 1");
     expect(card).toHaveTextContent("Up next: 1 · On hold: 1");
     expect(within(card).getByRole("link", { name: "Agent queue" })).toHaveAttribute("href", "/queues");
+  });
+
+  // KIN-341: what comes while the page is open is told apart from what was there; the first answer is no news.
+  it("marks a task that an agent has just started, and moves its number", async () => {
+    const motion = stubMotion();
+    try {
+      work({});
+      const { client } = await renderApp("/");
+      await screen.findByText("No agent is working right now.");
+      work({ running: [item()] });
+      await act(() => client.invalidateQueries());
+      expect(within(await region("Working now · 1")).getByRole("listitem")).toHaveAttribute("data-fresh", "true");
+      work({ running: [item({ id: "q2", taskTitle: "Fix VAT" }), item()] });
+      await act(() => client.invalidateQueries());
+      const rows = within(await region("Working now · 2")).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("Fix VAT");
+      expect(rows[0]).toHaveAttribute("data-fresh", "true");
+      expect(motion.played.filter((p) => p.el.className === "figure").map((p) => p.from)).toEqual([{ opacity: 0, transform: "translateY(50%)" }]);
+    } finally {
+      motion.restore();
+    }
+  });
+
+  it("does not mark what the first answer brings", async () => {
+    work({ running: [item()] });
+    await renderApp("/");
+    expect(within(await region("Working now · 1")).getByRole("listitem")).not.toHaveAttribute("data-fresh");
   });
 
   it("does not tell a member the machine", async () => {

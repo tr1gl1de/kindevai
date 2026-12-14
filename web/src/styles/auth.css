@@ -82,3 +82,35 @@
   flex: 1;
   border-top: 1px solid var(--border);
 }
+/* KIN-341 (ui/Comb): the quiet comb behind Kibi. It lights up cell by cell once and stands still. */
+.comb {
+  position: absolute;
+  inset: var(--header) 0 auto;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.comb svg {
+  display: block;
+  width: 100%;
+  max-width: 1200px;
+  height: 330px; /* the drawing's own: a narrow screen cuts the sides and scales nothing */
+  margin-inline: auto;
+}
+.comb path {
+  fill: transparent;
+  stroke: var(--border);
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: comb-cell calc(var(--motion-slow) * 2) var(--ease-enter) backwards;
+}
+.comb path:nth-child(3n + 1) {
+  fill: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+@keyframes comb-cell {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}

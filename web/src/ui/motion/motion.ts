@@ -12,10 +12,10 @@ export const reducedMotion = () => typeof window.matchMedia === "function" && wi
 
 /**
  * Brings an element from `start` to its place. Asked for each time, as the styles' reduced-motion rule does not reach
- * the Web Animations API; without that API the change shows at once.
+ * the Web Animations API; without that API, and in a tab nobody looks at, the change shows at once.
  */
 export function play(el: HTMLElement, start: Start, duration: number, easing = EASE.enter) {
-  if (reducedMotion() || typeof el.animate !== "function") return;
+  if (document.hidden || reducedMotion() || typeof el.animate !== "function") return;
   el.animate([{ ...start }, { ...(start.opacity === 0 && { opacity: 1 }), ...(start.transform && { transform: "none" }) }], { duration, easing });
 }
 

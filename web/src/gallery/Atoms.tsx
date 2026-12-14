@@ -6,7 +6,9 @@ import { BareButton, Button, IconButton, type ButtonVariant } from "../ui/Button
 import { Card } from "../ui/Card";
 import { Checkbox, Radio, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
+import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
+import { Figure } from "../ui/Figure";
 import { Icon, type IconName } from "../ui/Icon";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
@@ -24,6 +26,7 @@ const VARIANTS: readonly ButtonVariant[] = ["primary", "secondary", "ghost", "da
 export function Atoms({ s }: { s: Strings }) {
   const [on, setOn] = useState(true);
   const [done, setDone] = useState(false);
+  const [count, setCount] = useState(3);
   const [recent] = useState(() => new Date(Date.now() - 3 * 60_000).toISOString());
   return (
     <>
@@ -303,6 +306,22 @@ export function Atoms({ s }: { s: Strings }) {
         <Card title={s.cardWarn} headingLevel={3} tone="warn">
           <p>{s.cardText}</p>
         </Card>
+        <Part name="Figure">
+          <Specimen label={s.play}>
+            <Button onClick={() => setCount(count + 1)}>{s.one}</Button>
+          </Specimen>
+          <Specimen label={s.play}>
+            <Button onClick={() => setCount(count - 1)}>{s.less}</Button>
+          </Specimen>
+          <Specimen label={s.rest}>
+            <strong><Figure value={count}>{count}</Figure></strong>
+          </Specimen>
+        </Part>
+        <Part name="Comb">
+          <Specimen wide label={s.rest}>
+            <div className="gallery-comb"><Comb /></div>
+          </Specimen>
+        </Part>
         <Part name="BrandLogo, Kibi">
           <Specimen label="BrandLogo">
             <BrandLogo />

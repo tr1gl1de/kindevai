@@ -265,7 +265,9 @@ describe("motion", () => {
     expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
     expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
-    expect(decl('[data-fresh="true"]', "animation")).toMatch(/fresh-item/);
+    expect(decl('[data-fresh="true"]', "animation")).not.toMatch(/arrive/); // a chat scrolls to it
+    expect(decl('.arrivals > [data-fresh="true"]', "animation")).toMatch(/fresh-item.*\barrive var\(--motion-slow\)/s);
+    expect(decl(".comb path", "animation")).toMatch(/comb-cell .* backwards$/); // once, then it stands still (KIN-341)
   });
 
   it("turns motion off when the user prefers reduced motion", () => {

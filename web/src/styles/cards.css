@@ -66,6 +66,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* KIN-341 (ui/Figure): moves as a box of its own; the tile cuts what is on its way. */
+.figure {
+  display: inline-block;
+}
 /* KIN-284: two tiles side by side on a 320 px phone have about 110 px each. */
 @container stats (max-width: 300px) {
   .stat-value {

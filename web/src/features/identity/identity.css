@@ -1,5 +1,7 @@
 /* Sign-in and setup pages: the centred auth layout. */
 .auth-layout {
+  position: relative;
+  isolation: isolate; /* the comb stays behind what is written */
   min-height: 100vh;
   display: flex;
   flex-direction: column;

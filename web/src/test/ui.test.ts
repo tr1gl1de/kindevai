@@ -69,7 +69,7 @@ describe("shared components", () => {
 
   // KIN-270: one icon module; brand art and charts draw their own.
   it("draws every icon with ui/Icon", () => {
-    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);
+    const own = new Set(["ui/Icon.tsx", "ui/BrandLogo.tsx", "ui/Comb.tsx", "ui/Kibi.tsx", "ui/chart/ChartFrame.tsx"]);
     const offenders = (readdirSync(src, { recursive: true }) as string[])
       .map((f) => f.replaceAll("\\", "/"))
       .filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx") && !own.has(f))

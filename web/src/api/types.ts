@@ -762,12 +762,30 @@ export interface ProjectRepository {
   integrationBranch: string;
   /** Run by the runner after an implementer's CLI (KIN-35); "" when none is configured. */
   testCommand?: string;
+  /** What it is in the project (KIN-323); "" or absent: nobody said. */
+  role?: RepositoryRole | "";
+  /** The Owner's text or, with descriptionFromGithub, GitHub's. */
+  description?: string;
+  descriptionFromGithub?: boolean;
+  /** Planning starts here when a task names no repository; at most one per project. */
+  main?: boolean;
   /** Never written by automation (main, master). */
   protectedBranches: string[];
   createdAt: string;
   updatedAt: string;
   /** What the GitHub App last read about the repository. */
   github: RepositoryGitHub;
+}
+
+export type RepositoryRole = "backend" | "frontend" | "mobile" | "service" | "library" | "infrastructure" | "docs" | "other";
+
+/** PUT /api/projects/{id}/repositories/{repo}; what is left out stays. */
+export interface RepositoryChange {
+  integrationBranch: string;
+  testCommand?: string;
+  role?: RepositoryRole | "";
+  description?: string;
+  main?: boolean;
 }
 
 export interface RepositoryGitHub {

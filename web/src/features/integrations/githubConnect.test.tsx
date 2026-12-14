@@ -223,7 +223,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     await expectAccessible(container);
   });
 
-  it("fills a project's repository from the App's list", async () => {
+  it("offers the App's repositories to a project", async () => {
     installation({ github: app() });
     server.use(
       http.get("/api/projects/p1", () => json(project)),
@@ -231,10 +231,9 @@ describe("one-click GitHub App (KIN-280)", () => {
     );
     await renderApp("/projects/p1/repositories");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Add repository" }));
-    await user.selectOptions(await screen.findByLabelText("Choose from GitHub"), "acme/api");
-    expect(screen.getByLabelText("Owner")).toHaveValue("acme");
-    expect(screen.getByLabelText("Repository")).toHaveValue("api");
+    await user.click(await screen.findByRole("button", { name: "Add repositories" }));
+    expect(await screen.findByRole("checkbox", { name: "acme/api" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner")).not.toBeInTheDocument(); // nothing to type
   });
 
   it("closes the form instead of offering to replace an App that another tab connected meanwhile", async () => {

@@ -31,8 +31,7 @@ export function ChoiceList({ label, kind, choices, selected, error, ref, onChang
           <label key={c.id} className="check" data-disabled={c.disabled || undefined}>
             <input type={kind} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onChange={(e) => onChange(c.id, e.target.checked)} />
             <span>
-              {c.title}
-              {c.note && <span className="muted small"> {c.note}</span>}
+              {c.title} {c.note && <span className="muted small">{c.note}</span>}
             </span>
           </label>
         ))}

@@ -12,7 +12,7 @@ func mockLoopEnv(t *testing.T, loop bool, scenario string) (schedEnv, domain.Tas
 	e := accessEnv()
 	e.svc.MockReviewLoop = loop
 	e.svc.TestCommands = fakeTestCommands{"p1/acme/app": "make test"}
-	task, err := e.svc.CreateTaskAs(t.Context(), owner, "p1", "Live demo")
+	task, err := e.svc.CreateTaskAs(t.Context(), owner, "p1", "Live demo", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestMockPlansSkipTheReviewLoopByDefault(t *testing.T) {
 func TestScheduleTaskLeavesOtherTasksAlone(t *testing.T) {
 	t.Parallel()
 	e, task := mockLoopEnv(t, true, "success")
-	other, err := e.svc.CreateTaskAs(t.Context(), owner, "p1", "Seeded")
+	other, err := e.svc.CreateTaskAs(t.Context(), owner, "p1", "Seeded", "")
 	if err != nil {
 		t.Fatal(err)
 	}

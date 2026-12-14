@@ -427,7 +427,7 @@ func (cp *controlPlane) describeRunners(t *testing.T) string {
 
 func (cp *controlPlane) mockTask(t *testing.T, project, scenario string) string {
 	t.Helper()
-	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, project, "Mock "+scenario)
+	task, err := cp.wf.CreateTaskAs(t.Context(), ownerP, project, "Mock "+scenario, "")
 	if err != nil {
 		t.Fatal(err)
 	}

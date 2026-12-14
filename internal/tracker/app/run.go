@@ -100,7 +100,7 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 			}
 		}
 		taskID, err := r.start(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID,
-			IssueKey: k.String(), Title: card.Title, Actor: actor, Force: force && len(blockers) > 0})
+			IssueKey: k.String(), Title: card.Title, Repository: card.Repository, Actor: actor, Force: force && len(blockers) > 0})
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func (r *Runs) autoRun(ctx context.Context, actor projects.Actor, st domain.Sett
 	}
 	key := card.Key(st.Key).String()
 	taskID, err := r.start(ctx, RunRequest{ProjectID: st.ProjectID, IssueID: card.ID, IssueKey: key,
-		Title: card.Title, Actor: actor})
+		Title: card.Title, Repository: card.Repository, Actor: actor})
 	if errors.Is(err, ErrAgentUnavailable) || errors.Is(err, ErrRunActive) {
 		return "", false, nil // the move stands; the card just does not start
 	}

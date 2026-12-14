@@ -21,3 +21,17 @@ func PlanSchema() []byte {
 	}
 	return b.Bytes()
 }
+
+// planSchemaFor is the schema a prompt shows: a project with one repository is not asked for reasons per repository
+// (KIN-325), so its prompt reads as before. "repositories" is the last property of the plan; a test keeps it there.
+func planSchemaFor(repos []RepositoryInfo) []byte {
+	full := PlanSchema()
+	if len(repos) > 1 {
+		return full
+	}
+	from, to := bytes.Index(full, []byte(`,"repositories":{`)), bytes.Index(full, []byte(`},"$defs"`))
+	if from < 0 || to < from {
+		return full
+	}
+	return append(bytes.Clone(full[:from]), full[to:]...)
+}

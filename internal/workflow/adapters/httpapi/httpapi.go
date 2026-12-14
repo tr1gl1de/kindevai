@@ -39,6 +39,7 @@ type TaskView struct {
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
+	Repository    string    `json:"repository,omitempty"` // the one chosen for the task, where planning starts (KIN-325)
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
 }
@@ -248,8 +249,16 @@ type RevisionView struct {
 	Migrations  []string       `json:"migrations"`
 	Tests       []string       `json:"tests"`
 	Docs        []string       `json:"docs"`
-	CreatedBy   string         `json:"createdBy"`
-	CreatedAt   time.Time      `json:"createdAt"`
+	// Repositories the steps change, in the order of the steps, with the planner's reason ("" when it gave none) (KIN-325).
+	Repositories []PlanRepositoryView `json:"repositories"`
+	CreatedBy    string               `json:"createdBy"`
+	CreatedAt    time.Time            `json:"createdAt"`
+}
+
+// PlanRepositoryView is a repository the plan changes.
+type PlanRepositoryView struct {
+	Repository string `json:"repository"`
+	Why        string `json:"why,omitempty"`
 }
 
 // PlanStepView is one step of a plan revision.
@@ -312,6 +321,15 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities)})
+	}
+	for _, name := range p.TouchedRepositories() {
+		r := PlanRepositoryView{Repository: name}
+		for _, x := range p.Repositories {
+			if x.Repository == name {
+				r.Why = x.Why
+			}
+		}
+		v.Repositories = append(v.Repositories, r)
 	}
 	return v
 }
@@ -521,8 +539,9 @@ type WorkspaceView struct {
 
 // CreateRequest is POST /api/tasks.
 type CreateRequest struct {
-	ProjectID string `json:"projectId"`
-	Title     string `json:"title"`
+	ProjectID  string `json:"projectId"`
+	Title      string `json:"title"`
+	Repository string `json:"repository,omitempty"` // where planning starts; "": the project's main one (KIN-325)
 }
 
 // MockRunRequest is POST /api/tasks/{id}/mock-run.
@@ -540,6 +559,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks", h.list)
 	mux.HandleFunc("POST /api/tasks", h.create)
 	mux.HandleFunc("GET /api/tasks/{id}", h.get)
+	mux.HandleFunc("GET /api/projects/{id}/repositories", h.repositories)
 	mux.HandleFunc("POST /api/tasks/{id}/mock-run", h.mockRun)
 	mux.HandleFunc("POST /api/tasks/{id}/plan", h.plan)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", h.cancel)
@@ -597,7 +617,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 func taskView(t domain.Task) TaskView {
 	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
 		Issue: issueRef(t.Issue()), State: string(t.State),
-		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, CreatedAt: t.CreatedAt,
+		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Repository: t.Repository, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
 }
 
@@ -695,12 +715,42 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title)
+	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title, req.Repository)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	h.detail(w, r, p, t.ID, http.StatusCreated)
+}
+
+// RepositoryChoice is a repository of a project as its members see it: to choose one for a task (KIN-325).
+type RepositoryChoice struct {
+	Name        string `json:"name"` // owner/name
+	Role        string `json:"role,omitempty"`
+	Description string `json:"description,omitempty"`
+	Main        bool   `json:"main,omitempty"`
+}
+
+// RepositoryChoices is GET /api/projects/{id}/repositories.
+type RepositoryChoices struct {
+	Repositories []RepositoryChoice `json:"repositories"`
+}
+
+func (h *Handler) repositories(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	rs, err := h.Service.ProjectRepositories(r.Context(), p, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	out := RepositoryChoices{Repositories: make([]RepositoryChoice, 0, len(rs))}
+	for _, x := range rs {
+		out.Repositories = append(out.Repositories, RepositoryChoice(x))
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) mockRun(w http.ResponseWriter, r *http.Request) {

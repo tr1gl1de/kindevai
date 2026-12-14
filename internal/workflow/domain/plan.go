@@ -63,14 +63,33 @@ const (
 // database migrations it adds, tests that prove it) are sets of short descriptions. They are omitted when empty,
 // so plans without them keep their canonical JSON and hash.
 type Plan struct {
-	Contracts   []string   `json:"contracts,omitempty"`
-	Docs        []string   `json:"docs,omitempty"`
-	MaxParallel int        `json:"maxParallel"` // steps that may hold a runner at once; 0 means 1
-	Migrations  []string   `json:"migrations,omitempty"`
-	Risk        Risk       `json:"risk"`  // the risk the planner proposed; policy may only raise it
-	Steps       []PlanStep `json:"steps"` // presentation order; execution order comes from dependsOn
-	Summary     string     `json:"summary"`
-	Tests       []string   `json:"tests,omitempty"`
+	Contracts   []string `json:"contracts,omitempty"`
+	Docs        []string `json:"docs,omitempty"`
+	MaxParallel int      `json:"maxParallel"` // steps that may hold a runner at once; 0 means 1
+	Migrations  []string `json:"migrations,omitempty"`
+	// Repositories say why the task touches each repository (KIN-325), for the Owner; omitted when empty like the lists.
+	Repositories []PlanRepository `json:"repositories,omitempty"`
+	Risk         Risk             `json:"risk"`  // the risk the planner proposed; policy may only raise it
+	Steps        []PlanStep       `json:"steps"` // presentation order; execution order comes from dependsOn
+	Summary      string           `json:"summary"`
+	Tests        []string         `json:"tests,omitempty"`
+}
+
+// PlanRepository is the planner's reason to touch a repository (untrusted text).
+type PlanRepository struct {
+	Repository string `json:"repository"`
+	Why        string `json:"why"`
+}
+
+// TouchedRepositories are the repositories of the plan's steps, in the order the steps name them first.
+func (p Plan) TouchedRepositories() []string {
+	var out []string
+	for _, s := range p.Steps {
+		if !slices.Contains(out, s.Repository) {
+			out = append(out, s.Repository)
+		}
+	}
+	return out
 }
 
 // PlanStep is one node of the plan DAG.
@@ -118,6 +137,10 @@ func (p Plan) Normalize() Plan {
 	if n.MaxParallel == 0 {
 		n.MaxParallel = 1
 	}
+	for _, r := range p.Repositories {
+		n.Repositories = append(n.Repositories, PlanRepository{Repository: strings.TrimSpace(r.Repository), Why: strings.TrimSpace(r.Why)})
+	}
+	slices.SortFunc(n.Repositories, func(a, b PlanRepository) int { return strings.Compare(a.Repository, b.Repository) })
 	for _, s := range p.Steps {
 		n.Steps = append(n.Steps, PlanStep{
 			Capabilities: normSet(s.Capabilities), DependsOn: normSet(s.DependsOn), Key: strings.TrimSpace(s.Key),
@@ -236,6 +259,18 @@ func ValidatePlan(p Plan, projectRepos []string) error {
 			if !keys[d] {
 				return invalid(fmt.Sprintf("steps[%d].dependsOn", i), "unknown_dependency")
 			}
+		}
+	}
+	touched := n.TouchedRepositories()
+	for i, r := range n.Repositories {
+		f := func(name string) string { return fmt.Sprintf("repositories[%d].%s", i, name) }
+		switch {
+		case !slices.Contains(touched, r.Repository):
+			return invalid(f("repository"), "repository_without_step")
+		case i > 0 && n.Repositories[i-1].Repository == r.Repository:
+			return invalid(f("repository"), "duplicate_repository")
+		case r.Why == "" || strings.ContainsAny(r.Why, "\n\t") || !printable(r.Why, maxImpactItemLen):
+			return invalid(f("why"), "impact_format")
 		}
 	}
 	if hasCycle(n.Steps) {

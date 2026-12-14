@@ -53,6 +53,7 @@ type IssuePatch struct {
 	Labels          *[]string
 	EstimateMinutes *int
 	BlockedNote     *string
+	Repository      *string // "" clears it
 }
 
 // Move is POST /api/issues/{key}/move: to the column between AfterID and BeforeID (cards of that column; none =
@@ -85,6 +86,9 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 			return err
 		}
 		if err := s.checkRefs(ctx, in.ProjectID, in.Input.Assignee, in.Input.Labels, nil); err != nil {
+			return err
+		}
+		if in.Input.Repository, err = s.repository(ctx, in.ProjectID, in.Input.Repository); err != nil {
 			return err
 		}
 		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input)
@@ -137,7 +141,7 @@ func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Setti
 // CardForTask adds the card of a task created outside the board (Tasks -> New task, KIN-296): assigned to the agent,
 // in the column the state map gives a new task. It returns "" for a project whose tasks come from another tracker.
 // Call it in the transaction that creates the task and links the card to it.
-func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, title string) (id, key string, err error) {
+func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, title, repository string) (id, key string, err error) {
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		p, err := s.open(ctx, a, projectID)
 		if err != nil || p.archived() {
@@ -158,7 +162,8 @@ func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, 
 			}
 		}
 		var i domain.Issue
-		i, key, err = s.addCard(ctx, a, p.settings, col, domain.IssueInput{Title: title, Assignee: domain.AssigneeAgent})
+		i, key, err = s.addCard(ctx, a, p.settings, col, domain.IssueInput{Title: title, Assignee: domain.AssigneeAgent,
+			Repository: repository})
 		id = i.ID
 		return err
 	})
@@ -219,6 +224,23 @@ func (s *Service) checkRefs(ctx context.Context, projectID string, assignee doma
 		}
 	}
 	return nil
+}
+
+// repository checks the repository chosen for a card against the project's ("" stays ""), in the registry's spelling.
+func (s *Service) repository(ctx context.Context, projectID, name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	if s.Repositories != nil {
+		names, err := s.Repositories.Repositories(ctx, projectID)
+		if err != nil {
+			return "", err
+		}
+		if i := slices.IndexFunc(names, func(n string) bool { return strings.EqualFold(n, name) }); i >= 0 {
+			return names[i], nil
+		}
+	}
+	return "", &domain.ValidationError{Field: "repository", Code: "repository_not_in_project"}
 }
 
 // rankAt returns a rank in the column between the cards after and before (ids; "" = start/end), ignoring the
@@ -404,10 +426,16 @@ func (s *Service) PatchIssue(ctx context.Context, a projects.Actor, key string, 
 			return domain.ErrConflict
 		}
 		next := domain.IssueInput{Title: i.Title, Description: i.Description, Priority: i.Priority,
-			Assignee: i.Assignee, Labels: i.Labels, EstimateMinutes: i.EstimateMinutes, BlockedNote: i.BlockedNote}
+			Assignee: i.Assignee, Labels: i.Labels, EstimateMinutes: i.EstimateMinutes, BlockedNote: i.BlockedNote,
+			Repository: i.Repository}
 		apply(in.Title, &next.Title)
 		apply(in.Description, &next.Description)
 		apply(in.BlockedNote, &next.BlockedNote)
+		if in.Repository != nil && *in.Repository != i.Repository { // the old choice stays valid for other edits
+			if next.Repository, err = s.repository(ctx, i.ProjectID, *in.Repository); err != nil {
+				return err
+			}
+		}
 		if in.Priority != nil {
 			next.Priority = domain.Priority(*in.Priority)
 			if next.Priority == "" {
@@ -486,6 +514,7 @@ func diff(old, cur domain.Issue, now time.Time, actor string) []domain.IssueEven
 	add("labels", strings.Join(ol, ","), strings.Join(nl, ","))
 	add("estimate", estimate(old.EstimateMinutes), estimate(cur.EstimateMinutes))
 	add("blockedNote", old.BlockedNote, cur.BlockedNote)
+	add("repository", old.Repository, cur.Repository)
 	return out
 }
 

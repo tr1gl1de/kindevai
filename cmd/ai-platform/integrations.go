@@ -99,6 +99,26 @@ func (w workflowRepositories) Repositories(ctx context.Context, projectID string
 	return out, nil
 }
 
+var _ workflowapp.RepositoryCatalog = workflowRepositories{}
+
+// RepositoryInfo describes the project's repositories, in the order of Repositories (KIN-325).
+func (w workflowRepositories) RepositoryInfo(ctx context.Context, projectID string) ([]workflow.RepositoryInfo, error) {
+	if _, err := w.projects.Lookup(ctx, projectID); errors.Is(err, projects.ErrNotFound) {
+		return nil, workflow.ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	rs, err := w.repos.RepositoriesOf(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workflow.RepositoryInfo, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, workflow.RepositoryInfo{Name: r.FullName(), Role: string(r.Role), Description: r.Description(), Main: r.Main})
+	}
+	return out, nil
+}
+
 var _ workflowapp.TestCommands = workflowRepositories{}
 
 // TestCommand is the registered repository's test command (KIN-35); "" for a repository the registry does not know.

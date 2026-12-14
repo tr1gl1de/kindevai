@@ -52,8 +52,9 @@ type IssueCardView struct {
 	LabelIDs        []string       `json:"labelIds"`
 	EstimateMinutes *int           `json:"estimateMinutes,omitempty"`
 	BlockedNote     string         `json:"blockedNote,omitempty"`
-	BlockedBy       []string       `json:"blockedBy,omitempty"` // keys of open (not done) cards blocking this one
-	Blocks          []string       `json:"blocks,omitempty"`    // keys of open cards this open one blocks, on the board only (KIN-278)
+	Repository      string         `json:"repository,omitempty"` // where the agent starts; none: the project's main one
+	BlockedBy       []string       `json:"blockedBy,omitempty"`  // keys of open (not done) cards blocking this one
+	Blocks          []string       `json:"blocks,omitempty"`     // keys of open cards this open one blocks, on the board only (KIN-278)
 	Task            *IssueTaskView `json:"task,omitempty"`
 	// Blockers is what holds the card now, on the board only (KIN-244; GET /api/blockers has the details).
 	Blockers  []CardBlockerView `json:"blockers,omitempty"`
@@ -184,6 +185,7 @@ type CreateIssueRequest struct {
 	Assignee        string   `json:"assignee,omitempty"`
 	LabelIDs        []string `json:"labelIds,omitempty"`
 	EstimateMinutes *int     `json:"estimateMinutes,omitempty"`
+	Repository      string   `json:"repository,omitempty"`
 }
 
 // PatchIssueRequest is PATCH /api/issues/{key}: absent fields stay; Version is required (409 when stale).
@@ -196,6 +198,7 @@ type PatchIssueRequest struct {
 	LabelIDs        *[]string `json:"labelIds,omitempty"`
 	EstimateMinutes *int      `json:"estimateMinutes,omitempty"` // -1 clears it
 	BlockedNote     *string   `json:"blockedNote,omitempty"`
+	Repository      *string   `json:"repository,omitempty"` // "" clears it
 }
 
 // MoveIssueRequest is POST /api/issues/{key}/move: the card goes to the column between afterId and beforeId (none:

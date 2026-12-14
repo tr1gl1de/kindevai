@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -110,5 +111,36 @@ func TestReadSourceStaysInsideTheProject(t *testing.T) {
 		if c == "token api" || c == "token secret" || c == "read token secret" {
 			t.Errorf("a token that must not exist: %q in %v", c, e.api.calls)
 		}
+	}
+}
+
+// KIN-345: taking the access away tells the runners to delete what they keep, once, naming what is gone; giving it does not.
+func TestTakingReadAccessAwayForgetsTheCopies(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	ctx := t.Context()
+	var got []string
+	e.svc.ForgetReads = func(_ context.Context, project, repository string) error {
+		got = append(got, project+" "+repository)
+		return nil
+	}
+	r := e.addRepo(t, "p1", "acme", "lib")
+	for _, on := range []bool{true, false, false} {
+		if _, err := e.svc.SetReadAccess(ctx, owner, "p1", on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.svc.RemoveRepository(ctx, owner, "p1", r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, []string{"p1 ", "p1 acme/lib"}) {
+		t.Fatalf("%q", got)
+	}
+	e.svc.ForgetReads = func(context.Context, string, string) error { return errors.New("db") }
+	if _, err := e.svc.SetReadAccess(ctx, owner, "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetReadAccess(ctx, owner, "p1", false); err == nil {
+		t.Fatal("the switch and the order to the runners are one change")
 	}
 }

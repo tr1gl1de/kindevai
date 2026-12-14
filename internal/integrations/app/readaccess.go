@@ -92,9 +92,12 @@ func (s *Service) SetReadAccess(ctx context.Context, actor auth.Principal, proje
 		if err := s.Store.SaveReadAccess(ctx, p.ID, domain.ReadAccess{Enabled: enabled, ByID: actor.UserID, By: actor.Login, At: s.Now()}); err != nil {
 			return err
 		}
-		kind := KindReadAccessOff
-		if enabled {
-			kind = KindReadAccessOn
+		kind := KindReadAccessOn
+		if !enabled {
+			kind = KindReadAccessOff
+			if err := s.forgetReads(ctx, p.ID, ""); err != nil {
+				return err
+			}
 		}
 		return s.record(ctx, auditapp.UserActor(actor), kind, p.ID, "project:"+p.ID, nil)
 	})
@@ -102,6 +105,13 @@ func (s *Service) SetReadAccess(ctx context.Context, actor auth.Principal, proje
 		return ReadAccessView{}, err
 	}
 	return s.readAccessView(ctx, p.ID)
+}
+
+func (s *Service) forgetReads(ctx context.Context, projectID, repository string) error {
+	if s.ForgetReads == nil {
+		return nil
+	}
+	return s.ForgetReads(ctx, projectID, repository)
 }
 
 // ReadAccessOf reports the switch, for adapters.

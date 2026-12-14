@@ -19,6 +19,7 @@ const (
 	detailsKept     = 10 * time.Minute // shown while a new reading is under way
 	detailsPatience = 30 * time.Second // a reading that takes longer counts as failed
 	detailsMax      = 40               // pages in memory
+	detailsUnderWay = 10               // readings at once, over all projects
 )
 
 // IssueDetailSource reads an issue's page; domain.ErrIssueNotFound when it is gone.
@@ -36,7 +37,7 @@ type DetailReading struct {
 
 type detailEntry struct {
 	DetailReading
-	asked time.Time
+	asked time.Time // when the last reading was asked for; its UnixNano names it
 	used  time.Time
 	conn  time.Time // the connection it was read with: another token may see less
 }
@@ -50,6 +51,8 @@ type IssueDetails struct {
 		ForgetBoardIssue(ctx context.Context, projectID, issueID string) error
 	}
 	Source IssueDetailSource
+	// Allow bounds how many readings a person may cause; nil: no bound.
+	Allow func(userID string) bool
 
 	mu      sync.Mutex
 	entries map[string]*detailEntry
@@ -58,12 +61,14 @@ type IssueDetails struct {
 type detailPayload struct {
 	ProjectID string `json:"projectId"`
 	IssueID   string `json:"issueId"`
+	Asked     int64  `json:"asked"`
 }
 
 func detailKey(projectID, issueID string) string { return projectID + "/" + issueID }
 
-// Get returns the page and has it read when it is not there or old. fresh: the reader asked for it to be read again.
-func (d *IssueDetails) Get(ctx context.Context, projectID, issueID string, fresh bool) (DetailReading, error) {
+// Get returns the page and has it read when it is not there or old, or failed a while ago. fresh: the reader asked for it to
+// be read again. Who asks for too many pages gets domain.ProblemRateLimited instead of another reading.
+func (d *IssueDetails) Get(ctx context.Context, userID, projectID, issueID string, fresh bool) (DetailReading, error) {
 	conn, err := d.Integrations.Store.YouTrack(ctx)
 	if err != nil {
 		return DetailReading{}, err
@@ -84,7 +89,14 @@ func (d *IssueDetails) Get(ctx context.Context, projectID, issueID string, fresh
 	if e.Loading && now.Sub(e.asked) > detailsPatience {
 		e.Loading, e.Problem = false, domain.ProblemUnreachable
 	}
-	ask := !e.Loading && (fresh || e.Problem == "" && (e.ReadAt == nil || now.Sub(*e.ReadAt) > detailsFresh))
+	old := e.ReadAt == nil || now.Sub(*e.ReadAt) > detailsFresh
+	ask := !e.Loading && (fresh || old && (e.Problem == "" || now.Sub(e.asked) > detailsFresh))
+	if ask && (d.underWay() >= detailsUnderWay || d.Allow != nil && !d.Allow(userID)) {
+		out := e.DetailReading
+		d.mu.Unlock()
+		out.Problem = domain.ProblemRateLimited
+		return out, nil
+	}
 	if ask {
 		e.Loading, e.Problem, e.asked = true, "", now
 	}
@@ -93,7 +105,7 @@ func (d *IssueDetails) Get(ctx context.Context, projectID, issueID string, fresh
 	if !ask {
 		return out, nil
 	}
-	body, err := json.Marshal(detailPayload{ProjectID: projectID, IssueID: issueID})
+	body, err := json.Marshal(detailPayload{ProjectID: projectID, IssueID: issueID, Asked: now.UnixNano()})
 	if err == nil {
 		err = d.Integrations.inTx(ctx, func(ctx context.Context) error {
 			return d.Integrations.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterYouTrack, Topic: TopicYouTrackDetails,
@@ -101,29 +113,48 @@ func (d *IssueDetails) Get(ctx context.Context, projectID, issueID string, fresh
 		})
 	}
 	if err != nil {
-		d.settle(key, conn.UpdatedAt, func(e *detailEntry) { e.Problem = domain.ProblemUnreachable })
+		d.settle(key, conn.UpdatedAt, now.UnixNano(), func(e *detailEntry) { e.Problem = domain.ProblemUnreachable })
 	}
 	return out, err
 }
 
-// evict drops the pages nobody has looked at for the longest time. d.mu is held.
+// underWay counts the readings that have not been answered. d.mu is held.
+func (d *IssueDetails) underWay() int {
+	n := 0
+	for _, e := range d.entries {
+		if e.Loading && d.Integrations.Now().Sub(e.asked) <= detailsPatience {
+			n++
+		}
+	}
+	return n
+}
+
+// evict drops the pages nobody has looked at for the longest time, but none that is being read (at most detailsUnderWay):
+// they count against the bound. d.mu is held.
 func (d *IssueDetails) evict() {
 	for len(d.entries) > detailsMax {
 		oldest := ""
 		for k, e := range d.entries {
+			if e.Loading && d.Integrations.Now().Sub(e.asked) <= detailsPatience {
+				continue
+			}
 			if oldest == "" || e.used.Before(d.entries[oldest].used) {
 				oldest = k
 			}
+		}
+		if oldest == "" {
+			return
 		}
 		delete(d.entries, oldest)
 	}
 }
 
-// settle ends a reading made with the connection conn; a page read with another one is dropped.
-func (d *IssueDetails) settle(key string, conn time.Time, fn func(e *detailEntry)) {
+// settle ends the reading asked for at asked with the connection conn; an answer to an older question, or one read with
+// another connection, is dropped.
+func (d *IssueDetails) settle(key string, conn time.Time, asked int64, fn func(e *detailEntry)) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if e := d.entries[key]; e != nil && e.conn.Equal(conn) {
+	if e := d.entries[key]; e != nil && e.conn.Equal(conn) && e.asked.UnixNano() == asked {
 		e.Loading = false
 		fn(e)
 	}
@@ -154,7 +185,7 @@ func (d *IssueDetails) HandleDetails(ctx context.Context, m messaging.Delivery) 
 	detail, err := d.Source.IssueDetail(ctx, settings.BaseURL, settings.Token, p.IssueID)
 	gone := errors.Is(err, domain.ErrIssueNotFound) || err == nil && detail.Moved
 	now := d.Integrations.Now().UTC()
-	d.settle(key, conn.UpdatedAt, func(e *detailEntry) {
+	d.settle(key, conn.UpdatedAt, p.Asked, func(e *detailEntry) {
 		switch {
 		case gone:
 			e.Detail, e.ReadAt, e.Problem = nil, nil, domain.ProblemIssueMissing

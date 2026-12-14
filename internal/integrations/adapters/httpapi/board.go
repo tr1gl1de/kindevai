@@ -18,7 +18,7 @@ import (
 // BoardHandler serves the issues of a project's YouTrack (KIN-378) under /api/projects/{id}/youtrack/.
 type BoardHandler struct {
 	Boards *app.Boards
-	// ReadLimiter bounds, per user, what makes the panel ask YouTrack: opening issues and refreshing. nil = unlimited.
+	// ReadLimiter bounds the refreshes per user. nil = unlimited.
 	ReadLimiter *ratelimit.Limiter
 	Logger      *slog.Logger
 }
@@ -311,12 +311,7 @@ func (h *BoardHandler) issue(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fresh := r.URL.Query().Get("fresh") == "true"
-	if h.ReadLimiter != nil && fresh && !h.ReadLimiter.Allow(p.UserID) {
-		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
-		return
-	}
-	v, err := h.Boards.Issue(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), fresh)
+	v, err := h.Boards.Issue(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), r.URL.Query().Get("fresh") == "true")
 	if err != nil {
 		h.fail(w, err)
 		return

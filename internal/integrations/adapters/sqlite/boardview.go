@@ -52,11 +52,14 @@ func boardWhere(projectID string, s app.BoardSelect) (string, []any, error) {
 	if s.Tag != "" {
 		add("EXISTS (SELECT 1 FROM json_each(tags) WHERE value = ?)", s.Tag)
 	}
-	if s.Number > 0 {
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(s.Query)) + "%"
+	switch {
+	case s.Number > 0 && s.Query != "":
+		add(`(number = ? OR summary_fold LIKE ? ESCAPE '\')`, s.Number, like)
+	case s.Number > 0:
 		add("number = ?", s.Number)
-	}
-	if s.Query != "" {
-		add(`summary_fold LIKE ? ESCAPE '\'`, "%"+strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(s.Query))+"%")
+	case s.Query != "":
+		add(`summary_fold LIKE ? ESCAPE '\'`, like)
 	}
 	if s.ByID {
 		ids, err := json.Marshal(append([]string{}, s.IDs...))

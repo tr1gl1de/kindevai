@@ -21,10 +21,12 @@ import (
 func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule, trk *trackerModule,
 	wf *workflowapp.Service, logger *slog.Logger) server.Module {
 	store := integrationsdb.New(inst.DB)
-	details := &integrationsapp.IssueDetails{Integrations: integ.Service, Store: store, Source: &youtrack.Client{}}
+	// Per person, for what makes the panel ask YouTrack: opening issues and refreshing.
+	reads := ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now)
+	details := &integrationsapp.IssueDetails{Integrations: integ.Service, Store: store, Source: &youtrack.Client{}, Allow: reads.Allow}
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackDetails, details.HandleDetails)
 	return &integrationshttp.BoardHandler{Logger: logger,
-		ReadLimiter: ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now),
+		ReadLimiter: reads,
 		Boards: &integrationsapp.Boards{Integrations: integ.Service, Store: store, Viewers: trk.Projects.svc, Details: details,
 			Work: issueWork{tasks: wf, blockers: trk.Service.Blockers}}}
 }

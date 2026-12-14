@@ -77,7 +77,7 @@ func TestBoardViewColumnsFiltersAndSearch(t *testing.T) {
 		youtracktest.Issue{ID: "SHOP-1", Summary: "Корзина: 100% скидка", State: "Open", Priority: "Major", Assignee: anna, Tags: []string{"ui"}, Updated: at(1)},
 		youtracktest.Issue{ID: "SHOP-2", Summary: "Оплата", State: "Open", Tags: []string{"api", "ui"}, Updated: at(2)},
 		youtracktest.Issue{ID: "SHOP-3", Summary: "Доставка", State: "In Progress", Assignee: anna, Updated: at(3)},
-		youtracktest.Issue{ID: "SHOP-4", Summary: "Готово", State: "Done", Resolved: true, Updated: at(4)},
+		youtracktest.Issue{ID: "SHOP-4", Summary: "План 3", State: "Done", Resolved: true, Updated: at(4)},
 		youtracktest.Issue{ID: "SHOP-5", Summary: "Секрет", State: "Open", Limited: true, Updated: at(5), Tags: []string{"hidden-tag"}},
 		youtracktest.Issue{ID: "SHOP-6", Summary: "Без состояния", Updated: at(6)},
 	)
@@ -111,7 +111,7 @@ func TestBoardViewColumnsFiltersAndSearch(t *testing.T) {
 		"assignee": {app.BoardFilter{Assignee: "anna"}, "1 3"}, "nobody": {app.BoardFilter{Assignee: app.NoAssignee, State: "Open"}, "2"},
 		"tag": {app.BoardFilter{Tag: "ui"}, "2 1"}, "priority": {app.BoardFilter{Priority: "Major"}, "1"},
 		"title in another case": {app.BoardFilter{Query: "КОРЗ"}, "1"}, "a percent sign": {app.BoardFilter{Query: "0%"}, "1"}, "only percent": {app.BoardFilter{Query: "%%"}, ""},
-		"id": {app.BoardFilter{Query: "shop-3"}, "3"}, "number": {app.BoardFilter{Query: "4"}, "4"}, "restricted by id": {app.BoardFilter{Query: "SHOP-5"}, ""},
+		"id": {app.BoardFilter{Query: "shop-3"}, "3"}, "number, or in a title": {app.BoardFilter{Query: "3"}, "3 4"}, "restricted by id": {app.BoardFilter{Query: "SHOP-5"}, ""},
 		"agent": {app.BoardFilter{Agent: true}, "3"},
 	} {
 		if got := ids(board(bob, c.f).Issues, ""); got != c.want {
@@ -249,8 +249,47 @@ func TestIssuePageReadsInTheBackgroundAndHidesWhatIsRestricted(t *testing.T) {
 	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, e.yt.URL, "perm:another.token"); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := e.details.Get(t.Context(), "p1", "SHOP-1", false); err != nil || r.Detail != nil {
+	if r, err := e.details.Get(t.Context(), "bob1", "p1", "SHOP-1", false); err != nil || r.Detail != nil {
 		t.Fatalf("after another token: %+v %v", r, err)
+	}
+}
+
+// Opening issue after issue neither floods YouTrack nor fills the outbox, and a failure is not the last word.
+func TestIssuePagesAreReadWithinBounds(t *testing.T) {
+	t.Parallel()
+	e := newViewEnv(t)
+	e.fill(60)
+	e.cycle(t)
+	allowed := 100
+	e.details.Allow = func(string) bool { allowed--; return allowed >= 0 }
+	open := func(n int) app.BoardIssueView {
+		t.Helper()
+		v, err := e.boards.Issue(t.Context(), bob, "p1", fmt.Sprint("SHOP-", n), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for n := 1; n <= 60; n++ {
+		open(n)
+	}
+	if n := e.deliver(t); n != 10 {
+		t.Fatalf("%d readings at once", n)
+	}
+	allowed = 0
+	if v := open(59); v.Loading || v.Problem != domain.ProblemRateLimited {
+		t.Fatalf("over the person's limit: %+v", v)
+	}
+	allowed = 5
+	e.yt.Do(func(s *youtracktest.Server) { s.Status["/api/issues"] = http.StatusBadGateway })
+	open(59)
+	e.deliver(t)
+	if v := open(59); v.Problem != domain.ProblemUnreachable || v.Loading {
+		t.Fatalf("after a failure: %+v", v)
+	}
+	e.now = e.now.Add(2 * time.Minute)
+	if v := open(59); !v.Loading {
+		t.Fatalf("a while later: %+v", v)
 	}
 }
 

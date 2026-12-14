@@ -45,7 +45,7 @@ type BoardFilter struct {
 // BoardSelect is the filter as the store applies it.
 type BoardSelect struct {
 	BoardFilter
-	Number     int64    // the issue with this number; 0: any
+	Number     int64    // the issue with this number, or with Query in its title; 0: any
 	IDs        []string // with ByID: only these
 	ByID       bool
 	Restricted bool // include the issues that only some people see in YouTrack
@@ -233,9 +233,11 @@ func (o opened) sel(f BoardFilter) (BoardSelect, error) {
 	if len(s.Query) > maxBoardQuery {
 		return s, &domain.ValidationError{Field: "q", Code: "query_too_long"}
 	}
-	number := strings.TrimPrefix(strings.ToUpper(s.Query), o.status.ShortName+"-")
+	number, named := strings.CutPrefix(strings.ToUpper(s.Query), o.status.ShortName+"-")
 	if n, err := strconv.ParseInt(number, 10, 64); err == nil && n > 0 && number == strconv.FormatInt(n, 10) && len(number) <= 10 {
-		s.Number, s.Query = n, ""
+		if s.Number = n; named {
+			s.Query = ""
+		}
 	}
 	if f.Agent {
 		s.ByID = true
@@ -283,7 +285,7 @@ func (o opened) version() string {
 		w := o.work[id]
 		_, _ = fmt.Fprintf(h, "%s|%v\n", id, w.Task)
 		for _, x := range w.Blockers {
-			_, _ = fmt.Fprintf(h, "%s|%s|%s|%d\n", x.Kind, x.WhoKind, x.WhoID, x.Since.Unix())
+			_, _ = fmt.Fprintf(h, "%s|%s|%s|%s|%q|%d\n", x.Kind, x.Action, x.WhoKind, x.WhoID, x.WhoLabel, x.Since.Unix())
 		}
 	}
 	return strconv.FormatInt(o.sync.Version, 36) + "-" + strconv.FormatUint(h.Sum64(), 36)
@@ -320,7 +322,9 @@ func (o opened) columns(counts []StateCount) []BoardColumnView {
 			out[i].Count += c.Count
 			continue
 		}
-		rest.States = append(rest.States, c.State)
+		if !slices.Contains(rest.States, c.State) {
+			rest.States = append(rest.States, c.State)
+		}
 		rest.Count += c.Count
 	}
 	if rest.Count > 0 {
@@ -450,7 +454,7 @@ func (b *Boards) Issue(ctx context.Context, actor auth.Principal, projectID, iss
 		return BoardIssueView{}, err
 	}
 	v := BoardIssueView{Status: o.status, Card: o.card(i, "")}
-	r, err := b.Details.Get(ctx, projectID, i.ID, fresh)
+	r, err := b.Details.Get(ctx, actor.UserID, projectID, i.ID, fresh)
 	if err != nil {
 		return v, err
 	}

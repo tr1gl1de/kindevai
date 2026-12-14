@@ -278,13 +278,16 @@ func (c *Channel) streamCommands(ctx context.Context, s Session, wake chan struc
 			}
 			if sent > st.CommandAcked && c.Now().Sub(progressAt) >= c.AckTimeout {
 				c.Logger.Warn("runner commands not acknowledged in time; re-sending", "runner", s.RunnerID,
-					"from", st.CommandAcked+1)
+					"from", st.CommandAcked+1, "to", sent, "waited", c.Now().Sub(progressAt).Round(time.Second))
 				sent, progressAt = st.CommandAcked, c.Now()
 			}
 			if free := c.Window - int(sent-st.CommandAcked); free > 0 && sent < st.CommandSeq {
 				cmds, err := c.Repo.CommandsAfter(ctx, s.RunnerID, sent, min(free, commandBatch))
 				if err != nil {
 					return err
+				}
+				if sent == st.CommandAcked { // nothing was in flight: the wait for an ACK starts now (KIN-349)
+					progressAt = c.Now()
 				}
 				for _, q := range cmds {
 					body := q.Body

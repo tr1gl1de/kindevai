@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { NotificationPreferences, NotificationType } from "../../api/types";
+import { Checkbox } from "../../ui/Choice";
+import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { FormFooter } from "../../ui/FormFooter";
 import { errorMessage } from "../../ui/errors";
@@ -87,33 +89,16 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
         <fieldset className="checkbox-list">
           <legend>{t("notifications.typesLegend")}</legend>
           {types.map((type) => (
-            <div key={type} className="checkbox-item">
-              <input
-                type="checkbox"
-                id={`notify-${type}`}
-                aria-describedby={`notify-${type}-hint`}
-                checked={!draft.disabled.includes(type)}
-                onChange={(e) => toggle(type, e.target.checked)}
-              />
-              <label htmlFor={`notify-${type}`}>{t(`notifications.type_${type}`)}</label>
-              <p id={`notify-${type}-hint`} className="field-hint">
-                {t(`notifications.hint_${type}`)}
-              </p>
-            </div>
+            <Checkbox key={type} checked={!draft.disabled.includes(type)} onChange={(e) => toggle(type, e.target.checked)} hint={t(`notifications.hint_${type}`)}>
+              {t(`notifications.type_${type}`)}
+            </Checkbox>
           ))}
         </fieldset>
         <MutedProjects listed={listed} muted={draft.mutedProjects ?? listed} onChange={mute} />
-        <div className="field">
-          <label htmlFor="notifications-language">{t("notifications.language")}</label>
-          <select
-            id="notifications-language"
-            value={draft.language}
-            onChange={(e) => setDraft({ ...draft, language: e.target.value === "ru" ? "ru" : "en" })}
-          >
-            <option value="en">English</option>
-            <option value="ru">Русский</option>
-          </select>
-        </div>
+        <SelectField measure="full" label={t("notifications.language")} value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value === "ru" ? "ru" : "en" })}>
+          <option value="en">English</option>
+          <option value="ru">Русский</option>
+        </SelectField>
         <FormFooter dirty={dirty} saving={save.isPending} label={t("notifications.save")} />
       </form>
     </>
@@ -133,9 +118,9 @@ function MutedProjects({ listed, muted, onChange }: { listed: string[]; muted: s
         {listed.length === 0 ? t("notifications.mutedNone") : t("notifications.mutedHint")}
       </p>
       {listed.map((id) => (
-        <label key={id} className="checkbox-item">
-          <input type="checkbox" checked={muted.includes(id)} onChange={(e) => onChange(id, e.target.checked)} /> {name(id)}
-        </label>
+        <Checkbox key={id} checked={muted.includes(id)} onChange={(e) => onChange(id, e.target.checked)}>
+          {name(id)}
+        </Checkbox>
       ))}
     </fieldset>
   );

@@ -703,7 +703,9 @@ ai-runner fingerprint                                    # compare with the runn
   step those its plan names in `reads` or changes elsewhere, so the agent and the AI provider see their code. The server checks
   switch and registry whenever it issues a key (`contents: read`, one repository). The copies hold plain files only: no `.git`,
   links, submodules, executable bits or files that instruct AI CLIs. The strict sandbox mounts them read-only and noexec;
-  without it they are only write-protected. Runners that predate it work as before. API: `GET|PUT /api/projects/{id}/read-access`.
+  without it they are only write-protected. The runner keeps the downloaded packs per project (KIN-345, `workspaces/.reads-cache`,
+  up to 2 GB, 14 days unused) and fetches only what changed: GitHub names the tip for the attempt's own key each time, and the
+  objects are verified against it. `reads.forget` deletes them when the switch goes off or a repository leaves. Runners that predate it work as before. API: `GET|PUT /api/projects/{id}/read-access`.
 - Pull request into main (KIN-292): where the Owner turned it on, a merge into the integration branch opens one pull
   request from it into `main` or `master` (whichever the repository has), or brings the text of the open one up to date:
   the tasks it carries and the number of commits. A description a person wrote is left alone. Creating this pull request

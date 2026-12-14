@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,6 +24,9 @@ const DefaultReadsTimeout = 5 * time.Minute
 
 // readsAtOnce is how many of them are fetched at the same time.
 const readsAtOnce = 2
+
+// tipsAtOnce is how many remotes are asked at the same time whether a kept repository changed: that is only waiting.
+const tipsAtOnce = 8
 
 // Why a repository is missing.
 var (
@@ -62,6 +66,21 @@ type ExportRequest struct {
 	Check      func(downloaded int64) error
 	Reserve    func(size int64, files int) error
 	Memory     int64 // bytes one git command may take; 0: the adapter's default
+	// Kept is what an earlier attempt downloaded, when there is something (Pack not nil; Export closes it), and Tip the commit
+	// the remote named for Base just now (Exporter.Tip). Nothing in the pack is believed: it only saves downloading the objects
+	// Tip leads to. When it does not help, Drop is called and the repository is downloaded as if nothing had been kept.
+	Kept Kept
+	Tip  string
+	Drop func()
+	// Keep, when set, is called with the commit's pack, a file in Scratch, for a next attempt.
+	Keep func(sha, pack string)
+}
+
+// Kept is a repository's kept pack: it was downloaded for commit SHA.
+type Kept struct {
+	SHA  string
+	Pack *os.File
+	Size int64
 }
 
 // Exported is what Export wrote.
@@ -73,6 +92,22 @@ type Exported struct {
 // Exporter is implemented by a Git that can copy a repository's files for reading.
 type Exporter interface {
 	Export(ctx context.Context, r ExportRequest) (Exported, error)
+	// Tip asks the remote which commit base is at, with the token of this attempt.
+	Tip(ctx context.Context, repository, base string, tok Token) (string, error)
+}
+
+// ReadCache is where downloads are kept for the next attempt (adapters/fsstore), apart for every project and repository.
+type ReadCache interface {
+	// OpenPack opens what is kept for the repository and marks it as used; an error when there is nothing.
+	OpenPack(project, repository string) (Kept, error)
+	// KeepPack moves file in, in place of what was kept for the repository.
+	KeepPack(project, repository, sha, file string) error
+	// ForgetPacks deletes what is kept for the repository, or for all of the project ("").
+	ForgetPacks(project, repository string) error
+	KeptPacks() ([]domain.KeptPack, error)
+	RemovePack(path string) error
+	// EmptyTrash frees the space of what was taken out of the cache; the other methods never wait for that.
+	EmptyTrash() error
 }
 
 // ReadStore is where the copies live (adapters/fsstore).
@@ -87,14 +122,31 @@ type ReadStore interface {
 	SweepReads() error
 }
 
-// PrepareReads copies rs for the attempt, whose workspace is prepared already (Finish removes the copies). dir is the
-// directory that holds them, "" when there is none. own is the attempt's own repository, which is never copied.
-func (m *Manager) PrepareReads(ctx context.Context, step string, fence int64, own string, rs []Read) (dir string, out []ReadCopy) {
-	seen := map[string]bool{strings.ToLower(own): true}
+// ReadsRequest are the repositories an attempt may read. Own is its own one, which is never copied. Project and Epoch
+// (ReadsEpoch when the assignment arrived) say what may be kept for the next attempt; without a project nothing is.
+type ReadsRequest struct {
+	Step    string
+	Fence   int64
+	Project string
+	Epoch   uint64
+	Own     string
+	Reads   []Read
+}
+
+// PrepareReads copies r.Reads for the attempt, whose workspace is prepared already (Finish removes the copies). dir is the
+// directory that holds them, "" when there is none.
+func (m *Manager) PrepareReads(ctx context.Context, r ReadsRequest) (dir string, out []ReadCopy) {
+	step, fence, rs := r.Step, r.Fence, r.Reads
+	seen := map[string]bool{strings.ToLower(r.Own): true}
 	for _, r := range rs {
 		if k := strings.ToLower(r.Repository); !seen[k] {
 			seen[k] = true
 			out = append(out, ReadCopy{Repository: r.Repository, Branch: r.Base, Missing: r.Missing})
+		}
+	}
+	for _, c := range out {
+		if c.Missing != "" { // the Control Plane gives no access to it (any more)
+			m.dropPack(r.Project, c.Repository)
 		}
 	}
 	if len(out) == 0 {
@@ -141,20 +193,32 @@ func (m *Manager) PrepareReads(ctx context.Context, step string, fence int64, ow
 			tokens[k] = r.Token
 		}
 	}
-	budget := &readBudget{free: m.Store.Free, minFree: m.MinFree}
-	sem := make(chan struct{}, readsAtOnce)
+	m.trimPacks(0)
+	budget := &readBudget{free: m.Store.Free, minFree: m.MinFree, room: m.trimPacks}
+	sem, asking := make(chan struct{}, readsAtOnce), make(chan struct{}, tipsAtOnce)
 	var wg sync.WaitGroup
 	for i := range out {
 		if out[i].Missing != "" {
 			continue
 		}
 		wg.Go(func() {
+			x := ExportRequest{Repository: out[i].Repository, Base: out[i].Branch, Token: tokens[strings.ToLower(out[i].Repository)],
+				Scratch: filepath.Join(root, ".scratch-"+strconv.Itoa(i)), Check: budget.downloaded, Reserve: budget.reserve,
+				Memory: m.ReadsMemory}
+			asking <- struct{}{}
+			err := m.useKept(ctx, ex, r.Project, r.Epoch, &x)
+			<-asking
+			if err != nil {
+				out[i].Err = withCause(ctx, err)
+				return
+			}
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			m.copyOne(ctx, ex, root, filepath.Join(root, ".scratch-"+strconv.Itoa(i)), tokens[strings.ToLower(out[i].Repository)], budget, &out[i])
+			m.copyOne(ctx, ex, root, x, budget, &out[i])
 		})
 	}
 	wg.Wait()
+	m.trimPacks(0) // with what was kept now
 	for _, c := range out {
 		if c.Dir != "" {
 			dir = root
@@ -175,10 +239,25 @@ func (m *Manager) PrepareReads(ctx context.Context, step string, fence int64, ow
 	return dir, out
 }
 
-func (m *Manager) copyOne(ctx context.Context, ex Exporter, root, scratch string, tok Token, b *readBudget, c *ReadCopy) {
-	owner, name, err := domain.SplitRepository(c.Repository)
+// withCause says that the attempt's time was up or it was cancelled, when that is why err happened.
+func withCause(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", ctx.Err(), err)
+	}
+	return err
+}
+
+func checkRead(repository, base string) error {
+	if err := domain.ValidRepository(repository); err != nil {
+		return err
+	}
+	return domain.CheckBase(base)
+}
+
+func (m *Manager) copyOne(ctx context.Context, ex Exporter, root string, x ExportRequest, b *readBudget, c *ReadCopy) {
+	owner, name, err := domain.SplitRepository(x.Repository)
 	if err == nil {
-		err = domain.CheckBase(c.Branch)
+		err = domain.CheckBase(x.Base)
 	}
 	if err == nil {
 		err = b.space(0)
@@ -187,26 +266,26 @@ func (m *Manager) copyOne(ctx context.Context, ex Exporter, root, scratch string
 		err = ctx.Err()
 	}
 	if err != nil {
-		c.Err = err
-		return
-	}
-	dir := filepath.Join(root, owner, name)
-	e, err := ex.Export(ctx, ExportRequest{Repository: c.Repository, Base: c.Branch, Token: tok, Scratch: scratch, Dir: dir,
-		Check: b.downloaded, Reserve: b.reserve})
-	if err != nil {
-		if ctx.Err() != nil {
-			err = fmt.Errorf("%w: %w", ctx.Err(), err)
+		if x.Kept.Pack != nil {
+			_ = x.Kept.Pack.Close()
 		}
 		c.Err = err
 		return
 	}
-	c.Dir, c.SHA, c.LeftOut = dir, e.SHA, e.LeftOut
+	x.Dir = filepath.Join(root, owner, name)
+	e, err := ex.Export(ctx, x)
+	if err != nil {
+		c.Err = withCause(ctx, err)
+		return
+	}
+	c.Dir, c.SHA, c.LeftOut = x.Dir, e.SHA, e.LeftOut
 }
 
 // readBudget keeps the copies of one attempt within the limits.
 type readBudget struct {
 	free    func() (uint64, error)
 	minFree uint64
+	room    func(need uint64) // gives way when there is not enough
 
 	mu    sync.Mutex
 	used  int64
@@ -215,11 +294,16 @@ type readBudget struct {
 
 // space reports whether need more bytes leave the free space a workspace needs.
 func (b *readBudget) space(need int64) error {
+	want := uint64(max(need, 0)) //nolint:gosec // G115: not negative
 	free, err := b.free()
+	if err == nil && free < b.minFree+want {
+		b.room(want)
+		free, err = b.free()
+	}
 	if err != nil {
 		return fmt.Errorf("measuring free disk space: %w", err)
 	}
-	if free < b.minFree+uint64(max(need, 0)) { //nolint:gosec // G115: not negative
+	if free < b.minFree+want {
 		return domain.ErrReadNoSpace
 	}
 	return nil
@@ -262,6 +346,7 @@ func (m *Manager) SweepReads() {
 			m.logger().Warn("removing old copies of other repositories", "err", err)
 		}
 	}
+	m.trimPacks(0)
 }
 
 func (m *Manager) logger() *slog.Logger {

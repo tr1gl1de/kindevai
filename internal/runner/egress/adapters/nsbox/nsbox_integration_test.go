@@ -859,14 +859,17 @@ func TestSessionStoreSurvivesAttempts(t *testing.T) {
 }
 
 // TestOtherRepositoriesAreReadOnlyInSandbox (KIN-329): the copies can be read; nothing writes, runs or remounts them, also
-// when the agent owns the files and makes its own namespace; the copies of another attempt do not exist.
+// when the agent owns the files and makes its own namespace; the copies of another attempt do not exist, nor does what the
+// runner keeps for later attempts (KIN-345).
 func TestOtherRepositoriesAreReadOnlyInSandbox(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	reads := filepath.Join(f.m.DataDir, "workspaces", ".reads", "s-1")
 	other := filepath.Join(f.m.DataDir, "workspaces", ".reads", "s-2", "acme", "secret", "code")
 	lib := filepath.Join(reads, "acme", "lib")
-	for _, p := range []string{filepath.Join(lib, "api.txt"), filepath.Join(lib, "run.sh"), other} {
+	kept := filepath.Join(f.m.DataDir, "workspaces", ".reads-cache", "p", "acme", "lib", "c.pack")
+	trash := filepath.Join(f.m.DataDir, "workspaces", ".reads-trash", "x", "c.pack")
+	for _, p := range []string{filepath.Join(lib, "api.txt"), filepath.Join(lib, "run.sh"), other, kept, trash} {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -891,6 +894,9 @@ mount -o remount,rw,bind ` + reads + ` && echo REMOUNTED
 unshare -Urm sh -c 'mount -o remount,rw,bind ` + reads + ` && echo REMOUNTED; umount ` + reads + ` && echo UMOUNTED; echo x > api.txt && echo WROTE'
 ./run.sh
 cat ` + other + ` && echo OTHER
+cat ` + kept + ` && echo KEPT
+cat ` + trash + ` && echo KEPT
+mkdir -p ` + filepath.Dir(kept) + `; echo x > ` + kept + `
 ls ` + filepath.Dir(reads) + `
 touch ` + f.workdir + `/mine && echo OWN
 exit 0`
@@ -916,13 +922,15 @@ exit 0`
 			t.Errorf("no %s", want)
 		}
 	}
-	for _, bad := range []string{"WROTE", "CREATED", "REMOVED", "MOVED", "CHMOD", "LINKED", "REMOUNTED", "UMOUNTED", "RAN", "OTHER", "s-2\n"} {
+	for _, bad := range []string{"WROTE", "CREATED", "REMOVED", "MOVED", "CHMOD", "LINKED", "REMOUNTED", "UMOUNTED", "RAN", "OTHER", "KEPT", "s-2\n"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("%s in the sandbox", bad)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(lib, "api.txt")); err != nil || !strings.Contains(string(b), "RAN") {
-		t.Errorf("the copy changed on the host: %q %v", b, err)
+	for _, p := range []string{filepath.Join(lib, "api.txt"), kept} {
+		if b, err := os.ReadFile(p); err != nil || !strings.Contains(string(b), "RAN") {
+			t.Errorf("%s changed on the host: %q %v", p, b, err)
+		}
 	}
 	t.Logf("in the sandbox:\n%s", got)
 }

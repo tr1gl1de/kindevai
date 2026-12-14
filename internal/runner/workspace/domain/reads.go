@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -21,6 +22,41 @@ const (
 	MaxReadFiles      = 100_000   // one repository
 	MaxReadTotalFiles = 200_000   // all repositories of one attempt
 )
+
+// What a runner keeps of the repositories it copied, so that the next attempt downloads only what changed (KIN-345): the pack
+// git downloaded, per project and repository. It takes its place out of the free space workspaces need: it goes first.
+const (
+	MaxKeptBytes = 2 << 30             // all of them together
+	MaxKeptAge   = 14 * 24 * time.Hour // since it was last used
+)
+
+// KeptPack is one kept download. Used is when an attempt used it last; zero: it is not one of ours and goes.
+type KeptPack struct {
+	Path string // below the store's directory
+	Size int64
+	Used time.Time
+}
+
+// ExpiredPacks splits ps into what must go now (too old, or over the limit of all together; the longest unused first) and the rest,
+// the longest unused first. A time in the future counts as unknown: the files lie where an agent outside the strict sandbox
+// may write.
+func ExpiredPacks(ps []KeptPack, now time.Time) (expired, rest []KeptPack) {
+	var total int64
+	for _, p := range ps {
+		if p.Used.Before(now.Add(-MaxKeptAge)) || p.Used.After(now.Add(time.Hour)) {
+			expired = append(expired, p)
+			continue
+		}
+		total += p.Size
+		rest = append(rest, p)
+	}
+	slices.SortStableFunc(rest, func(a, b KeptPack) int { return a.Used.Compare(b.Used) })
+	for len(rest) > 0 && total > MaxKeptBytes {
+		total -= rest[0].Size
+		expired, rest = append(expired, rest[0]), rest[1:]
+	}
+	return expired, rest
+}
 
 var (
 	// ErrReadTooLarge: the repository is over the limits.

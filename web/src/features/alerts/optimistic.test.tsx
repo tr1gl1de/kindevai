@@ -83,7 +83,7 @@ describe("optimistic quick actions", () => {
     await user.click(sw);
     expect(sw).toBeChecked();
     release();
-    const box = sw.closest("div")!;
+    const box = sw.closest<HTMLElement>(".mute-project")!;
     expect(await within(box).findByRole("alert")).toBeInTheDocument();
     expect(sw).not.toBeChecked();
   });

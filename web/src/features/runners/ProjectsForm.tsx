@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { FormFooter } from "../../ui/FormFooter";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { EmptyState, ErrorState, Loading } from "../../ui/feedback";
@@ -74,10 +75,9 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
           {t("runners.projectsHint")}
         </p>
         {projects.data.map((p, i) => (
-          <label key={p.id} className="check">
-            <input ref={i === 0 ? first : undefined} type="checkbox" checked={chosen.has(p.id)} onChange={() => toggle(p.id)} />
-            <span>{p.name}</span>
-          </label>
+          <Checkbox key={p.id} ref={i === 0 ? first : undefined} checked={chosen.has(p.id)} onChange={() => toggle(p.id)}>
+            {p.name}
+          </Checkbox>
         ))}
         <p id="projects-error" className="field-error" role="alert" hidden={!error}>
           {error}

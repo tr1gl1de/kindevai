@@ -4,15 +4,19 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Runner, RunnerInstall } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
+import { Checkbox } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { Command } from "../../ui/Command";
 import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { Dialog } from "../../ui/Dialog";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
+import { Segmented } from "../../ui/Segmented";
+import { Spinner } from "../../ui/Spinner";
 import { useRunnerChecks } from "../network/runnerChecks";
 import { useCreateEnrollmentToken, useEnrollmentTokens, useRunner, useRunnerAction } from "./api";
 import { addressReach, ciApplies, defaultInstallOptions, installCommand, installDocsUrl, platforms, serverAddress, type InstallOptions } from "./install";
@@ -121,7 +125,7 @@ export function AddRunnerDialog({ onClose }: { onClose: () => void }) {
     >
       {/* One region for the whole flow, so each change of the state is announced. */}
       <output ref={status} tabIndex={-1} className="add-runner-status">
-        {waiting && <span className="spinner" aria-hidden="true" />}
+        {waiting && <Spinner />}
         <span>{text}</span>
       </output>
       {runnerId ? (
@@ -196,9 +200,9 @@ function AddressNotice({ address }: { address: string }) {
   return (
     <p className="warning" role="note">
       {t(`addRunner.reach_${reach}`)}{" "}
-      <a href={installDocsUrl(i18n.language)} target="_blank" rel="noopener noreferrer">
+      <ExternalLink href={installDocsUrl(i18n.language)}>
         {t("addRunner.reachLink")}
-      </a>
+      </ExternalLink>
     </p>
   );
 }
@@ -212,15 +216,13 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
   return (
     <details className="learn-more add-runner-options">
       <summary>{t("addRunner.options")}</summary>
-      <fieldset className="segmented" aria-describedby={value.platform === "linux" ? undefined : `${id}-platform`}>
-        <legend>{t("addRunner.platform")}</legend>
-        {platforms.map((p) => (
-          <label key={p}>
-            <input type="radio" name={`${id}-platform`} checked={value.platform === p} onChange={() => onChange({ ...value, platform: p })} />
-            {t(`addRunner.platform_${p}`)}
-          </label>
-        ))}
-      </fieldset>
+      <Segmented
+        label={t("addRunner.platform")}
+        describedBy={value.platform === "linux" ? undefined : `${id}-platform`}
+        options={platforms.map((p) => ({ value: p, label: t(`addRunner.platform_${p}`) }))}
+        value={value.platform}
+        onChange={(platform) => onChange({ ...value, platform })}
+      />
       {value.platform !== "linux" && (
         <p id={`${id}-platform`} className="field-hint">
           {t(`addRunner.hint_${value.platform}`)}
@@ -228,34 +230,24 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
       )}
       {!mac && (
         <>
-          <fieldset className="segmented" aria-describedby={`${id}-service`}>
-            <legend>{t("addRunner.service")}</legend>
-            <label>
-              <input type="radio" name={`${id}-service`} checked={!system} disabled={ci} onChange={() => onChange({ ...value, system: false })} />
-              {t("addRunner.service_user")}
-            </label>
-            <label>
-              <input type="radio" name={`${id}-service`} checked={system} onChange={() => onChange({ ...value, system: true })} />
-              {t("addRunner.service_system")}
-            </label>
-          </fieldset>
+          <Segmented
+            label={t("addRunner.service")}
+            describedBy={`${id}-service`}
+            options={[
+              { value: false, label: t("addRunner.service_user"), disabled: ci },
+              { value: true, label: t("addRunner.service_system") },
+            ]}
+            value={system}
+            onChange={(on) => onChange({ ...value, system: on })}
+          />
           <p id={`${id}-service`} className="field-hint">
             {t(system ? "addRunner.hint_system" : "addRunner.hint_user")}
           </p>
           {install.ciWorkloads && (
             <>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={value.ci}
-                  aria-describedby={`${id}-ci`}
-                  onChange={(e) => onChange({ ...value, ci: e.target.checked })}
-                />
-                <span>{t("addRunner.ci")}</span>
-              </label>
-              <p id={`${id}-ci`} className="field-hint">
-                {t("addRunner.hint_ci")}
-              </p>
+              <Checkbox checked={value.ci} onChange={(e) => onChange({ ...value, ci: e.target.checked })} hint={t("addRunner.hint_ci")}>
+                {t("addRunner.ci")}
+              </Checkbox>
             </>
           )}
         </>

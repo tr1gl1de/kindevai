@@ -47,6 +47,12 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
 .check-block > p {
   grid-column: 2;
 }
+/* KIN-284: a finger needs the whole line; for a mouse the hint stands close under its text. */
+@media (min-width: 768px) and (pointer: fine) {
+  .check-block > .check {
+    min-height: 0;
+  }
+}
 .check-block > .switch ~ p {
   grid-column: 1 / -1;
 }

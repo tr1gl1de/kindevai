@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { Alert, AlertSeverity } from "../../api/types";
-import { LevelBadge } from "../../ui/Badge";
+import { Badge, LevelBadge } from "../../ui/Badge";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
@@ -100,7 +100,7 @@ function AlertTable({ items }: { items: Alert[] }) {
       key: "state",
       inList: "facts",
       header: t("alerts.colState"),
-      render: (a) => <span className="badge">{t(`alerts.state_${a.state}`)}</span>,
+      render: (a) => <Badge>{t(`alerts.state_${a.state}`)}</Badge>,
       hideBelow: 900,
     },
     {

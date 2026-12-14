@@ -78,7 +78,12 @@ PW_ARGS ?=
 
 # PLAYWRIGHT_SKIP_BROWSER_GC: the browser cache is shared by every worktree and other Playwright installs; the
 # default install would delete the browser builds of other Playwright versions.
+# KIN-342: --with-deps runs apt-get update, which fails as a whole when one source does. GitHub's runner image brings
+# packages.microsoft.com, which sometimes answers 403 and which nothing here needs.
 visual-browser: web-deps ## install the pinned Chromium headless shell for the demo flow and capture (once per machine)
+ifneq ($(GITHUB_ACTIONS),)
+	grep -rl packages.microsoft.com /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+endif
 	cd web && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium $(if $(CI),--with-deps)
 
 # KIN-155/KIN-293: visual regression + axe suite (Playwright) over a fresh demo seed, in the same pinned container here

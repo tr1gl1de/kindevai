@@ -89,6 +89,7 @@ jobs:
       - name: Enable unprivileged user namespaces and install nftables
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          grep -rl packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm -f # KIN-342: not needed, sometimes 403
           sudo apt-get update -q && sudo apt-get install -y -q nftables
       - run: make test-integration
         env:

@@ -36,18 +36,20 @@ type integrationsModule struct {
 func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *auditModule, githubAPI string, logger *slog.Logger) *integrationsModule {
 	repo := integrationsdb.New(inst.DB)
 	svc := &integrationsapp.Service{
-		Vault:    &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now},
-		Store:    repo,
-		Projects: integrationProjects{&projectsapp.Service{Repo: projectsdb.New(inst.DB)}},
-		Tx:       db.Transactor{DB: inst.DB},
-		Audit:    audit.Service,
-		Outbox:   msg.Outbox,
-		Probe:    &youtrack.Probe{},
-		Now:      time.Now,
-		NewID:    rand.Text,
-		Logger:   logger,
+		Vault:          &integrationsapp.Vault{Store: repo, Cipher: inst.Box, Now: time.Now},
+		Store:          repo,
+		Projects:       integrationProjects{&projectsapp.Service{Repo: projectsdb.New(inst.DB)}},
+		Tx:             db.Transactor{DB: inst.DB},
+		Audit:          audit.Service,
+		Outbox:         msg.Outbox,
+		Probe:          &youtrack.Probe{},
+		YouTrackLister: &youtrack.Client{},
+		Now:            time.Now,
+		NewID:          rand.Text,
+		Logger:         logger,
 	}
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackCheck, svc.HandleYouTrackCheck)
+	msg.Outbox.Handle(integrationsapp.TopicYouTrackProjects, svc.HandleYouTrackProjects) // KIN-321
 	gh := &integrationsapp.GitHubService{
 		Vault:    svc.Vault,
 		Store:    repo,

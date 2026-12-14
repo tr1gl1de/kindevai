@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { GitHubApp, Project, ProjectRepository, SetupGuide } from "../../api/types";
 import { Button } from "../../ui/Button";
+import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -99,9 +100,9 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
     <>
       {t("setupGuide.cause_notListed")}{" "}
       {manage && (
-        <a href={manage} target="_blank" rel="noopener noreferrer">
+        <ExternalLink href={manage}>
           {t("githubConnect.manageRepositories")}
-        </a>
+        </ExternalLink>
       )}
     </>
   );
@@ -258,9 +259,9 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
           <p>{t("setupGuide.branchByHand")}</p>
           <ol>
             <li>
-              <a href={`${web}/branches`} target="_blank" rel="noopener noreferrer">
+              <ExternalLink href={`${web}/branches`}>
                 {t("setupGuide.branchOpen")}
-              </a>
+              </ExternalLink>
             </li>
             <li>{t("setupGuide.branchCreate", { branch: repo.integrationBranch })}</li>
             <li>{t("setupGuide.branchBack")}</li>
@@ -289,9 +290,9 @@ function State({ projectId, repo, github }: { projectId: string; repo: ProjectRe
       {!stuck && gh.protection === "unprotected" && !gh.noBranchRules && (
         <p className="muted">
           {t("setupGuide.protect", { branches: gh.unprotected.join(", ") })}{" "}
-          <a href={docsUrl(i18n.language, "installation/#protect-main")} target="_blank" rel="noopener noreferrer">
+          <ExternalLink href={docsUrl(i18n.language, "installation/#protect-main")}>
             {t("setupGuide.protectHow")}
-          </a>
+          </ExternalLink>
         </p>
       )}
       {!stuck && (

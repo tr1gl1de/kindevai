@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Badge } from "../../ui/Badge";
-import { buttonClass } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
 import { FormAlert } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { Meter } from "../../ui/Meter";
@@ -53,9 +53,8 @@ export function SetupChecklist({ onSettled, primary, fallback }: { onSettled?: (
         <Link className={buttonClass(primary ? "primary" : "secondary")} to="/setup">
           {t("setupGuide.bannerOpen")}
         </Link>
-        <button
-          type="button"
-          className="button ghost"
+        <Button
+          variant="ghost"
           disabled={dismiss.isPending}
           onClick={() => {
             setError(undefined);
@@ -66,7 +65,7 @@ export function SetupChecklist({ onSettled, primary, fallback }: { onSettled?: (
           }}
         >
           {t("setupGuide.dismiss")}
-        </button>
+        </Button>
       </div>
     </section>
   );

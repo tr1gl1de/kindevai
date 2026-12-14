@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me, Project } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -35,9 +36,9 @@ export function ProjectsPage({ me }: { me: Me }) {
         title={t("projects.title")}
         action={
           isOwner && !creating && !empty && (
-            <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
+            <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
               {t("projects.new")}
-            </button>
+            </Button>
           )
         }
       />
@@ -55,9 +56,9 @@ export function ProjectsPage({ me }: { me: Me }) {
           title={t("projects.emptyTitle")}
           action={
             isOwner && (
-              <button ref={newButton} type="button" className="button primary" onClick={() => setCreating(true)}>
+              <Button ref={newButton} variant="primary" onClick={() => setCreating(true)}>
                 {t("projects.emptyAction")}
-              </button>
+              </Button>
             )
           }
         >
@@ -154,13 +155,13 @@ export function NewProjectForm({ onDone, onCancel }: { onDone: (project: Project
       />
       <p className="field-hint">{t("projects.trackerHint")}</p>
       <div className="form-actions">
-        <button type="submit" className="button primary" disabled={create.isPending}>
-          {create.isPending ? t("form.submitting") : t("projects.create")}
-        </button>
+        <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("form.submitting")}>
+          {t("projects.create")}
+        </Button>
         {onCancel && (
-          <button type="button" className="button" onClick={onCancel}>
+          <Button onClick={onCancel}>
             {t("projects.cancel")}
-          </button>
+          </Button>
         )}
       </div>
     </form>

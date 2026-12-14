@@ -78,22 +78,15 @@
   line-height: var(--leading-h3);
 }
 .setup-step > h2,
-.setup-step > h2 > button {
+.setup-step-toggle {
   display: flex;
   align-items: center;
   min-height: var(--tap);
 }
-.setup-step > h2 > button {
+.setup-step-toggle {
   width: 100%;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
 }
-.setup-step > h2 > button:hover .setup-step-name {
+.setup-step-toggle:hover .setup-step-name {
   text-decoration: underline;
 }
 .setup-fact {

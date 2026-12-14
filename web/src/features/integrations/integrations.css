@@ -47,9 +47,6 @@ textarea.code-value {
 .github-notice p {
   margin: 0 0 var(--space-16);
 }
-.github-connect .check input {
-  flex: none;
-}
 .github-accounts,
 .github-repos {
   display: grid;

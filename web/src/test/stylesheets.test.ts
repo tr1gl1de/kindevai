@@ -78,7 +78,7 @@ describe("stylesheets", () => {
   });
 
   it("keeps feature stylesheets inside their feature and imports each one there", () => {
-    const sheets = all.filter((f) => f.endsWith(".css") && f !== "styles.css" && !f.startsWith("styles/"));
+    const sheets = all.filter((f) => f.endsWith(".css") && f !== "styles.css" && !/^(styles|gallery)\//.test(f));
     expect(sheets.length).toBeGreaterThan(0);
     for (const sheet of sheets) {
       const [, feature, name] = sheet.match(/^features\/([^/]+)\/([^/]+)$/) ?? [];

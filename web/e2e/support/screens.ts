@@ -17,6 +17,8 @@ export interface Screen {
   fail?: RegExp;
   /** KIN-280: GET answers by pathname in place of the demo's own, for a state the demo does not have. */
   answers?: Record<string, unknown>;
+  /** KIN-333: a page of the development gallery (web/build/gallery), which the server does not have. */
+  gallery?: boolean;
   /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
   write?: { method: string; path: string; status: number; json: unknown };
   /** What to do after the page settled, e.g. open a dialog. */
@@ -450,6 +452,8 @@ export const screens: Screen[] = [
   { name: "login-telegram-failed", path: () => "/login/telegram", signedOut: true, noMiniApp: true },
   { name: "recover-invalid", path: () => "/recover", signedOut: true, noMiniApp: true },
   { name: "not-found", path: () => "/no-such-page" },
+  // KIN-333: every atom of web/src/ui in every state; `make gallery` shows the same page.
+  { name: "gallery", path: () => "/gallery/gallery.html", gallery: true, signedOut: true },
   // KIN-268: the log on one page width, an event's facts open under its row. The newest events only: the suite's own
   // sign-ins are not part of the seed, and a full page of 50 cards is 14 000 px tall on a phone.
   {

@@ -53,6 +53,16 @@ describe("layers of the interface", () => {
   });
 });
 
+// KIN-333: the gallery is for development. The app's build starts at index.html alone, so what nothing of the app imports
+// cannot ship.
+describe("gallery", () => {
+  it("is out of the app's reach", () => {
+    expect(sources.filter((f) => !f.startsWith("gallery/")).flatMap((f) => imports(f).filter((m) => m.startsWith("gallery")).map((m) => `${f} -> ${m}`))).toEqual([]);
+    expect(readFileSync(join(src, "../index.html"), "utf8")).not.toContain("gallery");
+    expect(readFileSync(join(src, "../vite.config.ts"), "utf8")).not.toContain("gallery");
+  });
+});
+
 describe("controls written by hand", () => {
   const kinds = [
     /<button[\s>]/g,

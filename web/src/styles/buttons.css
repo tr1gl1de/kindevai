@@ -100,3 +100,6 @@
 .button.ghost.icon-button {
   border-color: transparent;
 }
+.button.ghost.icon-button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}

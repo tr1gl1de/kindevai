@@ -24,7 +24,7 @@ const rules = (css: string) =>
 // KIN-332: every atom, not only buttons and cards.
 const SHARED = /\.(btn|button|button-icon|card|badge|badge-icon|spinner|avatar|check|switch|meter-track|progress-active|skeleton-block|external-icon)(?![\w-])/;
 /** Restyling that waits for its folder to move to the atoms. */
-const KNOWN = /^\.server-allocated \.meter-track/; // KIN-336: the planned share is striped
+const KNOWN = /^\.server-allocated \.meter-track|^\.choice-list \.check/; // KIN-336: the planned share is striped; KIN-338: the project picker's rows
 const LAYOUT = /^(margin(-[a-z-]+)?|justify-self|align-self|place-self|grid-(column|row|area)|order|flex(-[a-z]+)?|width|max-width|min-width)$/;
 
 describe("shared components", () => {
@@ -60,6 +60,13 @@ describe("shared components", () => {
     const base = strip(baseCss());
     expect(base).toMatch(/\n\.button\.danger \{[^}]*background: transparent;[^}]*color: var\(--danger\);/);
     expect(base).toMatch(/\n\.dialog-actions \.button\.danger \{[^}]*background: var\(--danger\);/);
+  });
+
+  // KIN-333: what the gallery showed: a disabled field looked like a filled one, an icon button on a card had no hover.
+  it("shows a disabled field and the hover of an icon button", () => {
+    const base = strip(baseCss());
+    expect(base).toMatch(/\ninput:not\(\[type="checkbox"\], \[type="radio"\]\):disabled,\nselect:disabled,\ntextarea:disabled \{[^}]*opacity: 0\.6;/);
+    expect(base).toMatch(/\n\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
   });
 
   // KIN-270: one icon module; brand art and charts draw their own.

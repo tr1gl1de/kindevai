@@ -1,6 +1,6 @@
 /**
  * The layers of the interface (KIN-331, RFC KIN-A-35 "Атомарная сборка интерфейса"): tokens → atoms → molecules →
- * organisms → screens (features/, app/). A module may use its own layer and the ones below it. Helpers (hooks, formats,
+ * organisms → screens (features/, app/; the development gallery, gallery/, is one too). A module may use its own layer and the ones below it. Helpers (hooks, formats,
  * texts) draw nothing, so any layer may use them. Every module of web/src/ui is listed here once; layers.test.ts checks it.
  */
 export const LAYERS = {

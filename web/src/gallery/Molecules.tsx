@@ -6,6 +6,7 @@ import { Command } from "../ui/Command";
 import { CopyButton } from "../ui/CopyButton";
 import { DescriptionList } from "../ui/DescriptionList";
 import { SelectField, TextAreaField, TextField } from "../ui/Field";
+import { SecretField } from "../ui/SecretField";
 import { FieldGroup } from "../ui/FieldGroup";
 import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
@@ -34,6 +35,9 @@ export function Molecules({ s }: { s: Strings }) {
   return (
     <>
       <Group title={s.groups.input}>
+        <Part name="SecretField">
+          <SecretField label={s.name} defaultValue={s.value} />
+        </Part>
         <Part name="TextField">
           <Specimen wide label={s.filled}>
             <TextField label={s.name} defaultValue={s.value} />

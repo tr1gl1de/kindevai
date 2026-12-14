@@ -42,6 +42,25 @@ textarea:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
+/* A secret that is not a password field (KIN-383, ui/SecretField). Browsers without text-security blur it instead. */
+.secret-input {
+  display: flex;
+  gap: var(--space-8);
+}
+.secret-input > input {
+  flex: 1;
+  min-width: 0;
+}
+.secret-input > .masked {
+  -webkit-text-security: disc;
+}
+@supports not (-webkit-text-security: disc) {
+  .secret-input > .masked {
+    color: transparent;
+    caret-color: var(--text);
+    text-shadow: 0 0 8px var(--text);
+  }
+}
 .field-hint {
   margin: 0;
   color: var(--muted);

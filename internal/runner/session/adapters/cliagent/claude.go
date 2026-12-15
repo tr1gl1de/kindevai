@@ -103,7 +103,15 @@ func (Claude) Env() []string { return []string{"DISABLE_AUTOUPDATER=1"} }
 // Parser returns a parser for one run's stream.
 func (Claude) Parser() Parser { return &claudeParser{} }
 
-type claudeParser struct{}
+// claudeParser keeps the usage last seen of each API message (KIN-418): Claude prints one assistant line per content
+// block, each with its message's usage so far, so a message's usage is reported once, as what grew since its last line.
+type claudeParser struct {
+	seen map[string]domain.Usage
+}
+
+// maxSeenMessages bounds claudeParser.seen; past it the map starts over (a run with that many API
+// messages is long past any budget).
+const maxSeenMessages = 4096
 
 type claudeLine struct {
 	Type      string `json:"type"`
@@ -113,6 +121,8 @@ type claudeLine struct {
 	Version   string `json:"claude_code_version"`
 	// assistant
 	Message *struct {
+		ID      string        `json:"id"`
+		Usage   *claudeTokens `json:"usage"`
 		Content []struct {
 			Type  string          `json:"type"`
 			Text  string          `json:"text"`
@@ -128,17 +138,19 @@ type claudeLine struct {
 		Type     string `json:"rateLimitType"`
 	} `json:"rate_limit_info"`
 	// result
-	IsError    bool    `json:"is_error"`
-	Result     string  `json:"result"`
-	NumTurns   int     `json:"num_turns"`
-	DurationMS int64   `json:"duration_ms"`
-	CostUSD    float64 `json:"total_cost_usd"`
-	Usage      *struct {
-		Input      int64 `json:"input_tokens"`
-		Output     int64 `json:"output_tokens"`
-		CacheRead  int64 `json:"cache_read_input_tokens"`
-		CacheWrite int64 `json:"cache_creation_input_tokens"`
-	} `json:"usage"`
+	IsError    bool          `json:"is_error"`
+	Result     string        `json:"result"`
+	NumTurns   int           `json:"num_turns"`
+	DurationMS int64         `json:"duration_ms"`
+	CostUSD    float64       `json:"total_cost_usd"`
+	Usage      *claudeTokens `json:"usage"`
+}
+
+type claudeTokens struct {
+	Input      int64 `json:"input_tokens"`
+	Output     int64 `json:"output_tokens"`
+	CacheRead  int64 `json:"cache_read_input_tokens"`
+	CacheWrite int64 `json:"cache_creation_input_tokens"`
 }
 
 // claudeErrors maps the assistant message's error code to a typed failure.
@@ -148,7 +160,7 @@ var claudeErrors = map[string]string{
 	"billing_error":         domain.CauseBilling,
 }
 
-func (*claudeParser) Parse(line []byte) []domain.AgentEvent {
+func (p *claudeParser) Parse(line []byte) []domain.AgentEvent {
 	var l claudeLine
 	if json.Unmarshal(line, &l) != nil {
 		return nil // not an event (the raw output is streamed anyway)
@@ -163,7 +175,11 @@ func (*claudeParser) Parse(line []byte) []domain.AgentEvent {
 				Text: domain.Truncate(strings.Trim(string(l.Error), `"`), domain.MaxErrorMessage)}}
 		}
 	case "assistant":
-		return claudeAssistant(l)
+		evs := claudeAssistant(l)
+		if u := p.usage(l); u != nil {
+			evs = append(evs, domain.AgentEvent{Kind: domain.EventUsage, Session: l.SessionID, Usage: u})
+		}
+		return evs
 	case "rate_limit_event":
 		if l.RateLimit != nil && l.RateLimit.Status == "rejected" {
 			f := &domain.AgentFailure{Code: domain.FailureCLILimit, Cause: domain.CauseRateLimit,
@@ -177,6 +193,26 @@ func (*claudeParser) Parse(line []byte) []domain.AgentEvent {
 		return claudeResult(l)
 	}
 	return nil
+}
+
+// usage is what the line's API message spent since its previous line (nil: nothing new).
+func (p *claudeParser) usage(l claudeLine) *domain.Usage {
+	if l.Message == nil || l.Message.Usage == nil || l.Message.ID == "" {
+		return nil
+	}
+	m := l.Message.Usage
+	now := domain.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheWriteTokens: m.CacheWrite}
+	if p.seen == nil || len(p.seen) >= maxSeenMessages {
+		p.seen = map[string]domain.Usage{}
+	}
+	was := p.seen[l.Message.ID]
+	p.seen[l.Message.ID] = now
+	d := domain.Usage{InputTokens: max(0, now.InputTokens-was.InputTokens), OutputTokens: max(0, now.OutputTokens-was.OutputTokens),
+		CacheReadTokens: max(0, now.CacheReadTokens-was.CacheReadTokens), CacheWriteTokens: max(0, now.CacheWriteTokens-was.CacheWriteTokens)}
+	if d == (domain.Usage{}) {
+		return nil
+	}
+	return &d
 }
 
 func claudeAssistant(l claudeLine) []domain.AgentEvent {

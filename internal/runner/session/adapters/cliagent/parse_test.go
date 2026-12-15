@@ -151,3 +151,30 @@ func TestParserBoundsFields(t *testing.T) {
 		t.Fatalf("unbounded event fields: %d events", len(evs))
 	}
 }
+
+// KIN-418: Claude prints a line per content block, each with its message's usage so far; the parser reports each
+// message's usage once (what grew since its previous line), so a run's budget is counted while it runs.
+func TestClaudeUsageIsReportedOncePerMessage(t *testing.T) {
+	t.Parallel()
+	lines := []string{
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":40,"output_tokens":3}},"session_id":"s"}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","name":"Read","input":{}}],"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":40,"output_tokens":9}},"session_id":"s"}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"b"}],"usage":{"input_tokens":10,"cache_read_input_tokens":500,"cache_creation_input_tokens":40,"output_tokens":9}},"session_id":"s"}`,
+		`{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"c"}],"usage":{"input_tokens":2,"cache_read_input_tokens":600,"output_tokens":5}},"session_id":"s"}`,
+	}
+	p := Claude{}.Parser()
+	var sum domain.Usage
+	usages := 0
+	for _, l := range lines {
+		for _, e := range p.Parse([]byte(l)) {
+			if e.Kind == domain.EventUsage {
+				usages++
+				sum.Add(*e.Usage)
+			}
+		}
+	}
+	want := domain.Usage{InputTokens: 12, OutputTokens: 14, CacheReadTokens: 1100, CacheWriteTokens: 40}
+	if usages != 3 || sum != want {
+		t.Fatalf("%d usage events summing to %+v, want 3 summing to %+v", usages, sum, want)
+	}
+}

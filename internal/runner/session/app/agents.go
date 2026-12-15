@@ -31,6 +31,8 @@ type AgentCommand struct {
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration
+	// ResumeMissed: a chat turn's session to resume was not found, the CLI starts a fresh one (KIN-418).
+	ResumeMissed bool
 }
 
 // AgentFollow says where a follower sends what the CLI writes.
@@ -45,6 +47,9 @@ type AgentFollow struct {
 	OnThought func(thoughts.Piece)
 	// Progress receives the offsets reported so far, now and then (to persist them for a restart).
 	Progress func(domain.OutputOffsets)
+	// Observe receives every parsed event, those read again after a restart too (KIN-418: the run's token budget
+	// counts them all). Nil: not wanted.
+	Observe func(domain.AgentEvent)
 }
 
 // AgentFollower follows one attempt's CLI output.
@@ -62,6 +67,23 @@ type Agents interface {
 	Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error)
 	// Follow starts following the output files of the attempt's CLI in dir.
 	Follow(agent, dir string, h AgentFollow) (AgentFollower, error)
+}
+
+// SessionQuery asks whether a CLI's native session can be resumed by a run (KIN-418).
+type SessionQuery struct {
+	Project, Task string
+	Agent         string
+	Session       string
+	// Dir is the attempt's state directory and Workdir the run's working directory ("": the one Agents.Prepare makes
+	// under Dir); Confined: the run happens in the strict egress sandbox, which sees the task's session store only.
+	Dir, Workdir string
+	Confined     bool
+}
+
+// SessionFinder tells whether a session can be resumed (the cliagent session store and the CLIs' homes). It may make
+// the session resumable from the run's working directory (a CLI that keeps its sessions per directory gets a copy).
+type SessionFinder interface {
+	Resumable(q SessionQuery) bool
 }
 
 // ErrAgentLoggedOut: the CLI has no usable login for a sandboxed run (none configured, or the long-lived token

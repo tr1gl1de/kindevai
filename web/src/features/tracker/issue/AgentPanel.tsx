@@ -16,6 +16,7 @@ import { RelativeTime } from "../../../ui/RelativeTime";
 import { useIssueBlockers } from "../../blockers/api";
 import { blockerDetail, destination } from "../../blockers/model";
 import { whoIs } from "../../blockers/who";
+import { blockerTodo } from "../../blockers/BlockerItem";
 import { TaskStateBadge } from "../../tasks/badges";
 import { useIssueRuns, useRunAgent } from "./api";
 import { isArchived } from "./model";
@@ -187,7 +188,7 @@ function WhoActs({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   return (
     <p className="small">
-      {t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}. {t(`blockers.action_${b.action}`)}
+      {t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}. {blockerTodo(t, b)}
     </p>
   );
 }

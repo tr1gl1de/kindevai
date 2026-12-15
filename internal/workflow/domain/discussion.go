@@ -315,10 +315,12 @@ func ProposedPlan(answer string) (Plan, bool, error) {
 			body = body[:j]
 		}
 		p, err := ParsePlan([]byte(strings.TrimSpace(body)))
+		p.DroppedCapabilities = nil // the platform's note, never the planner's (KIN-405)
 		return p, true, err
 	}
 	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
 		p, err := ParsePlan([]byte(s))
+		p.DroppedCapabilities = nil
 		return p, true, err
 	}
 	return Plan{}, false, nil

@@ -1044,6 +1044,19 @@ describe("AI planner (KIN-34)", () => {
     await expectAccessible(container);
   });
 
+  it("says which capabilities the platform left out of the plan (KIN-405)", async () => {
+    const dropped = detail({ ...planned, revision: { ...planned.revision!, droppedCapabilities: [{ step: "api", capability: "rust" }] } });
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1", () => json(dropped)),
+    );
+    await renderApp("/tasks/t1?tab=plan", "ru");
+    expect(await screen.findByText("Убрано платформой")).toBeInTheDocument();
+    expect(screen.getByText("rust для шага api: такой инструмент ни одна машина не сообщает")).toBeInTheDocument();
+  });
+
   it("shows the plan revision with steps by role and scope, and offers a replan", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

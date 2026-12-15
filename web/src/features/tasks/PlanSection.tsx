@@ -64,6 +64,18 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         <dd>
           {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />
         </dd>
+        {!!rev.droppedCapabilities?.length && (
+          <>
+            <dt>{t("tasks.droppedCapabilities")}</dt>
+            <dd>
+              <ul className="plain-list">
+                {rev.droppedCapabilities.map((d) => (
+                  <li key={`${d.step}/${d.capability}`}>{t("tasks.droppedCapability", { capability: d.capability, step: d.step })}</li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
       </dl>
     </>
   );

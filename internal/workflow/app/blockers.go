@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -64,6 +65,19 @@ type TaskBlocker struct {
 	NeedsOwner bool
 	// Planned: the task has a plan, so a failed one is retried rather than planned.
 	Planned bool
+	// MissingTools (no_runner, KIN-405): the tools the step needs that no runner of the project has; LackingRunners are
+	// the project's online runners without them, where they can be installed. Tool names come only from the known list.
+	MissingTools   []string
+	LackingRunners []LackingRunner
+}
+
+// LackingRunner is an online runner of the project without some of the tools a step needs, with its reported system.
+type LackingRunner struct {
+	ID      string
+	Name    string
+	Missing []string
+	OS      string
+	WSL     bool
 }
 
 // BlockedStep is a WAITING step of a running execution, or the FAILED step of a failed task's last run. Its Attempts
@@ -378,8 +392,33 @@ func (s *blockerScan) wait(t domain.Task, reason domain.Reason, pinned string) T
 		x.Kind = BlockerNetwork
 	default:
 		x.Kind = BlockerNoRunner
+		tools, runner := domain.ToolsMissingFrom(reason)
+		if x.MissingTools = protocol.KnownStepCapabilities(tools); len(x.MissingTools) == 0 {
+			x.MissingTools = nil
+			break
+		}
+		x.LackingRunners = s.lacking(t.ProjectID, x.MissingTools)
+		if runner != "" { // a pinned step: only its runner can take it (KIN-405 review)
+			x.RunnerID = runner
+			x.LackingRunners = slices.DeleteFunc(x.LackingRunners, func(r LackingRunner) bool { return r.ID != runner })
+		}
 	}
 	return x
+}
+
+// lacking lists the project's online runners without some of tools, in the directory's order.
+func (s *blockerScan) lacking(projectID string, tools []string) []LackingRunner {
+	var out []LackingRunner
+	for _, r := range s.queues.runners {
+		if r.Availability != RunnerOnline || !slices.Contains(r.ProjectIDs, projectID) {
+			continue
+		}
+		missing := slices.DeleteFunc(slices.Clone(tools), func(tool string) bool { return slices.Contains(r.Tools, tool) })
+		if len(missing) > 0 {
+			out = append(out, LackingRunner{ID: r.ID, Name: r.Name, Missing: missing, OS: r.OS, WSL: r.WSL})
+		}
+	}
+	return out
 }
 
 // atLimit reports an online runner of the project (the pinned one only, when pinned) that holds as many steps as it

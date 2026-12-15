@@ -15,6 +15,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -494,6 +495,8 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 		if err := domain.ValidatePlan(plan, repos); err != nil {
 			return err
 		}
+		// KIN-405: a capability no runner can report would hold its step forever; it is dropped with a note instead.
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
 		risk, err := s.Policy.EffectiveRisk(ctx, t.ProjectID, plan.Normalize())
 		if err != nil {
 			return fmt.Errorf("evaluating plan risk: %w", err)

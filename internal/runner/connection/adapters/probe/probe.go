@@ -19,8 +19,8 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
-// Tools is what the runner looks for: the AI CLIs and the tools they need.
-var Tools = []string{"claude", "codex", "git", "docker"}
+// Tools is what the runner looks for: the AI CLIs and the step capabilities (KIN-405: one list, protocol's).
+var Tools = protocol.ProbedTools()
 
 const (
 	versionTimeout  = 5 * time.Second
@@ -64,7 +64,7 @@ func New(dataDir string) *Probe {
 }
 
 // run executes a tool's version command with a timeout and bounded output. The command line is fixed (the tool
-// found on PATH and "--version"); nothing from the Control Plane or a task reaches it.
+// found on PATH and its fixed version arguments); nothing from the Control Plane or a task reaches it.
 func run(ctx context.Context, path string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
@@ -137,7 +137,7 @@ func (p *Probe) Capabilities(ctx context.Context) protocol.Capabilities {
 			continue
 		}
 		t := protocol.Tool{Name: name}
-		if out, err := p.Run(ctx, path, "--version"); err == nil {
+		if out, err := p.Run(ctx, path, protocol.ToolVersionArgs(name)...); err == nil {
 			t.Version = versionLine(out)
 		}
 		c.Tools = append(c.Tools, t)

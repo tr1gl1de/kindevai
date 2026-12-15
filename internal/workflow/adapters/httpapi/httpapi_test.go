@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -399,7 +400,7 @@ func TestPlanAPI(t *testing.T) {
 		t.Fatalf("running %+v", p)
 	}
 	ctx := t.Context()
-	plan := `{"summary":"s","risk":"L1","maxParallel":1,"tests":["unit"],"steps":[{"key":"a","title":"A","repository":"acme/app","scope":["x/"],"dependsOn":[],"capabilities":[]}]}`
+	plan := `{"summary":"s","risk":"L1","maxParallel":1,"tests":["unit"],"steps":[{"key":"a","title":"A","repository":"acme/app","scope":["x/"],"dependsOn":[],"capabilities":["rust","git"]}]}`
 	if err := svc.RecordPlanningReport(ctx, p.StepID, "r1", 1, domain.AgentReport{Session: "sess"}, plan); err != nil {
 		t.Fatal(err)
 	}
@@ -411,6 +412,11 @@ func TestPlanAPI(t *testing.T) {
 		len(d.Revision.Steps) != 1 || d.Revision.Steps[0].Scope[0] != "x/" || d.Revision.Tests[0] != "unit" ||
 		d.Revision.Contracts == nil || d.Revision.CreatedBy != "planner/claude" {
 		t.Fatalf("planned %+v %+v %+v", d.Task, d.Planning, d.Revision)
+	}
+	// KIN-405: the unknown capability is dropped, and the plan says so.
+	if !slices.Equal(d.Revision.Steps[0].Capabilities, []string{"git"}) ||
+		!slices.Equal(d.Revision.DroppedCapabilities, []DroppedCapabilityView{{Step: "a", Capability: "rust"}}) {
+		t.Fatalf("capabilities %v, dropped %+v", d.Revision.Steps[0].Capabilities, d.Revision.DroppedCapabilities)
 	}
 	var page EventPageView
 	if c := call(t, srv, "member", "GET", "/api/tasks/"+id+"/steps/"+p.StepID+"/attempts/1/events", "", &page); c != http.StatusOK {

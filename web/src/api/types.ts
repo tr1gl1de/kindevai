@@ -1450,8 +1450,16 @@ export interface TaskRevision {
   tests: string[];
   docs: string[];
   repositories?: PlanRepository[];
+  /** Capabilities the platform removed from the planner's steps: no runner reports them (KIN-405). */
+  droppedCapabilities?: DroppedCapability[];
   createdBy: string;
   createdAt: string;
+}
+
+/** A capability the platform dropped from a step (KIN-405). */
+export interface DroppedCapability {
+  step: string;
+  capability: string;
 }
 
 export type PlanningState = "PREPARING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
@@ -2943,6 +2951,7 @@ export type BlockerAction =
   | "start_runner"
   | "enable_runner"
   | "add_runner"
+  | "install_tool"
   | "restore_cli"
   | "enable_agent"
   | "check_network"
@@ -3018,6 +3027,19 @@ export interface Blocker {
   actionable: boolean;
   /** Actionable, or the blocked card is assigned to the caller. */
   mine: boolean;
+  /** no_runner (KIN-405): the tools no runner of the project has, and its online runners without some of them. */
+  missingTools?: string[];
+  lackingRunners?: BlockerRunner[];
+}
+
+/** An online runner of the project without some of the tools a step needs; its name only for the Owner. */
+export interface BlockerRunner {
+  id: string;
+  name?: string;
+  missing: string[];
+  /** Its reported GOOS (linux, darwin) and WSL2: they choose the install commands. */
+  os?: string;
+  wsl?: boolean;
 }
 
 /** GET /api/blockers?projectId=&issue=&taskId=&mine=1&kind=a,b&who=&sort=age|impact — at most 500. The summary counts

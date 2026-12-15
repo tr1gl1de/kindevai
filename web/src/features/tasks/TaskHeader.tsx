@@ -14,7 +14,7 @@ import { Menu } from "../../ui/Menu";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
-import { blockerAction } from "../blockers/BlockerItem";
+import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
 import { blockerDetail, destination, detailIsAnswer } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
@@ -129,7 +129,7 @@ function HeldBy({ b }: { b: Blocker }) {
       <strong>{t(`blockers.kind_${b.kind}`)}</strong>{" "}
       {/* What to do is for the one who can do it; the others read who that is. The spaces keep the words apart when
           the styles are not there (copied text, a screen reader's line). */}
-      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}{" "}
+      {(b.actionable || b.who.kind === "system") && <span>{blockerTodo(t, b)}</span>}{" "}
       {b.who.kind !== "system" && (
         <span className="small">{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>
       )}

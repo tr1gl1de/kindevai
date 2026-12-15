@@ -255,14 +255,23 @@ type RevisionView struct {
 	Docs        []string       `json:"docs"`
 	// Repositories the steps change, in the order of the steps, with the planner's reason ("" when it gave none) (KIN-325).
 	Repositories []PlanRepositoryView `json:"repositories"`
-	CreatedBy    string               `json:"createdBy"`
-	CreatedAt    time.Time            `json:"createdAt"`
+	// DroppedCapabilities are the capabilities the platform removed from the planner's steps (KIN-405): no runner
+	// reports them.
+	DroppedCapabilities []DroppedCapabilityView `json:"droppedCapabilities"`
+	CreatedBy           string                  `json:"createdBy"`
+	CreatedAt           time.Time               `json:"createdAt"`
 }
 
 // PlanRepositoryView is a repository the plan changes.
 type PlanRepositoryView struct {
 	Repository string `json:"repository"`
 	Why        string `json:"why,omitempty"`
+}
+
+// DroppedCapabilityView is a capability the platform removed from a step.
+type DroppedCapabilityView struct {
+	Step       string `json:"step"`
+	Capability string `json:"capability"`
 }
 
 // PlanStepView is one step of a plan revision.
@@ -321,8 +330,12 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 	p := rev.Plan()
 	v := &RevisionView{Number: rev.Number(), Hash: rev.Hash(), Risk: string(rev.Risk()), Summary: p.Summary,
 		MaxParallel: p.MaxParallel, Steps: make([]PlanStepView, 0, len(p.Steps)), Contracts: orEmpty(p.Contracts),
-		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{}, CreatedBy: rev.CreatedBy(),
+		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{},
+		DroppedCapabilities: []DroppedCapabilityView{}, CreatedBy: rev.CreatedBy(),
 		CreatedAt: rev.CreatedAt()}
+	for _, d := range p.DroppedCapabilities {
+		v.DroppedCapabilities = append(v.DroppedCapabilities, DroppedCapabilityView{Step: d.Step, Capability: d.Capability})
+	}
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities), Reads: orEmpty(s.Reads)})

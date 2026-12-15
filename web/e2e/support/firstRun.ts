@@ -254,7 +254,9 @@ export class FakeGitHub {
     }
     if (route === "POST /app/installations/7/access_tokens") {
       const token = `ghs_${createHash("sha256").update(randomUUID()).digest("hex").slice(0, 36)}`;
-      const asked = body as unknown as { repositories?: string[]; permissions?: { contents?: string } };
+      const asked = body as unknown as { repositories?: string[]; permissions?: { contents?: string; statuses?: string } };
+      // An App installed before KIN-436 has no "statuses: read": GitHub refuses such a token, word for word.
+      if (asked.permissions?.statuses) return reply(422, { message: "The permissions requested are not granted to this installation." });
       if ((asked.repositories ?? []).some((r) => !listed.some((l) => l.name === r)))
         return reply(422, { message: "There is at least one repository that does not exist or is not accessible to the parent installation." });
       this.tokens.set(token, { repositories: (asked.repositories ?? []).map((r) => `acme/${r}`), contents: asked.permissions?.contents ?? "none" });

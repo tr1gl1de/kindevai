@@ -102,8 +102,8 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
       <Steps title={t("autonomy.alone")} steps={alone.map((k) => t(`autonomy.${k}`))} />
       {asks.length > 0 && <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />}
       <Steps title={t("autonomy.never")} steps={[t("autonomy.never_main")]} />
-      {/* True of every merge, the ones the Owner approves included. */}
-      {s.mergeWithoutCi && <p>{t("autonomy.resultWithoutCi")}</p>}
+      {/* True of every merge, the ones the Owner approves included (KIN-436). */}
+      <p>{t(s.requireCi ? "autonomy.resultRequireCi" : "autonomy.resultWithoutCi")}</p>
     </div>
   );
 }
@@ -198,14 +198,14 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 interface Draft extends AutonomySwitches {
   mode: AutonomyPreset;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi, releasePr: s.releasePr });
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr });
 
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return ASK;
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.releasePr };
-  return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.mode === "main" };
+  if (d.mode === "ask") return { ...ASK, requireCi: d.requireCi };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, requireCi: d.requireCi, releasePr: d.releasePr };
+  return { start: true, merge: true, requireCi: d.requireCi, releasePr: d.mode === "main" };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -335,15 +335,14 @@ function SetBy({ s }: { s: AutonomySetting }) {
   return <p className="muted small">{t("autonomy.setBy", { by: s.setBy, at: formatDateTime(s.setAt ?? "", i18n.language) })}</p>;
 }
 
-/** The steps of a custom setting, and the separate "no CI" switch of anything that does not ask at every step. */
+/** The steps of a custom setting, and the separate "require CI" switch of every mode (KIN-436). */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
-  if (d.mode === "ask") return null;
-  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
+  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "requireCi"] as const) : (["requireCi"] as const);
   return (
     <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
       {keys.map((k) => (
-        <Checkbox key={k} checked={d[k]} note={k === "mergeWithoutCi" && t("autonomy.switchHint_mergeWithoutCi")}
+        <Checkbox key={k} checked={d[k]} note={k === "requireCi" && t("autonomy.switchHint_requireCi")}
           onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
           {t(`autonomy.switch_${k}`)}
         </Checkbox>

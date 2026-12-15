@@ -7,13 +7,13 @@ export function resultKeys(s: AutonomySwitches) {
     main,
     ...(s.start && s.merge ? [] : ["resultLowRisk" as const]),
     ...(s.releasePr && main !== "result_main" ? ["resultReleasePr" as const] : []),
-    ...(s.mergeWithoutCi ? ["resultWithoutCi" as const] : []),
+    ...(s.requireCi ? ["resultRequireCi" as const] : []),
   ] as const;
 }
 
-/** A switch that is on in b and off in a. */
+/** A switch that is on in b and off in a, or CI that a requires and b does not (KIN-436). */
 export const loosens = (a: AutonomySwitches, b: AutonomySwitches) =>
-  (b.start && !a.start) || (b.merge && !a.merge) || (b.mergeWithoutCi && !a.mergeWithoutCi) || (b.releasePr && !a.releasePr);
+  (b.start && !a.start) || (b.merge && !a.merge) || (a.requireCi && !b.requireCi) || (b.releasePr && !a.releasePr);
 
 /** A setting's switches alone, as the API takes them back. */
-export const pick = ({ start, merge, mergeWithoutCi, releasePr }: AutonomySwitches): AutonomySwitches => ({ start, merge, mergeWithoutCi, releasePr });
+export const pick = ({ start, merge, requireCi, releasePr }: AutonomySwitches): AutonomySwitches => ({ start, merge, requireCi, releasePr });

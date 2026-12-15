@@ -106,3 +106,33 @@ func TestLooseningIsRefusedWithoutAStepUpService(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
+
+// KIN-436: a page loaded before the update still saves: it sends the deprecated mergeWithoutCi, which stands for
+// requireCi = !mergeWithoutCi when requireCi itself is left out; requireCi wins when both are sent.
+func TestAutonomyAcceptsTheDeprecatedMergeWithoutCi(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		project map[string]any
+		want    bool
+	}{
+		"stale tab, no CI merges off": {map[string]any{"mergeWithoutCi": false}, true},
+		"stale tab, no CI merges on":  {map[string]any{"mergeWithoutCi": true}, false},
+		"current page":                {map[string]any{"requireCi": true}, true},
+		"requireCi wins":              {map[string]any{"requireCi": false, "mergeWithoutCi": false}, false},
+		"neither: CI is not required": {map[string]any{}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, grants := autonomyStack(t)
+			grants["autonomy:p1"] = true
+			w, out := s.do(t, "owner", http.MethodPut, "/api/projects/p1/autonomy", map[string]any{"project": c.project,
+				"acknowledged": []string{"public_repository"}})
+			if w.Code != http.StatusOK {
+				t.Fatalf("%d %v", w.Code, out)
+			}
+			if got := out["project"].(map[string]any)["requireCi"]; got != c.want {
+				t.Fatalf("requireCi %v, want %v", got, c.want)
+			}
+		})
+	}
+}

@@ -111,7 +111,7 @@ describe("project page (KIN-160)", () => {
       ),
       http.get("/api/projects/p1/autonomy", () =>
         json({
-          project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
+          project: { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
           repositories: [], pause: { by: "owner", at: "2026-12-12T10:00:00Z" }, exposures: [], canEdit: true,
         }),
       ),

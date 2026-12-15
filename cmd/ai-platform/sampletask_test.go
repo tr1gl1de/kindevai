@@ -45,7 +45,7 @@ func TestSampleTaskNeverStartsOrMergesWithoutTheOwner(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
 	e.withGuide(t)
-	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, MergeWithoutCI: true, ReleasePR: true})
+	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, ReleasePR: true})
 	eventually(t, "the repository read from GitHub", func() bool {
 		r := e.guide(t).Repository
 		return r != nil && r.Ready && r.ProjectID == "p1" && r.FullName == "acme/app"

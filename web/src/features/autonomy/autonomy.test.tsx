@@ -7,9 +7,9 @@ import { HttpResponse } from "msw";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
-const off: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
+const off: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false };
 const ask: AutonomySetting = { ...off, preset: "ask", setBy: "", setAt: null };
-const dev: AutonomySetting = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: "2026-12-12T10:00:00Z" };
+const dev: AutonomySetting = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: "2026-12-12T10:00:00Z" };
 const project: Project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const repo = (repository: string, own: AutonomySetting | null = null) => ({ repository, own, inForce: own ?? ask });
 const base: ProjectAutonomy = { project: ask, repositories: [repo("acme/web")], pause: null, exposures: [], canEdit: true };
@@ -151,7 +151,7 @@ describe("agent autonomy of a project", () => {
     await confirmWithPassword(user);
     await expectStatus(/Agent autonomy saved/);
     expect(puts.at(-1)).toEqual({
-      project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false },
+      project: { start: true, merge: true, requireCi: false, releasePr: false },
       repositories: {},
       acknowledged: ["public_repository", "external_tracker"],
     });
@@ -160,12 +160,29 @@ describe("agent autonomy of a project", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toHaveFocus());
   });
 
-  it("does not promise a merge without asking when only the missing CI is allowed", async () => {
-    setup({ ...base, project: { ...ask, mergeWithoutCi: true, preset: "custom" } });
+  it("says that a repository without CI checks is merged by default, and that requiring CI stops it (KIN-436)", async () => {
+    setup({ ...base, project: { ...ask, requireCi: true } });
     await renderApp("/projects/p1/autonomy");
-    const now = await screen.findByRole("region", { name: "My own combination" });
+    const now = await screen.findByRole("region", { name: "Ask me at every step" });
     expect(within(now).getByRole("list", { name: "Without asking you the agent" })).not.toHaveTextContent(/no CI|without waiting/);
-    expect(within(now).getByText("If the repository has no CI at all, the merge does not wait for it.")).toBeInTheDocument();
+    expect(within(now).getByText("CI is required: a repository without CI checks is never merged, the task waits for you.")).toBeInTheDocument();
+  });
+
+  it("offers \"Require CI\" in every mode and needs the warnings confirmed to lift it (KIN-436)", async () => {
+    const puts = setup({ ...base, project: { ...ask, requireCi: true }, exposures: [{ code: "public_repository", repositories: ["acme/web"] }] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    await change(user);
+    const box = screen.getByRole("checkbox", { name: "Require CI" });
+    expect(box).toBeChecked();
+    await user.click(box);
+    expect(screen.getByText(/merge waits 3 minutes for one to appear/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save autonomy" }));
+    const warning = await screen.findByRole("alertdialog");
+    await user.click(within(warning).getByRole("button", { name: "I understand, turn it on" }));
+    await confirmWithPassword(user);
+    await expectStatus(/Agent autonomy saved/);
+    expect(puts.at(-1)).toEqual({ project: off, repositories: {}, acknowledged: ["public_repository"] });
   });
 
   it("lets a repository differ, and needs no warning to tighten", async () => {
@@ -179,7 +196,7 @@ describe("agent autonomy of a project", () => {
     await user.click(screen.getByRole("button", { name: "Save autonomy" }));
     await confirmWithPassword(user);
     await waitFor(() => expect(puts).toHaveLength(2));
-    expect(puts.at(-1)).toEqual({ project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false }, repositories: { "acme/web": off }, acknowledged: [] });
+    expect(puts.at(-1)).toEqual({ project: { start: true, merge: true, requireCi: false, releasePr: false }, repositories: { "acme/web": off }, acknowledged: [] });
   });
 
   it("sends a repository's own setting back unchanged when the project changes, and lets it follow the project again", async () => {

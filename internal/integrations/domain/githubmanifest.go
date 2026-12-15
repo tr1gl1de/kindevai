@@ -171,7 +171,9 @@ func NewManifestCode(s string) (Secret, error) {
 
 // AppPermissions are the repository permissions the platform needs; AdministrationPermission is needed only for GitHub
 // Actions runners, so the Owner may leave it out. Workflows is never asked for: agents must not change CI.
-var AppPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
+// Statuses (KIN-436) tell a CI that reports commit statuses only from no CI; an App without it still works.
+var AppPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "statuses": "read",
+	"metadata": "read"}
 
 // AdministrationPermission lets the Control Plane register GitHub Actions runners on a repository (KIN-211).
 const AdministrationPermission = "administration"

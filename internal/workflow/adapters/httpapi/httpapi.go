@@ -447,12 +447,17 @@ type PullRequestView struct {
 	// is blocked after CINoChecksBlockMinutes without one.
 	CINoChecksSince        *time.Time `json:"ciNoChecksSince,omitempty"`
 	CINoChecksBlockMinutes int        `json:"ciNoChecksBlockMinutes"`
-	// CIWaived: the Owner merges this head without CI (KIN-113); it holds while the head has no check run.
-	CIWaived   bool      `json:"ciWaived,omitempty"`
-	Merge      string    `json:"merge,omitempty"`
-	MergeSHA   string    `json:"mergeSha,omitempty"`
-	MergeError string    `json:"mergeError,omitempty"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	// CINoChecksMergeMinutes: without any check, the head is merged like after a green CI after this long unless the
+	// project requires CI (KIN-436).
+	CINoChecksMergeMinutes int `json:"ciNoChecksMergeMinutes"`
+	// CIWaived: this head is merged without CI (the Owner's, KIN-113, or the project's setting, KIN-436); it holds while
+	// the head has no check run. CIWaivedReason "no_ci_checks": by the setting, as no CI checks are configured.
+	CIWaived       bool      `json:"ciWaived,omitempty"`
+	CIWaivedReason string    `json:"ciWaivedReason,omitempty"`
+	Merge          string    `json:"merge,omitempty"`
+	MergeSHA       string    `json:"mergeSha,omitempty"`
+	MergeError     string    `json:"mergeError,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -478,8 +483,12 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
 			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
-			UpdatedAt: a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
+			CINoChecksMergeMinutes: int(domain.NoCIMergeAfter / time.Minute),
+			UpdatedAt:              a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
 			MergeWaitsForOthers: a.Merge == domain.MergeWaiting && strings.HasPrefix(a.MergeError, domain.HoldOthers)}
+		if v.CIWaived && a.CIWaivedByPolicy {
+			v.CIWaivedReason = "no_ci_checks"
+		}
 		if a.CIHeadSHA != a.HeadSHA { // a result of an older head is no result of this one
 			v.CI, v.CIDetail = "", ""
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {

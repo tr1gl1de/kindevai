@@ -12,10 +12,12 @@ import (
 
 // Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
 type Autonomy struct {
-	Start          bool // run a plan without the Owner's approval
-	Merge          bool // merge into the integration branch without the Owner's approval
-	MergeWithoutCI bool // merge although the repository has no CI at all
-	ReleasePR      bool // after a merge, keep a pull request into main/master open (KIN-292); a person merges it
+	Start bool // run a plan without the Owner's approval
+	Merge bool // merge into the integration branch without the Owner's approval
+	// RequireCI never merges a repository that has no CI at all (KIN-436). Off, such a repository is merged like after
+	// a green CI once the merge is allowed; a red, running or configured-but-silent check always holds the merge.
+	RequireCI bool
+	ReleasePR bool // after a merge, keep a pull request into main/master open (KIN-292); a person merges it
 }
 
 // Preset names a combination in plain words.
@@ -29,9 +31,10 @@ const (
 	PresetCustom Preset = "custom"
 )
 
-// Preset is the preset the switches amount to. MergeWithoutCI describes the repository rather than a level of
-// autonomy, so it does not make "dev" custom; on its own it is never "ask", since it lifts a check.
+// Preset is the preset the switches amount to. RequireCI describes the repository rather than a level of autonomy,
+// so it never makes a preset custom.
 func (a Autonomy) Preset() Preset {
+	a.RequireCI = false
 	switch {
 	case a == Autonomy{}:
 		return PresetAsk
@@ -45,7 +48,7 @@ func (a Autonomy) Preset() Preset {
 
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
-		MergeWithoutCI: a.MergeWithoutCI && b.MergeWithoutCI, ReleasePR: a.ReleasePR && b.ReleasePR}
+		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR}
 }
 
 // AutonomySetting is a stored setting with who set it and when.

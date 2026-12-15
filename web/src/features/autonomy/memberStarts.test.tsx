@@ -6,7 +6,7 @@ import type { AutonomySetting, Project, ProjectAutonomy } from "../../api/types"
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
-const ask: AutonomySetting = { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null };
+const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner", canStartAgent: true } as Project;
 const autonomy: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: { ...ask, merge: true, preset: "custom" }, inForce: ask }],
   pause: null, exposures: [], memberTasks: null, canEdit: true };
@@ -80,7 +80,7 @@ describe("members start agents (KIN-384)", () => {
     await confirm(user, "Stop asking about members' tasks");
     await password(user);
     await expectStatus(/Members' tasks follow the project's setting/);
-    const off = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
+    const off = { start: false, merge: false, requireCi: false, releasePr: false };
     expect(puts.at(-1)).toEqual({ project: off, repositories: { "acme/web": { ...off, merge: true } }, memberTasks: true, acknowledged: [] });
   });
 

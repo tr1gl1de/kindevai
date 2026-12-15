@@ -39,7 +39,7 @@ func autonomousWithMembers(t *testing.T, permit bool) *acceptanceEnv {
 		}
 	}
 	if _, err := e.cp.approvals.SetAutonomy(t.Context(), ownerP, "p1", approvalsapp.AutonomyInput{
-		Project: approvals.Autonomy{Start: true, Merge: true, MergeWithoutCI: true, ReleasePR: true}, MemberTasks: &permit,
+		Project: approvals.Autonomy{Start: true, Merge: true, ReleasePR: true}, MemberTasks: &permit,
 		Acknowledged: []approvals.Exposure{approvals.ExposureExternalTracker, approvals.ExposureUnknownVisibility,
 			approvals.ExposurePublicRepository}}); err != nil {
 		t.Fatal(err)

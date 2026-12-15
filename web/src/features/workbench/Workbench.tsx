@@ -1,4 +1,4 @@
-import { Suspense, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useMatch } from "react-router";
 import type { Me } from "../../api/types";
@@ -26,7 +26,7 @@ import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
-import { useKept } from "./useKept";
+import { isBoolean, isWidthIn, useKept } from "./useKept";
 import "./workbench.css";
 
 // The panel's card loads when the panel first opens, as in the classic shell.
@@ -48,20 +48,27 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const current = navPageOf(pathname);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const roomy = useMediaQuery("(min-width: 1280px)");
-  const [left, setLeft] = useKept("left", me.id, LEFT.first);
-  const [right, setRight] = useKept("right", me.id, RIGHT.first);
-  const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true);
-  const [rightOn, setRightOn] = useKept("rightOpen", me.id, true);
+  const [left, setLeft] = useKept("left", me.id, LEFT.first, isWidthIn(LEFT.min, LEFT.max));
+  const [right, setRight] = useKept("right", me.id, RIGHT.first, isWidthIn(RIGHT.min, RIGHT.max));
+  const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true, isBoolean);
+  const [rightOn, setRightOn] = useKept("rightOpen", me.id, true, isBoolean);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
   const showRight = rightOn;
   const showLeft = leftOn && (roomy || !showRight);
 
+  // A panel that folds while the focus is in it hands the focus to its toggle (WCAG 2.4.3).
+  const keepFocus = (side: "left" | "right") => {
+    if (!document.getElementById(`wb-${side}`)?.contains(document.activeElement)) return;
+    requestAnimationFrame(() => document.getElementById(`wb-toggle-${side}`)?.focus());
+  };
   const openLeft = (on: boolean) => {
+    if (!on) keepFocus("left");
     setLeftOn(on);
     if (on && !roomy) setRightOn(false); // one side panel at a time when there is no room for two
   };
   const openRight = (on: boolean) => {
+    if (!on) keepFocus("right");
     setRightOn(on);
     if (on && !roomy) setLeftOn(false);
   };
@@ -70,15 +77,18 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
     "Alt+2": () => openRight(!showRight),
     "Alt+0": () => {
       const any = showLeft || showRight;
+      if (any) {
+        keepFocus("left");
+        keepFocus("right");
+      }
       setLeftOn(!any);
       setRightOn(!any);
     },
     search: () => document.querySelector<HTMLButtonElement>("[data-palette-button]")?.click(),
   });
 
-  const style = { "--wb-left": `${left}px`, "--wb-right": `${right}px` } as CSSProperties;
   return (
-    <div className="workbench" style={style} data-left={showLeft || undefined} data-right={showRight || undefined}>
+    <div className="workbench" data-left={showLeft || undefined} data-right={showRight || undefined}>
       <a className="skip-link" href="#main">
         {t("app.skipToContent")}
       </a>
@@ -90,9 +100,9 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <div className="wb-top-end">
           <Search owner={owner} />
           <div className="wb-toggles">
-            <IconButton label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls="wb-left"
+            <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls="wb-left"
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
-            <IconButton label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls="wb-right"
+            <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls="wb-right"
               icon={<Icon of={sidePanelIcon} size={16} />} onClick={() => openRight(!showRight)} />
           </div>
           <UserMenu me={me} themeChoice />
@@ -112,7 +122,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         </ul>
       </nav>
       {showLeft && (
-        <aside id="wb-left" className="wb-left" aria-label={t("workbench.left")}>
+        <aside id="wb-left" className="wb-left" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
             <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />
@@ -131,7 +141,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         </main>
       </div>
       {showRight && (
-        <aside id="wb-right" className="wb-right" aria-label={t("workbench.right")}>
+        <aside id="wb-right" className="wb-right" style={{ width: right }} aria-label={t("workbench.right")}>
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           <div className="wb-panel-body">

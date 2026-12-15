@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskDetail } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubContainerWidth, stubViewport } from "../../test/viewport";
 import { devBuild } from "../demo/build";
@@ -152,5 +152,46 @@ describe("workbench (KIN-391)", () => {
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft", timeStamp: 1000 });
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft", timeStamp: 1200 });
     expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+  });
+
+  it("leaves Alt+digit and Shift alone while typing in a field", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    await screen.findByRole("complementary", { name: "Projects and tasks" });
+    const field = document.createElement("input");
+    document.body.append(field);
+    fireEvent.keyDown(field, { key: "¡", code: "Digit1", altKey: true });
+    fireEvent.keyUp(field, { key: "Shift", code: "ShiftLeft", timeStamp: 1000 });
+    fireEvent.keyUp(field, { key: "Shift", code: "ShiftLeft", timeStamp: 1100 });
+    expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    field.remove();
+  });
+
+  it("survives broken remembered values and hands the focus to the toggle when a panel folds", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, "null");
+    localStorage.setItem(`kindevai.workbench.left.${owner.id}`, JSON.stringify("wide"));
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    const split = await screen.findByRole("separator", { name: "Width of the left panel" });
+    expect(split).toHaveAttribute("aria-valuenow", "280");
+    split.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Left panel (Alt+1)" })).toHaveFocus());
+  });
+
+  it("adds no tab for a task that cannot be read", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    server.use(http.get("/api/tasks/gone", () => apiError(404, "not_found")));
+    await renderApp("/tasks/gone");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await screen.findByRole("heading", { level: 1 });
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Start"]);
   });
 });

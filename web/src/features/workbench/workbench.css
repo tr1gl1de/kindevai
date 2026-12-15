@@ -1,9 +1,8 @@
 /* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
    The page scrolls inside the centre, each panel inside itself; the frame is one screen tall. */
 .workbench {
-  --wb-rail: 76px;
   display: grid;
-  grid-template-columns: var(--wb-rail) auto minmax(0, 1fr) auto;
+  grid-template-columns: 76px auto minmax(0, 1fr) auto;
   grid-template-rows: var(--header) minmax(0, 1fr) auto;
   grid-template-areas: "top top top top" "rail left centre right" "status status status status";
   height: 100dvh;
@@ -84,12 +83,10 @@
 }
 .wb-left {
   grid-area: left;
-  width: var(--wb-left);
   border-right: 1px solid var(--border);
 }
 .wb-right {
   grid-area: right;
-  width: var(--wb-right);
   border-left: 1px solid var(--border);
 }
 .wb-panel-body {
@@ -165,11 +162,6 @@
   color: var(--text);
   text-decoration: none;
 }
-.wb-tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .wb-tab-close {
   display: grid;
   place-items: center;
@@ -180,7 +172,7 @@
   color: var(--muted);
 }
 .wb-tab-close:hover {
-  background: var(--border);
+  background: var(--bg);
   color: var(--text);
 }
 

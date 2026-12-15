@@ -7,6 +7,9 @@ import { closeIcon, overviewIcon } from "../../ui/icons";
 import { useTask } from "../tasks/queries";
 import { useKept } from "./useKept";
 
+const isTabs = (v: unknown): v is OpenTask[] =>
+  Array.isArray(v) && v.length <= MAX_TABS && v.every((x) => typeof x?.id === "string" && typeof x?.title === "string");
+
 /** At most this many tasks stay open; opening one more closes the oldest. */
 export const MAX_TABS = 12;
 
@@ -23,21 +26,24 @@ export interface OpenTask {
 export function OpenTabs({ userId }: { userId: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [tabs, setTabs] = useKept<OpenTask[]>("tabs", userId, []);
+  const [tabs, setTabs] = useKept<OpenTask[]>("tabs", userId, [], isTabs);
   const currentId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const home = useMatch("/") !== null;
   const title = useTask(currentId ?? "", currentId !== null).data?.task.title;
 
   // The tab just closed while its page is still the current one: not opened again on the way to its neighbour.
   const closed = useRef<string | null>(null);
+  // A tab appears once its task is known (a task that does not exist leaves none) and follows its title.
   useEffect(() => {
     if (closed.current !== currentId) closed.current = null;
-    if (!currentId || closed.current === currentId) return;
-    const known = tabs.find((x) => x.id === currentId);
-    if (known && (!title || known.title === title)) return;
-    const tab = { id: currentId, title: title ?? known?.title ?? "" };
-    setTabs(known ? tabs.map((x) => (x.id === currentId ? tab : x)) : [...tabs, tab].slice(-MAX_TABS));
-  }, [currentId, title, tabs, setTabs]);
+    if (!currentId || !title || closed.current === currentId) return;
+    setTabs((prev) => {
+      const known = prev.find((x) => x.id === currentId);
+      if (known?.title === title) return prev;
+      const tab = { id: currentId, title };
+      return known ? prev.map((x) => (x.id === currentId ? tab : x)) : [...prev, tab].slice(-MAX_TABS);
+    });
+  }, [currentId, title, setTabs]);
 
   const close = (id: string) => {
     const at = tabs.findIndex((x) => x.id === id);
@@ -55,7 +61,7 @@ export function OpenTabs({ userId }: { userId: string }) {
         <li className="wb-tab" data-current={home || undefined}>
           <Link to="/" aria-current={home ? "page" : undefined}>
             <Icon of={overviewIcon} size={16} />
-            <span className="wb-tab-name">{t("workbench.start")}</span>
+            <span className="nav-text">{t("workbench.start")}</span>
           </Link>
         </li>
         {tabs.map((x) => {
@@ -64,7 +70,7 @@ export function OpenTabs({ userId }: { userId: string }) {
           return (
             <li key={x.id} className="wb-tab" data-current={current || undefined}>
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} aria-current={current ? "page" : undefined} title={name}>
-                <span className="wb-tab-name">{name}</span>
+                <span className="nav-text">{name}</span>
               </Link>
               <BareButton className="wb-tab-close" aria-label={t("workbench.closeTab", { name })} onClick={() => close(x.id)}>
                 <Icon of={closeIcon} size={14} />

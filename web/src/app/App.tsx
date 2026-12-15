@@ -146,9 +146,12 @@ function Gate() {
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   const pageId = boundaryKey(location.pathname);
-  const Shell = workbench && desktop ? Workbench : AppShell; // phones and the Mini App: KIN-395
+  // Phones and the Mini App keep the classic shell until KIN-395. Crossing 1024 px with the flag on swaps the shell and so
+  // remounts the page: accepted while the workbench is a development flag; KIN-395 keeps one shell. A new person gets
+  // their own remembered panels and tabs (key).
+  const Shell = workbench && desktop ? Workbench : AppShell;
   return (
-    <Shell me={me.data}>
+    <Shell key={me.data.id} me={me.data}>
       <PageMotion id={pageId}>
         <ChunkErrorBoundary key={pageId}>
           <Suspense fallback={<Skeleton variant="page" />}>

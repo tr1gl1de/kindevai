@@ -1065,10 +1065,12 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/tasks/t1", () => json(planned)),
     );
     const { container } = await renderApp("/tasks/t1?tab=plan");
-    const table = await screen.findByRole("table", { name: "Plan steps (up to 2 at once)" });
-    expect(within(table).getByText("internal/login/**")).toBeInTheDocument();
-    expect(within(table).getByText("Reviewer")).toBeInTheDocument();
-    expect(within(table).getByText("Nothing (review only)")).toBeInTheDocument();
+    // KIN-406: the readable plan view, steps in the order they run.
+    const steps = await screen.findByRole("list", { name: "Steps in order" });
+    expect(screen.getByText("Up to 2 steps at once")).toBeInTheDocument();
+    expect(within(steps).getByText("internal/login/**")).toBeInTheDocument();
+    expect(within(steps).getByText(/Reviewer/)).toBeInTheDocument();
+    expect(within(steps).getByText("Nothing (review only)")).toBeInTheDocument();
     expect(screen.getByText("0026 sessions table")).toBeInTheDocument();
     expect(screen.getByText("Plan created")).toBeInTheDocument();
     expect(screen.getByText("The planner's CLI session is kept: the plan discussion continues it.")).toBeInTheDocument();
@@ -1086,7 +1088,8 @@ describe("AI planner (KIN-34)", () => {
     );
     const { container } = await renderApp("/tasks/t1?tab=plan", "ru");
     expect(await screen.findByRole("region", { name: "ИИ-планировщик" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "Шаги плана (одновременно до 2)" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Шаги по порядку" })).toBeInTheDocument();
+    expect(screen.getByText("До 2 шагов одновременно")).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(screen.getByRole("button", { name: "Другие действия" }));
     expect(screen.getByRole("menuitem", { name: "Перепланировать с ИИ" })).toBeInTheDocument();

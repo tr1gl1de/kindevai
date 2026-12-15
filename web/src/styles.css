@@ -34,3 +34,5 @@
 @import "./styles/blocks.css";
 @import "./styles/auth.css";
 @import "./styles/attachments.css";
+@import "./styles/markdown.css";
+@import "./styles/chips.css";

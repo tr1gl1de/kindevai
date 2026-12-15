@@ -407,6 +407,8 @@ export const screens: Screen[] = [
       await page.mouse.move(0, 0);
     },
   },
+  // KIN-406: the readable plan: summary, risk, steps in order with their files and tools, the impact.
+  { name: "task-plan", path: (ids) => `/tasks/${ids.blockedTask}?tab=plan` },
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",

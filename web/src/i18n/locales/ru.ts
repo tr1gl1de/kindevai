@@ -1129,6 +1129,8 @@ export const ru: Messages = {
     revision: "Ревизия",
     revisionValue: "{{number}} · {{hash}}",
     revisionDetails: "Подробнее о ревизии",
+    droppedCapabilities: "Убрано платформой",
+    droppedCapability: "{{capability}} для шага {{step}}: такой инструмент ни одна машина не сообщает",
     plannedBy: "Автор плана",
     timeTitle: "Время",
     agentTime: "Время агентов",
@@ -4302,6 +4304,8 @@ export const ru: Messages = {
     toolMissingOn: "{{tool}}: нет на машине {{machine}}",
     toolDropped: "{{tool}}: убран, ни одна машина его не сообщает",
     howToInstall: "Как установить",
+    waitToolsPinned: "{{reason}}: на машине, где работа шага, нет {{tools}}",
+    toolMissingPinned: "{{tool}}: нет на машине, где работа шага",
     impactTitle: "Что ещё меняется",
   },
   artifacts: {

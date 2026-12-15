@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import type { Blocker, Execution, PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
+import type { Blocker, BlockerRunner, Execution, PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
 import { formatDateTime } from "../../ui/format";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { taskChatHash } from "../telegram/webapp";
@@ -54,23 +54,52 @@ function liveSteps(rev: TaskRevision, execution: Execution | null): Record<strin
   return Object.fromEntries(execution.steps.map((s) => [s.key, { state: s.state, waitReason: s.waitReason }]));
 }
 
+/** One step's no_runner blockers as one (KIN-406 review): every tool and every machine without them, the pinned machine. */
+function mergeBlockers(bs: Blocker[]): Blocker {
+  const runners = new Map<string, BlockerRunner>();
+  for (const r of bs.flatMap((b) => b.lackingRunners ?? [])) {
+    const seen = runners.get(r.id);
+    runners.set(r.id, seen ? { ...seen, name: seen.name ?? r.name, missing: [...new Set([...seen.missing, ...r.missing])] } : r);
+  }
+  return {
+    ...bs[0]!,
+    missingTools: [...new Set(bs.flatMap((b) => b.missingTools ?? []))],
+    lackingRunners: [...runners.values()],
+    runnerId: bs.find((b) => b.runnerId)?.runnerId,
+  };
+}
+
 /**
- * By step key: the tools in its way (KIN-405). A step's no_runner blocker names the tools no machine of the project has,
- * or — pinned to the machine that holds its work — the ones that machine lacks, with the install commands of the
- * blockers page; the revision names the tools the platform left out.
+ * By step key: the tools in its way (KIN-405). A waiting step's no_runner blockers name the tools no machine of the
+ * project has, or — pinned to the machine that holds its work — the ones that machine lacks, with the install commands
+ * of the blockers page. A blocker is polled and can outlive the wait, so it speaks only for a step that waits now. The
+ * revision names the tools the platform left out, whatever the step's state.
  */
-function stepTools(taskId: string, rev: TaskRevision, blockers: Blocker[] | undefined): Record<string, StepTools> {
+function stepTools(taskId: string, rev: TaskRevision, live: Record<string, StepLive> | undefined, blockers: Blocker[] | undefined): Record<string, StepTools> {
   const out: Record<string, StepTools> = {};
   const of = (key: string) => (out[key] ??= { missing: [] });
   for (const d of rev.droppedCapabilities ?? []) of(d.step).dropped = [...(of(d.step).dropped ?? []), d.capability];
+  const byStep = new Map<string, Blocker[]>();
   for (const b of blockers ?? []) {
-    if (b.taskId !== taskId || !b.stepKey || !b.missingTools?.length) continue;
-    const notes = of(b.stepKey);
-    notes.missing = [...new Set([...notes.missing, ...b.missingTools])];
-    if (b.runnerId) notes.machine = b.lackingRunners?.find((r) => r.id === b.runnerId)?.name ?? b.runnerId;
+    if (b.taskId !== taskId || !b.stepKey || !b.missingTools?.length || live?.[b.stepKey]?.state !== "WAITING") continue;
+    byStep.set(b.stepKey, [...(byStep.get(b.stepKey) ?? []), b]);
+  }
+  for (const [key, bs] of byStep) {
+    const b = mergeBlockers(bs);
+    const notes = of(key);
+    notes.missing = b.missingTools ?? [];
+    // A name only the Owner sees; the others read "the machine that holds this step's work", never its id in a sentence.
+    notes.pinned = !!b.runnerId;
+    notes.machine = b.runnerId ? b.lackingRunners?.find((r) => r.id === b.runnerId)?.name : undefined;
     notes.help = <InstallTools b={b} />;
   }
   return out;
+}
+
+/** Tools the platform left out of steps this revision does not have (KIN-405): nowhere else to show them. */
+function strayDropped(rev: TaskRevision) {
+  const keys = new Set(rev.steps.map((s) => s.key));
+  return (rev.droppedCapabilities ?? []).filter((d) => !keys.has(d.step));
 }
 
 function Revision({ taskId, rev, execution }: { taskId: string; rev: TaskRevision; execution: Execution | null }) {
@@ -78,9 +107,10 @@ function Revision({ taskId, rev, execution }: { taskId: string; rev: TaskRevisio
   const live = liveSteps(rev, execution);
   // The page above asks for the same list (TaskPage): this reads it from the cache. Blocked steps exist only while it runs.
   const blockers = useTaskBlockers(taskId, !!live);
+  const stray = strayDropped(rev);
   return (
     <>
-      <PlanView plan={rev} live={live} tools={stepTools(taskId, rev, blockers.data?.blockers)} />
+      <PlanView plan={rev} live={live} tools={stepTools(taskId, rev, live, blockers.data?.blockers)} />
       <dl className="details">
         <dt>{t("tasks.revision")}</dt>
         <dd>
@@ -94,6 +124,18 @@ function Revision({ taskId, rev, execution }: { taskId: string; rev: TaskRevisio
         <dd>
           {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />
         </dd>
+        {stray.length > 0 && (
+          <>
+            <dt>{t("tasks.droppedCapabilities")}</dt>
+            <dd>
+              <ul className="plain-list">
+                {stray.map((d, i) => (
+                  <li key={`${i}:${d.step}/${d.capability}`}>{t("tasks.droppedCapability", { capability: d.capability, step: d.step })}</li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
       </dl>
     </>
   );

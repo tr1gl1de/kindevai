@@ -1132,6 +1132,8 @@ export const en = {
     revision: "Revision",
     revisionValue: "{{number}} · {{hash}}",
     revisionDetails: "Revision details",
+    droppedCapabilities: "Left out by the platform",
+    droppedCapability: "{{capability}} for step {{step}}: no machine can report this tool",
     plannedBy: "Planned by",
     timeTitle: "Time",
     agentTime: "Agent time",
@@ -4305,6 +4307,8 @@ export const en = {
     toolMissingOn: "{{tool}}: missing on {{machine}}",
     toolDropped: "{{tool}}: left out, no machine can report it",
     howToInstall: "How to install it",
+    waitToolsPinned: "{{reason}}: the machine that holds this step's work lacks {{tools}}",
+    toolMissingPinned: "{{tool}}: missing on the machine that holds this step",
     impactTitle: "What else it changes",
   },
   artifacts: {

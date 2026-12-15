@@ -35,6 +35,8 @@ export interface StepLive {
  */
 export interface StepTools {
   missing: string[];
+  /** The step is pinned to the machine that holds its work; `machine` is its name when the reader may see it. */
+  pinned?: boolean;
   machine?: string;
   dropped?: string[];
   help?: ReactNode;
@@ -172,7 +174,8 @@ function waitText(t: TFunction, reason: WaitReason, tools?: StepTools) {
   const why = t(`tasks.block_${reason}`);
   if (reason !== "runner" || !tools?.missing.length) return why;
   const list = tools.missing.join(", ");
-  return tools.machine ? t("planView.waitToolsOn", { reason: why, machine: tools.machine, tools: list }) : t("planView.waitTools", { reason: why, tools: list });
+  if (tools.machine) return t("planView.waitToolsOn", { reason: why, machine: tools.machine, tools: list });
+  return tools.pinned ? t("planView.waitToolsPinned", { reason: why, tools: list }) : t("planView.waitTools", { reason: why, tools: list });
 }
 
 function Step({ step: s, n, after, live, tools: notes }: { step: PlanStep; n: number; after: (number | string)[]; live?: StepLive; tools?: StepTools }) {
@@ -183,7 +186,9 @@ function Step({ step: s, n, after, live, tools: notes }: { step: PlanStep; n: nu
   const lacking = new Set([...missing, ...dropped]);
   const toolLabel = (tool: string) =>
     missing.includes(tool)
-      ? notes?.machine ? t("planView.toolMissingOn", { tool, machine: notes.machine }) : t("planView.toolMissing", { tool })
+      ? notes?.machine
+        ? t("planView.toolMissingOn", { tool, machine: notes.machine })
+        : notes?.pinned ? t("planView.toolMissingPinned", { tool }) : t("planView.toolMissing", { tool })
       : t("planView.toolDropped", { tool });
   const waiting = live?.state === "WAITING";
   return (

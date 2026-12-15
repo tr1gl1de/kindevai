@@ -57,6 +57,9 @@ without root:
   expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
   direct fallback.
 - **Permission bypass** (`--dangerously-skip-permissions` and the like) is granted **only** inside a verified sandbox.
+- **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
+  base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
+  bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.
 
 !!! warning "Without the sandbox"
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what

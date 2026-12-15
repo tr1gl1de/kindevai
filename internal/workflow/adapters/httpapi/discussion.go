@@ -48,6 +48,9 @@ type LimitsView struct {
 	MaxMessagesPerPlan int   `json:"maxMessagesPerPlan"`
 	MaxMessagesPerHour int   `json:"maxMessagesPerHour"`
 	AnswerTimeoutSec   int64 `json:"answerTimeoutSec"`
+	// The task chat's per-answer cap (KIN-417); 0 or absent in a PUT keeps the stored value.
+	ChatAnswerTimeoutSec int64 `json:"chatAnswerTimeoutSec"`
+	ChatAnswerTokens     int   `json:"chatAnswerTokens"`
 }
 
 // ThreadView is GET /api/tasks/{id}/discussion.
@@ -99,7 +102,8 @@ func messageView(m domain.DiscussionMessage) MessageView {
 
 func limitsView(l domain.DiscussionLimits) LimitsView {
 	return LimitsView{MaxMessageChars: l.MaxMessageChars, MaxMessagesPerPlan: l.MaxMessagesPerPlan,
-		MaxMessagesPerHour: l.MaxMessagesPerHour, AnswerTimeoutSec: int64(l.AnswerTimeout / time.Second)}
+		MaxMessagesPerHour: l.MaxMessagesPerHour, AnswerTimeoutSec: int64(l.AnswerTimeout / time.Second),
+		ChatAnswerTimeoutSec: int64(l.ChatAnswerTimeout / time.Second), ChatAnswerTokens: l.ChatAnswerTokens}
 }
 
 func (h *Handler) registerDiscussion(mux *http.ServeMux) {
@@ -225,9 +229,16 @@ func (h *Handler) setLimits(w http.ResponseWriter, r *http.Request) {
 	if req.AnswerTimeoutSec < 0 || req.AnswerTimeoutSec > 24*3600 {
 		req.AnswerTimeoutSec = 0 // out of range (and no overflow): refused by the validation
 	}
+	if req.ChatAnswerTimeoutSec < 0 || req.ChatAnswerTimeoutSec > 24*3600 {
+		req.ChatAnswerTimeoutSec = 1 // out of range (and no overflow): refused by the validation (0 would keep the stored one)
+	}
+	if req.ChatAnswerTokens < 0 {
+		req.ChatAnswerTokens = 1
+	}
 	l, err := h.Service.SetDiscussionLimits(r.Context(), p, domain.DiscussionLimits{MaxMessageChars: req.MaxMessageChars,
 		MaxMessagesPerPlan: req.MaxMessagesPerPlan, MaxMessagesPerHour: req.MaxMessagesPerHour,
-		AnswerTimeout: time.Duration(req.AnswerTimeoutSec) * time.Second})
+		AnswerTimeout:     time.Duration(req.AnswerTimeoutSec) * time.Second,
+		ChatAnswerTimeout: time.Duration(req.ChatAnswerTimeoutSec) * time.Second, ChatAnswerTokens: req.ChatAnswerTokens})
 	if err != nil {
 		h.discussionFail(w, err)
 		return

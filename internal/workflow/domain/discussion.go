@@ -258,11 +258,15 @@ type DiscussionLimits struct {
 	MaxMessagesPerPlan int           // user messages of one task's discussion
 	MaxMessagesPerHour int           // user messages of one user per hour, over all tasks
 	AnswerTimeout      time.Duration // a turn without an answer after this FAILS (it may be sent again)
+	// The per-answer cap of the task chat (KIN-417): its CLI's wall time and tokens; past either the turn FAILS.
+	ChatAnswerTimeout time.Duration
+	ChatAnswerTokens  int
 }
 
 // DefaultDiscussionLimits are the KIN-43 defaults.
 func DefaultDiscussionLimits() DiscussionLimits {
-	return DiscussionLimits{MaxMessageChars: 4000, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 30, AnswerTimeout: 10 * time.Minute}
+	return DiscussionLimits{MaxMessageChars: 4000, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 30, AnswerTimeout: 10 * time.Minute,
+		ChatAnswerTimeout: DefaultChatAnswerTimeout, ChatAnswerTokens: DefaultChatAnswerTokens}
 }
 
 // Validate checks the limits' ranges.
@@ -276,6 +280,10 @@ func (l DiscussionLimits) Validate() error {
 		return invalid("maxMessagesPerHour", "out_of_range")
 	case l.AnswerTimeout < minAnswerTimeout || l.AnswerTimeout > maxAnswerTimeout:
 		return invalid("answerTimeout", "out_of_range")
+	case l.ChatAnswerTimeout < minAnswerTimeout || l.ChatAnswerTimeout > maxAnswerTimeout:
+		return invalid("chatAnswerTimeout", "out_of_range")
+	case l.ChatAnswerTokens < MinChatAnswerTokens || l.ChatAnswerTokens > MaxChatAnswerTokens:
+		return invalid("chatAnswerTokens", "out_of_range")
 	}
 	return nil
 }

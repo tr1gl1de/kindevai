@@ -17,10 +17,16 @@ import (
 const manifestCode = "a180b1a3d263c81bc6441d7b990bae27d4c10679"
 
 // The manifest asks for what installation tokens request: a permission added to one place only would break every token.
+// Commit statuses (KIN-436) have tokens of their own, so an App installed before it asked for them keeps working.
 func TestManifestPermissionsMatchTheTokens(t *testing.T) {
 	t.Parallel()
-	if !maps.Equal(domain.AppPermissions, github.TokenPermissions) {
-		t.Fatalf("manifest %v, tokens %v", domain.AppPermissions, github.TokenPermissions)
+	all := maps.Clone(github.TokenPermissions)
+	maps.Copy(all, github.StatusTokenPermissions)
+	if !maps.Equal(domain.AppPermissions, all) {
+		t.Fatalf("manifest %v, tokens %v", domain.AppPermissions, all)
+	}
+	if _, ok := github.TokenPermissions["statuses"]; ok {
+		t.Fatal("every token would fail on an App installed without commit statuses")
 	}
 	if github.RunnerTokenPermissions[domain.AdministrationPermission] != "write" {
 		t.Fatal("runner tokens need administration")

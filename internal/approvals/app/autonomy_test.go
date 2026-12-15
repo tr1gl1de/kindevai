@@ -479,3 +479,46 @@ func TestPlanTextNeverImpliesAutonomy(t *testing.T) {
 		t.Error("an autonomy event without the Owner")
 	}
 }
+
+// KIN-436: of a plan over several repositories the strictest decides: one that requires CI requires it of the task.
+func TestRequireCIOfOneRepositoryHoldsForThePlan(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: dev,
+		Repositories: map[string]domain.Autonomy{"web": {Start: true, Merge: true, RequireCI: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	plan := snapshot(domain.RiskL2, "docs")
+	plan.Steps = append(plan.Steps, domain.StepSnapshot{Key: "frontend", Title: "Web", Repository: "web"})
+	e.submit(t, 1, plan)
+	v, err := e.svc.TaskAutonomy(t.Context(), owner, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.InForce.RequireCI || !v.InForce.Start || !v.InForce.Merge {
+		t.Fatalf("in force %+v", v.InForce.Autonomy)
+	}
+	only := snapshot(domain.RiskL2, "docs") // api alone: the project's value
+	e.submit(t, 2, only)
+	if v, err = e.svc.TaskAutonomy(t.Context(), owner, "t1"); err != nil || v.InForce.RequireCI {
+		t.Fatalf("api alone: %+v %v", v.InForce.Autonomy, err)
+	}
+}
+
+// KIN-436, owner's intent: "if there are no CI checks, the agent merges by itself". A project that never saved an
+// autonomy setting merges an L0 plan by the risk policy, and a repository without CI no longer holds it.
+func TestL0MergeWithoutSavedSettingMergesWithoutCI(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL0, "README.md"))
+	if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+		t.Fatalf("merge %+v", g)
+	}
+	by, ok, err := e.svc.MayMergeWithoutCI(t.Context(), "t1", "api")
+	if err != nil || !ok || by.By != "" {
+		t.Fatalf("without CI: %+v %v %v", by, ok, err)
+	}
+	if len(e.store.projects) != 0 {
+		t.Error("a setting was stored")
+	}
+}

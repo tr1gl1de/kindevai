@@ -78,6 +78,9 @@ type GitHubAPI interface {
 	// CreateBranch creates branch at the head of the repository's default branch; a branch that exists is left as it is
 	// (KIN-308).
 	CreateBranch(ctx context.Context, tok domain.Secret, owner, name, branch string) domain.BranchCreation
+	// StatusToken is InstallationToken with permission to read commit statuses only (KIN-436); an App installed before
+	// it asked for that permission gets domain.ErrGitHubPermissionMissing.
+	StatusToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// ReadToken is InstallationToken with permission to read the repository's contents only (KIN-329).
@@ -90,6 +93,8 @@ type GitHubAPI interface {
 	// CheckRuns lists a commit's latest check runs; PullRequest reads one; MergePullRequest merges it into base
 	// (merge commit) only while its head is sha: domain.ErrHeadMoved, domain.ErrNotMergeable (KIN-37).
 	CheckRuns(ctx context.Context, tok domain.Secret, owner, name, sha string) (runs []domain.CheckRun, total int, err error)
+	// CombinedStatus is the commit's combined legacy status (KIN-436).
+	CombinedStatus(ctx context.Context, tok domain.Secret, owner, name, sha string) (domain.CommitStatus, error)
 	PullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int) (domain.PullRequestState, error)
 	// HasWorkflows reports GitHub Actions workflow files on branch (KIN-291).
 	HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error)
@@ -816,10 +821,40 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 	}
 	res := CIResult{}
 	res.State, res.Detail = domain.CombineChecks(runs, total)
+	if res.State == domain.CIStateNone {
+		// KIN-436: no check run is not yet "no CI": a CI that reports commit statuses only is CI too. An App installed
+		// before it asked for "statuses: read" cannot tell; the pull request's mergeable state ("unstable") still holds
+		// a merge without CI there.
+		st, err := s.commitStatus(ctx, projectID, repository, r.Owner, r.Name, sha)
+		if errors.Is(err, domain.ErrGitHubPermissionMissing) || errors.Is(err, domain.ErrGitHubForbidden) {
+			return res, nil
+		}
+		if err != nil {
+			return CIResult{}, err
+		}
+		res.State, res.Detail = domain.CombineStatus(st)
+		return res, nil
+	}
 	if res.State == domain.CIStateFailed {
 		res.Output = domain.FailedOutput(runs)
 	}
 	return res, nil
+}
+
+// commitStatus reads the head's combined commit status with a token that may read statuses only.
+func (s *GitHubService) commitStatus(ctx context.Context, projectID, repository, owner, name, sha string) (domain.CommitStatus, error) {
+	r, err := s.Store.RepositoryByFullName(ctx, repository)
+	if err != nil {
+		return domain.CommitStatus{}, err
+	}
+	if r.ProjectID != projectID {
+		return domain.CommitStatus{}, domain.ErrNotFound
+	}
+	tok, err := s.repositoryToken(ctx, r, s.API.StatusToken)
+	if err != nil {
+		return domain.CommitStatus{}, err
+	}
+	return s.API.CombinedStatus(ctx, tok, owner, name, sha)
 }
 
 // PullRequestCheck is GitHub's own view of a pull request before a merge nobody approved (KIN-291): Clean means
@@ -828,8 +863,9 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 // the integration branch, which the pull request cannot change, has check runs on its tip or GitHub Actions workflows.
 type PullRequestCheck struct {
 	Clean, NotGreen, Unknown, HasCI bool
-	// Conflict with the base; Blocked by a rule (a required review or check, a branch behind its base); Merged by somebody.
-	Conflict, Blocked, Merged bool
+	// Conflict with the base; Blocked by a rule (a required review or check that has not passed); Behind its base where
+	// the repository wants it up to date, or a Draft (KIN-436); Merged by somebody.
+	Conflict, Blocked, Behind, Draft, Merged bool
 }
 
 // CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
@@ -852,7 +888,7 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
 		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == "",
 		Conflict: pr.MergeableState == "dirty", Merged: pr.Merged,
-		Blocked: pr.MergeableState == "blocked" || pr.MergeableState == "behind" || pr.MergeableState == "draft"}
+		Blocked: pr.MergeableState == "blocked", Behind: pr.MergeableState == "behind", Draft: pr.MergeableState == "draft"}
 	base := r.IntegrationBranch
 	if base == "" {
 		base = domain.DefaultIntegrationBranch

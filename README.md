@@ -694,8 +694,8 @@ ai-runner fingerprint                                    # compare with the runn
   checks". A repository without any CI is merged like after green CI once the merge is allowed (see agent autonomy
   below); with **Require CI** on, after 30 minutes without a check the task is BLOCKED (reason `ci`). On a task blocked on CI the Owner or a project admin can **Resume** (`POST /api/tasks/{id}/resume`: CI is
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
-  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
-  are not read: CI must report check runs (GitHub Actions does).
+  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. A head without check
+  runs is judged by its commit statuses (KIN-436, with the App's *Commit statuses: read*): any status means CI is there.
 - Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
   step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
   approval, merge into dev without approval, pull request into main, **Require CI**); a repository may differ and the strictest one decides for a task
@@ -930,6 +930,7 @@ go into the encrypted vault and are write-only. Minimal App permissions — gran
 | Contents | read and write |
 | Pull requests | read and write |
 | Checks | read |
+| Commit statuses | read — tells a CI that reports commit statuses only from no CI (KIN-436); an App without it still works |
 | Metadata | read |
 | Administration | read and write — **only** if the platform deploys GitHub Actions runners ([Operating GitHub runners](#operating-github-runners)) |
 
@@ -1273,7 +1274,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 2. Webhook: **Active**, URL `https://ai.example.com/api/webhooks/github` and a random webhook secret of 16+ characters.
    Keep the secret: you enter it again in step 9.
 3. Repository permissions: only those listed in [GitHub App](#github-app) (Contents and Pull requests read and write,
-   Checks and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
+   Checks, Commit statuses and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
 4. Subscribe to the events **Push**, **Pull request**, **Check suite** and **Check run**.
 5. Leave **Only on this account** selected and click **Create GitHub App**.
 6. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
@@ -1286,8 +1287,8 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
    App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
-    `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
-    on pull requests (GitHub Actions does; legacy commit statuses are not read). A repository without any CI is
+    `main`/`master`. Add the test command (e.g. `make test`). CI reports **check runs** on pull requests
+    (GitHub Actions does) or commit statuses (read only where there is no check run, KIN-436). A repository without any CI is
     merged after 3 minutes unless the project's autonomy requires CI; then the task is BLOCKED (reason `ci`) after 30 minutes.
     Click **Refresh**: the App must show as installed.
 

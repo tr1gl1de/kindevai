@@ -41,7 +41,8 @@ func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.Pro
 	return out, rows.Err()
 }
 
-// SaveAutonomy replaces the project's autonomy settings.
+// SaveAutonomy replaces the project's autonomy settings. merge_without_ci is legacy and write-only (KIN-436): it gets
+// NOT require_ci so that a rollback to a binary before migration 0094 keeps the Owner's choice; nothing reads it.
 func (r *Repository) SaveAutonomy(ctx context.Context, projectID string, a domain.ProjectAutonomy) error {
 	if _, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM agent_autonomy WHERE project_id = ?`, projectID); err != nil {
 		return err

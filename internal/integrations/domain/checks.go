@@ -26,6 +26,26 @@ const (
 	CIStateNone = "none"
 )
 
+// CommitStatus is a commit's combined status (the legacy Statuses API, KIN-436): State success | pending | failure |
+// error, Total how many statuses there are (0: none, whatever State says).
+type CommitStatus struct {
+	State string
+	Total int
+}
+
+// CombineStatus is the CI state of a head that has no check runs: its commit statuses, or CIStateNone without any.
+func CombineStatus(s CommitStatus) (state, detail string) {
+	switch {
+	case s.Total == 0:
+		return CIStateNone, ""
+	case s.State == "success":
+		return CIStatePassed, ""
+	case s.State == "failure" || s.State == "error":
+		return CIStateFailed, "failed commit statuses"
+	}
+	return CIStatePending, ""
+}
+
 // CheckRun is one check run on a commit as GitHub reports it; Title and Summary are its output (KIN-106,
 // untrusted text written by the CI).
 type CheckRun struct {

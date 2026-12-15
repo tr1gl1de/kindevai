@@ -113,10 +113,13 @@ func TestARequiredCheckThatNeverReportsHoldsTheMergeWithAReason(t *testing.T) {
 	for name, tc := range map[string]struct {
 		check PullRequestCheck
 		want  string
+		code  string
 	}{
-		"required check":         {PullRequestCheck{Blocked: true}, "required check"},
-		"workflows on the base":  {PullRequestCheck{Clean: true, HasCI: true}, "does have CI"},
-		"a commit status is red": {PullRequestCheck{NotGreen: true}, "not green"},
+		"required check":         {PullRequestCheck{Blocked: true}, "required check", ReasonRequiredMissing},
+		"behind its base":        {PullRequestCheck{Behind: true}, "behind", ReasonBranchBehind},
+		"draft":                  {PullRequestCheck{Draft: true}, "draft", ReasonDraft},
+		"workflows on the base":  {PullRequestCheck{Clean: true, HasCI: true}, "does have CI", ReasonHasCI},
+		"a commit status is red": {PullRequestCheck{NotGreen: true}, "not green", ReasonStatusNotGreen},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -133,6 +136,9 @@ func TestARequiredCheckThatNeverReportsHoldsTheMergeWithAReason(t *testing.T) {
 			}
 			if !strings.Contains(tk.Reason.Detail, tc.want) {
 				t.Errorf("the reason does not say why: %s", tk.Reason.Detail)
+			}
+			if h, ok := e.auditEntry(KindCIMissing); !ok || h.Details["reasonCode"] != tc.code {
+				t.Errorf("audit %+v, want reason code %s", h, tc.code)
 			}
 		})
 	}
@@ -211,5 +217,37 @@ func TestANewPushStartsTheWindowAgain(t *testing.T) {
 	a.RecordNoChecks("h2", t0.Add(2*time.Minute))
 	if got := a.NoChecksFor(t0.Add(3 * time.Minute)); got != time.Minute {
 		t.Fatalf("the window of h2 is %s old", got)
+	}
+}
+
+// KIN-436: a waiver decided on h1 is not carried to h2. The new head waits its own window, and nothing is merged
+// on the strength of h1's decision.
+func TestAPushAfterTheWaiverStartsOver(t *testing.T) {
+	t.Parallel()
+	e := noCIDefaultEnv()
+	e.gate.approved = false // the waiver is decided, the merge waits for the Owner
+	task, _ := e.opened(t)
+	e.ci.set("h1", noChecks())
+	e.reconcile(t)
+	e.clock.Add(domain.NoCIMergeAfter)
+	e.reconcile(t)
+	a := e.artifact(t, task.ID)
+	if a.CIWaivedHead != "h1" || !a.CIWaivedByPolicy {
+		t.Fatalf("no waiver on h1: %+v", a)
+	}
+	a.HeadSHA = "h2" // a fix pushed meanwhile
+	if err := e.svc.ChangeSets.SaveArtifact(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	e.ci.set("h2", noChecks())
+	e.gate.set(true)
+	e.clock.Add(time.Minute)
+	e.reconcile(t)
+	a = e.artifact(t, task.ID)
+	if a.CIWaivedOnHead() || a.CIWaivedHead == "h1" || len(e.ci.merged()) != 0 {
+		t.Fatalf("h1's waiver carried to h2: %+v merges %v", a, e.ci.merged())
+	}
+	if got := a.NoChecksFor(e.clock.Now()); got != 0 {
+		t.Fatalf("h2's window did not start over: %s", got)
 	}
 }

@@ -32,8 +32,6 @@ type AutonomySwitches struct {
 	ReleasePR bool `json:"releasePr"`
 }
 
-func (s AutonomySwitches) domain() domain.Autonomy { return domain.Autonomy(s) }
-
 // AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
 type AutonomySettingView struct {
 	AutonomySwitches
@@ -74,13 +72,34 @@ type ProjectAutonomyView struct {
 	CanEdit     bool           `json:"canEdit"`
 }
 
+// AutonomySwitchesInput are the switches as PUT takes them. MergeWithoutCI is the switch before KIN-436, deprecated:
+// a page loaded before the update sends it, and without requireCi it stands for requireCi = !mergeWithoutCi.
+type AutonomySwitchesInput struct {
+	Start          bool  `json:"start"`
+	Merge          bool  `json:"merge"`
+	RequireCI      *bool `json:"requireCi"`
+	MergeWithoutCI *bool `json:"mergeWithoutCi"` // Deprecated: KIN-436, use requireCi.
+	ReleasePR      bool  `json:"releasePr"`
+}
+
+func (s AutonomySwitchesInput) domain() domain.Autonomy {
+	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR}
+	switch {
+	case s.RequireCI != nil:
+		a.RequireCI = *s.RequireCI
+	case s.MergeWithoutCI != nil:
+		a.RequireCI = !*s.MergeWithoutCI
+	}
+	return a
+}
+
 // AutonomyRequest is the body of PUT /api/projects/{id}/autonomy: it replaces the whole setting. A repository
 // without own switches follows the project; acknowledged lists the warnings the Owner confirmed.
 type AutonomyRequest struct {
-	Project      AutonomySwitches            `json:"project"`
-	Repositories map[string]AutonomySwitches `json:"repositories"`
-	Acknowledged []string                    `json:"acknowledged"`
-	MemberTasks  *bool                       `json:"memberTasks"` // left out: unchanged
+	Project      AutonomySwitchesInput            `json:"project"`
+	Repositories map[string]AutonomySwitchesInput `json:"repositories"`
+	Acknowledged []string                         `json:"acknowledged"`
+	MemberTasks  *bool                            `json:"memberTasks"` // left out: unchanged
 }
 
 // PauseRequest is the body of PUT /api/projects/{id}/autonomy/pause.

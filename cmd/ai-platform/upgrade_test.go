@@ -180,6 +180,9 @@ func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 		t.Fatalf("seed: %v", before)
 	}
 	delete(before, "network_state") // KIN-289 raises the configuration revision, so that every runner gets its decision
+	// KIN-436 adds one audit entry per project whose merges without CI change; the old ones stay (checked below).
+	auditBefore := before["audit_events"]
+	delete(before, "audit_events")
 
 	start := func() (backup string, all map[string]string) {
 		t.Helper()
@@ -193,7 +196,16 @@ func TestUpgradeFromV010KeepsEverything(t *testing.T) {
 			}
 		}()
 		kept, _ := tableDump(t, inst.DB, columns)
+		delete(kept, "audit_events")
 		sameTables(t, "after the upgrade", before, kept)
+		var old, notes, projects int
+		if err := inst.DB.QueryRowContext(ctx, `SELECT
+			(SELECT count(*) FROM audit_events WHERE kind != 'autonomy.ci_default_changed'),
+			(SELECT count(*) FROM audit_events WHERE kind = 'autonomy.ci_default_changed'),
+			(SELECT count(*) FROM projects)`).Scan(&old, &notes, &projects); err != nil ||
+			!strings.HasPrefix(auditBefore, fmt.Sprintf("%d rows", old)) || notes != projects {
+			t.Fatalf("audit: %d old (%s before), %d notes for %d projects, %v", old, auditBefore, notes, projects, err)
+		}
 		var bad int
 		if err := inst.DB.QueryRowContext(ctx, `SELECT
 			(SELECT count(*) FROM tasks t WHERE t.project_id != 'yt' AND NOT EXISTS (SELECT 1 FROM tracker_issues i

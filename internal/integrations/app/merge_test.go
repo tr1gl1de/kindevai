@@ -17,6 +17,13 @@ func (g *githubAPI) CheckRuns(_ context.Context, tok domain.Secret, owner, name,
 	return g.runs, len(g.runs), nil
 }
 
+func (g *githubAPI) CombinedStatus(_ context.Context, _ domain.Secret, owner, name, sha string) (domain.CommitStatus, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "status "+owner+"/"+name+" "+sha)
+	return g.status, nil
+}
+
 func (g *githubAPI) HasWorkflows(_ context.Context, _ domain.Secret, _, _, branch string) (bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -105,6 +112,35 @@ func TestCIStatusAndMergeOfAPlatformPullRequest(t *testing.T) {
 		res.Detail != "failed checks: test (failure)" || res.Output != "### test (failure): 1 failed\nFAIL x" {
 		t.Fatalf("CI %+v %v", res, err)
 	}
+	// KIN-436: commit statuses count as CI only where no check run is: then the head is not "no CI".
+	e.api.runs = nil
+	for _, c := range []struct {
+		status domain.CommitStatus
+		want   string
+	}{
+		{domain.CommitStatus{}, domain.CIStateNone},
+		{domain.CommitStatus{State: "pending", Total: 1}, domain.CIStatePending},
+		{domain.CommitStatus{State: "success", Total: 2}, domain.CIStatePassed},
+		{domain.CommitStatus{State: "failure", Total: 1}, domain.CIStateFailed},
+		{domain.CommitStatus{State: "error", Total: 1}, domain.CIStateFailed},
+	} {
+		e.api.status = c.status
+		if res, err := e.gh.CIStatus(ctx, "p1", "acme/api", "h1"); err != nil || res.State != c.want ||
+			c.want == domain.CIStateFailed && res.Detail != "failed commit statuses" {
+			t.Fatalf("status %+v: CI %+v %v, want %s", c.status, res, err, c.want)
+		}
+	}
+	// An App installed before it asked for commit statuses cannot read them: no check run stays "none", and the pull
+	// request's own state (a status that is not green makes it "unstable") still holds a merge without CI.
+	e.api.status, e.api.statusTokenErr = domain.CommitStatus{State: "pending", Total: 1}, domain.ErrGitHubPermissionMissing
+	if res, err := e.gh.CIStatus(ctx, "p1", "acme/api", "h1"); err != nil || res.State != domain.CIStateNone {
+		t.Fatalf("without the permission: CI %+v %v", res, err)
+	}
+	e.api.statusTokenErr = errors.New("GitHub is down")
+	if _, err := e.gh.CIStatus(ctx, "p1", "acme/api", "h1"); err == nil {
+		t.Fatal("another failure must be retried, not taken for no CI")
+	}
+	e.api.statusTokenErr = nil
 	if _, err := e.gh.CIStatus(ctx, "p2", "acme/api", "h1"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("another project's repository: %v", err)
 	}
@@ -167,7 +203,7 @@ func TestCheckPullRequest(t *testing.T) {
 	in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
 	for state, want := range map[string]app.PullRequestCheck{
 		"clean": {Clean: true}, "has_hooks": {Clean: true}, "unstable": {NotGreen: true},
-		"blocked": {Blocked: true}, "behind": {Blocked: true}, "draft": {Blocked: true}, "dirty": {Conflict: true},
+		"blocked": {Blocked: true}, "behind": {Behind: true}, "draft": {Draft: true}, "dirty": {Conflict: true},
 		"unknown": {Unknown: true}, "": {Unknown: true},
 	} {
 		e.api.pr = domain.PullRequestState{Number: 9, HeadSHA: "h1", MergeableState: state}

@@ -29,6 +29,9 @@ const (
 	KindAutonomyMerged          = "autonomy.merged"
 	KindAutonomyMergedWithoutCI = "autonomy.merged_without_ci"
 	KindAutonomyReleasePR       = "autonomy.release_pr"
+	// KindAutonomyCIDefaultChanged is written once per project by migration 0094 (KIN-436): a repository without CI
+	// checks is merged from now on; details requireCi names the scopes that keep requiring CI.
+	KindAutonomyCIDefaultChanged = "autonomy.ci_default_changed"
 )
 
 // NoCIChecksConfigured is why a merge did not wait for CI (KIN-436): the repository has no CI checks at all.

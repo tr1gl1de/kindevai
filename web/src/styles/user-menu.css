@@ -83,6 +83,10 @@
   text-decoration: none;
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
+/* KIN-401: no icon of its own (it is no place of the app); its words line up with those of the items that have one. */
+.user-menu-shell {
+  padding-inline-start: calc(var(--space-8) + var(--space-32)); /* the 20 px icon and its gap of 12 */
+}
 .user-menu-item:hover {
   background: var(--bg);
 }

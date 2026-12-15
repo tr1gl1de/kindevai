@@ -1,9 +1,8 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router";
-import { useMockControls } from "../demo/api";
 
-// KIN-391: the hybrid shell (KIN-372) stays behind a development flag until it has passed the browser walk (KIN-396).
-// `?shell=ide` turns it on in this browser, `?shell=classic` off. A production build ignores it unless it serves the demo.
+// KIN-391: the hybrid shell (KIN-372). KIN-401: an opt-in preview in every build, the classic shell by default. `?shell=ide`
+// (or "Try the new view" in the user menu) turns it on in this browser, `?shell=classic` ("Back to the old view") off.
 const KEY = "kindevai.shell";
 
 function stored(): boolean {
@@ -14,9 +13,8 @@ function stored(): boolean {
   }
 }
 
-/** Whether to show the workbench: chosen in this browser, in a development build or the demo. */
+/** Whether this browser chose the workbench. */
 export function useWorkbenchFlag(): boolean {
-  const allowed = useMockControls();
   const { search } = useLocation();
   const asked = new URLSearchParams(search).get("shell");
   useEffect(() => {
@@ -28,5 +26,12 @@ export function useWorkbenchFlag(): boolean {
       // storage blocked: the choice lasts while the address carries it
     }
   }, [asked]);
-  return allowed && (asked === "ide" || (asked !== "classic" && stored()));
+  return asked === "ide" || (asked !== "classic" && stored());
+}
+
+/** The address of this page in the other shell: its query (filters, a new task's form) and hash (a tab) stay. */
+export function otherShell(at: { pathname: string; search: string; hash: string }, ide: boolean) {
+  const q = new URLSearchParams(at.search);
+  q.set("shell", ide ? "classic" : "ide");
+  return { pathname: at.pathname, search: `?${q.toString()}`, hash: at.hash };
 }

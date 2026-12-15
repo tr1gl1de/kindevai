@@ -57,14 +57,51 @@ describe("workbench (KIN-391)", () => {
     await expectAccessible(container);
   });
 
-  it("is ignored by a production build that does not serve the demo", async () => {
+  // KIN-401: the new view is an opt-in preview of every build, chosen from the user menu and left the same way.
+  it("is offered in the user menu of a production build, stays chosen, and the way back is in view", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
-    localStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
+    const user = userEvent.setup();
     await renderApp("/");
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /User menu/ }));
+    await user.click(screen.getByRole("link", { name: "Try the new view" }));
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /User menu/ }));
+    expect(screen.getByRole("link", { name: "Try the new view" })).toBeInTheDocument();
+  });
+
+  it("keeps the page's query and hash when switching", async () => {
+    vi.mocked(devBuild).mockReturnValue(false);
+    restore = stubViewport(1440);
+    signedIn();
+    const user = userEvent.setup();
+    await renderApp("/tasks?state=RUNNING#top");
+    await user.click(await screen.findByRole("button", { name: /User menu/ }));
+    const link = screen.getByRole("link", { name: "Try the new view" });
+    expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
+  });
+
+  it("follows ?shell=ide in a production build too", async () => {
+    vi.mocked(devBuild).mockReturnValue(false);
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/?shell=ide");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+  });
+
+  it("leads the talk's address to the task in the classic view", async () => {
+    vi.mocked(devBuild).mockReturnValue(false);
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/tasks/t1/talk");
+    expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });
 
   it("keeps the classic shell on phones", async () => {

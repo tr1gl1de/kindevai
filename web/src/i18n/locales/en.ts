@@ -127,6 +127,8 @@ export const en = {
     theme_system: "System",
     theme_light: "Light",
     theme_dark: "Dark",
+    newView: "Try the new view",
+    oldView: "Back to the old view",
   },
   workspace: {
     treeLabel: "Projects and tasks",

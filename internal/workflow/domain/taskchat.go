@@ -114,13 +114,24 @@ func (c *ChatTurn) end(s ChatTurnState, now time.Time) {
 	c.State, c.EndedAt, c.UpdatedAt = s, &at, now
 }
 
-// Start records the runner and CLI that answer it under fence: QUEUED → RUNNING.
-func (c *ChatTurn) Start(runnerID, agent string, fence int64, now time.Time) error {
+// Start records the runner and CLI that answer it under the next fencing token: QUEUED → RUNNING. Every dispatch
+// gets its own token, so whatever an earlier assignment of the turn reports is stale (KIN-419).
+func (c *ChatTurn) Start(runnerID, agent string, now time.Time) error {
 	if err := c.need(ChatQueued); err != nil {
 		return err
 	}
 	at := now
-	c.State, c.RunnerID, c.Agent, c.Fence, c.StartedAt, c.UpdatedAt = ChatRunning, runnerID, agent, fence, &at, now
+	c.State, c.RunnerID, c.Agent, c.Fence, c.StartedAt, c.UpdatedAt = ChatRunning, runnerID, agent, c.Fence+1, &at, now
+	return nil
+}
+
+// Requeue returns a RUNNING turn whose CLI never ran to the queue (the runner could not verify its network sandbox,
+// or the CLI is at its usage limit): RUNNING → QUEUED. The fence stays; the next Start moves past it.
+func (c *ChatTurn) Requeue(now time.Time) error {
+	if err := c.need(ChatRunning); err != nil {
+		return err
+	}
+	c.State, c.RunnerID, c.Agent, c.StartedAt, c.UpdatedAt = ChatQueued, "", "", nil, now
 	return nil
 }
 
@@ -195,6 +206,10 @@ func ChatWaitFor(online int, chain bool, why Reason) ChatWait {
 const (
 	DefaultChatAnswerTimeout = 5 * time.Minute
 	DefaultChatAnswerTokens  = 200_000
-	MinChatAnswerTokens      = 1000
-	MaxChatAnswerTokens      = 5_000_000
+	// A QUEUED turn no runner took within the queue timeout FAILS with its wait reason (KIN-419: default 1 hour).
+	DefaultChatQueueTimeout = time.Hour
+	MinChatQueueTimeout     = 5 * time.Minute
+	MaxChatQueueTimeout     = 7 * 24 * time.Hour
+	MinChatAnswerTokens     = 1000
+	MaxChatAnswerTokens     = 5_000_000
 )

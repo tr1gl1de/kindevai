@@ -76,3 +76,29 @@ func TestAttemptLogLatestOfKind(t *testing.T) {
 		t.Fatalf("fence 2 prepared %v %v", ok, err)
 	}
 }
+
+// KIN-419 review: the task chat reads the END of a long log (more than 4000 events), with its final failure.
+func TestAttemptLogTailReadsTheNewestEvents(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	const n = 4200
+	for seq := int64(1); seq <= n; seq++ {
+		kind, body := "execution.output", []byte(`{"stream":"stdout","offset":0,"data":"line\n"}`)
+		if seq == n {
+			kind, body = "execution.failed", []byte(`{"reason":"tests failed"}`)
+		}
+		if err := r.RecordEvent(ctx, domain.AttemptEvent{RunnerID: "r1", Step: "s1", Fence: 1, AttemptSeq: seq, Kind: kind,
+			Body: body, Outcome: domain.OutcomeApplied, RunnerAt: t0, ReceivedAt: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.RecordEvent(ctx, domain.AttemptEvent{RunnerID: "r2", Step: "s1", Fence: 1, AttemptSeq: n + 1, Kind: "execution.output",
+		Outcome: domain.OutcomeRejected, RunnerAt: t0, ReceivedAt: t0}); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := app.AttemptLog{Repo: r}.Tail(ctx, "s1", 1, 300)
+	if err != nil || len(evs) != 300 || evs[0].AttemptSeq != n-299 || evs[299].AttemptSeq != n || evs[299].Kind != "execution.failed" {
+		t.Fatalf("tail %d %v", len(evs), err)
+	}
+}

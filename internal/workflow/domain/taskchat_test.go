@@ -49,11 +49,11 @@ func TestChatTurnLifecycle(t *testing.T) {
 	if _, err := turn.Retry("c2", "u1", chatAt); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("a queued turn is not sent again: %v", err)
 	}
-	if err := turn.Start("r1", "claude", 7, chatAt.Add(time.Second)); err != nil || turn.State != ChatRunning ||
-		turn.RunnerID != "r1" || turn.Agent != "claude" || turn.Fence != 7 || turn.StartedAt == nil {
+	if err := turn.Start("r1", "claude", chatAt.Add(time.Second)); err != nil || turn.State != ChatRunning ||
+		turn.RunnerID != "r1" || turn.Agent != "claude" || turn.Fence != 1 || turn.StartedAt == nil {
 		t.Fatalf("start: %+v %v", turn, err)
 	}
-	if err := turn.Start("r2", "codex", 8, chatAt); !errors.Is(err, ErrInvalidTransition) {
+	if err := turn.Start("r2", "codex", chatAt); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("a running turn does not start again: %v", err)
 	}
 	if err := turn.Fail("  the answer took longer than 5m  ", chatAt.Add(time.Minute)); err != nil || turn.State != ChatFailed ||
@@ -67,7 +67,7 @@ func TestChatTurnLifecycle(t *testing.T) {
 	if err != nil || next.ID != "c2" || next.MessageID != "m1" || next.Number != 2 || next.State != ChatQueued || next.CreatedBy != "u2" {
 		t.Fatalf("retry: %+v %v", next, err)
 	}
-	if err := next.Start("r1", "claude", 9, chatAt); err != nil {
+	if err := next.Start("r1", "claude", chatAt); err != nil {
 		t.Fatal(err)
 	}
 	if err := next.Answer(chatAt.Add(3 * time.Minute)); err != nil || next.State != ChatAnswered || next.EndedAt == nil {
@@ -82,7 +82,7 @@ func TestChatTurnLifecycle(t *testing.T) {
 		t.Fatalf("cancel a queued turn: %+v %v", queued, err)
 	}
 	running := NewChatTurn("c5", q, "u1", 1, chatAt)
-	_ = running.Start("r1", "claude", 1, chatAt)
+	_ = running.Start("r1", "claude", chatAt)
 	if err := running.Cancel(chatAt); err != nil || running.State != ChatCancelled {
 		t.Fatalf("cancel a running turn: %+v %v", running, err)
 	}

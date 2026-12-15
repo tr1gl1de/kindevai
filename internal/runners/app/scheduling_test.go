@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
 
@@ -158,6 +159,29 @@ func TestCandidatesFollowANewCapabilityReport(t *testing.T) {
 	for _, tools := range [][]domain.Tool{{git}, {git, claude}, {git}} {
 		if got := report(tools...); slices.Contains(got, "claude") != (len(tools) == 2) {
 			t.Fatalf("reported %+v, candidate has %v", tools, got)
+		}
+	}
+}
+
+// KIN-419: a runner is a candidate for chat turns only once it advertised execution.assign.chat (KIN-418).
+func TestCandidatesTellWhoRunsChatTurns(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	ctx := t.Context()
+	r := f.approved(t, keyA)
+	for i, cmds := range [][]string{nil, protocol.LegacyCommands(), append(protocol.LegacyCommands(), protocol.CapabilityChat)} {
+		f.clock.add(40 * time.Second)
+		c, err := domain.NewCapabilities("linux", "amd64", false, false, []domain.Tool{{Name: "git"}}, f.clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.Commands = cmds
+		if err := errors.Join(f.tel.Heartbeat(ctx, r.ID, "s1"), f.tel.Capabilities(ctx, r.ID, "s1", c)); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.tel.Candidates(ctx, "p1", func(string) bool { return true })
+		if err != nil || len(got) != 1 || got[0].Chats != (i == 2) {
+			t.Fatalf("commands %v: candidates %+v, %v", cmds, got, err)
 		}
 	}
 }

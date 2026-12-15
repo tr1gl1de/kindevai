@@ -17,6 +17,7 @@ type Candidate struct {
 	StrictEgress     bool         // its strict egress sandbox verified (KIN-31)
 	ReadsOthers      bool         // its agent can copy a project's other repositories for reading (KIN-329)
 	Merges           bool         // its agent merges the integration branch for a conflict resolution (KIN-389)
+	Chats            bool         // its agent runs task chat turns read-only with a token cap (KIN-418)
 	EgressCheck      bool         // its agent implements the egress address check (KIN-289)
 	Disk             domain.Level // the highest level of its volumes (KIN-76: a fuller disk ranks lower)
 	MaxParallelSteps int          // its effective parallel-step limit (KIN-116: Owner's value capped by its flag); 0 = none
@@ -57,6 +58,7 @@ func (t *Telemetry) Candidates(ctx context.Context, projectID string, online fun
 			c.EgressCheck = protocol.SupportsCommand(p.Capabilities.Commands, protocol.CommandEgressCheck)
 			c.ReadsOthers = protocol.SupportsCommand(p.Capabilities.Commands, protocol.CapabilityReads)
 			c.Merges = protocol.SupportsCommand(p.Capabilities.Commands, protocol.CapabilityMerge)
+			c.Chats = protocol.SupportsCommand(p.Capabilities.Commands, protocol.CapabilityChat)
 			flag = p.Capabilities.MaxParallelSteps
 			for _, tool := range p.Capabilities.Tools {
 				c.Tools = append(c.Tools, tool.Name)

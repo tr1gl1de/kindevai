@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
@@ -72,7 +72,7 @@ const InboxLayout = page(() => import("../features/inbox/InboxLayout"), "InboxLa
 const InboxPage = page(() => import("../features/inbox/InboxPage"), "InboxPage");
 const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
-// KIN-391: the hybrid shell, behind a development flag until KIN-396; its own chunk, so the first visit does not carry it.
+// KIN-391: the hybrid shell, an opt-in preview (KIN-401); its own chunk, so the first visit does not carry it.
 const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
 const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
 const TalkScreen = page(() => import("../features/workbench/TalkScreen"), "TalkScreen"); // KIN-395: the talk as a screen
@@ -182,7 +182,8 @@ function Gate() {
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
               {/* The workbench has the talk in its right panel: there the address leads to the task. */}
-              {hybrid && <Route path="/tasks/:id/talk" element={<TalkRoute userId={me.data.id} />} />}
+              {/* KIN-401: the classic view has the task's page for the talk's address (a link kept from the preview). */}
+              <Route path="/tasks/:id/talk" element={hybrid ? <TalkRoute userId={me.data.id} /> : <TaskTalkAddress />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />
@@ -229,4 +230,10 @@ function Gate() {
       </PageMotion>
     </Shell>
   );
+}
+
+/** The talk's address in the classic view: the task's page, where its work is (KIN-401). */
+function TaskTalkAddress() {
+  const { id = "" } = useParams();
+  return <Navigate to={`/tasks/${encodeURIComponent(id)}`} replace />;
 }

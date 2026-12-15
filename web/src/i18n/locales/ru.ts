@@ -126,6 +126,8 @@ export const ru: Messages = {
     theme_system: "Как в системе",
     theme_light: "Светлая",
     theme_dark: "Тёмная",
+    newView: "Попробовать новый вид",
+    oldView: "Вернуть прежний вид",
   },
   workspace: {
     treeLabel: "Проекты и задачи",

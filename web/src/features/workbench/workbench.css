@@ -195,6 +195,10 @@
 .wb-status a {
   color: var(--text);
 }
+/* KIN-401: the way back to the old view, apart from the status links. */
+.wb-status a.wb-status-back {
+  margin-inline-start: auto;
+}
 
 /* KIN-392: the list of what goes on, variant B's groups. */
 .wb-views {

@@ -218,10 +218,11 @@ function Result({ review }: { review: Review }) {
       <MergeTogether prs={prs} />
       {verdicts.map(({ step, v }) => (
         <div key={step.key}>
+          {/* The verdict and how many remarks, never their text: it may quote code (owner, 15.12.2026). */}
           <p className="row">
             {step.title} <VerdictBadge verdict={v.verdict} />
+            {v.findings.length > 0 && <span className="muted">{t("approvals.findingsCount", { count: v.findings.length })}</span>}
           </p>
-          {v.summary && <p className="prewrap muted">{v.summary}</p>}
         </div>
       ))}
     </Part>

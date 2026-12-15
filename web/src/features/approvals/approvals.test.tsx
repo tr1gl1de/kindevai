@@ -242,27 +242,30 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals/a9");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
-    const files = screen.getByRole("list", { name: "Files beyond the approved scope" });
+    const files = screen.getByRole("list", { name: "Files beyond the approved scope", hidden: true });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
     expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
-  // KIN-277: what is approved stands before the button that approves it; hashes are in the details.
+  // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
+  // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности"],
-  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details) => {
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "2 files and folders", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "2 файла и папки", "1 новый"],
+  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);
     const request = await screen.findByRole("region", { name: title });
     const approve = within(request).getByRole("button", { name: button });
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
-    const list = within(request).getByRole("list", { name: files });
-    const facts = [within(request).getByText("Billing tables and API"), within(request).getByText(risk), within(request).getByText(why),
-      ...within(list).getAllByRole("listitem")];
-    expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["db/migrations", `internal/billing ${lng === "ru" ? "новое" : "new"}`]);
+    const fold = within(request).getAllByText(count)[0]!;
+    expect(within(fold).getByText(fresh)).toBeInTheDocument();
+    const list = within(request).getByRole("list", { name: files, hidden: true });
+    expect(within(list).getAllByRole("listitem", { hidden: true }).map((x) => x.textContent)).toEqual(["db/migrations", `internal/billing ${lng === "ru" ? "новое" : "new"}`]);
+    expect(fold.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const facts = [within(request).getByText("Billing tables and API"), within(request).getByText(risk), within(request).getByText(why)];
     for (const fact of facts) {
       expect(fact.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(fact.closest("details")).toBeNull(); // nothing of it is folded away
@@ -276,7 +279,8 @@ describe("approval center (owner)", () => {
     d.revision.plan.steps[0]!.scope = ["."];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
-    expect(within(await screen.findByRole("list", { name: "Files the plan may change in acme/api" })).getByText("The whole repository")).toBeInTheDocument();
+    const request = await screen.findByRole("region", { name: "Run plan revision 2" });
+    expect(within(request).getAllByText("The whole repository").length).toBeGreaterThan(0);
   });
 
   // KIN-277: an approval is a security boundary: only one deliberate press decides, and only once.

@@ -1,0 +1,103 @@
+// KIN-393: the task in the workbench's centre — what is needed first, what was done in plain words, no code anywhere.
+import { screen, within } from "@testing-library/react";
+import { http } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, renderApp } from "../../test/render";
+import { stubViewport } from "../../test/viewport";
+
+vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
+
+const H = "2".repeat(64);
+const approval: Approval = {
+  id: "a2", projectId: "p1", projectName: "Alpha", taskId: "t1", taskTitle: "Add billing", planRevision: 2, planHash: H,
+  scope: "execute", reason: "plan", paths: [], risk: "L2", findings: [], state: "pending", requestedAt: "2026-12-15T10:00:00Z", decidedAt: null,
+};
+const revision: PlanRevision = {
+  number: 2, hash: H, risk: "L2", createdBy: "planner", createdAt: "2026-12-15T10:00:00Z",
+  plan: { summary: "Billing tables and API", risk: "L2", maxParallel: 1, tests: [], contracts: [], migrations: [], docs: [],
+    steps: [{ key: "api", title: "Billing API", repository: "acme/api", scope: ["internal/billing"], dependsOn: [], capabilities: [] }] },
+};
+const step: Step = {
+  id: "s1", key: "api", title: "Billing API", repository: "acme/api", dependsOn: [], state: "SUCCEEDED", fence: 1,
+  agentTime: { ms: 1000, status: "complete" }, report: "Bills are stored and can be listed.",
+  attempts: [{ number: 1, runnerId: "r1", fence: 1, state: "SUCCEEDED", startedAt: "2026-12-15T10:00:00Z", finishedAt: "2026-12-15T10:05:00Z",
+    agent: "claude", workStartedAt: null, workEndedAt: null, workStatus: "complete", workMs: 1000, role: "implementer" }],
+  review: { phase: "publish", round: 0, maxRounds: 2,
+    handoff: { attempt: 1, summary: "func Bill() { return nil }", docs: [], openQuestions: [], files: ["internal/billing/bill.go"], filesTotal: 1,
+      testStatus: "passed", tests: { command: "go test ./...", exitCode: 0, timedOut: false, durationMs: 10, output: "ok  	billing	0.01s" } },
+    verdict: { attempt: 2, round: 0, verdict: "approve", summary: "LGTM: `if err != nil { return }`", findings: [{ severity: "minor", file: "a.go", line: 3, message: "x := 1" }] } },
+};
+const task = (state: TaskDetail["task"]["state"]): TaskDetail => ({
+  task: { id: "t1", projectId: "p1", title: "Add billing", state, planRevision: 2, createdAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:00:00Z" },
+  revision: { number: 2, hash: H, risk: "L2", summary: "Billing tables and API", maxParallel: 1, contracts: [], migrations: [], tests: [], docs: [],
+    repositories: [], createdBy: "planner", createdAt: "2026-12-15T10:00:00Z",
+    steps: [{ key: "api", title: "Billing API", repository: "acme/api", role: "implementer", scope: [], dependsOn: [], capabilities: [], reads: [] }] },
+  planning: null, canManage: true, canMergeWithoutCI: false,
+  execution: { id: "e1", planRevision: 2, planHash: H, state: "SUCCEEDED", createdAt: "2026-12-15T10:00:00Z", finishedAt: null, steps: [step],
+    agentTime: { ms: 1000, status: "complete" }, summary: step.report },
+  pullRequests: [{ repository: "acme/api", branch: "feature/t1--s1", headSha: "h", state: "open", number: 7, url: "https://github.com/acme/api/pull/7",
+    current: true, ci: "passed", updatedAt: "2026-12-15T10:05:00Z" }],
+  time: { agentMs: 1000, agentStatus: "complete", calendarMs: 0, running: false, started: true },
+}) as TaskDetail;
+
+function serve(d: TaskDetail, approvals: Approval[] = []) {
+  localStorage.setItem("kindevai.shell", "ide");
+  const detail: ApprovalDetail = { approval, task: { id: "t1", title: "Add billing", state: d.task.state, planRevision: 2 }, revision,
+    previous: null, changes: [], related: [approval], canDecide: true };
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/tasks/t1", () => json(d)),
+    http.get("/api/approvals", () => json(approvals)),
+    http.get("/api/approvals/a2", () => json(detail)),
+    http.get("/api/projects", () => json([{ id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-12-15T10:00:00Z" }])),
+  );
+}
+
+describe("task desk (KIN-393)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  it("puts the decision first, then what was done in plain words, then the folded rest", async () => {
+    restore = stubViewport(1440);
+    serve(task("AWAITING_APPROVAL"), [approval]);
+    const { container } = await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" });
+    const main = screen.getByRole("main");
+    const decision = await within(main).findByRole("region", { name: "Run plan revision 2" });
+    const done = within(main).getByRole("region", { name: "What was done" });
+    expect(decision.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(done).getByText("Bills are stored and can be listed.")).toBeInTheDocument();
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+    for (const name of ["Plan", "Checks", "Details"]) expect(within(main).getByRole("region", { name })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("shows no code: no diff, log, test output, handoff or review text; results, counts and the pull request instead", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" });
+    const main = screen.getByRole("main");
+    await within(main).findByRole("region", { name: "What was done" });
+    for (const code of ["func Bill()", "if err != nil", "x := 1", "ok  \tbilling", "go test ./..."]) {
+      expect(main).not.toHaveTextContent(code);
+    }
+    expect(main.querySelector("pre")).toBeNull();
+    const checks = within(main).getByRole("region", { name: "Checks" });
+    expect(within(checks).getByText("1 remark")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
+  });
+
+  it("keeps the classic task page without the flag", async () => {
+    restore = stubViewport(1440);
+    serve({ ...task("VERIFYING"), pullRequests: [] });
+    localStorage.removeItem("kindevai.shell");
+    await renderApp("/tasks/t1");
+    expect(await screen.findByRole("tablist")).toBeInTheDocument();
+  });
+});

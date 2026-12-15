@@ -392,53 +392,151 @@ describe("stale decision without a pending current revision", () => {
   });
 });
 
-describe("plan discussion limits (Owner)", () => {
-  it("edits the limits with range checks before saving", async () => {
-    let saved: unknown;
-    const settings: AgentSettings = { switches: [], bindings: [], cooldowns: [] };
+describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
+  const settings: AgentSettings = { switches: [], bindings: [], cooldowns: [] };
+
+  it("criterion 1+2+3: a slider per limit with its unit, range and value text; saves once per move with the existing PUT", async () => {
+    const saved: unknown[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/agents", () => json(settings)),
       http.get("/api/plan-discussion/limits", () => json({ ...limits, answerTimeoutSec: 630 })),
       http.put("/api/plan-discussion/limits", async ({ request }) => {
-        saved = await request.json();
-        return json(saved);
+        const body = await request.json();
+        saved.push(body);
+        return json(body);
       }),
     );
     const { container } = await renderApp("/agents");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
-    // KIN-279: the values on the page, the fields on demand.
-    expect(within(section).getByText("4000")).toBeInTheDocument();
-    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
-    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
-    const dialog = screen.getByRole("dialog", { name: "Plan discussion limits" });
-    const chars = within(dialog).getByLabelText("Characters per message");
-    expect(chars).toHaveValue(4000);
-    expect(chars).toHaveAccessibleDescription(/From 1 to 8000/);
+    const chars = within(section).getByRole("slider", { name: "Characters per message" });
+    expect(chars).toHaveAttribute("min", "1");
+    expect(chars).toHaveAttribute("max", "8000");
+    expect(chars).toHaveAttribute("aria-valuetext", "4,000 chars");
+    expect(chars).toHaveAccessibleDescription(/Longer messages are refused before sending\. From 1 to 8,000 chars\./);
+    expect(within(section).getByRole("slider", { name: "Answer timeout" })).toHaveAttribute("aria-valuetext", "11 min");
+    expect(within(section).getByRole("slider", { name: "Messages per task" })).toHaveAttribute("max", "1000");
     await expectAccessible(container);
 
-    await user.clear(chars);
-    await fill(user, chars, "9000");
-    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
-    expect(chars).toHaveAccessibleDescription(/between 1 and 8000/);
-    expect(chars).toHaveFocus();
-    expect(saved).toBeUndefined();
-
-    await user.clear(chars);
-    await fill(user, chars, "2000");
-    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
+    // Typing previews; the save happens once, when the field is left.
+    const exact = within(section).getByRole("spinbutton", { name: "Characters per message: exact value" });
+    await user.clear(exact);
+    await fill(user, exact, "2000");
+    expect(saved).toEqual([]);
+    expect(within(section).getByText("2,000 chars")).toBeInTheDocument(); // the live preview
+    await user.tab();
     await expectStatus("Plan discussion limits saved.");
-    // The timeout field shows whole minutes; untouched, its exact seconds are kept.
-    expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
-    const again = screen.getByRole("dialog", { name: "Plan discussion limits" });
-    const timeout = within(again).getByLabelText("Answer timeout, minutes");
+    // The timeout shows whole minutes; untouched, its exact seconds are kept.
+    expect(saved).toEqual([{ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 }]);
+
+    // Criterion 2: reset to the default saves the default.
+    await user.click(within(section).getByRole("button", { name: "Reset to 4,000 chars: Characters per message" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
+
+    const timeout = within(section).getByRole("spinbutton", { name: "Answer timeout: exact value" });
     await user.clear(timeout);
     await fill(user, timeout, "15");
-    await user.click(within(again).getByRole("button", { name: "Save limits" }));
-    await waitFor(() =>
-      expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 }));
+    await user.tab();
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 });
+  });
+
+  it("review: saves one at a time; a commit made while one is saving is sent after it, with both values", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) await first; // A's answer comes last
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const chars = within(section).getByRole("spinbutton", { name: "Characters per message: exact value" });
+    await user.clear(chars);
+    await fill(user, chars, "2000");
+    await user.tab(); // A
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B, while A is in flight
+    await new Promise((r) => setTimeout(r, 50));
+    expect(saved).toHaveLength(1); // B waits for A
+    release();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(timeout).toHaveAttribute("aria-valuetext", "60 min"));
+    expect(within(section).getByRole("slider", { name: "Characters per message" })).toHaveAttribute("aria-valuetext", "2,000 chars");
+  });
+
+  it("review: a refused value goes back to the saved one with the reason, the other change is still saved, and it can be tried again", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) {
+          await first;
+          return apiError(422, "validation", "maxMessagesPerHour");
+        }
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const perHour = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    perHour.focus();
+    await user.keyboard("{End}"); // A: refused
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B
+    release();
+    expect(await within(section).findByText("Enter a whole number between 1 and 1000.")).toBeInTheDocument();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    // B went without A's refused value; A's slider is back at the saved value.
+    expect(saved[1]).toEqual({ ...limits, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(within(section).getByRole("slider", { name: "Messages per hour per person" })).toHaveAttribute("aria-valuetext", "30 msg"));
+    // The same value again is sent again.
+    const again = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    again.focus();
+    await user.keyboard("{End}");
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ ...limits, maxMessagesPerHour: 1000, answerTimeoutSec: 3600 });
+  });
+
+  it("criterion 2+3: shows a 422 on the slider of the refused field, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", () => apiError(422, "validation", "maxMessagesPerHour")),
+    );
+    const { container } = await renderApp("/agents", "ru");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Лимиты обсуждения плана" });
+    const perHour = within(section).getByRole("slider", { name: "Сообщений в час на человека" });
+    perHour.focus();
+    await user.keyboard("{End}");
+    const error = await within(section).findByText("Введите целое число от 1 до 1000.");
+    expect(perHour).toHaveAccessibleDescription(/^Введите целое число от 1 до 1000\./);
+    expect(error).toBeInTheDocument();
+    expect(within(section).getByRole("spinbutton", { name: "Сообщений в час на человека: точное значение" })).toHaveAttribute("aria-invalid", "true");
+    await expectAccessible(container);
   });
 });

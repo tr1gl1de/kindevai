@@ -101,3 +101,26 @@ func TestARateLimitNeverReplacesAHumanHold(t *testing.T) {
 		t.Fatalf("logout did not replace a rate limit: %+v", h)
 	}
 }
+
+// KIN-408: a hold remembers when it began, so the Agents page measures the time left against the whole hold. A report
+// while the hold is still active (a later reset of a rate limit included) keeps the start; a new strike starts anew.
+func TestAHoldRemembersWhenItStarted(t *testing.T) {
+	t.Parallel()
+	r1 := NextHold(nil, CauseRateLimit, now.Add(time.Hour), now, MaxHold)
+	if !r1.Since.Equal(now) {
+		t.Fatalf("a new hold began %v, want %v", r1.Since, now)
+	}
+	later := NextHold(&r1, CauseRateLimit, now.Add(5*time.Hour), now.Add(time.Minute), MaxHold)
+	if !later.Since.Equal(now) || !later.Until.Equal(now.Add(5*time.Hour)) {
+		t.Fatalf("an extended hold = %+v, want the first start and the later end", later)
+	}
+	next := now.Add(6 * time.Hour)
+	again := NextHold(&later, CauseRateLimit, time.Time{}, next, MaxHold)
+	if !again.Since.Equal(next) || again.Strikes != 2 {
+		t.Fatalf("a new strike = %+v, want it to start at %v", again, next)
+	}
+	auth := NextHold(&again, CauseAuth, time.Time{}, next.Add(time.Minute), MaxHold)
+	if !auth.Since.Equal(next.Add(time.Minute)) {
+		t.Fatalf("a logout replacing a rate limit = %+v, want a new start", auth)
+	}
+}

@@ -59,6 +59,13 @@ type NetworkHolder interface {
 	HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error
 }
 
+// ReportedCompleter is implemented by an Executions that takes some attempts' end together with the CLI's report, in
+// the event's transaction (KIN-419: a task chat turn's answer is its report's result). handled false: the attempt
+// takes the ordinary path (RecordAgentReport, the changes check, CompleteAttempt). The report is masked like any.
+type ReportedCompleter interface {
+	CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, at time.Time, rep *protocol.AgentReport) (bool, error)
+}
+
 // CodedFailer is implemented by an Executions that wants the failure's code with every other failure (KIN-419: a task
 // chat turn tells its time cap, protocol.FailureTimeout, from its token budget, protocol.FailureBudget). Without it the
 // code is dropped and FailAttempt gets the reason.
@@ -597,6 +604,11 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 	case protocol.EventCompleted:
 		var d protocol.Completed
 		_ = json.Unmarshal(e.Body, &d) // an unreadable body only loses the CLI's report
+		if rc, ok := c.Executions.(ReportedCompleter); ok {
+			if handled, err := rc.CompleteAttemptWithReport(ctx, runnerID, e.Step, e.Fence, at, maskedReport(d.Agent)); handled || err != nil {
+				return err
+			}
+		}
 		if err := c.agentReport(ctx, runnerID, e, d.Agent); err != nil {
 			return err
 		}
@@ -682,10 +694,19 @@ func (c *Channel) agentReport(ctx context.Context, runnerID string, e protocol.E
 	if !ok || r == nil {
 		return nil
 	}
-	rep := *r // the runner's (untrusted) text: masked like any reported text before it is stored
+	return ar.RecordAgentReport(ctx, runnerID, e.Step, e.Fence, *maskedReport(r))
+}
+
+// maskedReport is the CLI's report with the runner's (untrusted) text masked like any reported text before it is
+// stored; nil for none.
+func maskedReport(r *protocol.AgentReport) *protocol.AgentReport {
+	if r == nil {
+		return nil
+	}
+	rep := *r
 	rep.Session, rep.Model, rep.Version = redact.Text(rep.Session), redact.Text(rep.Model), redact.Text(rep.Version)
 	rep.Result = redact.Lines(rep.Result)
-	return ar.RecordAgentReport(ctx, runnerID, e.Step, e.Fence, rep)
+	return &rep
 }
 
 // redactBody masks secrets in what an event may carry from the attempt's process (KIN-77): the output data (line

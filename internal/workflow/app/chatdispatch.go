@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -37,6 +36,9 @@ const (
 	KindTaskChatFailed   = "task_chat.failed"
 )
 
+// eventFailed is the runner event kind of a failed attempt (protocol.EventFailed).
+const eventFailed = "execution.failed"
+
 // MaxChatTurnsPerPass bounds the active turns one scheduler pass looks at (oldest first).
 const MaxChatTurnsPerPass = 200
 
@@ -46,8 +48,7 @@ const DetailNoChatRunner = "waiting for a runner that answers chat turns: update
 // Bounds of what the context package reads.
 const (
 	chatNotes       = 20
-	chatLogPage     = 500
-	chatLogPages    = 8
+	chatLogEvents   = 400 // the newest events of the attempt the log tail is read from
 	chatLogKeep     = 16 << 10
 	maxChatFileList = 50
 )
@@ -115,6 +116,14 @@ func (s *Service) scheduleChatTurn(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		if c.Expired(now, lim.ChatQueueTimeout) { // KIN-419: an abandoned turn does not hold the task's chat for good
+			wait, _, err := s.chatWait(ctx, t.ProjectID)
+			if err != nil {
+				return err
+			}
+			return s.failChatTurn(ctx, &c, "no runner took the question within "+lim.ChatQueueTimeout.String()+" ("+
+				chatWaitWords(wait)+"); send it again", false, now)
+		}
 		sess, err := s.chatSession(ctx, t)
 		if err != nil {
 			return err
@@ -131,7 +140,7 @@ func (s *Service) scheduleChatTurn(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
-		if err := c.Start(cand.ID, choice.Agent, domain.ChatFence, now); err != nil {
+		if err := c.Start(cand.ID, choice.Agent, now); err != nil {
 			return err
 		}
 		if err := s.Chats.SaveChatTurn(ctx, &c); err != nil {
@@ -142,6 +151,21 @@ func (s *Service) scheduleChatTurn(ctx context.Context, id string) error {
 			Model: choice.Model, Role: RoleChat, Prompt: domain.ChatPrompt(in), Resume: resume,
 			Timeout: lim.ChatAnswerTimeout, MaxTokens: int64(lim.ChatAnswerTokens)})
 	})
+}
+
+// chatWaitWords says a wait code in words for a turn's reason (routing's detail names runners: it stays out).
+func chatWaitWords(w domain.ChatWait) string {
+	switch w {
+	case domain.ChatWaitNoRunner:
+		return "no online runner of the project answers chat turns"
+	case domain.ChatWaitNoAgent:
+		return "no AI CLI is enabled for answering"
+	case domain.ChatWaitCLILimit:
+		return "every runner's CLI was at its usage limit"
+	case domain.ChatWaitBusy:
+		return "every runner that could answer was busy"
+	}
+	return "a runner could take it, but none did in time"
 }
 
 // chatSession is the native CLI session of the task's latest attempt that reported one: the runner and CLI that ran
@@ -287,12 +311,35 @@ func (s *Service) chatInput(ctx context.Context, t domain.Task, c domain.ChatTur
 	return in, nil
 }
 
-// redactPlan masks secrets in the plan's free text (a plan is the planner's untrusted answer, validated).
+// redactPlan masks secrets in every text of the plan that its canonical JSON carries (a plan is the planner's untrusted
+// answer, validated but never trusted): the slices are cloned first, so the stored revision is left alone.
 func redactPlan(p domain.Plan) domain.Plan {
+	texts := func(xs []string) []string {
+		if xs == nil {
+			return nil
+		}
+		out := make([]string, len(xs))
+		for i, x := range xs {
+			out[i] = redact.Text(x)
+		}
+		return out
+	}
 	p.Summary = redact.Lines(p.Summary)
+	p.Contracts, p.Docs, p.Migrations, p.Tests = texts(p.Contracts), texts(p.Docs), texts(p.Migrations), texts(p.Tests)
+	p.Repositories = slices.Clone(p.Repositories)
+	for i := range p.Repositories {
+		p.Repositories[i].Repository, p.Repositories[i].Why = redact.Text(p.Repositories[i].Repository), redact.Lines(p.Repositories[i].Why)
+	}
+	p.DroppedCapabilities = slices.Clone(p.DroppedCapabilities)
+	for i := range p.DroppedCapabilities {
+		d := &p.DroppedCapabilities[i]
+		d.Capability, d.Step = redact.Text(d.Capability), redact.Text(d.Step)
+	}
 	p.Steps = slices.Clone(p.Steps)
 	for i := range p.Steps {
-		p.Steps[i].Title = redact.Text(p.Steps[i].Title)
+		st := &p.Steps[i]
+		st.Key, st.Title, st.Repository, st.Role = redact.Text(st.Key), redact.Text(st.Title), redact.Text(st.Repository), redact.Text(st.Role)
+		st.Capabilities, st.DependsOn, st.Reads, st.Scope = texts(st.Capabilities), texts(st.DependsOn), texts(st.Reads), texts(st.Scope)
 	}
 	return p
 }
@@ -335,43 +382,28 @@ func (s *Service) chatSteps(ctx context.Context, t domain.Task, in *domain.ChatI
 	if err != nil {
 		return err
 	}
-	in.LogStep, in.Log = logStep, redact.Lines(tail)
+	in.LogStep, in.Log = logStep, tail
 	return nil
 }
 
-// chatLogTail reads at most chatLogPages pages of the attempt's events and keeps the end of its output and failure.
+// chatLogTail is the end of the attempt's output and failure: its newest chatLogEvents events, each redacted on its
+// own before it is joined (a secret is never cut in two first), the result cut at a line boundary.
 func (s *Service) chatLogTail(ctx context.Context, stepID string, fence int64) (string, error) {
+	evs, err := s.Log.AttemptTail(ctx, stepID, fence, chatLogEvents)
+	if err != nil {
+		return "", fmt.Errorf("the attempt log of %s: %w", stepID, err)
+	}
 	var b strings.Builder
-	var after int64
-	for range chatLogPages {
-		evs, err := s.Log.AttemptEvents(ctx, stepID, fence, after, chatLogPage)
-		if err != nil {
-			return "", fmt.Errorf("the attempt log of %s: %w", stepID, err)
-		}
-		for _, ev := range evs {
-			after = ev.Seq
-			switch {
-			case ev.Omitted:
-			case ev.Data != "":
-				b.WriteString(ev.Data)
-			case ev.Kind == "execution.failed" && ev.Reason != "":
-				b.WriteString("\n[failed] " + ev.Reason + "\n")
-			}
-			if b.Len() > 2*chatLogKeep { // keep the memory bounded: only the end is used
-				rest := b.String()[b.Len()-chatLogKeep:]
-				b.Reset()
-				b.WriteString(rest)
-			}
-		}
-		if len(evs) < chatLogPage {
-			break
+	for _, ev := range evs {
+		switch {
+		case ev.Omitted:
+		case ev.Data != "":
+			b.WriteString(redact.Lines(ev.Data))
+		case ev.Kind == eventFailed && ev.Reason != "":
+			b.WriteString("\n[failed] " + redact.Text(ev.Reason) + "\n")
 		}
 	}
-	out := b.String()
-	if len(out) > chatLogKeep {
-		out = out[len(out)-chatLogKeep:]
-	}
-	return out, nil
+	return domain.TailLines(b.String(), chatLogKeep), nil
 }
 
 // failChatTurn ends a turn without an answer and audits why; stop also asks its runner to stop the CLI.
@@ -427,62 +459,11 @@ func (s *Service) CheckChatAttempt(ctx context.Context, stepID, runnerID string,
 	return s.updateChatAttempt(ctx, stepID, runnerID, fence, func(context.Context, *domain.ChatTurn, time.Time) error { return nil })
 }
 
-// chatReportStash holds the CLI reports of chat attempts between RecordChatReport and the attempt's end: the runners
-// context hands both over one after the other while it applies one execution.completed or execution.failed event.
-// It is bounded: a report whose end never came (a stale attempt) is dropped when room runs out.
-type chatReportStash struct {
-	mu sync.Mutex
-	m  map[string]domain.AgentReport
-}
-
-const maxStashedChatReports = 64
-
-// chatReports is the process's stash (a Service is copied by value in places, so it cannot hold the lock itself).
-var chatReports chatReportStash
-
-// chatReportKey names one attempt of one Service (several services share the process in tests).
-func (s *Service) chatReportKey(stepID, runnerID string, fence int64) string {
-	return fmt.Sprintf("%p\x00%s\x00%s\x00%d", s, stepID, runnerID, fence)
-}
-
-func (st *chatReportStash) put(k string, r domain.AgentReport) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.m == nil {
-		st.m = map[string]domain.AgentReport{}
-	}
-	if _, ok := st.m[k]; !ok && len(st.m) >= maxStashedChatReports {
-		for old := range st.m {
-			delete(st.m, old)
-			break
-		}
-	}
-	st.m[k] = r
-}
-
-func (st *chatReportStash) take(k string) domain.AgentReport {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	r := st.m[k]
-	delete(st.m, k)
-	return r
-}
-
-// RecordChatReport keeps what the turn's CLI reported at its end (the answer in r.Result, masked and bounded by the
-// runners context) for CompleteChatAttempt; a stale attempt's report is refused and kept nowhere.
-func (s *Service) RecordChatReport(ctx context.Context, stepID, runnerID string, fence int64, r domain.AgentReport) error {
-	if err := s.CheckChatAttempt(ctx, stepID, runnerID, fence); err != nil {
-		return err
-	}
-	chatReports.put(s.chatReportKey(stepID, runnerID, fence), r)
-	return nil
-}
-
-// CompleteChatAttempt stores the CLI's answer (the report RecordChatReport kept) as the turn's assistant message with
-// its usage and CLI time, and the turn is ANSWERED — only while it is RUNNING under this assignment. Nothing else
-// changes: no step, no plan revision.
-func (s *Service) CompleteChatAttempt(ctx context.Context, stepID, runnerID string, fence int64) error {
-	r := chatReports.take(s.chatReportKey(stepID, runnerID, fence))
+// CompleteChatAttempt stores the CLI's answer (r.Result, masked and bounded by the runners context, which hands the
+// report over with the attempt's end in the event's transaction) as the turn's assistant message with its usage and
+// CLI time, and the turn is ANSWERED — only while it is RUNNING under this assignment. Nothing else changes: no step,
+// no plan revision.
+func (s *Service) CompleteChatAttempt(ctx context.Context, stepID, runnerID string, fence int64, r domain.AgentReport) error {
 	return s.updateChatAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, c *domain.ChatTurn, now time.Time) error {
 		text := strings.TrimSpace(r.Result)
 		if text == "" {
@@ -528,10 +509,11 @@ type ChatFailure struct {
 	ResetsAt time.Time
 }
 
-// FailChatAttempt FAILS the turn the runner could not answer, with why (it may be sent again). A CLI at its usage
-// limit also cools down in routing, as for a step, so the next turn goes elsewhere.
+// FailChatAttempt ends an attempt the runner could not answer. A CLI at its usage limit cools down in routing, as for
+// a step, and the turn goes back to the queue (the next dispatch takes another runner or CLI, or waits); so does a
+// turn whose runner could not verify its network sandbox (nothing ran). Any other failure FAILS the turn with why (it
+// may be sent again).
 func (s *Service) FailChatAttempt(ctx context.Context, stepID, runnerID string, fence int64, f ChatFailure) error {
-	chatReports.take(s.chatReportKey(stepID, runnerID, fence))
 	return s.updateChatAttempt(ctx, stepID, runnerID, fence, func(ctx context.Context, c *domain.ChatTurn, now time.Time) error {
 		lim, err := s.Discussion.DiscussionLimits(ctx)
 		if err != nil {
@@ -539,19 +521,20 @@ func (s *Service) FailChatAttempt(ctx context.Context, stepID, runnerID string, 
 		}
 		why := strings.TrimSpace(f.Reason)
 		switch f.Code {
-		case ChatFailureTimeout:
-			why = "no answer within " + lim.ChatAnswerTimeout.String() + "; send it again"
-		case ChatFailureBudget:
-			why = "the answer passed its budget of " + strconv.Itoa(lim.ChatAnswerTokens) + " tokens; send a narrower question"
-		case ChatFailureCLILimit:
-			if s.CLILimits != nil {
+		case ChatFailureCLILimit, ChatFailureNetwork:
+			if f.Code == ChatFailureCLILimit && s.CLILimits != nil {
 				if _, err := s.CLILimits.CLILimitHit(ctx, runnerID, c.Agent, f.Cause, f.ResetsAt, f.Reason); err != nil {
 					return err
 				}
 			}
-			why = "the CLI is at its usage limit; send it again later (" + why + ")"
-		case ChatFailureNetwork:
-			why = "the runner could not verify its network sandbox; send it again (" + why + ")"
+			if err := c.Requeue(now); err != nil {
+				return err
+			}
+			return s.Chats.SaveChatTurn(ctx, c)
+		case ChatFailureTimeout:
+			why = "no answer within " + lim.ChatAnswerTimeout.String() + "; send it again"
+		case ChatFailureBudget:
+			why = "the answer passed its budget of " + strconv.Itoa(lim.ChatAnswerTokens) + " tokens; send a narrower question"
 		}
 		if why == "" {
 			why = "the CLI failed; send it again"
@@ -569,13 +552,50 @@ func (s *Service) ChatChangedFiles(ctx context.Context, stepID, runnerID string,
 }
 
 // reconcileChats applies a runner's reconciliation to its chat attempts: a running process of a turn that is not
-// RUNNING there under its token any more is stopped. A RUNNING turn the runner does not report is left to its answer
-// cap (its assignment may still be on the way).
+// RUNNING there under its token any more is stopped; a turn RUNNING there that the runner neither runs nor kept a
+// result of FAILS at once (it restarted and lost it), unless it was assigned so recently that its execution.assign may
+// still be on the way (domain.ChatLostAfter).
 func (s *Service) reconcileChats(ctx context.Context, runnerID string, reports []AttemptReport) error {
-	if s.Chats == nil || s.Dispatcher == nil || len(reports) == 0 {
+	if s.Chats == nil {
 		return nil
 	}
-	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+	turns, err := s.Chats.ActiveChatTurns(ctx, MaxChatTurnsPerPass)
+	if err != nil {
+		return err
+	}
+	type ak struct {
+		step  string
+		fence int64
+	}
+	known := map[ak]bool{}
+	for _, r := range reports {
+		known[ak{r.StepID, r.Fence}] = r.Running || r.Result
+	}
+	var errs []error
+	for _, t := range turns {
+		if t.State != domain.ChatRunning || t.RunnerID != runnerID || known[ak{t.StepID(), t.Fence}] {
+			continue
+		}
+		err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+			c, err := s.Chats.ChatTurn(ctx, t.ID)
+			if err != nil {
+				return err
+			}
+			now := s.now()
+			if c.State != domain.ChatRunning || c.RunnerID != runnerID || c.Fence != t.Fence || c.StartedAt == nil ||
+				now.Sub(*c.StartedAt) < domain.ChatLostAfter {
+				return nil
+			}
+			return s.failChatTurn(ctx, &c, "the runner lost the answer (it restarted); send it again", false, now)
+		})
+		if err != nil && !errors.Is(err, domain.ErrConflict) {
+			errs = append(errs, err)
+		}
+	}
+	if s.Dispatcher == nil {
+		return errors.Join(errs...)
+	}
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		for _, r := range reports {
 			if !r.Running {
 				continue
@@ -594,6 +614,7 @@ func (s *Service) reconcileChats(ctx context.Context, runnerID string, reports [
 		}
 		return nil
 	})
+	return errors.Join(append(errs, err)...)
 }
 
 // finishedChatStep tells when a chat step's turn ended (done false while it is active; the zero time for a turn that

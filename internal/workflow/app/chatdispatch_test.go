@@ -11,18 +11,30 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// outputLog is the attempt log: one attempt's output.
-type outputLog struct{ out map[string]string } // step/fence → output
+// outputLog is the attempt log: each step's events in order.
+type outputLog struct{ evs map[string][]AttemptEvent }
 
-func (l outputLog) AttemptEvents(_ context.Context, stepID string, fence, after int64, _ int) ([]AttemptEvent, error) {
-	if after > 0 {
-		return nil, nil
+func lines(data ...string) []AttemptEvent {
+	out := make([]AttemptEvent, 0, len(data))
+	for i, d := range data {
+		out = append(out, AttemptEvent{Seq: int64(i + 1), Kind: "execution.output", Stream: "stdout", Data: d})
 	}
-	data := l.out[stepID]
-	if data == "" {
-		return nil, nil
+	return out
+}
+
+func (l outputLog) AttemptEvents(_ context.Context, stepID string, _, after int64, limit int) ([]AttemptEvent, error) {
+	var out []AttemptEvent
+	for _, e := range l.evs[stepID] {
+		if e.Seq > after && len(out) < limit {
+			out = append(out, e)
+		}
 	}
-	return []AttemptEvent{{Seq: 1, Kind: "execution.output", Stream: "stdout", Data: data}}, nil
+	return out, nil
+}
+
+func (l outputLog) AttemptTail(_ context.Context, stepID string, _ int64, limit int) ([]AttemptEvent, error) {
+	evs := l.evs[stepID]
+	return evs[max(0, len(evs)-limit):], nil
 }
 
 func (outputLog) AttemptWorkspace(context.Context, string, int64) (AttemptWorkspace, error) {
@@ -87,13 +99,13 @@ func TestChatTurnIsAssignedWithTheAnswerCap(t *testing.T) {
 		t.Fatalf("assigned %+v", as)
 	}
 	a := as[0]
-	if a.StepID != domain.ChatStepPrefix+turn.ID || a.Fence != domain.ChatFence || a.TaskID != task.ID || a.Agent != "claude" ||
+	if a.StepID != domain.ChatStepPrefix+turn.ID || a.Fence != 1 || a.TaskID != task.ID || a.Agent != "claude" ||
 		a.Role != RoleChat || a.MaxTokens != 200_000 || a.Timeout != 5*time.Minute || a.Repository != "api" ||
 		len(a.Scope) != 0 || a.TestCommand != "" || a.Resume != "" || !strings.Contains(a.Prompt, "Why the new table?") {
 		t.Fatalf("assignment %+v", a)
 	}
 	c := e.turn(t, turn.ID)
-	if c.State != domain.ChatRunning || c.RunnerID != "r1" || c.Agent != "claude" || c.Fence != domain.ChatFence {
+	if c.State != domain.ChatRunning || c.RunnerID != "r1" || c.Agent != "claude" || c.Fence != 1 {
 		t.Fatalf("turn %+v", c)
 	}
 	e.schedule(t)
@@ -166,13 +178,10 @@ func TestChatAnswerIsStoredOnceUnderItsFence(t *testing.T) {
 	e.schedule(t)
 	step := domain.ChatStepPrefix + turn.ID
 	before, _ := e.state(t, task.ID)
-	if err := e.svc.RecordChatReport(ctx, step, "r1", domain.ChatFence+1, domain.AgentReport{Result: "other fence"}); !errors.Is(err, domain.ErrStaleFence) {
-		t.Fatalf("another fence's report: %v", err)
-	}
-	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", domain.ChatFence+1); !errors.Is(err, domain.ErrStaleFence) {
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 2, domain.AgentReport{Result: "other fence"}); !errors.Is(err, domain.ErrStaleFence) {
 		t.Fatalf("another fence's completion: %v", err)
 	}
-	if err := e.svc.CompleteChatAttempt(ctx, step, "r2", domain.ChatFence); !errors.Is(err, domain.ErrStaleFence) {
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r2", 1, domain.AgentReport{Result: "other runner"}); !errors.Is(err, domain.ErrStaleFence) {
 		t.Fatalf("another runner's completion: %v", err)
 	}
 	if got := e.answers(task.ID); len(got) != 0 {
@@ -180,10 +189,7 @@ func TestChatAnswerIsStoredOnceUnderItsFence(t *testing.T) {
 	}
 	e.clock.Add(30 * time.Second)
 	rep := domain.AgentReport{Model: "opus", Result: "Because of the cache.", Usage: domain.AgentUsage{InputTokens: 10, OutputTokens: 5}}
-	if err := e.svc.RecordChatReport(ctx, step, "r1", domain.ChatFence, rep); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", domain.ChatFence); err != nil {
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, rep); err != nil {
 		t.Fatal(err)
 	}
 	got := e.answers(task.ID)
@@ -198,7 +204,7 @@ func TestChatAnswerIsStoredOnceUnderItsFence(t *testing.T) {
 		t.Fatalf("audit %+v", a)
 	}
 	// A repeated delivery is stale and stores nothing twice.
-	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", domain.ChatFence); !errors.Is(err, domain.ErrStaleFence) {
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, rep); !errors.Is(err, domain.ErrStaleFence) {
 		t.Fatalf("repeat: %v", err)
 	}
 	if got := e.answers(task.ID); len(got) != 1 {
@@ -229,20 +235,17 @@ func TestLateAnswerAfterCancelIsDropped(t *testing.T) {
 	if cmds := e.disp.take(); !slices.Contains(cmds, "cancel r1 "+step+"/1 cancelled") {
 		t.Fatalf("commands %v", cmds)
 	}
-	if err := e.svc.RecordChatReport(ctx, step, "r1", domain.ChatFence, domain.AgentReport{Result: "late"}); !errors.Is(err, domain.ErrStaleFence) {
-		t.Fatalf("late report: %v", err)
-	}
-	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", domain.ChatFence); !errors.Is(err, domain.ErrStaleFence) {
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, domain.AgentReport{Result: "late"}); !errors.Is(err, domain.ErrStaleFence) {
 		t.Fatalf("late completion: %v", err)
 	}
-	if err := e.svc.FailChatAttempt(ctx, step, "r1", domain.ChatFence, ChatFailure{Code: ChatFailureTimeout}); !errors.Is(err, domain.ErrStaleFence) {
+	if err := e.svc.FailChatAttempt(ctx, step, "r1", 1, ChatFailure{Code: ChatFailureTimeout}); !errors.Is(err, domain.ErrStaleFence) {
 		t.Fatalf("late failure: %v", err)
 	}
 	if c := e.turn(t, turn.ID); c.State != domain.ChatCancelled || len(e.answers(task.ID)) != 0 {
 		t.Fatalf("turn %+v, answers %+v", c, e.answers(task.ID))
 	}
 	// A reconnecting runner that still runs it is told to stop it.
-	if err := e.svc.ReconcileRunner(ctx, "r1", []AttemptReport{{StepID: step, Fence: domain.ChatFence, Running: true}}); err != nil {
+	if err := e.svc.ReconcileRunner(ctx, "r1", []AttemptReport{{StepID: step, Fence: 1, Running: true}}); err != nil {
 		t.Fatal(err)
 	}
 	if cmds := e.disp.take(); !slices.Contains(cmds, "cancel r1 "+step+"/1 "+CancelReasonStale) {
@@ -259,7 +262,7 @@ func TestChatTurnFailsAtItsCap(t *testing.T) {
 	e.pool.set("p1", chatRunner("r1"))
 	e.schedule(t)
 	step := domain.ChatStepPrefix + turn.ID
-	if err := e.svc.FailChatAttempt(ctx, step, "r1", domain.ChatFence, ChatFailure{Code: ChatFailureBudget, Reason: "over"}); err != nil {
+	if err := e.svc.FailChatAttempt(ctx, step, "r1", 1, ChatFailure{Code: ChatFailureBudget, Reason: "over"}); err != nil {
 		t.Fatal(err)
 	}
 	if c := e.turn(t, turn.ID); c.State != domain.ChatFailed || !strings.Contains(c.Reason, "200000 tokens") {
@@ -351,14 +354,32 @@ func TestChatPromptIsRedacted(t *testing.T) {
 	e.svc.AgentNotes = notes
 	e.router.set(func(r *fakeRouter) { r.chains["implementer"] = []domain.AgentChoice{{Agent: "claude"}} })
 	e.pool.set("p1", chatRunner("r1"))
-	task := e.task(t, onlyStep())
+	// KIN-419 review: every free text of the plan is masked too.
+	p := onlyStep()
+	p.Summary = "summary " + secret
+	p.Contracts, p.Docs, p.Migrations, p.Tests = []string{"contract " + secret}, []string{"doc " + secret},
+		[]string{"migration " + secret}, []string{"test " + secret}
+	p.Repositories = []domain.PlanRepository{{Repository: "api", Why: "why " + secret}}
+	p.Steps[0].Title = "title " + secret
+	p.Steps[0].Scope = []string{"src/" + secret + "/"}
+	task := e.task(t, p)
 	if _, err := e.svc.StartExecution(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
 	e.schedule(t)
 	ex, _ := e.repo.LatestExecution(ctx, task.ID)
 	st := ex.Steps[0]
-	e.svc.Log = outputLog{out: map[string]string{st.ID: "running tests\nGITHUB_TOKEN=" + secret + "\nall green\n"}}
+	// KIN-419 review: the log's END is read (more than 4000 events), with its final failure; each event is masked.
+	evs := lines("HEAD-OF-THE-LOG\n")
+	for range 4500 {
+		evs = append(evs, lines("filler line\n")...)
+	}
+	evs = append(evs, lines("running tests\n", "GITHUB_TOKEN="+secret+"\n", "all green\n")...)
+	evs = append(evs, AttemptEvent{Kind: "execution.failed", Reason: "tests failed with " + secret})
+	for i := range evs {
+		evs[i].Seq = int64(i + 1)
+	}
+	e.svc.Log = outputLog{evs: map[string][]AttemptEvent{st.ID: evs}}
 	if err := e.svc.StartStep(ctx, st.ID, "r1", st.Fence); err != nil {
 		t.Fatal(err)
 	}
@@ -377,13 +398,143 @@ func TestChatPromptIsRedacted(t *testing.T) {
 	if len(as) != 1 {
 		t.Fatalf("assigned %+v", as)
 	}
-	p := as[0].Prompt
-	if strings.Contains(p, secret) {
-		t.Fatalf("the secret reached the prompt:\n%s", p)
+	prompt := as[0].Prompt
+	if strings.Contains(prompt, secret) || strings.Contains(prompt, secret[:20]) {
+		t.Fatalf("the secret reached the prompt:\n%s", prompt)
 	}
-	for _, want := range []string{"running tests", "all green", "Done; used token", "the key is", "Is ", `"only"`} {
-		if !strings.Contains(p, want) {
+	for _, want := range []string{"running tests", "all green", "[failed] tests failed with", "Done; used token", "the key is",
+		"Is ", `"only"`, "summary ", "contract ", "doc ", "migration ", "test ", "why ", "title "} {
+		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
+	}
+	if strings.Contains(prompt, "HEAD-OF-THE-LOG") {
+		t.Error("the log's head was read, not its end")
+	}
+	// The stored revision is left alone (redaction works on a copy).
+	rev, err := e.repo.Revision(ctx, task.ID, 1)
+	if err != nil || rev.Plan().Summary != p.Summary || rev.Plan().Steps[0].Scope[0] != p.Steps[0].Scope[0] {
+		t.Fatalf("stored plan changed: %+v %v", rev.Plan(), err)
+	}
+}
+
+// KIN-419 review: the answer travels with the completion; when its transaction fails nothing is kept, and the
+// runner's replay of the same event stores it once.
+func TestChatAnswerReplayAfterAFailedTransaction(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	step := domain.ChatStepPrefix + turn.ID
+	rep := domain.AgentReport{Result: "Because."}
+	e.chat.mu.Lock()
+	e.chat.failCreate = 1
+	e.chat.mu.Unlock()
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, rep); err == nil {
+		t.Fatal("the failed transaction reported success")
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatRunning || len(e.answers(task.ID)) != 0 {
+		t.Fatalf("after the failure: %+v %+v", c, e.answers(task.ID))
+	}
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, rep); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if got := e.answers(task.ID); len(got) != 1 || got[0].Text != "Because." || e.turn(t, turn.ID).State != domain.ChatAnswered {
+		t.Fatalf("after the replay: %+v", got)
+	}
+}
+
+// KIN-419 review: a turn whose CLI never ran (network hold) goes back to the queue; its next dispatch takes the next
+// fence, so a report of the first assignment is stale.
+func TestRequeuedChatTurnTakesTheNextFence(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	step := domain.ChatStepPrefix + turn.ID
+	if err := e.svc.FailChatAttempt(ctx, step, "r1", 1, ChatFailure{Code: ChatFailureNetwork, Reason: "sandbox"}); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatQueued || c.Fence != 1 {
+		t.Fatalf("requeued %+v", c)
+	}
+	e.disp.takeAssigned()
+	e.schedule(t)
+	if as := e.chatAssigned(); len(as) != 1 || as[0].Fence != 2 || as[0].StepID != step {
+		t.Fatalf("second dispatch %+v", as)
+	}
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 1, domain.AgentReport{Result: "old"}); !errors.Is(err, domain.ErrStaleFence) {
+		t.Fatalf("the first assignment's answer: %v", err)
+	}
+	if err := e.svc.CompleteChatAttempt(ctx, step, "r1", 2, domain.AgentReport{Result: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.answers(task.ID); len(got) != 1 || got[0].Text != "new" {
+		t.Fatalf("answers %+v", got)
+	}
+}
+
+// KIN-419 review: after a runner restart its reconciliation does not report a RUNNING turn: once its assignment is
+// older than domain.ChatLostAfter the turn FAILS at once (no ~6 minutes of waiting); a fresh one is left alone.
+func TestReconcileFailsALostChatTurn(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	_, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	e.clock.Add(domain.ChatLostAfter / 2)
+	if err := e.svc.ReconcileRunner(ctx, "r1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatRunning {
+		t.Fatalf("a fresh assignment failed: %+v", c)
+	}
+	step := domain.ChatStepPrefix + turn.ID
+	e.clock.Add(domain.ChatLostAfter)
+	if err := e.svc.ReconcileRunner(ctx, "r1", []AttemptReport{{StepID: step, Fence: 1, Running: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatRunning {
+		t.Fatalf("a reported turn failed: %+v", c)
+	}
+	if err := e.svc.ReconcileRunner(ctx, "r2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatRunning {
+		t.Fatalf("another runner's reconciliation failed it: %+v", c)
+	}
+	if err := e.svc.ReconcileRunner(ctx, "r1", nil); err != nil {
+		t.Fatal(err)
+	}
+	if c := e.turn(t, turn.ID); c.State != domain.ChatFailed || !strings.Contains(c.Reason, "lost") {
+		t.Fatalf("lost turn %+v", c)
+	}
+}
+
+// KIN-419 review: a turn no runner takes within the queue timeout FAILS with its wait reason, so the task's chat
+// takes a new question.
+func TestQueuedChatTurnExpires(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	task, turn := e.askChat(t, "Why?")
+	e.clock.Add(59 * time.Minute)
+	e.schedule(t)
+	if c := e.turn(t, turn.ID); c.State != domain.ChatQueued {
+		t.Fatalf("expired early: %+v", c)
+	}
+	e.clock.Add(time.Minute)
+	e.schedule(t)
+	c := e.turn(t, turn.ID)
+	if c.State != domain.ChatFailed || !strings.Contains(c.Reason, "within 1h0m0s") || !strings.Contains(c.Reason, "no online runner") {
+		t.Fatalf("expired %+v", c)
+	}
+	if _, err := e.svc.AskTaskChat(ctx, chatMember, task.ID, "Again?", ""); err != nil {
+		t.Fatalf("a new question after the expiry: %v", err)
 	}
 }

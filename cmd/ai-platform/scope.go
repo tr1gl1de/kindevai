@@ -74,8 +74,8 @@ func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fe
 // the step with a scope_exceeded request for the missing report (KIN-78).
 // A planner attempt without a changes report completes as usual.
 func (r runnerScope) ChangesMissing(ctx context.Context, runnerID, step string, fence int64) error {
-	if chat(step) {
-		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence))
+	if chat(step) { // never reached: the channel ends a chat attempt with its report before the changes check
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))

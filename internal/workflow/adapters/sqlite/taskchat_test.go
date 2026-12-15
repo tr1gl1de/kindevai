@@ -59,7 +59,7 @@ func TestTaskChatRoundTrip(t *testing.T) {
 		t.Fatalf("active %+v %v", active, err)
 	}
 
-	if err := active.Start("r1", "claude", 3, t0.Add(time.Minute)); err != nil {
+	if err := active.Start("r1", "claude", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SaveChatTurn(ctx, &active); err != nil || active.Version != 2 {
@@ -89,7 +89,7 @@ func TestTaskChatRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, err := repo.ChatTurn(ctx, "c1")
-	if err != nil || loaded.State != domain.ChatFailed || loaded.Reason != "timeout" || loaded.RunnerID != "r1" || loaded.Fence != 3 ||
+	if err != nil || loaded.State != domain.ChatFailed || loaded.Reason != "timeout" || loaded.RunnerID != "r1" || loaded.Fence != 1 ||
 		loaded.StartedAt == nil || loaded.EndedAt == nil || loaded.Number != 1 || loaded.CreatedBy != "u1" {
 		t.Fatalf("loaded %+v %v", loaded, err)
 	}
@@ -142,7 +142,7 @@ func TestChatAnswerCapStored(t *testing.T) {
 	if err != nil || l != domain.DefaultDiscussionLimits() {
 		t.Fatalf("defaults %+v %v", l, err)
 	}
-	l.ChatAnswerTimeout, l.ChatAnswerTokens = 7*time.Minute, 50_000
+	l.ChatAnswerTimeout, l.ChatAnswerTokens, l.ChatQueueTimeout = 7*time.Minute, 50_000, 2*time.Hour
 	if err := repo.SetDiscussionLimits(ctx, l, "owner", t0); err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestActiveChatTurns(t *testing.T) {
 		}
 		turns = append(turns, c)
 	}
-	if err := turns[1].Start("r1", "claude", domain.ChatFence, t0); err != nil {
+	if err := turns[1].Start("r1", "claude", t0); err != nil {
 		t.Fatal(err)
 	}
 	if err := turns[0].Cancel(t0); err != nil {
@@ -265,7 +265,7 @@ func TestActiveChatTurns(t *testing.T) {
 	}
 	got, err := repo.ActiveChatTurns(ctx, 10)
 	if err != nil || len(got) != 2 || got[0].ID != "cC" || got[1].ID != "cB" || got[1].State != domain.ChatRunning ||
-		got[1].RunnerID != "r1" || got[1].Fence != domain.ChatFence {
+		got[1].RunnerID != "r1" || got[1].Fence != 1 {
 		t.Fatalf("active %+v %v", got, err)
 	}
 	if got, err := repo.ActiveChatTurns(ctx, 1); err != nil || len(got) != 1 || got[0].ID != "cC" {

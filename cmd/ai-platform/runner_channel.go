@@ -174,8 +174,8 @@ func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step strin
 }
 
 func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time) error {
-	if chat(step) {
-		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence))
+	if chat(step) { // the channel ends chat attempts with their report (CompleteAttemptWithReport); none came
+		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, workflow.AgentReport{}))
 	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))
@@ -194,9 +194,24 @@ func (r runnerExecutions) FailAttempt(ctx context.Context, runnerID, step string
 }
 
 var (
-	_ runnersapp.NetworkHolder = runnerExecutions{}
-	_ runnersapp.CodedFailer   = runnerExecutions{}
+	_ runnersapp.NetworkHolder     = runnerExecutions{}
+	_ runnersapp.CodedFailer       = runnerExecutions{}
+	_ runnersapp.ReportedCompleter = runnerExecutions{}
 )
+
+// CompleteAttemptWithReport ends a chat turn with its CLI's report in the event's transaction (KIN-419): the answer is
+// stored only while the turn is RUNNING under this fence. Other attempts take the ordinary path.
+func (r runnerExecutions) CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, _ time.Time,
+	rep *protocol.AgentReport) (bool, error) {
+	if !chat(step) {
+		return false, nil
+	}
+	var ar workflow.AgentReport
+	if rep != nil {
+		ar = agentReport(*rep)
+	}
+	return true, attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, ar))
+}
 
 // FailAttemptWithCode ends a failed attempt: a chat turn FAILS with what the code says (timeout, budget), any other
 // attempt as FailAttempt.
@@ -244,8 +259,8 @@ func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, 
 // RecordAgentReport stores the CLI's usage, session, model and version with the attempt (KIN-79).
 // A planner attempt's report also carries its final answer: the plan (KIN-34).
 func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step string, fence int64, rep protocol.AgentReport) error {
-	if chat(step) { // the answer, stored when the turn completes (KIN-419)
-		return attemptError(r.wf.RecordChatReport(ctx, step, runnerID, fence, agentReport(rep)))
+	if chat(step) { // the answer comes with the turn's end (CompleteAttemptWithReport); a failed turn's usage is not kept
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
 	}
 	if planning(step) {
 		return attemptError(r.wf.RecordPlanningReport(ctx, step, runnerID, fence, agentReport(rep), rep.Result))

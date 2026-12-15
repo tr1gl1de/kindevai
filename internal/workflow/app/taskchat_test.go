@@ -14,14 +14,19 @@ import (
 
 // memChat is the task chat's repository in memory, with the database's unique rules.
 type memChat struct {
-	mu    sync.Mutex
-	msgs  []domain.ChatMessage
-	turns []domain.ChatTurn
+	mu         sync.Mutex
+	msgs       []domain.ChatMessage
+	turns      []domain.ChatTurn
+	failCreate int // the next failCreate inserts fail (a transaction that does not commit)
 }
 
 func (m *memChat) CreateChatMessage(_ context.Context, msg domain.ChatMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failCreate > 0 {
+		m.failCreate--
+		return errors.New("database is locked")
+	}
 	for _, x := range m.msgs {
 		if msg.RequestKey != "" && x.TaskID == msg.TaskID && x.Author == msg.Author && x.RequestKey == msg.RequestKey ||
 			msg.Role == domain.RoleAssistant && x.Role == domain.RoleAssistant && x.TurnID == msg.TurnID {
@@ -206,7 +211,8 @@ func newChatEnv() chatEnv {
 	c, a := &memChat{}, &memAudit{}
 	e.svc.Chats, e.svc.Audit = c, a
 	e.svc.Discussion = chatTurns{limitsOnly: limitsOnly{lim: domain.DiscussionLimits{MaxMessageChars: 100, MaxMessagesPerPlan: 20,
-		MaxMessagesPerHour: 3, AnswerTimeout: time.Minute, ChatAnswerTimeout: 5 * time.Minute, ChatAnswerTokens: 200_000}},
+		MaxMessagesPerHour: 3, AnswerTimeout: time.Minute, ChatAnswerTimeout: 5 * time.Minute, ChatAnswerTokens: 200_000,
+		ChatQueueTimeout: time.Hour}},
 		turns: []time.Time{t0}}
 	e.svc.Access = fakeAccess{"owner": {"p1": RoleOwner}, "admin": {"p1": RoleProjectAdmin}, "member": {"p1": "member"},
 		"guest": {"p1": ""}, "zoe": {"p2": "member"}, "platform-owner": {"p1": ""}}
@@ -465,14 +471,14 @@ func TestChatAnswerCapKeptWhenNotSent(t *testing.T) {
 	t.Parallel()
 	e := newChatEnv()
 	store := &limitsStore{lim: domain.DefaultDiscussionLimits()}
-	store.lim.ChatAnswerTokens = 50_000
+	store.lim.ChatAnswerTokens, store.lim.ChatQueueTimeout = 50_000, 2*time.Hour
 	e.svc.Discussion, e.svc.Planning = store, newMemPlanning()
 	l := domain.DefaultDiscussionLimits()
-	l.ChatAnswerTimeout, l.ChatAnswerTokens = 0, 0
+	l.ChatAnswerTimeout, l.ChatAnswerTokens, l.ChatQueueTimeout = 0, 0, 0
 	l.MaxMessagesPerHour = 10
 	got, err := e.svc.SetDiscussionLimits(t.Context(), auth.Principal{UserID: "o", Owner: true}, l)
 	if err != nil || got.ChatAnswerTokens != 50_000 || got.ChatAnswerTimeout != 5*time.Minute || store.lim.MaxMessagesPerHour != 10 ||
-		store.lim.ChatAnswerTokens != 50_000 {
+		store.lim.ChatAnswerTokens != 50_000 || got.ChatQueueTimeout != 2*time.Hour {
 		t.Fatalf("kept %+v %v (stored %+v)", got, err, store.lim)
 	}
 }

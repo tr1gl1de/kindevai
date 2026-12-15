@@ -51,6 +51,8 @@ type LimitsView struct {
 	// The task chat's per-answer cap (KIN-417); 0 or absent in a PUT keeps the stored value.
 	ChatAnswerTimeoutSec int64 `json:"chatAnswerTimeoutSec"`
 	ChatAnswerTokens     int   `json:"chatAnswerTokens"`
+	// How long a task chat turn may wait for a runner (KIN-419); 0 or absent in a PUT keeps the stored value.
+	ChatQueueTimeoutSec int64 `json:"chatQueueTimeoutSec"`
 }
 
 // ThreadView is GET /api/tasks/{id}/discussion.
@@ -103,7 +105,8 @@ func messageView(m domain.DiscussionMessage) MessageView {
 func limitsView(l domain.DiscussionLimits) LimitsView {
 	return LimitsView{MaxMessageChars: l.MaxMessageChars, MaxMessagesPerPlan: l.MaxMessagesPerPlan,
 		MaxMessagesPerHour: l.MaxMessagesPerHour, AnswerTimeoutSec: int64(l.AnswerTimeout / time.Second),
-		ChatAnswerTimeoutSec: int64(l.ChatAnswerTimeout / time.Second), ChatAnswerTokens: l.ChatAnswerTokens}
+		ChatAnswerTimeoutSec: int64(l.ChatAnswerTimeout / time.Second), ChatAnswerTokens: l.ChatAnswerTokens,
+		ChatQueueTimeoutSec: int64(l.ChatQueueTimeout / time.Second)}
 }
 
 func (h *Handler) registerDiscussion(mux *http.ServeMux) {
@@ -235,10 +238,14 @@ func (h *Handler) setLimits(w http.ResponseWriter, r *http.Request) {
 	if req.ChatAnswerTokens < 0 {
 		req.ChatAnswerTokens = 1
 	}
+	if req.ChatQueueTimeoutSec < 0 || req.ChatQueueTimeoutSec > 30*24*3600 {
+		req.ChatQueueTimeoutSec = 1 // out of range (and no overflow): refused by the validation
+	}
 	l, err := h.Service.SetDiscussionLimits(r.Context(), p, domain.DiscussionLimits{MaxMessageChars: req.MaxMessageChars,
 		MaxMessagesPerPlan: req.MaxMessagesPerPlan, MaxMessagesPerHour: req.MaxMessagesPerHour,
 		AnswerTimeout:     time.Duration(req.AnswerTimeoutSec) * time.Second,
-		ChatAnswerTimeout: time.Duration(req.ChatAnswerTimeoutSec) * time.Second, ChatAnswerTokens: req.ChatAnswerTokens})
+		ChatAnswerTimeout: time.Duration(req.ChatAnswerTimeoutSec) * time.Second, ChatAnswerTokens: req.ChatAnswerTokens,
+		ChatQueueTimeout: time.Duration(req.ChatQueueTimeoutSec) * time.Second})
 	if err != nil {
 		h.discussionFail(w, err)
 		return

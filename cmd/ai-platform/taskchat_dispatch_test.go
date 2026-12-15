@@ -78,7 +78,7 @@ func TestChatTurnThroughTheRunnerChannel(t *testing.T) {
 		t.Fatalf("chat assigns %+v", as)
 	}
 	a := as[0]
-	if a.Step != workflow.ChatStepPrefix+asked.Turn.ID || a.Fence != workflow.ChatFence || a.MaxTokens != workflow.DefaultChatAnswerTokens ||
+	if a.Step != workflow.ChatStepPrefix+asked.Turn.ID || a.Fence != 1 || a.MaxTokens != workflow.DefaultChatAnswerTokens ||
 		a.TimeoutSec != int64(workflow.DefaultChatAnswerTimeout/time.Second) || a.Adapter != "claude" || len(a.Scope) != 0 ||
 		a.TestCommand != "" || a.BypassPermissions || !a.Sendable(append(protocol.LegacyCommands(), protocol.CapabilityChat)) {
 		t.Fatalf("assign %+v", a)
@@ -88,18 +88,16 @@ func TestChatTurnThroughTheRunnerChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk.Add(2 * time.Second)
-	if err := ex.RecordAgentReport(ctx, runnerID, a.Step, a.Fence, protocol.AgentReport{Model: "opus", Result: "It is in step 2."}); err != nil {
-		t.Fatal(err)
-	}
-	if err := ex.CompleteAttempt(ctx, runnerID, a.Step, a.Fence, clk.Now()); err != nil {
-		t.Fatal(err)
+	rep := &protocol.AgentReport{Model: "opus", Result: "It is in step 2."}
+	if handled, err := ex.CompleteAttemptWithReport(ctx, runnerID, a.Step, a.Fence, clk.Now(), rep); !handled || err != nil {
+		t.Fatalf("complete: %v %v", handled, err)
 	}
 	th, err := cp.wf.TaskChat(ctx, ownerP, task.ID)
 	if err != nil || len(th.Messages) != 2 || th.Messages[1].Message.Text != "It is in step 2." || th.Active != nil {
 		t.Fatalf("thread %+v %v", th, err)
 	}
 	// A repeated completion is stale: the runner is told to stop, nothing is stored twice.
-	if err := ex.CompleteAttempt(ctx, runnerID, a.Step, a.Fence, clk.Now()); !errors.Is(err, runners.ErrStaleAttempt) {
+	if _, err := ex.CompleteAttemptWithReport(ctx, runnerID, a.Step, a.Fence, clk.Now(), rep); !errors.Is(err, runners.ErrStaleAttempt) {
 		t.Fatalf("repeat: %v", err)
 	}
 }
@@ -135,10 +133,7 @@ func TestLateChatAnswerAfterCancelThroughTheChannel(t *testing.T) {
 	if err != nil || len(cmds) == 0 || cmds[len(cmds)-1].Kind != protocol.CommandCancel {
 		t.Fatalf("commands %+v %v", cmds, err)
 	}
-	if err := ex.RecordAgentReport(ctx, runnerID, a.Step, a.Fence, protocol.AgentReport{Result: "late"}); !errors.Is(err, runners.ErrStaleAttempt) {
-		t.Fatalf("late report: %v", err)
-	}
-	if err := ex.CompleteAttempt(ctx, runnerID, a.Step, a.Fence, clk.Now()); !errors.Is(err, runners.ErrStaleAttempt) {
+	if _, err := ex.CompleteAttemptWithReport(ctx, runnerID, a.Step, a.Fence, clk.Now(), &protocol.AgentReport{Result: "late"}); !errors.Is(err, runners.ErrStaleAttempt) {
 		t.Fatalf("late completion: %v", err)
 	}
 	th, err := cp.wf.TaskChat(ctx, ownerP, task.ID)

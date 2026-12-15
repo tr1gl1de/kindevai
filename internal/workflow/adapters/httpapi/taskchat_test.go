@@ -91,20 +91,25 @@ func TestChatAnswerCapAPI(t *testing.T) {
 	svc.Planning, svc.Discussion = repo, repo
 	var l LimitsView
 	if code := call(t, srv, "owner", http.MethodGet, "/api/plan-discussion/limits", "", &l); code != http.StatusOK ||
-		l.ChatAnswerTimeoutSec != 300 || l.ChatAnswerTokens != 200_000 {
+		l.ChatAnswerTimeoutSec != 300 || l.ChatAnswerTokens != 200_000 || l.ChatQueueTimeoutSec != 3600 {
 		t.Fatalf("defaults: %d %+v", code, l)
 	}
 	if code := call(t, srv, "owner", http.MethodPut, "/api/plan-discussion/limits", `{"maxMessageChars":10,"maxMessagesPerPlan":1,
-		"maxMessagesPerHour":5,"answerTimeoutSec":600,"chatAnswerTimeoutSec":120,"chatAnswerTokens":50000}`, &l); code != http.StatusOK ||
-		l.ChatAnswerTimeoutSec != 120 || l.ChatAnswerTokens != 50_000 {
+		"maxMessagesPerHour":5,"answerTimeoutSec":600,"chatAnswerTimeoutSec":120,"chatAnswerTokens":50000,"chatQueueTimeoutSec":1800}`, &l); code != http.StatusOK ||
+		l.ChatAnswerTimeoutSec != 120 || l.ChatAnswerTokens != 50_000 || l.ChatQueueTimeoutSec != 1800 {
 		t.Fatalf("set: %d %+v", code, l)
 	}
 	if code := call(t, srv, "owner", http.MethodPut, "/api/plan-discussion/limits", `{"maxMessageChars":10,"maxMessagesPerPlan":1,
-		"maxMessagesPerHour":6,"answerTimeoutSec":600}`, &l); code != http.StatusOK || l.ChatAnswerTimeoutSec != 120 || l.ChatAnswerTokens != 50_000 {
+		"maxMessagesPerHour":6,"answerTimeoutSec":600}`, &l); code != http.StatusOK || l.ChatAnswerTimeoutSec != 120 || l.ChatAnswerTokens != 50_000 ||
+		l.ChatQueueTimeoutSec != 1800 {
 		t.Fatalf("kept: %d %+v", code, l)
 	}
 	if code := call(t, srv, "owner", http.MethodPut, "/api/plan-discussion/limits", `{"maxMessageChars":10,"maxMessagesPerPlan":1,
 		"maxMessagesPerHour":6,"answerTimeoutSec":600,"chatAnswerTokens":-5}`, nil); code != http.StatusUnprocessableEntity {
 		t.Fatalf("out of range: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodPut, "/api/plan-discussion/limits", `{"maxMessageChars":10,"maxMessagesPerPlan":1,
+		"maxMessagesPerHour":6,"answerTimeoutSec":600,"chatQueueTimeoutSec":60}`, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("queue timeout out of range: %d", code)
 	}
 }

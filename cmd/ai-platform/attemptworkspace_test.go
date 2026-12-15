@@ -86,3 +86,11 @@ func TestAttemptLogShowsThePreparationPhase(t *testing.T) {
 		t.Fatalf("%+v %v", evs, err)
 	}
 }
+
+func (latestOnly) LastAttemptEvents(context.Context, string, int64, int) ([]runners.AttemptEvent, error) {
+	return nil, nil
+}
+
+func (eventsOnly) LastAttemptEvents(context.Context, string, int64, int) ([]runners.AttemptEvent, error) {
+	return nil, nil
+}

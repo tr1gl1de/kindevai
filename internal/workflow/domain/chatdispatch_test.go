@@ -26,17 +26,17 @@ func TestChatTurnHoldsOnlyItsRunningAssignment(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1000, 0)
 	c := NewChatTurn("t1", ChatMessage{ID: "m", TaskID: "task"}, "u", 1, now)
-	if c.Holds("r1", ChatFence) {
+	if c.Holds("r1", 1) {
 		t.Fatal("a QUEUED turn holds")
 	}
-	if err := c.Start("r1", "claude", ChatFence, now); err != nil {
-		t.Fatal(err)
+	if err := c.Start("r1", "claude", now); err != nil || c.Fence != 1 {
+		t.Fatalf("first start: fence %d, %v", c.Fence, err)
 	}
 	cases := []struct {
 		runner string
 		fence  int64
 		want   bool
-	}{{"r1", ChatFence, true}, {"r2", ChatFence, false}, {"r1", ChatFence + 1, false}}
+	}{{"r1", 1, true}, {"r2", 1, false}, {"r1", 2, false}}
 	for _, k := range cases {
 		if got := c.Holds(k.runner, k.fence); got != k.want {
 			t.Fatalf("Holds(%s, %d) = %v", k.runner, k.fence, got)
@@ -45,8 +45,64 @@ func TestChatTurnHoldsOnlyItsRunningAssignment(t *testing.T) {
 	if c.Overdue(now.Add(5*time.Minute), 5*time.Minute) || !c.Overdue(now.Add(5*time.Minute+ChatAnswerGrace), 5*time.Minute) {
 		t.Fatal("overdue only past the cap and the grace")
 	}
-	if err := c.Cancel(now); err != nil || c.Holds("r1", ChatFence) {
+	if err := c.Cancel(now); err != nil || c.Holds("r1", 1) {
 		t.Fatalf("a cancelled turn holds: %v", err)
+	}
+}
+
+// KIN-419 review: every dispatch gets the next fence, so a report of the earlier assignment is stale after the second
+// Start, even on the same runner.
+func TestChatTurnSecondStartTakesTheNextFence(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	c := NewChatTurn("t1", ChatMessage{ID: "m", TaskID: "task"}, "u", 1, now)
+	if err := c.Start("r1", "claude", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Requeue(now.Add(time.Second)); err != nil || c.State != ChatQueued || c.RunnerID != "" || c.StartedAt != nil {
+		t.Fatalf("requeue: %+v %v", c, err)
+	}
+	if c.Holds("r1", 1) {
+		t.Fatal("a requeued turn holds its old assignment")
+	}
+	if err := c.Start("r1", "claude", now.Add(2*time.Second)); err != nil || c.Fence != 2 {
+		t.Fatalf("second start: fence %d, %v", c.Fence, err)
+	}
+	if c.Holds("r1", 1) || !c.Holds("r1", 2) {
+		t.Fatal("the old fence still holds")
+	}
+	if err := c.Requeue(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Requeue(now); err == nil {
+		t.Fatal("a QUEUED turn requeued")
+	}
+}
+
+func TestChatTurnExpiresInTheQueue(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	c := NewChatTurn("t1", ChatMessage{ID: "m", TaskID: "task"}, "u", 1, now)
+	if c.Expired(now.Add(time.Hour-time.Second), time.Hour) || !c.Expired(now.Add(time.Hour), time.Hour) {
+		t.Fatal("a queued turn expires at the queue timeout")
+	}
+	_ = c.Start("r1", "claude", now)
+	if c.Expired(now.Add(2*time.Hour), time.Hour) {
+		t.Fatal("a running turn expires in the queue")
+	}
+}
+
+func TestChatQueueTimeoutIsALimit(t *testing.T) {
+	t.Parallel()
+	l := DefaultDiscussionLimits()
+	if l.ChatQueueTimeout != time.Hour || l.Validate() != nil {
+		t.Fatalf("defaults %+v", l)
+	}
+	for _, d := range []time.Duration{0, time.Minute, 8 * 24 * time.Hour} {
+		l.ChatQueueTimeout = d
+		if l.Validate() == nil {
+			t.Fatalf("queue timeout %s accepted", d)
+		}
 	}
 }
 
@@ -101,5 +157,23 @@ func TestChatPromptBoundsTheContext(t *testing.T) {
 	}
 	if !strings.Contains(p, "[the rest did not fit]") {
 		t.Fatal("a long step result is cut and says so")
+	}
+}
+
+// KIN-419 review: the log tail starts at a whole line, so a line cut in part is never shown.
+func TestTailLinesCutsAtALine(t *testing.T) {
+	t.Parallel()
+	s := "first secret-ish line\nsecond line\nthird ü line\n"
+	for n := 1; n < len(s); n++ {
+		got := TailLines(s, n)
+		if len(got) > n || !strings.HasSuffix(s, got) {
+			t.Fatalf("n=%d: %q", n, got)
+		}
+		if i := len(s) - len(got); i > 0 && s[i-1] != '\n' && strings.Contains(strings.TrimSuffix(got, "\n"), "\n") {
+			t.Fatalf("n=%d starts inside a line: %q", n, got)
+		}
+	}
+	if got := TailLines(s, 20); got != "third ü line\n" {
+		t.Fatalf("tail %q", got)
 	}
 }

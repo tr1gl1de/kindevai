@@ -15,10 +15,6 @@ import (
 // own, never a plan step's or a planning run's.
 const ChatStepPrefix = "chat_"
 
-// ChatFence is the fencing token of a turn's one assignment: a turn is assigned once (a turn that fails is sent again
-// as the question's next turn, with its own step id).
-const ChatFence int64 = 1
-
 // ChatAnswerGrace is how long past its answer cap a RUNNING turn may still report before it FAILS: the runner stops
 // the CLI at the cap and needs a moment to send what it ended with.
 const ChatAnswerGrace = time.Minute
@@ -36,6 +32,15 @@ func ChatTurnID(stepID string) (string, bool) {
 // that token. Only such an attempt may store an answer or end the turn.
 func (c ChatTurn) Holds(runnerID string, fence int64) bool {
 	return c.State == ChatRunning && c.RunnerID == runnerID && c.Fence == fence
+}
+
+// ChatLostAfter is how long after its assignment a RUNNING turn the runner does not report on reconciliation counts
+// as lost: before that its execution.assign may still be on the way.
+const ChatLostAfter = 10 * time.Second
+
+// Expired reports whether a QUEUED turn waited past the queue timeout since it was sent: it FAILS with its wait reason.
+func (c ChatTurn) Expired(now time.Time, ttl time.Duration) bool {
+	return c.State == ChatQueued && now.Sub(c.CreatedAt) >= ttl
 }
 
 // Overdue reports whether a RUNNING turn passed its answer cap and the grace: it FAILS and its CLI is stopped.
@@ -241,7 +246,20 @@ func chatLogBlock(step, log string, room int) string {
 		return ""
 	}
 	if len(log) > n {
-		log = tailUTF8(log, n)
+		log = TailLines(log, n)
 	}
 	return title + fence("attempt-log", step, log)
+}
+
+// TailLines is the end of s within n bytes, starting at a line boundary when the cut falls inside a line (else at a
+// rune boundary): a line is never shown in part, so no masked secret is half repeated.
+func TailLines(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	t := tailUTF8(s, n)
+	if i := strings.IndexByte(t, '\n'); i >= 0 && i+1 < len(t) {
+		return t[i+1:]
+	}
+	return t
 }

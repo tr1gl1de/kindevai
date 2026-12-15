@@ -300,6 +300,19 @@ func (l workflowAttemptLog) AttemptEvents(ctx context.Context, stepID string, fe
 	if err != nil {
 		return nil, err
 	}
+	return attemptEvents(evs), nil
+}
+
+// AttemptTail is the attempt's newest events, translated like AttemptEvents (KIN-419: the task chat's log tail).
+func (l workflowAttemptLog) AttemptTail(ctx context.Context, stepID string, fence int64, limit int) ([]workflowapp.AttemptEvent, error) {
+	evs, err := l.log.Tail(ctx, stepID, fence, limit)
+	if err != nil {
+		return nil, err
+	}
+	return attemptEvents(evs), nil
+}
+
+func attemptEvents(evs []runnersdomain.AttemptEvent) []workflowapp.AttemptEvent {
 	out := make([]workflowapp.AttemptEvent, 0, len(evs))
 	for _, e := range evs {
 		v := workflowapp.AttemptEvent{Seq: e.AttemptSeq, Kind: e.Kind, At: e.RunnerAt}
@@ -337,7 +350,7 @@ func (l workflowAttemptLog) AttemptEvents(ctx context.Context, stepID string, fe
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return out
 }
 
 // AttemptWorkspace decodes the attempt's latest workspace reports (KIN-70) — the same recorded events the scope check

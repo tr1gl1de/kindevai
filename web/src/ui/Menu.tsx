@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { IconButton } from "./Button";
 import { moreIcon } from "./icons";
 import { Icon } from "./Icon";
@@ -25,6 +25,22 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [host, hostRef] = useOverlayHost();
+  const content = useRef<HTMLDivElement>(null);
+
+  // Closes when the page scrolls or resizes, as the old menu did (KIN-156): Radix would keep it open, following a button
+  // that may have left the view. Scrolling the menu's own list keeps it.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (e: Event) => {
+      if (!(e.target instanceof Node && content.current?.contains(e.target))) setOpen(false);
+    };
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("scroll", dismiss, true);
+    return () => {
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", dismiss, true);
+    };
+  }, [open]);
 
   // A click opens it too: the first item gets the focus either way (APG menu button). Radix gives a pointer-opened menu
   // the focus on the list itself.
@@ -50,6 +66,7 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
       </span>
       <DropdownMenu.Portal container={host}>
         <DropdownMenu.Content
+          ref={content}
           aria-label={label}
           className="menu"
           side="bottom"
@@ -58,6 +75,10 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
           collisionPadding={8}
           loop
           onFocus={onFocus}
+          // Each way out places the focus itself (Escape, Tab, an item); Radix would put it back on the button after an
+          // item's action has moved it on, e.g. into a rename field.
+          onCloseAutoFocus={(e) => e.preventDefault()}
+          onEscapeKeyDown={() => trigger.current?.focus()}
           onKeyDownCapture={onKeyDownCapture}
         >
           {items.map((item) => (

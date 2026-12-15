@@ -2,7 +2,9 @@
 // a modal dialog and without inline <style> elements (the CSP refuses them).
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -32,6 +34,30 @@ describe("Tooltip", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it("waits a moment at the pointer, and right after one hint closed shows the next at once (KIN-432 review)", async () => {
+    const user = userEvent.setup();
+    await renderWithI18n(
+      <>
+        <Tooltip text="Reads the list again">
+          <Button>Refresh</Button>
+        </Tooltip>
+        <Tooltip text="Copies the link">
+          <Button>Copy</Button>
+        </Tooltip>
+      </>,
+    );
+    // A minute after any earlier test's hint closed: the clock the tooltips read stands still from here.
+    const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 60_000);
+    onTestFinished(() => now.mockRestore());
+    await user.hover(screen.getByRole("button", { name: "Copy" }));
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument(); // the first hint waits
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Copies the link");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    await user.hover(screen.getByRole("button", { name: "Refresh" }));
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Reads the list again"); // the next one does not
   });
 
   it("opens inside the dialog its control is in", async () => {
@@ -112,5 +138,30 @@ describe("Popover", () => {
     expect(panel).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Columns" })).toHaveFocus();
+  });
+});
+
+describe("Radix wrappers", () => {
+  // A modal Radix layer locks scrolling with an inline <style> (react-remove-scroll-bar), which the CSP refuses; modal
+  // questions are the native <dialog> (ui/Dialog). No wrapper may turn modal on or let a caller do it.
+  const sources = readdirSync("src", { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+    .map((f) => ({ file: f, code: readFileSync(join("src", f), "utf8") }))
+    .filter(({ code }) => code.includes("@radix-ui/"));
+  const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+
+  it("are found", () => expect(sources.map((s) => s.file).sort()).toEqual(["ui/Menu.tsx", "ui/Popover.tsx", "ui/Tooltip.tsx"]));
+
+  it.each(["react-dialog", "react-alert-dialog"])("never use @radix-ui/%s", (pkg) => {
+    expect(sources.filter((s) => s.code.includes(`@radix-ui/${pkg}`)).map((s) => s.file)).toEqual([]);
+  });
+
+  it("never expose or turn on modal", () => {
+    const modal = sources.flatMap(({ file, code: text }) =>
+      [...code(text).matchAll(/\bmodal\b[^\n]{0,12}/g)].map((m) => m[0]).filter((m) => !/^modal=\{false\}/.test(m)).map((m) => `${file}: ${m}`),
+    );
+    expect(modal).toEqual([]);
+    // The dropdown menu is modal unless told otherwise.
+    expect(sources.find((s) => s.file === "ui/Menu.tsx")!.code).toContain("modal={false}");
   });
 });

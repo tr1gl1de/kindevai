@@ -474,3 +474,39 @@ func TestExecCollectsAfterATimeout(t *testing.T) {
 		t.Fatalf("manifest %s %v", b, err)
 	}
 }
+
+// KIN-418: the real follower hands every parsed event to Observe, also those it reads again after a restart (before
+// From), so a restarted runner still counts the whole run against its token budget; OnEvent gets only the new ones.
+func TestFollowObservesEveryEventForTheTokenBudget(t *testing.T) {
+	t.Parallel()
+	state := t.TempDir()
+	copyFile(t, "testdata/claude/budget.jsonl", filepath.Join(state, StdoutFile))
+	all, _ := os.ReadFile(filepath.Join(state, StdoutFile))
+	lines := bytes.SplitAfter(all, []byte("\n"))
+	from := int64(len(lines[0]) + len(lines[1])) // past the first usage line
+	budget := domain.TokenBudget{Limit: 1000, Agent: domain.AgentClaude}
+	var over []int64
+	var sent []domain.EventKind
+	fl, err := (&Agents{Poll: 5 * time.Millisecond}).Follow(domain.AgentClaude, state, app.AgentFollow{
+		From: domain.OutputOffsets{Stdout: from},
+		Observe: func(e domain.AgentEvent) {
+			if budget.Observe(e) {
+				over = append(over, budget.Spent())
+			}
+		},
+		OnEvent: func(e domain.AgentEvent) { sent = append(sent, e.Kind) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := fl.Finish(domain.Exit{}, "")
+	// 300+200+40 from the re-read line, then 100+0+400: over the 1000 budget at the second message (1040).
+	if len(over) == 0 || over[0] != 1040 || budget.Spent() != 1040 {
+		t.Fatalf("budget saw %v, spent %d", over, budget.Spent())
+	}
+	if !slices.Equal(sent, []domain.EventKind{domain.EventText, domain.EventUsage, domain.EventResult}) {
+		t.Fatalf("sent again %v", sent)
+	}
+	if res.Usage.OutputTokens != 440 {
+		t.Fatalf("result usage %+v", res.Usage)
+	}
+}

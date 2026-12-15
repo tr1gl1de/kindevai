@@ -20,6 +20,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/configstore"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -370,5 +371,15 @@ func TestStrictCLIAttemptNeedsADecisionAndAnAddress(t *testing.T) {
 				t.Fatalf("sandboxes %d, failures %+v", opened, fails)
 			}
 		})
+	}
+}
+
+// KIN-418: chat turns look for their task's session in the store and the CLIs' homes.
+func TestChatTurnsCanResumeSessions(t *testing.T) {
+	t.Parallel()
+	f := newWiringFixture(t, "off", false)
+	r, ok := f.x.Resumable.(*cliagent.Resume)
+	if !ok || r.Store == nil || r.Agents == nil || !strings.HasPrefix(r.Index, f.data) {
+		t.Fatalf("Resumable = %#v", f.x.Resumable)
 	}
 }

@@ -178,7 +178,8 @@ func TestClaudeRun(t *testing.T) {
 	for _, e := range r.events {
 		kinds = append(kinds, e.Kind)
 	}
-	if !slices.Equal(kinds, []domain.EventKind{domain.EventSession, domain.EventToolUse, domain.EventText, domain.EventResult}) {
+	if !slices.Equal(kinds, []domain.EventKind{domain.EventSession, domain.EventToolUse,
+		domain.EventUsage, domain.EventText, domain.EventUsage, domain.EventResult}) {
 		t.Fatalf("events = %v", kinds)
 	}
 	if want, _ := os.ReadFile("testdata/claude/read.jsonl"); r.stdout != string(want) {
@@ -497,7 +498,7 @@ func TestReadOnlyArgs(t *testing.T) {
 	req := domain.AgentRequest{}
 	claude := Claude{}.Args(req, domain.PermissionsReadOnly)
 	if want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--disallowedTools",
-		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
+		"Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
 		t.Fatalf("claude argv = %q", claude)
 	}
 	if codex := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Contains(codex, "read-only") || slices.Contains(codex, "workspace-write") {

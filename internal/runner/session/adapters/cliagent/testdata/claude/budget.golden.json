@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "session",
+    "session": "s-budget",
+    "model": "claude-sonnet",
+    "version": "2.1.347"
+  },
+  {
+    "kind": "tool_use",
+    "session": "s-budget",
+    "tool": "Read",
+    "input": "{\"file_path\":\"a.go\"}"
+  },
+  {
+    "kind": "usage",
+    "session": "s-budget",
+    "usage": {
+      "inputTokens": 300,
+      "outputTokens": 40,
+      "cacheReadTokens": 50000,
+      "cacheWriteTokens": 200,
+      "costUsd": 0,
+      "turns": 0,
+      "durationMs": 0
+    }
+  },
+  {
+    "kind": "text",
+    "session": "s-budget",
+    "text": "The retry covers a flaky API."
+  },
+  {
+    "kind": "usage",
+    "session": "s-budget",
+    "usage": {
+      "inputTokens": 100,
+      "outputTokens": 400,
+      "cacheReadTokens": 50500,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "turns": 0,
+      "durationMs": 0
+    }
+  },
+  {
+    "kind": "result",
+    "session": "s-budget",
+    "text": "The retry covers a flaky API.",
+    "usage": {
+      "inputTokens": 400,
+      "outputTokens": 440,
+      "cacheReadTokens": 100500,
+      "cacheWriteTokens": 200,
+      "costUsd": 0.01,
+      "turns": 2,
+      "durationMs": 4000
+    }
+  }
+]

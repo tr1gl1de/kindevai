@@ -84,6 +84,8 @@ type Assignment struct {
 	Resume            string
 	BypassPermissions bool
 	Timeout           time.Duration
+	// TokenBudget stops the CLI run once the tokens it spent pass it (KIN-418, a chat turn's cap; 0: no budget).
+	TokenBudget int64
 	// The review loop (KIN-35): TestCommand runs with /bin/sh in the worktree after the CLI ended successfully (an
 	// implementer); DiffBase..DiffHead is the work a reviewer reviews (its prompt gets the bounded diff; it runs
 	// read-only).
@@ -121,8 +123,9 @@ const MaxForbiddenFiles = 500
 // RoleReviewer is the platform role of a reviewer attempt: its CLI runs read-only (KIN-35).
 const RoleReviewer = "reviewer"
 
-// ReadOnly reports an attempt whose CLI may only read (a reviewer): the CLI's read-only mode, never the bypass.
-func (a Assignment) ReadOnly() bool { return a.Role == RoleReviewer }
+// ReadOnly reports an attempt whose CLI may only read (a reviewer, a chat turn): the CLI's read-only mode, never the
+// bypass.
+func (a Assignment) ReadOnly() bool { return a.Role == RoleReviewer || a.Chat() }
 
 // MaxTestCommand bounds Assignment.TestCommand (bytes).
 const MaxTestCommand = 500
@@ -137,6 +140,9 @@ func (a Assignment) Publish() bool { return a.Adapter == AdapterPublish }
 
 // AgentTimeout is the CLI run's timeout.
 func (a Assignment) AgentTimeout() time.Duration {
+	if a.Timeout == 0 && a.Chat() {
+		return DefaultChatTimeout
+	}
 	if a.Timeout == 0 {
 		return DefaultAgentTimeout
 	}
@@ -217,6 +223,12 @@ func CheckAssignment(a Assignment, p Policy) error {
 	}
 	if a.Role != "" && !idRe.MatchString(a.Role) {
 		return bad("role")
+	}
+	if err := checkChat(a); err != nil {
+		return err
+	}
+	if err := checkTokenBudget(a); err != nil {
+		return err
 	}
 	if err := checkAttachments(a); err != nil {
 		return err
@@ -336,6 +348,15 @@ type Record struct {
 	// returned.
 	OutputsToken string         `json:"outputsToken,omitempty"`
 	Outputs      *OutputsResult `json:"outputs,omitempty"`
+	// TokenBudget is the CLI run's token budget (KIN-418; 0 none): a restarted runner keeps enforcing it.
+	TokenBudget int64 `json:"tokenBudget,omitempty"`
+	// The CLI run's session (KIN-418): AgentDir is its working directory; Chat marks a chat turn (its session is not
+	// remembered for later turns and what it left in the CLI's session directory goes at its end); Resumed: it continues
+	// a session; ResumeMissed: the session to resume was not found, the CLI runs a fresh one (for the report).
+	AgentDir     string `json:"agentDir,omitempty"`
+	Chat         bool   `json:"chat,omitempty"`
+	Resumed      bool   `json:"resumed,omitempty"`
+	ResumeMissed bool   `json:"resumeMissed,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.

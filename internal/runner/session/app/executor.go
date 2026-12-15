@@ -181,6 +181,9 @@ type Executor struct {
 	// TestsTimeout bounds the review loop's test run after an implementer's CLI (KIN-35; 0: agent-exec's default).
 	TestsTimeout time.Duration
 	Logger       *slog.Logger
+	// Resumable tells whether a chat turn's session can be resumed (KIN-418); nil: never, the turn answers in a fresh
+	// session.
+	Resumable SessionFinder
 	// Thoughts takes the CLIs' thinking to show it live (KIN-371); nil: it is dropped.
 	Thoughts *Thoughts
 	// KnownSecrets returns secret values the runner holds besides the assignment's git token (proxy passwords,
@@ -247,6 +250,12 @@ type run struct {
 	// result is the terminal event kind once the process ended but reporting it failed; the run stays listed
 	// (with the result) and the report is retried.
 	result string
+	// tokens is the CLI run's token budget (KIN-418), observed from the follower's goroutine only; overC carries why it
+	// was passed to guardBudget, and overBudget is why the run was stopped at it ("" while it is within), guarded by the
+	// executor's lock.
+	tokens     domain.TokenBudget
+	overC      chan string
+	overBudget string
 }
 
 func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
@@ -259,6 +268,13 @@ func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
 	}
 	r.rec = rec
 	return nil
+}
+
+// record is a copy of the attempt's journal record.
+func (r *run) record() domain.Record {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	return r.rec
 }
 
 func (r *run) key() key {
@@ -305,7 +321,7 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
 			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
 			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
-			TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge}
+			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge}
 		for _, f := range a.Attachments {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
@@ -504,7 +520,8 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 			r.outbox = cmd.Collect
 		}
 		if err := r.save(x.Journal, func(rec *domain.Record) {
-			rec.Agent = a.Adapter
+			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, a.Chat()
+			rec.Resumed, rec.ResumeMissed = a.Resume != "" && !cmd.ResumeMissed, cmd.ResumeMissed
 			if r.outbox != "" {
 				rec.OutputsToken = a.OutputsToken.Reveal()
 			}
@@ -584,6 +601,13 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
 		ShowThinking: x.Thoughts.Wanted()}
+	missed := false
+	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
+		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
+		// KIN-418: the attempt's session is gone (expired, purged, another runner's): a fresh session answers from the
+		// context package the prompt already holds.
+		req.Resume, missed = "", true
+	}
 	if len(a.Delivered.Files) > 0 { // the attachments (KIN-124): readable outside the worktree, listed in the prompt
 		req.AddDirs = []string{a.Delivered.Dir}
 		if sandbox != nil { // an archive is parsed and unpacked only inside the sandbox
@@ -600,6 +624,9 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	prompt := x.reviewPrompt(a, workdir) + x.mergePrompt(a, workdir) + a.Readable.PromptSection() +
 		a.Delivered.PromptSection(sandbox != nil)
+	if missed {
+		prompt += ChatFreshNote
+	}
 	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
 		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
 		req.Outputs = filepath.Join(dir, domain.OutputsDir)
@@ -609,8 +636,31 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
-	return x.Agents.Prepare(dir, req, prompt, perms)
+	cmd, err := x.Agents.Prepare(dir, req, prompt, perms)
+	cmd.ResumeMissed = missed
+	return cmd, err
 }
+
+// sessionEnded tells the session finder about the CLI session a run ended (KIN-418): an attempt's is remembered for
+// the task's chat turns, a chat turn's leftovers are removed.
+func (x *Executor) sessionEnded(r *run, session string) {
+	rec := r.record()
+	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
+		return
+	}
+	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Workdir: rec.AgentDir,
+		Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
+	switch {
+	case rec.Chat:
+		x.Resumable.Forget(q)
+	case session != "":
+		x.Resumable.Remember(q)
+	}
+}
+
+// ChatFreshNote ends the prompt of a chat turn whose session could not be resumed (KIN-418).
+const ChatFreshNote = "\n\n(This runner no longer holds the session of the task's attempt: you answer in a fresh session. " +
+	"Rely on the context above and read the working directory; say so when something cannot be known from it.)\n"
 
 // untrustedTagRe finds anything that could open or close an <untrusted> fence (any case, spaces), as the Control
 // Plane's prompts neutralise it (workflow domain fence).
@@ -678,8 +728,14 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	if x.Thoughts != nil {
 		onThought = x.Thoughts.begin(k, r.known)
 	}
+	var observe func(domain.AgentEvent)
+	if limit := r.record().TokenBudget; limit > 0 { // KIN-418
+		r.tokens, r.overC = domain.TokenBudget{Limit: limit, Agent: r.agent}, make(chan string, 1)
+		observe = func(e domain.AgentEvent) { observeTokens(r, e) }
+		x.guardBudget(r)
+	}
 	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
-		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) },
+		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) }, Observe: observe,
 		Progress: func(o domain.OutputOffsets) {
 			if x.closed.Load() {
 				return // the output is no longer sent (guard): the next runner process reads on from the last offsets
@@ -696,10 +752,48 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	return f
 }
 
+// observeTokens counts the run's tokens (from the follower's goroutine, which alone touches r.tokens) and hands the
+// reason to guardBudget once they pass the budget. It never blocks: the follower must not wait for the executor's lock.
+func observeTokens(r *run, e domain.AgentEvent) {
+	if !r.tokens.Observe(e) {
+		return
+	}
+	select {
+	case r.overC <- r.tokens.Reason():
+	default: // already handed over
+	}
+}
+
+// guardBudget stops the run once its tokens passed its budget (KIN-418): it then fails with code budget, its usage so
+// far in the report. Called with x.mu held (as follow is).
+func (x *Executor) guardBudget(r *run) {
+	life := x.lifetime()
+	x.wg.Go(func() {
+		var reason string
+		select {
+		case <-r.done:
+			return
+		case <-life.Done(): // Close: the next runner process counts the run again from its output
+			return
+		case reason = <-r.overC:
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.closed.Load() || ended(r) || r.overBudget != "" || r.cancelled != "" {
+			return
+		}
+		k := r.key()
+		x.logger().Warn("CLI run over its token budget; stopping it", "step", k.step, "fence", k.fence, "reason", reason)
+		r.overBudget = reason
+		x.terminate(r, reason)
+	})
+}
+
 // emitAgent sends one CLI event (masked and bounded like the output it summarises). It is best effort: an event
-// the spool cannot take is logged, the raw output and the run's result still carry it.
+// the spool cannot take is logged, the raw output and the run's result still carry it. Usage steps stay on the
+// runner (the token budget counts them); the run's usage goes with its end.
 func (x *Executor) emitAgent(r *run, e domain.AgentEvent) {
-	if x.closed.Load() {
+	if x.closed.Load() || e.Kind == domain.EventUsage {
 		return
 	}
 	pe := protocol.AgentEvent{Kind: string(e.Kind), Session: r.ident(e.Session, 128), Model: r.ident(e.Model, 128),
@@ -729,7 +823,8 @@ func usage(u *domain.Usage) *protocol.AgentUsage {
 // carries its cause and reset time).
 func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	rep := &protocol.AgentReport{Session: r.ident(res.Session, 128), Model: r.ident(res.Model, 128),
-		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs)}
+		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs),
+		ResumeMissed: r.record().ResumeMissed}
 	if res.Failure == nil {
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
@@ -1238,6 +1333,14 @@ func (r *run) networkFailure(why string, end any) protocol.Failure {
 	return f
 }
 
+// budgetFailure is the end of a CLI run stopped at its token budget (KIN-418): code budget, the CLI's report (its
+// usage so far) kept.
+func (r *run) budgetFailure(why string, end any) protocol.Failure {
+	f := r.networkFailure(why, end)
+	f.Code = protocol.FailureBudget
+	return f
+}
+
 // guardEgress stops the attempt when its sandbox reports at runtime that the egress is no longer the verified
 // one (KIN-81; the adapter has already cut every connection).
 func (x *Executor) guardEgress(r *run) {
@@ -1411,6 +1514,9 @@ func (x *Executor) watch(r *run) {
 			v := r.follower.Finish(exit, cancelled)
 			res = &v
 			x.Thoughts.end(r.key())
+			if !x.closed.Load() {
+				x.sessionEnded(r, v.Session)
+			}
 		}
 		summary := ""
 		if r.sandbox != nil {
@@ -1437,7 +1543,7 @@ func (x *Executor) watch(r *run) {
 		close(r.done)
 		x.mu.Lock()
 		ok, reason := domain.Outcome(exit, r.cancelled)
-		network, cancelled := r.network, r.cancelled
+		network, cancelled, overBudget := r.network, r.cancelled, r.overBudget
 		x.mu.Unlock()
 		if res != nil && cancelled == "" && !x.returnOutputs(r) {
 			return // the runner stops: the next runner process returns the rest from the journal record
@@ -1451,6 +1557,8 @@ func (x *Executor) watch(r *run) {
 		}
 		if network != "" {
 			kind, body = protocol.EventFailed, r.networkFailure(network, body)
+		} else if overBudget != "" {
+			kind, body = protocol.EventFailed, r.budgetFailure(overBudget, body)
 		}
 		for {
 			if x.closed.Load() {

@@ -300,6 +300,9 @@ func (f *follower) flushLine() {
 func (f *follower) parse(line []byte, send bool) {
 	for _, e := range f.parser.Parse(line) {
 		f.tr.Apply(e)
+		if f.h.Observe != nil { // every event, a re-read one too (KIN-418: the token budget counts them all)
+			f.h.Observe(e)
+		}
 		if send && f.h.OnEvent != nil {
 			f.h.OnEvent(e)
 		}

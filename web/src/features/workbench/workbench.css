@@ -271,6 +271,7 @@
 /* The desk's parts stand at one even distance; their own page margins do not add up. */
 .wb-desk {
   gap: var(--space-24);
+  max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
 }
 .wb-desk > * {
   margin-block: 0;

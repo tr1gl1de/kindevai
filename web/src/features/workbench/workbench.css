@@ -250,3 +250,9 @@
   white-space: pre-line;
   max-width: 75ch;
 }
+
+/* KIN-394: the talk with the agent in the right panel. */
+.wb-note-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

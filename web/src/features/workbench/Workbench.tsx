@@ -27,6 +27,7 @@ import { OpenTabs } from "./OpenTabs";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
+import { TaskTalk } from "./TaskTalk";
 import { WorkList } from "./WorkList";
 import "./workbench.css";
 
@@ -161,6 +162,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           <div className="wb-panel-body">
+            {taskId && <TaskTalk key={taskId} taskId={taskId} />}
             <div ref={setSlot} className="context-slot" />
             <ChunkErrorBoundary>
               <Suspense fallback={<Skeleton variant="card" />}>

@@ -35,7 +35,8 @@ flowchart TD
 | **Test** | After the CLI, the runner runs the repository's test command itself and reports exit code and output. A missing or failing result fails the attempt. | Task page → test evidence |
 | **Review** | A reviewer CLI (preferably not the author's) reads the bounded diff and answers `approve` or `changes_requested`. At most 2 fix rounds. | Task page → verdict |
 | **PR + CI** | A pull request into the integration branch (`dev`). Red CI reopens the step with the failed checks' summaries; at most 3 CI fix rounds, then **BLOCKED** (`ci`). A repository without CI is never merged automatically. | PR card, Alert Center |
-| **Merge** | A merge commit pinned to the expected head SHA. A moved head, conflict or protected base blocks the task instead. `main`/`master` are never a target. | Task page, YouTrack, Telegram |
+| **Merge** | A merge commit pinned to the expected head SHA. A moved head or a protected base blocks the task instead. `main`/`master` are never a target. | Task page, YouTrack, Telegram |
+| **Conflict** | When `dev` changed the same files meanwhile, the agent merges `dev` into the task's branch on the runner (a merge, never a rebase or force push), resolves the clash, runs the tests and gets a review, then pushes; CI and the merge run again. At most 3 rounds; a large conflict, protected or generated files, or a failed resolution stop and ask you. | Task conversation, Telegram, Decisions |
 
 ## How much the agent does alone { #autonomy }
 

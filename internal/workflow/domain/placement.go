@@ -31,6 +31,9 @@ type RunnerCandidate struct {
 	EgressFailing bool
 	// ReadsOthers: its agent can copy the project's other repositories for reading (KIN-329).
 	ReadsOthers bool
+	// Merges: its agent merges the integration branch for a conflict resolution (KIN-389); a resolution's merging
+	// attempt waits for such a runner.
+	Merges bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).

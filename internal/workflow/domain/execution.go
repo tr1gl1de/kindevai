@@ -35,7 +35,7 @@ var stepTransitions = map[StepState][]StepState{
 	StepClaimed:   {StepReady, StepRunning, StepWaiting, StepFailed, StepCancelled},
 	StepRunning:   {StepReady, StepSucceeded, StepWaiting, StepFailed, StepCancelled},
 	StepWaiting:   {StepReady, StepRunning, StepSucceeded, StepFailed, StepCancelled},
-	StepFailed:    {StepReady},
+	StepFailed:    {StepReady, StepSucceeded}, // StepSucceeded: a stopped conflict resolution goes back to its published work (KIN-389)
 	StepSucceeded: {StepReady},
 }
 
@@ -95,6 +95,10 @@ type Attempt struct {
 	FilesTotal  int
 	// PushedBranch is the branch a publish attempt reported it pushed HeadSHA to (KIN-36).
 	PushedBranch string
+	// A conflict resolution's implementation (KIN-389): MergedInto is the integration head its head contains, as the
+	// runner reported it; Unresolved the conflicted paths it left unresolved.
+	MergedInto string
+	Unresolved []string
 }
 
 // AgentReport is an AI CLI run's report on one attempt (KIN-79, KB KIN-A-16).
@@ -191,6 +195,17 @@ type Step struct {
 	// told to the implementer of the current CI fix round.
 	CIRound    int
 	CIFeedback string
+	// The conflict resolution rounds (KIN-389, conflict.go): ConflictRound counts them; Resolving is on while one
+	// runs (ResolveFrom is the AttemptBase it set back on a stop); Conflicts are the paths the latest round's merge left;
+	// ConflictStop why the latest round stopped for a person ("" otherwise); ConflictAllowed a person's leave for the
+	// next round beyond the limits, and ConflictBeyond that the latest round runs (or ran) with it.
+	ConflictRound   int
+	Resolving       bool
+	ResolveFrom     int
+	Conflicts       []string
+	ConflictStop    string
+	ConflictAllowed bool
+	ConflictBeyond  bool
 }
 
 // WaitingForNetwork is what the UI shows as WAITING_FOR_NETWORK.
@@ -299,10 +314,12 @@ func (e Execution) Clone() Execution {
 			s.LeaseExpiresAt = &l
 		}
 		s.WaitUntil = clonePtr(s.WaitUntil)
+		s.Conflicts = slices.Clone(s.Conflicts)
 		s.Attempts = slices.Clone(s.Attempts)
 		for j, a := range s.Attempts {
 			s.Attempts[j].Tests = clonePtr(a.Tests)
 			s.Attempts[j].Files = slices.Clone(a.Files)
+			s.Attempts[j].Unresolved = slices.Clone(a.Unresolved)
 			s.Attempts[j].FinishedAt = clonePtr(a.FinishedAt)
 			s.Attempts[j].WorkStart, s.Attempts[j].WorkEnd = clonePtr(a.WorkStart), clonePtr(a.WorkEnd)
 		}
@@ -506,6 +523,11 @@ func (e *Execution) Fail(stepID, runnerID string, fence int64, msg string, now t
 // failAttempt ends the step's attempt as failed and retries the step within maxAttempts, else fails the execution.
 func (e *Execution) failAttempt(s *Step, msg string, now time.Time, maxAttempts int) {
 	s.finishAttempt(AttemptFailed, msg, now)
+	if s.Resolving && s.countedAttempts() >= maxAttempts {
+		// KIN-389: a conflict resolution that keeps failing stops for a person; the published work stays.
+		e.stopResolution(s, ConflictStopFailed, msg, now)
+		return
+	}
 	s.move(StepFailed)
 	s.RunnerID, s.Reason = "", msg
 	if s.countedAttempts() < maxAttempts {

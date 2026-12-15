@@ -99,6 +99,8 @@ type fakeGate struct {
 	recorded            []string
 	release             *Allowance // KIN-292; with releaseOnce it is withdrawn after the next answer
 	releaseOnce         bool
+	holdResolutions     bool                // KIN-389: conflict resolutions wait for the Owner
+	asked               []ResolutionRequest // KIN-389
 }
 
 func (g *fakeGate) AuthorizeMerge(context.Context, string) (MergeGrant, error) {
@@ -155,6 +157,17 @@ func (g *fakeGate) AutoActions(context.Context, string) ([]string, error) {
 	return out, nil
 }
 
+// AuthorizeResolution: resolutions follow the fake's answer (KIN-389); asked records the questions.
+func (g *fakeGate) AuthorizeResolution(_ context.Context, _ string, r ResolutionRequest) (bool, string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.asked = append(g.asked, r)
+	if g.holdResolutions {
+		return false, "the conflict resolution waits for the Owner's approval", nil
+	}
+	return true, "", nil
+}
+
 func (g *fakeGate) change(fn func(g *fakeGate)) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -203,6 +216,8 @@ func (e ciEnv) drain(t *testing.T) error {
 				h = e.svc.HandleCICheck
 			case TopicMerge:
 				h = e.svc.HandleMerge
+			case TopicConflictCheck:
+				h = e.svc.HandleConflictCheck
 			case TopicReleasePullRequest:
 				h = e.svc.HandleReleasePullRequest
 			case TopicPullRequestLinks:

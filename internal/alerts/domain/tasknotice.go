@@ -33,6 +33,10 @@ const (
 	TaskEventReleasePR        TaskEventKind = "release_pr"        // a pull request into main/master is open (KIN-292)
 	TaskEventReleasePRFailed  TaskEventKind = "release_pr_failed" // … could not be opened
 	TaskEventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+	// KIN-389: the agent resolved a merge conflict with dev (Count/Names: the files), or stopped and asks a person
+	// (Reason: why, as a code).
+	TaskEventConflictResolved TaskEventKind = "conflict_resolved"
+	TaskEventConflictStopped  TaskEventKind = "conflict_stopped"
 	// A card of the built-in tracker got a new blocker (KIN-249). The notice's TaskID is the card's id.
 	TaskEventCardBlocked   TaskEventKind = "card_blocked"    // someone put it into a blocked column
 	TaskEventCardBlockedBy TaskEventKind = "card_blocked_by" // it waits for the open card BlockedBy
@@ -52,6 +56,8 @@ var taskEventTypes = map[TaskEventKind]NotificationType{
 	TaskEventReleasePR:        NotifyTaskPROpened,
 	TaskEventReleasePRFailed:  NotifyTaskPROpened,
 	TaskEventArtifacts:        NotifyArtifactReturned,
+	TaskEventConflictResolved: NotifyTaskPROpened,
+	TaskEventConflictStopped:  NotifyTaskBlocked,
 	TaskEventCardBlocked:      NotifyTaskBlocked,
 	TaskEventCardBlockedBy:    NotifyTaskBlocked,
 }
@@ -230,6 +236,19 @@ func eventLine(l Language, e TaskEvent) string {
 		list := strings.Join(names, ", ")
 		return pick(fmt.Sprintf("The agent returned %d files: %s.", e.Count, list),
 			fmt.Sprintf("Агент вернул файлы, %d: %s.", e.Count, list))
+	case TaskEventConflictResolved:
+		n := max(e.Count, len(e.Names)) // a count only: file names stay folded in the app (owner decision)
+		return pick(fmt.Sprintf("Dev changed the same files as this task (%d). The agent merged dev into the task's branch, "+
+			"resolved the conflict, ran the tests and had it reviewed; pull request #%d runs CI again.", n, e.PullRequest),
+			fmt.Sprintf("В dev поменяли те же файлы, что и эта задача (%d). Агент влил dev в ветку задачи, разрешил конфликт, "+
+				"прогнал тесты и отдал на ревью; pull request #%d снова проходит CI.", n, e.PullRequest))
+	case TaskEventConflictStopped:
+		why := conflictStops[l][e.Reason] // a known code only: never free text
+		if why == "" {
+			why = conflictStops[l]["failed"]
+		}
+		return pick("Merge conflict with dev: "+why+". Open the task to choose: let the agent resolve it anyway, or do it yourself.",
+			"Конфликт слияния с dev: "+why+". Откройте задачу и выберите: пусть агент всё же разрешит его, или сделайте это сами.")
 	case TaskEventCardBlocked:
 		return pick("The card is blocked: open it to see what it needs.",
 			"Карточка заблокирована: откройте её, чтобы узнать, что нужно.")
@@ -239,6 +258,16 @@ func eventLine(l Language, e TaskEvent) string {
 	default:
 		return pick("Task updated.", "Задача обновлена.")
 	}
+}
+
+// conflictStops words why the agent stopped on a merge conflict (KIN-389), by code.
+var conflictStops = map[Language]map[string]string{
+	LangEN: {"too_large": "it is too large for the agent to resolve by itself",
+		"protected": "it touches protected, generated or binary files", "failed": "the agent could not resolve it",
+		"rounds": "the agent already resolved conflicts of this pull request three times", "no_runner": "no machine can merge"},
+	LangRU: {"too_large": "он слишком большой, чтобы агент разрешал его сам",
+		"protected": "он затрагивает защищённые, сгенерированные или бинарные файлы", "failed": "агент не смог его разрешить",
+		"rounds": "агент уже трижды разрешал конфликты этого pull request", "no_runner": "ни одна машина не умеет сливать"},
 }
 
 var autoActions = map[Language]map[string]string{

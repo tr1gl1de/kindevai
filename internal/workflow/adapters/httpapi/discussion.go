@@ -17,23 +17,25 @@ import (
 
 // MessageView is one discussion message.
 type MessageView struct {
-	ID           string     `json:"id"`
-	Role         string     `json:"role"` // user | assistant | system
-	Author       string     `json:"author"`
-	PlanRevision int        `json:"planRevision"`
-	Text         string     `json:"text"`
-	Status       string     `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED
-	Reason       string     `json:"reason,omitempty"`
-	Notice       string     `json:"notice,omitempty"`   // system: revision_created | plan_rejected | plan_outdated | plan_not_applied
-	Revision     int        `json:"revision,omitempty"` // revision_created: the new revision
-	ReplyTo      string     `json:"replyTo,omitempty"`
-	Agent        string     `json:"agent,omitempty"`
-	Model        string     `json:"model,omitempty"`
-	Usage        *UsageView `json:"usage,omitempty"`
-	WorkMs       int64      `json:"workMs,omitempty"`
-	DeliveredAt  *time.Time `json:"deliveredAt,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
+	ID           string `json:"id"`
+	Role         string `json:"role"` // user | assistant | system
+	Author       string `json:"author"`
+	PlanRevision int    `json:"planRevision"`
+	Text         string `json:"text"`
+	Status       string `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED
+	Reason       string `json:"reason,omitempty"`
+	Notice       string `json:"notice,omitempty"`   // system: revision_created | plan_rejected | plan_outdated | plan_not_applied
+	Revision     int    `json:"revision,omitempty"` // revision_created: the new revision
+	// Details of a task notice (conflict_resolved | conflict_stopped, KIN-389): what the UI words in the reader's language.
+	Details     map[string]string `json:"details,omitempty"`
+	ReplyTo     string            `json:"replyTo,omitempty"`
+	Agent       string            `json:"agent,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	Usage       *UsageView        `json:"usage,omitempty"`
+	WorkMs      int64             `json:"workMs,omitempty"`
+	DeliveredAt *time.Time        `json:"deliveredAt,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
 	// Attachments are the files a user message carries (KIN-123).
 	Attachments []AttachmentView `json:"attachments,omitempty"`
 	// Artifacts are the files an answer's turn returned (KIN-131).
@@ -90,7 +92,7 @@ type LimitErrorBody struct {
 
 func messageView(m domain.DiscussionMessage) MessageView {
 	return MessageView{ID: m.ID, Role: string(m.Role), Author: m.Author, PlanRevision: m.PlanRevision, Text: m.Text,
-		Status: string(m.Status), Reason: m.Reason, Notice: m.Notice, Revision: m.Revision, ReplyTo: m.ReplyTo, Agent: m.Agent,
+		Status: string(m.Status), Reason: m.Reason, Notice: m.Notice, Revision: m.Revision, Details: m.Details, ReplyTo: m.ReplyTo, Agent: m.Agent,
 		Model: m.Model, Usage: usageView(m.Usage), WorkMs: m.Work.Milliseconds(), DeliveredAt: m.DeliveredAt,
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 }

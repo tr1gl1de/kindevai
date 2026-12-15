@@ -195,6 +195,13 @@ func (h Hooks) AutoActions(ctx context.Context, taskID string) ([]string, error)
 	return out, err
 }
 
+// AuthorizeResolution decides whether a step's conflict resolution may be merged (KIN-389).
+func (h Hooks) AuthorizeResolution(ctx context.Context, taskID string, r wfapp.ResolutionRequest) (bool, string, error) {
+	return h.Svc.AuthorizeResolution(ctx, app.ResolutionInput{TaskID: taskID, StepID: r.StepID, StepKey: r.StepKey,
+		Repository: r.Repository, Files: r.Files, Resolution: domain.Resolution{Round: r.Resolution.Round,
+			Summary: r.Resolution.Summary, Tests: r.Resolution.Tests, Reviewed: r.Resolution.Approved, Beyond: r.Resolution.Beyond}})
+}
+
 // TaskVerifying notifies the Owner of a pending integrate_dev approval of the task's revision (KIN-106).
 func (h Hooks) TaskVerifying(ctx context.Context, t wf.Task) error {
 	return h.Svc.TaskVerifying(ctx, t.ID, t.PlanRevision)

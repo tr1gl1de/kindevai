@@ -56,3 +56,19 @@ func (s *GitHubService) CIAlerts(ctx context.Context, r domain.Repository, e dom
 	}
 	return nil
 }
+
+// BaseMoved is a GitHubEventHandler (KIN-389): a push to a registered repository's integration branch goes to the
+// workflow (IntegrationMoved), which checks the platform's open pull requests into it for conflicts, once per push.
+func (s *GitHubService) BaseMoved(ctx context.Context, r domain.Repository, e domain.GitHubEvent) error {
+	if s.IntegrationMoved == nil || e.Event != domain.EventPush || e.Branch == "" {
+		return nil
+	}
+	base := r.IntegrationBranch
+	if base == "" {
+		base = domain.DefaultIntegrationBranch
+	}
+	if e.Branch != base {
+		return nil
+	}
+	return s.IntegrationMoved(ctx, r.FullName(), e.Branch, e.HeadSHA, e.Delivery)
+}

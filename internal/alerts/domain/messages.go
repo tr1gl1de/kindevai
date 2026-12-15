@@ -222,6 +222,14 @@ func RenderApproval(l Language, n ApprovalNotice) string {
 		project = "—"
 	}
 	n.TaskID, n.Risk, n.Reason = clip(n.TaskID), clip(n.Risk), clip(n.Reason)
+	if n.Reason == "conflict_resolved" { // KIN-389: the agent resolved a merge conflict; its resolution is new code
+		if lang(l) == LangRU {
+			return fmt.Sprintf("Агент сам разрешил конфликт слияния с dev. Разрешение — новый код: перед мержем в dev его одобряете вы.\nПроект: %s\nЗадача: %s\nОткройте одобрение: там коротко, что конфликтовало и как агент это решил.",
+				project, n.TaskID)
+		}
+		return fmt.Sprintf("The agent resolved a merge conflict with dev itself. The resolution is new code, so it waits for your approval before the merge into dev.\nProject: %s\nTask: %s\nOpen the approval: it says in short what conflicted and how the agent resolved it.",
+			project, n.TaskID)
+	}
 	if n.Scope == ScopeIntegrateDev {
 		if lang(l) == LangRU {
 			return fmt.Sprintf("Проверенная работа ждёт одобрения на мерж в dev.\nПроект: %s\nЗадача: %s\nРиск: %s\nОткройте его в приложении, чтобы проверить и решить.",

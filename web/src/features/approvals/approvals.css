@@ -143,11 +143,12 @@
 .approval-steps > li + li {
   border-top: 1px solid var(--border);
 }
-.approval-steps summary {
+/* Only the steps' own summaries (KIN-402): a step's folded file list keeps the phone's 44 px summary of base.css. */
+.approval-steps > li > details > summary {
   padding-block: var(--space-12);
   cursor: pointer;
 }
-.approval-steps > li:first-child summary {
+.approval-steps > li:first-child > details > summary {
   padding-top: 0;
 }
 .approval-steps details > p {

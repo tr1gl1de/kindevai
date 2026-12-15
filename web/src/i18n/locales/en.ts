@@ -989,6 +989,8 @@ export const en = {
   },
   workbench: {
     talkTitle: "Talk with the agent",
+    talkOpen: "Talk with the agent",
+    talkBack: "Back to the task",
     talkNoPlan: "The talk starts with the plan: plan the task first.",
     talkNow: "{{step}}: what the agent thinks now",
     notesTitle: "Messages to the agent",
@@ -1039,7 +1041,7 @@ export const en = {
     more_many: "And {{count}} more",
     more_other: "And {{count}} more",
     openTasks: "Open tasks",
-    start: "Start",
+    start: "Overview", // the same word as the menu item it opens
     untitled: "Task",
     closeTab: "Close {{name}}",
     toggleLeft: "Left panel (Alt+1)",

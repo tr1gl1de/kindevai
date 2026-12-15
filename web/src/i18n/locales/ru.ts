@@ -986,6 +986,8 @@ export const ru: Messages = {
   },
   workbench: {
     talkTitle: "Разговор с агентом",
+    talkOpen: "Разговор с агентом",
+    talkBack: "К задаче",
     talkNoPlan: "Разговор начинается с плана: сначала запланируйте задачу.",
     talkNow: "{{step}}: о чём агент думает сейчас",
     notesTitle: "Сообщения агенту",
@@ -1036,7 +1038,7 @@ export const ru: Messages = {
     more_many: "И ещё {{count}}",
     more_other: "И ещё {{count}}",
     openTasks: "Открытые задачи",
-    start: "Начало",
+    start: "Обзор",
     untitled: "Задача",
     closeTab: "Закрыть «{{name}}»",
     toggleLeft: "Левая панель (Alt+1)",

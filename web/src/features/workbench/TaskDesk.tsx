@@ -1,6 +1,7 @@
 import { Suspense, useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router";
+import { Link, Navigate, useLocation, useParams } from "react-router";
+import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
@@ -31,11 +32,14 @@ const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "Runne
  * file names at most as a folded list with a count; the pull request on GitHub is one link away. The conversation with
  * the agent is the right panel's (KIN-394). The classic page stays at the same address until the shell is switched on.
  */
-export function TaskDesk({ isOwner }: { isOwner: boolean }) {
+export function TaskDesk({ isOwner, talkScreen = false }: { isOwner: boolean; talkScreen?: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const { hash } = useLocation();
   const back = { to: "/tasks", label: t("tasks.back") };
+  // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
+  if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
@@ -47,10 +51,11 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
     );
   }
   if (q.isError) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  return <Desk d={q.data} isOwner={isOwner} />;
+  return <Desk d={q.data} isOwner={isOwner} talkScreen={talkScreen} />;
 }
 
-function Desk({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
+/** `talkScreen`: no right panel (a phone, the Mini App), so the talk is a screen of its own, one link away. */
+function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; talkScreen: boolean }) {
   const { t } = useTranslation();
   const task = d.task;
   const projects = useProjects();
@@ -71,6 +76,11 @@ function Desk({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
       )}
       {decision && <Decision id={decision.id} />}
+      {talkScreen && (
+        <p>
+          <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className="tap-link">{t("workbench.talkOpen")}</Link>
+        </p>
+      )}
       <WhatWasDone d={d} />
       <TaskRequest d={d} />
       <Folded title={t("workbench.deskPlan")}>

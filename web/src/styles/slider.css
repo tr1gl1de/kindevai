@@ -16,6 +16,9 @@
   gap: var(--space-8);
 }
 .slider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4); /* the spinner of a save under way */
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

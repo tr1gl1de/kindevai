@@ -60,7 +60,7 @@ describe("Slider", () => {
     const r = range("Output limit");
     expect(r).toHaveAttribute("aria-valuetext", "0.5 GB");
     expect(screen.getByText("In use: 0.29296875 GB")).toBeInTheDocument();
-    expect(r).toHaveAccessibleDescription("In use: 0.29296875 GB");
+    expect(r).toHaveAccessibleDescription(/^In use: 0\.29296875 GB/);
   });
 
   it("criterion 2: shows reset only when the value differs from the default and announces it politely", async () => {
@@ -76,7 +76,7 @@ describe("Slider", () => {
     expect(range()).toHaveFocus(); // the button is gone, so focus stays on the control
     const status = screen.getByRole("status");
     expect(status).toHaveAttribute("aria-live", "polite");
-    expect(status).toHaveTextContent("Answer timeout reset to 10 min");
+    expect(await screen.findByText("Answer timeout reset to 10 min.")).toBe(status);
   });
 
   it("criterion 3: sends a typed value only when it is valid; clamps the rest on leaving and says so politely", async () => {
@@ -93,7 +93,7 @@ describe("Slider", () => {
     await user.tab(); // leaving clamps to the nearest allowed value
     expect(onChange).toHaveBeenLastCalledWith(60);
     expect(input).toHaveValue(60);
-    expect(screen.getByRole("status")).toHaveTextContent("Answer timeout set to 60 min, the nearest allowed value.");
+    expect(await screen.findByText("Answer timeout set to 60 min, the nearest allowed value.")).toBeInTheDocument();
 
     onChange.mockClear();
     await user.clear(input); // empty: nothing is sent, leaving restores the value
@@ -145,5 +145,98 @@ describe("Slider", () => {
     expect(range()).toBeDisabled();
     expect(typed()).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
+  });
+
+  // Review of PR #461.
+  it("announces a second reset of the same value again: the status is cleared first", async () => {
+    const user = userEvent.setup();
+    await renderWithI18n(<Harness initial={10} />);
+    const status = screen.getByRole("status");
+    fireEvent.keyDown(range(), { key: "End" });
+    await user.click(screen.getByRole("button", { name: /Reset/ }));
+    expect(await screen.findByText("Answer timeout reset to 10 min.")).toBeInTheDocument();
+    fireEvent.keyDown(range(), { key: "End" });
+    expect(status).toHaveTextContent(""); // the next input clears it
+    await user.click(screen.getByRole("button", { name: /Reset/ }));
+    expect(await screen.findByText("Answer timeout reset to 10 min.")).toBeInTheDocument();
+  });
+
+  it("survives bad bounds from the backend: no NaN reaches the page", async () => {
+    const { container, rerender } = await renderWithI18n(<Harness min={1} max={60} step={0} initial={Number.NaN} />);
+    expect(range()).toHaveAttribute("aria-valuetext", "1 min");
+    expect(range()).toHaveAttribute("step", "1");
+    expect(container.innerHTML).not.toMatch(/NaN/);
+    rerender(<Harness min={10} max={5} initial={7} />);
+    expect(range()).toBeDisabled();
+    expect(typed()).toBeDisabled();
+    expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+  });
+
+  it("resets to the default snapped onto the scale", async () => {
+    const onChange = vi.fn<(v: number) => void>();
+    const user = userEvent.setup();
+    await renderWithI18n(<Harness min={15} max={3600} step={15} initial={60} defaultValue={100} onChange={onChange} />);
+    const reset = screen.getByRole("button", { name: /Reset/ });
+    expect(reset).toHaveTextContent("Reset to 105 min");
+    await user.click(reset);
+    expect(onChange).toHaveBeenLastCalledWith(105);
+    expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();
+  });
+
+  it("commits once at the end of a gesture: key-up, pointer-up, blur, Enter, reset, preset", async () => {
+    const onCommit = vi.fn<(v: number) => void>();
+    const user = userEvent.setup();
+    await renderWithI18n(<Harness initial={10} onCommit={onCommit} presets={[{ value: 30, label: "30" }]} />);
+    const r = range();
+    fireEvent.keyDown(r, { key: "ArrowRight" });
+    fireEvent.keyDown(r, { key: "ArrowRight" });
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.keyUp(r, { key: "ArrowRight" });
+    expect(onCommit.mock.calls).toEqual([[12]]);
+    fireEvent.change(r, { target: { value: "20" } });
+    fireEvent.change(r, { target: { value: "25" } });
+    fireEvent.pointerUp(r);
+    expect(onCommit).toHaveBeenLastCalledWith(25);
+    fireEvent.pointerUp(r); // nothing new: no second commit
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    await user.clear(typed());
+    await user.type(typed(), "40");
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    await user.keyboard("{Enter}");
+    expect(onCommit).toHaveBeenLastCalledWith(40);
+    await user.clear(typed());
+    await user.type(typed(), "45");
+    await user.tab();
+    expect(onCommit).toHaveBeenLastCalledWith(45);
+    await user.click(screen.getByRole("radio", { name: "30" }));
+    expect(onCommit).toHaveBeenLastCalledWith(30);
+    await user.click(screen.getByRole("button", { name: /Reset/ }));
+    expect(onCommit).toHaveBeenLastCalledWith(10);
+    expect(onCommit).toHaveBeenCalledTimes(6);
+  });
+
+  it("shows an error from the caller on both controls, and a pending save", async () => {
+    await renderWithI18n(<Harness error="Could not save the timeout." pending />);
+    expect(typed()).toHaveAttribute("aria-invalid", "true");
+    expect(typed()).toHaveAccessibleDescription(/Could not save the timeout\./);
+    expect(range()).toHaveAccessibleDescription(/Could not save the timeout\./);
+    expect(screen.getByText("Could not save the timeout.")).toBeInTheDocument();
+    expect(range().closest(".slider")).toHaveAttribute("aria-busy", "true");
+  });
+
+  it("restores the value when Enter is pressed on an empty field and says so", async () => {
+    const onChange = vi.fn<(v: number) => void>();
+    const user = userEvent.setup();
+    await renderWithI18n(<Harness initial={10} onChange={onChange} />);
+    await user.clear(typed());
+    await user.keyboard("{Enter}");
+    expect(typed()).toHaveValue(10);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await screen.findByText("Answer timeout stays at 10 min.")).toBeInTheDocument();
+  });
+
+  it("describes the scale on the range too", async () => {
+    await renderWithI18n(<Harness initial={10} />);
+    expect(range()).toHaveAccessibleDescription("From 1 to 60 min.");
   });
 });

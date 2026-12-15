@@ -90,6 +90,9 @@ export function Molecules({ s }: { s: Strings }) {
           <Specimen wide label={s.presets}>
             <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={15} defaultValue={10} presets={[5, 10, 15, 30, 60].map((v) => ({ value: v, label: `${v} ${min}` }))} />
           </Specimen>
+          <Specimen wide label={`${s.invalid}, ${s.working}`}>
+            <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={25} defaultValue={10} error={s.reason} pending />
+          </Specimen>
           <Specimen wide label={s.disabled}>
             <Slider label={s.timeout} unit={min} min={1} max={60} value={30} defaultValue={10} onChange={nothing} disabled />
           </Specimen>

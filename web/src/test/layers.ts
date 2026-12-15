@@ -85,6 +85,7 @@ export const HELPERS = [
   "useFirstLoad",
   "useHighlightNew",
   "useMediaQuery",
+  "useSaveQueue",
   "useWidth",
   "useTabRow",
   "useUrlParams",

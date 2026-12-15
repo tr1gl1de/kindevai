@@ -1726,6 +1726,8 @@ export type AgentHoldCause = "rate_limit" | "auth" | "billing";
 export interface AgentCooldown {
   runnerId: string;
   agent: AgentCli;
+  /** KIN-408: when the hold began (null: stored before the start was kept). */
+  startedAt: string | null;
   /** End of the hold; for a parked hold only an upper bound. */
   until: string;
   reason: string;

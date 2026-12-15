@@ -135,26 +135,36 @@ func (r *Repository) DeleteBinding(ctx context.Context, projectID string, role d
 
 // SetCooldown stores a runner's CLI cool-down (replacing an earlier one).
 func (r *Repository) SetCooldown(ctx context.Context, c app.Cooldown) error {
+	since := ""
+	if !c.Since.IsZero() {
+		since = ts(c.Since)
+	}
 	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO agent_cooldowns(runner_id, agent, until_at, reason,
-		cause, strikes, parked) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(runner_id, agent) DO UPDATE SET
+		cause, strikes, parked, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(runner_id, agent) DO UPDATE SET
 		until_at = excluded.until_at, reason = excluded.reason, cause = excluded.cause, strikes = excluded.strikes,
-		parked = excluded.parked`, c.RunnerID, c.Agent, ts(c.Until), c.Reason, c.Cause, c.Strikes, c.Parked); err != nil {
+		parked = excluded.parked, started_at = excluded.started_at`, c.RunnerID, c.Agent, ts(c.Until), c.Reason, c.Cause,
+		c.Strikes, c.Parked, since); err != nil {
 		return fmt.Errorf("saving a CLI cool-down: %w", err)
 	}
 	return nil
 }
 
-const cooldownCols = `runner_id, agent, until_at, reason, cause, strikes, parked`
+const cooldownCols = `runner_id, agent, until_at, reason, cause, strikes, parked, started_at`
 
 func scanCooldown(row interface{ Scan(...any) error }) (app.Cooldown, error) {
 	var cd app.Cooldown
-	var until string
-	if err := row.Scan(&cd.RunnerID, &cd.Agent, &until, &cd.Reason, &cd.Cause, &cd.Strikes, &cd.Parked); err != nil {
+	var until, since string
+	if err := row.Scan(&cd.RunnerID, &cd.Agent, &until, &cd.Reason, &cd.Cause, &cd.Strikes, &cd.Parked, &since); err != nil {
 		return app.Cooldown{}, err
 	}
 	var err error
 	if cd.Until, err = parseTS(until); err != nil {
 		return app.Cooldown{}, fmt.Errorf("reading a CLI cool-down: %w", err)
+	}
+	if since != "" { // empty: stored before KIN-408
+		if cd.Since, err = parseTS(since); err != nil {
+			return app.Cooldown{}, fmt.Errorf("reading a CLI cool-down: %w", err)
+		}
 	}
 	return cd, nil
 }

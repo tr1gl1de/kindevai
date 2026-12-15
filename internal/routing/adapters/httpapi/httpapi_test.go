@@ -83,6 +83,10 @@ func TestMarkCLIReadyAPI(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(string(b), `"cause":"auth","parked":true`) || !strings.Contains(string(b), `"strikes":4`) {
 		t.Fatalf("GET = %d %s", code, b)
 	}
+	// KIN-408: when the hold began, for the time-left gauge.
+	if !strings.Contains(string(b), `"startedAt":"2026-11-26T09:00:00Z"`) {
+		t.Fatalf("GET cooldowns %s lack the start", b)
+	}
 	if code, _ := do(t, mux, "admin", "POST", "/api/agents/cooldowns/r1/claude/ready", ""); code != http.StatusForbidden {
 		t.Fatalf("admin ready = %d", code)
 	}

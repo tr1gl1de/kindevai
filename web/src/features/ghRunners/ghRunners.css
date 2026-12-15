@@ -212,9 +212,6 @@
   gap: var(--space-8) var(--space-16);
 }
 .gh-row .field,
-.gh-fields .field {
-  margin: 0;
-}
 .gh-or {
   margin: 0;
   min-height: var(--tap);
@@ -241,12 +238,6 @@
   gap: var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   min-width: 0;
-}
-.gh-fields {
-  display: grid;
-  gap: var(--space-12) var(--space-16);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-  align-items: start;
 }
 .gh-block {
   display: block;
@@ -279,6 +270,7 @@
 }
 .gh-auto h3,
 .gh-margins h3,
+.gh-bands h3,
 .gh-schedule-form h3 {
   margin: 0 0 var(--space-4);
   font-size: var(--size-h3);
@@ -496,20 +488,12 @@
 .gh-facts dd {
   margin-bottom: var(--space-8);
 }
-/* KIN-409: limits as sliders (ui/Slider), wider than a text field; a warning stands under its slider. */
+/* KIN-409: limits as sliders (ui/Slider), wider than a text field; each slider and its warning stand in an .item. */
 .gh-sliders {
   display: grid;
   gap: var(--space-24) var(--space-32);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: start;
-}
-.gh-slider {
-  display: grid;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.gh-field-warning {
-  margin: 0;
 }
 .gh-budget-facts,
 .gh-gauges {
@@ -521,11 +505,6 @@
   display: grid;
   gap: var(--space-12);
   margin-top: var(--space-24);
-}
-.gh-bands h3 {
-  margin: 0;
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
 }
 .gh-bands-row {
   display: grid;
@@ -566,6 +545,6 @@
   top: 0;
   bottom: 0;
   width: 3px;
-  margin-left: -1.5px;
+  transform: translateX(-50%);
   background: var(--text);
 }

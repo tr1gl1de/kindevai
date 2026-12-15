@@ -197,7 +197,7 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
     <>
       <div className="gh-sliders">
         {fields.map((f) => (
-          <div key={f} className="gh-slider" ref={(el) => register?.(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
+          <div key={f} className="item" ref={(el) => register?.(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
             {all[f]}
           </div>
         ))}

@@ -290,7 +290,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
     const scale = scaleOf(f, machine, shown(f, initial.num[f]), fallback);
     const warning = warnings.find((w) => ISSUE_FIELD[w.field] === f);
     return (
-      <div key={f} className="gh-slider" ref={(el) => fe.register(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
+      <div key={f} className="item" ref={(el) => fe.register(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
         <Slider
           label={t(`ghPolicy.f_${f}`)}
           unit={unit}
@@ -303,7 +303,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
           hint={extra?.hint ?? t(`ghPolicy.unit_${u}`)}
           error={shownError(f)}
         />
-        {warning && <p className="warning gh-field-warning">{t(`ghPolicy.issue_${warning.code}`)}</p>}
+        {warning && <p className="warning">{t(`ghPolicy.issue_${warning.code}`)}</p>}
       </div>
     );
   };

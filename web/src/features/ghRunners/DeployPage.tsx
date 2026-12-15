@@ -442,7 +442,7 @@ function RunnersStep({
   };
   return (
     <>
-      <div className="gh-slider" ref={(el) => register("count")(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
+      <div className="item" ref={(el) => register("count")(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
         <Slider
           label={t("ghDeploy.count")}
           min={LIMITS.runner.deployCountMin}

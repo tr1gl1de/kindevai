@@ -1,0 +1,62 @@
+/* A new task or card (KIN-369). It is as wide as its place: nothing here asks how wide the window is. */
+.request-form {
+  container: request / inline-size;
+  display: grid;
+  gap: var(--space-16);
+}
+.request-form > * {
+  min-width: 0;
+  margin: 0;
+}
+.request-form .field {
+  margin: 0;
+}
+.request-restored {
+  padding: var(--space-8) var(--space-12);
+  border-left: 4px solid var(--accent);
+}
+.request-what {
+  position: relative;
+}
+.request-what textarea {
+  resize: vertical;
+}
+.request-view {
+  position: absolute;
+  top: calc((var(--leading-body) - var(--tap)) / 2);
+  right: 0;
+  min-height: var(--tap);
+  border-color: transparent;
+}
+.request-where {
+  display: grid;
+  align-items: start;
+  gap: var(--space-16);
+}
+.request-where:empty {
+  display: none;
+}
+@container request (min-width: 440px) {
+  .request-where {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+}
+.request-label {
+  margin: 0 0 var(--space-4);
+  font-weight: 600;
+}
+.request-preview {
+  min-height: 13rem;
+  overflow-wrap: anywhere;
+}
+.request-limits {
+  margin: var(--space-8) 0 0;
+}
+.request-next {
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--border);
+}
+.request-left {
+  flex: 1 1 100%;
+  margin: 0;
+}

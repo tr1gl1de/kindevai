@@ -1,27 +1,24 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
-import type { Project, TaskList, TaskListItem, TaskState } from "../../api/types";
+import { Link } from "react-router";
+import type { TaskList, TaskListItem, TaskState } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
-import { Card } from "../../ui/Card";
 import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
-import { SelectField, TextField } from "../../ui/Field";
-import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
+import { SelectField } from "../../ui/Field";
+import { EmptyState, ErrorState } from "../../ui/feedback";
 import { FilterBar } from "../../ui/FilterBar";
 import { Icon } from "../../ui/Icon";
 import { integrationsIcon, projectsIcon } from "../../ui/icons";
 import { Intro } from "../../ui/Intro";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
-import { errorMessage, validationMessage } from "../../ui/errors";
-import { focusFirstField, useFieldErrors } from "../../ui/form";
-import { useNotify } from "../../ui/notify";
+import { errorMessage } from "../../ui/errors";
 import { useUrlParams } from "../../ui/useUrlParams";
-import { isApiError } from "../../api/client";
 import { useMe } from "../identity/api";
 import { useProjects } from "../projects/api";
-import { useCreateTask, useTasks } from "./api";
-import { RepositoryField } from "./RepositoryField";
+import { useRequestLimits } from "../request/api";
+import { RequestDialog } from "../request/RequestDialog";
+import { useTasks } from "./api";
 import { AgentTimeValue, CalendarValue, TaskStateBadge } from "./badges";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -56,7 +53,8 @@ export function TasksPage() {
   const setFilter = (key: "projectId" | "state", value: string) => changeParams((p) => (value ? p.set(key, value) : p.delete(key)));
   const filtered = projectId !== "" || (state !== "" && state !== ALL);
   const canCreate = manageable.length > 0;
-  // KIN-182: New task is the header's primary action; the form opens at the top of the page, not under the list.
+  useRequestLimits(); // so that the form opens at once
+  // KIN-182: New task is the header's primary action; the form is a dialog, the same one as on the board (KIN-369).
   // The palette's "New task" (KIN-283) asks for it in the address.
   const [opened, setCreating] = useState(false);
   const asked = params.has("new");
@@ -91,7 +89,9 @@ export function TasksPage() {
       />
       <Intro text={t("tasks.intro")} more={t("tasks.totalHint")} />
       {!canCreate && !!projects.data?.length && <p className="muted">{t("tasks.createAsk")}</p>}
-      {creating && <CreateTask projects={manageable} preselect={projectId} onClose={close} />}
+      {creating && (
+        <RequestDialog target={{ kind: "task", projects: manageable, projectId: projectId || undefined }} onClose={close} />
+      )}
       {/* With no task at all there is nothing to filter or to add up (Carbon, empty states). */}
       {!empty && <FilterBar
         label={t("tasks.filters")}
@@ -233,8 +233,6 @@ function TaskTable({ items, names }: { items: TaskListItem[]; names: Map<string,
   );
 }
 
-const fields = ["title"] as const;
-
 /** The empty task list's next steps (KIN-162): create a task here, connect YouTrack, or first create a project. */
 function NoTasksActions({ canCreate, owner, newRef, onNew }: {
   canCreate: boolean;
@@ -263,84 +261,5 @@ function NoTasksActions({ canCreate, owner, newRef, onNew }: {
         </Link>
       )}
     </>
-  );
-}
-
-/** Manual task in a project the user manages (Owner or project admin); it closes once created or cancelled. */
-function CreateTask({ projects, preselect, onClose }: { projects: Project[]; preselect: string; onClose: (created: boolean) => void }) {
-  const { t } = useTranslation();
-  const notify = useNotify();
-  const create = useCreateTask();
-  const navigate = useNavigate();
-  const [title, setTitle] = useState("");
-  const [projectId, setProjectId] = useState(projects.some((p) => p.id === preselect) ? preselect : (projects[0]?.id ?? ""));
-  const [repository, setRepository] = useState("");
-  const [formError, setFormError] = useState<string>();
-  const { errors, show, clear, register } = useFieldErrors(fields);
-  const formId = useId();
-  useEffect(() => focusFirstField(formId), [formId]); // opened on demand: the title field takes focus
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    setFormError(undefined);
-    if (!title.trim()) {
-      show({ title: t("form.required") });
-      return;
-    }
-    create.mutate(
-      { projectId, title: title.trim(), ...(repository && { repository }) },
-      {
-        onSuccess: (d) => {
-          notify(t("tasks.created", { title: d.task.title }));
-          onClose(true);
-          void navigate(`/tasks/${d.task.id}`); // KIN-184: the next step (Plan with AI) is on the task page
-        },
-        onError: (err) => {
-          const v = isApiError(err) && err.field === "title" ? validationMessage(t, err.detail) : undefined;
-          if (v) show({ title: v });
-          else setFormError(errorMessage(t, err));
-        },
-      },
-    );
-  };
-
-  return (
-    <Card title={t("tasks.createTitle")} className="form-card" id={formId}>
-      <form onSubmit={submit} noValidate>
-        <FormAlert message={formError} />
-        <TextField
-          ref={register("title")}
-          label={t("tasks.taskTitle")}
-          hint={t("tasks.taskTitleHint")}
-          error={errors.title}
-          value={title}
-          maxLength={200}
-          autoComplete="off"
-          onChange={(e) => {
-            setTitle(e.target.value);
-            clear("title");
-          }}
-        />
-        {projects.length > 1 && (
-          <SelectField label={t("tasks.project")} value={projectId} onChange={(e) => {
-              setProjectId(e.target.value);
-              setRepository(""); // another project, other repositories
-            }}>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </SelectField>
-        )}
-        <RepositoryField projectId={projectId} value={repository} onChange={setRepository} />
-        <div className="form-actions">
-          <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("tasks.creating")}>
-            {t("tasks.create")}
-          </Button>
-          <Button onClick={() => onClose(false)}>{t("tasks.createCancel")}</Button>
-        </div>
-      </form>
-    </Card>
   );
 }

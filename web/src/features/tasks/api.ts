@@ -44,19 +44,6 @@ function useTaskAction<V>(id: string, fn: (v: V) => Promise<TaskDetail>) {
   });
 }
 
-export function useCreateTask() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: { projectId: string; title: string; repository?: string }) => api<TaskDetail>("POST", "/api/tasks", body),
-    onSettled: (_d, _e, body) => {
-      // KIN-296: the task has a card on the built-in board. The board's key (boardKey) is spelled out: this module is
-      // in the first load, and importing it would pull the board in as well.
-      void qc.invalidateQueries({ queryKey: ["board", body.projectId] });
-      return qc.invalidateQueries({ queryKey: keys.all });
-    },
-  });
-}
-
 export const useMockRun = (id: string) =>
   useTaskAction(id, (scenario: MockScenario) => api<TaskDetail>("POST", `${path(id)}/mock-run`, { scenario }));
 /** Starts the AI planner (KIN-34): the task goes ANALYZING with a new planning run. */

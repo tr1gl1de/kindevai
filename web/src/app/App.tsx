@@ -1,4 +1,4 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
@@ -11,6 +11,7 @@ import { AppShell } from "./AppShell";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
+import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
@@ -105,6 +106,8 @@ function Gate() {
   const { t } = useTranslation();
   const setup = useSetupStatus();
   const me = useMe(setup.data?.setupRequired === false);
+  const who = me.data?.id;
+  useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
   const location = useLocation();
   const tg = useTelegramLaunch();
   const [startDone, setStartDone] = useState(false);

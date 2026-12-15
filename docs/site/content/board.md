@@ -11,7 +11,7 @@ navigation (the last board you used) or with **Open board** on the project page.
 1. **Board** in the menu opens the last board you used.
 2. **Add card** under a column creates a card there.
 
-A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent. In a project
+A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent: the form is the same. In a project
 with tasks from YouTrack it has no card.
 
 ## Columns
@@ -63,8 +63,8 @@ Owner, project admins and the member who started that task can do this.
 
 ## Adding and finding cards
 
-**Add card** at the foot of a column creates a card there: type a title and press ++enter++. The form stays open for the
-next card; **Open** in the message leads to the one just created.
+**Add card** at the foot of a column opens [the form of a new card](first-task.md): a title, what should be done, and files.
+Only the title is required. **Open** in the message leads to the card just created.
 
 Filter by text or key, assignee, label, priority, or **Blocked only**. The filters are part of the page address, so you
 can bookmark a filtered board or send the link to a teammate. On a phone, **Filters** opens everything but the search.

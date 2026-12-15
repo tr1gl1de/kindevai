@@ -2801,6 +2801,8 @@ export interface CreateIssueRequest {
   assignee?: IssueAssignee;
   labelIds?: string[];
   estimateMinutes?: number;
+  /** The repository planning starts in (KIN-325). */
+  repository?: string;
 }
 
 /** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */

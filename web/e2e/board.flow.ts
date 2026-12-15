@@ -72,7 +72,7 @@ test("the board moves cards by mouse and keyboard, filters in the URL and create
 
   // Quick create in Backlog.
   await column(page, "Backlog").getByRole("button", { name: "Add card to Backlog" }).click();
-  await page.getByLabel("Card title").fill("Publish the payouts status page");
+  await page.getByLabel("Title").fill("Publish the payouts status page");
   await page.keyboard.press("Enter");
   await expect(cardIn(column(page, "Backlog"), "Publish the payouts status page")).toBeVisible();
   await page.reload();

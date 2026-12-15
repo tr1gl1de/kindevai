@@ -1,6 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../../api/client";
-import type { Board, CreateIssueRequest, IssueDetail, MoveIssueRequest } from "../../../api/types";
+import type { Board, IssueDetail, MoveIssueRequest } from "../../../api/types";
 import { boardPath, moveTo, spotOf, type BoardFilters } from "./model";
 
 // KIN-245: the board's data — a conditional GET polled while the page is visible, quick create and moves with an
@@ -123,18 +123,6 @@ export function useMoveIssue(
     // The last move in the queue reloads the board: an earlier reload would undo what the next ones already show.
     onSettled: () => {
       if (qc.isMutating({ mutationKey: moveKey(projectId) }) === 1) return qc.invalidateQueries({ queryKey: boardKey(projectId) });
-    },
-  });
-}
-
-/** Quick create: POST /api/projects/{id}/issues into a column; 201 with the new card. */
-export function useCreateIssue(projectId: string, beforeShown: (card: IssueDetail) => void) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (req: CreateIssueRequest) => api<IssueDetail>("POST", `/api/projects/${encodeURIComponent(projectId)}/issues`, req),
-    onSuccess: (card) => {
-      beforeShown(card);
-      return qc.invalidateQueries({ queryKey: boardKey(projectId) });
     },
   });
 }

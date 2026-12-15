@@ -139,7 +139,7 @@ type TaskDetail struct {
 	// Artifacts are the files the task's attempts returned (KIN-131), newest first.
 	Artifacts []domain.Artifact
 	// Description and Files are what the person gave with the task (KIN-368). A card's task has no Files here (they are on
-	// the card) and the text its plan was made from; an issue in YouTrack is not shown: not everyone may read it there.
+	// the card) and the text its plan was made from, the card's of today before that; an issue in YouTrack is not shown: not everyone may read it there.
 	Description string
 	Files       []domain.Attachment
 	CanAddFiles bool
@@ -229,7 +229,9 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	if d.Description, err = s.Repo.TaskDescription(ctx, t.ID); err != nil {
 		return TaskDetail{}, err
 	}
-	if t.LocalIssueID != "" && d.Planning != nil {
+	switch {
+	case t.LocalIssueID == "":
+	case d.Planning != nil:
 		d.Description = d.Planning.Context.IssueText
 		// With a plan, the text its steps are told (planRequest), not that of a later planner run that failed.
 		switch run, err := s.Planning.LatestPlannedRun(ctx, t.ID); {
@@ -238,6 +240,8 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 		case !errors.Is(err, domain.ErrNotFound):
 			return TaskDetail{}, err
 		}
+	default: // not planned yet: the card as it is now
+		d.Description = s.localIssueContext(ctx, t.ProjectID, t.Issue()).IssueText
 	}
 	if s.attachmentsOn() == nil && t.LocalIssueID == "" {
 		if d.Files, err = s.Attachments.TaskFiles(ctx, t.ID); err != nil {

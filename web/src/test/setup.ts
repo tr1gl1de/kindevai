@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
+import { forgetDrafts } from "../features/request/forget";
 import "./dialog";
 import { server } from "./msw";
 import { dropNotifications, trackNotifications } from "./notifications";
@@ -16,6 +17,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {
   cleanup();
   dropNotifications();
+  forgetDrafts(); // KIN-369: what a test wrote into a form
   server.resetHandlers();
 });
 afterAll(() => server.close());

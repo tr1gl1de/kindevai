@@ -123,3 +123,19 @@ func TestTaskAndCardNameARepository(t *testing.T) {
 		t.Fatalf("task of the card: %+v %v", got, err)
 	}
 }
+
+// KIN-369: what a person writes for a new task is the card's description, and the task shows it before there is a plan.
+func TestTaskFromTheTasksPageKeepsItsTextOnTheCard(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	ctx := t.Context()
+	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Show a receipt link", Description: wanted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card trackerhttp.IssueView
+	e.call(t, ownerP, "GET", "/api/issues/"+task.Issue().Key, nil, 200, &card)
+	if d := e.cp.detail(t, task.ID); card.Description != wanted || d.Description != wanted || d.Task.State != workflow.TaskCreated || d.CanAddFiles {
+		t.Fatalf("card %q, task %q in %s", card.Description, d.Description, d.Task.State)
+	}
+}

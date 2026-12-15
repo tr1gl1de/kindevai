@@ -93,7 +93,10 @@ export function useDeleteSentAttachment(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => removeAttachment(taskId, id),
-    onSettled: () => qc.invalidateQueries({ queryKey: keys.thread(taskId) }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ["tasks", "one", taskId] }); // a file of the task itself (KIN-368)
+      return qc.invalidateQueries({ queryKey: keys.thread(taskId) });
+    },
   });
 }
 

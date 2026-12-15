@@ -23,6 +23,7 @@ import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
+import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, CalendarValue, StepStateBadge } from "./badges";
@@ -113,6 +114,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
+      <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <Tabs
         label={t("taskPage.sections")}

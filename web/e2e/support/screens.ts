@@ -238,6 +238,16 @@ const newToken: Screen["write"] = {
   },
 };
 
+/** Text, a file and one that is refused: what the form looks like when it is in use. */
+async function fillRequest(page: Page) {
+  const form = page.getByRole("dialog");
+  const file = (name: string, bytes: number) => ({ name, mimeType: "text/plain", buffer: Buffer.alloc(bytes, "x") });
+  await form.locator("input[type=file]").setInputFiles([file("receipt-mockup.txt", 48_000), file("production.log", 21 * 1024 * 1024)]);
+  await form.locator("input").first().fill("Show a receipt link after payment");
+  await form.locator("textarea").fill("**Goal:** the order page links to the receipt.\n\n**Check:** an order without a receipt shows no link.\n\n**Leave alone:** the emails.");
+  await form.locator(".dialog-head h2").focus();
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -373,6 +383,17 @@ export const screens: Screen[] = [
     answer: importPreview(async (get) => ((await get("/api/projects")) as { id: string; name: string }[]).find((p) => p.name === "Acme Payments")!.id),
   },
   { name: "tasks", path: () => "/tasks" },
+  // KIN-369: the one form of a new task and a new card, filled in, with a file that is too large.
+  { name: "task-new", path: () => "/tasks?new=1", open: fillRequest },
+  {
+    name: "card-new",
+    path: (ids) => `/projects/${ids.project}/board`,
+    open: async (page) => {
+      await page.locator(".board-add").last().click();
+      await page.getByRole("dialog").locator(".attachment-button").waitFor();
+      await page.mouse.move(0, 0);
+    },
+  },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },

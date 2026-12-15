@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -39,10 +40,18 @@ type Repository interface {
 	CreateTask(ctx context.Context, t *domain.Task) error // ErrDuplicateIssue; domain.ErrNotFound for an unknown project
 	Task(ctx context.Context, id string) (domain.Task, error)
 	TaskByIssue(ctx context.Context, projectID, youtrackIssue string) (domain.Task, error) // domain.ErrNotFound
+	// TaskByRequestKey finds the task a creator's submission made in the project (KIN-397); domain.ErrNotFound.
+	TaskByRequestKey(ctx context.Context, projectID, createdBy, key string) (domain.Task, error)
+	// ForgetRequestKey lets go of the key of the task's submission (past its window).
+	ForgetRequestKey(ctx context.Context, taskID string) error
+	// TaskDescription is what the person asked for (KIN-368); Task leaves it out.
+	TaskDescription(ctx context.Context, id string) (string, error)
 	// TaskByLocalIssue loads a local card's task (KIN-242); domain.ErrNotFound when it has none.
 	TaskByLocalIssue(ctx context.Context, issueID string) (domain.Task, error)
 	// UnlinkLocalIssue lets a finished task go of its card, so a new task can take the card.
 	UnlinkLocalIssue(ctx context.Context, taskID string) error
+	// ReleaseIssue lets a finished task go of its YouTrack issue, so a new task can take the issue (KIN-379).
+	ReleaseIssue(ctx context.Context, taskID string) error
 	SaveTask(ctx context.Context, t *domain.Task) error
 
 	CreateRevision(ctx context.Context, r domain.PlanRevision) error // revisions are never updated
@@ -198,6 +207,9 @@ type StartGate interface {
 	// RequestStart makes sure the Owner is asked.
 	RequestStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) error
 	AuthorizeStart(ctx context.Context, t domain.Task, rev domain.PlanRevision) (StartDecision, error)
+	// TaskStarted is told who starts, re-plans or retries the task or writes in its plan chat, before that has any effect
+	// (KIN-384): the Owner decides the start and the merge of a member's task.
+	TaskStarted(ctx context.Context, t domain.Task, userID string) error
 }
 
 // ErrStartHeld: the task did not start; it waits for the Owner's approval or for the project's pause to end.
@@ -221,14 +233,16 @@ type Service struct {
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
-	Viewers     *Viewers
-	Runners     RunnerPool  // required for Schedule
-	Agents      AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
-	Dispatcher  Dispatcher  // runner commands; required for Schedule, optional otherwise
-	Access      Access      // project visibility for the task API (KIN-23)
-	Outbox      Outbox      // alert hooks (KIN-60); nil: none
-	CLILimits   CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
-	Log         AttemptLog  // attempt events for the task API (KIN-25); optional
+	Viewers    *Viewers
+	Runners    RunnerPool  // required for Schedule
+	Agents     AgentRouter // AI CLI routing (KIN-33); nil: steps are not routed (every attempt runs the mock agent)
+	Dispatcher Dispatcher  // runner commands; required for Schedule, optional otherwise
+	Access     Access      // project visibility for the task API (KIN-23)
+	Outbox     Outbox      // alert hooks (KIN-60); nil: none
+	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
+	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
+	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
+	Thinking    LiveThinking
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string
@@ -260,6 +274,8 @@ type Service struct {
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository
+	// AgentNotes stores the person's messages to the agent while a task works (KIN-398); nil turns them off.
+	AgentNotes AgentNoteRepository
 	Audit      AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
@@ -354,6 +370,33 @@ func (s *Service) CreateTask(ctx context.Context, projectID, title, youtrackIssu
 }
 
 // newTask validates a task of an existing project; it is not stored yet.
+// earlier finds the task an earlier try of the same submission created (KIN-397): a retry whose first answer was lost
+// gets it instead of a second task. A key past its window is let go of, and the try creates anew. Call it in the
+// creating transaction (writes are serialized, so two tries at once cannot both create).
+func (s *Service) earlier(ctx context.Context, projectID, createdBy, key string) (domain.Task, bool, error) {
+	if key == "" || createdBy == "" {
+		return domain.Task{}, false, nil
+	}
+	t, err := s.Repo.TaskByRequestKey(ctx, projectID, createdBy, key)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return domain.Task{}, false, nil
+	case err != nil:
+		return domain.Task{}, false, err
+	case requestkey.Live(t.CreatedAt, s.now()):
+		return t, true, nil
+	}
+	return domain.Task{}, false, s.Repo.ForgetRequestKey(ctx, t.ID)
+}
+
+// validRequestKey refuses a malformed submission key as a validation error of the field requestKey.
+func validRequestKey(key string) error {
+	if requestkey.Valid(key) != nil {
+		return &domain.ValidationError{Field: "requestKey", Code: "invalid"}
+	}
+	return nil
+}
+
 func (s *Service) newTask(ctx context.Context, projectID, title, youtrackIssue, createdBy string) (domain.Task, error) {
 	t, err := domain.NewTask(s.NewID(), projectID, title, youtrackIssue, createdBy, s.now())
 	if err != nil {
@@ -375,13 +418,18 @@ func (s *Service) TaskForIssue(ctx context.Context, projectID, youtrackIssue str
 	return s.Repo.TaskByIssue(ctx, projectID, youtrackIssue)
 }
 
-// RetitleTask follows a changed YouTrack summary; it reports whether the title changed (finished tasks keep theirs).
+// RetitleTask follows a changed YouTrack summary; it reports whether the title changed. Only a task nobody started
+// follows it (KIN-384): the title is part of what every attempt is told, so one written later would reach them unseen by
+// the planner, the risk policy and the approval.
 func (s *Service) RetitleTask(ctx context.Context, taskID, title string) (bool, error) {
 	var changed bool
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, err := s.Repo.Task(ctx, taskID)
 		if err != nil {
 			return err
+		}
+		if t.State != domain.TaskCreated {
+			return nil
 		}
 		if changed, err = t.Retitle(title, s.now()); err != nil || !changed {
 			return err
@@ -562,7 +610,10 @@ func (s *Service) applyExecution(ctx context.Context, e domain.Execution, fn fun
 	if err := s.published(ctx, &before, &e, now); err != nil {
 		return err
 	}
-	return s.syncTask(ctx, &e, now)
+	if err := s.syncTask(ctx, &e, now); err != nil {
+		return err
+	}
+	return s.resolutionsEnded(ctx, &before, &e) // KIN-389
 }
 
 func attemptsEqual(a, b domain.Execution) bool {
@@ -576,7 +627,7 @@ func attemptsEqual(a, b domain.Execution) bool {
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
-				a.PushedBranch != b.PushedBranch {
+				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) {
 				return false
 			}
 		}
@@ -640,6 +691,15 @@ func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domai
 		kind = EventFailed
 	}
 	ev := TaskEvent{Kind: kind, Seq: versionSeq(t)}
+	if kind != EventFailed { // KIN-390: what was done, in the agent's words for the person
+		e, err := s.Repo.LatestExecution(ctx, t.ID)
+		switch {
+		case err == nil:
+			ev.Summary = e.HumanSummary()
+		case !errors.Is(err, domain.ErrNotFound):
+			return err
+		}
+	}
 	if kind == EventMerged && s.Integrate != nil { // KIN-291: the one message about the task says what nobody approved
 		var err error
 		if ev.Auto, err = s.Integrate.AutoActions(ctx, t.ID); err != nil {

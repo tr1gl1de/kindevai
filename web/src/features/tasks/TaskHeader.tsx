@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -23,8 +23,9 @@ import {
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
-import { decidable, taskActions, type TaskActionId } from "./taskActivity";
+import { canWork, decidable, taskActions, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
+import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
  * The task header (KIN-159, KIN-277): the title with its state; then what happens now, in plain words, beside the one
@@ -32,12 +33,21 @@ import { PrBadges, VerdictBadge } from "./workBadges";
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decision, summary }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
   blockers?: Blocker[];
   isOwner: boolean;
+  /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
+  plain?: boolean;
+  /**
+   * KIN-399, the workbench's desk: the decision that waits, in place of the note of what happens now; the header's other
+   * actions (cancel) then follow the facts, away from it.
+   */
+  decision?: ReactNode;
+  /** KIN-399: what was done, right after what is needed from the person and before the facts. */
+  summary?: ReactNode;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -52,45 +62,61 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
+      {decision ? (
+        decision
+      ) : (
       <div className={needsPerson ? "card warn task-now" : "card task-now"}>
         <div className="task-now-text">
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
               is announced (a region inserted together with its text is not). */}
           <output className="task-status">
-            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} />}
+            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
           </output>
-          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} />)}
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
         </div>
-        {d.canManage && (
+        {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
+        {canWork(d) && (
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
+      )}
+      {summary}
       <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.project")}</span>
+          <span className="task-chip-label">{t("tasks.project")}</span>{" "}
           <Link to={tasksPath(task)}>{projectName}</Link>
         </li>
         {task.youtrackIssue && (
           <li className="task-chip">
-            <span className="task-chip-label">{t("taskPage.youtrack")}</span>
+            <span className="task-chip-label">{t("taskPage.youtrack")}</span>{" "}
             <code>{task.youtrackIssue}</code>
           </li>
         )}
         {task.issue?.provider === "local" && (
           <li className="task-chip">
-            <span className="task-chip-label">{t("issue.title")}</span>
+            <span className="task-chip-label">{t("issue.title")}</span>{" "}
             <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
           </li>
         )}
-        {(d.pullRequests ?? []).filter((p) => p.number).map((p) => (
+        {/* On the desk (plain) the pull requests and the review have their own places: one of each (KIN-399). */}
+        {!plain && (d.pullRequests ?? []).filter((p) => p.number).map((p) => (
           <PrChip key={`${p.repository}/${p.branch}`} p={p} />
         ))}
-        <ReviewChip d={d} />
+        {!plain && <ReviewChip d={d} />}
+        {d.startedBy && (
+          <li className="task-chip">
+            <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}
+            <span>{d.startedBy}</span>
+          </li>
+        )}
         <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.agentTime")}</span>
+          <span className="task-chip-label">{t("tasks.agentTime")}</span>{" "}
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
+      {decision && canWork(d) && (
+        <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+      )}
     </header>
   );
 }
@@ -100,9 +126,10 @@ function HeldBy({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   return (
     <>
-      <strong>{t(`blockers.kind_${b.kind}`)}</strong>
-      {/* What to do is for the one who can do it; the others read who that is. */}
-      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}
+      <strong>{t(`blockers.kind_${b.kind}`)}</strong>{" "}
+      {/* What to do is for the one who can do it; the others read who that is. The spaces keep the words apart when
+          the styles are not there (copied text, a screen reader's line). */}
+      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}{" "}
       {b.who.kind !== "system" && (
         <span className="small">{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>
       )}
@@ -111,9 +138,9 @@ function HeldBy({ b }: { b: Blocker }) {
 }
 
 /** The technical reason, the next try and the place to act, where that is not this page or its main button. */
-function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covered: boolean }) {
+function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string; covered: boolean; plain: boolean }) {
   const { t, i18n } = useTranslation();
-  const detail = blockerDetail(b);
+  const detail = plain ? undefined : blockerDetail(b);
   const to = b.where.href;
   const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
   if (!detail && !b.retryAt && !elsewhere) return null;
@@ -134,10 +161,11 @@ function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covere
 }
 
 /** Nothing holds the task, or it is not known what: its state in a sentence. */
-function StatusText({ d }: { d: TaskDetail }) {
+function StatusText({ d, plain }: { d: TaskDetail; plain: boolean }) {
   const { t } = useTranslation();
   const task = d.task;
-  if (task.blockReason) return <>{t(`tasks.block_${task.blockReason}`)}{task.reason && ` — ${task.reason}`}</>;
+  const reason = plain ? undefined : task.reason;
+  if (task.blockReason) return <>{t(`tasks.block_${task.blockReason}`)}{reason && ` — ${reason}`}</>;
   // Red CI that the agent is already fixing is not the person's problem yet: say so, and when it becomes one.
   const red = task.state === "RUNNING" || task.state === "VERIFYING"
     ? (d.pullRequests ?? []).find((p) => p.state === "open" && p.ci === "failed" && (p.ciRound ?? 0) > 0)
@@ -150,7 +178,7 @@ function StatusText({ d }: { d: TaskDetail }) {
       </>
     );
   }
-  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && task.reason && <span>{task.reason}</span>}</>;
+  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && reason && <span>{reason}</span>}</>;
 }
 
 function PrChip({ p }: { p: PullRequest }) {
@@ -173,7 +201,7 @@ function ReviewChip({ d }: { d: TaskDetail }) {
   const approved = loops.some((r) => r.verdict?.verdict === "approve");
   return (
     <li className="task-chip">
-      <span className="task-chip-label">{t("taskPage.review")}</span>
+      <span className="task-chip-label">{t("taskPage.review")}</span>{" "}
       {/* Rounds count from 0 (the first review); people count from 1. */}
       {inReview ? <Badge tone="info">{t("taskPage.reviewRound", { n: inReview.round + 1 })}</Badge>
         : changes ? <VerdictBadge verdict="changes_requested" />
@@ -240,7 +268,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   const hint = (a: TaskActionId): string | undefined => {
     switch (a) {
       case "approve": return undefined;
-      case "planAI": return t("tasks.planAIHint");
+      case "planAI": return t(d.canManage ? "tasks.planAIHint" : "tasks.planAIHintMember");
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");

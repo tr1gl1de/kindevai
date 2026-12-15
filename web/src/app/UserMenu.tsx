@@ -9,12 +9,13 @@ import { BareButton } from "../ui/Button";
 import { Select } from "../ui/Input";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
+import { otherShell, useWorkbenchFlag } from "../features/workbench/flag";
 import { Icon } from "../ui/Icon";
 import { openIcon, signOutIcon } from "../ui/icons";
 
 /**
  * The header's user menu (KIN-157): a disclosure button (avatar initials and login) whose panel holds who is signed in,
- * the account page, language, theme (not in Telegram, which sets its own) and sign-out. Escape closes it and returns
+ * the account page, the new view to try or leave (KIN-401), language, theme (not in Telegram, which sets its own) and sign-out. Escape closes it and returns
  * focus to the button; a press outside it and choosing a page close it.
  */
 export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) {
@@ -22,12 +23,14 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
   const id = useId();
   const logout = useLogout();
   // Open for the page it was opened on: any navigation closes it.
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const name = t("userMenu.named", { login: me.login });
+  const ide = useWorkbenchFlag(); // KIN-401: the new view is a preview each person may try and leave
 
   useEffect(() => {
     if (!open) return;
@@ -84,8 +87,11 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             {t("nav.security")}
           </Link>
           <Link to="/account/notifications" className="user-menu-item" onClick={() => setOpenOn(null)}>
-            <NavIcon page="alerts" />
+            <NavIcon page="notifications" />
             {t("nav.notifications")}
+          </Link>
+          <Link to={otherShell(location, ide)} replace className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
+            {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>
           <div className="user-menu-fields">
             <LanguageSwitcher className="menu-field" />

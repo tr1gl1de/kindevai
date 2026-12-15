@@ -10,7 +10,7 @@ import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
 import { Figure } from "../ui/Figure";
 import { Icon } from "../ui/Icon";
-import * as icons from "../ui/icons";
+import { boardIcon } from "../ui/icons";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
 import { Progress } from "../ui/Progress";
@@ -288,9 +288,9 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
         </Part>
         <Part name="Icon, RelativeTime">
-          {Object.entries(icons).map(([name, icon]) => (
-            <Specimen key={name} label={name.replace(/Icon$/, "")}>
-              <Icon of={icon} />
+          {([14, 16, 20, 24, 32] as const).map((size) => (
+            <Specimen key={size} label={`${size} px`}>
+              <Icon of={boardIcon} size={size} />
             </Specimen>
           ))}
           <Specimen label={s.time}>

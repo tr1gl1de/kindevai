@@ -359,6 +359,34 @@ export const shots: Shot[] = [
     marks: [menu("nav.board"), at("board.addCard", (s, t) => s.getByRole("button", { name: start(t("board.addCard")) }))],
   },
   {
+    // KIN-369
+    key: "card-new",
+    screen: visual("board"),
+    act: async (page, t) => {
+      await page.getByRole("button", { name: start(t("board.addCard")) }).first().click();
+      const form = page.getByRole("dialog");
+      await form.locator("input[type=file]").setInputFiles({ name: "receipt-mockup.txt", mimeType: "text/plain", buffer: Buffer.alloc(48_000, "x") });
+      await form.getByRole("textbox", { name: t("request.text"), exact: true }).fill(card.text);
+      await form.getByLabel(t("tasks.taskTitle"), { exact: true }).fill(card.title);
+    },
+    crop: dialog,
+    marks: [field("tasks.taskTitle"), at("request.text", (s, t) => s.getByRole("textbox", { name: t("request.text"), exact: true })), at("planDiscussion.attachments.add", (s) => s.locator(".attachment-button")), button("board.create")],
+  },
+  {
+    key: "youtrack-board",
+    screen: visual("youtrack-board"),
+    height: 860,
+    marks: [choice("youtrackIssues.view_board"), button("youtrackIssues.refresh"), button("youtrackIssues.hideMembers")],
+  },
+  {
+    key: "youtrack-run",
+    screen: visual("youtrack-run"),
+    act: async (page, t) => page.getByRole("button", { name: t("youtrackIssues.run_run") }).click(),
+    crop: dialog,
+    marks: [field("tasks.startRepository"), choice("youtrackIssues.toolDefault"),
+      at("youtrackIssues.run_run", (s, t) => s.locator("dialog").getByRole("button", { name: t("youtrackIssues.run_run"), exact: true }))],
+  },
+  {
     key: "card-edit",
     screen: visual("issue"),
     act: async (page, t) => {
@@ -379,7 +407,7 @@ export const shots: Shot[] = [
       await page.getByRole("button", { name: start(visibleName(t("approvals.approve"))) }).waitFor();
     },
     crop: (page, t) => page.getByRole("region", { name: start(visibleName(t("approvals.subject_plan"))) }),
-    marks: [button("approvals.approve"), button("approvals.reject")],
+    marks: [button("approvals.approve"), button("approvals.ask"), at("approvals.rejectShort", (s, t) => s.getByRole("button", { name: start(t("approvals.rejectShort")) }))],
   },
   {
     key: "task-done",

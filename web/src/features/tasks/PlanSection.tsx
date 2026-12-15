@@ -10,6 +10,7 @@ import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
 import { PlanRepositories } from "./PlanRepositories";
+import { canWork } from "./taskActivity";
 import { PlanningBadge } from "./workBadges";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { agentLabel, authorLabel } from "../../ui/labels";
@@ -38,7 +39,7 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
       {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} isOwner={isOwner} />}
       {d.revision ? <Revision taskId={d.task.id} rev={d.revision} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
-        <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage}
+        <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={canWork(d)}
           approvals={approvals.data} focusLatest={toChat} />
       )}
     </section>
@@ -202,7 +203,7 @@ function PlannerRun({ taskId, run, isOwner }: { taskId: string; run: PlanningRun
       {run.hasSession && <p className="muted">{t("tasks.plannerSession")}</p>}
       {run.attempt > 0 && (
         <AttemptDisclosure line={t("tasks.plannerAttempt", { n: run.attempt })}
-          of={{ taskId, stepId: run.stepId, fence: run.attempt, number: run.attempt, live: run.state === "RUNNING" }} />
+          of={{ taskId, stepId: run.stepId, fence: run.attempt, number: run.attempt, live: run.state === "RUNNING", agent: run.agent }} />
       )}
     </section>
   );

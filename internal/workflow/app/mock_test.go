@@ -39,7 +39,7 @@ func TestRunMockPlansAndTheSchedulerStartsIt(t *testing.T) {
 	t.Parallel()
 	e := accessEnv()
 	ctx := t.Context()
-	task, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Try the pipeline", "")
+	task, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: "Try the pipeline"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,14 +66,14 @@ func TestTaskAPIAccess(t *testing.T) {
 	t.Parallel()
 	e := accessEnv()
 	ctx := t.Context()
-	task, err := e.svc.CreateTaskAs(ctx, owner, "p1", "T", "")
+	task, err := e.svc.CreateTaskAs(ctx, owner, ManualTask{ProjectID: "p1", Title: "T"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.CreateTaskAs(ctx, member, "p1", "T", ""); !errors.Is(err, ErrForbidden) {
+	if _, err := e.svc.CreateTaskAs(ctx, member, ManualTask{ProjectID: "p1", Title: "T"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("member create: %v", err)
 	}
-	if _, err := e.svc.CreateTaskAs(ctx, other, "p1", "T", ""); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := e.svc.CreateTaskAs(ctx, other, ManualTask{ProjectID: "p1", Title: "T"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("outsider create: %v", err)
 	}
 	if _, err := e.svc.TaskDetail(ctx, other, task.ID); !errors.Is(err, domain.ErrNotFound) {
@@ -86,7 +86,7 @@ func TestTaskAPIAccess(t *testing.T) {
 	if _, err := e.svc.RunMock(ctx, owner, task.ID, "rm -rf"); !errors.As(err, &ve) || ve.Code != "scenario_unknown" {
 		t.Fatalf("bad scenario: %v", err)
 	}
-	t2, _ := e.svc.CreateTaskAs(ctx, owner, "p2", "No repos", "")
+	t2, _ := e.svc.CreateTaskAs(ctx, owner, ManualTask{ProjectID: "p2", Title: "No repos"})
 	if _, err := e.svc.RunMock(ctx, owner, t2.ID, "success"); !errors.As(err, &ve) || ve.Code != "repository_required" {
 		t.Fatalf("no repository: %v", err)
 	}
@@ -113,7 +113,7 @@ func TestDemoPlannerAnswersPlanWithAI(t *testing.T) {
 	t.Parallel()
 	e := accessEnv()
 	ctx := t.Context()
-	task, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Show a receipt link after payment", "")
+	task, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: "Show a receipt link after payment"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,4 +164,11 @@ func TestDemoPlannerReplansAFailedTask(t *testing.T) {
 	if err != nil || got.State != domain.TaskReady || got.PlanRevision != 2 {
 		t.Fatalf("demo re-plan of a failed task = %+v, %v", got, err)
 	}
+}
+
+// Starter: the role "starter" is a member of a project that lets its members start agents.
+func (f fakeAccess) Starter(_ context.Context, projectID, userID string) (Starter, error) {
+	role := f[userID][projectID]
+	manager := role == RoleOwner || role == RoleProjectAdmin
+	return Starter{Login: userID, Manager: manager, MayStart: manager || role == "starter", MayBePlanned: manager || role == "starter"}, nil
 }

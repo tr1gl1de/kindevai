@@ -250,7 +250,7 @@ describe("task header (KIN-159)", () => {
     page(awaiting({ canManage: false, canMergeWithoutCI: false }), { me: member });
     await renderApp("/tasks/t1");
     const panel = await screen.findByRole("region", { name: "Activity" });
-    expect(await within(panel).findByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
     expect(within(panel).queryByText(/No messages yet/)).not.toBeInTheDocument();
     expect(within(panel).queryByText(/messages used/)).not.toBeInTheDocument();
   });
@@ -434,7 +434,28 @@ describe("task header (KIN-159)", () => {
     await renderApp("/tasks/t1");
     const h = await header();
     expect(within(h).queryByRole("button")).toBeNull();
-    expect(await screen.findByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
+    expect(await screen.findByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
+  });
+
+  // KIN-384
+  it("lets a member work on their own task, without a way to approve it", async () => {
+    page(awaiting({ canManage: false, canWork: true, canMergeWithoutCI: false, startedBy: "ivan" }), { me: member });
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(within(h).getByRole("button", { name: /cancel/i })).toBeInTheDocument();
+    expect(within(h).queryByRole("link", { name: /approve|request/i })).toBeNull();
+    expect(within(h).getByText("ivan")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["member_starts_off", /the Owner has not allowed it to members yet/],
+    ["not_your_task", /The task's author, the Owner or a project admin can start/],
+  ] as const)("says who can start a task that the member cannot (%s)", async (whyNot, words) => {
+    page(base({ canManage: false, canWork: false, whyNot, canMergeWithoutCI: false, task: { ...base().task, state: "CREATED" } }), { me: member });
+    await renderApp("/tasks/t1");
+    const h = await header();
+    expect(within(h).getByText(words)).toBeInTheDocument();
+    expect(within(h).queryByRole("button")).toBeNull();
   });
 
   it("is translated to Russian", async () => {
@@ -497,6 +518,10 @@ describe("task timeline (KIN-159)", () => {
     expect(logToggle).toHaveFocus();
     await user.click(logToggle);
     await waitFor(() => expect(attempt.querySelector("pre.log")?.textContent).toMatch(/▸/));
+    // KIN-371: among its actions, what the agent thinks: folded, and apart from what the live region announces.
+    const thinking = within(attempt).getByText("Thinking");
+    expect(thinking.closest("details")).not.toHaveAttribute("open");
+    expect(thinking.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
 
     const prItem = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "pr") as HTMLElement;
     expect(within(prItem).getByRole("link", { name: "#7" })).toBeInTheDocument();

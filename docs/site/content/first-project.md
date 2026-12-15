@@ -1,3 +1,6 @@
+---
+icon: kindevai/projects
+---
 # First project
 
 A **project** holds what belongs together: repositories, people, tasks and a board. One product is usually one project.
@@ -103,9 +106,9 @@ After each change the machine runs your tests. If they fail, the agent has to fi
 
 | Role | May do |
 |---|---|
-| **Member** | Create and move cards, write comments |
-| **Project admin** | The same, and also start the agent and change the project's settings |
-| **Owner** | Everything. The Owner also approves the risky plans and decides [what the agent may do alone](autonomy.md) |
+| **Member** | Create tasks and cards, start the agent on them, write to it, cancel and retry their own tasks |
+| **Project admin** | The same for every task of the project, and also change the board and the tracker settings |
+| **Owner** | Everything. Only the Owner approves plans and merges and decides [what the agent does alone](autonomy.md) and [whether members may start agents](autonomy.md#members) |
 
 ## Next
 

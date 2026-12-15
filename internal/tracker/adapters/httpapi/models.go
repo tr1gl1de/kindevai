@@ -116,6 +116,9 @@ type IssueView struct {
 	Links         []LinkView `json:"links"`
 	CanRun        bool       `json:"canRun"`    // the viewer may start the agent (Owner / project admin)
 	CanManage     bool       `json:"canManage"` // the viewer may delete the card
+	// RunVersion is what the viewer sees of the card (fields, comments, files); "Run with agent" sends it back as
+	// version, and a card that changed since is 409 card_changed (KIN-385).
+	RunVersion string `json:"runVersion"`
 	// Provider youtrack: the card is in an archive, nobody changes it (KIN-261); canRun and canManage are false.
 	Provider        string             `json:"provider"`
 	YouTrackProject *LinkedProjectView `json:"youtrackProject,omitempty"`
@@ -186,6 +189,8 @@ type CreateIssueRequest struct {
 	LabelIDs        []string `json:"labelIds,omitempty"`
 	EstimateMinutes *int     `json:"estimateMinutes,omitempty"`
 	Repository      string   `json:"repository,omitempty"`
+	// RequestKey is the form submission's key (KIN-397): a retry with it answers with the card the first try created.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // PatchIssueRequest is PATCH /api/issues/{key}: absent fields stay; Version is required (409 when stale).
@@ -214,6 +219,9 @@ type MoveIssueRequest struct {
 // RunIssueRequest is POST /api/issues/{key}/run; Force (Owner only) starts despite open blocked-by cards.
 type RunIssueRequest struct {
 	Force bool `json:"force,omitempty"`
+	// Version is the card's runVersion the person saw (KIN-385); a card that changed since is 409 card_changed.
+	// Omitted: no check (API clients that show no card).
+	Version string `json:"version,omitempty"`
 }
 
 // RunIssueResponse names the started (or retried) workflow task.

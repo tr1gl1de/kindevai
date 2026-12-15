@@ -111,7 +111,7 @@ describe("board page", () => {
 
   it("is a read-only archive in a YouTrack project: cards to read, where the tasks are, nothing to change", async () => {
     setup({ board: boardFixture({ provider: "youtrack", youtrackProject: { key: "SHOP", href: "https://yt.example/issues/SHOP" } }) });
-    const { container } = await renderApp("/projects/p1/board");
+    const { container } = await renderApp("/projects/p1/board?archive=1");
     const note = await screen.findByRole("region", { name: "This board is read-only" });
     expect(within(note).getByRole("link", { name: "Open SHOP in YouTrack" })).toHaveAttribute("href", "https://yt.example/issues/SHOP");
     expect(within(note).getByRole("link", { name: "Tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
@@ -132,7 +132,7 @@ describe("board page", () => {
       asked = true;
       return held.then(() => apiError(500, "internal"));
     }));
-    await renderApp("/projects/p1/board");
+    await renderApp("/projects/p1/board?archive=1");
     await waitFor(() => expect(asked).toBe(true));
     expect(screen.queryByRole("region", { name: "This board is read-only" })).not.toBeInTheDocument();
     answer();
@@ -142,7 +142,7 @@ describe("board page", () => {
 
   it("explains the archive in Russian, also without a linked YouTrack project", async () => {
     setup({ board: boardFixture({ provider: "youtrack" }) });
-    await renderApp("/projects/p1/board", "ru");
+    await renderApp("/projects/p1/board?archive=1", "ru");
     const note = await screen.findByRole("region", { name: "Доска только для чтения" });
     expect(within(note).getAllByRole("link")).toHaveLength(1);
     expect(within(note).getByRole("link", { name: "Настройки трекера" })).toBeInTheDocument();
@@ -154,7 +154,7 @@ describe("board page", () => {
     const user = userEvent.setup();
     await renderApp("/projects/p1/board");
     await user.click(await screen.findByRole("button", { name: "Add card to To do" }));
-    await fill(user, screen.getByLabelText("Card title"), "Late");
+    await fill(user, await screen.findByLabelText("Title"), "Late");
     await user.click(screen.getByRole("button", { name: "Create card" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/switched to YouTrack/);
   });
@@ -337,20 +337,21 @@ describe("board page", () => {
     expect(screen.getAllByRole("button", { name: "Clear filters" }).length).toBeGreaterThan(0);
   });
 
-  it("creates a card inline in a column", async () => {
+  it("creates a card in a column", async () => {
     const { creates } = setup();
     const user = userEvent.setup();
     await renderApp("/projects/p1/board");
     await user.click(await screen.findByRole("button", { name: "Add card to To do" }));
-    await user.click(screen.getByRole("button", { name: "Create card" }));
-    expect(await screen.findByText("Enter a title for the card.")).toBeInTheDocument();
-    await fill(user, screen.getByLabelText("Card title"), "New one");
+    await user.click(await screen.findByRole("button", { name: "Create card" }));
+    expect(await screen.findByText("Enter a title.")).toBeInTheDocument();
+    await fill(user, await screen.findByLabelText("Title"), "New one");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(creates).toEqual([{ title: "New one", columnId: "todo" }]));
+    await waitFor(() => expect(creates).toEqual([{ title: "New one", columnId: "todo", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) }]));
     await expectStatus("DEMO-5 created in To do.");
-    // KIN-270: the message leads to the new card; the form stays open for the next one until then.
-    await user.click(screen.getByRole("button", { name: "Open" }));
-    await waitFor(() => expect(screen.queryByLabelText("Card title")).not.toBeInTheDocument());
+    // The form is gone, the focus is back for the next card, and the message leads to the new one (KIN-270).
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add card to To do" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
   });
 
   it("shows one column at a time on a phone, with a column switcher", async () => {
@@ -638,7 +639,7 @@ describe("motion on the board (KIN-278)", () => {
       await user.click(await screen.findByRole("button", { name: "Add card to To do" }));
       const b = boardFixture();
       server.use(http.get("/api/projects/p1/board", () => json({ ...b, version: 8, issues: [...b.issues, card({ id: "c5", columnId: "todo", title: "New one" })] })));
-      await fill(user, screen.getByLabelText("Card title"), "New one");
+      await fill(user, await screen.findByLabelText("Title"), "New one");
       await user.keyboard("{Enter}");
       await waitFor(() => expect(keysOf("To do")).toEqual(["DEMO-1", "DEMO-2", "DEMO-3", "DEMO-5"]));
       const li = cardsOf("To do").at(-1)!;

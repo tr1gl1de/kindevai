@@ -14,8 +14,8 @@ import { Icon } from "../../../ui/Icon";
 import { agentIcon, blockedIcon, priorityCriticalIcon, priorityHighIcon, priorityLowIcon } from "../../../ui/icons";
 
 /** A column's name: the default ones (stored in English) in the user's language, renamed ones as written. */
-export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category">): string {
-  return hasDefaultName(c) ? t(`board.column_${c.category}`) : c.name;
+export function columnTitle(t: TFunction, c: Pick<BoardColumn, "name" | "category" | "foreign">): string {
+  return !c.foreign && hasDefaultName(c) ? t(`board.column_${c.category}`) : c.name;
 }
 
 /** Only #rrggbb from the label reaches a style attribute (label colours are user input). */
@@ -26,7 +26,7 @@ export const safeColor = (c: string) => (/^#[0-9a-f]{6}$/i.test(c) ? c : undefin
  * agent task's state with the agent and its place in the queue,
  * estimate and assignee. Text only — card fields are untrusted input. Everything coloured also has text.
  */
-export function BoardCardBody({ card, boardLabels, work, refused, link, actions }: {
+export function BoardCardBody({ card, boardLabels, work, refused, link, href, actions }: {
   card: IssueCard;
   boardLabels: Board["labels"];
   /** The queue's items of the card's task (KIN-278). */
@@ -35,6 +35,8 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, actions 
   refused?: string;
   /** The title opens the card's page (not on the drag overlay). */
   link?: boolean;
+  /** The card's page; a card of the built-in board by default. */
+  href?: string;
   actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -51,21 +53,22 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, actions 
       <div className="board-card-top">
         <span className="board-card-ids">
           <span className="board-card-key">{card.key}</span>
-          {card.priority !== "normal" && <Priority priority={card.priority} />}
+          {card.priority !== "normal" && <Priority priority={card.priority} name={card.priorityName} />}
         </span>
         {actions}
       </div>
       <h3 className="board-card-title">
         {link ? (
           // Not draggable itself: the browser's own link drag would take over the card's.
-          <Link to={`/issues/${encodeURIComponent(card.key)}`} className="board-card-open" draggable={false}>
+          <Link to={href ?? `/issues/${encodeURIComponent(card.key)}`} className="board-card-open" draggable={false}>
             {card.title}
           </Link>
         ) : (
           card.title
         )}
       </h3>
-      {refused && <p className="board-card-refused">{refused}</p>}
+      {(refused ?? card.moveRefused) && <p className="board-card-refused">{refused ?? card.moveRefused}</p>}
+      {card.moving && <p className="muted small">{card.moving}</p>}
       {blocked && (
         <p className="board-card-blocked">
           <Icon of={blockedIcon} size={14} />
@@ -113,12 +116,12 @@ function blocksLine(t: TFunction, keys: string[]): string {
 
 const PRIORITY_ICON = { critical: priorityCriticalIcon, high: priorityHighIcon, low: priorityLowIcon };
 
-function Priority({ priority }: { priority: IssuePriority }) {
+function Priority({ priority, name }: { priority: IssuePriority; name?: string }) {
   const { t } = useTranslation();
   return (
     <span className="board-priority" data-priority={priority}>
       {priority !== "normal" && <Icon of={PRIORITY_ICON[priority]} size={14} />}
-      {t(`board.priority_${priority}`)}
+      {name ?? t(`board.priority_${priority}`)}
     </span>
   );
 }

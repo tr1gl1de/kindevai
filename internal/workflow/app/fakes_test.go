@@ -13,6 +13,7 @@ import (
 
 // memRepo is an in-memory Repository with the same optimistic-concurrency contract as the SQLite one.
 type memRepo struct {
+	released  map[string]bool // tasks that let go of their YouTrack issue
 	mu        sync.Mutex
 	tasks     map[string]domain.Task
 	revisions map[string]domain.PlanRevision // taskID/number
@@ -63,7 +64,7 @@ func (r *memRepo) CreateTask(_ context.Context, t *domain.Task) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, o := range r.tasks {
-		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue ||
+		if t.YouTrackIssue != "" && o.ProjectID == t.ProjectID && o.YouTrackIssue == t.YouTrackIssue && !r.released[o.ID] ||
 			t.LocalIssueID != "" && o.LocalIssueID == t.LocalIssueID {
 			return ErrDuplicateIssue
 		}
@@ -77,11 +78,21 @@ func (r *memRepo) TaskByIssue(_ context.Context, projectID, issue string) (domai
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, t := range r.tasks {
-		if t.ProjectID == projectID && t.YouTrackIssue == issue {
+		if t.ProjectID == projectID && t.YouTrackIssue == issue && !r.released[t.ID] {
 			return t, nil
 		}
 	}
 	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) TaskDescription(_ context.Context, id string) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[id]
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	return t.Description, nil
 }
 
 func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Task, error) {
@@ -93,6 +104,16 @@ func (r *memRepo) TaskByLocalIssue(_ context.Context, issueID string) (domain.Ta
 		}
 	}
 	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) ReleaseIssue(_ context.Context, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.released == nil {
+		r.released = map[string]bool{}
+	}
+	r.released[taskID] = true
+	return nil
 }
 
 func (r *memRepo) UnlinkLocalIssue(_ context.Context, taskID string) error {
@@ -582,4 +603,50 @@ func (m *memPlanning) PlanningRunsSince(ctx context.Context, projectID string, s
 		n++
 	}
 	return n, nil
+}
+
+func (m *memPlanning) StartsSince(ctx context.Context, projectID, userID string, since time.Time) (time.Time, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var first time.Time
+	n := 0
+	for _, id := range m.ord {
+		if r := m.runs[id]; r.CreatedBy == userID && r.Kind != domain.PlanningKindDiscussion && !r.CreatedAt.Before(since) {
+			if n++; n == 1 {
+				first = r.CreatedAt
+			}
+		}
+	}
+	return first, n, nil
+}
+
+func (m *memPlanning) LatestPlannedRun(_ context.Context, taskID string) (domain.PlanningRun, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := len(m.ord) - 1; i >= 0; i-- {
+		if r := m.runs[m.ord[i]]; r.TaskID == taskID && r.Kind != domain.PlanningKindDiscussion && r.State == domain.PlanningSucceeded {
+			return r, nil
+		}
+	}
+	return domain.PlanningRun{}, domain.ErrNotFound
+}
+
+func (r *memRepo) TaskByRequestKey(_ context.Context, projectID, createdBy, key string) (domain.Task, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, t := range r.tasks {
+		if t.ProjectID == projectID && t.CreatedBy == createdBy && t.RequestKey == key && key != "" {
+			return t, nil
+		}
+	}
+	return domain.Task{}, domain.ErrNotFound
+}
+
+func (r *memRepo) ForgetRequestKey(_ context.Context, taskID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := r.tasks[taskID]
+	t.RequestKey = ""
+	r.tasks[taskID] = t
+	return nil
 }

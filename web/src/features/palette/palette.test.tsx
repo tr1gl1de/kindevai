@@ -155,8 +155,10 @@ describe("using the palette", () => {
     await user.keyboard("{ArrowDown}");
     expect(within(dialog).getByRole("option", { name: /WEB-2/ })).toHaveAttribute("aria-selected", "true");
     await user.keyboard("{ArrowDown}{Enter}"); // New task
-    expect(await screen.findByRole("textbox", { name: "Title" })).toHaveFocus();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+    expect(screen.getAllByRole("dialog")).toHaveLength(1); // the form's, not the palette's
+    expect(screen.getByRole("dialog", { name: "New task" })).toBeInTheDocument();
   });
 
   it("asks before it leaves a page with unsaved changes", async () => {
@@ -198,8 +200,8 @@ describe("New task by its address", () => {
     await user.keyboard("{Enter}");
     const title = await screen.findByRole("textbox", { name: "Title" });
     await waitFor(() => expect(title).toHaveFocus());
-    const form = title.closest("form")!;
-    expect(within(form).getByRole("combobox")).toHaveValue("p1");
+    const form = screen.getByRole("dialog", { name: "New task" });
+    expect(within(form).getByRole("combobox", { name: "Project" })).toHaveValue("p1");
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Title" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "New task" })).toHaveFocus();

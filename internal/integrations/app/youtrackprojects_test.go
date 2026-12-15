@@ -78,7 +78,7 @@ func TestYouTrackProjectsAreReadThroughTheOutboxAndSearched(t *testing.T) {
 	if l.calls != 1 {
 		t.Fatalf("%d listings", l.calls)
 	}
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "OPS"); err != nil {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "OPS", ""); err != nil {
 		t.Fatal(err)
 	}
 	v, err = e.svc.YouTrackProjects(ctx, owner, "")
@@ -113,11 +113,11 @@ func TestBindRefusesAProjectYouTrackDoesNotHave(t *testing.T) {
 	e, l := listingEnv(t)
 	ctx := t.Context()
 	// Never read: the link is saved and says so.
-	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHPO"); err != nil || pi.YouTrackLink != domain.LinkUnverified {
+	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHPO", ""); err != nil || pi.YouTrackLink != domain.LinkUnverified {
 		t.Fatalf("never read: %+v %v", pi, err)
 	}
 	_, _ = e.svc.RefreshYouTrackProjects(ctx, owner)
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHOPP"); !errors.Is(err, domain.ErrYouTrackProjectsPending) {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHOPP", ""); !errors.Is(err, domain.ErrYouTrackProjectsPending) {
 		t.Fatalf("being read: %v", err)
 	}
 	e.deliver(t)
@@ -125,10 +125,10 @@ func TestBindRefusesAProjectYouTrackDoesNotHave(t *testing.T) {
 	if pi, err := e.svc.ProjectIntegrations(ctx, owner, "p1"); err != nil || pi.YouTrackLink != domain.LinkMissing {
 		t.Fatalf("old typo: %+v %v", pi, err)
 	}
-	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHOPP"); !errors.Is(err, domain.ErrYouTrackProjectUnknown) {
+	if _, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "SHOPP", ""); !errors.Is(err, domain.ErrYouTrackProjectUnknown) {
 		t.Fatalf("typo: %v", err)
 	}
-	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "shop"); err != nil || pi.YouTrackLink != domain.LinkFound {
+	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p1", "shop", ""); err != nil || pi.YouTrackLink != domain.LinkFound {
 		t.Fatalf("existing: %+v %v", pi, err)
 	}
 	// YouTrack is down: what was read stays, an unknown name cannot be judged.
@@ -139,10 +139,10 @@ func TestBindRefusesAProjectYouTrackDoesNotHave(t *testing.T) {
 	if c := v.List.Check; v.Total != 2 || c.Status != domain.CheckFailed || c.Code != "unexpected_status" || c.Detail != "HTTP 502" {
 		t.Fatalf("after a failure: %+v", v)
 	}
-	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "NEWONE"); err != nil || pi.YouTrackLink != domain.LinkUnverified {
+	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "NEWONE", ""); err != nil || pi.YouTrackLink != domain.LinkUnverified {
 		t.Fatalf("unjudged: %+v %v", pi, err)
 	}
-	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p2", ""); err != nil || pi.YouTrackLink != "" {
+	if pi, err := e.svc.BindYouTrackProject(ctx, owner, "p2", "", ""); err != nil || pi.YouTrackLink != "" {
 		t.Fatalf("unlink: %+v %v", pi, err)
 	}
 }

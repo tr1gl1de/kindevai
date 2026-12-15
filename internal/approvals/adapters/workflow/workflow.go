@@ -125,6 +125,11 @@ func (h Hooks) PlanAccepted(ctx context.Context, t wf.Task, rev wf.PlanRevision)
 	return h.Svc.PlanAccepted(ctx, planEvent(t, rev))
 }
 
+// TaskStarted remembers a member who starts the task: the Owner then decides its start and merge (KIN-384).
+func (h Hooks) TaskStarted(ctx context.Context, t wf.Task, userID string) error {
+	return h.Svc.TaskStarted(ctx, t.ProjectID, t.ID, userID)
+}
+
 // PlanNeedsOwner, RequestStart and AuthorizeStart implement the workflow's StartGate (KIN-291).
 func (h Hooks) PlanNeedsOwner(ctx context.Context, t wf.Task, rev wf.PlanRevision) (bool, error) {
 	return h.Svc.PlanNeedsOwner(ctx, planEvent(t, rev))
@@ -188,6 +193,13 @@ func (h Hooks) AutoActions(ctx context.Context, taskID string) ([]string, error)
 		out = append(out, string(a))
 	}
 	return out, err
+}
+
+// AuthorizeResolution decides whether a step's conflict resolution may be merged (KIN-389).
+func (h Hooks) AuthorizeResolution(ctx context.Context, taskID string, r wfapp.ResolutionRequest) (bool, string, error) {
+	return h.Svc.AuthorizeResolution(ctx, app.ResolutionInput{TaskID: taskID, StepID: r.StepID, StepKey: r.StepKey,
+		Repository: r.Repository, Files: r.Files, Resolution: domain.Resolution{Round: r.Resolution.Round,
+			Summary: r.Resolution.Summary, Tests: r.Resolution.Tests, Reviewed: r.Resolution.Approved, Beyond: r.Resolution.Beyond}})
 }
 
 // TaskVerifying notifies the Owner of a pending integrate_dev approval of the task's revision (KIN-106).

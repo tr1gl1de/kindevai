@@ -14,10 +14,12 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
+import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
+import { plainText } from "./plainText";
 import { RichText } from "./RichText";
 import "./planDiscussion.css";
 import { useHighlightNew } from "../../ui/useHighlightNew";
@@ -33,6 +35,8 @@ export interface DiscussionPanelProps {
   approvals?: Approval[];
   /** h3 inside a page section (task page), h2 as a page section of its own (approval page). */
   level?: 2 | 3;
+  /** KIN-399, the hybrid shell: words only, every piece of code left out (plainText). */
+  plain?: boolean;
   /** Opened from a notification (KIN-145): once the thread loads, scroll to the latest message and focus it. */
   focusLatest?: boolean;
 }
@@ -41,7 +45,7 @@ export interface DiscussionPanelProps {
  * The plan discussion with the AI (KIN-44 over the KIN-43 API): the thread, the state of each message, revisions the
  * answers created and a composer for the Owner and project admins. Message texts are untrusted and shown as text.
  */
-export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest }: DiscussionPanelProps) {
+export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest, plain }: DiscussionPanelProps) {
   const { t } = useTranslation();
   const q = useDiscussion(taskId);
   const titleId = useId();
@@ -60,7 +64,7 @@ export function DiscussionPanel({ taskId, currentRevision, canManage, approvals,
         <>
           {/* A failed background poll keeps the thread and the draft; polling goes on and recovers by itself. */}
           {q.isError && <p className="card warn">{t("planDiscussion.refreshFailed")}</p>}
-          <Thread level={level} taskId={taskId} th={q.data} currentRevision={currentRevision} canManage={canManage} approvals={approvals} />
+          <Thread level={level} taskId={taskId} th={q.data} currentRevision={currentRevision} canManage={canManage} approvals={approvals} plain={plain} />
         </>
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
@@ -111,13 +115,14 @@ export function useRefreshOnNews(taskId: string, th: DiscussionThread | undefine
   }, [mark, qc, taskId]);
 }
 
-function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
+function Thread({ level, taskId, th, currentRevision, canManage, approvals, plain }: {
   level: 2 | 3;
   taskId: string;
   th: DiscussionThread;
   currentRevision: number;
   canManage?: boolean;
   approvals?: Approval[];
+  plain?: boolean;
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
@@ -134,7 +139,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals }: {
         <div role="log" aria-label={logLabel} className="discussion-log">
           <ol ref={listRef} className="plain-list discussion-list">
             {th.messages.map((m) => (
-              <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable}
+              <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable} plain={plain}
                 currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
             ))}
           </ol>
@@ -159,6 +164,7 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
+      {th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
         <Composer taskId={taskId} th={th} />
       ) : (
@@ -176,7 +182,7 @@ export function retryableId(th: DiscussionThread): string | undefined {
   return th.canWrite && last?.status === "FAILED" ? last.id : undefined;
 }
 
-export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly, canDeleteFiles }: {
+export function MessageItem({ level, m, mine, taskId, retryable, currentRevision, approvals, timeOnly, canDeleteFiles, plain }: {
   level: 2 | 3;
   m: DiscussionMessage;
   mine: boolean;
@@ -188,6 +194,8 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
   timeOnly?: boolean;
   /** The reader may delete the message's sent files (KIN-229). */
   canDeleteFiles?: boolean;
+  /** KIN-399: words only (the hybrid shell). */
+  plain?: boolean;
 }) {
   const { t } = useTranslation();
   if (m.role === "system") {
@@ -196,6 +204,13 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
         <li data-kind="message" className="discussion-msg discussion-system">
           <RevisionCard level={level} taskId={taskId} revision={m.revision} currentRevision={currentRevision} approvals={approvals}
             at={m.createdAt} timeOnly={timeOnly} />
+        </li>
+      );
+    }
+    if (m.notice === "conflict_resolved" || m.notice === "conflict_stopped") {
+      return (
+        <li data-kind="message" className="discussion-msg discussion-system">
+          <ConflictNotice m={m} />
         </li>
       );
     }
@@ -224,12 +239,66 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
           </Badge>
         )}
       </div>
-      {m.role === "assistant" ? <RichText text={m.text} /> : m.text && <p className="discussion-text">{m.text}</p>}
+      {plain ? (
+        m.text && <p className="discussion-text">{plainText(m.text, t("planDiscussion.codeLeftOut"))}</p>
+      ) : m.role === "assistant" ? (
+        <RichText text={m.text} />
+      ) : (
+        m.text && <p className="discussion-text">{m.text}</p>
+      )}
       {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={taskId} files={m.attachments} canDelete={canDeleteFiles} />}
       {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={taskId} files={m.artifacts} />}
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
+  );
+}
+
+/**
+ * What the agent did about a merge conflict (KIN-389), in plain words in the reader's language: what clashed, how it was
+ * resolved, what was tested; or why it stopped and what the person can do. File names only as a folded list, never code.
+ */
+function ConflictNotice({ m }: { m: DiscussionMessage }) {
+  const { t } = useTranslation();
+  const d = m.details ?? {};
+  const files = (d.files ?? "").split(", ").filter(Boolean);
+  const base = d.base ?? "dev";
+  const pr = d.pullRequest ?? "";
+  const branch = d.branch ?? "";
+  const resolved = m.notice === "conflict_resolved";
+  return (
+    <div className={resolved ? "card" : "card warn"}>
+      {resolved ? (
+        <>
+          <p>{t("planDiscussion.notices.conflict_resolved", { base, count: Number(d.count) || files.length, pr })}</p>
+          {d.summary && <p>{t("planDiscussion.notices.conflict_agentSaid", { summary: d.summary })}</p>}
+          <p>
+            {t(`planDiscussion.notices.conflict_tests_${d.tests || "not_configured"}`, {
+              defaultValue: t("planDiscussion.notices.conflict_tests_not_configured"),
+            })}{" "}
+            {t(d.reviewed === "true" ? "planDiscussion.notices.conflict_reviewed" : "planDiscussion.notices.conflict_notReviewed")}
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            {t("planDiscussion.notices.conflict_stopped", { base, pr })}{" "}
+            {t(`planDiscussion.notices.conflict_stop_${d.code}`, { defaultValue: t("planDiscussion.notices.conflict_stop_failed") })}
+          </p>
+          <p>{t("planDiscussion.notices.conflict_options", { base, branch })}</p>
+        </>
+      )}
+      {files.length > 0 && (
+        <details>
+          <summary>{t("planDiscussion.notices.conflict_files", { count: files.length })}</summary>
+          <ul>
+            {files.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 

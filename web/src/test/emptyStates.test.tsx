@@ -55,7 +55,7 @@ describe("page-level empty states", () => {
     const region = await emptyState("No tasks yet");
     expect(within(region).getByRole("link", { name: "Connect YouTrack" })).toHaveAttribute("href", "/integrations");
     await userEvent.setup().click(within(region).getByRole("button", { name: "New task" }));
-    expect(screen.getByLabelText("Title")).toHaveFocus();
+    expect(await screen.findByLabelText("Title")).toHaveFocus();
     expect(primaryOverflow(container)).toEqual([]);
     await expectAccessible(container);
   });

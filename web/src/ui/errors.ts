@@ -10,6 +10,12 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.agent_update_required");
     case "agent_update_running": // KIN-257: the Control Plane refuses a second agent update while one runs
       return t("errors.agent_update_running");
+    case "member_starts_off": // KIN-384: a member's start where the Owner has not allowed it
+      return t("errors.member_starts_off");
+    case "not_your_task":
+      return t("errors.not_your_task");
+    case "daily_start_limit":
+      return t("errors.daily_start_limit");
     case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks
       return t("errors.active_tasks");
     case "local_tracker": // KIN-248: a YouTrack run by ID in a project on the built-in board

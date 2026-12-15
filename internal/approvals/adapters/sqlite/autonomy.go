@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -109,6 +110,64 @@ func (r *Repository) SetAskMe(ctx context.Context, taskID string, h *domain.Hold
 	}
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_tasks(task_id, set_by_id, set_by, set_at)
 		VALUES (?, ?, ?, ?)`, taskID, nullStr(h.ByID), h.By, ts(h.At))
+	return err
+}
+
+// MemberTask is the member who started the task (KIN-384), nil when none did.
+func (r *Repository) MemberTask(ctx context.Context, taskID string) (*domain.Hold, error) {
+	return r.hold(ctx, `SELECT COALESCE(user_id, ''), login, at FROM agent_autonomy_member_tasks WHERE task_id = ?`, taskID)
+}
+
+// SetMemberTask remembers the member who started the task last.
+func (r *Repository) SetMemberTask(ctx context.Context, taskID string, h domain.Hold) error {
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_member_tasks(task_id, user_id, login, at)
+		VALUES (?, (SELECT id FROM users WHERE id = ?), ?, ?)
+		ON CONFLICT(task_id) DO UPDATE SET user_id = excluded.user_id, login = excluded.login, at = excluded.at`,
+		taskID, h.ByID, h.By, ts(h.At))
+	return err
+}
+
+// MemberTasks are the tasks among taskIDs a member started.
+func (r *Repository) MemberTasks(ctx context.Context, taskIDs []string) (map[string]domain.Hold, error) {
+	ids, err := json.Marshal(taskIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT task_id, COALESCE(user_id, ''), login, at FROM agent_autonomy_member_tasks
+		WHERE task_id IN (SELECT value FROM json_each(?))`, string(ids))
+	if err != nil {
+		return nil, fmt.Errorf("reading members' tasks: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]domain.Hold{}
+	for rows.Next() {
+		var id, at string
+		var h domain.Hold
+		if err := rows.Scan(&id, &h.ByID, &h.By, &at); err != nil {
+			return nil, fmt.Errorf("reading members' tasks: %w", err)
+		}
+		if h.At, err = time.Parse(tsFormat, at); err != nil {
+			return nil, err
+		}
+		out[id] = h
+	}
+	return out, rows.Err()
+}
+
+// MemberPermit is the project's permit for members' tasks, nil when the Owner is asked about them.
+func (r *Repository) MemberPermit(ctx context.Context, projectID string) (*domain.Hold, error) {
+	return r.hold(ctx, `SELECT COALESCE(set_by_id, ''), set_by, set_at FROM agent_autonomy_member_permits WHERE project_id = ?`, projectID)
+}
+
+// SetMemberPermit sets the project's permit, or clears it with nil.
+func (r *Repository) SetMemberPermit(ctx context.Context, projectID string, h *domain.Hold) error {
+	if h == nil {
+		_, err := r.conn(ctx).ExecContext(ctx, `DELETE FROM agent_autonomy_member_permits WHERE project_id = ?`, projectID)
+		return err
+	}
+	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy_member_permits(project_id, set_by_id, set_by, set_at)
+		VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET set_by_id = excluded.set_by_id, set_by = excluded.set_by,
+		set_at = excluded.set_at`, projectID, nullStr(h.ByID), h.By, ts(h.At))
 	return err
 }
 

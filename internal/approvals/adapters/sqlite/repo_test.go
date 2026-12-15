@@ -100,6 +100,36 @@ func TestApprovalRoundTripAndImmutability(t *testing.T) {
 	}
 }
 
+// KIN-389: a conflict resolution's approval is stored additively (the old reason CHECK takes 'plan') and read back as
+// conflict_resolved with its plain-words resolution; it is no answer about the plan's own merge.
+func TestResolutionApprovalRoundTrip(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	a, err := domain.NewRequest(domain.Request{ID: "r1", ProjectID: "p1", TaskID: "t1", TaskTitle: "Login", Revision: 1,
+		PlanHash: hash1, Scope: domain.ScopeIntegrateDev, Reason: domain.ReasonConflictResolved, StepKey: "s1", StepID: "st1",
+		Paths: []string{"api/x.go"}, Risk: domain.RiskL2, Resolution: &domain.Resolution{Repository: "acme/api", Round: 2,
+			Summary: "kept both", Tests: "passed", Reviewed: true, Beyond: true}}, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Create(ctx, newApproval(t, "a1", "t1", "p1", domain.ScopeIntegrateDev, t0)); err != nil {
+		t.Fatalf("the plan's merge approval is a separate request: %v", err)
+	}
+	got, err := repo.Get(ctx, "r1")
+	if err != nil || got.Reason != domain.ReasonConflictResolved || got.Resolution == nil ||
+		*got.Resolution != *a.Resolution || got.StepKey != "s1" {
+		t.Fatalf("round trip = %+v %+v, %v", got, got.Resolution, err)
+	}
+	plan, _ := repo.Get(ctx, "a1")
+	if plan.Reason != domain.ReasonPlan || plan.Resolution != nil {
+		t.Fatalf("plan approval = %+v", plan)
+	}
+}
+
 func TestListFiltersByProjectAndState(t *testing.T) {
 	t.Parallel()
 	repo := sqlite.New(testDB(t))

@@ -302,6 +302,22 @@ func (r *Repository) Issue(ctx context.Context, id string) (domain.Issue, error)
 	return r.one(ctx, "i.id = ?", id)
 }
 
+// IssueByRequestKey finds the card the creator's submission with the key made in the project (KIN-397), however old;
+// domain.ErrNotFound if there is none.
+func (r *Repository) IssueByRequestKey(ctx context.Context, projectID, createdBy, key string) (domain.Issue, error) {
+	i, err := r.one(ctx, "i.project_id = ? AND i.created_by = ? AND i.request_key = ?", projectID, createdBy, key)
+	i.RequestKey = key
+	return i, err
+}
+
+// ForgetIssueRequestKey lets go of the key of the card's submission: a key past its window may create anew (KIN-397).
+func (r *Repository) ForgetIssueRequestKey(ctx context.Context, issueID string) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, "UPDATE tracker_issues SET request_key = NULL WHERE id = ?", issueID); err != nil {
+		return fmt.Errorf("forgetting the request key: %w", err)
+	}
+	return nil
+}
+
 // IssueByNumber loads a card by its number in the project.
 func (r *Repository) IssueByNumber(ctx context.Context, projectID string, number int) (domain.Issue, error) {
 	return r.one(ctx, "i.project_id = ? AND i.number = ?", projectID, number)
@@ -335,11 +351,11 @@ func nullUser(id string) any {
 // CreateIssue inserts a card with version 1.
 func (r *Repository) CreateIssue(ctx context.Context, i *domain.Issue) error {
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, description,
-		priority, assignee, estimate_minutes, blocked_note, repository, created_by, created_at, updated_at, version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		priority, assignee, estimate_minutes, blocked_note, repository, created_by, created_at, updated_at, version, request_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		i.ID, i.ProjectID, i.Number, i.ColumnID, string(i.Rank), i.Title, i.Description, string(i.Priority),
 		string(i.Assignee), estimateArg(i.EstimateMinutes), i.BlockedNote, i.Repository, nullUser(i.CreatedBy), ts(i.CreatedAt),
-		ts(i.UpdatedAt))
+		ts(i.UpdatedAt), nullUser(i.RequestKey))
 	if db.IsUniqueViolation(err) {
 		return domain.ErrConflict
 	}
@@ -725,6 +741,29 @@ func (r *Repository) RecentHumanComments(ctx context.Context, issueID string, li
 		issueID, string(domain.AuthorUser), string(domain.AuthorSystem), domain.ImportAuthorID, limit)
 	slices.Reverse(out)
 	return out, err
+}
+
+// CardStamp reads what the agent would read of a card (KIN-385): its version, its comments and files by id with their
+// latest change (an edit, a deletion, a purge), and its links with the linked card's version (its title and column), in
+// a stable order.
+func (r *Repository) CardStamp(ctx context.Context, issueID string) (domain.CardStamp, error) {
+	var s domain.CardStamp
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT version,
+		(SELECT COALESCE(group_concat(x, ','), '') FROM (SELECT id || ':' || COALESCE(edited_at, '') || ':' ||
+			COALESCE(deleted_at, '') AS x FROM tracker_comments WHERE issue_id = ?1 ORDER BY id)),
+		(SELECT COALESCE(group_concat(x, ','), '') FROM (SELECT id || ':' || COALESCE(comment_id, '') || ':' ||
+			COALESCE(purged_at, '') AS x FROM tracker_attachments WHERE issue_id = ?1 ORDER BY id)),
+		(SELECT COALESCE(group_concat(x, ','), '') FROM (SELECT l.kind || ':' || l.from_issue || ':' || l.to_issue || ':' ||
+			o.version AS x FROM tracker_links l JOIN tracker_issues o ON o.id = CASE WHEN l.from_issue = ?1 THEN l.to_issue
+			ELSE l.from_issue END WHERE l.from_issue = ?1 OR l.to_issue = ?1 ORDER BY l.from_issue, l.to_issue, l.kind))
+		FROM tracker_issues WHERE id = ?1`, issueID).Scan(&s.Version, &s.Comments, &s.Files, &s.Links)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, domain.ErrNotFound
+	}
+	if err != nil {
+		return s, fmt.Errorf("reading the card's stamp: %w", err)
+	}
+	return s, nil
 }
 
 // CountComments counts a card's comments, deleted ones too.

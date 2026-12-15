@@ -100,6 +100,8 @@ export interface Project {
   name: string;
   /** "owner" for the platform Owner, otherwise the caller's project role. */
   myRole: "owner" | ProjectRole;
+  /** The caller may start agents in the project (KIN-384). */
+  canStartAgent?: boolean;
   createdAt: string;
 }
 
@@ -810,6 +812,8 @@ export interface ProjectIntegrations {
   youtrackProject: string;
   /** Whether YouTrack has that project (KIN-321); "" when unbound. */
   youtrackLink: "" | "found" | "missing" | "pending" | "unverified";
+  /** Who sees the YouTrack issues in the panel; "" when not linked (KIN-377). */
+  boardAccess?: "" | "owner" | "members";
   repositories: ProjectRepository[];
 }
 
@@ -842,7 +846,19 @@ export interface RepositoryRequest {
 // Approval Center (KIN-24)
 export type RiskLevel = "L0" | "L1" | "L2" | "L3";
 export type ApprovalScope = "execute" | "integrate_dev";
-export type ApprovalReason = "plan" | "scope_exceeded";
+export type ApprovalReason = "plan" | "scope_exceeded" | "conflict_resolved";
+
+/** A merge conflict the agent resolved (KIN-389), in plain words: never code. `summary` is the agent's own account. */
+export interface ApprovalResolution {
+  repository: string;
+  round: number;
+  summary: string;
+  /** passed | failed | missing | not_configured */
+  tests: string;
+  reviewed: boolean;
+  /** A person let the agent resolve it beyond its limits. */
+  beyond: boolean;
+}
 export type ApprovalState = "pending" | "approved" | "rejected" | "superseded";
 export type RiskCategory = "paths" | "migrations" | "security" | "db_schema";
 
@@ -861,13 +877,17 @@ export interface Approval {
   projectName?: string;
   taskId: string;
   taskTitle: string;
+  /** The login of the member who started the task: the Owner is asked whatever its risk (KIN-384). */
+  startedByMember?: string;
   planRevision: number;
   planHash: string;
   scope: ApprovalScope;
   reason: ApprovalReason;
   stepKey?: string;
-  /** Files beyond the approved scope (reason scope_exceeded). */
+  /** Files beyond the approved scope (reason scope_exceeded), or the conflicted files (conflict_resolved). */
   paths: string[];
+  /** reason conflict_resolved (KIN-389). */
+  resolution?: ApprovalResolution;
   risk: RiskLevel;
   proposedRisk?: RiskLevel;
   findings: RiskFinding[];
@@ -1003,12 +1023,28 @@ export interface ProjectAutonomy {
   repositories: { repository: string; own: AutonomySetting | null; inForce: AutonomySetting }[];
   pause: AutonomyHold | null;
   exposures: { code: AutonomyExposure; repositories: string[] }[];
+  /** Who let members' tasks follow this setting; null: the Owner decides the start and the merge of each (KIN-384). */
+  memberTasks?: AutonomyHold | null;
   canEdit: boolean;
 }
 export interface AutonomyRequest {
   project: AutonomySwitches;
   repositories: Record<string, AutonomySwitches>;
   acknowledged: AutonomyExposure[];
+  /** Left out: unchanged. */
+  memberTasks?: boolean;
+}
+/** GET/PUT /api/projects/{id}/member-starts (KIN-384); decided is false in a project from before the setting. */
+export interface MemberStarts {
+  enabled: boolean;
+  decided: boolean;
+  setBy: string;
+  setAt: string | null;
+  canEdit: boolean;
+}
+/** GET/POST /api/member-starts/notice: the projects whose members cannot start agents and the Owner has not decided. */
+export interface MemberStartsNotice {
+  projects: { id: string; name: string }[];
 }
 export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
 /** GET/PUT /api/tasks/{id}/autonomy. */
@@ -1016,6 +1052,9 @@ export interface TaskAutonomy {
   inForce: AutonomySetting;
   askMe: AutonomyHold | null;
   pause: AutonomyHold | null;
+  /** The member who started the task; memberHeld: the Owner therefore decides its start and its merge (KIN-384). */
+  member?: AutonomyHold | null;
+  memberHeld?: boolean;
   actions: { action: AutoAction; planRevision: number; repository?: string; url?: string; at: string; enabledBy: string; enabledAt: string }[];
   canEdit: boolean;
 }
@@ -1373,6 +1412,8 @@ export interface Step {
   agentTime: AgentTime;
   /** The implementation and review loop (KIN-35); null outside it. */
   review?: ReviewLoop | null;
+  /** The agent's account of the step for the person (KIN-390): untrusted text, "" before one. Render as text only. */
+  report?: string;
 }
 
 export interface Execution {
@@ -1387,6 +1428,8 @@ export interface Execution {
   agentTime: AgentTime;
   /** The AI CLI usage of all attempts (KIN-79). */
   usage?: AgentUsage;
+  /** The task's summary for the person: the steps' reports (KIN-390); untrusted text, "" before one. */
+  summary?: string;
 }
 
 /** One step of a plan revision (KIN-34): its role, the scope it may change and the steps it waits for. */
@@ -1441,12 +1484,30 @@ export interface PlanningRun {
   updatedAt: string;
 }
 
+/**
+ * GET …/attempts/{fence}/thinking (KIN-371): the last part of what a running attempt's agent thinks; live only, plain
+ * untrusted text. `from` is later than `after=` when the older part is gone; ask on with `after=next`.
+ */
+export interface AttemptThinking {
+  state: "text" | "waiting" | "hidden" | "none" | "ended" | "off";
+  text?: string;
+  from: number;
+  next: number;
+  active: boolean;
+}
+
 export interface TaskDetail {
   task: Task;
   revision: TaskRevision | null;
   planning: PlanningRun | null;
   execution: Execution | null;
   canManage: boolean;
+  /** The caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384). */
+  canWork?: boolean;
+  /** Why a member may not. */
+  whyNot?: "member_starts_off" | "not_your_task";
+  /** The login of whoever started the agent last, or created the task before any start. */
+  startedBy?: string;
   /** The caller may merge pull requests without CI checks (KIN-113: the Owner only). */
   canMergeWithoutCI?: boolean;
   time: TaskTime;
@@ -1456,6 +1517,12 @@ export interface TaskDetail {
   publication?: Publication | null;
   /** The documentation decision of the latest completed run (KIN-38). */
   docs?: DocsDecision | null;
+  /** What the person asked for (KIN-368, Markdown). For a task with a card: the text its plan was made from. */
+  description?: string;
+  /** The files given with the task; a task with a card has them on the card. */
+  files?: DiscussionAttachment[];
+  /** The reader manages the task and it was not planned yet: files can still be added. */
+  canAddFiles?: boolean;
 }
 
 /** A task's YouTrack write-back: pending writes await publication (retried), failed ones were given up. */
@@ -1683,7 +1750,13 @@ export interface ProjectAgentSettings {
 /* Plan discussion with the AI (KIN-43 API, KIN-44 UI). Message texts are untrusted: render them as text. */
 export type DiscussionRole = "user" | "assistant" | "system";
 export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED";
-export type DiscussionNotice = "revision_created" | "plan_rejected" | "plan_outdated" | "plan_not_applied";
+export type DiscussionNotice =
+  | "revision_created"
+  | "plan_rejected"
+  | "plan_outdated"
+  | "plan_not_applied"
+  | "conflict_resolved"
+  | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
 
 export interface DiscussionMessage {
@@ -1699,6 +1772,8 @@ export interface DiscussionMessage {
   notice?: DiscussionNotice;
   /** revision_created: the revision the answer created. */
   revision?: number;
+  /** conflict_resolved / conflict_stopped (KIN-389): what the UI words in the reader's language. */
+  details?: Record<string, string>;
   replyTo?: string;
   agent?: string;
   model?: string;
@@ -1751,6 +1826,21 @@ export interface AttachmentLimits {
   maxFiles: number;
 }
 
+/** GET /api/attachments/limits (KIN-368): what a new task or card may carry and how long its files are kept. */
+export interface RequestLimits {
+  /** false: uploads are off. */
+  files: boolean;
+  maxFileBytes: number;
+  maxTotalBytes: number;
+  maxFiles: number;
+  /** Bytes of the description. */
+  maxDescription: number;
+  finishedGraceSec: number;
+  failedGraceSec: number;
+  /** 0: no such limit. */
+  maxAgeDays: number;
+}
+
 /** Codes of a refused attachment (the error field of the response). */
 export type AttachmentErrorCode =
   | "file_too_large"
@@ -1770,6 +1860,8 @@ export interface DiscussionLimits {
 }
 
 export interface DiscussionThread {
+  /** The attempt working on the answer (or the plan) now (KIN-371). */
+  running?: { stepId: string; fence: number; agent?: string };
   messages: DiscussionMessage[];
   limits: DiscussionLimits;
   canWrite: boolean;
@@ -2404,6 +2496,9 @@ export interface BoardColumn {
   category: ColumnCategory;
   wipLimit?: number;
   count: number;
+  /** A YouTrack project's column: its name is never translated; `shown` of its cards are in the answer (KIN-380). */
+  foreign?: true;
+  shown?: number;
 }
 
 export interface IssueLabel {
@@ -2427,6 +2522,11 @@ export interface IssueCard {
   rank: string;
   title: string;
   priority: IssuePriority;
+  /** YouTrack's own word for the priority, shown instead of ours (KIN-380). */
+  priorityName?: string;
+  /** Its move is on its way to YouTrack, or why YouTrack refused it (KIN-381). */
+  moving?: string;
+  moveRefused?: string;
   assignee?: IssueAssignee;
   assigneeName?: string;
   labelIds: string[];
@@ -2453,6 +2553,122 @@ export interface Board {
   labels: IssueLabel[];
   doneTruncated: boolean;
   youtrackProject?: LinkedYouTrackProject;
+}
+
+// ---- the issues of a project's YouTrack (KIN-376)
+
+export type BoardAccess = "owner" | "members";
+export type YouTrackProblem = "project_missing" | "unauthorized" | "rate_limited" | "unreachable" | "bad_response" | "issue_missing";
+
+/** Where the issues come from and how old they are. */
+export interface YouTrackBoardStatus {
+  shortName: string;
+  href: string;
+  access: BoardAccess;
+  /** The first reading is not over; `read` issues are here so far. */
+  reading: boolean;
+  read: number;
+  syncedAt: string | null;
+  problem?: Exclude<YouTrackProblem, "issue_missing">;
+  retryAt?: string;
+  /** Only the most recently changed issues are here. */
+  truncated: boolean;
+  /** What the columns are: the agile board's, the state field's values, or (neither may be read) the issues' own states. */
+  columns: "" | "agile" | "field" | "issues";
+  agile?: string;
+}
+
+export interface YouTrackColumn {
+  /** "other": the states no column has. */
+  id: string;
+  name: string;
+  states: string[];
+  resolved: boolean;
+  wipLimit?: number;
+  /** Issues under the filter, and how many of them are in the answer. */
+  count: number;
+  shown: number;
+}
+
+export interface YouTrackIssue {
+  id: string;
+  columnId?: string;
+  summary: string;
+  state: string;
+  priority: string;
+  assigneeLogin?: string;
+  assigneeName?: string;
+  tags: string[];
+  updatedAt: string;
+  resolved: boolean;
+  /** Only some people see it in YouTrack; the Owner alone gets it. */
+  restricted?: boolean;
+  task?: IssueTask;
+  blockers?: CardBlocker[];
+  /** A card somebody moved: on its way to YouTrack, or refused, with YouTrack's own sentence if it gave one (untrusted). */
+  move?: { to: string; refused?: string; detail?: string };
+}
+
+export interface YouTrackFacets {
+  assignees: { login: string; name: string }[];
+  priorities: string[];
+  tags: string[];
+  states: string[];
+}
+
+/** GET /api/projects/{id}/youtrack/board (ETag, 304). */
+export interface YouTrackBoard {
+  status: YouTrackBoardStatus;
+  columns: YouTrackColumn[];
+  issues: YouTrackIssue[];
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues?offset=. */
+export interface YouTrackIssueList {
+  status: YouTrackBoardStatus;
+  issues: YouTrackIssue[];
+  total: number;
+  pageSize: number;
+  facets: YouTrackFacets;
+}
+
+/** GET /api/projects/{id}/youtrack/issues/{issue}: detail is null until YouTrack has answered. Every text is untrusted. */
+export interface YouTrackIssuePage {
+  status: YouTrackBoardStatus;
+  issue: YouTrackIssue;
+  href: string;
+  detail: YouTrackIssueDetail | null;
+  readAt: string | null;
+  loading: boolean;
+  problem?: YouTrackProblem;
+}
+
+export interface YouTrackIssueDetail {
+  description: string;
+  descriptionCut: boolean;
+  reporter?: string;
+  createdAt: string | null;
+  comments: { author: string; at: string; text: string; cut: boolean; restricted?: boolean }[];
+  olderComments: boolean;
+  attachments: { name: string; mime?: string; size: number }[];
+  links: { relation: string; issueId: string; summary?: string; resolved: boolean; href: string; here: boolean }[];
+}
+
+/** GET /api/projects/{id}/youtrack/run-choices. */
+export interface YouTrackRunChoices {
+  agents: { agent: string; available: boolean; reason?: "not_allowed" | "no_machine" | "not_installed" | "signed_out" | "limit" | "address_check" }[];
+  /** A run starts planning; otherwise a project admin has to. */
+  plans: boolean;
+}
+
+/** POST /api/projects/{id}/youtrack/issues/{issue}/run. */
+export interface YouTrackRunResult {
+  taskId: string;
+  created: boolean;
+  planned: boolean;
+  active: boolean;
+  waits: boolean;
 }
 
 /** KIN-261: the YouTrack project a read-only board (provider youtrack) points to; absent while none is linked. */
@@ -2483,6 +2699,8 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** What the viewer sees of the card (fields, comments, files); "Run with agent" sends it back (KIN-385). */
+  runVersion: string;
   /** "youtrack": the card is in a read-only archive (KIN-261). */
   provider: TrackerProvider;
   youtrackProject?: LinkedYouTrackProject;
@@ -2611,6 +2829,10 @@ export interface CreateIssueRequest {
   assignee?: IssueAssignee;
   labelIds?: string[];
   estimateMinutes?: number;
+  /** The repository planning starts in (KIN-325). */
+  repository?: string;
+  /** The submission's key (KIN-397): a retry with it gets the card the first try created. */
+  requestKey?: string;
 }
 
 /** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */
@@ -2639,6 +2861,8 @@ export interface MoveIssueRequest {
 /** POST /api/issues/{key}/run; force (Owner) starts despite open blocking cards. */
 export interface RunIssueRequest {
   force?: boolean;
+  /** The card's runVersion the person saw; a card changed since is 409 card_changed (KIN-385). */
+  version?: string;
 }
 
 export interface RunIssueResponse {

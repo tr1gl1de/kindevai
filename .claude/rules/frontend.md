@@ -24,7 +24,14 @@ paths:
 - `type="password"` only for the password of a Kindevai account (`PasswordField`, with the account's name in the same form);
   any other secret is `ui/SecretField`: Chrome fills the panel's password into every password field (KIN-383,
   `test/passwordFields.test.ts`).
-- Icons: `<Icon of={searchIcon} />`, shapes only from `ui/icons.ts` (Lucide, one import per icon, named by meaning; `make gallery` shows them
-  all). `ui/icons.test.ts` refuses shapes drawn by hand and one shape for two meanings.
+- Icons: `<Icon of={searchIcon} />`, shapes only from `ui/icons.ts` (Lucide, one import per icon, named by meaning) and
+  `ui/ownIcons.ts` (ours, only what Lucide lacks: states of an agent and a machine, risk, plan step). Find one by its meaning:
+  `make gallery`, "Icons". A new one goes into `gallery/iconCatalog.ts` too (EN + RU), then `node tooling/exportIcons.ts`
+  in `web/`. `ui/icons.test.ts` refuses shapes drawn in a component and one shape for two meanings.
+- Sizes 16 (in text, a badge), 20 (menu, button, tab) and 24 (page title); the line stays 1.5 px. An icon never has a name of
+  its own: the text or the control beside it has it (`IconButton label`).
+- Another company's logo is never drawn or added: a neutral icon and the name (`docs/brand/icons/README.md`).
+- A page gets its section's icon by its address (`app/NavIcon.tsx` `placeIcon`, `features/settings/sections.tsx`): nothing to
+  do in the page. A new tab names its own (`TabItem.icon`, `Tab icon`).
 - reactbits.dev is an example of the look only. Its licence (MIT + Commons Clause) forbids redistributing the components,
   ported versions included, and this repo is public: never copy, port or install them.

@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -110,6 +111,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	usageNotice := fset.Bool("cli-usage-high-notice", os.Getenv("KINDEV_CLI_USAGE_HIGH_NOTICE") == "true",
 		"also notify the Owner (info alert) when a runner's AI CLI uses 90% or more of a limit window (KIN-142); "+
 			"the limit-hit alert is always on")
+	liveThinking := fset.String("live-thinking", envOr("KINDEV_LIVE_THINKING", "true"),
+		"show what the agent of a running attempt thinks (KIN-371): live only, kept in memory until the attempt ends; false: "+
+			"runners neither send it nor ask the AI CLIs for it")
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
@@ -120,6 +124,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	if *demoPace < 0 || *demoPace > maxDemoPace {
 		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
+	}
+	showThinking, err := strconv.ParseBool(*liveThinking)
+	if err != nil {
+		return errors.New("--live-thinking (KINDEV_LIVE_THINKING): must be true or false")
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
@@ -226,6 +234,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	passkeysHTTP.StepUp = stepUp.HTTP                           // KIN-177: Mini App passkey removal asks for step-up
 	modules = append(modules, stepUp.HTTP)
 	apv.HTTP.StepUp = stepUp.HTTP.RequireStepUp                                                     // KIN-291 loosening the agents' autonomy
+	wireProjectStepUp(modules, stepUp.HTTP.RequireStepUp)                                           // KIN-384 letting members start agents
 	wireGitHubManifest(inst, msg, integ, stepUp.HTTP.RequireStepUp, ghURL, *publicURL, demo != nil) // KIN-280 one-click GitHub App
 	// KIN-199: the Owner's post-recovery review of what was created, revoked through each context.
 	modules = append(modules, newSecurityReview(audit, identity, modules, apv.Workflow, stepUp.HTTP.RequireStepUp, logger))
@@ -235,8 +244,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	attachRunnerChannel(gateway, channel)
 	// KIN-59: stored runner output in the Storage Overview, "output storage full" alerts.
 	reportOutputStorage(inst, msg, tel, channel, retention)
-	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)                               // KIN-23 scheduler, leases, reconciliation
-	wireAttemptLog(apv.Workflow, inst)                                                            // KIN-25 attempt events in the task UI
+	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger) // KIN-23 scheduler, leases, reconciliation
+	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
+	if showThinking {
+		wireThoughts(apv.Workflow, gateway, channel, logger) // KIN-371 what the agents think, live only
+	}
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
@@ -275,9 +287,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	modules = append(modules, netHTTP)
 	routingSvc, routingHTTP := newRouting(inst, audit, apv.Workflow, logger) // KIN-33 CLI switches, role bindings, routing
 	modules = append(modules, routingHTTP)
-	queues := newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)                          // KIN-243 agent queues
-	blockers := wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online}) // KIN-244 blockers
-	modules = append(modules, queues, blockers)
+	queues := newAgentQueues(inst.DB, apv.Workflow, tel, hub, logger)                                                             // KIN-243 agent queues
+	blockers := wireBlockers(inst.DB, trk, apv, runnerDirectory{tel: tel, online: hub.Online})                                    // KIN-244 blockers
+	modules = append(modules, queues, blockers, newYouTrackBoards(inst, msg, integ, trk, apv.Workflow, intake, tel.CLIs, logger)) // KIN-378 the boards of YouTrack projects
 	// KIN-142 CLI usage limits: snapshots, refresh, routing preference and hold, limit alerts.
 	cliUsage := wireCLIUsage(inst, msg, audit, tel, channel, routingSvc, apv.Workflow, modules, *usageNotice)
 	maint, err := newMaintenance(ctx, inst, audit, apv.Workflow, logger) // KIN-41 maintenance mode

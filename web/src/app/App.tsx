@@ -1,6 +1,6 @@
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
@@ -11,9 +11,12 @@ import { AppShell } from "./AppShell";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
+import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
+import { useWorkbenchFlag } from "../features/workbench/flag";
+import { useMediaQuery } from "../ui/useMediaQuery";
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
@@ -69,11 +72,25 @@ const InboxLayout = page(() => import("../features/inbox/InboxLayout"), "InboxLa
 const InboxPage = page(() => import("../features/inbox/InboxPage"), "InboxPage");
 const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
+// KIN-391: the hybrid shell, an opt-in preview (KIN-401); its own chunk, so the first visit does not carry it.
+const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
+const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
+const TalkScreen = page(() => import("../features/workbench/TalkScreen"), "TalkScreen"); // KIN-395: the talk as a screen
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
 const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
+
+/**
+ * The talk as a screen where there is no right panel to hold it (narrower than 1024 px, whatever the frame); where there
+ * is one, its address leads to the task (KIN-395, KIN-399).
+ */
+function TalkRoute({ userId }: { userId: string }) {
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const tg = useTelegramLaunch();
+  return wide && !tg ? <Navigate to=".." relative="path" replace /> : <TalkScreen userId={userId} />;
+}
 
 /** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
 const Waiting = () => (
@@ -105,9 +122,17 @@ function Gate() {
   const { t } = useTranslation();
   const setup = useSetupStatus();
   const me = useMe(setup.data?.setupRequired === false);
+  const who = me.data?.id;
+  useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
   const location = useLocation();
   const tg = useTelegramLaunch();
   const [startDone, setStartDone] = useState(false);
+  // KIN-391/395: the hybrid behind its flag. From 1024 px outside Telegram the workbench; on phones and in the Mini App the
+  // classic frame with its bottom bar, and the same screens one at a time: list, task, talk.
+  const hybrid = useWorkbenchFlag();
+  // The frame is chosen by the width the app opened at, never swapped while it runs: a page that crosses 1024 px (a window
+  // resized, a tablet turned) keeps its state, and each frame lays itself out for any width (KIN-399).
+  const [desktop] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches);
   const target = tg && !startDone ? startTarget(tg.startParam) : null;
 
   // Invitation links are for people without an account: no setup or session checks apply.
@@ -137,8 +162,11 @@ function Gate() {
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   const pageId = boundaryKey(location.pathname);
+  // A new person gets their own remembered panels and tabs (key).
+  const ide = hybrid && desktop && !tg;
+  const Shell = ide ? Workbench : AppShell;
   return (
-    <AppShell me={me.data}>
+    <Shell key={me.data.id} me={me.data}>
       <PageMotion id={pageId}>
         <ChunkErrorBoundary key={pageId}>
           <Suspense fallback={<Skeleton variant="page" />}>
@@ -148,10 +176,14 @@ function Gate() {
               <Route path="/projects/:id" element={<ProjectPage me={me.data} />} />
               <Route path="/projects/:id/:tab" element={<ProjectPage me={me.data} />} />
               <Route path="/projects/:id/board" element={<BoardPage me={me.data} />} />
+              <Route path="/projects/:id/youtrack/:issue" element={<BoardPage me={me.data} />} />
               <Route path="/board" element={<BoardRedirectPage isOwner={me.data.role === "owner"} />} />
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
+              <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
+              {/* The workbench has the talk in its right panel: there the address leads to the task. */}
+              {/* KIN-401: the classic view has the task's page for the talk's address (a link kept from the preview). */}
+              <Route path="/tasks/:id/talk" element={hybrid ? <TalkRoute userId={me.data.id} /> : <TaskTalkAddress />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />
@@ -196,6 +228,13 @@ function Gate() {
           </Suspense>
         </ChunkErrorBoundary>
       </PageMotion>
-    </AppShell>
+    </Shell>
   );
+}
+
+/** The talk's address in the classic view: the task's page, where its work is (KIN-401). */
+function TaskTalkAddress() {
+  const { id = "" } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/tasks/${encodeURIComponent(id)}`, search, hash }} replace />;
 }

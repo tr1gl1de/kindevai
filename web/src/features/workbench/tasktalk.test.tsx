@@ -1,0 +1,153 @@
+// KIN-394: the talk with the agent in the workbench's right panel: the plan chat, the agent's thinking, messages to it.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DiscussionThread, Step, TaskDetail } from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, renderApp } from "../../test/render";
+import { stubViewport } from "../../test/viewport";
+import type { AgentNote, AgentNotes } from "./notesApi";
+
+vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
+
+const step: Step = {
+  id: "s1", key: "api", title: "Billing API", repository: "acme/api", dependsOn: [], state: "RUNNING", fence: 2,
+  agentTime: { ms: 0, status: "running" }, report: "",
+  attempts: [{ number: 1, runnerId: "r1", fence: 2, state: "RUNNING", startedAt: "2026-12-15T10:00:00Z", finishedAt: null,
+    agent: "claude", workStartedAt: null, workEndedAt: null, workStatus: "running", workMs: 0, role: "implementer" }],
+};
+const task = (state: TaskDetail["task"]["state"]): TaskDetail => ({
+  task: { id: "t1", projectId: "p1", title: "Add billing", state, planRevision: 1, createdAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:00:00Z" },
+  revision: null, planning: null, canManage: true, canMergeWithoutCI: false, pullRequests: [],
+  execution: state === "RUNNING" ? { id: "e1", planRevision: 1, planHash: "h", state: "RUNNING", createdAt: "2026-12-15T10:00:00Z",
+    finishedAt: null, steps: [step], agentTime: { ms: 0, status: "running" }, summary: "" } : null,
+  time: { agentMs: 0, agentStatus: "running", calendarMs: 0, running: true, started: true },
+}) as TaskDetail;
+const note = (over: Partial<AgentNote>): AgentNote => ({ id: "n1", author: owner.id, text: "Name it bills.", createdAt: "2026-12-15T10:01:00Z",
+  read: null, ...over });
+
+function serve(d: TaskDetail, notes: AgentNotes) {
+  localStorage.setItem("kindevai.shell", "ide");
+  const posted: string[] = [];
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/tasks/t1", () => json(d)),
+    http.get("/api/approvals", () => json([])),
+    http.get("/api/tasks/t1/notes", () => json(notes)),
+    http.post("/api/tasks/t1/notes", async ({ request }) => {
+      const { text } = (await request.json()) as { text: string };
+      if (text === "too many") {
+        return HttpResponse.json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 600 }, { status: 429 });
+      }
+      posted.push(text);
+      notes.notes.push(note({ id: `n${notes.notes.length + 1}`, text }));
+      return json(note({ text }), 201);
+    }),
+  );
+  return posted;
+}
+
+const talk = async () => {
+  await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+  return screen.findByRole("region", { name: "Talk with the agent" });
+};
+
+describe("talk with the agent (KIN-394)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  it("while the agent works: what it thinks now, the messages with when it reads them, and the field to write one", async () => {
+    restore = stubViewport(1440);
+    const posted = serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [
+      note({ id: "n1", text: "<b>Name it bills.</b>", read: { stepId: "s1", stepTitle: "Billing API", attempt: 1, at: "2026-12-15T10:02:00Z" } }),
+      note({ id: "n2", author: "u9", text: "Keep the old column." }),
+    ] });
+    const { container } = await renderApp("/tasks/t1");
+    const panel = await talk();
+    expect(within(panel).getByText("The agent works on “Billing API”")).toBeInTheDocument();
+    const list = await within(panel).findByRole("list", { name: "What was said" });
+    expect(within(list).getByText("<b>Name it bills.</b>")).toBeInTheDocument(); // text, never markup
+    expect(within(list).getByText("Read by the agent: Billing API, attempt 1.")).toBeInTheDocument();
+    expect(within(list).getByText("The agent reads it at the start of its next attempt.")).toBeInTheDocument();
+    expect(within(list).getByText(/A colleague/)).toBeInTheDocument();
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Message to the agent" }), "Use cents.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
+    await waitFor(() => expect(posted).toEqual(["Use cents."]));
+    expect(await within(panel).findByText("Use cents.")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("says what is wrong with a message, beside the field and from the server", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
+    expect(field).toHaveAccessibleDescription(/Write the message\./);
+    expect(field).toHaveFocus();
+    await userEvent.type(field, "too many");
+    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
+    expect(await within(panel).findByRole("alert")).toHaveTextContent("hourly message limit (30)");
+  });
+
+  it("before the work: the plan chat; after it: the messages only to read", async () => {
+    restore = stubViewport(1440);
+    const thread: DiscussionThread = { messages: [
+      { id: "m1", role: "assistant", author: "planner/claude", planRevision: 1, text: "Like this:\n```go\nfunc Bill() {}\n```\nand `go test`.",
+        status: "ANSWERED", createdAt: "2026-12-15T09:11:00Z", updatedAt: "2026-12-15T09:11:00Z" },
+    ] as DiscussionThread["messages"], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30,
+      answerTimeoutSec: 600 }, canWrite: true, inFlight: false, used: 0, hasSession: false };
+    serve({ ...task("READY"), revision: { number: 1, hash: "h", risk: "L1", summary: "S", maxParallel: 1, contracts: [], migrations: [],
+      tests: [], docs: [], repositories: [], createdBy: "planner", createdAt: "2026-12-15T10:00:00Z", steps: [] } }, { canWrite: false, maxMessageChars: 1000, notes: [] });
+    server.use(http.get("/api/tasks/t1/discussion", () => json(thread)));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const chat = await within(panel).findByRole("region", { name: "Plan discussion" });
+    expect(await within(chat).findByText(/Like this:/)).toBeInTheDocument();
+    expect(chat.querySelector("pre, code")).toBeNull(); // the shell shows no code (owner, 15.12.2026)
+    expect(chat).not.toHaveTextContent("func Bill");
+    expect(chat).not.toHaveTextContent("go test");
+    expect(within(panel).queryByRole("textbox", { name: "Message to the agent" })).toBeNull();
+  });
+
+  it("shows the history: the plan chat without code, the messages and each step's report, oldest first", async () => {
+    restore = stubViewport(1440);
+    const done: Step = { ...step, id: "s0", key: "db", title: "Bills table", state: "SUCCEEDED", report: "The bills table is there.\n```sql\nDROP TABLE x;\n```",
+      attempts: [{ ...step.attempts[0]!, state: "SUCCEEDED", finishedAt: "2026-12-15T10:03:00Z" }] };
+    const d = task("RUNNING");
+    d.execution!.steps = [done, step];
+    d.revision = { number: 1, hash: "h", risk: "L1", summary: "S", maxParallel: 1, contracts: [], migrations: [], tests: [], docs: [],
+      repositories: [], createdBy: "planner", createdAt: "2026-12-15T09:00:00Z", steps: [] };
+    serve(d, { canWrite: true, maxMessageChars: 1000, notes: [note({ id: "n1", text: "Use cents.", createdAt: "2026-12-15T10:04:00Z" })] });
+    const thread = { messages: [
+      { id: "m1", role: "user", author: owner.id, planRevision: 1, text: "Why a new table?", status: "ANSWERED", createdAt: "2026-12-15T09:10:00Z", updatedAt: "2026-12-15T09:10:00Z" },
+      { id: "m2", role: "assistant", author: "planner/claude", planRevision: 1, text: "To keep history.\n```sql\nCREATE TABLE bills;\n```", status: "ANSWERED",
+        createdAt: "2026-12-15T09:11:00Z", updatedAt: "2026-12-15T09:11:00Z" },
+    ], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }, canWrite: false, inFlight: false, used: 1, hasSession: false };
+    server.use(http.get("/api/tasks/t1/discussion", () => json(thread)));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const list = await within(panel).findByRole("list", { name: "What was said" });
+    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(4));
+    const texts = within(list).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(texts[0]).toMatch(/Why a new table\?/);
+    expect(texts[1]).toMatch(/To keep history\./);
+    expect(texts[1]).not.toMatch(/CREATE TABLE/);
+    expect(texts[2]).toMatch(/The agent finished “Bills table”.*The bills table is there\./);
+    expect(texts[3]).toMatch(/Use cents\./);
+    expect(texts[2]).not.toMatch(/DROP TABLE/);
+  });
+
+  it("says what one can write when nothing was said yet", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    expect(await within(panel).findByText(/Nothing said yet\. Write to the agent what it should keep in mind/)).toBeInTheDocument();
+  });
+});

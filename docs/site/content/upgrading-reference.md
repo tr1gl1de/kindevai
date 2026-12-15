@@ -221,22 +221,22 @@ is on GitHub stays.
 
 **Docker:** the commands under [Automatic backup before migrations](#pre-migration-backup), then the old `KINDEV_IMAGE_TAG`.
 
-**Installer**, here from v0.4.0 to v0.3.2. The file's name says the schema the old version knows: `v0081` is v0.3.0 to v0.3.2, `v0069`
-v0.2.0 and v0.2.1.
+**Installer**, here from v0.5.0 to v0.4.1. The file's name says the schema the old version knows: `v0083` is v0.4.0 and v0.4.1,
+`v0081` v0.3.0 to v0.3.2, `v0069` v0.2.0 and v0.2.1. Take the oldest file of the update you undo.
 
 ```bash
 sudo -i                                   # a system service; without root see below
 d=/var/lib/kindevai
 ls $d/backups
-b=$d/backups/pre-migration-20261215T090000Z-v0081-to-v0083.db
+b=$d/backups/pre-migration-20261216T090000Z-v0083-to-v0091.db
 systemctl stop kindevai
 cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.3.2
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.4.1
 ```
 
 Installed without root? Then `d=~/.local/share/kindevai`, no `sudo -i`, and `systemctl --user stop kindevai`.
 
-Runners may stay on the newer version: a v0.4.0 runner works with a v0.3 panel. It reconnects within about a minute.
+Runners may stay on the newer version: a v0.5.0 runner works with a v0.4 panel. It reconnects within about a minute.
 
 ## Restore or move to a new host { #restore }
 

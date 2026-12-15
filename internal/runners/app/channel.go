@@ -13,6 +13,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
+	"github.com/tr1gl1de/kindevai/internal/platform/thoughts"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
@@ -91,6 +92,12 @@ type PushReporter interface {
 	RecordPush(ctx context.Context, runnerID, step string, fence int64, p protocol.WorkspacePushed) error
 }
 
+// MergeReporter is implemented by an Executions that takes what a conflict resolution's merge left (KIN-389:
+// workspace.prepared with a merge), applied in the event's transaction; it may stop the attempt.
+type MergeReporter interface {
+	RecordConflicts(ctx context.Context, runnerID, step string, fence int64, m protocol.MergeReport) error
+}
+
 // ScopeChecker evaluates what an attempt reports it changed (workspace.changes) against the step's approved scope
 // (KIN-51), in the event's transaction. runnerID comes from the authenticated session and the attempt's token was
 // checked first. A violation holds the step for a new approval; errors are those of Executions.
@@ -118,6 +125,8 @@ type Channel struct {
 	Agents     AgentCommands
 	Executions Executions
 	Reconciler Reconciler // optional
+	// AttemptEnded, if set, hears of every attempt's end its runner reported, after the commit (KIN-371).
+	AttemptEnded func(runnerID, step string, fence int64)
 	// Scope, if set, checks every workspace.changes report of a current attempt (KIN-51).
 	Scope ScopeChecker
 	// Prepare, if set, transforms a command's stored body right before it is sent on the runner's authenticated
@@ -433,6 +442,9 @@ func (c *Channel) event(ctx context.Context, s Session, e protocol.Event) error 
 		return nil
 	}
 	c.committed(sig)
+	if c.AttemptEnded != nil && protocol.TerminalEvent(e.Kind) {
+		c.AttemptEnded(s.RunnerID, e.Step, e.Fence)
+	}
 	if ack > 0 {
 		return s.Send(ctx, protocol.TypeEventAck, protocol.Ack{Epoch: e.Epoch, Seq: ack})
 	}
@@ -633,6 +645,12 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 		}
 		return r.RecordPush(ctx, runnerID, e.Step, e.Fence, p)
 	}
+	if r, ok := c.Executions.(MergeReporter); ok && e.Kind == protocol.EventWorkspacePrepared {
+		var p protocol.WorkspacePrepared
+		if err := json.Unmarshal(e.Body, &p); err == nil && p.Merge != nil {
+			return r.RecordConflicts(ctx, runnerID, e.Step, e.Fence, *p.Merge)
+		}
+	}
 	if r, ok := c.Executions.(AttemptRenewer); ok && e.Kind == protocol.EventWorkspacePreparing {
 		return r.RenewAttempt(ctx, runnerID, e.Step, e.Fence)
 	}
@@ -673,7 +691,11 @@ func redactBody(kind string, body json.RawMessage) json.RawMessage {
 		if body == nil || json.Unmarshal(body, &o) != nil {
 			return nil
 		}
-		red := redact.Lines(o.Data)
+		red := o.Data
+		if o.Stream == "stdout" { // KIN-371: an older runner leaves the CLI's thinking in; it is never stored
+			red = thoughts.StripOutput(red)
+		}
+		red = redact.Lines(red)
 		if red == o.Data {
 			return body
 		}

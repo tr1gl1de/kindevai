@@ -123,3 +123,7 @@ func TestAgentQueuesEndpoint(t *testing.T) {
 		t.Fatalf("failure: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func (queuesAccess) Starter(context.Context, string, string) (app.Starter, error) {
+	return app.Starter{}, nil
+}

@@ -27,7 +27,7 @@ func TestPlannerStartsInTheChosenOrMainRepository(t *testing.T) {
 	e.svc.Catalog = c
 	ctx := t.Context()
 
-	main, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Show the order date", "")
+	main, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: "Show the order date"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestPlannerStartsInTheChosenOrMainRepository(t *testing.T) {
 		t.Fatalf("the repeat left the session's checkout: %+v", again)
 	}
 
-	chosen, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Fix the footer", "ACME/web")
+	chosen, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: "Fix the footer", Repository: "ACME/web"})
 	if err != nil || chosen.Repository != "acme/web" {
 		t.Fatalf("chosen: %+v %v", chosen, err)
 	}
@@ -56,7 +56,7 @@ func TestPlannerStartsInTheChosenOrMainRepository(t *testing.T) {
 	}
 
 	var ve *domain.ValidationError
-	if _, err := e.svc.CreateTaskAs(ctx, admin, "p1", "Elsewhere", "other/repo"); !errors.As(err, &ve) || ve.Field != "repository" {
+	if _, err := e.svc.CreateTaskAs(ctx, admin, ManualTask{ProjectID: "p1", Title: "Elsewhere", Repository: "other/repo"}); !errors.As(err, &ve) || ve.Field != "repository" {
 		t.Fatalf("a repository of another project: %v", err)
 	}
 }

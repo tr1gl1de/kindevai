@@ -30,6 +30,8 @@ export const handlers = [
   http.get("/api/auth/passkeys", () => json({ passkeys: [], max: 10, available: true })),
   http.get("/api/auth/sessions", () => json({ sessions: [] })), // KIN-176
   http.get("/api/projects", () => json([])),
+  // KIN-371: the agent has no thoughts to show unless a test says otherwise.
+  http.get("/api/tasks/:id/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: false })),
   http.get("/api/invitations", () => json([])),
   http.get("/api/projects/:id/youtrack", () => json({ connected: false, binding: null, status: "ok", lastPolledAt: null, recent: [] })),
   // KIN-248: a project takes its tasks from YouTrack unless a test says otherwise.
@@ -48,6 +50,9 @@ export const handlers = [
   // KIN-160/KIN-162: the project page's header counters and overview read these on every tab; the Overview asks for COMPLETED tasks.
   http.get("/api/tasks", () => json({ tasks: [], total: { ms: 0, status: "none" } })),
   http.get("/api/projects/:id/members", () => json([])),
+  // KIN-384: a project whose members may start agents, and no notice about older ones.
+  http.get("/api/projects/:id/member-starts", () => json({ enabled: true, decided: true, setBy: "owner", setAt: "2026-12-15T10:00:00Z", canEdit: true })),
+  http.get("/api/member-starts/notice", () => json({ projects: [] })),
   http.get("/api/projects/:id/repositories", () => json({ repositories: [{ name: "acme/app", role: "", description: "", main: false }] })), // KIN-325
   http.get("/api/projects/:id/integrations", ({ params }) => json({ projectId: params.id, youtrackProject: "", youtrackLink: "", repositories: [] })),
   http.get("/api/integrations/youtrack/projects", () => apiError(409, "not_configured")), // KIN-322
@@ -100,6 +105,9 @@ export const handlers = [
   http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
   // KIN-133: external share links are off unless a test says otherwise.
   http.get("/api/tasks/:id/artifacts/:art/shares", () => json({ shares: [], canShare: false, unavailable: "shares_disabled" })),
+  // KIN-368: what a new task or card may carry.
+  http.get("/api/attachments/limits", () =>
+    HttpResponse.json({ files: true, maxFileBytes: 20 << 20, maxTotalBytes: 50 << 20, maxFiles: 10, maxDescription: 12 << 10, finishedGraceSec: 3600, failedGraceSec: 604_800, maxAgeDays: 30 })),
   http.get("/api/plan-discussion/limits", () =>
     json({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 }),
   ),

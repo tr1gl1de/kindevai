@@ -30,7 +30,7 @@ import { useNotify } from "../../../ui/notify";
 import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
 import { useCardMotion, useChangedCards } from "./motion";
-import { QuickCreate } from "./QuickCreate";
+import { AddCard } from "./AddCard";
 import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
 import { dragIcon } from "../../../ui/icons";
@@ -75,6 +75,10 @@ export function BoardView({
   settled,
   work,
   onHold,
+  narrow,
+  cardHref,
+  viewKey,
+  elsewhere,
 }: {
   projectId: string;
   board: Board;
@@ -87,16 +91,25 @@ export function BoardView({
   work: Map<string, QueueItem[]>;
   /** Tells the page a card is held (dragged or picked up), so the board does not reload under it. */
   onHold: (holding: boolean) => void;
+  /** One column at a time: a place narrower than the window (a panel) says so itself; left out, the window decides. */
+  narrow?: boolean;
+  /** Where a card opens; left out, on the built-in board's card page. Must stay the same function. */
+  cardHref?: (card: IssueCard) => string;
+  /** What tells this view from the same board under other filters; left out, the built-in board's address. */
+  viewKey?: string;
+  /** The cards live in another system (KIN-381): it decides their order, new ones are made there, and a move is a request to it. */
+  elsewhere?: { move: (vars: MoveVars) => Promise<unknown>; sent: (key: string, column: string) => string };
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
   useTelegramNoSwipeClose();
   const instructionsId = useId();
-  const oneColumn = useMediaQuery(ONE_COLUMN_QUERY);
+  const phone = useMediaQuery(ONE_COLUMN_QUERY);
+  const oneColumn = narrow ?? phone;
   const boardRef = useRef<HTMLDivElement>(null);
   const switcherRef = useRef<HTMLFieldSetElement>(null);
   const expectMove = useCardMotion(boardRef);
-  const ownChange = useChangedCards(boardRef, board, settled ? boardPath(projectId, filters) : null);
+  const ownChange = useChangedCards(boardRef, board, settled ? (viewKey ?? boardPath(projectId, filters)) : null);
   const move = useMoveIssue(projectId, boardViewKey(projectId, filters), { beforeReturn: expectMove, beforeSaved: ownChange });
   const [announcement, setAnnouncement] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -156,7 +169,7 @@ export function BoardView({
   const commit = (cardId: string, columnId: string, index: number) => {
     const card = cardById(cardId);
     const req = moveRequest(board, cardId, columnId, index);
-    if (!card || !req) return;
+    if (!card || !req || (elsewhere && card.columnId === columnId)) return;
     setRefused({});
     setPlaced({ cardId, spot: { columnId, index }, on: board });
     void send({ key: card.key, cardId, index, req });
@@ -171,8 +184,8 @@ export function BoardView({
       if (from && focusCard.current?.id === vars.cardId) setShownColumn(from); // on a phone the focus goes back with it
     };
     try {
-      await move.mutateAsync(vars);
-      notify(t("board.moved", { key: vars.key, column }));
+      await (elsewhere ? elsewhere.move(vars) : move.mutateAsync(vars));
+      notify(elsewhere ? elsewhere.sent(vars.key, column) : t("board.moved", { key: vars.key, column }));
     } catch (e) {
       if (isApiError(e, "active_task")) setConfirm(vars);
       else if (isApiError(e, "conflict")) {
@@ -440,12 +453,14 @@ export function BoardView({
                 work={work}
                 refused={refused}
                 editable={editable}
+                elsewhere={!!elsewhere}
                 filtered={filtered}
                 doneTruncated={board.doneTruncated && col.category === "done"}
                 projectId={projectId}
                 pickedId={picked?.cardId ?? null}
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
+                cardHref={cardHref}
                 events={events}
                 onShowMore={showMore}
                 onCreated={created}
@@ -489,12 +504,14 @@ function BoardColumnView({
   work,
   refused,
   editable,
+  elsewhere,
   filtered,
   doneTruncated,
   projectId,
   pickedId,
   draggingId,
   instructionsId,
+  cardHref,
   events,
   onShowMore,
   onCreated,
@@ -508,12 +525,14 @@ function BoardColumnView({
   work: Map<string, QueueItem[]>;
   refused: Record<string, string>;
   editable: boolean;
+  elsewhere: boolean;
   filtered: boolean;
   doneTruncated: boolean;
   projectId: string;
   pickedId: string | null;
   draggingId: string | null;
   instructionsId: string;
+  cardHref?: (card: IssueCard) => string;
   events: CardEvents;
   onShowMore: (columnId: string) => void;
   onCreated: (card: IssueCard) => void;
@@ -574,9 +593,11 @@ function BoardColumnView({
               first={i === 0}
               last={c.id === lastId}
               editable={editable}
+              elsewhere={elsewhere}
               picked={pickedId === c.id}
               dragging={draggingId === c.id}
               instructionsId={instructionsId}
+              cardHref={cardHref}
               events={events}
             />
           ))}
@@ -599,8 +620,11 @@ function BoardColumnView({
           </Button>
         </div>
       )}
+      {more <= 0 && column.shown !== undefined && column.shown < column.count && (
+        <p className="board-column-note muted">{t("youtrackIssues.columnCut", { shown: column.shown, count: column.count })}</p>
+      )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && column.category !== "done" && <QuickCreate projectId={projectId} column={column} onCreated={onCreated} />}
+      {editable && !elsewhere && column.category !== "done" && <AddCard projectId={projectId} column={column} onCreated={onCreated} />}
     </section>
   );
 }
@@ -618,9 +642,11 @@ interface CardProps {
   first: boolean;
   last: boolean;
   editable: boolean;
+  elsewhere: boolean;
   picked: boolean;
   dragging: boolean;
   instructionsId: string;
+  cardHref?: (card: IssueCard) => string;
   events: CardEvents;
 }
 
@@ -639,19 +665,21 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}
     >
-      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link actions={editable && <CardActions {...props} />} />
+      <BoardCardBody card={card} boardLabels={labels} work={work} refused={refused} link href={props.cardHref?.(card)} actions={editable && <CardActions {...props} />} />
     </li>
   );
 });
 
-function CardActions({ card, columns, first, last, picked, instructionsId, events }: CardProps) {
+function CardActions({ card, columns, first, last, elsewhere, picked, instructionsId, events }: CardProps) {
   const { t } = useTranslation();
   const items = [
     ...columns
-      .filter((c) => c.id !== card.columnId)
+      .filter((c) => c.id !== card.columnId && !(elsewhere && c.id === "other")) // "other" is no state of its own
       .map((c) => ({ id: c.id, label: t("board.moveToColumn", { column: columnTitle(t, c) }), onSelect: () => events.menuMove(card, c.id, "bottom") })),
+    ...(elsewhere ? [] : [
     { id: "top", label: t("board.moveTop"), disabled: first, onSelect: () => events.menuMove(card, card.columnId, "top") },
     { id: "bottom", label: t("board.moveBottom"), disabled: last, onSelect: () => events.menuMove(card, card.columnId, "bottom") },
+    ]),
   ];
   return (
     <div className="board-card-actions">

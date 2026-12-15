@@ -67,6 +67,35 @@ func TestPublishPhaseAndChangeSetAreStored(t *testing.T) {
 	}
 }
 
+// KIN-389: a step's conflict resolution state and an attempt's merge outcome survive a save and load.
+func TestConflictResolutionStateIsStored(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	svc := service(d, func() time.Time { return t0 })
+	repo := sqlite.New(d)
+	_, e := running(t, svc)
+	st := e.StepByKey("backend")
+	st.ConflictRound, st.Resolving, st.ResolveFrom, st.Conflicts = 2, true, 3, []string{"api/x.go", "api/y.go"}
+	st.ConflictStop, st.ConflictAllowed, st.ConflictBeyond = domain.ConflictStopTooLarge, true, true
+	st.Resolved = &domain.ResolvedWork{Summary: "kept both", Tests: domain.TestsPassed, Approved: true}
+	st.Attempts = append(st.Attempts, domain.Attempt{Number: 1, RunnerID: "r1", Fence: 1, State: domain.AttemptFailed,
+		StartedAt: t0, MergedInto: "dev2", Unresolved: []string{"api/x.go"}})
+	if err := repo.SaveExecution(ctx, &e); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Execution(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := got.Step(st.ID)
+	if s.ConflictRound != 2 || !s.Resolving || s.ResolveFrom != 3 || len(s.Conflicts) != 2 || s.ConflictStop != domain.ConflictStopTooLarge ||
+		!s.ConflictAllowed || !s.ConflictBeyond || s.Resolved == nil || *s.Resolved != *st.Resolved || len(s.Attempts) != 1 || s.Attempts[0].MergedInto != "dev2" ||
+		len(s.Attempts[0].Unresolved) != 1 {
+		t.Fatalf("step %+v", s)
+	}
+}
+
 // KIN-37: a step's CI fix rounds and feedback and an artifact's CI and merge state survive a save and load; the
 // change set is found by branch, and the open unmerged artifacts of VERIFYING tasks are listed for reconciliation.
 func TestCIAndMergeStateAreStored(t *testing.T) {

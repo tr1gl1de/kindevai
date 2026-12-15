@@ -455,7 +455,7 @@ describe("Run with agent", () => {
     await user.click(within(dialog).getByRole("button", { name: "Run with agent" }));
     expect(await within(agent).findByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t9");
     expect(within(agent).queryByRole("button")).not.toBeInTheDocument();
-    expect(sent.runs).toEqual([{}]);
+    expect(sent.runs).toEqual([{ version: "rv1" }]); // KIN-385: the version the person saw
     await waitFor(() => expect(within(agent).getByRole("status")).toHaveFocus()); // the button it had is gone
   });
 
@@ -464,7 +464,7 @@ describe("Run with agent", () => {
     await open();
     const run = within(await region("Agent")).getByRole("button", { name: "Run with agent" });
     expect(run).toBeDisabled();
-    expect(run).toHaveAccessibleDescription("Only the Owner or a project admin can start the agent.");
+    expect(run).toHaveAccessibleDescription("The Owner and project admins can start the agent. The Owner can allow it to members too, on the project's Autonomy tab.");
   });
 
   it("a blocked card lists its open blockers; a project admin cannot override", async () => {
@@ -522,7 +522,7 @@ describe("Run with agent", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Run DEMO-5 before its blockers are done?" });
     expect(dialog).toHaveAccessibleDescription(/DEMO-9 must be done first/);
     await user.click(within(dialog).getByRole("button", { name: "Run anyway" }));
-    await waitFor(() => expect(sent.runs).toEqual([{ force: true }]));
+    await waitFor(() => expect(sent.runs).toEqual([{ force: true, version: "rv1" }]));
   });
 
   it.each([
@@ -533,6 +533,7 @@ describe("Run with agent", () => {
     [403, "forbidden", /only the Owner can start a blocked card/],
     [404, "not_found", /the card was deleted/],
     [409, "conflict", /changed at the same moment/],
+    [409, "card_changed", /changed after you opened it. Look at it again/],
     [422, "validation", /cannot use this card's title/],
     [500, "internal", /./],
   ])("explains %i %s in plain words", async (status, code, text) => {

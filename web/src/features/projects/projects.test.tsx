@@ -108,7 +108,7 @@ describe("projects", () => {
     const change = screen.getByRole("dialog", { name: "Change role of bob" });
     expect(within(change).queryByLabelText("Login")).not.toBeInTheDocument();
     await user.selectOptions(within(change).getByLabelText("Role"), "project_admin");
-    expect(within(change).getByLabelText("Role")).toHaveAccessibleDescription(/starts the agent and changes the project's settings/);
+    expect(within(change).getByLabelText("Role")).toHaveAccessibleDescription(/every task of the project/);
     await user.click(within(change).getByRole("button", { name: "Save role" }));
     await expectStatus("bob now has the role Project admin.");
     expect(members.find((m) => m.login === "bob")?.role).toBe("project_admin");

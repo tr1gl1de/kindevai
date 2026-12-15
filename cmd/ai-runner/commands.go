@@ -8,7 +8,8 @@ func advertisedCommands(ciWorkloads, selfUpdate, cliInstall bool) []string {
 	kinds := []string{protocol.CommandAssign, protocol.CommandCancel, protocol.CommandConfigUpdate,
 		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune,
 		protocol.CommandEgressCheck, protocol.CommandSessionsPurge, protocol.CommandReadsForget,
-		protocol.CapabilityReads} // not a command: this runner handles Assign.Reads (KIN-329)
+		protocol.CapabilityReads, // not a command: this runner handles Assign.Reads (KIN-329)
+		protocol.CapabilityMerge} // nor this: it handles Assign.Merge (KIN-389)
 	if ciWorkloads {
 		kinds = append(kinds, protocol.CommandWorkloadsApply, protocol.CommandWorkloadsAction)
 	}

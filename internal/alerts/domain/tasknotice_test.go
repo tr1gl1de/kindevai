@@ -23,6 +23,8 @@ func TestTaskEventTypes(t *testing.T) {
 		domain.TaskEventReleasePR:        domain.NotifyTaskPROpened,
 		domain.TaskEventReleasePRFailed:  domain.NotifyTaskPROpened,
 		domain.TaskEventArtifacts:        domain.NotifyArtifactReturned,
+		domain.TaskEventConflictResolved: domain.NotifyTaskPROpened,
+		domain.TaskEventConflictStopped:  domain.NotifyTaskBlocked,
 	}
 	for k, want := range cases {
 		if got, ok := k.Type(); !ok || got != want {
@@ -109,6 +111,10 @@ func TestRenderTaskEventLines(t *testing.T) {
 		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "free text from the CLI: token=abc"}, "Blocked", "заблокирована"},
 		{domain.TaskEvent{Kind: domain.TaskEventArtifacts, Count: 2, Names: []string{"report.md", "data.zip"}},
 			"2 files: report.md, data.zip", "2: report.md, data.zip"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictResolved, PullRequest: 9, Count: 1, Names: []string{"src/a.go"}},
+			"resolved the conflict, ran the tests", "разрешил конфликт"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictStopped, Reason: "protected"}, "protected, generated or binary", "защищённые"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictStopped, Reason: "token=abc"}, "could not resolve it", "не смог"},
 	}
 	for _, c := range cases {
 		en := domain.RenderTaskEvents(domain.LangEN, "T", "P", []domain.TaskEvent{c.ev})
@@ -211,5 +217,36 @@ func TestMergedNamesWhatNobodyApproved(t *testing.T) {
 	}
 	if s := domain.RenderTaskEvents(domain.LangEN, "Login", "Web", []domain.TaskEvent{{Kind: domain.TaskEventMerged}}); strings.Contains(s, "Without") {
 		t.Error(s)
+	}
+}
+
+// KIN-390: a finished task's message says what was done in the agent's words: plain text, bounded, no links.
+func TestFinishedTaskMessageCarriesTheSummary(t *testing.T) {
+	t.Parallel()
+	ev := domain.TaskEvent{Kind: domain.TaskEventMerged, Summary: "API: Список готов.\nUI: Показан\x00 на странице."}
+	ru := domain.RenderTaskEvents(domain.LangRU, "Fix", "Shop", []domain.TaskEvent{ev})
+	if !strings.Contains(ru, "Что сделано:\nAPI: Список готов.\nUI: Показан на странице.") {
+		t.Fatalf("ru = %q", ru)
+	}
+	en := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventCompleted, Summary: "Done it."}})
+	if !strings.Contains(en, "What was done:\nDone it.") {
+		t.Fatalf("en = %q", en)
+	}
+	long := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventCompleted,
+		Summary: strings.Repeat("я", 5000)}})
+	if n := len([]rune(long)); n > 1200 {
+		t.Fatalf("summary not clipped: %d runes", n)
+	}
+	// Grouped events: only the newest summary, and the message stays under Telegram's limit.
+	var many []domain.TaskEvent
+	for i := range 6 {
+		many = append(many, domain.TaskEvent{Kind: domain.TaskEventCompleted, Summary: strings.Repeat(string(rune('a'+i)), 1000)})
+	}
+	grouped := domain.RenderTaskEvents(domain.LangRU, strings.Repeat("т", 500), "Shop", many)
+	if n := len([]rune(grouped)); n > 4096 || strings.Count(grouped, "Что сделано") != 1 || !strings.Contains(grouped, "ffff") {
+		t.Fatalf("grouped message: %d runes, %d summaries", n, strings.Count(grouped, "Что сделано"))
+	}
+	if got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventFailed, Summary: "x"}}); strings.Contains(got, "What was done") {
+		t.Fatalf("a failed task shows no summary: %q", got)
 	}
 }

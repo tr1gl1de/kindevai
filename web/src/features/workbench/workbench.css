@@ -1,0 +1,345 @@
+/* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
+   The page scrolls inside the centre, each panel inside itself; the frame is one screen tall. */
+.workbench {
+  display: grid;
+  grid-template-columns: 88px auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-areas: "top top top top" "rail left centre right" "status status status status";
+  height: 100dvh;
+  background: var(--bg);
+}
+
+.wb-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-top-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+.wb-toggles {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.wb-rail {
+  grid-area: rail;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-rail ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-8) var(--space-4);
+  list-style: none;
+}
+/* The rail is narrow, so the word stands under the icon (ux.md: an icon is never alone where there is room for a word). */
+.wb-rail a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-4);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+  text-decoration: none;
+}
+.wb-rail a:hover,
+.wb-rail a[aria-current] {
+  background: var(--bg);
+  color: var(--text);
+}
+/* A name breaks between words only, never inside one ("Настройки" fits the rail). */
+.wb-rail-name {
+  max-width: 100%;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+.wb-rail .nav-count {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+}
+
+.wb-left,
+.wb-right {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  background: var(--surface);
+}
+.wb-left {
+  grid-area: left;
+  border-right: 1px solid var(--border);
+}
+.wb-right {
+  grid-area: right;
+  border-left: 1px solid var(--border);
+}
+.wb-panel-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-16);
+}
+
+/* WAI-ARIA window splitter: 8 px to grab, a visible line on hover and focus. */
+.wb-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-raised);
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.wb-split-left {
+  right: -4px;
+}
+.wb-split-right {
+  left: -4px;
+}
+.wb-split:hover,
+.wb-split:focus-visible {
+  background: linear-gradient(to right, transparent 3px, var(--focus) 3px, var(--focus) 5px, transparent 5px);
+}
+
+.wb-centre {
+  grid-area: centre;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-24) var(--space-32);
+}
+
+.wb-tabs {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-tabs ul {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+.wb-tab {
+  display: flex;
+  align-items: center;
+  max-width: 240px;
+  border-right: 1px solid var(--border);
+}
+.wb-tab[data-current] {
+  background: var(--bg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.wb-tab a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--space-12);
+  color: var(--text);
+  text-decoration: none;
+}
+.wb-tab-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.wb-tab-close:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.wb-status {
+  grid-area: status;
+  display: flex;
+  gap: var(--space-24);
+  padding: var(--space-4) var(--space-16);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-status a {
+  color: var(--text);
+}
+/* KIN-401: the way back to the old view, apart from the status links. */
+.wb-status a.wb-status-back {
+  margin-inline-start: auto;
+}
+
+/* KIN-392: the list of what goes on, variant B's groups. */
+.wb-views {
+  display: flex;
+  gap: var(--space-4);
+  margin-bottom: var(--space-12);
+}
+.wb-worklist {
+  gap: var(--space-16);
+}
+.wb-group-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.wb-rows a {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--tap);
+  justify-content: center;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.wb-rows a:hover,
+.wb-rows a[aria-current] {
+  background: var(--bg);
+}
+.wb-row-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-row-title {
+  overflow-wrap: anywhere;
+}
+.wb-row-note {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-more {
+  display: inline-block;
+  margin-top: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+
+/* KIN-393: the task in the centre. */
+.wb-fold-title {
+  font-weight: 700;
+}
+.wb-plan-summary {
+  white-space: pre-line;
+  max-width: 75ch;
+}
+
+/* KIN-394: the talk with the agent in the right panel. */
+.wb-note-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* The talk scrolls in itself, so the task's files and machine below it stay in reach. */
+.wb-talk {
+  margin-bottom: var(--space-16);
+}
+
+/* A note of what holds the task is a note, not a banner across the centre. */
+.wb-desk .task-now {
+  max-width: 75ch;
+}
+
+/* The desk's parts stand at one even distance; their own page margins do not add up. */
+.wb-desk {
+  gap: var(--space-24);
+  max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
+}
+.wb-desk > * {
+  margin-block: 0;
+}
+.wb-desk > section > h2:first-child {
+  margin-top: 0;
+}
+/* The count stays one piece after the name ("3 дела"), never a column of its own. */
+.wb-group-title > .muted {
+  white-space: nowrap;
+}
+
+/* KIN-399: the tab list's "…" stands at the row's end, always in reach; a task tab's mark before its name. */
+.wb-tabs-more {
+  flex: none;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--border);
+}
+.wb-tab-mark {
+  flex: none;
+  color: var(--accent);
+}
+.wb-decision {
+  max-width: 75ch;
+}
+/* On its own screen (a phone, the Mini App) the field stays at the bottom, above the tab bar, as in a messenger. */
+.wb-talk-screen form {
+  position: sticky;
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom) + var(--space-8));
+  z-index: var(--z-raised);
+  padding-block: var(--space-8);
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+/* A short window (a phone held sideways, the keyboard open) keeps the field in the flow: it never covers the rest. */
+@media (max-height: 480px) {
+  .wb-talk-screen form {
+    position: static;
+  }
+}
+
+/* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */
+.workbench[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-areas: "top" "centre" "rail";
+}
+.workbench[data-narrow] .wb-toggles,
+.workbench[data-narrow] .wb-status {
+  display: none;
+}
+.workbench[data-narrow] .wb-rail {
+  border-top: 1px solid var(--border);
+  border-right: 0;
+}
+.workbench[data-narrow] .wb-rail ul {
+  flex-direction: row;
+  overflow-x: auto;
+}
+.workbench[data-narrow] .wb-main {
+  padding: var(--space-16);
+}

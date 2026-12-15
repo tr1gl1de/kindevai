@@ -25,9 +25,14 @@ const (
 	EventReleasePR        TaskEventKind = "release_pr"        // the pull request into main/master carries the merge (KIN-292)
 	EventReleasePRFailed  TaskEventKind = "release_pr_failed" // … could not be opened
 	EventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+	// KIN-389: the agent resolved a merge conflict with the integration branch (Count/Names: the files, PullRequest),
+	// or stopped and asks a person (Reason: the ConflictStop… code).
+	EventConflictResolved TaskEventKind = "conflict_resolved"
+	EventConflictStopped  TaskEventKind = "conflict_stopped"
 )
 
-// TaskEvent is one lifecycle event: numbers and codes only, never CLI output or other free text.
+// TaskEvent is one lifecycle event: numbers and codes only, never CLI output or other free text, except the summary
+// of a finished task (KIN-390): the agent's own words for the person, bounded and sent only as plain text.
 type TaskEvent struct {
 	Kind TaskEventKind
 	// Seq makes the event unique for its task and kind (an aggregate version, a revision, a PR, an answer id): the
@@ -42,6 +47,7 @@ type TaskEvent struct {
 	Auto         []string // merged: what the platform did without asking (KIN-291: start, merge, merge_without_ci)
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
+	Summary      string   // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
 }
 
 func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }

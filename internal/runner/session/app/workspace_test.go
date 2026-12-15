@@ -25,6 +25,7 @@ type fakeWorkspaces struct {
 	finErr   error    // Finish fails
 	diff     string   // what Diff returns (KIN-35)
 	diffs    []string // the ranges Diff was asked for
+	merge    string   // what MergeContext returns (KIN-389)
 	// KIN-71: phases reports these phases through the request's Progress; gate, when set, then holds Prepare until
 	// it is closed or its context ends (a slow fetch); started gets each Prepare as it begins.
 	phases  []string
@@ -40,6 +41,12 @@ func (w *fakeWorkspaces) Diff(_ context.Context, step string, fence int64, from,
 		return w.diff[:limit], true, nil
 	}
 	return w.diff, false, nil
+}
+
+func (w *fakeWorkspaces) MergeContext(_ context.Context, step string, fence int64, limit int) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.merge[:min(len(w.merge), limit)], nil
 }
 
 func (w *fakeWorkspaces) Changes(_ context.Context, step string, fence int64) (*protocol.WorkspaceChanges, error) {

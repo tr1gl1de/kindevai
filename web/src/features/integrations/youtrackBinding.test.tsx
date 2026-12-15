@@ -77,7 +77,7 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     const state = panel([...many, shop]);
     const { user, dialog } = await openForm();
     await user.type(await within(dialog).findByRole("searchbox", { name: "Find a project" }), "shop{Enter}");
-    await waitFor(() => expect(within(dialog).getAllByRole("radio")).toHaveLength(1));
+    await waitFor(() => expect(within(within(dialog).getByRole("group", { name: "YouTrack project" })).getAllByRole("radio")).toHaveLength(1));
     expect(state.put).toEqual([]);
     await user.click(within(dialog).getByRole("radio", { name: /Online shop/ }));
     await user.clear(within(dialog).getByRole("searchbox"));
@@ -138,7 +138,7 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     const state = panel([shop], { readAt: null, check: { status: "pending", requestedAt: at, checkedAt: null } });
     const { dialog } = await openForm();
     expect(await within(dialog).findByText("Reading the projects from YouTrack…")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("group", { name: "YouTrack project" })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // not a reason to type yet
     state.list = { ...state.list, readAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } };
     expect(await within(dialog).findByRole("radio", { name: /Online shop/ })).toBeInTheDocument();
@@ -151,8 +151,28 @@ describe("choosing a YouTrack project (KIN-322)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Enter the short name instead" }));
     await fill(user, within(dialog).getByLabelText("Short name in YouTrack"), "shop");
     await user.click(within(dialog).getByRole("button", { name: "Choose from the list" }));
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    expect(within(within(dialog).getByRole("group", { name: "YouTrack project" })).getAllByRole("radio")).toHaveLength(1);
     expect(within(dialog).getByRole("radio", { name: /Online shop/ })).toBeChecked();
+  });
+
+  // KIN-380: the panel may show more than a member sees in YouTrack, so the Owner reads it before choosing the project.
+  it("asks who sees the issues first and sends the answer", async () => {
+    panel([shop]);
+    const sent: unknown[] = [];
+    server.use(http.put("/api/projects/p1/integrations/youtrack", async ({ request }) => {
+      sent.push(await request.json());
+      return json({ projectId: "p1", youtrackProject: "SHOP", youtrackLink: "found", boardAccess: "owner", repositories: [] });
+    }));
+    const { user, dialog } = await openForm();
+    const who = within(dialog).getByRole("group", { name: "Who sees the YouTrack issues in Kindevai" });
+    expect(who).toHaveAccessibleDescription(/may be more than a member may see/);
+    const list = await within(dialog).findByRole("group", { name: "YouTrack project" });
+    expect(who.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(who).getByRole("radio", { name: "The Owner and the project's members" })).toBeChecked();
+    await user.click(within(who).getByRole("radio", { name: "Only the Owner" }));
+    await user.click(within(list).getByRole("radio", { name: /Online shop/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Save YouTrack project" }));
+    await waitFor(() => expect(sent).toEqual([{ shortName: "SHOP", boardAccess: "owner" }]));
   });
 
   it("shows a link saved earlier that YouTrack does not have", async () => {

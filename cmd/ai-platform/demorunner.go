@@ -363,7 +363,8 @@ func (r *demoPlayer) implement(ctx context.Context, a workflowapp.Assignment) er
 		}
 	}
 	handoff, err := json.Marshal(workflow.Handoff{Summary: "Changed " + changed + " with tests.",
-		Docs: []string{}, OpenQuestions: []string{}, DocsNotApplicable: "demo run, no user-facing documentation"})
+		Report: "Made the change this step asked for and checked it with the tests.",
+		Docs:   []string{}, OpenQuestions: []string{}, DocsNotApplicable: "demo run, no user-facing documentation"})
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it, vi } from "vitest";
-import type { Approval, ApprovalDetail, Me, PlanRevision, Project, RiskPolicy, TaskState } from "../../api/types";
+import type { Approval, ApprovalDetail, DiscussionThread, Me, PlanRevision, Project, PullRequest, RiskPolicy, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { lookAtThePage } from "../../test/time";
@@ -125,7 +125,9 @@ describe("approval center (owner)", () => {
     expect(screen.getByText("**/migrations/**")).toBeInTheDocument();
     const diff = screen.getByRole("region", { name: "Changes since revision 1" });
     expect(within(diff).getByText("Billing tables and API")).toBeInTheDocument();
-    expect(within(diff).getByText("db/migrations, internal/billing")).toBeInTheDocument();
+    // A list says what came and what went, not the whole of it twice.
+    expect(within(diff).getByText("internal/billing").tagName).toBe("INS");
+    expect(within(diff).queryByText(/db\/migrations/)).not.toBeInTheDocument();
     const others = screen.getByRole("region", { name: "Other requests for this task" });
     expect(within(others).getByText("Merge into dev, revision 2")).toBeInTheDocument();
     await expectAccessible(container);
@@ -240,27 +242,30 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals/a9");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
-    const files = screen.getByRole("list", { name: "Files beyond the approved scope" });
+    const files = screen.getByRole("list", { name: "Files beyond the approved scope", hidden: true });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
     expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
-  // KIN-277: what is approved stands before the button that approves it; hashes are in the details.
+  // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
+  // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности"],
-  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details) => {
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
+  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);
     const request = await screen.findByRole("region", { name: title });
     const approve = within(request).getByRole("button", { name: button });
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
-    const list = within(request).getByRole("list", { name: files });
-    const facts = [within(request).getByText("Billing tables and API"), within(request).getByText(risk), within(request).getByText(why),
-      ...within(list).getAllByRole("listitem")];
-    expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual(["db/migrations", "internal/billing"]);
+    const fold = within(request).getAllByText(count)[0]!;
+    expect(within(fold).getByText(fresh)).toBeInTheDocument();
+    const list = within(request).getByRole("list", { name: files, hidden: true });
+    expect(within(list).getAllByRole("listitem", { hidden: true }).map((x) => x.textContent)).toEqual(["db/migrations", `internal/billing ${lng === "ru" ? "новое" : "new"}`]);
+    expect(fold.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const facts = [within(request).getByText("Billing tables and API"), within(request).getByText(risk), within(request).getByText(why)];
     for (const fact of facts) {
       expect(fact.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(fact.closest("details")).toBeNull(); // nothing of it is folded away
@@ -269,12 +274,35 @@ describe("approval center (owner)", () => {
     expect(within(screen.getByRole("region", { name: details })).getByText(H2)).toBeInTheDocument();
   });
 
+  // KIN-389 (owner): a conflict resolution is approved from plain words: what clashed, how, what was tested; the
+  // files are a folded list of names and no code is shown.
+  it.each([
+    ["en", "Merge the agent's conflict resolution into dev", /dev changed 2 files that this task changes too/, /tests passed/, "2 files"],
+    ["ru", "Слить в dev разрешение конфликта, которое сделал агент", /в dev поменяли 2 файла/, /Тесты проекта прошли/, "2 файла"],
+  ] as const)("shows a conflict resolution in plain words (%s)", async (lng, title, what, tests, files) => {
+    const res: Approval = { ...integ, id: "a7", reason: "conflict_resolved", stepKey: "backend", paths: ["api/login.go", "api/limit.go"],
+      resolution: { repository: "acme/api", round: 1, summary: "Kept both the new rate limit and the login check.", tests: "passed",
+        reviewed: true, beyond: false } };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a7", () => json(detail(res, true, "VERIFYING"))));
+    const { container } = await renderApp("/approvals/a7", lng);
+    const request = await screen.findByRole("region", { name: title });
+    expect(within(request).getByText(what)).toBeInTheDocument();
+    expect(within(request).getByText(tests)).toBeInTheDocument();
+    expect(within(request).getByText(/Kept both the new rate limit and the login check/)).toBeInTheDocument();
+    const folded = within(request).getByText(files);
+    expect(folded.closest("details")).not.toBeNull();
+    expect(folded.closest("details")!.open).toBe(false);
+    expect(request.querySelector(".approval-resolution code")).toBeNull();
+    await expectAccessible(container);
+  });
+
   it("names a whole-repository scope in words", async () => {
     const d = detail(exec, true);
     d.revision.plan.steps[0]!.scope = ["."];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
-    expect(within(await screen.findByRole("list", { name: "Files the plan may change in acme/api" })).getByText("The whole repository")).toBeInTheDocument();
+    const request = await screen.findByRole("region", { name: "Run plan revision 2" });
+    expect(within(request).getAllByText("The whole repository").length).toBeGreaterThan(0);
   });
 
   // KIN-277: an approval is a security boundary: only one deliberate press decides, and only once.
@@ -333,7 +361,7 @@ describe("approval center (owner)", () => {
     await fill(user, await screen.findByLabelText("Comment"), "only for the plan");
     await user.click(screen.getByRole("link", { name: "Merge into dev, revision 2" }));
     await screen.findByRole("region", { name: "Merge revision 2 into dev" });
-    expect(screen.getByLabelText("Comment")).toHaveValue("");
+    expect(await screen.findByLabelText("Comment")).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Approve revision 2" }));
     expect(writes).toEqual([]);
   });
@@ -345,12 +373,164 @@ describe("approval center (owner)", () => {
   });
 });
 
+// KIN-370: the decision first, and three answers instead of two.
+describe("the answers to a request", () => {
+  const thread = (over: Partial<DiscussionThread> = {}): DiscussionThread => ({
+    messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 10, answerTimeoutSec: 600 },
+    canWrite: true, inFlight: false, used: 0, hasSession: true, drafts: [], ...over,
+  });
+  const open = (d: ApprovalDetail, th: DiscussionThread = thread(), me: Me = owner) => {
+    const writes: { at: string; body: unknown }[] = [];
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.get("/api/approvals/:id", () => json(d)),
+      http.get("/api/tasks/t1/discussion", () => json(th)),
+      http.post("/api/approvals/:id/:what", async ({ request }) => {
+        writes.push({ at: new URL(request.url).pathname, body: await request.json() });
+        return json(d.approval);
+      }),
+      http.post("/api/tasks/t1/discussion/messages", async ({ request }) => {
+        writes.push({ at: new URL(request.url).pathname, body: await request.json() });
+        return json({ id: "m1" }, 202);
+      }),
+    );
+    return writes;
+  };
+
+  it("asks the planner for changes with the comment, and decides nothing by it", async () => {
+    const writes = open(detail(exec, true));
+    const { container } = await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const ask = await screen.findByRole("button", { name: "Ask for changes" });
+    expect(ask).toHaveAccessibleDescription(/comes back here for a new decision/);
+    expect(screen.getByRole("button", { name: "Reject revision 2" })).toHaveAccessibleDescription(/nothing runs/);
+    const comment = screen.getByLabelText("Comment");
+    await fill(user, comment, "split the migration");
+    await user.click(ask); // as the buttons appear: not meant
+    expect(writes).toEqual([]);
+    lookAtThePage();
+    await user.dblClick(ask);
+    await expectStatus("Sent to the planner.");
+    expect(writes).toEqual([{ at: "/api/tasks/t1/discussion/messages", body: { text: "split the migration" } }]);
+    expect(comment).toHaveValue("");
+    expect(document.activeElement).toHaveAttribute("aria-live", "polite"); // where "an answer is on its way" appears
+    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    await expectAccessible(container);
+  });
+
+  it("needs words to ask for changes, and keeps them when it fails", async () => {
+    open(detail(exec, true));
+    server.use(http.post("/api/tasks/t1/discussion/messages", () => apiError(500, "internal")));
+    await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const ask = await screen.findByRole("button", { name: "Ask for changes" });
+    lookAtThePage();
+    await user.click(ask);
+    const comment = screen.getByLabelText("Comment");
+    expect(comment).toHaveFocus();
+    expect(comment).toHaveAccessibleDescription(/what to change in the plan/);
+    await fill(user, comment, "split the migration");
+    await user.click(screen.getByRole("button", { name: "Ask for changes" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(comment).toHaveValue("split the migration");
+  });
+
+  it("asks for nothing about a plan that was replaced meanwhile", async () => {
+    const d = detail(exec, true);
+    open({ ...d, task: { ...d.task, planRevision: 3 } });
+    await renderApp("/approvals/a2");
+    await screen.findByText("Ask the planner about the plan");
+    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
+  });
+
+  it("says that an answer is on its way instead of taking another question", async () => {
+    open(detail(exec, true), thread({ inFlight: true }));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText(/planner is working on an answer/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+  });
+
+  it("offers changes for a plan only: a merge and files beyond the plan are approved or rejected", async () => {
+    open(detail(integ, true, "VERIFYING"));
+    await renderApp("/approvals/a3");
+    const reject = await screen.findByRole("button", { name: "Reject revision 2" });
+    expect(reject).toHaveAccessibleDescription(/nothing goes into dev/);
+    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
+  });
+
+  it("tells someone who may not decide who does, and where to suggest changes", async () => {
+    open(detail(exec, false), thread(), alice);
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText("You can suggest changes in the plan discussion.")).toBeInTheDocument();
+    for (const name of [/approve revision/i, /reject revision/i, /ask for changes/i]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["pending", /one more approval by the Owner/], ["approved", /without asking/], ["superseded", /autonomy settings/],
+  ] as const)("says what follows the approval when the merge is %s", async (state, text) => {
+    const d = detail(exec, true);
+    d.related = [exec, { ...integ, state }];
+    open(d);
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("marks the files the last revision did not have", async () => {
+    open(detail(exec, true));
+    await renderApp("/approvals/a2");
+    const files = await screen.findByRole("list", { name: "Files the plan may change in acme/api" });
+    expect(within(files).getAllByText("new")).toHaveLength(1);
+    expect(within(files).getByText("internal/billing").closest("li")).toHaveTextContent("new");
+    await userEvent.setup().click(screen.getByRole("button", { name: "2 things changed since revision 1" }));
+    expect(screen.getByText("Changes since revision 1")).toHaveFocus();
+  });
+
+  it("leads from a replaced request to the current one", async () => {
+    const d = detail(old, true);
+    open({ ...d, related: [old, exec] });
+    await renderApp("/approvals/a1");
+    expect(await screen.findByRole("link", { name: "Review revision 2" })).toHaveAttribute("href", "/approvals/a2");
+    expect(screen.queryByRole("button", { name: /(approve|reject) revision/i })).not.toBeInTheDocument();
+  });
+
+  it("offers a merge only once its pull requests are in view", async () => {
+    open(detail(integ, true, "VERIFYING"));
+    let answer: (() => void) | undefined;
+    server.use(http.get("/api/tasks/t1", async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return json({ task: { id: "t1", state: "VERIFYING" }, pullRequests: [], execution: null });
+    }));
+    await renderApp("/approvals/a3");
+    await waitFor(() => expect(answer).toBeDefined());
+    expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
+    answer!();
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+  });
+
+  it("shows what a merge takes, and says so when that cannot be read", async () => {
+    const pull: PullRequest = { repository: "acme/api", branch: "feature/t1", headSha: "a".repeat(40), state: "open", number: 12, url: "https://github.com/acme/api/pull/12", base: "dev",
+      ci: "passed", ciRound: 0, ciMaxRounds: 2, updatedAt: "2026-11-24T10:00:00Z", current: true };
+    open(detail(integ, true, "VERIFYING"));
+    let fails = true;
+    server.use(http.get("/api/tasks/t1", () => (fails ? apiError(403, "forbidden") : json({ task: { id: "t1", state: "VERIFYING" }, pullRequests: [pull], execution: null }))));
+    await renderApp("/approvals/a3");
+    const again = await screen.findByRole("button", { name: "Load again" });
+    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    fails = false;
+    await userEvent.setup().click(again);
+    const link = await screen.findByRole("link", { name: /acme\/api.*12/ });
+    expect(link).toHaveAttribute("href", pull.url);
+    expect(link.compareDocumentPosition(screen.getByRole("button", { name: "Approve revision 2" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe("approval center (project admin)", () => {
   it("shows the details read-only", async () => {
     server.use(http.get("/api/auth/me", () => json(alice)), http.get("/api/approvals/a2", () => json(detail(exec, false))));
     const { container } = await renderApp("/approvals/a2");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
-    expect(screen.getByText("Only the Owner can approve or reject.")).toBeInTheDocument();
+    expect(screen.getByText("The Owner decides: only the Owner can approve or reject.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });

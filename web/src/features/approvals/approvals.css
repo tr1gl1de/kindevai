@@ -12,61 +12,156 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-/* The request page (KIN-277): what is decided, then the decision, in one card. */
-.approval-decision {
-  max-width: var(--width-form);
-  margin-top: var(--space-16);
+/* A request (KIN-277, KIN-370): the decision is as wide as a side panel; what it rests on stands beside it where the
+   composition itself is wide enough, under it elsewhere. Its own width decides, so it fits a page and a panel alike. */
+.approval-review {
+  container: approval / inline-size;
+  margin-top: var(--space-8);
+}
+.approval-columns,
+.approval-evidence {
+  display: grid;
+  align-items: start;
+  gap: var(--space-16);
+  min-width: 0;
+}
+.approval-columns > *,
+.approval-evidence > * {
+  min-width: 0;
+  margin: 0;
+}
+@container approval (min-width: 860px) {
+  .approval-columns {
+    grid-template-columns: minmax(0, 36rem) minmax(0, 1fr);
+  }
 }
 .approval-decision h2 {
   margin: 0 0 var(--space-8);
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
-.approval-summary {
-  margin: 0 0 var(--space-12);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.approval-facts {
+.approval-decision p {
   margin: 0;
-}
-.approval-facts dd {
   overflow-wrap: anywhere;
 }
-.approval-scope + .approval-scope {
+.approval-summary {
+  white-space: pre-wrap;
+}
+.approval-outcome {
+  display: grid;
+  gap: var(--space-8);
+  margin-bottom: var(--space-12);
+}
+.approval-changed {
   margin-top: var(--space-8);
 }
-.approval-outcome p {
-  margin: 0 0 var(--space-8);
+.approval-part {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-12);
   overflow-wrap: anywhere;
+}
+.approval-where,
+.approval-changes {
+  display: grid;
+  gap: var(--space-12);
+}
+.approval-where > li,
+.approval-changes > li {
+  display: grid;
+  gap: var(--space-4);
+}
+.approval-where > .row {
+  display: flex;
+}
+.approval-after {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding-left: var(--space-16);
 }
 .approval-form {
-  margin-top: var(--space-16);
-  padding-top: var(--space-16);
+  position: relative;
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+  padding-top: var(--space-12);
   border-top: 1px solid var(--border);
 }
-.approval-form h3 {
-  margin: 0 0 var(--space-4);
+.approval-form .field {
+  margin: 0;
 }
-.approval-form > p {
-  margin: 0 0 var(--space-12);
-}
-.approval-steps {
+/* Three answers: the main one over the other two, or before them where all stand in one row. */
+.approval-answers {
   display: grid;
-  gap: var(--space-16);
-  margin: 0 0 var(--space-16);
-  padding-left: var(--space-24);
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-8);
+  max-width: 36rem;
+}
+.approval-answers > :first-child,
+.approval-answers > :nth-child(2):last-child {
+  grid-column: 1 / -1;
+}
+@container approval (min-width: 560px) {
+  .approval-answers {
+    display: flex;
+  }
+  .approval-answers > :first-child {
+    flex: 1;
+  }
+}
+/* Empty until the planner is asked: it takes no room, but it is there to be announced. */
+.approval-status:empty {
+  position: absolute;
+}
+.approval-task {
+  padding-top: var(--space-16);
+}
+@container approval (max-width: 400px) {
+  .approval-answers {
+    grid-template-columns: 1fr;
+  }
+}
+.approval-changes p {
+  margin: 0;
   overflow-wrap: anywhere;
 }
-.approval-steps p {
-  margin: 0 0 var(--space-4);
+.approval-gone,
+.approval-come {
+  padding-left: var(--space-12);
+  border-left: 3px solid var(--border-strong);
 }
-/* On a phone the label stands over its value, so that paths get the whole width. */
-@media (max-width: 767.98px) {
-  .approval-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .approval-facts dd {
-    margin-bottom: var(--space-8);
-  }
+.approval-come {
+  border-color: var(--accent);
+}
+.approval-come ins {
+  text-decoration: none;
+}
+.approval-steps {
+  overflow-wrap: anywhere;
+}
+.approval-steps > li + li {
+  border-top: 1px solid var(--border);
+}
+/* Only the steps' own summaries (KIN-402): a step's folded file list keeps the phone's 44 px summary of base.css. */
+.approval-steps > li > details > summary {
+  padding-block: var(--space-12);
+  cursor: pointer;
+}
+.approval-steps > li:first-child > details > summary {
+  padding-top: 0;
+}
+.approval-steps details > p {
+  margin-top: 0;
+}
+.approval-step-title {
+  margin-right: var(--space-8);
+  font-weight: 600;
+}
+.approval-technical {
+  margin-block: 0;
+}
+.approval-talk > summary {
+  font-weight: 600;
+  cursor: pointer;
 }

@@ -100,11 +100,19 @@ type Tasks interface {
 // AutoPlanStarted is the Tasks.AutoStartPlanning outcome of a started planning run.
 const AutoPlanStarted = "started"
 
+// AutoPlanNotAllowed: the project does not let its members start agents (KIN-384); the issue's task waits for the Owner or
+// the project's admin to start it.
+const AutoPlanNotAllowed = "member_starts_off"
+
 // Access is the projects context's permission check: may the account start AI work in the project?
 type Access interface {
 	CanRunAI(ctx context.Context, projectID, userID string) (bool, error)
 	// CanManageAI: may the account change how AI works in the project (Owner, project admin)?
 	CanManageAI(ctx context.Context, projectID, userID string) (bool, error)
+	// CanStartAgent: may the account start agents in the project (the one rule of every start, KIN-384)?
+	CanStartAgent(ctx context.Context, projectID, userID string) (bool, error)
+	// CanStartByTag: may automatic planning start the account's issues (KIN-384)?
+	CanStartByTag(ctx context.Context, projectID, userID string) (bool, error)
 }
 
 // UserRef is how the intake sees an account (owned by the identity context).
@@ -563,22 +571,29 @@ func (in *Intake) HandleIssue(ctx context.Context, e messaging.InboundEvent) err
 	if !b.AutoPlan {
 		return nil
 	}
-	return in.autoPlan(ctx, b.ProjectID, rec.TaskID, s.ID, initiator)
+	_, err = in.autoPlan(ctx, b.ProjectID, rec.TaskID, s.ID, initiator)
+	return err
 }
 
 // autoPlan hands a task the intake just created to the planner (KIN-85) in the same transaction. Only a new task
 // gets here, so a redelivered or changed issue never plans twice; the workflow refuses a second start as well.
-func (in *Intake) autoPlan(ctx context.Context, projectID, taskID, issueID, initiator string) error {
-	outcome, err := in.Tasks.AutoStartPlanning(ctx, taskID, initiator)
+func (in *Intake) autoPlan(ctx context.Context, projectID, taskID, issueID, initiator string) (string, error) {
+	ok, err := in.Access.CanStartByTag(ctx, projectID, initiator)
 	if err != nil {
-		return err
+		return "", err
+	}
+	outcome := AutoPlanNotAllowed
+	if ok {
+		if outcome, err = in.Tasks.AutoStartPlanning(ctx, taskID, initiator); err != nil {
+			return "", err
+		}
 	}
 	details := map[string]string{"issue": issueID, "initiator": initiator}
 	if outcome == AutoPlanStarted {
-		return in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningStarted, projectID, "task:"+taskID, details)
+		return outcome, in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningStarted, projectID, "task:"+taskID, details)
 	}
 	details["reason"] = outcome
-	return in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningSkipped, projectID, "task:"+taskID, details)
+	return outcome, in.Integrations.record(ctx, auditapp.System(), KindYouTrackPlanningSkipped, projectID, "task:"+taskID, details)
 }
 
 func (in *Intake) reject(ctx context.Context, rec domain.IntakeRecord, reason string) error {

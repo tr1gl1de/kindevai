@@ -248,6 +248,12 @@ type fakeStarts struct {
 	needs     bool
 	decision  StartDecision
 	requested int
+	started   []string // task/user, in order
+}
+
+func (f *fakeStarts) TaskStarted(_ context.Context, t domain.Task, userID string) error {
+	f.started = append(f.started, t.ID+"/"+userID)
+	return nil
 }
 
 func (f *fakeStarts) PlanNeedsOwner(context.Context, domain.Task, domain.PlanRevision) (bool, error) {

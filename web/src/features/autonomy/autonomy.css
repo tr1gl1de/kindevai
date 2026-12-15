@@ -31,7 +31,8 @@
 .autonomy-steps + .muted {
   margin-top: var(--space-16);
 }
-.autonomy-preview {
+.autonomy-preview,
+.autonomy-members + .autonomy-members {
   padding-top: var(--space-16);
   border-top: 1px solid var(--border);
 }
@@ -54,4 +55,11 @@
 }
 .task-autonomy p {
   margin: 0;
+}
+/* KIN-384: the two decisions about members, each with its state and its button. */
+.autonomy-members > p:first-child {
+  margin-top: 0;
+}
+.autonomy-members + .autonomy-members {
+  margin-top: var(--space-16);
 }

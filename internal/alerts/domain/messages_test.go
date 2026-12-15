@@ -67,6 +67,19 @@ func TestRenderMergeApproval(t *testing.T) {
 	}
 }
 
+// KIN-389: the approval of a conflict resolution says that the agent resolved a conflict, in both languages.
+func TestRenderConflictResolutionApproval(t *testing.T) {
+	t.Parallel()
+	n := domain.ApprovalNotice{ApprovalID: "ap1", TaskID: "t1", Project: "Shop", Risk: "L1", Reason: "conflict_resolved",
+		Scope: "integrate_dev"}
+	if en := domain.RenderApproval(domain.LangEN, n); !strings.Contains(en, "resolved a merge conflict") || !strings.Contains(en, "t1") {
+		t.Fatalf("en = %q", en)
+	}
+	if ru := domain.RenderApproval(domain.LangRU, n); !strings.Contains(ru, "разрешил конфликт") || !strings.Contains(ru, "Shop") {
+		t.Fatalf("ru = %q", ru)
+	}
+}
+
 // KIN-60: every new source has its own text in both languages, built only from the listed fields.
 func TestRenderAlertNewSources(t *testing.T) {
 	t.Parallel()

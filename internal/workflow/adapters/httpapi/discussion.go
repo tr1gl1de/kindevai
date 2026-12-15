@@ -17,23 +17,25 @@ import (
 
 // MessageView is one discussion message.
 type MessageView struct {
-	ID           string     `json:"id"`
-	Role         string     `json:"role"` // user | assistant | system
-	Author       string     `json:"author"`
-	PlanRevision int        `json:"planRevision"`
-	Text         string     `json:"text"`
-	Status       string     `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED
-	Reason       string     `json:"reason,omitempty"`
-	Notice       string     `json:"notice,omitempty"`   // system: revision_created | plan_rejected | plan_outdated | plan_not_applied
-	Revision     int        `json:"revision,omitempty"` // revision_created: the new revision
-	ReplyTo      string     `json:"replyTo,omitempty"`
-	Agent        string     `json:"agent,omitempty"`
-	Model        string     `json:"model,omitempty"`
-	Usage        *UsageView `json:"usage,omitempty"`
-	WorkMs       int64      `json:"workMs,omitempty"`
-	DeliveredAt  *time.Time `json:"deliveredAt,omitempty"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	UpdatedAt    time.Time  `json:"updatedAt"`
+	ID           string `json:"id"`
+	Role         string `json:"role"` // user | assistant | system
+	Author       string `json:"author"`
+	PlanRevision int    `json:"planRevision"`
+	Text         string `json:"text"`
+	Status       string `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED
+	Reason       string `json:"reason,omitempty"`
+	Notice       string `json:"notice,omitempty"`   // system: revision_created | plan_rejected | plan_outdated | plan_not_applied
+	Revision     int    `json:"revision,omitempty"` // revision_created: the new revision
+	// Details of a task notice (conflict_resolved | conflict_stopped, KIN-389): what the UI words in the reader's language.
+	Details     map[string]string `json:"details,omitempty"`
+	ReplyTo     string            `json:"replyTo,omitempty"`
+	Agent       string            `json:"agent,omitempty"`
+	Model       string            `json:"model,omitempty"`
+	Usage       *UsageView        `json:"usage,omitempty"`
+	WorkMs      int64             `json:"workMs,omitempty"`
+	DeliveredAt *time.Time        `json:"deliveredAt,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
 	// Attachments are the files a user message carries (KIN-123).
 	Attachments []AttachmentView `json:"attachments,omitempty"`
 	// Artifacts are the files an answer's turn returned (KIN-131).
@@ -50,17 +52,26 @@ type LimitsView struct {
 
 // ThreadView is GET /api/tasks/{id}/discussion.
 type ThreadView struct {
-	Messages   []MessageView `json:"messages"`
-	Limits     LimitsView    `json:"limits"`
-	CanWrite   bool          `json:"canWrite"`
-	InFlight   bool          `json:"inFlight"`
-	Used       int           `json:"used"`
-	HasSession bool          `json:"hasSession"`
+	Messages []MessageView `json:"messages"`
+	Limits   LimitsView    `json:"limits"`
+	CanWrite bool          `json:"canWrite"`
+	InFlight bool          `json:"inFlight"`
+	// Running is the attempt working on the answer (or the plan) now, absent while none runs (KIN-371).
+	Running    *RunningAttemptView `json:"running,omitempty"`
+	Used       int                 `json:"used"`
+	HasSession bool                `json:"hasSession"`
 	// Drafts are the reader's uploaded attachments not sent yet; AttachmentLimits is absent when attachments are off.
 	Drafts           []AttachmentView      `json:"drafts"`
 	AttachmentLimits *AttachmentLimitsView `json:"attachmentLimits,omitempty"`
 	// CanDeleteAttachments: the reader manages the project and may delete sent files (KIN-229), in any task state.
 	CanDeleteAttachments bool `json:"canDeleteAttachments,omitempty"`
+}
+
+// RunningAttemptView names a running attempt: its thinking is at …/steps/{stepId}/attempts/{fence}/thinking.
+type RunningAttemptView struct {
+	StepID string `json:"stepId"`
+	Fence  int64  `json:"fence"`
+	Agent  string `json:"agent,omitempty"`
 }
 
 // PostMessageRequest is POST /api/tasks/{id}/discussion/messages.
@@ -81,7 +92,7 @@ type LimitErrorBody struct {
 
 func messageView(m domain.DiscussionMessage) MessageView {
 	return MessageView{ID: m.ID, Role: string(m.Role), Author: m.Author, PlanRevision: m.PlanRevision, Text: m.Text,
-		Status: string(m.Status), Reason: m.Reason, Notice: m.Notice, Revision: m.Revision, ReplyTo: m.ReplyTo, Agent: m.Agent,
+		Status: string(m.Status), Reason: m.Reason, Notice: m.Notice, Revision: m.Revision, Details: m.Details, ReplyTo: m.ReplyTo, Agent: m.Agent,
 		Model: m.Model, Usage: usageView(m.Usage), WorkMs: m.Work.Milliseconds(), DeliveredAt: m.DeliveredAt,
 		CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
 }
@@ -131,6 +142,10 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	out := ThreadView{Messages: make([]MessageView, 0, len(th.Messages)), Limits: limitsView(th.Limits), CanWrite: th.CanWrite,
 		InFlight: th.InFlight, Used: th.Used, HasSession: th.Session, Drafts: attachmentViews(th.Drafts, h.now()),
 		CanDeleteAttachments: th.CanDeleteAttachments}
+	if th.Running != nil {
+		v := RunningAttemptView(*th.Running)
+		out.Running = &v
+	}
 	for _, m := range th.Messages {
 		v := messageView(m)
 		if list := th.Attachments[m.ID]; len(list) > 0 {

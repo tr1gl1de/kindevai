@@ -17,9 +17,9 @@ import (
 // the merge gate again. Neither skips the gate:
 // integrate_dev and a green CI on the reviewed head are still required.
 
-// ResumeCIAs resumes a task BLOCKED on CI of a project p manages (Owner or project admin).
+// ResumeCIAs resumes a task BLOCKED on CI (the managers, or the member who created it).
 func (s *Service) ResumeCIAs(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
-	return s.ownerCIAction(ctx, p, taskID, KindCIResumed, s.mayManage, func(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) (map[string]string, error) {
+	return s.ownerCIAction(ctx, p, taskID, KindCIResumed, s.mayWork, func(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) (map[string]string, error) {
 		for _, a := range arts {
 			if a.RestartNoChecksWindow() {
 				if err := s.ChangeSets.SaveArtifact(ctx, a); err != nil {
@@ -31,10 +31,10 @@ func (s *Service) ResumeCIAs(ctx context.Context, p auth.Principal, taskID strin
 	})
 }
 
-// RetryMergeAs clears the refused merge of a task BLOCKED on CI of a project p manages (Owner or project admin); CI
+// RetryMergeAs clears the refused merge of a task BLOCKED on CI (the managers, or the member who created it); CI
 // is checked again at once and a green head goes through the merge gate again.
 func (s *Service) RetryMergeAs(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
-	return s.ownerCIAction(ctx, p, taskID, KindMergeRetried, s.mayManage, func(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) (map[string]string, error) {
+	return s.ownerCIAction(ctx, p, taskID, KindMergeRetried, s.mayWork, func(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) (map[string]string, error) {
 		retried := false
 		for _, a := range arts {
 			if a.RetryMerge(now) {
@@ -46,6 +46,10 @@ func (s *Service) RetryMergeAs(ctx context.Context, p auth.Principal, taskID str
 		}
 		if !retried {
 			return nil, fmt.Errorf("task %s has no refused merge: retry merge: %w", t.ID, domain.ErrInvalidTransition)
+		}
+		// KIN-389: on a conflict the agent stopped on, retrying is the person's leave to resolve it anyway.
+		if err := s.allowConflictRounds(ctx, arts); err != nil {
+			return nil, err
 		}
 		return nil, s.checkCINow(ctx, t, arts, now)
 	})
@@ -95,8 +99,8 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 
 // mayApproveMerge lets only the platform Owner approve a merge (KB KIN-A-21: approvals are the Owner's); others who
 // see the project get ErrForbidden, others ErrNotFound.
-func (s *Service) mayApproveMerge(ctx context.Context, p auth.Principal, projectID string) error {
-	if err := s.mayManage(ctx, p, projectID); err != nil {
+func (s *Service) mayApproveMerge(ctx context.Context, p auth.Principal, t domain.Task) error {
+	if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
 		return err
 	}
 	if !p.Owner {
@@ -119,13 +123,13 @@ func (s *Service) checkCINow(ctx context.Context, t domain.Task, arts []domain.G
 // ownerCIAction resumes a task BLOCKED on CI (to VERIFYING), runs act on the open, unmerged artifacts of its current
 // run in the same transaction and audits kind as the principal's action.
 func (s *Service) ownerCIAction(ctx context.Context, p auth.Principal, taskID, kind string,
-	may func(context.Context, auth.Principal, string) error,
+	may func(context.Context, auth.Principal, domain.Task) error,
 	act func(context.Context, domain.Task, []domain.GitArtifact, time.Time) (map[string]string, error)) (domain.Task, error) {
 	t, err := s.Repo.Task(ctx, taskID)
 	if err != nil {
 		return domain.Task{}, err
 	}
-	if err := may(ctx, p, t.ProjectID); err != nil {
+	if err := may(ctx, p, t); err != nil {
 		return domain.Task{}, err
 	}
 	if s.ChangeSets == nil || s.Outbox == nil {
@@ -147,6 +151,9 @@ func (s *Service) ownerCIAction(ctx context.Context, p auth.Principal, taskID, k
 			// Nothing would move a VERIFYING task on (a pull request never opened, everything merged): the Owner
 			// cancels or retries the task instead.
 			return fmt.Errorf("task %s has no open pull request to verify: %w", t.ID, domain.ErrInvalidTransition)
+		}
+		if err := s.startedBy(ctx, t, p.UserID); err != nil {
+			return err
 		}
 		now := s.now()
 		if err := t.Resume(now); err != nil {

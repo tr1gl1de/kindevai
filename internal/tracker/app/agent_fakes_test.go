@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"testing"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -196,6 +197,9 @@ type fakeAccess map[string]projects.Role // user id -> role; Owner is the platfo
 
 func (f fakeAccess) Access(_ context.Context, actor projects.Actor, _ string) (projects.Access, error) {
 	role, member := f[actor.UserID]
+	if role == "starter" { // a member of a project that lets its members start agents (KIN-384)
+		return projects.NewAccess(actor, projects.RoleMember, true).WithMemberStarts(projects.MemberStarts{Decided: true, Enabled: true}), nil
+	}
 	return projects.NewAccess(actor, role, member), nil
 }
 
@@ -264,3 +268,29 @@ func (f *fakeWorkflow) ActiveTasks(context.Context, string) ([]string, error) { 
 type directTx struct{}
 
 func (directTx) InTx(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) }
+
+func (m *memAgentStore) CardStamp(_ context.Context, issueID string) (domain.CardStamp, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	i, ok := m.issues[issueID]
+	if !ok {
+		return domain.CardStamp{}, domain.ErrNotFound
+	}
+	s := domain.CardStamp{Version: i.Version}
+	for _, c := range m.comments {
+		if c.IssueID == issueID {
+			s.Comments += c.ID + ","
+		}
+	}
+	return s, nil
+}
+
+// stamp is the card's current run version.
+func (m *memAgentStore) stamp(t *testing.T, issueID string) string {
+	t.Helper()
+	s, err := m.CardStamp(t.Context(), issueID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Token()
+}

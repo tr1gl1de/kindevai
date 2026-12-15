@@ -85,6 +85,29 @@ function taskPage(th: DiscussionThread | (() => DiscussionThread), d: TaskDetail
 }
 
 describe("plan discussion on the task page", () => {
+  // KIN-389 (owner): what the agent did about a merge conflict reads as plain words, files folded, no code.
+  it.each([
+    ["en", /Dev changed the same files as this task/, /tests passed/, "1 file", /too large for the agent/, /Retry merge/],
+    ["ru", /В dev поменяли те же файлы/, /Тесты проекта прошли/, "1 файл", /слишком большой/, /Повторить слияние/],
+  ] as const)("tells what the agent did about a merge conflict (%s)", async (lng, resolved, tests, files, stopped, options) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const details = { base: "dev", branch: "feature/t1--s1", repository: "acme/api", files: "api/login.go", pullRequest: "41" };
+    taskPage(thread({ messages: [
+      msg({ id: "c1", role: "system", author: "system", notice: "conflict_resolved", text: "conflict_resolved: ...",
+        details: { ...details, count: "1", tests: "passed", reviewed: "true", summary: "Kept both checks." } }),
+      msg({ id: "c2", role: "system", author: "system", notice: "conflict_stopped", text: "conflict_stopped: ...",
+        details: { ...details, code: "too_large", why: "<<<<<<< HEAD" } }),
+    ] }));
+    await renderApp("/tasks/t1", lng);
+    const log = await screen.findByRole("log", { name: lng === "en" ? "Task activity" : /./ });
+    expect(await within(log).findByText(resolved)).toBeInTheDocument();
+    expect(within(log).getByText(tests)).toBeInTheDocument();
+    expect(within(log).getAllByText(files)[0]!.closest("details")).not.toBeNull();
+    expect(within(log).getByText(stopped)).toBeInTheDocument();
+    expect(within(log).getByText(options)).toBeInTheDocument();
+    expect(log).not.toHaveTextContent("<<<<<<<");
+  });
+
   it("shows the thread with each message's revision, the AI answer and the new revision with its diff and re-approval", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval(), approval({ id: "a1", planRevision: 1, planHash: H("a"), state: "superseded" })]);
@@ -231,7 +254,7 @@ describe("plan discussion on the task page", () => {
     const panel = await screen.findByRole("region", { name: "Activity" });
     expect(await within(panel).findByText("Split the API step in two")).toBeInTheDocument();
     expect(within(panel).queryByLabelText("Message to the AI")).not.toBeInTheDocument();
-    expect(within(panel).getByText(/Only the Owner and project admins can write/)).toBeInTheDocument();
+    expect(within(panel).getByText(/task's author, the Owner and project admins can write/)).toBeInTheDocument();
     expect(within(panel).getByText("Waiting for a machine")).toBeInTheDocument(); // queued: the runner may be offline
     expect(within(panel).queryByRole("button", { name: "Send again" })).not.toBeInTheDocument();
     await expectAccessible(container);
@@ -261,6 +284,19 @@ describe("plan discussion on the task page", () => {
     fail = false;
     await user.click(within(panel).getByRole("button", { name: "Try again" }));
     expect(await within(panel).findByLabelText("Message to the AI")).toBeInTheDocument();
+  });
+
+  it("follows what the AI thinks while it answers (KIN-371)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const asked: string[] = [];
+    server.use(http.get("/api/tasks/t1/steps/:step/attempts/:fence/thinking", ({ params }) => {
+      asked.push(`${params.step as string}/${params.fence as string}`);
+      return json({ state: "waiting", from: 0, next: 0, active: true });
+    }));
+    taskPage(thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })], running: { stepId: "planner_r1", fence: 3, agent: "claude" } }));
+    await renderApp("/tasks/t1");
+    expect(await screen.findByText("thinking now")).toBeInTheDocument();
+    expect(asked[0]).toBe("planner_r1/3");
   });
 
   it("keeps the thread and the draft when a background poll fails", async () => {

@@ -192,7 +192,7 @@ rate_limited`). The agent's context holds the newest 20 comments by people. Movi
 backlog, to do or done column cancels the task and needs the Owner or a project admin. Taking a blocking link off a card is
 audited (`tracker.blocker_removed`).
 
-**Run with agent** (`POST /api/issues/{key}/run`, Owner and project admin) creates the card's one workflow task and
+**Run with agent** (`POST /api/issues/{key}/run`, whoever may start agents in the project) creates the card's one workflow task and
 starts planning with the card's description, comments and links as untrusted context; a card blocked by a card that
 is not done does not start unless the Owner forces it (`{"force": true}`, audited). Moving an agent's card into the
 auto-run column starts it the same way. The task moves its card by the state map (in progress, review, blocked,
@@ -649,7 +649,7 @@ ai-runner fingerprint                                    # compare with the runn
   prefers a CLI other than the author's). The scheduler runs a step on the first permitted CLI that an eligible runner
   has installed and is not cooling down on after a usage limit; otherwise the task is `BLOCKED` with the reason
   (`agent`, `cli_limit` or `runner`). Disabling lets running sessions finish; **Emergency stop** cancels them too.
-- AI planner (KIN-34): "Plan with AI" on the task page (`POST /api/tasks/{id}/plan`, Owner / project admin) runs
+- AI planner (KIN-34): "Plan with AI" on the task page (`POST /api/tasks/{id}/plan`, Owner, project admin or the member who created the task) runs
   the CLI bound to the planner role on a runner, read-only in a worktree of the project's first repository (no scope,
   never the permission bypass). Its context package holds the task, the YouTrack issue text and up to 3 linked
   Knowledge Base articles (read through the outbox, bounded, fenced as untrusted text that cannot change the rules,
@@ -698,6 +698,11 @@ ai-runner fingerprint                                    # compare with the runn
   pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
+  start the agent on them, write in their plan chat, cancel, retry and resume them, up to 20 starts a day per project. Such a
+  task asks the Owner before work begins and before the merge whatever its risk and the project's autonomy, unless the Owner
+  lets members' tasks follow the setting; both decisions need a step-up and are audited. API: `GET|PUT
+  /api/projects/{id}/member-starts`, `GET|POST /api/member-starts/notice`, `memberTasks` in `…/autonomy`.
 - Reading a project's other repositories (KIN-329): off by default; the Owner turns it on per project with a step-up (audited,
   off works at once). Planner and chat attempts then get read-only copies of the project's other repositories (up to 20), a
   step those its plan names in `reads` or changes elsewhere, so the agent and the AI provider see their code. The server checks
@@ -718,7 +723,20 @@ ai-runner fingerprint                                    # compare with the runn
   stays a fast-forward; a branch that someone else moved is never overwritten. A runner that only went offline keeps
   the step until it returns — disable it to move the work. When a task reaches VERIFYING with a pending integrate_dev approval (L2/L3), the Owners get a Telegram
   notification that the verified work waits for the merge into dev.
-- Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner and project admins write about the current plan
+- Merge conflicts (KIN-389): when `dev` changed the same files as a task's open pull request (GitHub reports the pull
+  request "dirty" after a push to `dev`, or refuses the merge with 405), the agent resolves it itself: the step is
+  reopened for a conflict resolution round on a runner that merges (it advertises `execution.assign.merge`). The runner
+  merges the head of `dev` into the step's branch (a merge commit, never a rebase or a force push) and gives the CLI both
+  sides of the conflicted files as untrusted data; the project's tests, the independent review and a fast-forward push
+  follow, then CI and the normal merge gate. GitHub's lazily computed `mergeable: null` is asked again with the outbox's
+  bounded backoff, never polled. At most 3 rounds per step; more than 10 conflicted files or 400 conflicting lines, a
+  binary, protected or generated file (CI config, instruction files, lockfiles, vendored or built code, migrations), or a
+  resolution still unresolved after the attempts stops the round: the pull request is untouched and the task is BLOCKED
+  (`ci`) with both options — **Retry merge** lets the agent try beyond its limits, whose merge then waits for the Owner's
+  approval, or resolve it by hand. A resolution leaving the step's scope is held by the scope check; it merges within the
+  task's autonomy, otherwise the Owner approves it (members' tasks always, KIN-384), shown in plain words. The task's
+  conversation and Telegram say what clashed, how it was resolved and what was tested; file names only as a folded list.
+- Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner
   attempt (durable runner command log, read-only, no scope), resuming the planner's native session on its runner or

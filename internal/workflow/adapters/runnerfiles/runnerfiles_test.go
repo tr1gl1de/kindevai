@@ -21,7 +21,7 @@ func (nopCloser) Close() error { return nil }
 // fakeWorkflow holds attempt step-1/2 on runner r1 and the sent attachment att1.
 type fakeWorkflow struct{}
 
-func (fakeWorkflow) CurrentPlanningAttempt(_ context.Context, step, runner string, fence int64) error {
+func (fakeWorkflow) CurrentAttempt(_ context.Context, step, runner string, fence int64) error {
 	if step == "step-1" && runner == "r1" && fence == 2 {
 		return nil
 	}

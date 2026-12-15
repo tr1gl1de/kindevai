@@ -1,3 +1,6 @@
+---
+icon: kindevai/tasks
+---
 # First task: from an idea to the merge
 
 You write a card, the agent does the work, and you approve the risky parts. Take something small for the first time: a
@@ -14,23 +17,27 @@ text, a button, a fix with a clear result.
     The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
     repository.
 
-Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
+Does the project take its tasks from YouTrack? Then [start the agent on an issue](youtrack-issues.md#run) and continue with
 [step 3](#plan).
 
 ## 1. Write the card
 
 1. In the menu open **Board**.
-2. Under a column, for example **Backlog**, click **Add card**, type a title and press ++enter++.
+2. Under a column, for example **Backlog**, click **Add card**.
 
 ![The board: 1 the menu item, 2 the Add card button](shot:board)
 
-Now click the card's title and then **Edit title and description**.
-
-![The card's form: 1 title, 2 description, 3 Save](shot:card-edit)
+![The form: 1 title, 2 what should be done, 3 files, 4 create](shot:card-new)
 
 1. **Title**: what should change, in one sentence.
-2. **Description**: what you expect and how you will know it is done. The agent plans from this text.
-3. Click **Save**.
+2. **What should be done**: the goal, how to check the result, and what to leave alone. The agent plans from this text and
+   works by it. Markdown works; **Preview** shows how it will look.
+3. **Files**: a mockup, a log, a document. Click **Attach files**, drop them on the form or paste a screenshot. The agent reads them but
+   does not put them into the repository. The form says how many fit and when they are deleted.
+4. Click **Create card**, or press ++ctrl+enter++ (++cmd+enter++ on a Mac) anywhere in the form.
+
+Nothing starts yet. If you close the form or the connection breaks, your text and files stay on this device for a day; signing
+out deletes them.
 
 | A weak description | A good one |
 |---|---|
@@ -64,18 +71,22 @@ A plan that waits shows up under **Waiting for you → Decisions**, and in [Tele
 1. Open **Waiting for you → Decisions**.
 2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
 
-The top of the page says what you approve: the plan revision, the risk and why, and every file the plan may change.
-If the plan changes several repositories, the list above the files says why it touches each.
+The first card says what you decide: what will be done, every file the plan may change, by repository, the risk and why, and
+what happens after you approve. Beside it (on a phone, below it) stand what you asked for, the plan step by step and the plan
+chat. If the plan is a new revision, its changes come first, and files that were not in the last one are marked **new**.
 
-![Your decision under what it applies to: 1 approve, 2 reject](shot:approval)
+![Your decision under what it applies to: 1 approve, 2 ask for changes, 3 reject](shot:approval)
 
-Then decide:
+Then answer:
 
 1. **Approve revision**: the agent starts to work.
-2. **Reject revision**: write in the comment why. Nothing is changed in the code.
+2. **Ask for changes**: write in the comment what to change. The planner answers in the plan chat and may propose a new
+   revision; it comes back to you for a new decision.
+3. **Reject**: write in the comment why. Nothing runs. A new plan has to be requested on the task page.
 
-Is something unclear? Open the task and write to the AI in the plan chat. Its answer can change the plan. Then you approve
-the new revision.
+The same page decides the other requests. **Merge into dev** shows the pull requests, their checks and what the second agent
+said. When a step stops because it changed files its plan does not name, the page lists these files; rejecting them cancels
+the task. Only the Owner decides; a project admin can read the request and write in the plan chat.
 
 A risky task asks twice: first **Run the plan**, later **Merge into dev**. Both are under the task; the second can be decided once CI and the review have passed. Should the agent not ask in this project? The
 Owner can [let it work alone](autonomy.md).
@@ -89,6 +100,9 @@ The task moves by itself:
 3. A second agent reviews the change.
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
 5. Everything is green: the change is merged into `dev`.
+
+Want to look over the agent's shoulder? Open the running attempt on the task's page and then **Thinking**. It is shown
+[live only and never stored](security.md#thinking).
 
 **You should see** the state **Completed** and the mark **Merged** next to the pull request.
 

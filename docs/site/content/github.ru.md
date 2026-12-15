@@ -1,3 +1,6 @@
+---
+icon: kindevai/integrations
+---
 # Подключить GitHub
 
 На GitHub Kindevai работает через собственное **приложение GitHub App**: это учётная запись робота, которую создаёте вы и

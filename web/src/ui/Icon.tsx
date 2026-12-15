@@ -1,5 +1,6 @@
-/** A shape of the icon set: its SVG elements with their attributes. */
-export type IconNode = (readonly [tag: "circle" | "ellipse" | "line" | "path" | "polygon" | "polyline" | "rect", attributes: Readonly<Record<string, string | number>>])[];
+import type { IconNode } from "./iconNode";
+
+export type { IconNode };
 
 export type IconSize = 14 | 16 | 20 | 24 | 32;
 

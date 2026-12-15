@@ -221,6 +221,8 @@ type StepView struct {
 	AgentTime  AgentTimeView `json:"agentTime"`
 	// Review is the step's implementation and review loop (KIN-35); null outside it.
 	Review *ReviewLoopView `json:"review"`
+	// Report is the agent's account of the step for the person (KIN-390): untrusted text, "" before one.
+	Report string `json:"report"`
 }
 
 // ExecutionView is a run of a plan revision.
@@ -235,6 +237,8 @@ type ExecutionView struct {
 	Steps        []StepView    `json:"steps"`
 	AgentTime    AgentTimeView `json:"agentTime"`
 	Usage        *UsageView    `json:"usage,omitempty"` // the AI CLI usage of all attempts (KIN-79)
+	// Summary is the task's summary for the person: the steps' reports (KIN-390); untrusted text, "" before one.
+	Summary string `json:"summary"`
 }
 
 // RevisionView is the task's current plan revision: the DAG of steps and the plan's declared impact (KIN-34).
@@ -336,6 +340,12 @@ type DetailView struct {
 	Planning  *PlanningView  `json:"planning"`
 	Execution *ExecutionView `json:"execution"`
 	CanManage bool           `json:"canManage"`
+	// CanWork: the caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384);
+	// whyNot says why a member may not: member_starts_off | not_your_task. StartedBy is the login of whoever started the
+	// agent last, or created the task before any start.
+	CanWork   bool   `json:"canWork"`
+	WhyNot    string `json:"whyNot,omitempty"`
+	StartedBy string `json:"startedBy,omitempty"`
 	// CanMergeWithoutCI: the caller may merge a task's pull requests without CI checks (KIN-113: the Owner).
 	CanMergeWithoutCI bool     `json:"canMergeWithoutCI"`
 	Time              TimeView `json:"time"`
@@ -346,6 +356,11 @@ type DetailView struct {
 	Docs        *DocsView        `json:"docs"`
 	// Artifacts are the files the task's attempts returned (KIN-131), newest first; each names its step and fence.
 	Artifacts []ArtifactView `json:"artifacts"`
+	// Description and Files are what the person gave with the task (KIN-368); a task with a card has its files there.
+	// CanAddFiles: the reader manages the task and it was not planned yet.
+	Description string           `json:"description,omitempty"`
+	Files       []AttachmentView `json:"files"`
+	CanAddFiles bool             `json:"canAddFiles,omitempty"`
 }
 
 // PublicationView is the task's YouTrack write-back: pending writes are awaiting publication (retried while
@@ -569,6 +584,10 @@ type CreateRequest struct {
 	ProjectID  string `json:"projectId"`
 	Title      string `json:"title"`
 	Repository string `json:"repository,omitempty"` // where planning starts; "": the project's main one (KIN-325)
+	// Description is what the person wants (KIN-368, Markdown); on the built-in board it becomes the card's.
+	Description string `json:"description,omitempty"`
+	// RequestKey is the form submission's key (KIN-397): a retry with it answers with the task the first try created.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // MockRunRequest is POST /api/tasks/{id}/mock-run.
@@ -596,7 +615,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/merge-without-ci", h.mergeWithoutCI)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
+	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
 	h.registerDiscussion(mux)
+	h.registerAgentNotes(mux) // KIN-398
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
 	h.registerShares(mux) // KIN-133
@@ -621,7 +642,15 @@ func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
+	var limit *domain.LimitError
 	switch {
+	case errors.Is(err, app.ErrMemberStartsOff):
+		httpx.WriteError(w, http.StatusForbidden, string(app.RefusedStartsOff), "the Owner has not let this project's members start agents")
+	case errors.Is(err, app.ErrNotYourTask):
+		httpx.WriteError(w, http.StatusForbidden, string(app.RefusedNotYours), "members work on the tasks they created")
+	case errors.As(err, &limit):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limit.RetryAfter.Seconds())))
+		httpx.WriteError(w, http.StatusTooManyRequests, limit.Code, limit.Error())
 	case errors.Is(err, app.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "only the Owner or a project admin may do this")
 	case errors.Is(err, domain.ErrNotFound):
@@ -663,7 +692,8 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 	for _, s := range e.Steps {
 		sv := StepView{ID: s.ID, Key: s.Key, Title: s.Title, Repository: s.Repository, DependsOn: orEmpty(s.DependsOn),
 			State: string(s.State), WaitReason: string(s.WaitReason), Reason: s.Reason, RunnerID: s.RunnerID, Fence: s.Fence,
-			Attempts: make([]AttemptView, 0, len(s.Attempts)), AgentTime: agentTimeView(s.AgentTime(now)), Review: reviewLoopView(s)}
+			Attempts: make([]AttemptView, 0, len(s.Attempts)), AgentTime: agentTimeView(s.AgentTime(now)), Review: reviewLoopView(s),
+			Report: s.HumanReport()}
 		for _, a := range s.Attempts {
 			st, d := a.Work(now)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
@@ -675,7 +705,7 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 		}
 		v.Steps = append(v.Steps, sv)
 	}
-	v.Usage = usageView(total)
+	v.Usage, v.Summary = usageView(total), e.HumanSummary()
 	return v
 }
 
@@ -710,9 +740,11 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		h.fail(w, err)
 		return
 	}
-	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
+	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, WhyNot: string(d.WhyNot),
+		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
-		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts)}
+		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
+		Files: attachmentViews(d.Files, h.now()), CanAddFiles: d.CanAddFiles}
 	if d.Revision != nil {
 		v.Revision = revisionView(*d.Revision)
 	}
@@ -742,7 +774,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	t, err := h.Service.CreateTaskAs(r.Context(), p, req.ProjectID, req.Title, req.Repository)
+	t, err := h.Service.CreateTaskAs(r.Context(), p, app.ManualTask{ProjectID: req.ProjectID, Title: req.Title,
+		Description: req.Description, Repository: req.Repository, RequestKey: req.RequestKey})
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -919,6 +952,41 @@ func (h *Handler) events(w http.ResponseWriter, r *http.Request) {
 			Data: e.Data, Bytes: e.Bytes, Reason: e.Reason, Omitted: e.Omitted})
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// ThinkingView is GET …/attempts/{fence}/thinking (KIN-371): the last part of what the attempt's agent thinks, live
+// only, plain untrusted text. State: text | waiting | hidden | none | ended | off. Text starts at from: later than
+// after= when the older part is gone; ask on with after=next. With peek=1 the text is left out.
+type ThinkingView struct {
+	State  string `json:"state"`
+	Text   string `json:"text,omitempty"`
+	From   int64  `json:"from"`
+	Next   int64  `json:"next"`
+	Active bool   `json:"active"`
+}
+
+func (h *Handler) thinking(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	fence, ok := nonNegative(w, "fence", r.PathValue("fence"))
+	if !ok {
+		return
+	}
+	after, ok := nonNegative(w, "after", r.URL.Query().Get("after"))
+	if !ok {
+		return
+	}
+	t, err := h.Service.AttemptThinking(r.Context(), p, r.PathValue("id"), r.PathValue("step"), fence, after)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	if r.URL.Query().Get("peek") == "1" {
+		t.Text = ""
+	}
+	httpx.WriteJSON(w, http.StatusOK, ThinkingView(t)) // Cache-Control: no-store
 }
 
 func (h *Handler) workspace(w http.ResponseWriter, r *http.Request) {

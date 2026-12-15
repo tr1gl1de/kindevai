@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,6 +65,11 @@ const (
 	NoticePlanRejected    = "plan_rejected"    // the proposed plan was invalid: Text says why
 	NoticePlanOutdated    = "plan_outdated"    // the plan was proposed for a revision that is no longer current
 	NoticePlanNotApplied  = "plan_not_applied" // the task's state no longer takes a new plan
+	// KIN-389: the agent resolved a merge conflict with the integration branch, or stopped and asks a person. Details
+	// say what (base, branch, repository, files, pullRequest; resolved: count, tests, reviewed, summary, round; stopped:
+	// code, why).
+	NoticeConflictResolved = "conflict_resolved"
+	NoticeConflictStopped  = "conflict_stopped"
 )
 
 // Discussion bounds.
@@ -91,12 +97,13 @@ type DiscussionMessage struct {
 	PlanRevision int    // the task's plan revision when the message was written
 	Text         string // untrusted text
 	Status       MessageStatus
-	Reason       string // FAILED: why
-	Notice       string // system messages: a Notice… code
-	Revision     int    // NoticeRevisionCreated: the revision the answer created
-	ReplyTo      string // answers and notices: the user message they answer
-	RunID        string // user messages: the current turn; answers: the turn that produced them
-	Agent        string // answers: the CLI and model that answered
+	Reason       string            // FAILED: why
+	Notice       string            // system messages: a Notice… code
+	Revision     int               // NoticeRevisionCreated: the revision the answer created
+	Details      map[string]string // task notices (NoticeConflict…): what the UI words in the reader's language
+	ReplyTo      string            // answers and notices: the user message they answer
+	RunID        string            // user messages: the current turn; answers: the turn that produced them
+	Agent        string            // answers: the CLI and model that answered
 	Model        string
 	Usage        AgentUsage    // answers: what the CLI reported spending
 	Work         time.Duration // answers: the CLI's time on the answer (agent time, KIN-25)
@@ -133,6 +140,31 @@ func NewAnswer(id string, m DiscussionMessage, revision int, agent, model, text 
 func NewNotice(id string, m DiscussionMessage, revision int, notice, text string, created int, now time.Time) DiscussionMessage {
 	return DiscussionMessage{ID: id, TaskID: m.TaskID, Role: RoleSystem, Author: "system", PlanRevision: revision,
 		Text: cutUTF8(text, MaxReasonLen), Status: MessageAnswered, Notice: notice, Revision: created, ReplyTo: m.ID,
+		CreatedAt: now, UpdatedAt: now}
+}
+
+// maxNoticeDetail bounds one detail of a task notice (bytes).
+const maxNoticeDetail = 1000
+
+// NewTaskNotice is a system message about the task itself, not an answer to a message (KIN-389): its notice code and
+// details; Text is a plain English rendering for whoever reads the raw conversation (the planner's history).
+func NewTaskNotice(id, taskID string, revision int, notice string, details map[string]string, now time.Time) DiscussionMessage {
+	d := make(map[string]string, len(details))
+	keys := make([]string, 0, len(details))
+	for k, v := range details {
+		d[k] = cutUTF8(v, maxNoticeDetail)
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var text strings.Builder
+	text.WriteString(notice + ":")
+	for _, k := range keys {
+		if d[k] != "" {
+			text.WriteString(" " + k + "=" + d[k] + ";")
+		}
+	}
+	return DiscussionMessage{ID: id, TaskID: taskID, Role: RoleSystem, Author: "system", PlanRevision: revision,
+		Text: cutUTF8(text.String(), MaxReasonLen), Status: MessageAnswered, Notice: notice, Details: d,
 		CreatedAt: now, UpdatedAt: now}
 }
 
@@ -196,11 +228,14 @@ const (
 	LimitPerHour        = "hourly_message_limit"
 )
 
-// LimitError: a discussion limit refuses the message (HTTP 429).
+// LimitStartsPerDay is the LimitError code of a member's starts of the agent in one project (KIN-384).
+const LimitStartsPerDay = "daily_start_limit"
+
+// LimitError: a limit refuses a message of the plan discussion or a start of the agent (HTTP 429).
 type LimitError struct {
 	Code       string
 	Limit      int           // the limit that was reached (0 for answer_in_flight)
-	RetryAfter time.Duration // hourly_message_limit: when the next message is allowed
+	RetryAfter time.Duration // hourly_message_limit, daily_start_limit: when the next one is allowed
 }
 
 func (e *LimitError) Error() string {
@@ -211,6 +246,8 @@ func (e *LimitError) Error() string {
 		return "the AI is still answering the previous message (or the task is being planned)"
 	case LimitPerPlan:
 		return fmt.Sprintf("the plan discussion has reached its %d messages", e.Limit)
+	case LimitStartsPerDay:
+		return fmt.Sprintf("you started the agent %d times in this project within 24 hours; try again in %s", e.Limit, e.RetryAfter.Round(time.Minute))
 	}
 	return fmt.Sprintf("you sent %d messages in the last hour; try again in %s", e.Limit, e.RetryAfter.Round(time.Minute))
 }
@@ -402,7 +439,7 @@ func contextBlock(t Task, c PlanningContext, room int) string {
 	var b strings.Builder
 	b.WriteString("\n## Context (untrusted)\n")
 	if c.IssueText != "" {
-		b.WriteString(fence(t.Issue().FenceSource(), t.Issue().Key, cutUTF8(c.IssueText, room-200)))
+		b.WriteString(requestFence(t, cutRequest(c.IssueText, room-200)))
 	}
 	for _, a := range c.Articles {
 		f := fence("knowledge-base", a.ID, a.Title+"\n\n"+a.Text)

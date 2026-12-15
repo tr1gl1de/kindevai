@@ -16,15 +16,16 @@ import (
 var _ app.DiscussionRepository = (*Repository)(nil)
 
 const messageCols = `id, task_id, role, author, plan_revision, text, status, reason, notice, revision, reply_to, run_id,
-	agent, model, usage_json, work_ms, delivered_at, sent_at, created_at, updated_at, version`
+	agent, model, usage_json, work_ms, delivered_at, sent_at, created_at, updated_at, version, details_json`
 
 func scanMessage(row scanner) (domain.DiscussionMessage, error) {
 	var m domain.DiscussionMessage
-	var usage, created, updated string
+	var usage, created, updated, details string
 	var workMs int64
 	var delivered, sent sql.NullString
 	err := row.Scan(&m.ID, &m.TaskID, &m.Role, &m.Author, &m.PlanRevision, &m.Text, &m.Status, &m.Reason, &m.Notice,
-		&m.Revision, &m.ReplyTo, &m.RunID, &m.Agent, &m.Model, &usage, &workMs, &delivered, &sent, &created, &updated, &m.Version)
+		&m.Revision, &m.ReplyTo, &m.RunID, &m.Agent, &m.Model, &usage, &workMs, &delivered, &sent, &created, &updated, &m.Version,
+		&details)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, domain.ErrNotFound
 	}
@@ -32,6 +33,11 @@ func scanMessage(row scanner) (domain.DiscussionMessage, error) {
 		return m, fmt.Errorf("reading discussion message: %w", err)
 	}
 	m.Work = time.Duration(workMs) * time.Millisecond
+	if details != "{}" {
+		if err := json.Unmarshal([]byte(details), &m.Details); err != nil {
+			return m, fmt.Errorf("discussion message %s details: %w", m.ID, err)
+		}
+	}
 	if err := json.Unmarshal([]byte(usage), &m.Usage); err != nil {
 		return m, fmt.Errorf("discussion message %s usage: %w", m.ID, err)
 	}
@@ -56,10 +62,17 @@ func (r *Repository) CreateMessage(ctx context.Context, m *domain.DiscussionMess
 	if err != nil {
 		return fmt.Errorf("encoding the message usage: %w", err)
 	}
+	details := []byte("{}")
+	if len(m.Details) > 0 {
+		if details, err = json.Marshal(m.Details); err != nil {
+			return fmt.Errorf("encoding the message details: %w", err)
+		}
+	}
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_messages(`+messageCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		m.ID, m.TaskID, m.Role, m.Author, m.PlanRevision, m.Text, m.Status, m.Reason, m.Notice, m.Revision, m.ReplyTo,
-		m.RunID, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), nullTS(m.DeliveredAt), sentTS(m), ts(m.CreatedAt), ts(m.UpdatedAt))
+		m.RunID, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), nullTS(m.DeliveredAt), sentTS(m), ts(m.CreatedAt), ts(m.UpdatedAt),
+		string(details))
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -133,10 +146,11 @@ func (r *Repository) CountUserMessages(ctx context.Context, taskID string) (int,
 	return n, nil
 }
 
-// UserMessageTimes returns when the user wrote messages since `since`.
-func (r *Repository) UserMessageTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error) {
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT sent_at FROM plan_discussion_messages WHERE role = 'user'
-		AND author = ? AND sent_at >= ? ORDER BY sent_at`, userID, ts(since))
+// UserTurnTimes returns when the user's chat turns started since `since`: one discussion run per send, a send again
+// included (a message's sent_at moves with each send again, so it would count them once, KIN-385).
+func (r *Repository) UserTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT created_at FROM planning_runs WHERE kind = 'discussion'
+		AND created_by = ? AND created_at >= ? ORDER BY created_at`, userID, ts(since))
 	if err != nil {
 		return nil, fmt.Errorf("listing the user's discussion messages: %w", err)
 	}

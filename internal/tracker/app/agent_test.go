@@ -159,18 +159,18 @@ func TestRunWithAgentPermissions(t *testing.T) {
 	m, wf, audit := newMemAgentStore(domain.ProviderLocal), &fakeWorkflow{}, &memAudit{}
 	m.addCard(3, "todo", domain.AssigneeAgent)
 	r := newRuns(m, wf, audit)
-	if _, err := r.Run(t.Context(), memberActor, "DEMO-3", false); !errors.Is(err, ErrRunForbidden) {
+	if _, err := r.Run(t.Context(), memberActor, "DEMO-3", false, ""); !errors.Is(err, ErrRunForbidden) {
 		t.Fatalf("member: %v", err)
 	}
-	if _, err := r.Run(t.Context(), otherActor, "DEMO-3", false); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := r.Run(t.Context(), otherActor, "DEMO-3", false, ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("outsider: %v", err)
 	}
 	for _, key := range []string{"DEMO-9", "NOPE-1", "demo-3"} {
-		if _, err := r.Run(t.Context(), adminActor, key, false); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := r.Run(t.Context(), adminActor, key, false, ""); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("%s: %v", key, err)
 		}
 	}
-	res, err := r.Run(t.Context(), adminActor, "DEMO-3", false)
+	res, err := r.Run(t.Context(), adminActor, "DEMO-3", false, "")
 	if err != nil || res.TaskID != "t-DEMO-3" || res.Forced {
 		t.Fatalf("admin: %+v %v", res, err)
 	}
@@ -188,7 +188,7 @@ func TestRunWithAgentPermissions(t *testing.T) {
 	}
 	yt := newMemAgentStore(domain.ProviderYouTrack)
 	yt.addCard(3, "todo", domain.AssigneeAgent)
-	if _, err := newRuns(yt, &fakeWorkflow{}, &memAudit{}).Run(t.Context(), ownerActor, "DEMO-3", false); !errors.Is(err, domain.ErrNotLocalTracker) {
+	if _, err := newRuns(yt, &fakeWorkflow{}, &memAudit{}).Run(t.Context(), ownerActor, "DEMO-3", false, ""); !errors.Is(err, domain.ErrNotLocalTracker) {
 		t.Fatalf("youtrack project: %v", err)
 	}
 }
@@ -203,17 +203,17 @@ func TestRunWithAgentBlockedByGate(t *testing.T) {
 	m.links = []domain.Link{{From: "i2", To: "i3", Kind: domain.LinkBlocks}}
 	r := newRuns(m, wf, audit)
 	var blocked *BlockedError
-	if _, err := r.Run(t.Context(), ownerActor, "DEMO-3", false); !errors.As(err, &blocked) ||
+	if _, err := r.Run(t.Context(), ownerActor, "DEMO-3", false, ""); !errors.As(err, &blocked) ||
 		!errors.Is(err, domain.ErrBlockedByOpenIssue) || !slices.Equal(blocked.Keys, []string{"DEMO-2"}) {
 		t.Fatalf("blocked: %v", err)
 	}
-	if _, err := r.Run(t.Context(), adminActor, "DEMO-3", true); !errors.Is(err, ErrRunForbidden) {
+	if _, err := r.Run(t.Context(), adminActor, "DEMO-3", true, ""); !errors.Is(err, ErrRunForbidden) {
 		t.Fatalf("admin override: %v", err)
 	}
 	if len(wf.starts) != 0 || len(audit.kinds()) != 0 {
 		t.Fatalf("started while blocked: %+v %v", wf.starts, audit.kinds())
 	}
-	res, err := r.Run(t.Context(), ownerActor, "DEMO-3", true)
+	res, err := r.Run(t.Context(), ownerActor, "DEMO-3", true, "")
 	if err != nil || !res.Forced || !slices.Equal(res.Blockers, []string{"DEMO-2"}) || !wf.starts[0].Force {
 		t.Fatalf("owner override: %+v %v", res, err)
 	}
@@ -229,7 +229,7 @@ func TestRunWithAgentBlockedByGate(t *testing.T) {
 	m2.addCard(3, "todo", domain.AssigneeAgent)
 	m2.addCard(2, "done", "")
 	m2.links = m.links
-	if _, err := newRuns(m2, wf2, &memAudit{}).Run(t.Context(), adminActor, "DEMO-3", false); err != nil {
+	if _, err := newRuns(m2, wf2, &memAudit{}).Run(t.Context(), adminActor, "DEMO-3", false, ""); err != nil {
 		t.Fatalf("done blocker: %v", err)
 	}
 }
@@ -288,5 +288,73 @@ func TestAutoRunColumn(t *testing.T) {
 	blocked := m.addCard(5, "wip", domain.AssigneeAgent)
 	if _, ok, err := r.autoRun(t.Context(), ownerActor, st, blocked); ok || err != nil {
 		t.Fatalf("blocked auto-run: %v %v", ok, err)
+	}
+}
+
+// KIN-384: where the Owner lets members start agents, a member runs a card and their move starts the auto-run column; the
+// open-blocker override stays the Owner's, and a refusal names its reason.
+func TestMembersRunCardsWhereAllowed(t *testing.T) {
+	t.Parallel()
+	m, wf, audit := newMemAgentStore(domain.ProviderLocal), &fakeWorkflow{}, &memAudit{}
+	m.addCard(3, "todo", domain.AssigneeAgent)
+	m.addCard(4, "todo", domain.AssigneeAgent)
+	m.addCard(2, "todo", "")
+	m.links = []domain.Link{{From: "i2", To: "i4", Kind: domain.LinkBlocks}}
+	r := newRuns(m, wf, audit)
+	if _, err := r.Run(t.Context(), memberActor, "DEMO-3", false, ""); !errors.Is(err, ErrMemberStartsOff) {
+		t.Fatalf("off: %v", err)
+	}
+	r.Access.(fakeAccess)["member"] = "starter"
+	if res, err := r.Run(t.Context(), memberActor, "DEMO-3", false, ""); err != nil || res.TaskID == "" || wf.starts[0].Actor != memberActor {
+		t.Fatalf("on: %+v %v", res, err)
+	}
+	if audit.entries[0].Actor.ID != memberActor.UserID {
+		t.Fatalf("audit names %+v", audit.entries[0].Actor)
+	}
+	if _, err := r.Run(t.Context(), memberActor, "DEMO-4", true, ""); !errors.Is(err, ErrRunForbidden) {
+		t.Fatalf("a member overrides a blocker: %v", err)
+	}
+	st := m.settings["p1"]
+	st.AutoRunColumnID = "wip"
+	if _, ok, err := r.autoRun(t.Context(), memberActor, st, m.addCard(5, "wip", domain.AssigneeAgent)); !ok || err != nil {
+		t.Fatalf("auto-run by a member: %v %v", ok, err)
+	}
+	wf.err = &StartLimitError{Limit: 20}
+	if _, ok, err := r.autoRun(t.Context(), memberActor, st, m.addCard(6, "wip", domain.AssigneeAgent)); ok || err != nil {
+		t.Fatalf("over the limit the move stands: %v %v", ok, err)
+	}
+}
+
+// KIN-385 AC: the run carries the card's version the person saw (fields, comments, files); a card that changed
+// since then does not start, and nothing is started or recorded. Without a version the run starts as before.
+func TestRunRefusesACardThatChangedSinceSeen(t *testing.T) {
+	t.Parallel()
+	m, wf, audit := newMemAgentStore(domain.ProviderLocal), &fakeWorkflow{}, &memAudit{}
+	m.addCard(3, "todo", domain.AssigneeAgent)
+	r := newRuns(m, wf, audit)
+	seen := m.stamp(t, "i3")
+	if err := m.SaveComment(t.Context(), domain.Comment{ID: "c1", IssueID: "i3", AuthorKind: domain.AuthorUser, Body: "late"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(t.Context(), adminActor, "DEMO-3", false, seen); !errors.Is(err, ErrCardChanged) {
+		t.Fatalf("comment added after it was seen: %v", err)
+	}
+	seen = m.stamp(t, "i3")
+	m.mu.Lock()
+	c := m.issues["i3"]
+	c.Description, c.Version = "edited", c.Version+1
+	m.issues["i3"] = c
+	m.mu.Unlock()
+	if _, err := r.Run(t.Context(), adminActor, "DEMO-3", false, seen); !errors.Is(err, ErrCardChanged) {
+		t.Fatalf("edited after it was seen: %v", err)
+	}
+	if len(wf.starts) != 0 || len(audit.kinds()) != 0 || len(m.events) != 0 {
+		t.Fatalf("a stale run left traces: %+v %v %+v", wf.starts, audit.kinds(), m.events)
+	}
+	if _, err := r.Run(t.Context(), adminActor, "DEMO-3", false, m.stamp(t, "i3")); err != nil {
+		t.Fatalf("current version: %v", err)
+	}
+	if len(wf.starts) != 1 {
+		t.Fatalf("starts %+v", wf.starts)
 	}
 }

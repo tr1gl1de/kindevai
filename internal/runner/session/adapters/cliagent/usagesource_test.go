@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 	limits "github.com/tr1gl1de/kindevai/internal/runner/usage/domain"
 )
 
@@ -87,7 +88,7 @@ func TestClaudeProbe(t *testing.T) {
 	}
 	out := p.Adapter.Config.Env[0][len("FAKE_OUT="):]
 	argv, _ := os.ReadFile(filepath.Join(out, "argv"))
-	want := "-p\n/usage\n--output-format\nstream-json\n--verbose\n--setting-sources\nuser\n--settings\n" + safeSettings(nil) +
+	want := "-p\n/usage\n--output-format\nstream-json\n--verbose\n--setting-sources\nuser\n--settings\n" + safeSettings(domain.AgentRequest{}) +
 		"\n--no-session-persistence\n"
 	if string(argv) != want {
 		t.Fatalf("argv %q", argv)

@@ -1,3 +1,6 @@
+---
+icon: kindevai/board
+---
 # Board
 
 Every project has a board: its tasks as cards in columns, without an external tracker. Open it from **Board** in the
@@ -8,7 +11,7 @@ navigation (the last board you used) or with **Open board** on the project page.
 1. **Board** in the menu opens the last board you used.
 2. **Add card** under a column creates a card there.
 
-A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent. In a project
+A task you create under **Tasks** → **New task** gets its card here too, in To do and assigned to the agent: the form is the same. In a project
 with tasks from YouTrack it has no card.
 
 ## Columns
@@ -55,13 +58,13 @@ Select a card's title to open [its page](card.md): description, comments, links,
 If a move is refused, for example because someone changed the card before you, the card goes back to its place and says
 why until your next move. Cards that other people or agents change light up for a moment.
 
-If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. Only
-the Owner and project admins can do this: they are the ones who may stop the agent.
+If the agent is working on the card, moving it to Backlog, To do or Done cancels that task. The board asks you first. The
+Owner, project admins and the member who started that task can do this.
 
 ## Adding and finding cards
 
-**Add card** at the foot of a column creates a card there: type a title and press ++enter++. The form stays open for the
-next card; **Open** in the message leads to the one just created.
+**Add card** at the foot of a column opens [the form of a new card](first-task.md): a title, what should be done, and files.
+Only the title is required. **Open** in the message leads to the card just created.
 
 Filter by text or key, assignee, label, priority, or **Blocked only**. The filters are part of the page address, so you
 can bookmark a filtered board or send the link to a teammate. On a phone, **Filters** opens everything but the search.
@@ -74,8 +77,9 @@ Every project member can create and move cards. People outside the project do no
 
 ## A read-only board { #archive }
 
-If the project takes its tasks from YouTrack, its board is an **archive**: the page says **This board is read-only**, and
-nobody can change the cards. [Switch the source](tracker.md#switch-the-source) to work on them again.
+If the project takes its tasks from YouTrack, **Board** shows [the issues of YouTrack](youtrack-issues.md). The cards of the built-in
+board stay as an **archive** behind **Cards of the former built-in board**: the page says **This board is read-only**, and nobody can
+change them. [Switch the source](tracker.md#switch-the-source) to work on them again.
 
 ## Limits { #limits }
 

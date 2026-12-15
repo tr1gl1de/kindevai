@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -70,6 +71,9 @@ type WorkChanges struct {
 	HeadSHA string
 	Files   []string
 	Total   int
+	// MergedInto and Unresolved: how a conflict resolution's merge ended (KIN-389).
+	MergedInto string
+	Unresolved []string
 }
 
 // StepClaim is what the scheduler decided for a claim: the AI CLI, whether the step runs the review loop (a
@@ -147,6 +151,10 @@ func (e *Execution) RecordChanges(stepID, runnerID string, fence int64, c WorkCh
 	}
 	a.BaseSHA, a.HeadSHA = cutUTF8(c.BaseSHA, 64), cutUTF8(c.HeadSHA, 64)
 	a.Files, a.FilesTotal = slices.Clone(c.Files), max(c.Total, len(c.Files))
+	a.MergedInto, a.Unresolved = cutUTF8(c.MergedInto, 64), nil
+	for _, p := range c.Unresolved[:min(len(c.Unresolved), maxConflictPaths)] {
+		a.Unresolved = append(a.Unresolved, cutUTF8(p, 300))
+	}
 	return true
 }
 
@@ -200,6 +208,38 @@ func (s *Step) LastImplementation() (Attempt, bool) {
 	return Attempt{}, false
 }
 
+// HumanReport is the report for the person of the step's latest succeeded work attempt (KIN-390): an implementer
+// in the review loop, the step's own attempt outside it; "" when the agent wrote none.
+func (s *Step) HumanReport() string {
+	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
+		if a := s.Attempts[i]; a.State == AttemptSucceeded && (a.Role == "" || a.Role == StepRoleImplementer) {
+			return ParseHandoff(a.Report.Result).Report
+		}
+	}
+	return ""
+}
+
+// HumanSummary is the task's summary for the person (KIN-390): its steps' reports in plan order, each after its
+// step's title when there are several, at most MaxSummary characters. The agent writes every part; no model call.
+func (e *Execution) HumanSummary() string {
+	type part struct{ title, report string }
+	var parts []part
+	for i := range e.Steps {
+		if r := e.Steps[i].HumanReport(); r != "" {
+			parts = append(parts, part{e.Steps[i].Title, r})
+		}
+	}
+	lines := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len(parts) == 1 {
+			lines = append(lines, p.report)
+		} else {
+			lines = append(lines, p.title+": "+p.report)
+		}
+	}
+	return boundText(strings.Join(lines, "\n"), MaxSummary-1)
+}
+
 // LastReview returns a copy of the latest reviewer attempt that gave a verdict, and the verdict.
 func (s *Step) LastReview() (Attempt, Review, bool) {
 	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- {
@@ -219,6 +259,7 @@ func (s *Step) LastReview() (Attempt, Review, bool) {
 func (s *Step) RetryFeedback() string {
 	var b strings.Builder
 	b.WriteString(s.ciFeedback())
+	b.WriteString(s.conflictFeedback())
 	if s.Phase == PhaseImplement && s.Round > 0 {
 		if _, r, ok := s.LastReview(); ok {
 			b.WriteString(r.Render())
@@ -249,6 +290,10 @@ func (e *Execution) finishPhase(s *Step, now time.Time, maxAttempts int) (done b
 			e.failAttempt(s, testFailure(*a.Tests), now, maxAttempts)
 			return false
 		}
+		if why := s.checkMerged(a); why != "" { // KIN-389: a conflict resolution must have resolved and kept the merge
+			e.failAttempt(s, why, now, maxAttempts)
+			return false
+		}
 		s.finishAttempt(AttemptSucceeded, "", now)
 		s.Phase, s.PinnedRunner, s.RunnerID = PhaseReview, s.RunnerID, ""
 		s.move(StepReady)
@@ -275,6 +320,10 @@ func (e *Execution) finishPhase(s *Step, now time.Time, maxAttempts int) (done b
 	}
 	if s.Round >= MaxFixRounds {
 		msg := fmt.Sprintf("the review still requests changes after %d fix rounds: %s", MaxFixRounds, r.Findings[0].Message)
+		if s.Resolving { // KIN-389: the resolution stops for a person; the published work stays
+			e.stopResolution(s, ConflictStopFailed, reasonText(msg), now)
+			return false
+		}
 		s.move(StepFailed)
 		s.Reason = reasonText(msg)
 		e.finish(ExecutionFailed, reasonText(fmt.Sprintf("step %s failed: %s", s.Key, msg)), now)
@@ -423,14 +472,35 @@ type Handoff struct {
 	// KIN-38: the Knowledge Base sections the change updates, or why documentation does not apply.
 	Articles          []ArticleChange `json:"articles,omitempty"`
 	DocsNotApplicable string          `json:"docsNotApplicable,omitempty"`
+	// Report is the step's account for the person who asked (KIN-390): plain words, their language, no links. It is
+	// untrusted model output: shown only as text.
+	Report string `json:"report,omitempty"`
+}
+
+// MaxReport bounds a step's report for the person (KIN-390), in characters; MaxSummary bounds a task's summary.
+const (
+	MaxReport  = 800
+	MaxSummary = 2000
+)
+
+// urlRe matches a link with a scheme: a report is plain words, and a chat would make a link clickable.
+var urlRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+
+// boundReport is at most MaxReport characters with the ellipsis of a cut (links count before the cut too).
+func boundReport(s string) string {
+	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport-1)
 }
 
 // ParseHandoff reads the implementer's final answer leniently: the JSON object {summary, docs, openQuestions}, or
 // the answer's text as the summary. Every field is bounded.
 func ParseHandoff(answer string) Handoff {
 	var h Handoff
-	if obj, ok := jsonObject(answer); ok && json.Unmarshal([]byte(obj), &h) == nil && strings.TrimSpace(h.Summary) != "" {
-		h.Summary = boundText(h.Summary, maxHandoffSummary)
+	if obj, ok := jsonObject(answer); ok && json.Unmarshal([]byte(obj), &h) == nil &&
+		(strings.TrimSpace(h.Summary) != "" || strings.TrimSpace(h.Report) != "") {
+		h.Summary, h.Report = boundText(h.Summary, maxHandoffSummary), boundReport(h.Report)
+		if h.Summary == "" { // the reviewer, later steps and the docs decision read the summary
+			h.Summary = h.Report
+		}
 		h.Docs, h.OpenQuestions = boundList(h.Docs), boundList(h.OpenQuestions)
 		h.Articles, h.DocsNotApplicable = boundArticles(h.Articles), boundText(h.DocsNotApplicable, maxHandoffItem)
 		return h

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
 )
@@ -25,6 +26,8 @@ type IssueDetails struct {
 	CanRun    bool
 	CanManage bool
 	Source    *domain.IssueSource // where an imported card came from (KIN-252)
+	// RunVersion is the card's run version the viewer sees (domain.CardStamp.Token); a run sends it back (KIN-385).
+	RunVersion string
 }
 
 // LinkDetails is a link seen from the card.
@@ -41,6 +44,8 @@ type CreateIssue struct {
 	ProjectID string
 	ColumnID  string
 	Input     domain.IssueInput
+	// RequestKey is the form submission's key (KIN-397): a retry with it gets the card the first try created.
+	RequestKey string
 }
 
 // IssuePatch is PATCH /api/issues/{key}: nil fields stay. EstimateMinutes -1 clears the estimate.
@@ -68,6 +73,9 @@ type Move struct {
 
 // CreateIssue adds a card with the project's next key.
 func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIssue) (IssueDetails, error) {
+	if requestkey.Valid(in.RequestKey) != nil {
+		return IssueDetails{}, &domain.ValidationError{Field: "requestKey", Code: "invalid"}
+	}
 	var key string
 	err := s.inTx(ctx, func(ctx context.Context) error {
 		p, err := s.open(ctx, a, in.ProjectID)
@@ -76,6 +84,12 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		}
 		if err := p.change(p.access.CanEditIssues()); err != nil {
 			return err
+		}
+		if done, found, err := s.earlierCard(ctx, in.ProjectID, a.UserID, in.RequestKey); err != nil {
+			return err
+		} else if found {
+			key = done.Key(p.settings.Key).String()
+			return nil
 		}
 		cols, byID, err := s.columnsByID(ctx, in.ProjectID)
 		if err != nil {
@@ -91,7 +105,7 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		if in.Input.Repository, err = s.repository(ctx, in.ProjectID, in.Input.Repository); err != nil {
 			return err
 		}
-		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input)
+		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input, in.RequestKey)
 		return err
 	})
 	if err != nil {
@@ -100,10 +114,29 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 	return s.Issue(ctx, a, key)
 }
 
+// earlierCard finds the card an earlier try of the same submission created (KIN-397): a retry whose first answer was
+// lost gets it instead of a second card. A key past its window is let go of, and the try creates anew. Call it in the
+// creating transaction.
+func (s *Service) earlierCard(ctx context.Context, projectID, createdBy, key string) (domain.Issue, bool, error) {
+	if key == "" || createdBy == "" {
+		return domain.Issue{}, false, nil
+	}
+	i, err := s.Repo.IssueByRequestKey(ctx, projectID, createdBy, key)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return domain.Issue{}, false, nil
+	case err != nil:
+		return domain.Issue{}, false, err
+	case requestkey.Live(i.CreatedAt, s.Now()):
+		return i, true, nil
+	}
+	return domain.Issue{}, false, s.Repo.ForgetIssueRequestKey(ctx, i.ID)
+}
+
 // addCard puts a new card at the end of the column with the project's next key, with its history and audit record.
 // Call it in a transaction; the caller checked the actor's right, the column and the input's references.
 func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Settings, col domain.Column,
-	in domain.IssueInput) (domain.Issue, string, error) {
+	in domain.IssueInput, requestKey string) (domain.Issue, string, error) {
 	none := domain.Issue{}
 	if n, err := s.Repo.CountIssues(ctx, st.ProjectID); err != nil {
 		return none, "", err
@@ -119,6 +152,7 @@ func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Setti
 	if err != nil {
 		return none, "", err
 	}
+	i.RequestKey = requestKey
 	if err := s.Repo.CreateIssue(ctx, &i); err != nil {
 		return none, "", err
 	}
@@ -141,7 +175,7 @@ func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Setti
 // CardForTask adds the card of a task created outside the board (Tasks -> New task, KIN-296): assigned to the agent,
 // in the column the state map gives a new task. It returns "" for a project whose tasks come from another tracker.
 // Call it in the transaction that creates the task and links the card to it.
-func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, title, repository string) (id, key string, err error) {
+func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID string, in domain.IssueInput) (id, key string, err error) {
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		p, err := s.open(ctx, a, projectID)
 		if err != nil || p.archived() {
@@ -161,9 +195,9 @@ func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID, 
 				return err
 			}
 		}
+		in.Assignee = domain.AssigneeAgent
 		var i domain.Issue
-		i, key, err = s.addCard(ctx, a, p.settings, col, domain.IssueInput{Title: title, Assignee: domain.AssigneeAgent,
-			Repository: repository})
+		i, key, err = s.addCard(ctx, a, p.settings, col, in, "")
 		id = i.ID
 		return err
 	})
@@ -343,7 +377,7 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 		return IssueDetails{}, err
 	}
 	d := IssueDetails{Issue: i, Key: i.Key(p.settings.Key).String(), Provider: p.settings.Provider,
-		CanRun: p.access.CanRunIssueAgent() && !p.archived(), CanManage: p.access.CanManageTracker() && !p.archived()}
+		CanRun: p.access.CanStartAgent() && !p.archived(), CanManage: p.access.CanManageTracker() && !p.archived()}
 	if d.Linked, err = s.linkedProject(ctx, p); err != nil {
 		return IssueDetails{}, err
 	}
@@ -393,6 +427,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return IssueDetails{}, err
 	}
+	stamp, err := s.Repo.CardStamp(ctx, i.ID)
+	if err != nil {
+		return IssueDetails{}, err
+	}
+	d.RunVersion = stamp.Token()
 	d.Names, err = s.People.Names(ctx, nonEmpty(i.Assignee.UserID(), i.CreatedBy))
 	return d, err
 }

@@ -295,13 +295,61 @@ type memAutonomy struct {
 	projects map[string]domain.ProjectAutonomy
 	pauses   map[string]*domain.Hold
 	asks     map[string]*domain.Hold
+	members  map[string]domain.Hold
+	permits  map[string]*domain.Hold
 	actions  []domain.AutoActionRecord
 }
 
 func newMemAutonomy() *memAutonomy {
 	return &memAutonomy{projects: map[string]domain.ProjectAutonomy{}, pauses: map[string]*domain.Hold{},
-		asks: map[string]*domain.Hold{}}
+		asks: map[string]*domain.Hold{}, members: map[string]domain.Hold{}, permits: map[string]*domain.Hold{}}
 }
+
+func (m *memAutonomy) MemberTask(_ context.Context, id string) (*domain.Hold, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if h, ok := m.members[id]; ok {
+		return &h, nil
+	}
+	return nil, nil
+}
+
+func (m *memAutonomy) SetMemberTask(_ context.Context, id string, h domain.Hold) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.members[id] = h
+	return nil
+}
+
+func (m *memAutonomy) MemberTasks(_ context.Context, ids []string) (map[string]domain.Hold, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]domain.Hold{}
+	for _, id := range ids {
+		if h, ok := m.members[id]; ok {
+			out[id] = h
+		}
+	}
+	return out, nil
+}
+
+func (m *memAutonomy) MemberPermit(_ context.Context, id string) (*domain.Hold, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.permits[id], nil
+}
+
+func (m *memAutonomy) SetMemberPermit(_ context.Context, id string, h *domain.Hold) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.permits[id] = h
+	return nil
+}
+
+// starters are the accounts' standings by user id.
+type starters map[string]StarterRef
+
+func (s starters) Starter(_ context.Context, _, id string) (StarterRef, error) { return s[id], nil }
 
 func (m *memAutonomy) Autonomy(_ context.Context, id string) (domain.ProjectAutonomy, error) {
 	m.mu.Lock()

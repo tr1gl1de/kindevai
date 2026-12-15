@@ -18,8 +18,8 @@ import (
 // ErrIssueTaskActive: the card's task is still running; a second run is refused (HTTP 409).
 var ErrIssueTaskActive = errors.New("the card's task is still active")
 
-// LocalIssueRun asks to start the agent for a local card. The tracker context authorised the request (Owner or
-// project admin, decision §12-7) and checked its blocked-by gate; the workflow keeps its own planner checks.
+// LocalIssueRun asks to start the agent for a local card. The tracker context authorised the request (the projects context's
+// CanStartAgent) and checked its blocked-by gate; the workflow keeps its own planner checks.
 type LocalIssueRun struct {
 	ProjectID string
 	IssueID   string // tracker_issues.id
@@ -49,7 +49,7 @@ func (s *Service) StartForLocalIssue(ctx context.Context, r LocalIssueRun) (stri
 		case errors.Is(err, domain.ErrNotFound):
 		case err != nil:
 			return err
-		case t.State == domain.TaskFailed:
+		case t.State == domain.TaskFailed && s.mayWork(ctx, r.Principal, t) == nil:
 			taskID, retry = t.ID, true
 			if t.Repository == r.Repository {
 				return nil
@@ -136,6 +136,24 @@ func (s *Service) LocalIssueTasks(ctx context.Context, issueIDs []string) (map[s
 		for _, t := range tasks {
 			out[t.LocalIssueID] = LocalIssueTask{TaskID: t.ID, State: t.State, BlockReason: t.BlockReason,
 				BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
+		}
+	}
+	return out, nil
+}
+
+// maxIssueTasks bounds YouTrackIssueTasks: the newest tasks of a project.
+const maxIssueTasks = 5000
+
+// YouTrackIssueTasks returns the newest task of each of the project's YouTrack issues that has one, by issue id (KIN-378).
+func (s *Service) YouTrackIssueTasks(ctx context.Context, projectID string) (map[string]LocalIssueTask, error) {
+	tasks, err := s.Repo.ListTasks(ctx, TaskFilter{ProjectIDs: []string{projectID}, OfYouTrack: true}, maxIssueTasks)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]LocalIssueTask, len(tasks))
+	for _, t := range tasks {
+		if _, newer := out[t.YouTrackIssue]; !newer {
+			out[t.YouTrackIssue] = LocalIssueTask{TaskID: t.ID, State: t.State, BlockReason: t.BlockReason, BlockedAt: t.BlockedAt, UpdatedAt: t.UpdatedAt}
 		}
 	}
 	return out, nil

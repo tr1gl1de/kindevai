@@ -6,6 +6,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
 	trackerapp "github.com/tr1gl1de/kindevai/internal/tracker/app"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 	workflow "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -17,7 +18,7 @@ func TestTaskFromTheTasksPageIsOnTheBoard(t *testing.T) {
 	ctx := t.Context()
 	var board trackerhttp.BoardView
 	for i, title := range []string{"Show a receipt link", "Show a receipt link"} { // the same title is another task
-		task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, "p1", title, "")
+		task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: title})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,7 +38,7 @@ func TestTaskFromTheTasksPageIsOnTheBoard(t *testing.T) {
 	}
 
 	// Plan with AI on the task's page moves the card, as a run from the card does.
-	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", "")
+	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,17 +64,17 @@ func TestTaskFromTheTasksPageWithoutACard(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := e.cp.wf.CreateTaskAs(ctx, ownerP, "p1", "two\nlines", ""); err == nil {
+	if _, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "two\nlines"}); err == nil {
 		t.Fatal("a task with a broken title was created")
 	}
-	if _, err := e.cp.wf.CreateTaskAs(ctx, auth.Principal{UserID: "nobody", Login: "nobody"}, "p1", "Not mine", ""); err == nil {
+	if _, err := e.cp.wf.CreateTaskAs(ctx, auth.Principal{UserID: "nobody", Login: "nobody"}, workflowapp.ManualTask{ProjectID: "p1", Title: "Not mine"}); err == nil {
 		t.Fatal("a stranger created a task")
 	}
 	e.column(t, "todo") // the board exists
 	if _, err := e.cp.inst.DB.ExecContext(ctx, "UPDATE tracker_settings SET provider = 'youtrack' WHERE project_id = 'p1'"); err != nil {
 		t.Fatal(err)
 	}
-	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Ad hoc", "")
+	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Ad hoc"})
 	if err != nil || !task.Issue().IsZero() {
 		t.Fatalf("task %+v (%v), want one without a card", task, err)
 	}
@@ -93,7 +94,7 @@ func TestTaskAndCardNameARepository(t *testing.T) {
 		t.Fatalf("repositories to choose from: %v %v", choices, err)
 	}
 	repo := choices[0].Name
-	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, "p1", "Add a login endpoint", repo)
+	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Add a login endpoint", Repository: repo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,5 +121,21 @@ func TestTaskAndCardNameARepository(t *testing.T) {
 	e.call(t, ownerP, "POST", "/api/issues/"+card.Key+"/run", trackerhttp.RunIssueRequest{}, 200, &run)
 	if got, err := e.cp.wf.Task(ctx, run.TaskID); err != nil || got.Repository != repo {
 		t.Fatalf("task of the card: %+v %v", got, err)
+	}
+}
+
+// KIN-369: what a person writes for a new task is the card's description, and the task shows it before there is a plan.
+func TestTaskFromTheTasksPageKeepsItsTextOnTheCard(t *testing.T) {
+	t.Parallel()
+	e := newAcceptanceEnv(t, 0)
+	ctx := t.Context()
+	task, err := e.cp.wf.CreateTaskAs(ctx, ownerP, workflowapp.ManualTask{ProjectID: "p1", Title: "Show a receipt link", Description: wanted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card trackerhttp.IssueView
+	e.call(t, ownerP, "GET", "/api/issues/"+task.Issue().Key, nil, 200, &card)
+	if d := e.cp.detail(t, task.ID); card.Description != wanted || d.Description != wanted || d.Task.State != workflow.TaskCreated || d.CanAddFiles {
+		t.Fatalf("card %q, task %q in %s", card.Description, d.Description, d.Task.State)
 	}
 }

@@ -163,6 +163,7 @@ type Service struct {
 	// tells the settings page about the project's repositories and tracker.
 	Autonomy AutonomyStore
 	Facts    ProjectFacts
+	Starters Starters // who starts tasks (KIN-384); required with Autonomy
 	Now      func() time.Time
 	NewID    func() string
 }
@@ -355,9 +356,16 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 		return fmt.Errorf("loading approvals: %w", err)
 	}
 	for _, a := range all {
-		if a.Scope == domain.ScopeIntegrateDev && a.State == domain.StatePending && a.Revision == ev.Revision {
-			return s.notify(ctx, a)
+		if a.Scope != domain.ScopeIntegrateDev || a.State != domain.StatePending || a.Revision != ev.Revision {
+			continue
 		}
+		if a.Reason == domain.ReasonConflictResolved { // KIN-389: told, but it is no answer about the plan's merge
+			if err := s.notify(ctx, a); err != nil {
+				return err
+			}
+			continue
+		}
+		return s.notify(ctx, a)
 	}
 	if ownerAnswer(all, ev, domain.ScopeIntegrateDev) != "" {
 		return nil
@@ -488,6 +496,7 @@ type ListQuery struct {
 type ListItem struct {
 	domain.Approval
 	ProjectName string
+	Member      string // the login of the member who started the task (KIN-384), "" for others' tasks
 }
 
 // MaxList bounds one list response.
@@ -511,9 +520,19 @@ func (s *Service) List(ctx context.Context, p auth.Principal, q ListQuery) ([]Li
 	if err != nil {
 		return nil, fmt.Errorf("listing approvals: %w", err)
 	}
+	members := map[string]domain.Hold{}
+	if s.Autonomy != nil {
+		ids := make([]string, 0, len(as))
+		for _, a := range as {
+			ids = append(ids, a.TaskID)
+		}
+		if members, err = s.Autonomy.MemberTasks(ctx, ids); err != nil {
+			return nil, fmt.Errorf("loading who started the tasks: %w", err)
+		}
+	}
 	out := make([]ListItem, 0, len(as))
 	for _, a := range as {
-		out = append(out, ListItem{Approval: a, ProjectName: vis[a.ProjectID].Name})
+		out = append(out, ListItem{Approval: a, ProjectName: vis[a.ProjectID].Name, Member: members[a.TaskID].By})
 	}
 	return out, nil
 }
@@ -535,6 +554,7 @@ type Detail struct {
 	Changes     []domain.Change
 	Related     []domain.Approval
 	CanDecide   bool
+	Member      string // the login of the member who started the task (KIN-384), "" for others' tasks
 }
 
 // Get returns an approval p may see (domain.ErrNotFound otherwise).
@@ -571,6 +591,15 @@ func (s *Service) Get(ctx context.Context, p auth.Principal, id string) (Detail,
 	}
 	if d.Related, err = s.Repo.ForTask(ctx, a.TaskID); err != nil {
 		return Detail{}, err
+	}
+	if s.Autonomy != nil {
+		m, err := s.Autonomy.MemberTask(ctx, a.TaskID)
+		if err != nil {
+			return Detail{}, err
+		}
+		if m != nil {
+			d.Member = m.By
+		}
 	}
 	return d, nil
 }

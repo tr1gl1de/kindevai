@@ -116,11 +116,11 @@ func TestLinkingYouTrackSwitchesTheTracker(t *testing.T) {
 	e := newEnv(t)
 	tr := &trackers{local: map[string]bool{"p1": true}, active: true}
 	e.svc.Trackers = tr
-	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN"); !errors.Is(err, domain.ErrActiveTasks) {
+	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN", ""); !errors.Is(err, domain.ErrActiveTasks) {
 		t.Fatalf("link with active tasks: %v", err)
 	}
 	tr.active = false
-	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN"); err != nil {
+	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
 	if len(tr.used) != 1 || tr.local["p1"] {
@@ -129,7 +129,7 @@ func TestLinkingYouTrackSwitchesTheTracker(t *testing.T) {
 	// Saving the same link, or unlinking, leaves the choice of the tracker alone.
 	tr.local["p1"] = true
 	for _, sn := range []string{"KIN", ""} {
-		if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", sn); err != nil {
+		if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", sn, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

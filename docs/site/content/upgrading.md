@@ -1,3 +1,6 @@
+---
+icon: kindevai/maintenance
+---
 # Updating and backups
 
 Update in this order: **backup → panel → machines**. The panel and the machines should have the same version.
@@ -90,13 +93,19 @@ Several machines? The button **Update outdated runners** in the list updates all
 curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- runner --upgrade
 ```
 
-## 4. After the update from v0.3 { #from-v0-3 }
+## 4. After the update from v0.4 { #from-v0-4 }
+
+Members keep the rights they had, and the home page asks you once whether they may [start agents](autonomy.md#members). If
+members already started them with the tag in YouTrack, such tasks, unfinished ones too, now wait for your approval before
+work begins and before the merge.
+
+## 5. After the update from v0.3 { #from-v0-3 }
 
 Nothing starts to act by itself, and there is nothing you must do. If agents should
 [read the other repositories of a project](security.md#read-access), first update its machines, then allow it on the project's tab
 **Repositories & YouTrack**. It stays off until you do.
 
-## 5. After the update from v0.2 { #from-v0-2 }
+## 6. After the update from v0.2 { #from-v0-2 }
 
 Nothing stops working and nothing starts to act by itself. Three things are worth a minute:
 

@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import { CHECK_POLL_MS, integrationsKey, repositoryChoicesKey } from "./queries";
 import { trackerSettingsKey } from "../tracker/settings/api";
 import type {
+  BoardAccess,
   GHRepository,
   GitHubApp,
   GitHubManifest,
@@ -191,10 +192,11 @@ export function useRefreshYouTrackProjects() {
 export function useBindYouTrackProject(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (shortName: string) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, { shortName }),
+    mutationFn: (req: { shortName: string; boardAccess?: BoardAccess }) => api<ProjectIntegrations>("PUT", `${projectPath(id)}/integrations/youtrack`, req),
     onSuccess: (pi) => {
       qc.setQueryData(keys.project(id), pi);
       void qc.invalidateQueries({ queryKey: youtrackProjectsKey }); // which projects are taken
+      void qc.invalidateQueries({ queryKey: ["youtrack-issues", id] });
       // KIN-248: a new link makes YouTrack the project's tracker; the intake status shows the link.
       return Promise.all([qc.invalidateQueries({ queryKey: trackerSettingsKey(id) }), qc.invalidateQueries({ queryKey: ["integrations", "intake", "project", id] })]);
     },

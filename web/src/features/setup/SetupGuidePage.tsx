@@ -7,7 +7,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
-import { doneIcon } from "../../ui/icons";
+import { boardIcon, doneIcon } from "../../ui/icons";
 import { Kibi } from "../../ui/Kibi";
 import { DURATION, play } from "../../ui/motion/motion";
 import { useNotify } from "../../ui/notify";
@@ -267,6 +267,7 @@ function AllSet({ guide }: { guide: SetupGuide }) {
         </ExternalLink>
       )}
       <Link className={buttonClass(task ? "secondary" : "primary")} to="/board">
+        <Icon of={boardIcon} />
         {t("setupGuide.toBoard")}
       </Link>
     </div>

@@ -259,6 +259,19 @@ func (a access) CanManageAI(_ context.Context, projectID, userID string) (bool, 
 	return slices.Contains(a[userID], projectID+":admin"), nil
 }
 
+// CanStartAgent: the admins, and "<project>:starter".
+func (a access) CanStartAgent(_ context.Context, projectID, userID string) (bool, error) {
+	return slices.Contains(a[userID], projectID+":admin") || slices.Contains(a[userID], projectID+":starter"), nil
+}
+
+// CanStartByTag: everybody who may start AI, but for "<project>:off".
+func (a access) CanStartByTag(ctx context.Context, projectID, userID string) (bool, error) {
+	if slices.Contains(a[userID], projectID+":off") {
+		return false, nil
+	}
+	return a.CanRunAI(ctx, projectID, userID)
+}
+
 type users map[string]app.UserRef // by id
 
 func (u users) ByLogin(_ context.Context, login string) (app.UserRef, error) {
@@ -501,7 +514,7 @@ func newIntakeEnv(t *testing.T) *intakeEnv {
 	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, "https://yt.example.com", ytToken); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN"); err != nil {
+	if _, err := e.svc.BindYouTrackProject(t.Context(), owner, "p1", "KIN", ""); err != nil {
 		t.Fatal(err)
 	}
 	e.istore.links["jdoe"] = domain.UserLink{YouTrackLogin: "jdoe", UserID: alice}

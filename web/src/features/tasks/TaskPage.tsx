@@ -7,6 +7,7 @@ import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
+import { activityIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { StateBadge } from "../approvals/badges";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
@@ -20,7 +21,10 @@ import { ReviewSection } from "./ReviewSection";
 import { PullRequestsSection, taskCIHash } from "./PullRequestsSection";
 import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
+import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
+import { WhatWasDone } from "./WhatWasDone";
+import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
 import { AgentTimeValue, CalendarValue, StepStateBadge } from "./badges";
@@ -94,7 +98,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // one step, so the tabs below never jump.
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
-  const repositories = useRepositoryChoices(d.canManage && !d.revision ? task.projectId : "");
+  const repositories = useRepositoryChoices(canWork(d) && !d.revision ? task.projectId : "");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
@@ -111,17 +115,20 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
+      <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
+      <WhatWasDone d={d} />
       <Tabs
         label={t("taskPage.sections")}
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
-          { id: "plan", label: t("tasks.planTitle"), content: <PlanSection d={d} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          { id: "plan", label: t("tasks.planTitle"), icon: planIcon, content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
             label: t("tasks.stepsTitle"),
+            icon: stepsIcon,
             content: (
               <>
                 <PullRequestsSection prs={d.pullRequests ?? []} />
@@ -132,6 +139,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           {
             id: "details",
             label: t("tasks.details"),
+            icon: infoIcon,
             content: <DetailsTab d={d} projectName={projectName} />,
           },
         ]}

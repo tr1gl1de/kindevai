@@ -1,0 +1,39 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../api/client";
+
+/** KIN-398: a message to the agent while the task works, and the attempt that read it (null: the next one reads it). */
+export interface AgentNote {
+  id: string;
+  author: string;
+  /** Untrusted: render as text. */
+  text: string;
+  createdAt: string;
+  read: { stepId: string; stepTitle: string; attempt: number; at: string } | null;
+}
+
+export interface AgentNotes {
+  notes: AgentNote[];
+  canWrite: boolean;
+  maxMessageChars: number;
+}
+
+const key = (taskId: string) => ["tasks", taskId, "notes"] as const;
+const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/notes`;
+
+/** The notes; asked again every 15 s while the task works (`live`), so "read" follows the agent. */
+export function useAgentNotes(taskId: string, live: boolean) {
+  return useQuery({
+    queryKey: key(taskId),
+    queryFn: ({ signal }) => api<AgentNotes>("GET", path(taskId), undefined, signal),
+    refetchInterval: live ? 15_000 : false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function usePostAgentNote(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api<AgentNote>("POST", path(taskId), { text }),
+    onSettled: () => qc.invalidateQueries({ queryKey: key(taskId) }),
+  });
+}

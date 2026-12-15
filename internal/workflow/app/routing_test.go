@@ -61,7 +61,7 @@ func newRoutedEnv() (schedEnv, *fakeRouter) {
 }
 
 func cliRunner(id string, tools ...string) Candidate {
-	return Candidate{ID: id, Tools: append([]string{"git"}, tools...), DiskHeavyAllowed: true}
+	return Candidate{ID: id, Tools: append([]string{"git"}, tools...), DiskHeavyAllowed: true, Merges: true}
 }
 
 func (d *fakeDispatcher) takeAssigned() []Assignment {

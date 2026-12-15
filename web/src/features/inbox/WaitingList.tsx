@@ -2,8 +2,10 @@ import { Fragment, useCallback, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Alert, Approval, Blocker } from "../../api/types";
-import { LevelBadge, ToneIcon, type Tone } from "../../ui/Badge";
+import { LevelBadge, type Tone } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
+import { Icon, type IconNode } from "../../ui/Icon";
+import { blockedIcon, decisionsIcon, errorIcon } from "../../ui/icons";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { NameText } from "../../ui/CliText";
 import { FormAlert } from "../../ui/feedback";
@@ -61,7 +63,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
 }
 
 /** What the entries say of their task: an approval and a blocker name it, an alert may. */
-function taskOf({ entries }: WaitingItem) {
+export function taskOf({ entries }: WaitingItem) {
   for (const e of entries) {
     if (e.type === "approval") return { title: e.approval.taskTitle, project: e.approval.projectName, href: `/tasks/${encodeURIComponent(e.approval.taskId)}` };
     if (e.type === "blocker") {
@@ -120,6 +122,7 @@ function Decision({ a, title, ready, owner }: { a: Approval; title?: string; rea
   const decide = ready && owner;
   return (
     <Row
+      icon={decisionsIcon}
       tone={ready ? "info" : undefined}
       what={
         <>
@@ -129,7 +132,7 @@ function Decision({ a, title, ready, owner }: { a: Approval; title?: string; rea
         </>
       }
       note={!ready ? t("inbox.afterVerification") : a.reason === "scope_exceeded" ? t("approvals.reason_scope_exceeded") : undefined}
-      facts={[t("inbox.kind_approval"), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
+      facts={[t("inbox.kind_approval"), ...(a.startedByMember ? [t("approvals.startedByMember", { member: a.startedByMember })] : []), t("inbox.revision", { number: a.planRevision }), <RelativeTime key="at" iso={a.requestedAt} />]}
       action={
         <Link to={`/approvals/${encodeURIComponent(a.id)}`} className={buttonClass(decide ? "secondary" : "ghost")}>
           {t(decide ? "blockers.decide" : "inbox.open")} <span className="visually-hidden">{t("inbox.requestOf", { request, title: a.taskTitle })}</span>
@@ -143,6 +146,7 @@ function Blocked({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   return (
     <Row
+      icon={blockedIcon}
       tone="warning"
       what={<strong>{t(`blockers.kind_${b.kind}`)}</strong>}
       note={t(`blockers.action_${b.action}`)}
@@ -170,6 +174,7 @@ function Failure({ a, titled, tools }: { a: Alert; titled: boolean; tools: Alert
   return (
     <>
       <Row
+        icon={errorIcon}
         tone={SEVERITY_TONE[a.severity]}
         what={
           titled && (
@@ -196,7 +201,9 @@ function Severity({ a }: { a: Alert }) {
 }
 
 /** One thing that waits: what it is, what to do, a line of facts and the way to deal with it. */
-function Row({ tone, what, note, facts, action }: {
+function Row({ icon, tone, what, note, facts, action }: {
+  /** The kind of thing, as on its tab (InboxLayout). */
+  icon: IconNode;
   tone?: Exclude<Tone, "neutral">;
   what: ReactNode;
   note?: string;
@@ -205,7 +212,7 @@ function Row({ tone, what, note, facts, action }: {
 }) {
   return (
     <div className="inbox-row">
-      <div className="inbox-icon">{tone && <ToneIcon tone={tone} className="inbox-tone" />}</div>
+      <div className="inbox-icon"><Icon of={icon} tone={tone} className="inbox-tone" /></div>
       <div className="item">
         {what && <p className="row inbox-what">{what}</p>}
         {note && <p>{note}</p>}

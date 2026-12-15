@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +47,25 @@ type AgentRoute struct {
 	NearLimit func(runnerID, agent string) bool
 }
 
+// prefer puts the CLI a person chose for the task first (KIN-379). A choice the chain does not permit changes nothing: the
+// Owner's switches and role bindings decide what may run.
+func (r AgentRoute) prefer(agent string) AgentRoute {
+	if agent == "" || len(r.Chain) < 2 {
+		return r
+	}
+	r.Chain = slices.Clone(r.Chain)
+	slices.SortStableFunc(r.Chain, func(a, b domain.AgentChoice) int {
+		switch {
+		case a.Agent == agent && b.Agent != agent:
+			return -1
+		case a.Agent != agent && b.Agent == agent:
+			return 1
+		}
+		return 0
+	})
+	return r
+}
+
 // AgentMock is the agent of mock plans (the mock adapter, no AI): they are never routed.
 const AgentMock = "mock"
 
@@ -77,7 +97,8 @@ type Assignment struct {
 	// BranchHead is the published head of the step's work branch for a CI fix round's implementer (KIN-106): the
 	// runner continues from it even when it does not hold the branch (the runner that did was lost).
 	BranchHead string
-	// Attachments are the files of the plan chat message a turn answers (KIN-124): the runner downloads them.
+	// Attachments are the files the attempt gets (the runner downloads them): those of the plan chat message a turn answers
+	// (KIN-124), or the task's (KIN-250, KIN-368).
 	Attachments []domain.Attachment
 	// ForbiddenFiles are every plan chat attachment of the task (KIN-229; purged ones too): a publish attempt's
 	// runner refuses to push work that contains a copy of one.
@@ -85,6 +106,10 @@ type Assignment struct {
 	// Reads are other repositories of the project the attempt's AI CLI may read (KIN-329): names only, the credentials are
 	// issued right before sending, if the Owner's switch is still on.
 	Reads []string
+	// Merge: a conflict resolution's implementer merges the head of the integration branch into its work branch first
+	// (KIN-389); Timeout bounds its CLI (0: the runner's default).
+	Merge   bool
+	Timeout time.Duration
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -111,6 +136,11 @@ func (s *Service) attachmentDigests(ctx context.Context, t domain.Task) ([]FileD
 		for _, list := range byMessage {
 			all = append(all, list...)
 		}
+		own, err := s.Attachments.TaskFiles(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("files of %s: %w", taskID, err)
+		}
+		all = append(all, own...)
 	}
 	slices.SortFunc(all, func(a, b domain.Attachment) int {
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
@@ -305,6 +335,10 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			return err
 		}
 		now := s.now()
+		req, err := s.planRequest(ctx, t)
+		if err != nil {
+			return err
+		}
 		before := e.Clone()
 		why := map[string]domain.Reason{}
 		routes := map[[2]string]AgentRoute{} // role, author → route, read once per pass
@@ -314,7 +348,11 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				continue
 			}
 			ps := caps[st.Key]
-			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t.ProjectID, ps, st, cands, held)
+			stepCands := cands
+			if st.MergesBase() { // KIN-389: only a runner that merges the integration branch resolves a conflict
+				stepCands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return !c.Merges })
+			}
+			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held)
 			if err != nil {
 				return err
 			}
@@ -355,7 +393,10 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads)
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req)
+			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
+				return err
+			}
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -407,7 +448,7 @@ func noRunner(cands []Candidate, caps []string, held map[string]int) domain.Reas
 // route picks the runner and AI CLI for a step (KIN-33). Unrouted (mock plans, or no router configured) it is a
 // plain runner pick; routed, the permitted chain of the step's role decides, and the reason says why nothing fits.
 func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]AgentRoute, e *domain.Execution,
-	projectID string, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
+	t domain.Task, ps domain.PlanStep, st *domain.Step, cands []Candidate, held map[string]int) (Candidate, domain.AgentChoice, domain.Reason, bool, error) {
 	if st.PinnedRunner != "" {
 		// The step's work branch lives in this runner's repository cache: its review and fix rounds run there only.
 		cands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return c.ID != st.PinnedRunner })
@@ -433,10 +474,13 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 	r, cached := routes[key]
 	if !cached {
 		var err error
-		if r, err = s.Agents.Route(ctx, projectID, key[0], key[1]); err != nil {
+		if r, err = s.Agents.Route(ctx, t.ProjectID, key[0], key[1]); err != nil {
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{}, false, fmt.Errorf("routing step %s: %w", ps.Key, err)
 		}
 		routes[key] = r
+	}
+	if key[0] != domain.StepRoleReviewer { // the review stays independent of the choice
+		r = r.prefer(t.Agent)
 	}
 	if len(r.Chain) == 0 {
 		detail := r.Blocked
@@ -507,7 +551,7 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // implementer's prompt (plan step, test command, fix feedback) or the reviewer's (the work base..head, the runner's
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
-	choice domain.AgentChoice, fence int64, mayRead bool) Assignment {
+	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest) Assignment {
 	earlier := e.EarlierSteps(plan, ps)
 	var others []string
 	if mayRead {
@@ -516,7 +560,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, earlier, reads), Reads: others}
+		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads, req.Notes...), Reads: others}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:
@@ -528,11 +572,18 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		a.Role, a.DiffBase, a.DiffHead = domain.StepRoleReviewer, impl.BaseSHA, impl.HeadSHA
 		a.Prompt = domain.ReviewPrompt(domain.ReviewInput{Task: t, Plan: plan, Step: ps,
 			Handoff: domain.ParseHandoff(impl.Report.Result), Files: impl.Files, Tests: impl.Tests, BaseSHA: impl.BaseSHA,
-			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads})
+			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
+		if st.Resolving { // KIN-389
+			a.Prompt += domain.ConflictReviewNote
+		}
 	default:
-		a.TestCommand, a.BranchHead = st.TestCommand, st.PublishedHead()
+		a.TestCommand, a.BranchHead, a.Attachments = st.TestCommand, st.PublishedHead(), req.Files
+		if st.MergesBase() { // KIN-389
+			a.Merge, a.Timeout = true, domain.ConflictTimeout
+		}
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
-			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads})
+			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files),
+			Notes: req.Notes})
 	}
 	return a
 }
@@ -546,7 +597,10 @@ func executionEqual(a, b domain.Execution) bool {
 		if x.State != y.State || x.Fence != y.Fence || x.WaitReason != y.WaitReason || x.RunnerID != y.RunnerID ||
 			x.Agent != y.Agent || x.Model != y.Model || x.Review != y.Review || x.Phase != y.Phase || x.Round != y.Round ||
 			x.PinnedRunner != y.PinnedRunner || x.TestCommand != y.TestCommand || x.AttemptBase != y.AttemptBase ||
-			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback {
+			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback || x.ConflictRound != y.ConflictRound ||
+			x.Resolving != y.Resolving || x.ResolveFrom != y.ResolveFrom || !slices.Equal(x.Conflicts, y.Conflicts) ||
+			x.ConflictStop != y.ConflictStop || x.ConflictAllowed != y.ConflictAllowed || x.ConflictBeyond != y.ConflictBeyond ||
+			!reflect.DeepEqual(x.Resolved, y.Resolved) {
 			return false
 		}
 	}

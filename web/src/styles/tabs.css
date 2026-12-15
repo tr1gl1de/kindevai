@@ -31,18 +31,22 @@
   padding: var(--space-8) var(--space-16);
   min-height: var(--tap);
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
   cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-enter),
     border-color var(--motion-fast) var(--ease-enter);
+}
+.tab > svg {
+  flex: none;
 }
 .tab:hover {
   color: var(--text);
 }
 /* KIN-247: views of one menu entry that are pages of their own: links that look like tabs. */
 a.tab {
-  display: inline-flex;
-  align-items: center;
   text-decoration: none;
 }
 .tab[aria-current="page"],
@@ -59,15 +63,26 @@ a.tab {
   position: relative; /* holds the counters' hidden text, so it scrolls with its tab and not the page */
   margin-bottom: var(--space-24);
 }
-.section-tabs .nav-count {
-  margin-inline-start: var(--space-8);
-}
+/* KIN-375: on a phone the icon stands over its word, as in the tab bar, so a row holds as many tabs as it did without icons. */
 @media (max-width: 600px) {
+  .tab {
+    position: relative;
+    flex-direction: column;
+    gap: 0;
+  }
+  .tab > .nav-count {
+    position: absolute;
+    top: var(--space-8);
+    left: calc(50% + var(--space-4)); /* and the badge's own margin */
+  }
   .section-tabs {
     gap: 0;
     margin-bottom: var(--space-16);
   }
   .section-tabs .tab {
+    flex: 1 0 auto;
+    min-width: 88px; /* room for a counter of two digits beside the icon */
+    overflow: clip; /* its text for a screen reader is a pixel wider */
     padding-inline: var(--space-8);
     font-size: var(--size-compact);
     line-height: var(--leading-compact);

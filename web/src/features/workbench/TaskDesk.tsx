@@ -1,18 +1,27 @@
-import { Suspense, useId, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
+import { useMediaQuery } from "../../ui/useMediaQuery";
+import { useTelegramLaunch } from "../telegram/TelegramContext";
+import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { TaskAutonomy } from "../autonomy/TaskAutonomy";
+import { MergeTogether } from "../tasks/MergeTogether";
+import { taskCIHash } from "../tasks/PullRequestsSection";
 import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
-import type { Approval, TaskDetail } from "../../api/types";
+import type { Approval, PullRequest, TaskDetail } from "../../api/types";
+import { Button, buttonClass } from "../../ui/Button";
+import { plainText } from "../planDiscussion/plainText";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { ApprovalDecision } from "../approvals/ApprovalDecision";
-import { useApprovalReview } from "../approvals/useApprovalReview";
+import { subject } from "../approvals/ApprovalDecision";
+import { useApproval } from "../approvals/api";
+import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
@@ -32,11 +41,15 @@ const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "Runne
  * file names at most as a folded list with a count; the pull request on GitHub is one link away. The conversation with
  * the agent is the right panel's (KIN-394). The classic page stays at the same address until the shell is switched on.
  */
-export function TaskDesk({ isOwner, talkScreen = false }: { isOwner: boolean; talkScreen?: boolean }) {
+export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
   const { hash } = useLocation();
+  // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const telegram = useTelegramLaunch() !== null;
+  const talkScreen = !wide || telegram;
   const back = { to: "/tasks", label: t("tasks.back") };
   // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
   if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;
@@ -68,20 +81,27 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // point at another request than the one on the screen.
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
+  // The first screen (KIN-399): what is needed from the person, then what was done; the facts, the other actions and the
+  // rest below.
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
-        decisionBelow={!!decision} />
-      {unknown && (
-        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
-      )}
-      {decision && <Decision id={decision.id} />}
-      {talkScreen && (
-        <p>
-          <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className="tap-link">{t("workbench.talkOpen")}</Link>
-        </p>
-      )}
-      <WhatWasDone d={d} />
+        decision={decision && <Decision a={decision} />}
+        summary={
+          <>
+            {unknown && (
+              <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
+            )}
+            {talkScreen && (
+              <p>
+                <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className={buttonClass("secondary")}>{t("workbench.talkOpen")}</Link>
+              </p>
+            )}
+            <WhatWasDone d={d} pullRequests={false} />
+            <PullRequests prs={(d.pullRequests ?? []).filter((p) => p.current !== false)} />
+          </>
+        } />
+      <TaskAutonomy taskId={task.id} state={task.state} />
       <TaskRequest d={d} />
       <Folded title={t("workbench.deskPlan")}>
         <Plan d={d} />
@@ -109,28 +129,80 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           </Suspense>
         </ChunkErrorBoundary>
       </Folded>
+      {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
+      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
     </div>
   );
 }
 
-/** The request that waits, as the approval page draws its decision; the evidence is one link away. */
-function Decision({ id }: { id: string }) {
+/**
+ * The change on GitHub, in words (KIN-399): each pull request as a link with its CI and merge marks, whether all of them
+ * merge together; no branches, commits or GitHub's own sentences. A CI blocker's link (#ci) lands here.
+ */
+function PullRequests({ prs }: { prs: PullRequest[] }) {
   const { t } = useTranslation();
-  const { query, review, loading } = useApprovalReview(id);
-  const href = `/approvals/${encodeURIComponent(id)}`;
-  if (loading || query.isPending) return <Skeleton variant="card" />;
-  if (!review) return <ErrorState title={t("workbench.deskDecisionFailed")} message={errorMessage(t, query.error)} onRetry={() => void query.refetch()} />;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const toCI = useLocation().hash === taskCIHash && prs.length > 0;
+  useEffect(() => {
+    if (!toCI) return;
+    heading.current?.scrollIntoView?.({ block: "start" });
+    heading.current?.focus({ preventScroll: true });
+  }, [toCI]);
+  if (prs.length === 0) return null;
   return (
-    <div className="stack">
-      <ApprovalDecision review={review} onShowChanges={() => document.getElementById(href)?.focus()} />
-      <p>
-        <Link id={href} to={href}>{t("workbench.deskWholeRequest")}</Link>
-      </p>
-    </div>
+    <section id={taskCIHash.slice(1)} aria-labelledby="desk-prs" className="section">
+      <h2 id="desk-prs" ref={heading} tabIndex={-1}>{t("tasks.prsTitle")}</h2>
+      <MergeTogether prs={prs} />
+      <ul className="plain-list stack">
+        {prs.map((p) => (
+          <li key={`${p.repository} ${p.branch}`} className="row">
+            {p.url && p.number ? (
+              <ExternalLink href={p.url}>{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
+            ) : (
+              <strong>{p.repository}</strong>
+            )}
+            <PrBadges p={p} />
+            {p.state === "open" && (p.ciRound ?? 0) > 0 && <span className="muted">{t("tasks.ciRound", { n: p.ciRound ?? 0, max: p.ciMaxRounds ?? 0 })}</span>}
+            {p.mergeWaitsForOthers && <span className="muted">{t("tasks.mergeWaitsForOthers")}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-/** A folded part, named by its summary: a heading inside a summary is lost to some screen readers. */
+/**
+ * The request that waits, first on the page (KIN-399): what is decided, in a sentence, and how risky it is, with the one
+ * main button to the request itself. The decision is taken there, where everything it allows is shown in full (KIN-370).
+ */
+function Decision({ a }: { a: Approval }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const q = useApproval(a.id);
+  const href = `/approvals/${encodeURIComponent(a.id)}`;
+  return (
+    <section className="card wb-decision" aria-labelledby={id}>
+      <h2 id={id}>{t(`approvals.subject_${subject(a)}`, { number: a.planRevision })}</h2>
+      {q.data ? (
+        <p className="wb-plan-summary">{plainText(q.data.revision.plan.summary, t("planDiscussion.codeLeftOut"))}</p>
+      ) : q.isPending ? (
+        <Skeleton />
+      ) : (
+        <p className="muted small">
+          {t("workbench.deskSummaryFailed")}{" "}
+          <Button size="sm" variant="ghost" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+        </p>
+      )}
+      <p>
+        <RiskBadge risk={a.risk} /> {t(`approvals.risk_${a.risk}`)}
+      </p>
+      <p>
+        <Link to={href} className={buttonClass("primary")}>{t("workbench.deskDecide")}</Link>
+      </p>
+    </section>
+  );
+}
+
 function Folded({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -165,12 +237,11 @@ function Plan({ d }: { d: TaskDetail }) {
   );
 }
 
-/** What was checked, as results only: tests, the second agent's verdict with a count, CI and the pull requests. */
+/** What was checked, as results only: tests and the second agent's verdict with a count (the pull requests stand above). */
 function Checks({ d }: { d: TaskDetail }) {
   const { t } = useTranslation();
   const steps = (d.execution?.steps ?? []).filter((s) => s.review?.handoff || s.review?.verdict);
-  const prs = (d.pullRequests ?? []).filter((p) => p.current !== false);
-  if (steps.length === 0 && prs.length === 0) return <p className="muted">{t("workbench.deskNoChecks")}</p>;
+  if (steps.length === 0) return <p className="muted">{t("workbench.deskNoChecks")}</p>;
   return (
     <>
       {steps.length > 0 && (
@@ -187,20 +258,6 @@ function Checks({ d }: { d: TaskDetail }) {
                   )}
                 </>
               )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {prs.length > 0 && (
-        <ul className="plain-list stack">
-          {prs.map((p) => (
-            <li key={`${p.repository} ${p.branch}`} className="row">
-              {p.url && p.number ? (
-                <ExternalLink href={p.url}>{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
-              ) : (
-                <strong>{p.repository}</strong>
-              )}
-              <PrBadges p={p} />
             </li>
           ))}
         </ul>

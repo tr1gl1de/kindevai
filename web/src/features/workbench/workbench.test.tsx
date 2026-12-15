@@ -50,7 +50,8 @@ describe("workbench (KIN-391)", () => {
     expect(within(tabs).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
-    expect(screen.getByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
+    expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
     expect(localStorage.getItem("kindevai.shell")).toBe("ide");
     await expectAccessible(container);
@@ -100,12 +101,15 @@ describe("workbench (KIN-391)", () => {
     fireEvent.keyDown(window, { key: "1", code: "Digit1", altKey: true });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
     expect(localStorage.getItem(`kindevai.workbench.leftOpen.${owner.id}`)).toBe("false");
-    fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
-    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull());
+    // Away from a task the right panel starts closed: with both folded, Alt+0 opens both.
+    expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
     fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
+    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
   });
 
   it("changes a panel's width with the splitter's keys, within its bounds, and remembers it", async () => {
@@ -130,11 +134,11 @@ describe("workbench (KIN-391)", () => {
     restore = stubViewport(1100);
     signedIn();
     await renderApp("/");
-    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
-    expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "Left panel (Alt+1)" }));
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
+    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
     await act(async () => {});
   });
 
@@ -193,5 +197,21 @@ describe("workbench (KIN-391)", () => {
     const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
     await screen.findByRole("heading", { level: 1 });
     expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Overview"]);
+  });
+
+  it("keeps the frame and the page when the window crosses 1024 px", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    const view = stubViewport(1440);
+    restore = view;
+    signedIn();
+    await renderApp("/");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    act(() => view.resize(390));
+    // The same elements: nothing was mounted again; the side panels give way to the page.
+    expect(screen.getByRole("navigation", { name: "Open tasks" })).toBe(tabs);
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
+    act(() => view.resize(1440));
+    expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
   });
 });

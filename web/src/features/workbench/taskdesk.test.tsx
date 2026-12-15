@@ -90,7 +90,11 @@ describe("task desk (KIN-393)", () => {
     expect(main.querySelector("pre")).toBeNull();
     const checks = within(main).getByRole("region", { name: "Checks" });
     expect(within(checks).getByText("1 remark")).toBeInTheDocument();
-    expect(within(checks).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
+    const prs = within(main).getByRole("region", { name: "Pull requests" });
+    expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
+    // One place each (KIN-399): the pull request in its section, the review in "What was done".
+    expect(within(main).getAllByRole("link", { name: /#7/ })).toHaveLength(1);
+    expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
   });
 
   it("keeps the classic task page without the flag", async () => {

@@ -82,6 +82,16 @@ const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "
 const TelegramWebLoginPage = page(() => import("../features/telegram/TelegramWebLoginPage"), "TelegramWebLoginPage");
 const TelegramSettingsPage = page(() => import("../features/telegram/TelegramSettingsPage"), "TelegramSettingsPage");
 
+/**
+ * The talk as a screen where there is no right panel to hold it (narrower than 1024 px, whatever the frame); where there
+ * is one, its address leads to the task (KIN-395, KIN-399).
+ */
+function TalkRoute({ userId }: { userId: string }) {
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const tg = useTelegramLaunch();
+  return wide && !tg ? <Navigate to=".." relative="path" replace /> : <TalkScreen userId={userId} />;
+}
+
 /** Shown while a page's chunk or the signed-in user loads: a page-shaped skeleton, never a focusable "Loading…". */
 const Waiting = () => (
   <main id="main" className="center">
@@ -120,7 +130,9 @@ function Gate() {
   // KIN-391/395: the hybrid behind its flag. From 1024 px outside Telegram the workbench; on phones and in the Mini App the
   // classic frame with its bottom bar, and the same screens one at a time: list, task, talk.
   const hybrid = useWorkbenchFlag();
-  const desktop = useMediaQuery("(min-width: 1024px)");
+  // The frame is chosen by the width the app opened at, never swapped while it runs: a page that crosses 1024 px (a window
+  // resized, a tablet turned) keeps its state, and each frame lays itself out for any width (KIN-399).
+  const [desktop] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(min-width: 1024px)").matches);
   const target = tg && !startDone ? startTarget(tg.startParam) : null;
 
   // Invitation links are for people without an account: no setup or session checks apply.
@@ -150,9 +162,7 @@ function Gate() {
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   const pageId = boundaryKey(location.pathname);
-  // Crossing 1024 px with the flag on swaps the frame and so remounts the page (a window resized, a tablet turned): the
-  // screens are the same on both sides and keep nothing unsaved but a message being typed. A new person gets their own
-  // remembered panels and tabs (key).
+  // A new person gets their own remembered panels and tabs (key).
   const ide = hybrid && desktop && !tg;
   const Shell = ide ? Workbench : AppShell;
   return (
@@ -170,9 +180,9 @@ function Gate() {
               <Route path="/board" element={<BoardRedirectPage isOwner={me.data.role === "owner"} />} />
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} talkScreen={!ide} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
+              <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
               {/* The workbench has the talk in its right panel: there the address leads to the task. */}
-              {hybrid && <Route path="/tasks/:id/talk" element={ide ? <Navigate to=".." relative="path" replace /> : <TalkScreen userId={me.data.id} />} />}
+              {hybrid && <Route path="/tasks/:id/talk" element={<TalkRoute userId={me.data.id} />} />}
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

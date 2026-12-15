@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 import { Link, useMatch, useNavigate } from "react-router";
 import { BareButton } from "../../ui/Button";
 import { Icon } from "../../ui/Icon";
-import { closeIcon, overviewIcon } from "../../ui/icons";
+import { agentIcon, blockedIcon, closeIcon, decisionsIcon, overviewIcon } from "../../ui/icons";
+import { Menu } from "../../ui/Menu";
+import { useWaiting } from "../inbox/useWaiting";
+import { useAgentQueues } from "../queues/api";
 import { useTask } from "../tasks/queries";
 import { useKept } from "./useKept";
 
@@ -45,6 +48,8 @@ export function OpenTabs({ userId }: { userId: string }) {
     });
   }, [currentId, title, setTabs]);
 
+  const mark = useTabMarks();
+
   const close = (id: string) => {
     const at = tabs.findIndex((x) => x.id === id);
     const rest = tabs.filter((x) => x.id !== id);
@@ -70,6 +75,7 @@ export function OpenTabs({ userId }: { userId: string }) {
           return (
             <li key={x.id} className="wb-tab" data-current={current || undefined}>
               <Link to={`/tasks/${encodeURIComponent(x.id)}`} aria-current={current ? "page" : undefined} title={name}>
+                {mark(x.id)}
                 <span className="nav-text">{name}</span>
               </Link>
               <BareButton className="wb-tab-close" aria-label={t("workbench.closeTab", { name })} onClick={() => close(x.id)}>
@@ -79,6 +85,46 @@ export function OpenTabs({ userId }: { userId: string }) {
           );
         })}
       </ul>
+      {tabs.length > 1 && (
+        // Every open task and "close the others", where the row has no room left (the editors' tab list).
+        <div className="wb-tabs-more">
+          <Menu label={t("workbench.allTabs")} items={[
+            ...tabs.map((x) => ({ id: x.id, label: x.title || t("workbench.untitled"), onSelect: () => void navigate(`/tasks/${encodeURIComponent(x.id)}`) })),
+            { id: "close-others", label: t("workbench.closeOthers"), disabled: !currentId, onSelect: () => setTabs((prev) => prev.filter((x) => x.id === currentId)) },
+          ]} />
+        </div>
+      )}
     </nav>
   );
+}
+
+/**
+ * A task tab's mark (KIN-399): it needs you, an agent works on it, or it stands still, so that the eye finds it among the
+ * tabs. Shape and a hidden word, as everywhere (ux.md); from what the left panel reads anyway, no request of its own.
+ */
+function useTabMarks() {
+  const { t } = useTranslation();
+  const waiting = useWaiting();
+  const queues = useAgentQueues(15_000);
+  const needs = new Set<string>();
+  const stuck = new Set<string>();
+  for (const item of waiting.items) {
+    for (const e of item.entries) {
+      if (e.type === "approval") needs.add(e.approval.taskId);
+      if (e.type === "blocker" && e.blocker.taskId) stuck.add(e.blocker.taskId);
+    }
+  }
+  const running = new Set((queues.data?.running ?? []).map((q) => q.taskId));
+  return (id: string) => {
+    const [icon, word] = needs.has(id) ? [decisionsIcon, "workbench.markNeedsYou"] as const
+      : stuck.has(id) ? [blockedIcon, "workbench.markStuck"] as const
+      : running.has(id) ? [agentIcon, "workbench.markWorking"] as const : [undefined, undefined];
+    if (!icon) return null;
+    return (
+      <>
+        <Icon of={icon} size={14} className="wb-tab-mark" />
+        <span className="visually-hidden">{t(word)}: </span>
+      </>
+    );
+  };
 }

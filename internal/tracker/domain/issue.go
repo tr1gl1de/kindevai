@@ -27,6 +27,9 @@ type Issue struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int64 // optimistic concurrency, maintained by the repository
+	// RequestKey is the key of the submission that created the card (KIN-397, platform/requestkey); "": none. It is
+	// written with the card and only read to find it again.
+	RequestKey string
 }
 
 // MaxRepositoryLen bounds a repository's "owner/name".

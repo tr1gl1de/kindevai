@@ -26,6 +26,8 @@ type YouTrackIssueRun struct {
 	// Plan: the person may start agents (the projects context's CanStartAgent). Without it the task waits for one who may.
 	Plan      bool
 	Principal auth.Principal
+	// RequestKey is the run's key (KIN-397): a retry with it gets the task the first try created.
+	RequestKey string
 }
 
 // YouTrackIssueStart is what a run led to.
@@ -38,6 +40,9 @@ type YouTrackIssueStart struct {
 	Waits bool
 	// Replaced is the finished task the new one follows; "" when there was none.
 	Replaced string
+	// Again: an earlier try with the same key created the task (KIN-397); nothing changed now. Created and Planned
+	// say what that try did.
+	Again bool
 }
 
 // StartForYouTrackIssue starts the agent for an issue: a new task, the one the intake made but nobody planned, or a failed
@@ -46,9 +51,18 @@ func (s *Service) StartForYouTrackIssue(ctx context.Context, r YouTrackIssueRun)
 	if r.Plan && s.Planning == nil && !s.DemoPlanner {
 		return YouTrackIssueStart{}, ErrPlannerUnavailable
 	}
+	if err := validRequestKey(r.RequestKey); err != nil {
+		return YouTrackIssueStart{}, err
+	}
 	var out YouTrackIssueStart
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		out = YouTrackIssueStart{}
+		if t, found, err := s.earlier(ctx, r.ProjectID, r.Principal.UserID, r.RequestKey); err != nil {
+			return err
+		} else if found {
+			out = YouTrackIssueStart{TaskID: t.ID, Created: true, Planned: t.State != domain.TaskCreated, Again: true}
+			return nil
+		}
 		t, err := s.Repo.TaskByIssue(ctx, r.ProjectID, r.IssueID)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
@@ -98,7 +112,7 @@ func (s *Service) createForIssue(ctx context.Context, r YouTrackIssueRun, out *Y
 	if err != nil {
 		return err
 	}
-	t.Repository, t.Agent = r.Repository, r.Agent
+	t.Repository, t.Agent, t.RequestKey = r.Repository, r.Agent, r.RequestKey
 	if err := s.Repo.CreateTask(ctx, &t); err != nil {
 		return err
 	}

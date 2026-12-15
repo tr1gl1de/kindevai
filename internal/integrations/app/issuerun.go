@@ -9,6 +9,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 )
 
 // Starting the agent from an issue's card (KIN-379). It is the intake without the tag: the same task, in the name of the
@@ -27,6 +28,7 @@ type IssueStart struct {
 	Repository, Agent         string
 	Plan                      bool // the person may have tasks planned
 	Actor                     auth.Principal
+	RequestKey                string // the run's key (KIN-397): a retry gets the task the first try created
 }
 
 // IssueStarted is what came of it.
@@ -38,6 +40,8 @@ type IssueStarted struct {
 	Waits   bool // it has a task that a project admin has to plan; nothing changed
 	// Replaced is the finished task the new one follows.
 	Replaced string
+	// Again: an earlier try with the same key created the task (KIN-397); nothing changed now.
+	Again bool
 }
 
 // AgentOffer is an AI CLI a person may choose, or why not.
@@ -90,9 +94,13 @@ func (r *IssueRuns) Choices(ctx context.Context, actor auth.Principal, projectID
 	return RunChoices{Agents: agents, Plans: starts || b.AutoPlan && byTag}, err
 }
 
-// Run starts the agent for an issue the person sees. repository and agent are optional.
-func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, issueID, repository, agent string) (IssueStarted, error) {
+// Run starts the agent for an issue the person sees. repository and agent are optional; requestKey is the run's key
+// (KIN-397): a retry with it whose first answer was lost gets the task the first try created, and records nothing again.
+func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, issueID, repository, agent, requestKey string) (IssueStarted, error) {
 	in := r.Intake
+	if requestkey.Valid(requestKey) != nil {
+		return IssueStarted{}, &domain.ValidationError{Field: "requestKey", Code: "invalid"}
+	}
 	if _, _, err := r.Boards.issue(ctx, actor, projectID, issueID); err != nil {
 		return IssueStarted{}, err
 	}
@@ -124,10 +132,10 @@ func (r *IssueRuns) Run(ctx context.Context, actor auth.Principal, projectID, is
 		}
 		title := domain.IssueSnapshot{ID: issue.ID, Summary: issue.Summary}.TaskTitle()
 		if out, err = r.Tasks.StartIssue(ctx, IssueStart{ProjectID: projectID, IssueID: issue.ID, Title: title, Repository: repository,
-			Agent: agent, Plan: starts, Actor: actor}); err != nil {
+			Agent: agent, Plan: starts, Actor: actor, RequestKey: requestKey}); err != nil {
 			return err
 		}
-		if out.Active || out.Waits {
+		if out.Active || out.Waits || out.Again {
 			return nil
 		}
 		details := map[string]string{"issue": issue.ID, "initiator": actor.UserID, "channel": domain.ChannelManual}

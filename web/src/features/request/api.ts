@@ -23,6 +23,8 @@ export interface Values {
   title: string;
   text: string;
   repository: string;
+  /** The submission's key (KIN-397): every try of one submission sends the same. */
+  requestKey: string;
 }
 
 /** What was created, and where its files go. */
@@ -44,7 +46,7 @@ export const uploadTaskFile = (id: string, file: File, onProgress?: (share: numb
 export function useCreateRequest(target: Target) {
   const qc = useQueryClient();
   return async (v: Values): Promise<Created> => {
-    const body = { title: v.title, ...(v.text && { description: v.text }), ...(v.repository && { repository: v.repository }) };
+    const body = { title: v.title, ...(v.text && { description: v.text }), ...(v.repository && { repository: v.repository }), requestKey: v.requestKey };
     const board = () => qc.invalidateQueries({ queryKey: ["board", v.projectId] });
     const onCard = (key: string) => (file: File, onProgress: (share: number) => void): Upload<CardAttachment> => uploadCardAttachment(key, file, onProgress);
     if (target.kind === "card") {

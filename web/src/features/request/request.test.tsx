@@ -1,6 +1,6 @@
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import type { Project, RequestLimits, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
@@ -71,7 +71,7 @@ describe("a new task", () => {
     expect(sent.created).toEqual([]); // nothing is sent before the task is
     await user.click(within(form).getByRole("button", { name: "Create task" }));
     await expectStatus("Task “Receipt link” created.");
-    expect(sent).toEqual({ created: [{ projectId: "p1", title: "Receipt link", description: "Show the **link**." }], files: ["task spec.md"] });
+    expect(sent).toEqual({ created: [{ projectId: "p1", title: "Receipt link", description: "Show the **link**.", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) }], files: ["task spec.md"] });
     expect(await screen.findByRole("heading", { level: 1, name: "Receipt link" })).toBeInTheDocument();
     expect(await loadDraft("u1/task")).toBeUndefined();
   });
@@ -115,6 +115,42 @@ describe("a new task", () => {
     await user.click(within(form).getByRole("button", { name: "Create task" }));
     await waitFor(() => expect(sent.files).toEqual(["task spec.md"]));
     expect(sent.created).toHaveLength(1);
+  });
+
+  it("sends every try of one submission with the same key, also after a reload, so a lost answer makes no second task (KIN-397)", async () => {
+    const sent = panel();
+    const lost: { requestKey?: string }[] = [];
+    server.use(http.post("/api/tasks", async ({ request }) => {
+      lost.push((await request.json()) as { requestKey?: string });
+      return HttpResponse.error(); // the task may exist: the answer never came
+    }, { once: true }));
+    const first = await open();
+    await fill(first.user, within(first.form).getByLabelText("Title"), "Receipt link");
+    await first.user.click(within(first.form).getByRole("button", { name: "Create task" }));
+    expect(await within(first.form).findByRole("alert")).toBeInTheDocument();
+    const key = lost[0]?.requestKey;
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    first.unmount(); // the page is reloaded
+    const again = await open();
+    expect(await within(again.form).findByLabelText("Title")).toHaveValue("Receipt link");
+    await again.user.click(within(again.form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent.created).toHaveLength(1));
+    expect(sent.created[0]).toMatchObject({ title: "Receipt link", requestKey: key });
+  });
+
+  it("gives the next task a new key", async () => {
+    const sent = panel();
+    const first = await open();
+    await fill(first.user, within(first.form).getByLabelText("Title"), "One");
+    await first.user.click(within(first.form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent.created).toHaveLength(1));
+    first.unmount();
+    const second = await open();
+    await fill(second.user, within(second.form).getByLabelText("Title"), "Two");
+    await second.user.click(within(second.form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent.created).toHaveLength(2));
+    const [a, b] = sent.created as { requestKey: string }[];
+    expect(a!.requestKey).not.toBe(b!.requestKey);
   });
 
   it("names the fields that are wrong and goes to the first", async () => {
@@ -307,7 +343,7 @@ describe("the files", () => {
     const user = userEvent.setup();
     await fill(user, within(form).getByLabelText("Название"), "Ссылка на чек");
     await user.click(within(form).getByRole("button", { name: "Создать задачу" }));
-    await waitFor(() => expect(sent.created).toEqual([{ projectId: "p1", title: "Ссылка на чек" }]));
+    await waitFor(() => expect(sent.created).toEqual([{ projectId: "p1", title: "Ссылка на чек", requestKey: expect.any(String) }]));
   });
 });
 

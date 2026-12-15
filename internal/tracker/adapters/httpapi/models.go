@@ -186,6 +186,8 @@ type CreateIssueRequest struct {
 	LabelIDs        []string `json:"labelIds,omitempty"`
 	EstimateMinutes *int     `json:"estimateMinutes,omitempty"`
 	Repository      string   `json:"repository,omitempty"`
+	// RequestKey is the form submission's key (KIN-397): a retry with it answers with the card the first try created.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // PatchIssueRequest is PATCH /api/issues/{key}: absent fields stay; Version is required (409 when stale).

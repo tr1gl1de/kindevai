@@ -466,9 +466,10 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
     const settings = await screen.findByRole("region", { name: "Settings of this runner" });
-    const cpu = within(settings).getByLabelText("CPU limit");
+    const cpu = within(settings).getByRole("spinbutton", { name: "CPU limit: exact value" });
     await user.clear(cpu);
     await fill(user, cpu, "3");
+    await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
     await user.click(within(dialog).getByRole("button", { name: "Save anyway" }));
@@ -479,6 +480,56 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
       ]),
     );
     await expectStatus("Limits of kdv-build01-a saved.");
+  });
+
+  it("shows the limits as sliders with the server's ranges, what fits on the machine and its CI capacity (KIN-409 AC 1-3)", async () => {
+    serve([idle]);
+    const GiB = 2 ** 30;
+    server.use(
+      http.get("/api/runners/n1/budget", () =>
+        json({ source: "budget", capacity: { cpuMillis: 8000, memoryBytes: 16 * GiB }, allocated: { cpuMillis: 6000, memoryBytes: 12 * GiB },
+          available: { cpuMillis: 2000, memoryBytes: 4 * GiB }, runners: 3 }),
+      ),
+      http.get("/api/runners/n1/metrics", () =>
+        json({ sampledAt: null, receivedAt: null, stale: false, metrics: null, history: [], hardware: { cores: 8, threads: 16, memoryBytes: 32 * GiB, cgroupV2: true } }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const cpu = within(settings).getByRole("slider", { name: "CPU limit" });
+    // The scale ends at the machine's 16 threads once its size is known.
+    await waitFor(() => expect(cpu).toHaveAttribute("max", "16"));
+    expect(cpu).toHaveAttribute("step", "0.25");
+    expect(cpu).toHaveAttribute("aria-valuetext", "2 CPU");
+    expect(within(settings).getByRole("slider", { name: "Priority" })).toHaveAttribute("max", "100");
+    expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("max", "1440");
+    expect(within(settings).getByRole("slider", { name: "Swap" })).toHaveAttribute("aria-valuetext", "No swap");
+    // The other runners have 4 of 8 CPU: this one fits up to 4 CPU.
+    expect(await within(settings).findByText("Fits without exceeding the CI capacity: 4 CPU")).toBeInTheDocument();
+    const gauge = within(settings).getByRole("progressbar", { name: "CPU of the machine's CI capacity" });
+    expect(gauge).toHaveAttribute("aria-valuetext", "6 CPU of 8 CPU (75%)");
+    await user.click(cpu);
+    await user.keyboard("{End}");
+    expect(gauge).toHaveAttribute("aria-valuetext", "20 CPU of 8 CPU (250%)");
+    expect(within(settings).getByText("Over the limit")).toBeInTheDocument();
+    await user.click(within(settings).getByRole("button", { name: "Reset to 2 CPU: CPU limit" }));
+    expect(gauge).toHaveAttribute("aria-valuetext", "6 CPU of 8 CPU (75%)");
+    await expectAccessible(container);
+  });
+
+  it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {
+    serve([idle]);
+    server.use(http.patch("/api/ghrunners/g1", () => apiError(422, "validation")));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(priority);
+    await fill(user, priority, "70");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    expect(await within(settings).findByRole("alert")).toBeInTheDocument();
   });
 
   it("gives the runner its own schedule or returns it to the server's", async () => {
@@ -510,9 +561,10 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     const schedule = await screen.findByRole("form", { name: "Schedule" });
     await user.click(within(schedule).getByRole("radio", { name: "On its own schedule" }));
     const settings = screen.getByRole("region", { name: "Settings of this runner" });
-    const priority = within(settings).getByLabelText("Priority");
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
     await user.clear(priority);
     await fill(user, priority, "70");
+    await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
     await expectStatus("Limits of kdv-build01-a saved.");
     expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();

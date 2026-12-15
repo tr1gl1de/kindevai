@@ -1,3 +1,5 @@
+import { numberFormat } from "../../ui/intl";
+
 // KIN-409: the server's limits behind every slider of the server policy page, the runner settings and the deploy form.
 // They mirror protocol.ResourcePolicy.Validate, protocol.WorkloadRunner.Validate and app.SetPolicy / app.Deploy;
 // limits.contract.test.ts compares them with the Go golden file internal/ghrunners/app/testdata/limits.golden.json, so
@@ -70,3 +72,8 @@ export const toGib = (bytes: number) => bytes / GIB;
 export const fromGib = (gib: number) => Math.round(gib * GIB);
 export const toCores = (millis: number) => millis / 1000;
 export const fromCores = (cores: number) => Math.round(cores * 1000);
+
+/** Bytes as GiB with its (translated) unit: every size beside a GiB slider reads in the same unit. */
+export function formatGib(bytes: number, lng: string, unit: string): string {
+  return `${numberFormat(lng, { maximumFractionDigits: 2 }).format(bytes / GIB)} ${unit}`;
+}

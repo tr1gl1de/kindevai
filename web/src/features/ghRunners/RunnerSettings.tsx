@@ -1,19 +1,22 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
-import type { GHRunner, GHRunnerUpdate, Schedule } from "../../api/types";
+import type { GHRunner, GHRunnerUpdate, NodeBudget, Schedule } from "../../api/types";
 import { Card } from "../../ui/Card";
 import { Radio } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
-import { TextField } from "../../ui/Field";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
-import { useFieldErrors } from "../../ui/form";
+import { numberFormat } from "../../ui/intl";
+import { LimitGauge } from "../../ui/LimitGauge";
 import { useNotify } from "../../ui/notify";
+import { Slider } from "../../ui/Slider";
+import { useNodeBudget, useNodeMetrics } from "../servers/api";
 import { useSetGHRunnerSchedule, useUpdateGHRunner } from "./api";
-import { parseCores, parseGB } from "./deploy";
+import { DEFAULT_DRAIN_MINUTES } from "./deploy";
+import { CORE_STEP, FALLBACK, fromCores, fromGib, GIB, GIB_STEP, LIMITS, scaleEnd, toCores, toGib } from "./limits";
 import { opErrorMessage } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
@@ -33,37 +36,6 @@ export function DockerRisk({ r }: { r: GHRunner }) {
       {!r.resourceGuarantee && <p>{t("ghRunners.noResourceGuarantee")}</p>}
     </div>
   );
-}
-
-type Field = "cpu" | "memory" | "swap" | "priority" | "drain";
-const ORDER: Field[] = ["cpu", "memory", "swap", "priority", "drain"];
-
-const gb = (b: number) => String(Math.round((b / 1e9) * 1000) / 1000);
-const draftOf = (r: GHRunner): Record<Field, string> => ({
-  cpu: String(r.resources.cpuMillis / 1000),
-  memory: gb(r.resources.memoryBytes),
-  swap: gb(r.resources.swapBytes),
-  priority: String(r.priority),
-  drain: String(Math.round(r.drainTimeoutSec / 60)),
-});
-
-function parse(d: Record<Field, string>): { req: GHRunnerUpdate; bad: Field[] } {
-  const bad: Field[] = [];
-  const int = (s: string, max: number, f: Field) => {
-    const v = /^\d+$/.test(s.trim()) ? Number(s.trim()) : NaN;
-    if (!(v >= 0 && v <= max)) bad.push(f);
-    return v;
-  };
-  const cpu = parseCores(d.cpu);
-  if (cpu === null) bad.push("cpu");
-  const mem = parseGB(d.memory);
-  if (mem === null) bad.push("memory");
-  const swapRaw = d.swap.trim().replace(",", ".");
-  const swap = /^\d+(?:\.\d+)?$/.test(swapRaw) ? Math.round(Number(swapRaw) * 1e9) : NaN;
-  if (Number.isNaN(swap)) bad.push("swap");
-  const priority = int(d.priority, 100, "priority");
-  const drain = int(d.drain, 1440, "drain");
-  return { req: { cpuMillis: cpu ?? 0, memoryBytes: mem ?? 0, swapBytes: swap, priority, drainTimeoutSec: drain * 60 }, bad };
 }
 
 /**
@@ -86,31 +58,195 @@ export function RunnerSettings({ r }: { r: GHRunner }) {
   );
 }
 
+export type Field = "cpu" | "memory" | "swap" | "priority" | "drain";
+const ALL_FIELDS: readonly Field[] = ["cpu", "memory", "swap", "priority", "drain"];
+/** The limits in the server's units (millicores, bytes, seconds). */
+type Values = Record<Field, number>;
+const valuesOf = (r: GHRunner): Values => ({
+  cpu: r.resources.cpuMillis,
+  memory: r.resources.memoryBytes,
+  swap: r.resources.swapBytes,
+  priority: r.priority,
+  drain: r.drainTimeoutSec,
+});
+
+/** The node's CI capacity and size, for the ends of the scales and the use against them. */
+export interface NodeRoom {
+  threads?: number;
+  memoryBytes?: number;
+  budget?: NodeBudget;
+}
+
+export function useNodeRoom(nodeId: string): NodeRoom {
+  const metrics = useNodeMetrics(nodeId).data;
+  const budget = useNodeBudget(nodeId).data;
+  return { threads: metrics?.hardware?.threads || undefined, memoryBytes: (metrics?.hardware?.memoryBytes ?? metrics?.metrics?.memory?.totalBytes) || undefined, budget };
+}
+
+/**
+ * The sliders of a runner's resources (KIN-409), shared by the runner settings and the deploy form: CPU in quarters,
+ * memory and swap in GiB, priority 0–100, drain in minutes; the ranges are the server's (limits.ts). `values` and
+ * `onChange` are in the server's units. `others` is what the node's other runners already have, so the use of the
+ * node's CI capacity is shown live; `count` runners of these limits are planned.
+ */
+export function ResourceSliders({ values, onChange, room, others, count = 1, keep, errors, fields = ALL_FIELDS, gauges = true, register, text }: {
+  /** Which sliders, in this order; default all. */
+  fields?: readonly Field[];
+  /** Show the use of the node's CI capacity under them. */
+  gauges?: boolean;
+  /** A slider's place, for the focus after a failed submit (the range inside it takes it). */
+  register?: (f: Field) => (el: HTMLElement | null) => void;
+  /** Each slider's label and hint; default: the runner settings' words. */
+  text?: (f: Field) => { label: string; hint: string };
+  values: Values;
+  onChange: (f: Field, v: number) => void;
+  room: NodeRoom;
+  others?: { cpuMillis: number; memoryBytes: number };
+  count?: number;
+  /** Values the scales must still hold (what is stored now). */
+  keep?: Partial<Values>;
+  errors?: Partial<Record<Field, string>>;
+}) {
+  const { t, i18n } = useTranslation();
+  const R = LIMITS.runner;
+  const words = text ?? ((f: Field) => ({ label: t(`ghRunners.settings_${f}`), hint: t(`ghRunners.settingsHint_${f}`) }));
+  const n = (v: number) => numberFormat(i18n.language, { maximumFractionDigits: 2 }).format(v);
+  const gibUnit = t("ghPolicy.unitShort_gib");
+  const coresUnit = t("ghPolicy.unitShort_cores");
+  const memGib = room.memoryBytes ? toGib(room.memoryBytes) : FALLBACK.memoryGib;
+  const cpuMin = CORE_STEP;
+  const memMin = toGib(R.memoryBytesMin);
+  const cap = room.budget?.capacity;
+  // The most one runner may have here without going over the node's CI capacity, as a mark on the track.
+  const cpuFit = cap && cap.cpuMillis > 0 && others ? (cap.cpuMillis - others.cpuMillis) / count / 1000 : undefined;
+  const memFit = cap && cap.memoryBytes > 0 && others ? toGib((cap.memoryBytes - others.memoryBytes) / count) : undefined;
+  const fitLabel = t("ghRunners.fitMark");
+  const all: Record<Field, ReactNode> = {
+    cpu: (
+            <Slider
+            label={words("cpu").label}
+            unit={coresUnit}
+            min={cpuMin}
+            max={scaleEnd(cpuMin, CORE_STEP, R.cpuMillisMax / 1000, room.threads ?? FALLBACK.cores, toCores(values.cpu), toCores(keep?.cpu ?? 0), toCores(R.defaultCpuMillis))}
+            step={CORE_STEP}
+            value={toCores(values.cpu)}
+            defaultValue={toCores(R.defaultCpuMillis)}
+            onChange={(v) => onChange("cpu", fromCores(v))}
+            marker={cpuFit !== undefined && cpuFit > 0 ? { value: cpuFit, label: fitLabel } : undefined}
+            hint={words("cpu").hint}
+            error={errors?.cpu}
+          />
+    ),
+    memory: (
+          <Slider
+            label={words("memory").label}
+            unit={gibUnit}
+            min={memMin}
+            max={scaleEnd(memMin, GIB_STEP, R.memoryBytesMax / GIB, memGib, toGib(values.memory), toGib(keep?.memory ?? 0), toGib(R.defaultMemoryBytes))}
+            step={GIB_STEP}
+            value={toGib(values.memory)}
+            defaultValue={toGib(R.defaultMemoryBytes)}
+            onChange={(v) => onChange("memory", fromGib(v))}
+            marker={memFit !== undefined && memFit > 0 ? { value: memFit, label: fitLabel } : undefined}
+            hint={words("memory").hint}
+            error={errors?.memory}
+          />
+    ),
+    swap: (
+          <Slider
+            label={words("swap").label}
+            unit={gibUnit}
+            min={0}
+            max={scaleEnd(0, GIB_STEP, R.swapBytesMax / GIB, memGib, toGib(values.swap), toGib(keep?.swap ?? 0))}
+            step={GIB_STEP}
+            value={toGib(values.swap)}
+            defaultValue={0}
+            valueText={(v) => (v === 0 ? t("ghRunners.noSwap") : `${n(v)} ${gibUnit}`)}
+            onChange={(v) => onChange("swap", fromGib(v))}
+            hint={words("swap").hint}
+            error={errors?.swap}
+          />
+    ),
+    priority: (
+          <Slider
+            label={words("priority").label}
+            min={R.priorityMin}
+            max={R.priorityMax}
+            value={values.priority}
+            defaultValue={R.defaultPriority}
+            onChange={(v) => onChange("priority", v)}
+            hint={words("priority").hint}
+            error={errors?.priority}
+          />
+    ),
+    drain: (
+          <Slider
+            label={words("drain").label}
+            unit={t("ui.units.minutes")}
+            min={R.drainTimeoutSecMin / 60}
+            max={R.drainTimeoutSecMax / 60}
+            value={Math.round(values.drain / 60)}
+            defaultValue={DEFAULT_DRAIN_MINUTES}
+            onChange={(v) => onChange("drain", v * 60)}
+            hint={words("drain").hint}
+            error={errors?.drain}
+          />
+    ),
+  };
+  return (
+    <>
+      <div className="gh-sliders">
+        {fields.map((f) => (
+          <div key={f} className="gh-slider" ref={(el) => register?.(f)(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
+            {all[f]}
+          </div>
+        ))}
+      </div>
+      {gauges && cap && others && (cap.cpuMillis > 0 || cap.memoryBytes > 0) && (
+        <div className="gh-gauges">
+          <LimitGauge
+            label={t("ghRunners.gauge_cpu")}
+            value={toCores(others.cpuMillis + count * values.cpu)}
+            limit={cap.cpuMillis > 0 ? toCores(cap.cpuMillis) : 0}
+            format={(v) => `${n(v)} ${coresUnit}`}
+            size="compact"
+          />
+          <LimitGauge
+            label={t("ghRunners.gauge_memory")}
+            value={toGib(others.memoryBytes + count * values.memory)}
+            limit={cap.memoryBytes > 0 ? toGib(cap.memoryBytes) : 0}
+            format={(v) => `${n(v)} ${gibUnit}`}
+            size="compact"
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function LimitsForm({ r }: { r: GHRunner }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const update = useUpdateGHRunner(r.id);
-  const initial = useMemo(() => draftOf(r), [r]);
+  const room = useNodeRoom(r.nodeId);
+  const initial = useMemo(() => valuesOf(r), [r]);
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState<string>();
   const [askOver, setAskOver] = useState(false);
-  const fe = useFieldErrors(ORDER);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const b = room.budget;
+  // The node's other runners: what is allocated without this one.
+  const others = b && { cpuMillis: Math.max(0, b.allocated.cpuMillis - initial.cpu), memoryBytes: Math.max(0, b.allocated.memoryBytes - initial.memory) };
 
   async function send(confirmOversubscription: boolean) {
     setError(undefined);
-    const { req, bad } = parse(draft);
-    if (bad.length) {
-      fe.show(Object.fromEntries(bad.map((f) => [f, t(`ghRunners.settingsErr_${f}`)])));
-      return;
-    }
-    // Only what was changed is sent: an untouched 4 GiB limit must not come back as the rounded "4.295 GB".
+    // Only what was changed is sent: an untouched limit is never rounded onto the slider's steps.
     const changed: GHRunnerUpdate = {};
-    if (draft.cpu !== initial.cpu) changed.cpuMillis = req.cpuMillis;
-    if (draft.memory !== initial.memory) changed.memoryBytes = req.memoryBytes;
-    if (draft.swap !== initial.swap) changed.swapBytes = req.swapBytes;
-    if (draft.priority !== initial.priority) changed.priority = req.priority;
-    if (draft.drain !== initial.drain) changed.drainTimeoutSec = req.drainTimeoutSec;
+    if (draft.cpu !== initial.cpu) changed.cpuMillis = draft.cpu;
+    if (draft.memory !== initial.memory) changed.memoryBytes = draft.memory;
+    if (draft.swap !== initial.swap) changed.swapBytes = draft.swap;
+    if (draft.priority !== initial.priority) changed.priority = draft.priority;
+    if (draft.drain !== initial.drain) changed.drainTimeoutSec = draft.drain;
     try {
       await update.mutateAsync({ ...changed, confirmOversubscription });
       notify(t("ghRunners.settingsSaved", { name: r.name }));
@@ -119,21 +255,6 @@ function LimitsForm({ r }: { r: GHRunner }) {
       else setError(opErrorMessage(t, e));
     }
   }
-  const field = (f: Field, inputMode: "decimal" | "numeric") => (
-    <TextField
-      ref={fe.register(f)}
-      label={t(`ghRunners.settings_${f}`)}
-      hint={t(`ghRunners.settingsHint_${f}`)}
-      measure="short"
-      inputMode={inputMode}
-      value={draft[f]}
-      error={fe.errors[f]}
-      onChange={(e) => {
-        setDraft({ ...draft, [f]: e.target.value });
-        fe.clear(f);
-      }}
-    />
-  );
   return (
     <form
       noValidate
@@ -143,14 +264,8 @@ function LimitsForm({ r }: { r: GHRunner }) {
         void send(false);
       }}
     >
-      <FormAlert message={fe.count ? t("form.summary", { count: fe.count }) : error} />
-      <div className="gh-fields">
-        {field("cpu", "decimal")}
-        {field("memory", "decimal")}
-        {field("swap", "decimal")}
-        {field("priority", "numeric")}
-        {field("drain", "numeric")}
-      </div>
+      <FormAlert message={error} />
+      <ResourceSliders values={draft} keep={initial} room={room} others={others} onChange={(f, v) => setDraft((d) => ({ ...d, [f]: v }))} />
       <p className="muted small">{t("ghRunners.settingsApply")}</p>
       <FormFooter dirty={dirty} saving={update.isPending} label={t("ghRunners.settingsSave")} />
       {askOver && (

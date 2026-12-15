@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -22,7 +23,7 @@ const (
 	TopicTaskFinished = "telegram.task_finished"
 )
 
-// Event is the payload's event: numbers and codes only.
+// Event is the payload's event: numbers and codes only, and a finished task's summary (KIN-390).
 type Event struct {
 	Kind        string   `json:"kind"`
 	PullRequest int      `json:"pullRequest,omitempty"`
@@ -33,6 +34,7 @@ type Event struct {
 	Names       []string `json:"names,omitempty"`
 	Auto        []string `json:"auto,omitempty"`      // KIN-291
 	Artifacts   []string `json:"artifacts,omitempty"` // KIN-134: the artifact ids, for the bot to send the files
+	Summary     string   `json:"summary,omitempty"`   // KIN-390: the agent's words for the person, plain text only
 }
 
 // Payload is the outbox event: ids, the title (the handler clips it for the chat) and the event.
@@ -62,7 +64,8 @@ func Key(taskID string, e app.TaskEvent) string {
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
 	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
 		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
-			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts}, Participants: e.Participants})
+			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
+			Summary: plaintext.Defang(e.Summary)}, Participants: e.Participants})
 	if err != nil {
 		return err
 	}

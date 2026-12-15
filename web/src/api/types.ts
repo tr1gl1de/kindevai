@@ -1398,6 +1398,8 @@ export interface Step {
   agentTime: AgentTime;
   /** The implementation and review loop (KIN-35); null outside it. */
   review?: ReviewLoop | null;
+  /** The agent's account of the step for the person (KIN-390): untrusted text, "" before one. Render as text only. */
+  report?: string;
 }
 
 export interface Execution {
@@ -1412,6 +1414,8 @@ export interface Execution {
   agentTime: AgentTime;
   /** The AI CLI usage of all attempts (KIN-79). */
   usage?: AgentUsage;
+  /** The task's summary for the person: the steps' reports (KIN-390); untrusted text, "" before one. */
+  summary?: string;
 }
 
 /** One step of a plan revision (KIN-34): its role, the scope it may change and the steps it waits for. */

@@ -275,3 +275,6 @@
 .wb-desk > * {
   margin-block: 0;
 }
+.wb-desk > section > h2:first-child {
+  margin-top: 0;
+}

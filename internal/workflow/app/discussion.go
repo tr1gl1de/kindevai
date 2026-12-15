@@ -116,7 +116,7 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err != nil {
 			return err
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 				break
 			}
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -366,17 +366,30 @@ func (s *Service) SetDiscussionLimits(ctx context.Context, p auth.Principal, l d
 	if !p.Owner {
 		return l, ErrForbidden
 	}
-	if err := l.Validate(); err != nil {
-		return l, err
-	}
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if l.ChatAnswerTimeout == 0 || l.ChatAnswerTokens == 0 { // a client that does not know the chat's cap keeps it (KIN-417)
+			cur, err := s.Discussion.DiscussionLimits(ctx)
+			if err != nil {
+				return err
+			}
+			if l.ChatAnswerTimeout == 0 {
+				l.ChatAnswerTimeout = cur.ChatAnswerTimeout
+			}
+			if l.ChatAnswerTokens == 0 {
+				l.ChatAnswerTokens = cur.ChatAnswerTokens
+			}
+		}
+		if err := l.Validate(); err != nil {
+			return err
+		}
 		if err := s.Discussion.SetDiscussionLimits(ctx, l, p.UserID, s.now()); err != nil {
 			return err
 		}
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionLimitsChanged,
 			Subject: "settings:plan_discussion", Details: map[string]string{
 				"maxMessageChars": strconv.Itoa(l.MaxMessageChars), "maxMessagesPerPlan": strconv.Itoa(l.MaxMessagesPerPlan),
-				"maxMessagesPerHour": strconv.Itoa(l.MaxMessagesPerHour), "answerTimeout": l.AnswerTimeout.String()}})
+				"maxMessagesPerHour": strconv.Itoa(l.MaxMessagesPerHour), "answerTimeout": l.AnswerTimeout.String(),
+				"chatAnswerTimeout": l.ChatAnswerTimeout.String(), "chatAnswerTokens": strconv.Itoa(l.ChatAnswerTokens)}})
 	})
 	return l, err
 }

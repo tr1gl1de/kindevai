@@ -169,9 +169,10 @@ describe.each(Object.keys(sheets))("%s", (file) => {
   });
 
   it("refers only to declared tokens", () => {
+    // Set at run time: by Telegram, and by Radix on the layer it places (the room it has, KIN-432).
     const unknown = sheetRules.flatMap(({ selector, body }) =>
       varsIn(body)
-        .filter((name) => !declared.has(name) && !name.startsWith("--tg-theme-"))
+        .filter((name) => !declared.has(name) && !name.startsWith("--tg-theme-") && !name.startsWith("--radix-"))
         .map((name) => `${selector}: ${name}`),
     );
     expect(unknown).toEqual([]);

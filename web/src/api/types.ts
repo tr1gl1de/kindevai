@@ -1412,6 +1412,8 @@ export interface Step {
   agentTime: AgentTime;
   /** The implementation and review loop (KIN-35); null outside it. */
   review?: ReviewLoop | null;
+  /** The agent's account of the step for the person (KIN-390): untrusted text, "" before one. Render as text only. */
+  report?: string;
 }
 
 export interface Execution {
@@ -1426,6 +1428,8 @@ export interface Execution {
   agentTime: AgentTime;
   /** The AI CLI usage of all attempts (KIN-79). */
   usage?: AgentUsage;
+  /** The task's summary for the person: the steps' reports (KIN-390); untrusted text, "" before one. */
+  summary?: string;
 }
 
 /** One step of a plan revision (KIN-34): its role, the scope it may change and the steps it waits for. */
@@ -2695,6 +2699,8 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** What the viewer sees of the card (fields, comments, files); "Run with agent" sends it back (KIN-385). */
+  runVersion: string;
   /** "youtrack": the card is in a read-only archive (KIN-261). */
   provider: TrackerProvider;
   youtrackProject?: LinkedYouTrackProject;
@@ -2853,6 +2859,8 @@ export interface MoveIssueRequest {
 /** POST /api/issues/{key}/run; force (Owner) starts despite open blocking cards. */
 export interface RunIssueRequest {
   force?: boolean;
+  /** The card's runVersion the person saw; a card changed since is 409 card_changed (KIN-385). */
+  version?: string;
 }
 
 export interface RunIssueResponse {

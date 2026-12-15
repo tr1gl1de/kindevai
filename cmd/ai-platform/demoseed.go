@@ -1132,6 +1132,7 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 			}
 		}
 		handoff, err := json.Marshal(workflow.Handoff{Summary: ds.Title + ": implemented with tests.", Docs: []string{},
+			Report:        "Done: " + strings.ToLower(ds.Title[:1]) + ds.Title[1:] + ". The tests cover it; the change waits in its pull request.",
 			OpenQuestions: []string{}, DocsNotApplicable: "internal change, no user-facing documentation"})
 		if err != nil {
 			return err

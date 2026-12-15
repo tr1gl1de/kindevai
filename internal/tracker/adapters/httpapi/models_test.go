@@ -62,7 +62,7 @@ func TestWireModelsGolden(t *testing.T) {
 		"board_archive": BoardView{ProjectID: "p1", Provider: "youtrack", Version: 8, Columns: []ColumnView{}, Issues: []IssueCardView{},
 			Labels: []LabelView{}, YouTrackProject: &LinkedProjectView{Key: "SHOP", Href: "https://youtrack.example/issues/SHOP"}},
 		"issue": IssueView{IssueCardView: sampleCard(), ProjectID: "p1", Description: "## Goal\nA login page.",
-			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, Provider: "local",
+			CreatedBy: "u1", CreatedByName: "Max", CreatedAt: at, CanRun: true, CanManage: true, RunVersion: "3f2a9c1e7b4d5a60", Provider: "local",
 			YouTrackProject: &LinkedProjectView{Key: "SHOP", Href: "https://youtrack.example/issues/SHOP"},
 			Source:          &IssueRefView{Provider: "youtrack", Key: "SHOP-12", Href: "https://youtrack.example/issue/SHOP-12"}, Links: []LinkView{
 				{Kind: "blocked_by", Issue: LinkedIssueView{ID: "i-1", Key: "DEMO-1", Title: "Design", Done: false}},
@@ -89,7 +89,7 @@ func TestWireModelsGolden(t *testing.T) {
 		"patch_issue": PatchIssueRequest{Version: 4, Title: &title, Description: &desc, Priority: &prio,
 			Assignee: &assignee, LabelIDs: &labels, EstimateMinutes: &est, BlockedNote: &note},
 		"move_issue":   MoveIssueRequest{ColumnID: "c-done", AfterID: "i-1", BeforeID: "i-3", Version: 4, CancelTask: true},
-		"run_issue":    RunIssueRequest{Force: true},
+		"run_issue":    RunIssueRequest{Force: true, Version: "3f2a9c1e7b4d5a60"},
 		"run_response": RunIssueResponse{TaskID: "t-9"},
 		"add_link":     AddLinkRequest{Kind: "blocked_by", IssueKey: "DEMO-1"},
 		"comment":      CommentRequest{Body: "LGTM"},

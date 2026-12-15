@@ -106,7 +106,7 @@ func TestRunWithAgentEndToEnd(t *testing.T) {
 	ids := make([]string, 4)
 	for i := range results {
 		wg.Go(func() {
-			r, err := runs.Run(context.Background(), owner, "DEMO-1", false)
+			r, err := runs.Run(context.Background(), owner, "DEMO-1", false, "")
 			ids[i], results[i] = r.TaskID, err
 		})
 	}

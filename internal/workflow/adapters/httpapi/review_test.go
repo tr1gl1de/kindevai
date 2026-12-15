@@ -148,3 +148,33 @@ func TestPublicationAndDocsViews(t *testing.T) {
 		t.Fatalf("docs %s", b)
 	}
 }
+
+// KIN-390: each step carries its report for the person and the execution the task's summary; "" before any.
+func TestExecutionViewCarriesTheReportsForThePerson(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	p := domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: "s", Steps: []domain.PlanStep{{Key: "api", Title: "API",
+		Repository: "acme/app", Scope: []string{"api/**"}}}}
+	rev, err := domain.NewPlanRevision("t1", 1, p, domain.RiskL1, []string{"acme/app"}, "u", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := domain.NewExecution("e1", rev, func() string { return "s1" }, now)
+	b, _ := json.Marshal(executionView(e, now))
+	if !strings.Contains(string(b), `"report":""`) || !strings.Contains(string(b), `"summary":""`) {
+		t.Fatalf("empty reports missing:\n%s", b)
+	}
+	l, err := e.ClaimStep("s1", "r1", domain.StepClaim{Agent: domain.AgentChoice{Agent: "codex"}}, now, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = e.Start("s1", "r1", l.Fence, now, time.Minute)
+	e.RecordAgentReport("s1", "r1", l.Fence, domain.AgentReport{Result: `{"summary":"x","report":"<b>Список</b> готов."}`})
+	if err := e.Succeed("s1", "r1", l.Fence, now); err != nil {
+		t.Fatal(err)
+	}
+	v := executionView(e, now)
+	if v.Steps[0].Report != "<b>Список</b> готов." || v.Summary != "<b>Список</b> готов." {
+		t.Fatalf("reports = %q / %q", v.Steps[0].Report, v.Summary)
+	}
+}

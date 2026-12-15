@@ -98,10 +98,11 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
             <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
           </li>
         )}
-        {(d.pullRequests ?? []).filter((p) => p.number).map((p) => (
+        {/* On the desk (plain) the pull requests and the review have their own places: one of each (KIN-399). */}
+        {!plain && (d.pullRequests ?? []).filter((p) => p.number).map((p) => (
           <PrChip key={`${p.repository}/${p.branch}`} p={p} />
         ))}
-        <ReviewChip d={d} />
+        {!plain && <ReviewChip d={d} />}
         {d.startedBy && (
           <li className="task-chip">
             <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}

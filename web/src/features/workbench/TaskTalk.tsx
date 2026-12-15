@@ -121,8 +121,9 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
         </ol>
       )}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
+      {/* The agent's current turn: what it works on and what it thinks, together, as the last line of the talk. */}
       {running.map(({ s, a }) => (
-        <div key={`${s.id}/${a.fence}`} className="stack">
+        <div key={`${s.id}/${a.fence}`} className="card wb-said wb-turn" data-who="agent">
           <p className="line">
             <Icon of={agentIcon} size={16} />
             <span>{t("workbench.talkWorkingOn", { step: s.title })}</span>

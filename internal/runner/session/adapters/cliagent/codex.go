@@ -17,6 +17,8 @@ import (
 // streams in testdata are hand-written to it. Safe mode is `--sandbox workspace-write` (Codex's own sandbox: writes
 // only in the workspace, no network; exec never asks for approval). The bypass is
 // `--dangerously-bypass-approvals-and-sandbox`, only inside the strict-egress sandbox. `--full-auto` is not used. Read-only (a reviewer, KIN-35) is `--sandbox read-only`.
+// The repository's effective rules (KIN-424) narrow safe mode only: its sandbox_mode read-only and network_access false
+// become flags that override the CLI's own config files; the bypass ignores them (Adapter logs a warning; KIN-426).
 type Codex struct{}
 
 // Name is the agent name.
@@ -30,9 +32,16 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	case domain.PermissionsReadOnly:
 		args = append(args, "--sandbox", "read-only")
-	default:
-		args = append(args, "--sandbox", "workspace-write")
-		if r.Outputs != "" {
+	default: // safe
+		if r.Rules.Codex.SandboxMode == domain.CodexReadOnly { // the repository narrows to read-only (KIN-424)
+			args = append(args, "--sandbox", "read-only")
+		} else {
+			args = append(args, "--sandbox", "workspace-write")
+		}
+		if n := r.Rules.Codex.NetworkAccess; n != nil && !*n { // only ever off: it overrides the machine's config.toml
+			args = append(args, "-c", "sandbox_workspace_write.network_access=false")
+		}
+		if r.Outputs != "" && r.Rules.Codex.SandboxMode != domain.CodexReadOnly {
 			// The outbox (KIN-132) is a writable root of Codex's own sandbox: a TOML array of one basic string (the
 			// path has no quote, backslash or control character: AgentRequest.Check).
 			args = append(args, "-c", `sandbox_workspace_write.writable_roots=["`+r.Outputs+`"]`)

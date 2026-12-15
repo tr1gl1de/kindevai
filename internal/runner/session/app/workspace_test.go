@@ -31,6 +31,7 @@ type fakeWorkspaces struct {
 	phases  []string
 	gate    chan struct{}
 	started chan string
+	repo    domain.RepoRules // the repository's agent settings Prepare hands over (KIN-424)
 }
 
 func (w *fakeWorkspaces) Diff(_ context.Context, step string, fence int64, from, to string, limit int) (string, bool, error) {
@@ -97,6 +98,9 @@ func (w *fakeWorkspaces) Prepare(ctx context.Context, r WorkspaceRequest) (strin
 	defer w.mu.Unlock()
 	if w.err != nil {
 		return "", protocol.WorkspacePrepared{}, w.err
+	}
+	if r.Settings != nil {
+		r.Settings(w.repo)
 	}
 	return "/ws/" + r.Step, protocol.WorkspacePrepared{Repository: r.Repository, Branch: "feature/" + r.Task + "--" + r.Step,
 		Base: r.Base, BaseSHA: "abc", Instructions: []protocol.InstructionFile{{Path: "AGENTS.md", SHA256: "h"}}}, nil

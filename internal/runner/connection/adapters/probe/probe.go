@@ -64,12 +64,16 @@ func New(dataDir string) *Probe {
 }
 
 // run executes a tool's version command with a timeout and bounded output. The command line is fixed (the tool
-// found on PATH and its fixed version arguments); nothing from the Control Plane or a task reaches it.
+// found on PATH and its fixed version arguments); nothing from the Control Plane or a task reaches it. It runs from the
+// filesystem root with GOTOOLCHAIN=local (KIN-411): a probe reports the installed go and never switches to, or
+// downloads, the toolchain a go.mod around the runner's working directory asks for.
 func run(ctx context.Context, path string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: a fixed tool name resolved on PATH
 	cmd.Stdin = nil
+	cmd.Dir = "/"
+	cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local")
 	var out limitedBuffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = time.Second

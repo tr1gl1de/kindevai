@@ -14,6 +14,7 @@ import { Intro } from "../ui/Intro";
 import { ItemAbout } from "../ui/ItemAbout";
 import { Menu } from "../ui/Menu";
 import { Meter } from "../ui/Meter";
+import { PathChips } from "../ui/PathChips";
 import { useNotify } from "../ui/notify";
 import { Segmented } from "../ui/Segmented";
 import { StatTile, StatTiles } from "../ui/StatTile";
@@ -34,6 +35,16 @@ export function Molecules({ s }: { s: Strings }) {
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
     <>
+      <Group title={s.groups.content}>
+        <Part name="PathChips">
+          <Specimen wide label={s.rest}>
+            <PathChips label={s.name} items={["internal/login/**", "internal/session/**", "cmd/api/main.go", "go.mod", "go.sum"]} />
+          </Specimen>
+          <Specimen wide label={s.few}>
+            <PathChips label={s.name} items={["go", "docker"]} />
+          </Specimen>
+        </Part>
+      </Group>
       <Group title={s.groups.input}>
         <Part name="SecretField">
           <Specimen wide label={s.filled}>

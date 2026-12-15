@@ -44,9 +44,6 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.approval-summary {
-  white-space: pre-wrap;
-}
 .approval-outcome {
   display: grid;
   gap: var(--space-8);
@@ -136,27 +133,6 @@
 }
 .approval-come ins {
   text-decoration: none;
-}
-.approval-steps {
-  overflow-wrap: anywhere;
-}
-.approval-steps > li + li {
-  border-top: 1px solid var(--border);
-}
-/* Only the steps' own summaries (KIN-402): a step's folded file list keeps the phone's 44 px summary of base.css. */
-.approval-steps > li > details > summary {
-  padding-block: var(--space-12);
-  cursor: pointer;
-}
-.approval-steps > li:first-child > details > summary {
-  padding-top: 0;
-}
-.approval-steps details > p {
-  margin-top: 0;
-}
-.approval-step-title {
-  margin-right: var(--space-8);
-  font-weight: 600;
 }
 .approval-technical {
   margin-block: 0;

@@ -21,7 +21,7 @@ const ALLOWED_LATIN = new Set([
   "Caddy", "Windows", "WSL2", "macOS", "Linux", "iPhone", "Android", "ChatGPT", "Markdown", "asciicast",
   // abbreviations and formats
   "CLI", "CI", "CPU", "PR", "IP", "IPv4", "IPv6", "VPN", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
-  "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
+  "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L0", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
   // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
   "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",
   // git branch names and keyboard keys

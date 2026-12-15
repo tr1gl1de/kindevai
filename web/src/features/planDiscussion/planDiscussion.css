@@ -82,23 +82,3 @@
   color: var(--danger);
   font-weight: 600;
 }
-.rich-text p,
-.rich-text ul,
-.rich-text ol {
-  margin: 0 0 var(--space-8);
-}
-.rich-text pre {
-  margin: 0 0 var(--space-8);
-  padding: var(--space-8);
-  max-width: 100%;
-  background: var(--surface);
-  border-radius: var(--radius-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.rich-plan summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}

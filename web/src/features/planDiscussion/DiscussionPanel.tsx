@@ -20,7 +20,7 @@ import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type 
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { plainText } from "./plainText";
-import { RichText } from "./RichText";
+import { Markdown } from "../../ui/Markdown";
 import "./planDiscussion.css";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { agentLabel } from "../../ui/labels";
@@ -242,7 +242,7 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       {plain ? (
         m.text && <p className="discussion-text">{plainText(m.text, t("planDiscussion.codeLeftOut"))}</p>
       ) : m.role === "assistant" ? (
-        <RichText text={m.text} />
+        <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />
       ) : (
         m.text && <p className="discussion-text">{m.text}</p>
       )}

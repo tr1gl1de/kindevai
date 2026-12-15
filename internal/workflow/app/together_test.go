@@ -147,7 +147,7 @@ func TestAFailedLaterMergeSaysWhatIsMerged(t *testing.T) {
 // What GitHub already knows will fail is found before the first merge, whichever pull request it is.
 func TestAKnownObstacleHoldsAllMerges(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]PullRequestCheck{"conflict": {Conflict: true}, "rule": {Blocked: true}, "status": {NotGreen: true}, "unknown": {Unknown: true}} {
+	for name, c := range map[string]PullRequestCheck{"rule": {Blocked: true}, "status": {NotGreen: true}, "unknown": {Unknown: true}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e, task := togetherEnv(t)
@@ -173,6 +173,19 @@ func TestAKnownObstacleHoldsAllMerges(t *testing.T) {
 				t.Fatalf("after the retry: merged %q", got)
 			}
 		})
+	}
+}
+
+// KIN-389: a pull request that conflicts is found before the first merge; the agent resolves that repository (its
+// step only), and nothing is merged until every pull request is green again.
+func TestAConflictBeforeTheFirstMergeIsResolvedFirst(t *testing.T) {
+	t.Parallel()
+	e, task := togetherEnv(t)
+	e.ci.checks = map[string]PullRequestCheck{"web": {Conflict: true}, "api": {Clean: true}}
+	e.bothGreen(t, task, "d1")
+	tk, ex := e.state(t, task.ID)
+	if tk.State != domain.TaskRunning || e.mergedRepositories() != "" || !ex.StepByKey("web").Resolving || ex.StepByKey("api").Resolving {
+		t.Fatalf("task %s merged %q web %+v", tk.State, e.mergedRepositories(), ex.StepByKey("web"))
 	}
 }
 

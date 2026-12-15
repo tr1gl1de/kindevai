@@ -25,6 +25,10 @@ const (
 	EventReleasePR        TaskEventKind = "release_pr"        // the pull request into main/master carries the merge (KIN-292)
 	EventReleasePRFailed  TaskEventKind = "release_pr_failed" // … could not be opened
 	EventArtifacts        TaskEventKind = "artifacts"         // the agent returned files (KIN-131…134)
+	// KIN-389: the agent resolved a merge conflict with the integration branch (Count/Names: the files, PullRequest),
+	// or stopped and asks a person (Reason: the ConflictStop… code).
+	EventConflictResolved TaskEventKind = "conflict_resolved"
+	EventConflictStopped  TaskEventKind = "conflict_stopped"
 )
 
 // TaskEvent is one lifecycle event: numbers and codes only, never CLI output or other free text, except the summary

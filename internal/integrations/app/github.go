@@ -128,6 +128,9 @@ type GitHubService struct {
 	// reports whether the platform published that branch: its CI then belongs to the execution (KIN-37), not the
 	// Alert Center. nil: every branch is someone else's.
 	PlatformCI func(ctx context.Context, repository, branch, headSHA, delivery string) (bool, error)
+	// IntegrationMoved takes a push to a registered repository's integration branch (KIN-389, in the inbox
+	// transaction): the workflow checks its open pull requests into that branch for conflicts.
+	IntegrationMoved func(ctx context.Context, repository, branch, headSHA, delivery string) error
 	// Manifests is the one-click way to create the App (KIN-280); the zero value leaves only the manual way.
 	Manifests ManifestConfig
 	// InstallationsRead runs in the transaction that stores a successful App test: the list of repositories the App

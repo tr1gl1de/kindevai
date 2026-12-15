@@ -97,7 +97,29 @@ func (r *Repository) SavePolicy(ctx context.Context, projectID string, p domain.
 }
 
 const approvalCols = `id, project_id, task_id, task_title, plan_revision, plan_hash, scope, reason, step_key, step_id,
-	paths_json, risk, proposed_risk, findings_json, state, approver_id, approver, comment, requested_at, decided_at`
+	paths_json, risk, proposed_risk, findings_json, state, approver_id, approver, comment, requested_at, decided_at,
+	conflict_round, resolution_json`
+
+// resolutionJSON is the stored form of domain.Resolution (KIN-389).
+type resolutionJSON struct {
+	Repository string `json:"repository,omitempty"`
+	Summary    string `json:"summary,omitempty"`
+	Tests      string `json:"tests,omitempty"`
+	Reviewed   bool   `json:"reviewed,omitempty"`
+	Beyond     bool   `json:"beyond,omitempty"`
+}
+
+// storedReason maps a conflict resolution's approval to the reason the table's CHECK takes: 'plan' with
+// conflict_round >= 1 (KIN-389, an additive migration); round and resolution are its own columns.
+func storedReason(a domain.Approval) (reason domain.Reason, round int, resolution string, err error) {
+	if a.Reason != domain.ReasonConflictResolved || a.Resolution == nil {
+		return a.Reason, 0, "{}", nil
+	}
+	r := a.Resolution
+	b, err := json.Marshal(resolutionJSON{Repository: r.Repository, Summary: r.Summary, Tests: r.Tests, Reviewed: r.Reviewed,
+		Beyond: r.Beyond})
+	return domain.ReasonPlan, r.Round, string(b), err
+}
 
 func encode(a domain.Approval) (paths, findings string, err error) {
 	p, err := json.Marshal(a.Paths)
@@ -129,11 +151,15 @@ func (r *Repository) Create(ctx context.Context, a domain.Approval) error {
 	if err != nil {
 		return err
 	}
+	reason, round, resolution, err := storedReason(a)
+	if err != nil {
+		return err
+	}
 	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO approvals(`+approvalCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.ProjectID, a.TaskID, a.TaskTitle, a.Revision, a.PlanHash, a.Scope, a.Reason, a.StepKey, a.StepID,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.ProjectID, a.TaskID, a.TaskTitle, a.Revision, a.PlanHash, a.Scope, reason, a.StepKey, a.StepID,
 		paths, a.Risk, a.ProposedRisk, findings, a.State, nullStr(a.ApproverID), a.Approver, a.Comment,
-		ts(a.RequestedAt), nullTS(a.DecidedAt))
+		ts(a.RequestedAt), nullTS(a.DecidedAt), round, resolution)
 	switch {
 	case db.IsUniqueViolation(err):
 		return app.ErrDuplicatePending
@@ -163,13 +189,23 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scan(row scanner) (domain.Approval, error) {
 	var a domain.Approval
-	var paths, findings, requested string
+	var paths, findings, requested, resolution string
+	var round int
 	var approverID, decided sql.NullString
 	err := row.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.TaskTitle, &a.Revision, &a.PlanHash, &a.Scope, &a.Reason,
 		&a.StepKey, &a.StepID, &paths, &a.Risk, &a.ProposedRisk, &findings, &a.State, &approverID, &a.Approver,
-		&a.Comment, &requested, &decided)
+		&a.Comment, &requested, &decided, &round, &resolution)
 	if err != nil {
 		return a, err
+	}
+	if round > 0 {
+		var r resolutionJSON
+		if err := json.Unmarshal([]byte(resolution), &r); err != nil {
+			return a, fmt.Errorf("decoding approval resolution: %w", err)
+		}
+		a.Reason = domain.ReasonConflictResolved
+		a.Resolution = &domain.Resolution{Repository: r.Repository, Round: round, Summary: r.Summary, Tests: r.Tests,
+			Reviewed: r.Reviewed, Beyond: r.Beyond}
 	}
 	a.ApproverID = approverID.String
 	if err := json.Unmarshal([]byte(paths), &a.Paths); err != nil {

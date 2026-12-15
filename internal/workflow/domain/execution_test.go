@@ -19,8 +19,8 @@ var stepTable = map[StepState][]StepState{
 	StepClaimed:   {StepReady, StepRunning, StepWaiting, StepFailed, StepCancelled},
 	StepRunning:   {StepReady, StepSucceeded, StepWaiting, StepFailed, StepCancelled},
 	StepWaiting:   {StepReady, StepRunning, StepSucceeded, StepFailed, StepCancelled},
-	StepFailed:    {StepReady},
-	StepSucceeded: {StepReady}, // a CI fix round (KIN-37)
+	StepFailed:    {StepReady, StepSucceeded}, // StepSucceeded: a stopped conflict resolution (KIN-389)
+	StepSucceeded: {StepReady},                // a CI fix round (KIN-37), a conflict resolution round (KIN-389)
 	StepCancelled: nil,
 }
 

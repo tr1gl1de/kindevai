@@ -578,7 +578,10 @@ func (s *Service) applyExecution(ctx context.Context, e domain.Execution, fn fun
 	if err := s.published(ctx, &before, &e, now); err != nil {
 		return err
 	}
-	return s.syncTask(ctx, &e, now)
+	if err := s.syncTask(ctx, &e, now); err != nil {
+		return err
+	}
+	return s.resolutionsEnded(ctx, &before, &e) // KIN-389
 }
 
 func attemptsEqual(a, b domain.Execution) bool {
@@ -592,7 +595,7 @@ func attemptsEqual(a, b domain.Execution) bool {
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
-				a.PushedBranch != b.PushedBranch {
+				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) {
 				return false
 			}
 		}

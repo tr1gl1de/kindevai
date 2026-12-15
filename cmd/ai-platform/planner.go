@@ -21,6 +21,7 @@ import (
 func wirePlanner(wf *workflowapp.Service, inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule) {
 	wf.Planning = workflowdb.New(inst.DB)
 	wf.Discussion = workflowdb.New(inst.DB)
+	wf.AgentNotes = workflowdb.New(inst.DB) // KIN-398: messages to the agent while a task works
 	wf.IssueContext = plannerContext{reader: integrationsapp.IssueContextReader{Settings: integ.Service.YouTrackSettings,
 		Source: &youtrack.Client{}}}
 	msg.Outbox.Handle(workflowapp.TopicPlanningContext, wf.HandlePlanningContext)

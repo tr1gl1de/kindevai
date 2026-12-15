@@ -102,3 +102,17 @@ func (r runnerExecutions) RecordPush(ctx context.Context, runnerID, step string,
 	return attemptError(r.wf.RecordPush(ctx, step, runnerID, fence, workflow.Push{Repository: p.Repository,
 		Branch: p.Branch, HeadSHA: p.HeadSHA}))
 }
+
+var _ runnersapp.MergeReporter = runnerExecutions{}
+
+// RecordConflicts takes what a conflict resolution's merge left (KIN-389); the workflow checks it against the limits.
+func (r runnerExecutions) RecordConflicts(ctx context.Context, runnerID, step string, fence int64, m protocol.MergeReport) error {
+	if planning(step) {
+		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
+	}
+	files := make([]workflow.ConflictFile, 0, len(m.Conflicts))
+	for _, c := range m.Conflicts[:min(len(m.Conflicts), protocol.MaxConflicts)] {
+		files = append(files, workflow.ConflictFile{Path: c.Path, Lines: max(c.Lines, 0), Binary: c.Binary})
+	}
+	return attemptError(r.wf.RecordConflicts(ctx, step, runnerID, fence, files, max(m.Total, len(files))))
+}

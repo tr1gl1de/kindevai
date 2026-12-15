@@ -201,6 +201,13 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
         </li>
       );
     }
+    if (m.notice === "conflict_resolved" || m.notice === "conflict_stopped") {
+      return (
+        <li data-kind="message" className="discussion-msg discussion-system">
+          <ConflictNotice m={m} />
+        </li>
+      );
+    }
     return (
       <li data-kind="message" className="discussion-msg discussion-system">
         <p className="card warn">{noticeText(t, m)}</p>
@@ -232,6 +239,54 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       {m.status === "FAILED" && m.reason && <p className="field-error">{m.reason}</p>}
       {retryable && <RetryButton taskId={taskId} id={m.id} />}
     </li>
+  );
+}
+
+/**
+ * What the agent did about a merge conflict (KIN-389), in plain words in the reader's language: what clashed, how it was
+ * resolved, what was tested; or why it stopped and what the person can do. File names only as a folded list, never code.
+ */
+function ConflictNotice({ m }: { m: DiscussionMessage }) {
+  const { t } = useTranslation();
+  const d = m.details ?? {};
+  const files = (d.files ?? "").split(", ").filter(Boolean);
+  const base = d.base ?? "dev";
+  const pr = d.pullRequest ?? "";
+  const branch = d.branch ?? "";
+  const resolved = m.notice === "conflict_resolved";
+  return (
+    <div className={resolved ? "card" : "card warn"}>
+      {resolved ? (
+        <>
+          <p>{t("planDiscussion.notices.conflict_resolved", { base, count: Number(d.count) || files.length, pr })}</p>
+          {d.summary && <p>{t("planDiscussion.notices.conflict_agentSaid", { summary: d.summary })}</p>}
+          <p>
+            {t(`planDiscussion.notices.conflict_tests_${d.tests || "not_configured"}`, {
+              defaultValue: t("planDiscussion.notices.conflict_tests_not_configured"),
+            })}{" "}
+            {t(d.reviewed === "true" ? "planDiscussion.notices.conflict_reviewed" : "planDiscussion.notices.conflict_notReviewed")}
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            {t("planDiscussion.notices.conflict_stopped", { base, pr })}{" "}
+            {t(`planDiscussion.notices.conflict_stop_${d.code}`, { defaultValue: t("planDiscussion.notices.conflict_stop_failed") })}
+          </p>
+          <p>{t("planDiscussion.notices.conflict_options", { base, branch })}</p>
+        </>
+      )}
+      {files.length > 0 && (
+        <details>
+          <summary>{t("planDiscussion.notices.conflict_files", { count: files.length })}</summary>
+          <ul>
+            {files.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 

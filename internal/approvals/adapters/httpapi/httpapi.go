@@ -56,6 +56,18 @@ type ApprovalView struct {
 	Comment         string        `json:"comment,omitempty"`
 	RequestedAt     time.Time     `json:"requestedAt"`
 	DecidedAt       *time.Time    `json:"decidedAt"`
+	// Resolution is what a conflict resolution's approval shows (reason conflict_resolved, KIN-389): plain words, no code.
+	Resolution *ResolutionView `json:"resolution,omitempty"`
+}
+
+// ResolutionView is a conflict resolution in plain words (KIN-389); Summary is the agent's own account (untrusted text).
+type ResolutionView struct {
+	Repository string `json:"repository"`
+	Round      int    `json:"round"`
+	Summary    string `json:"summary"`
+	Tests      string `json:"tests"`
+	Reviewed   bool   `json:"reviewed"`
+	Beyond     bool   `json:"beyond"`
 }
 
 // StepView is one plan step.
@@ -225,6 +237,10 @@ func approvalView(a domain.Approval, project string) ApprovalView {
 		Comment: a.Comment, RequestedAt: a.RequestedAt, DecidedAt: a.DecidedAt}
 	if v.Paths == nil {
 		v.Paths = []string{}
+	}
+	if r := a.Resolution; r != nil {
+		v.Resolution = &ResolutionView{Repository: r.Repository, Round: r.Round, Summary: r.Summary, Tests: r.Tests,
+			Reviewed: r.Reviewed, Beyond: r.Beyond}
 	}
 	for _, f := range a.Findings {
 		v.Findings = append(v.Findings, FindingView{Category: string(f.Category), Risk: string(f.Risk),

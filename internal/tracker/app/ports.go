@@ -114,6 +114,11 @@ type Repository interface {
 	SourceOfIssue(ctx context.Context, issueID string) (domain.IssueSource, error)
 	// CardStamp is what the agent would read of the card: its version, comments and files (KIN-385).
 	CardStamp(ctx context.Context, issueID string) (domain.CardStamp, error)
+
+	// IssueByRequestKey finds the card a creator's submission made in the project (KIN-397); domain.ErrNotFound.
+	IssueByRequestKey(ctx context.Context, projectID, createdBy, key string) (domain.Issue, error)
+	// ForgetIssueRequestKey lets go of the key of the card's submission (past its window).
+	ForgetIssueRequestKey(ctx context.Context, issueID string) error
 }
 
 // TxRunner runs fn in one database transaction; repositories called with fn's ctx join it.

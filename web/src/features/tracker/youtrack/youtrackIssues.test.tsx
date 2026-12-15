@@ -1,7 +1,7 @@
 // KIN-380: the issues of a project's YouTrack as a board, a list and a page, and the agent on them.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackBoard, YouTrackIssuePage, YouTrackRunChoices } from "../../../api/types";
 import { apiError, json, owner, server } from "../../../test/msw";
@@ -261,10 +261,29 @@ describe("the page of a YouTrack issue", () => {
     await user.selectOptions(await within(dialog).findByRole("combobox"), "acme/web");
     await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
     await expectStatus("The agent plans SHOP-1.");
-    expect(sent).toEqual([{ what: "run", body: { repository: "acme/web", agent: "claude" } }]);
+    expect(sent).toEqual([{ what: "run", body: { repository: "acme/web", agent: "claude", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) } }]);
     expect(await screen.findByRole("link", { name: "Open agent task" })).toHaveAttribute("href", "/tasks/t1");
     expect(await screen.findByRole("link", { name: /acme\/web/ })).toHaveAttribute("href", "https://github.com/acme/web/pull/7");
     expect(screen.queryByRole("button", { name: "Run the agent" })).not.toBeInTheDocument();
+  });
+
+  it("runs again with the same key after a lost answer, so the first try's task is the one (KIN-397)", async () => {
+    const { sent } = setup();
+    const lost: { requestKey?: string }[] = [];
+    server.use(http.post("/api/projects/p1/youtrack/issues/SHOP-1/run", async ({ request }) => {
+      lost.push((await request.json()) as { requestKey?: string });
+      return HttpResponse.error();
+    }, { once: true }));
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/youtrack/SHOP-1");
+    await user.click(await screen.findByRole("button", { name: "Run the agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run the agent on SHOP-1" });
+    await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
+    await expectStatus("The agent plans SHOP-1.");
+    expect(lost[0]?.requestKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(sent).toEqual([{ what: "run", body: expect.objectContaining({ requestKey: lost[0]?.requestKey }) }]);
   });
 
   it("keeps the form open and says which choice is gone", async () => {

@@ -265,6 +265,8 @@ var ErrBoardFull = errors.New("the project's board is full")
 // Description is what they want (KIN-368, untrusted Markdown).
 type ManualTask struct {
 	ProjectID, Title, Description, Repository string
+	// RequestKey is the form submission's key (KIN-397): a retry with it gets the task the first try created.
+	RequestKey string
 }
 
 // CreateTaskAs creates a manual task in a project p may start agents in, with its card when the project uses the built-in
@@ -280,13 +282,20 @@ func (s *Service) CreateTaskAs(ctx context.Context, p auth.Principal, in ManualT
 	if in.Description, err = domain.TaskDescription(in.Description); err != nil {
 		return domain.Task{}, err
 	}
+	if err := validRequestKey(in.RequestKey); err != nil {
+		return domain.Task{}, err
+	}
 	var t domain.Task
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		var err error
+		var found bool
+		if t, found, err = s.earlier(ctx, in.ProjectID, p.UserID, in.RequestKey); err != nil || found {
+			return err
+		}
 		if t, err = s.newTask(ctx, in.ProjectID, in.Title, "", p.UserID); err != nil {
 			return err
 		}
-		t.Repository, t.Description = in.Repository, in.Description
+		t.Repository, t.Description, t.RequestKey = in.Repository, in.Description, in.RequestKey
 		if s.Cards != nil {
 			card := in
 			card.Title = t.Title

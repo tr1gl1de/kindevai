@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -64,6 +65,11 @@ const (
 	NoticePlanRejected    = "plan_rejected"    // the proposed plan was invalid: Text says why
 	NoticePlanOutdated    = "plan_outdated"    // the plan was proposed for a revision that is no longer current
 	NoticePlanNotApplied  = "plan_not_applied" // the task's state no longer takes a new plan
+	// KIN-389: the agent resolved a merge conflict with the integration branch, or stopped and asks a person. Details
+	// say what (base, branch, repository, files, pullRequest; resolved: count, tests, reviewed, summary, round; stopped:
+	// code, why).
+	NoticeConflictResolved = "conflict_resolved"
+	NoticeConflictStopped  = "conflict_stopped"
 )
 
 // Discussion bounds.
@@ -91,12 +97,13 @@ type DiscussionMessage struct {
 	PlanRevision int    // the task's plan revision when the message was written
 	Text         string // untrusted text
 	Status       MessageStatus
-	Reason       string // FAILED: why
-	Notice       string // system messages: a Notice… code
-	Revision     int    // NoticeRevisionCreated: the revision the answer created
-	ReplyTo      string // answers and notices: the user message they answer
-	RunID        string // user messages: the current turn; answers: the turn that produced them
-	Agent        string // answers: the CLI and model that answered
+	Reason       string            // FAILED: why
+	Notice       string            // system messages: a Notice… code
+	Revision     int               // NoticeRevisionCreated: the revision the answer created
+	Details      map[string]string // task notices (NoticeConflict…): what the UI words in the reader's language
+	ReplyTo      string            // answers and notices: the user message they answer
+	RunID        string            // user messages: the current turn; answers: the turn that produced them
+	Agent        string            // answers: the CLI and model that answered
 	Model        string
 	Usage        AgentUsage    // answers: what the CLI reported spending
 	Work         time.Duration // answers: the CLI's time on the answer (agent time, KIN-25)
@@ -133,6 +140,31 @@ func NewAnswer(id string, m DiscussionMessage, revision int, agent, model, text 
 func NewNotice(id string, m DiscussionMessage, revision int, notice, text string, created int, now time.Time) DiscussionMessage {
 	return DiscussionMessage{ID: id, TaskID: m.TaskID, Role: RoleSystem, Author: "system", PlanRevision: revision,
 		Text: cutUTF8(text, MaxReasonLen), Status: MessageAnswered, Notice: notice, Revision: created, ReplyTo: m.ID,
+		CreatedAt: now, UpdatedAt: now}
+}
+
+// maxNoticeDetail bounds one detail of a task notice (bytes).
+const maxNoticeDetail = 1000
+
+// NewTaskNotice is a system message about the task itself, not an answer to a message (KIN-389): its notice code and
+// details; Text is a plain English rendering for whoever reads the raw conversation (the planner's history).
+func NewTaskNotice(id, taskID string, revision int, notice string, details map[string]string, now time.Time) DiscussionMessage {
+	d := make(map[string]string, len(details))
+	keys := make([]string, 0, len(details))
+	for k, v := range details {
+		d[k] = cutUTF8(v, maxNoticeDetail)
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var text strings.Builder
+	text.WriteString(notice + ":")
+	for _, k := range keys {
+		if d[k] != "" {
+			text.WriteString(" " + k + "=" + d[k] + ";")
+		}
+	}
+	return DiscussionMessage{ID: id, TaskID: taskID, Role: RoleSystem, Author: "system", PlanRevision: revision,
+		Text: cutUTF8(text.String(), MaxReasonLen), Status: MessageAnswered, Notice: notice, Details: d,
 		CreatedAt: now, UpdatedAt: now}
 }
 

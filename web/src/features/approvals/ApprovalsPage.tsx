@@ -114,6 +114,7 @@ function ApprovalTable({ items }: { items: Approval[] }) {
         <>
           {t(`approvals.scope_${a.scope}`)}
           {a.reason === "scope_exceeded" && <div className="muted">{t("approvals.reason_scope_exceeded")}</div>}
+          {a.reason === "conflict_resolved" && <div className="muted">{t("approvals.reason_conflict_resolved")}</div>}
         </>
       ),
     },

@@ -274,6 +274,28 @@ describe("approval center (owner)", () => {
     expect(within(screen.getByRole("region", { name: details })).getByText(H2)).toBeInTheDocument();
   });
 
+  // KIN-389 (owner): a conflict resolution is approved from plain words: what clashed, how, what was tested; the
+  // files are a folded list of names and no code is shown.
+  it.each([
+    ["en", "Merge the agent's conflict resolution into dev", /dev changed 2 files that this task changes too/, /tests passed/, "2 files"],
+    ["ru", "Слить в dev разрешение конфликта, которое сделал агент", /в dev поменяли 2 файла/, /Тесты проекта прошли/, "2 файла"],
+  ] as const)("shows a conflict resolution in plain words (%s)", async (lng, title, what, tests, files) => {
+    const res: Approval = { ...integ, id: "a7", reason: "conflict_resolved", stepKey: "backend", paths: ["api/login.go", "api/limit.go"],
+      resolution: { repository: "acme/api", round: 1, summary: "Kept both the new rate limit and the login check.", tests: "passed",
+        reviewed: true, beyond: false } };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a7", () => json(detail(res, true, "VERIFYING"))));
+    const { container } = await renderApp("/approvals/a7", lng);
+    const request = await screen.findByRole("region", { name: title });
+    expect(within(request).getByText(what)).toBeInTheDocument();
+    expect(within(request).getByText(tests)).toBeInTheDocument();
+    expect(within(request).getByText(/Kept both the new rate limit and the login check/)).toBeInTheDocument();
+    const folded = within(request).getByText(files);
+    expect(folded.closest("details")).not.toBeNull();
+    expect(folded.closest("details")!.open).toBe(false);
+    expect(request.querySelector(".approval-resolution code")).toBeNull();
+    await expectAccessible(container);
+  });
+
   it("names a whole-repository scope in words", async () => {
     const d = detail(exec, true);
     d.revision.plan.steps[0]!.scope = ["."];

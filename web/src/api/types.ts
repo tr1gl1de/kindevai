@@ -846,7 +846,19 @@ export interface RepositoryRequest {
 // Approval Center (KIN-24)
 export type RiskLevel = "L0" | "L1" | "L2" | "L3";
 export type ApprovalScope = "execute" | "integrate_dev";
-export type ApprovalReason = "plan" | "scope_exceeded";
+export type ApprovalReason = "plan" | "scope_exceeded" | "conflict_resolved";
+
+/** A merge conflict the agent resolved (KIN-389), in plain words: never code. `summary` is the agent's own account. */
+export interface ApprovalResolution {
+  repository: string;
+  round: number;
+  summary: string;
+  /** passed | failed | missing | not_configured */
+  tests: string;
+  reviewed: boolean;
+  /** A person let the agent resolve it beyond its limits. */
+  beyond: boolean;
+}
 export type ApprovalState = "pending" | "approved" | "rejected" | "superseded";
 export type RiskCategory = "paths" | "migrations" | "security" | "db_schema";
 
@@ -872,8 +884,10 @@ export interface Approval {
   scope: ApprovalScope;
   reason: ApprovalReason;
   stepKey?: string;
-  /** Files beyond the approved scope (reason scope_exceeded). */
+  /** Files beyond the approved scope (reason scope_exceeded), or the conflicted files (conflict_resolved). */
   paths: string[];
+  /** reason conflict_resolved (KIN-389). */
+  resolution?: ApprovalResolution;
   risk: RiskLevel;
   proposedRisk?: RiskLevel;
   findings: RiskFinding[];
@@ -1736,7 +1750,13 @@ export interface ProjectAgentSettings {
 /* Plan discussion with the AI (KIN-43 API, KIN-44 UI). Message texts are untrusted: render them as text. */
 export type DiscussionRole = "user" | "assistant" | "system";
 export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED";
-export type DiscussionNotice = "revision_created" | "plan_rejected" | "plan_outdated" | "plan_not_applied";
+export type DiscussionNotice =
+  | "revision_created"
+  | "plan_rejected"
+  | "plan_outdated"
+  | "plan_not_applied"
+  | "conflict_resolved"
+  | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
 
 export interface DiscussionMessage {
@@ -1752,6 +1772,8 @@ export interface DiscussionMessage {
   notice?: DiscussionNotice;
   /** revision_created: the revision the answer created. */
   revision?: number;
+  /** conflict_resolved / conflict_stopped (KIN-389): what the UI words in the reader's language. */
+  details?: Record<string, string>;
   replyTo?: string;
   agent?: string;
   model?: string;
@@ -2809,6 +2831,8 @@ export interface CreateIssueRequest {
   estimateMinutes?: number;
   /** The repository planning starts in (KIN-325). */
   repository?: string;
+  /** The submission's key (KIN-397): a retry with it gets the card the first try created. */
+  requestKey?: string;
 }
 
 /** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */

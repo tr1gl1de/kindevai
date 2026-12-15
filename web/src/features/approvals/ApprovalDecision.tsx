@@ -18,10 +18,12 @@ import { PrBadges, VerdictBadge } from "../tasks/workBadges";
 import { useTelegramMainButton } from "../telegram/buttons";
 import { RiskBadge } from "./badges";
 import { Paths } from "./Paths";
+import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
 
-/** What is asked: to run a plan, to accept files beyond it, or to merge its result. */
-const subject = (a: Approval) => (a.reason === "scope_exceeded" ? "scope" : a.scope === "execute" ? "plan" : "merge");
+/** What is asked: to run a plan, to accept files beyond it, to merge its result, or to merge a conflict resolution (KIN-389). */
+const subject = (a: Approval) =>
+  a.reason === "scope_exceeded" ? "scope" : a.reason === "conflict_resolved" ? "resolution" : a.scope === "execute" ? "plan" : "merge";
 
 /**
  * The decision (KIN-277, KIN-370), a security boundary: what will be done, in which repositories and files, how risky it is
@@ -46,12 +48,17 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
         </p>
       )}
       {about === "merge" && <Result review={review} />}
+      {about === "resolution" && (
+        <Part title={t("approvals.resolutionTitle")}>
+          <Resolution a={a} />
+        </Part>
+      )}
       {about === "scope" && (
         <Part title={t("approvals.scopeTitle")}>
           <Paths paths={a.paths} label={t("approvals.scopeTitle")} />
         </Part>
       )}
-      <Part title={t(about === "merge" ? "approvals.mayChangeMerge" : "approvals.mayChange")}>
+      <Part title={t(about === "merge" || about === "resolution" ? "approvals.mayChangeMerge" : "approvals.mayChange")}>
         <Where d={d} />
       </Part>
       <Part title={t("approvals.risk")} className="approval-risk">
@@ -87,7 +94,7 @@ const Part = ({ title, className, children }: { title: ReactNode; className?: st
 function after(d: ApprovalDetail) {
   const a = d.approval;
   if (subject(a) === "scope") return ["after_scopeGoesOn", "after_scopeRest"] as const;
-  if (subject(a) === "merge") return ["after_mergeDev", "after_mergeMain"] as const;
+  if (subject(a) === "merge" || subject(a) === "resolution") return ["after_mergeDev", "after_mergeMain"] as const;
   const merge = d.related.find((r) => r.scope === "integrate_dev" && r.planRevision === a.planRevision);
   return ["after_planStarts", "after_planReview",
     merge?.state === "pending" ? "after_planAsks" : merge?.state === "approved" ? "after_planMerges" : "after_planPolicy"] as const;

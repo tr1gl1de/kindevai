@@ -112,6 +112,9 @@ func (s *Service) published(ctx context.Context, before, e *domain.Execution, no
 		if st.State != domain.StepSucceeded || before.Step(st.ID) == nil || before.Step(st.ID).State == domain.StepSucceeded {
 			continue
 		}
+		if before.Step(st.ID).Resolving && st.ConflictStop != "" {
+			continue // KIN-389: a stopped conflict resolution published nothing; its pull request stays as it was
+		}
 		p, ok := st.Published()
 		if !ok {
 			continue
@@ -129,6 +132,9 @@ func (s *Service) published(ctx context.Context, before, e *domain.Execution, no
 		key := "pull-request/" + e.ID + "/" + p.Repository + "/" + p.Branch + "/" + p.HeadSHA
 		if st.CIRound > 0 { // KIN-37: a CI fix round may publish the same head again; its pull request is reused
 			key += "/ci" + strconv.Itoa(st.CIRound)
+		}
+		if st.ConflictRound > 0 { // KIN-389: likewise a conflict resolution round
+			key += "/conflict" + strconv.Itoa(st.ConflictRound)
 		}
 		if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: TopicOpenPullRequest, Key: key,
 			Payload: b}); err != nil {

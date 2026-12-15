@@ -71,6 +71,9 @@ type WorkChanges struct {
 	HeadSHA string
 	Files   []string
 	Total   int
+	// MergedInto and Unresolved: how a conflict resolution's merge ended (KIN-389).
+	MergedInto string
+	Unresolved []string
 }
 
 // StepClaim is what the scheduler decided for a claim: the AI CLI, whether the step runs the review loop (a
@@ -148,6 +151,10 @@ func (e *Execution) RecordChanges(stepID, runnerID string, fence int64, c WorkCh
 	}
 	a.BaseSHA, a.HeadSHA = cutUTF8(c.BaseSHA, 64), cutUTF8(c.HeadSHA, 64)
 	a.Files, a.FilesTotal = slices.Clone(c.Files), max(c.Total, len(c.Files))
+	a.MergedInto, a.Unresolved = cutUTF8(c.MergedInto, 64), nil
+	for _, p := range c.Unresolved[:min(len(c.Unresolved), maxConflictPaths)] {
+		a.Unresolved = append(a.Unresolved, cutUTF8(p, 300))
+	}
 	return true
 }
 
@@ -252,6 +259,7 @@ func (s *Step) LastReview() (Attempt, Review, bool) {
 func (s *Step) RetryFeedback() string {
 	var b strings.Builder
 	b.WriteString(s.ciFeedback())
+	b.WriteString(s.conflictFeedback())
 	if s.Phase == PhaseImplement && s.Round > 0 {
 		if _, r, ok := s.LastReview(); ok {
 			b.WriteString(r.Render())
@@ -282,6 +290,10 @@ func (e *Execution) finishPhase(s *Step, now time.Time, maxAttempts int) (done b
 			e.failAttempt(s, testFailure(*a.Tests), now, maxAttempts)
 			return false
 		}
+		if why := s.checkMerged(a); why != "" { // KIN-389: a conflict resolution must have resolved and kept the merge
+			e.failAttempt(s, why, now, maxAttempts)
+			return false
+		}
 		s.finishAttempt(AttemptSucceeded, "", now)
 		s.Phase, s.PinnedRunner, s.RunnerID = PhaseReview, s.RunnerID, ""
 		s.move(StepReady)
@@ -308,6 +320,10 @@ func (e *Execution) finishPhase(s *Step, now time.Time, maxAttempts int) (done b
 	}
 	if s.Round >= MaxFixRounds {
 		msg := fmt.Sprintf("the review still requests changes after %d fix rounds: %s", MaxFixRounds, r.Findings[0].Message)
+		if s.Resolving { // KIN-389: the resolution stops for a person; the published work stays
+			e.stopResolution(s, ConflictStopFailed, reasonText(msg), now)
+			return false
+		}
 		s.move(StepFailed)
 		s.Reason = reasonText(msg)
 		e.finish(ExecutionFailed, reasonText(fmt.Sprintf("step %s failed: %s", s.Key, msg)), now)

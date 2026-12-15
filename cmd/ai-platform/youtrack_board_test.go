@@ -297,3 +297,52 @@ func TestAMovedCardStaysWhileYouTrackIsAway(t *testing.T) {
 		t.Fatalf("%+v %+v", i, i.Move)
 	}
 }
+
+// KIN-397 AC (YouTrack "Run with agent"): a retry of the run whose answer was lost gets the task the first try created,
+// even when that task has ended meanwhile, and records nothing again; a press without the key starts anew.
+func TestYouTrackRunRetryWithTheSameKeyGivesTheSameTask(t *testing.T) {
+	t.Parallel()
+	e := newStoppedAcceptanceEnv(t, 0)
+	shopBoard(t, e, "members", youtracktest.Issue{ID: "SHOP-1", Summary: "Pay by card", State: "Open", Updated: time.Now().UnixMilli()})
+	anna := e.member(t, "anna", "project_admin")
+	run := func(body string) httpapi.YouTrackRunResult {
+		t.Helper()
+		w := e.onBoard(t, anna, http.MethodPost, "issues/SHOP-1/run", body, "")
+		var out httpapi.YouTrackRunResult
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("run: %d %s", w.Code, w.Body)
+		}
+		return out
+	}
+	const keyed = `{"requestKey":"0b6c7d1e-2f3a-4b5c-8d9e-0a1b2c3d4e5f"}`
+	first := run(keyed)
+	if !first.Created {
+		t.Fatalf("first run: %+v", first)
+	}
+	if _, err := e.cp.inst.DB.ExecContext(t.Context(), "UPDATE tasks SET state = 'CANCELLED', reason = 'x' WHERE id = ?", first.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if again := run(keyed); again.TaskID != first.TaskID || !again.Created {
+		t.Fatalf("the retry: %+v", again)
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := e.cp.inst.DB.QueryRowContext(t.Context(), q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count("SELECT count(*) FROM tasks WHERE youtrack_issue = 'SHOP-1'"); n != 1 {
+		t.Fatalf("%d tasks", n)
+	}
+	if n := count("SELECT count(*) FROM audit_events WHERE kind = 'integration.youtrack_task_created'"); n != 1 {
+		t.Fatalf("%d task_created records", n)
+	}
+	if fresh := run(`{}`); fresh.TaskID == first.TaskID || !fresh.Created {
+		t.Fatalf("a run without the key: %+v", fresh)
+	}
+	if w := e.onBoard(t, anna, http.MethodPost, "issues/SHOP-1/run", `{"requestKey":"x y"}`, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a malformed key: %d %s", w.Code, w.Body)
+	}
+}

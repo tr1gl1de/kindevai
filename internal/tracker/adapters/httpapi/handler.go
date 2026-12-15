@@ -246,7 +246,7 @@ func (h *Handler) createIssue(w http.ResponseWriter, r *http.Request) {
 	d, err := h.Service.CreateIssue(r.Context(), a, app.CreateIssue{ProjectID: r.PathValue("id"), ColumnID: in.ColumnID,
 		Input: domain.IssueInput{Title: in.Title, Description: in.Description, Priority: domain.Priority(in.Priority),
 			Assignee: domain.Assignee(in.Assignee), Labels: in.LabelIDs, EstimateMinutes: in.EstimateMinutes,
-			Repository: in.Repository}})
+			Repository: in.Repository}, RequestKey: in.RequestKey})
 	if err != nil {
 		h.fail(w, err)
 		return

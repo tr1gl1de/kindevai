@@ -5,10 +5,9 @@ import { isApiError } from "../../../api/client";
 import type { TaskState, YouTrackIssue } from "../../../api/types";
 import { Button, buttonClass } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
-import { Radio } from "../../../ui/Choice";
+import { Radio, RadioGroup } from "../../../ui/Choice";
 import { errorMessage } from "../../../ui/errors";
 import { ExternalLink } from "../../../ui/ExternalLink";
-import { FieldGroup } from "../../../ui/FieldGroup";
 import { FormDialog } from "../../../ui/FormDialog";
 import { agentLabel } from "../../../ui/labels";
 import { useNotify } from "../../../ui/notify";
@@ -24,6 +23,9 @@ import { useRunChoices, useRunIssue } from "./api";
 const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
 
 /** The agent on an issue: start it, what it does now, who waits for whom, the task and its pull requests. */
+/** The radio value of "as the project is set up" (agent ""); Radix wants a value that is not empty. */
+const PROJECT_DEFAULT = "(project)";
+
 export function RunAgent({ projectId, issue }: { projectId: string; issue: YouTrackIssue }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -142,23 +144,17 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
       {choices.isPending ? (
         <Skeleton variant="text" />
       ) : choices.isSuccess ? (
-        <FieldGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent}>
-          <Radio name="agent" checked={chosen === ""} onChange={() => setAgent("")}>
+        <RadioGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent} name="agent"
+          value={chosen || PROJECT_DEFAULT} onValueChange={(v) => setAgent(v === PROJECT_DEFAULT ? "" : v)}>
+          <Radio value={PROJECT_DEFAULT}>
             {t("youtrackIssues.toolDefault")}
           </Radio>
           {choices.data.agents.map((a) => (
-            <Radio
-              key={a.agent}
-              name="agent"
-              checked={chosen === a.agent}
-              disabled={!a.available}
-              note={a.reason && t(`youtrackIssues.tool_${a.reason}`)}
-              onChange={() => setAgent(a.agent)}
-            >
+            <Radio key={a.agent} value={a.agent} disabled={!a.available} note={a.reason && t(`youtrackIssues.tool_${a.reason}`)}>
               {agentLabel(t, a.agent)}
             </Radio>
           ))}
-        </FieldGroup>
+        </RadioGroup>
       ) : (
         <p className="muted">{t("youtrackIssues.toolUnknown")}</p>
       )}

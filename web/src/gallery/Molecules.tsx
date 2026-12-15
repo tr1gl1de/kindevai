@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
-import { Checkbox, Radio } from "../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
 import { Command } from "../ui/Command";
 import { CopyButton } from "../ui/CopyButton";
 import { DescriptionList } from "../ui/DescriptionList";
@@ -44,6 +44,7 @@ export function Molecules({ s }: { s: Strings }) {
   const min = t("ui.units.minutes");
   const gb = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} ${t("ui.units.gigabytes")}`;
   const [view, setView] = useState("list");
+  const [when, setWhen] = useState<"always" | "schedule">("always");
   const views = [{ value: "list", label: s.list }, { value: "board", label: s.board }];
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
@@ -111,28 +112,28 @@ export function Molecules({ s }: { s: Strings }) {
             <TextAreaField label={s.description} rows={2} error={s.required} />
           </Specimen>
         </Part>
-        <Part name="FieldGroup">
+        <Part name="FieldGroup, RadioGroup">
           <Specimen wide label={s.rest}>
-            <FieldGroup legend={s.when}>
-              <Radio checked onChange={nothing}>{s.always}</Radio>
-              <Radio checked={false} onChange={nothing}>{s.schedule}</Radio>
-            </FieldGroup>
+            <RadioGroup legend={s.when} value={when} onValueChange={setWhen}>
+              <Radio value="always">{s.always}</Radio>
+              <Radio value="schedule">{s.schedule}</Radio>
+            </RadioGroup>
           </Specimen>
           <Specimen wide label={s.invalid}>
             <FieldGroup legend={s.projects} hint={s.projectsHint} error={s.optionError}>
-              <Checkbox checked={false} onChange={nothing}>{s.value}</Checkbox>
+              <Checkbox checked={false} onCheckedChange={nothing}>{s.value}</Checkbox>
             </FieldGroup>
           </Specimen>
           <Specimen wide label="row">
-            <FieldGroup layout="row" legend={s.when}>
-              <Radio checked onChange={nothing}>{s.always}</Radio>
-              <Radio checked={false} onChange={nothing}>{s.schedule}</Radio>
-            </FieldGroup>
+            <RadioGroup layout="row" legend={s.when} value="always" onValueChange={nothing}>
+              <Radio value="always">{s.always}</Radio>
+              <Radio value="schedule">{s.schedule}</Radio>
+            </RadioGroup>
           </Specimen>
           <Specimen wide label="spaced">
             <FieldGroup layout="spaced" legend={s.projects}>
-              <Checkbox checked onChange={nothing} hint={s.optionHint}>{s.option}</Checkbox>
-              <Checkbox checked={false} onChange={nothing} hint={s.projectsHint}>{s.value}</Checkbox>
+              <Checkbox checked onCheckedChange={nothing} hint={s.optionHint}>{s.option}</Checkbox>
+              <Checkbox checked={false} onCheckedChange={nothing} hint={s.projectsHint}>{s.value}</Checkbox>
             </FieldGroup>
           </Specimen>
         </Part>

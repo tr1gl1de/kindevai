@@ -1,11 +1,31 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
+import * as RadixCheckbox from "@radix-ui/react-checkbox";
+import * as RadixRadio from "@radix-ui/react-radio-group";
+import * as RadixSwitch from "@radix-ui/react-switch";
+import { useId, type MouseEvent, type ReactNode, type Ref } from "react";
+import { Icon } from "./Icon";
+import { doneIcon } from "./icons";
 
-type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "children" | "className"> & {
-  ref?: Ref<HTMLInputElement>;
+// KIN-434: the boxes run on Radix primitives (MIT, the shadcn/ui pattern) restyled with our tokens (styles/controls.css). Each
+// is a <button> with role checkbox, switch or radio; inside a form Radix adds a hidden input, so a form still submits it.
+// None of them inserts a <style> element, which the CSP would refuse (KIN-432). They load with the pages that use them,
+// never with the first visit (vite.config.ts, the "ui" chunk).
+
+type Common = {
+  id?: string;
+  name?: string;
+  /** Sent with the form while it is checked. */
+  value?: string;
+  disabled?: boolean;
+  required?: boolean;
   /** Its change is being saved: presses do nothing, and unlike a disabled control it keeps the focus. */
   busy?: boolean;
   /** For the place in a layout only. */
   className?: string;
+  "aria-describedby"?: string;
+  "aria-labelledby"?: string;
+  /** The gallery only: draws a state such as focus-visible (gallery/states.ts). */
+  "data-show"?: string;
+  ref?: Ref<HTMLButtonElement>;
 } & (
   | {
       /** The visible name; the whole line takes the press. */
@@ -15,68 +35,159 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "children" | "
       /** Like a hint, but inside the line, so it takes the press too: an option that is a card or a paragraph. */
       note?: ReactNode;
       error?: ReactNode;
+      "aria-label"?: undefined;
     }
   // The box alone, named for screen readers: no room for a hint or an error.
   | { children?: undefined; "aria-label": string; hint?: undefined; note?: undefined; error?: undefined }
 );
 
-function Choice({ kind, canFail, children, hint, note, error, busy, className, onChange, onClick, "aria-describedby": more, ...input }: Props & { kind: "checkbox" | "radio" | "switch"; canFail: boolean }) {
+type Toggle = Common & {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  /** The new state after a press, Space, or a click on the line. */
+  onCheckedChange?: (checked: boolean) => void;
+};
+
+type Wiring = { "aria-invalid"?: true; "aria-labelledby"?: string; "aria-describedby"?: string; "aria-disabled"?: true; onClick?: (e: MouseEvent) => void };
+
+/** The wiring of a box (its ids, state and the press it ignores while busy) and the line around it: name, note, hint, error. */
+function useLine(kind: "check" | "switch", props: Common): [Wiring, (box: ReactNode) => ReactNode] {
   const id = useId();
-  const control = (
-    <input
-      type={kind === "radio" ? "radio" : "checkbox"}
-      role={kind === "switch" ? "switch" : undefined}
-      aria-invalid={error ? true : undefined}
-      aria-labelledby={note ? `${id}-name` : undefined}
-      aria-disabled={busy || undefined}
-      aria-describedby={[error && `${id}-error`, note && `${id}-note`, hint && `${id}-hint`, more].filter(Boolean).join(" ") || undefined}
-      {...input}
-      // With `checked` React puts the box back by itself; one that keeps its own value must not toggle at all.
-      onClick={busy && input.checked === undefined ? (e) => e.preventDefault() : onClick}
-      onChange={busy ? () => {} : onChange}
-    />
-  );
-  if (!children) return control;
-  const place = className ? ` ${className}` : "";
-  const line = (outer: string) => (
-    <label className={(kind === "switch" ? "switch" : "check") + outer}>
-      {control}
-      {note ? (
-        <span>
-          <span id={`${id}-name`}>{children}</span>
-          <span id={`${id}-note`} className="field-hint">
-            {note}
+  const { children, hint, note, error, busy, className, "aria-describedby": more, "aria-labelledby": labelledBy } = props;
+  const canFail = "error" in props;
+  const wiring: Wiring = {
+    "aria-invalid": error ? true : undefined,
+    "aria-labelledby": note ? `${id}-name` : labelledBy,
+    "aria-disabled": busy || undefined,
+    "aria-describedby": [error && `${id}-error`, note && `${id}-note`, hint && `${id}-hint`, more].filter(Boolean).join(" ") || undefined,
+    // Radix toggles in its own click handler unless this one prevented it.
+    onClick: busy ? (e) => e.preventDefault() : undefined,
+  };
+  const wrap = (box: ReactNode) => {
+    if (children === undefined) return box;
+    const place = className ? ` ${className}` : "";
+    const line = (outer: string) => (
+      <label className={kind + outer}>
+        {box}
+        {note ? (
+          <span>
+            <span id={`${id}-name`}>{children}</span>
+            <span id={`${id}-note`} className="field-hint">
+              {note}
+            </span>
           </span>
-        </span>
-      ) : (
-        <span>{children}</span>
-      )}
-    </label>
-  );
-  // A control that can fail keeps its block while it is right: another wrapper would be a new input, without the focus.
-  if (!hint && !canFail) return line(place);
-  return (
-    <div className={`check-block${place}`}>
-      {line("")}
-      {error && (
-        <p id={`${id}-error`} className="field-error">
-          {error}
-        </p>
-      )}
-      {hint && (
-        <p id={`${id}-hint`} className="field-hint">
-          {hint}
-        </p>
-      )}
-    </div>
+        ) : (
+          <span>{children}</span>
+        )}
+      </label>
+    );
+    // A control that can fail keeps its block while it is right: another wrapper would be a new box, without the focus.
+    if (!hint && !canFail) return line(place);
+    return (
+      <div className={`check-block${place}`}>
+        {line("")}
+        {error && (
+          <p id={`${id}-error`} className="field-error">
+            {error}
+          </p>
+        )}
+        {hint && (
+          <p id={`${id}-hint`} className="field-hint">
+            {hint}
+          </p>
+        )}
+      </div>
+    );
+  };
+  return [wiring, wrap];
+}
+
+const boxProps = ({ id, name, value, disabled, required, ref, ...p }: Common) => ({ id, name, value, disabled, required, ref, "aria-label": p["aria-label"], "data-show": p["data-show"] });
+
+/** Yes or no, saved with the rest of the form. */
+export function Checkbox(p: Toggle) {
+  const [wiring, wrap] = useLine("check", p);
+  return wrap(
+    <RadixCheckbox.Root {...boxProps(p)} {...wiring} className="checkbox" checked={p.checked} defaultChecked={p.defaultChecked}
+      onCheckedChange={p.busy ? undefined : (c) => p.onCheckedChange?.(c === true)}>
+      <RadixCheckbox.Indicator className="checkbox-mark">
+        <Icon of={doneIcon} size={16} />
+      </RadixCheckbox.Indicator>
+    </RadixCheckbox.Root>,
   );
 }
 
-/** Yes or no, saved with the rest of the form. */
-export const Checkbox = (p: Props) => <Choice kind="checkbox" canFail={"error" in p} {...p} />;
-
-/** One of a few: give the group a shared `name` and a fieldset with a legend. */
-export const Radio = (p: Props) => <Choice kind="radio" canFail={"error" in p} {...p} />;
-
 /** On or off, at once: the thumb's place shows the state, not the colour alone. */
-export const Switch = (p: Props) => <Choice kind="switch" canFail={"error" in p} {...p} />;
+export function Switch(p: Toggle) {
+  const [wiring, wrap] = useLine("switch", p);
+  return wrap(
+    <RadixSwitch.Root {...boxProps(p)} {...wiring} className="switch-track" checked={p.checked} defaultChecked={p.defaultChecked}
+      onCheckedChange={p.busy ? undefined : p.onCheckedChange}>
+      <RadixSwitch.Thumb className="switch-thumb" />
+    </RadixSwitch.Root>,
+  );
+}
+
+/**
+ * One of a few (KIN-434, Radix radio group): the question as a legend, its hint and error, then the Radio options. Tab
+ * reaches the chosen option, the arrow keys move and choose (WAI-ARIA APG radio group). `ref` takes the focus after a
+ * failed save (ui/form). Values are strings; the owner maps them back.
+ */
+export function RadioGroup<V extends string>({ legend, hideLegend, hint, error, layout, className, name, value, onValueChange, disabled, required, ref, children }: {
+  legend: ReactNode;
+  /** The legend is for screen readers: a heading right above says the same. */
+  hideLegend?: boolean;
+  hint?: ReactNode;
+  error?: ReactNode;
+  /** "row": short choices side by side; "spaced": cards and choices with hints, apart from each other. */
+  layout?: "row" | "spaced";
+  /** For the place in a layout only. */
+  className?: string;
+  name?: string;
+  value: V | undefined;
+  onValueChange: (value: V) => void;
+  disabled?: boolean;
+  required?: boolean;
+  ref?: Ref<HTMLFieldSetElement>;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <RadixRadio.Root asChild name={name} value={value ?? ""} onValueChange={(v) => onValueChange(v as V)} disabled={disabled} required={required}>
+      <fieldset
+        // No tabIndex of ours: Radix makes the group one Tab stop that hands the focus to the chosen option, which is where
+        // the focus after a failed save goes too (WAI: the first wrong field).
+        ref={ref}
+        className={["field-group", layout && `field-group-${layout}`, className].filter(Boolean).join(" ")}
+        aria-labelledby={`${id}-legend`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+      >
+        <legend id={`${id}-legend`} className={hideLegend ? "visually-hidden" : undefined}>
+          {legend}
+        </legend>
+        {error && (
+          <p id={`${id}-error`} className="field-error" role="alert">
+            {error}
+          </p>
+        )}
+        {hint && (
+          <p id={`${id}-hint`} className="field-hint">
+            {hint}
+          </p>
+        )}
+        {children}
+      </fieldset>
+    </RadixRadio.Root>
+  );
+}
+
+/** An option of a RadioGroup; `value` is what the group gets when it is chosen. */
+export function Radio(p: Common & { value: string }) {
+  const [wiring, wrap] = useLine("check", p);
+  return wrap(
+    <RadixRadio.Item {...boxProps(p)} {...wiring} value={p.value} className="radio">
+      <RadixRadio.Indicator className="radio-dot" />
+    </RadixRadio.Item>,
+  );
+}

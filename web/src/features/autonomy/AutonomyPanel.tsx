@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ExternalLink } from "../../ui/ExternalLink";
@@ -260,9 +260,9 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
     else void put();
   }
 
-  const choice = (mode: AutonomyPreset | "", label: string, hint: string) => (
-    <Radio key={mode} className="autonomy-choice" name={`${id}-mode`} checked={(d?.mode ?? "") === mode} note={hint}
-      onChange={() => setD(mode ? { ...(d ?? toDraft(a.project)), mode } : null)}>
+  // "project": the repository follows the project's preset (no draft of its own).
+  const choice = (mode: AutonomyPreset | "project", label: string, hint: string) => (
+    <Radio key={mode} className="autonomy-choice" value={mode} note={hint}>
       <strong>{label}</strong>
     </Radio>
   );
@@ -279,10 +279,11 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onSubmit={submit}
         onClose={onDone}
       >
-        <FieldGroup layout="spaced" legend={t("autonomy.title")} hideLegend>
-          {repository !== null && choice("", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
+        <RadioGroup layout="spaced" legend={t("autonomy.title")} hideLegend name={`${id}-mode`} value={d?.mode ?? "project"}
+          onValueChange={(mode) => setD(mode === "project" ? null : { ...(d ?? toDraft(a.project)), mode })}>
+          {repository !== null && choice("project", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
-        </FieldGroup>
+        </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
@@ -343,7 +344,7 @@ function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
     <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
       {keys.map((k) => (
         <Checkbox key={k} checked={d[k]} note={k === "requireCi" && t("autonomy.switchHint_requireCi")}
-          onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
+          onCheckedChange={(on) => onChange({ ...d, [k]: on })}>
           {t(`autonomy.switch_${k}`)}
         </Checkbox>
       ))}

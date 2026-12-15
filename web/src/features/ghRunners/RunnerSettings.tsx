@@ -4,10 +4,9 @@ import { Link } from "react-router";
 import { isApiError } from "../../api/client";
 import type { GHRunner, GHRunnerUpdate, NodeBudget, Schedule } from "../../api/types";
 import { Card } from "../../ui/Card";
-import { Radio } from "../../ui/Choice";
+import { Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FormAlert } from "../../ui/feedback";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
 import { numberFormat } from "../../ui/intl";
 import { LimitGauge } from "../../ui/LimitGauge";
@@ -336,14 +335,11 @@ function RunnerScheduleForm({ r }: { r: GHRunner }) {
     <form noValidate aria-label={t("ghRunners.scheduleTitle")} onSubmit={(e) => void submit(e)} className="gh-schedule-form">
       <h3>{t("ghRunners.scheduleTitle")}</h3>
       <FormAlert message={tried && errors.length ? t("form.summary", { count: errors.length }) : error} />
-      <FieldGroup legend={t("ghRunners.scheduleLegend")}>
-        <Radio name={`own-${r.id}`} checked={!draft.own} onChange={() => setDraft({ ...draft, own: false })}>
-          {t("ghRunners.scheduleServer")}
-        </Radio>
-        <Radio name={`own-${r.id}`} checked={draft.own} onChange={() => setDraft({ ...draft, own: true })}>
-          {t("ghRunners.scheduleOwn")}
-        </Radio>
-      </FieldGroup>
+      <RadioGroup legend={t("ghRunners.scheduleLegend")} name={`own-${r.id}`} value={draft.own ? "own" : "server"}
+        onValueChange={(v) => setDraft({ ...draft, own: v === "own" })}>
+        <Radio value="server">{t("ghRunners.scheduleServer")}</Radio>
+        <Radio value="own">{t("ghRunners.scheduleOwn")}</Radio>
+      </RadioGroup>
       {draft.own && (
         <>
           <ScheduleEditor value={draft.schedule} onChange={(s) => setDraft({ ...draft, schedule: s })} issues={issues} showErrors={tried} />

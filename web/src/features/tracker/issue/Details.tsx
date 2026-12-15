@@ -476,7 +476,7 @@ function LabelForm({ issue, labels, onClose }: { issue: IssueDetail; labels: Iss
         <FieldGroup ref={group} legend={t("issue.labelsLegend")}>
           {labels.length === 0 && <p className="muted">{t("issue.labelsNone")}</p>}
           {labels.map((l) => (
-            <Checkbox key={l.id} checked={picked.includes(l.id)} onChange={(e) => toggle(l.id, e.target.checked)}>
+            <Checkbox key={l.id} checked={picked.includes(l.id)} onCheckedChange={(on) => toggle(l.id, on)}>
               <Tag color={safeColor(l.color)}>{l.name}</Tag>
             </Checkbox>
           ))}

@@ -77,6 +77,17 @@ describe("workbench (KIN-391)", () => {
     expect(screen.getByRole("link", { name: "Try the new view" })).toBeInTheDocument();
   });
 
+  it("keeps the page's query and hash when switching", async () => {
+    vi.mocked(devBuild).mockReturnValue(false);
+    restore = stubViewport(1440);
+    signedIn();
+    const user = userEvent.setup();
+    await renderApp("/tasks?state=RUNNING#top");
+    await user.click(await screen.findByRole("button", { name: /User menu/ }));
+    const link = screen.getByRole("link", { name: "Try the new view" });
+    expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
+  });
+
   it("follows ?shell=ide in a production build too", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
     restore = stubViewport(1440);

@@ -8,12 +8,12 @@ import { useWaiting } from "../inbox/useWaiting";
 export function StatusBar() {
   const { t } = useTranslation();
   const waiting = useWaiting().items.length;
-  const { pathname } = useLocation();
+  const location = useLocation();
   return (
     <footer className="wb-status" aria-label={t("workbench.status")}>
       <Link to="/inbox">{waiting > 0 ? t("workbench.waiting", { count: waiting }) : t("workbench.nothingWaits")}</Link>
       <Link to="/queues">{t("workbench.queue")}</Link>
-      <Link to={otherShell(pathname, true)} className="wb-status-back">{t("userMenu.oldView")}</Link>
+      <Link to={otherShell(location, true)} replace className="wb-status-back">{t("userMenu.oldView")}</Link>
     </footer>
   );
 }

@@ -23,7 +23,8 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
   const id = useId();
   const logout = useLogout();
   // Open for the page it was opened on: any navigation closes it.
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const [openOn, setOpenOn] = useState<string | null>(null);
   const open = openOn === pathname;
   const wrap = useRef<HTMLDivElement>(null);
@@ -89,7 +90,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             <NavIcon page="notifications" />
             {t("nav.notifications")}
           </Link>
-          <Link to={otherShell(pathname, ide)} className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
+          <Link to={otherShell(location, ide)} replace className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
             {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>
           <div className="user-menu-fields">

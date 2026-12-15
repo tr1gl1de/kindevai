@@ -29,7 +29,9 @@ export function useWorkbenchFlag(): boolean {
   return asked === "ide" || (asked !== "classic" && stored());
 }
 
-/** The address of this page in the other shell. */
-export function otherShell(pathname: string, ide: boolean) {
-  return { pathname, search: `?shell=${ide ? "classic" : "ide"}` };
+/** The address of this page in the other shell: its query (filters, a new task's form) and hash (a tab) stay. */
+export function otherShell(at: { pathname: string; search: string; hash: string }, ide: boolean) {
+  const q = new URLSearchParams(at.search);
+  q.set("shell", ide ? "classic" : "ide");
+  return { pathname: at.pathname, search: `?${q.toString()}`, hash: at.hash };
 }

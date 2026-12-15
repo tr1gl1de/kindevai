@@ -235,5 +235,6 @@ function Gate() {
 /** The talk's address in the classic view: the task's page, where its work is (KIN-401). */
 function TaskTalkAddress() {
   const { id = "" } = useParams();
-  return <Navigate to={`/tasks/${encodeURIComponent(id)}`} replace />;
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/tasks/${encodeURIComponent(id)}`, search, hash }} replace />;
 }

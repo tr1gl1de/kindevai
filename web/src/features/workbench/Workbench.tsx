@@ -12,7 +12,7 @@ import { Search } from "../../app/Search";
 import { SetupReminder } from "../../app/SetupReminder";
 import { UserMenu } from "../../app/UserMenu";
 import { BrandLogo } from "../../ui/BrandLogo";
-import { IconButton } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
 import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { PlaceContext } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
@@ -27,10 +27,13 @@ import { OpenTabs } from "./OpenTabs";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
+import { WorkList } from "./WorkList";
 import "./workbench.css";
 
 // The panel's card loads when the panel first opens, as in the classic shell.
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+
+const isView = (v: unknown): v is "list" | "projects" => v === "list" || v === "projects";
 
 const LEFT = { first: 280, min: 200, max: 440 };
 const RIGHT = { first: 400, min: 300, max: 640 };
@@ -52,6 +55,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [right, setRight] = useKept("right", me.id, RIGHT.first, isWidthIn(RIGHT.min, RIGHT.max));
   const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true, isBoolean);
   const [rightOn, setRightOn] = useKept("rightOpen", me.id, true, isBoolean);
+  const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
   const showRight = rightOn;
@@ -125,7 +129,18 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-left" className="wb-left" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
-            <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />
+            <div className="wb-views">
+              {(["list", "projects"] as const).map((v) => (
+                <Button key={v} size="sm" variant="ghost" aria-pressed={view === v} onClick={() => setView(v)}>
+                  {t(v === "list" ? "workbench.viewList" : "workbench.viewProjects")}
+                </Button>
+              ))}
+            </div>
+            {view === "list" ? (
+              <WorkList userId={me.id} />
+            ) : (
+              <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />
+            )}
           </div>
           <Splitter label={t("workbench.leftWidth")} controls="wb-left" side="left" size={left} {...LEFT}
             onSize={setLeft} onClose={() => openLeft(false)} />

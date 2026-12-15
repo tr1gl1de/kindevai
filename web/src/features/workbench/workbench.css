@@ -189,3 +189,55 @@
 .wb-status a {
   color: var(--text);
 }
+
+/* KIN-392: the list of what goes on, variant B's groups. */
+.wb-views {
+  display: flex;
+  gap: var(--space-4);
+  margin-bottom: var(--space-12);
+}
+.wb-worklist {
+  gap: var(--space-16);
+}
+.wb-group-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin: 0 0 var(--space-8);
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+}
+.wb-rows a {
+  display: flex;
+  flex-direction: column;
+  min-height: var(--tap);
+  justify-content: center;
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius);
+  color: var(--text);
+  text-decoration: none;
+}
+.wb-rows a:hover,
+.wb-rows a[aria-current] {
+  background: var(--bg);
+}
+.wb-row-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-row-title {
+  overflow-wrap: anywhere;
+}
+.wb-row-note {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-more {
+  display: inline-block;
+  margin-top: var(--space-4);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}

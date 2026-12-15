@@ -63,7 +63,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
 }
 
 /** What the entries say of their task: an approval and a blocker name it, an alert may. */
-function taskOf({ entries }: WaitingItem) {
+export function taskOf({ entries }: WaitingItem) {
   for (const e of entries) {
     if (e.type === "approval") return { title: e.approval.taskTitle, project: e.approval.projectName, href: `/tasks/${encodeURIComponent(e.approval.taskId)}` };
     if (e.type === "blocker") {

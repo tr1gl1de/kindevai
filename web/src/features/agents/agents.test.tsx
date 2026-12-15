@@ -112,6 +112,26 @@ describe("agents page (Owner)", () => {
     await expectAccessible(dialog);
   });
 
+  it("KIN-408 criterion 2+3: shows the time a hold has left as a gauge against its window, in both languages", async () => {
+    const until = new Date(Date.now() + 90 * 60_000 + 30_000).toISOString();
+    const held: AgentSettings = { ...settings, cooldowns: [{ ...settings.cooldowns[0]!, cause: "auth", strikes: 2, until }, settings.cooldowns[1]!] };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(held)),
+    );
+    const { container } = await renderApp("/agents");
+    const gauge = await screen.findByRole("progressbar", { name: "Time left" });
+    // The second sign-out hold waits 2 h; 1 h 30 min of it is left.
+    expect(gauge).toHaveAttribute("aria-valuetext", "1 hr 30 min of 2 hr");
+    expect(Number(gauge.getAttribute("value"))).toBeCloseTo(75, 0);
+    expect(screen.getByText("Waiting for you (4 holds in a row)")).toBeInTheDocument(); // parked: words only
+    expect(screen.getAllByRole("progressbar", { name: "Time left" })).toHaveLength(1);
+    await expectAccessible(container);
+
+    await renderApp("/agents", "ru");
+    expect(await screen.findByRole("progressbar", { name: "Осталось" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^1 ч 30 мин из 2 ч$/));
+  });
+
   it("marks a logged-out CLI ready again (KIN-83)", async () => {
     const calls: string[] = [];
     server.use(

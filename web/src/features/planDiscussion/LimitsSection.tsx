@@ -2,156 +2,113 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { DiscussionLimits } from "../../api/types";
-import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { DescriptionList } from "../../ui/DescriptionList";
-import { TextField } from "../../ui/Field";
-import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
+import { Slider } from "../../ui/Slider";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
+import { LIMIT_KEYS, LIMIT_RANGES, type LimitKey } from "./limits";
+import "./planDiscussion.css";
 
-type Key = "maxMessageChars" | "maxMessagesPerPlan" | "maxMessagesPerHour" | "answerTimeoutMin";
-
-/** Ranges the server enforces (KIN-43 DiscussionLimits.Validate). */
-const ranges: Record<Key, [number, number]> = {
-  maxMessageChars: [1, 8000],
-  maxMessagesPerPlan: [1, 1000],
-  maxMessagesPerHour: [1, 1000],
-  answerTimeoutMin: [1, 60],
-};
-const order: Key[] = ["maxMessageChars", "maxMessagesPerPlan", "maxMessagesPerHour", "answerTimeoutMin"];
 /** The server names the timeout field answerTimeout. */
-const serverField = (f: string | undefined): Key | undefined =>
-  f === "answerTimeout" ? "answerTimeoutMin" : order.find((k) => k === f);
+const serverField = (f: string | undefined): LimitKey | undefined =>
+  f === "answerTimeout" ? "answerTimeoutMin" : LIMIT_KEYS.find((k) => k === f);
 
-/** The Owner's limits of the plan discussion with the AI (KIN-43/44), on the Agents page: the values, the form on demand. */
+const UNIT = {
+  maxMessageChars: "ui.units.characters",
+  maxMessagesPerPlan: "ui.units.messages",
+  maxMessagesPerHour: "ui.units.messages",
+  answerTimeoutMin: "ui.units.minutes",
+} as const satisfies Record<LimitKey, string>;
+
+const minutes = (l: DiscussionLimits) => Math.max(1, Math.round(l.answerTimeoutSec / 60));
+const fromLimits = (l: DiscussionLimits): Record<LimitKey, number> => ({
+  maxMessageChars: l.maxMessageChars,
+  maxMessagesPerPlan: l.maxMessagesPerPlan,
+  maxMessagesPerHour: l.maxMessagesPerHour,
+  answerTimeoutMin: minutes(l),
+});
+
+/**
+ * The Owner's limits of the plan discussion with the AI (KIN-43/44), on the Agents page. KIN-408: each limit is a
+ * slider with its unit, the server's range and a reset to the default; a value is saved once, when a move ends, with
+ * the whole set (the existing PUT). A refused value keeps its place with the reason on that slider.
+ */
 export function LimitsSection() {
   const { t } = useTranslation();
   const q = useDiscussionLimits();
-  const [editing, setEditing] = useState(false);
   return (
-    <Section
-      title={t("planDiscussion.limitsTitle")}
-      description={t("planDiscussion.limitsIntro")}
-      actions={
-        q.data && (
-          <Button size="sm" onClick={() => setEditing(true)}>
-            {t("planDiscussion.limitsChange")}
-          </Button>
-        )
-      }
-    >
+    <Section title={t("planDiscussion.limitsTitle")} description={t("planDiscussion.limitsIntro")}>
       {q.data ? (
-        <DescriptionList items={order.map((k) => ({ label: t(`planDiscussion.limit_${k}`), value: k === "answerTimeoutMin" ? minutes(q.data) : q.data[k] }))} />
+        <LimitSliders limits={q.data} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <Loading />
       )}
-      {editing && q.data && <LimitsForm limits={q.data} onDone={() => setEditing(false)} />}
     </Section>
   );
 }
 
-const minutes = (l: DiscussionLimits) => Math.max(1, Math.round(l.answerTimeoutSec / 60));
-
-function LimitsForm({ limits, onDone }: { limits: DiscussionLimits; onDone: () => void }) {
+function LimitSliders({ limits }: { limits: DiscussionLimits }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveDiscussionLimits();
-  const initialMin = String(minutes(limits));
-  const [initial] = useState<Record<Key, string>>({
-    maxMessageChars: String(limits.maxMessageChars),
-    maxMessagesPerPlan: String(limits.maxMessagesPerPlan),
-    maxMessagesPerHour: String(limits.maxMessagesPerHour),
-    answerTimeoutMin: initialMin,
-  });
-  const [values, setValues] = useState(initial);
-  const [submitted, setSubmitted] = useState(false);
-  const [serverErrors, setServerErrors] = useState<Partial<Record<Key, string>>>({});
-  const [error, setError] = useState<string>();
-  const refs = useRef<Partial<Record<Key, HTMLInputElement | null>>>({});
+  const [values, setValues] = useState(() => fromLimits(limits));
+  const [errors, setErrors] = useState<Partial<Record<LimitKey, string>>>({});
+  const [saving, setSaving] = useState<LimitKey>();
+  // A saved or refreshed set moves the sliders (React: adjusting state when a prop changes).
+  const [seen, setSeen] = useState(limits);
+  if (seen !== limits) {
+    setSeen(limits);
+    setValues(fromLimits(limits));
+  }
+  // Values sent and not answered yet: a second save in the meantime sends them too, so it never undoes the first.
+  const inFlight = useRef<Partial<DiscussionLimits>>({});
 
-  const check = (k: Key, v: string) => {
-    const [lo, hi] = ranges[k];
-    const n = Number(v);
-    return /^\d+$/.test(v.trim()) && n >= lo && n <= hi ? undefined : t("planDiscussion.rangeError", { min: lo, max: hi });
-  };
-  const errors = Object.fromEntries(
-    order.map((k) => [k, (submitted ? check(k, values[k]) : undefined) ?? serverErrors[k]]),
-  ) as Partial<Record<Key, string>>;
-  const invalid = order.filter((k) => errors[k]);
-
-  const submit = () => {
-    setSubmitted(true);
-    setServerErrors({});
-    setError(undefined);
-    const bad = order.find((k) => check(k, values[k]));
-    if (bad) {
-      refs.current[bad]?.focus();
-      return;
-    }
-    save.mutate(
-      {
-        maxMessageChars: Number(values.maxMessageChars),
-        maxMessagesPerPlan: Number(values.maxMessagesPerPlan),
-        maxMessagesPerHour: Number(values.maxMessagesPerHour),
-        // An untouched timeout keeps its exact seconds (the field shows whole minutes).
-        answerTimeoutSec: values.answerTimeoutMin === initialMin ? limits.answerTimeoutSec : Number(values.answerTimeoutMin) * 60,
+  const commit = (k: LimitKey, n: number) => {
+    const change: Partial<DiscussionLimits> = k === "answerTimeoutMin" ? { answerTimeoutSec: n * 60 } : { [k]: n };
+    const sent = { ...inFlight.current, ...change };
+    inFlight.current = sent;
+    setErrors((old) => ({ ...old, [k]: undefined }));
+    setSaving(k);
+    save.mutate({ ...limits, ...sent }, {
+      onSuccess: () => notify(t("planDiscussion.limitsSaved")),
+      onError: (err) => {
+        const field = isApiError(err, "validation") ? serverField(err.field) : undefined;
+        const r = LIMIT_RANGES[field ?? k];
+        setErrors((old) => ({ ...old, [field ?? k]: field ? t("planDiscussion.rangeError", { min: r.min, max: r.max }) : errorMessage(t, err) }));
       },
-      {
-        onSuccess: () => {
-          notify(t("planDiscussion.limitsSaved"));
-          onDone();
-        },
-        onError: (err) => {
-          const k = isApiError(err, "validation") ? serverField(err.field) : undefined;
-          if (k) {
-            const [lo, hi] = ranges[k];
-            setServerErrors({ [k]: t("planDiscussion.rangeError", { min: lo, max: hi }) });
-            refs.current[k]?.focus();
-            return;
-          }
-          setError(errorMessage(t, err));
-        },
+      onSettled: () => {
+        if (inFlight.current === sent) inFlight.current = {};
+        setSaving((s) => (s === k ? undefined : s));
       },
-    );
+    });
   };
 
   return (
-    <FormDialog
-      title={t("planDiscussion.limitsTitle")}
-      saveLabel={t("planDiscussion.limitsSave")}
-      dirty={order.some((k) => values[k] !== initial[k])}
-      saving={save.isPending}
-      error={invalid.length > 0 ? t("form.summary", { count: invalid.length }) : error}
-      onSubmit={submit}
-      onClose={onDone}
-    >
-      {order.map((k) => (
-        <TextField
-          key={k}
-          ref={(el) => {
-            refs.current[k] = el;
-          }}
-          label={t(`planDiscussion.limit_${k}`)}
-          hint={`${t(`planDiscussion.limitHint_${k}`)} ${t("planDiscussion.rangeHint", { min: ranges[k][0], max: ranges[k][1] })}`}
-          error={errors[k]}
-          keepHint
-          type="number"
-          inputMode="numeric"
-          min={ranges[k][0]}
-          max={ranges[k][1]}
-          value={values[k]}
-          onChange={(e) => {
-            const v = e.target.value;
-            setValues((old) => ({ ...old, [k]: v }));
-            setServerErrors((old) => ({ ...old, [k]: undefined }));
-          }}
-        />
-      ))}
-    </FormDialog>
+    <div className="limit-sliders">
+      {LIMIT_KEYS.map((k) => {
+        const r = LIMIT_RANGES[k];
+        return (
+          <Slider
+            key={k}
+            label={t(`planDiscussion.limit_${k}`)}
+            unit={t(UNIT[k])}
+            min={r.min}
+            max={r.max}
+            step={r.step}
+            value={values[k]}
+            defaultValue={r.default}
+            hint={t(`planDiscussion.limitHint_${k}`)}
+            error={errors[k]}
+            pending={saving === k && save.isPending}
+            onChange={(n) => setValues((old) => ({ ...old, [k]: n }))}
+            onCommit={(n) => commit(k, n)}
+          />
+        );
+      })}
+    </div>
   );
 }

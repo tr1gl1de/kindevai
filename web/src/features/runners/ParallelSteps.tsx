@@ -1,45 +1,54 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
+import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CliText } from "../../ui/CliText";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { errorMessage } from "../../ui/errors";
-import { TextField } from "../../ui/Field";
-import { FormFooter } from "../../ui/FormFooter";
+import { LimitGauge } from "../../ui/LimitGauge";
 import { useNotify } from "../../ui/notify";
+import { Slider } from "../../ui/Slider";
+import { useAgentQueues } from "../queues/api";
 import { useRunnerAction } from "./api";
+import { PARALLEL_PRESETS, PARALLEL_RANGE } from "./parallel";
 import "./runners.css";
 
 /**
  * The Owner's parallel-step limit of the runner (KIN-116). The scheduler applies the lower of it and the runner's own
- * --max-parallel-steps; empty uses the flag, so the Owner can only lower what the machine's operator allowed.
+ * --max-parallel-steps; none set uses the flag, so the Owner can only lower what the machine's operator allowed.
+ * KIN-408: the steps running now against the effective limit as a gauge, the Owner's limit as a slider with presets,
+ * saved once when a move ends; "Use the runner's flag" clears it.
  */
 export function ParallelSteps({ runner }: { runner: Runner }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const action = useRunnerAction(runner.id);
-  const saved = runner.maxParallelSteps ? String(runner.maxParallelSteps) : "";
-  const [value, setValue] = useState(saved);
-  const [error, setError] = useState<string>();
+  const queues = useAgentQueues();
+  const owner = runner.maxParallelSteps ?? null;
   const flag = runner.capabilities?.maxParallelSteps;
+  const effective = runner.effectiveMaxParallelSteps ?? 0;
+  // Not set: the slider starts at what applies now (the flag, or the top when nothing limits the machine).
+  const shownFor = (o: number | null) => o ?? (effective > 0 ? Math.min(effective, PARALLEL_RANGE.max) : PARALLEL_RANGE.max);
+  const [value, setValue] = useState(() => shownFor(owner));
+  const [error, setError] = useState<string>();
+  // A saved or refreshed limit moves the slider (React: adjusting state when a prop changes).
+  const [seen, setSeen] = useState(`${owner}/${effective}`);
+  if (seen !== `${owner}/${effective}`) {
+    setSeen(`${owner}/${effective}`);
+    setValue(shownFor(owner));
+  }
+  const busy = queues.data?.runners.find((q) => q.id === runner.id)?.busy;
   const steps = (n: number) => (n > 0 ? t("runners.parallelSteps", { count: n }) : t("runners.parallelNoLimit"));
 
-  async function submit(ev: FormEvent) {
-    ev.preventDefault();
-    const v = value.trim();
-    const n = v === "" ? null : /^\d+$/.test(v) ? Number(v) : NaN;
-    if (n !== null && !(n >= 1 && n <= 64)) {
-      setError(t("runners.parallelInvalid"));
-      return;
-    }
+  async function save(n: number | null) {
     setError(undefined);
     try {
       await action.mutateAsync({ kind: "maxParallel", maxParallelSteps: n });
-      notify(t("runners.parallelSaved"));
+      notify(t(n === null ? "runners.parallelCleared" : "runners.parallelSaved"));
     } catch (err) {
-      setError(isApiError(err, "validation") ? t("runners.parallelInvalid") : errorMessage(t, err));
+      setError(isApiError(err, "validation") ? t("runners.parallelRange", { min: PARALLEL_RANGE.min, max: PARALLEL_RANGE.max }) : errorMessage(t, err));
     }
   }
 
@@ -48,6 +57,7 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
       <p className="muted">
         <CliText>{t("runners.parallelHint")}</CliText>
       </p>
+      <LimitGauge label={t("runners.parallelRunning")} value={queues.isError ? null : busy} limit={effective} format={steps} />
       <DescriptionList
         items={[
           {
@@ -61,27 +71,34 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
                 t("runners.parallelNoLimit")
               ),
           },
-          { label: t("runners.parallelEffective"), value: steps(runner.effectiveMaxParallelSteps ?? 0) },
+          { label: t("runners.parallelEffective"), value: steps(effective) },
         ]}
       />
-      <form noValidate onSubmit={(e) => void submit(e)} className="parallel-form">
-        <TextField
+      <div className="parallel-form">
+        <Slider
           label={t("runners.parallelLabel")}
-          hint={t("runners.parallelFieldHint")}
-          error={error}
-          measure="short"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={64}
+          unit={t("ui.units.steps")}
+          min={PARALLEL_RANGE.min}
+          max={PARALLEL_RANGE.max}
+          step={PARALLEL_RANGE.step}
           value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-            setError(undefined);
-          }}
+          valueText={steps}
+          hint={owner === null ? t("runners.parallelNotSet") : undefined}
+          presets={PARALLEL_PRESETS.map((n) => ({ value: n, label: String(n) }))}
+          error={error}
+          pending={action.isPending}
+          disabled={runner.status === "revoked"}
+          onChange={setValue}
+          onCommit={(n) => void save(n)}
         />
-        <FormFooter dirty={value.trim() !== saved} saving={action.isPending} label={t("runners.parallelSave")} />
-      </form>
+        {owner !== null && (
+          <div>
+            <Button size="sm" variant="ghost" disabled={action.isPending} onClick={() => void save(null)}>
+              {t("runners.parallelClear")}
+            </Button>
+          </div>
+        )}
+      </div>
     </Card>
   );
 }

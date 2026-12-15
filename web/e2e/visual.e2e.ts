@@ -98,8 +98,9 @@ for (const s of screens) {
 
       if (s.name === "agents" && variant.viewport.width >= 1440) {
         // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
+        // KIN-408: the four limits are sliders on the page (no dialog any more), two to a row: 1482 px.
         const height = await page.evaluate(() => document.documentElement.scrollHeight);
-        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1400);
+        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1500);
       }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.

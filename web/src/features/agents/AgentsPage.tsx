@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -12,10 +12,12 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { formatDateTime } from "../../ui/format";
+import { formatDateTime, formatDuration } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
+import { Meter } from "../../ui/Meter";
+import { holdWindowMs } from "./holds";
 import { useDiscussionLimits } from "../planDiscussion/api";
 import { LimitsSection } from "../planDiscussion/LimitsSection";
 import { useRunners } from "../runners/api";
@@ -161,7 +163,7 @@ function EmergencyStop({ settings }: { settings: AgentSettings }) {
 type Hold = AgentSettings["cooldowns"][number];
 
 function Cooldowns({ settings }: { settings: AgentSettings }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const notify = useNotify();
   const ready = useMarkCLIReady();
   const runners = useRunners();
@@ -197,8 +199,8 @@ function Cooldowns({ settings }: { settings: AgentSettings }) {
     {
       key: "until",
       inList: "below",
-      header: t("agents.untilColumn"),
-      render: (c) => (c.parked ? t("agents.waitingForYou", { count: c.strikes }) : formatDateTime(c.until, i18n.language)),
+      header: t("agents.timeLeft"),
+      render: (c) => <HoldLeft hold={c} />,
     },
     { key: "reason", header: t("agents.reasonColumn"), render: (c) => c.reason },
     {
@@ -222,4 +224,33 @@ function Cooldowns({ settings }: { settings: AgentSettings }) {
       <DataTable caption={t("agents.cooldownsTitle")} columns={columns} rows={settings.cooldowns} rowKey={(c) => `${c.runnerId}/${c.agent}`} />
     </section>
   );
+}
+
+/**
+ * KIN-408: the time a hold has left, as the shared gauge: the bar is the share of its window still to wait (the window
+ * NextHold gave it, see holds.ts), the words say how long and until when. A parked hold waits for the Owner: words only.
+ */
+function HoldLeft({ hold }: { hold: Hold }) {
+  const { t, i18n } = useTranslation();
+  const now = useNow(30_000);
+  if (hold.parked) return <>{t("agents.waitingForYou", { count: hold.strikes })}</>;
+  const lng = i18n.language;
+  const left = Math.max(0, Date.parse(hold.until) - now);
+  const window = holdWindowMs(hold, left) ?? left;
+  const text = left > 0 ? t("agents.timeLeftValue", { left: formatDuration(left, lng), window: formatDuration(window, lng) }) : t("agents.timeLeftEnded");
+  return (
+    <Meter size="compact" label={t("agents.timeLeft")} value={window > 0 ? (left / window) * 100 : 0} valueText={text} tone="warning">
+      {t("agents.timeLeftUntil", { at: formatDateTime(hold.until, lng) })}
+    </Meter>
+  );
+}
+
+/** The time now, read again every `ms` (a countdown moves on while the page stays open). */
+function useNow(ms: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(id);
+  }, [ms]);
+  return now;
 }

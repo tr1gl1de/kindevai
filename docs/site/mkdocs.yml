@@ -93,6 +93,7 @@ plugins:
             First task: Первая задача
             Board: Доска
             A card: Карточка
+            YouTrack issues: Задачи YouTrack
             Blockers and queue: Блокеры и очередь
             Keep it running: Эксплуатация
             "Something isn't working": Что-то не работает
@@ -125,6 +126,7 @@ nav:
       - First task: first-task.md
       - Board: board.md
       - A card: card.md
+      - YouTrack issues: youtrack-issues.md
       - Blockers and queue: blockers.md
   - Keep it running:
       - "Something isn't working": troubleshooting.md

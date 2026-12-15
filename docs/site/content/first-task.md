@@ -17,7 +17,7 @@ text, a button, a fix with a clear result.
     The [setup guide](quick-start.md#sample) has a safe example ready: one click, and you see the whole way on your own
     repository.
 
-Does the project take its tasks from YouTrack? Then put the tag `kindevai` on an issue there and continue with
+Does the project take its tasks from YouTrack? Then [start the agent on an issue](youtrack-issues.md#run) and continue with
 [step 3](#plan).
 
 ## 1. Write the card

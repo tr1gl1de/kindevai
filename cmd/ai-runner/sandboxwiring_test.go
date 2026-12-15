@@ -378,7 +378,8 @@ func TestStrictCLIAttemptNeedsADecisionAndAnAddress(t *testing.T) {
 func TestChatTurnsCanResumeSessions(t *testing.T) {
 	t.Parallel()
 	f := newWiringFixture(t, "off", false)
-	if _, ok := f.x.Resumable.(*cliagent.Resume); !ok {
-		t.Fatalf("Resumable = %T", f.x.Resumable)
+	r, ok := f.x.Resumable.(*cliagent.Resume)
+	if !ok || r.Store == nil || r.Agents == nil || !strings.HasPrefix(r.Index, f.data) {
+		t.Fatalf("Resumable = %#v", f.x.Resumable)
 	}
 }

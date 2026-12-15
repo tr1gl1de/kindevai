@@ -22,7 +22,9 @@ import (
 // server starts, so neither the repository's .mcp.json nor mcpServers in a .claude/agents/* frontmatter can run a
 // process on the host (--setting-sources does not cover them; the operator's own servers return in KIN-437).
 // Read-only (a reviewer, KIN-35) is
-// `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash` with the safe mode's settings.
+// `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task` with the
+// safe mode's settings: no writes, no shell, no network tools (a user-level allow of the operator cannot re-enable them
+// for a reviewer or a chat turn, KIN-418), no subagents that could be given other tools.
 //
 // With ShowThinking (KIN-371) the setting showThinkingSummaries asks the API for the summary of the thinking and
 // `--include-partial-messages` prints it while it is written. Checked with 2.1.347 against a local fake API: the request
@@ -53,8 +55,9 @@ func safeSettings(r domain.AgentRequest) string {
 	return string(b)
 }
 
-// readOnlyDenied are the tools a read-only run (a reviewer, KIN-35) may not use even if a setting allowed them.
-const readOnlyDenied = "Edit,MultiEdit,Write,NotebookEdit,Bash"
+// readOnlyDenied are the tools a read-only run (a reviewer, KIN-35; a chat turn, KIN-418) may not use even if a setting
+// allowed them.
+const readOnlyDenied = "Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task"
 
 // Name is the agent name.
 func (Claude) Name() string { return domain.AgentClaude }
@@ -105,12 +108,15 @@ func (Claude) Parser() Parser { return &claudeParser{} }
 
 // claudeParser keeps the usage last seen of each API message (KIN-418): Claude prints one assistant line per content
 // block, each with its message's usage so far, so a message's usage is reported once, as what grew since its last line.
+// The budget is therefore checked per line: a run can pass it by at most one API message's tokens (and what it spends
+// in the grace period after SIGTERM) before it is stopped.
 type claudeParser struct {
-	seen map[string]domain.Usage
+	seen  map[string]domain.Usage
+	order []string // message ids, oldest first
 }
 
-// maxSeenMessages bounds claudeParser.seen; past it the map starts over (a run with that many API
-// messages is long past any budget).
+// maxSeenMessages bounds claudeParser.seen; past it the oldest message is forgotten (its lines are long printed: Claude
+// prints a message's blocks together, interleaved only with the few subagents running at the same time).
 const maxSeenMessages = 4096
 
 type claudeLine struct {
@@ -202,10 +208,17 @@ func (p *claudeParser) usage(l claudeLine) *domain.Usage {
 	}
 	m := l.Message.Usage
 	now := domain.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheWriteTokens: m.CacheWrite}
-	if p.seen == nil || len(p.seen) >= maxSeenMessages {
+	if p.seen == nil {
 		p.seen = map[string]domain.Usage{}
 	}
-	was := p.seen[l.Message.ID]
+	was, known := p.seen[l.Message.ID]
+	if !known {
+		if len(p.order) >= maxSeenMessages {
+			delete(p.seen, p.order[0])
+			p.order = p.order[1:]
+		}
+		p.order = append(p.order, l.Message.ID)
+	}
 	p.seen[l.Message.ID] = now
 	d := domain.Usage{InputTokens: max(0, now.InputTokens-was.InputTokens), OutputTokens: max(0, now.OutputTokens-was.OutputTokens),
 		CacheReadTokens: max(0, now.CacheReadTokens-was.CacheReadTokens), CacheWriteTokens: max(0, now.CacheWriteTokens-was.CacheWriteTokens)}

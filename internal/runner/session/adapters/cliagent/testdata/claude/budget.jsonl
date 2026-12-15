@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"s-budget","model":"claude-sonnet","claude_code_version":"2.1.347"}
+{"type":"assistant","message":{"id":"msg_1","content":[{"type":"tool_use","name":"Read","input":{"file_path":"a.go"}}],"usage":{"input_tokens":300,"cache_read_input_tokens":50000,"cache_creation_input_tokens":200,"output_tokens":40}},"session_id":"s-budget"}
+{"type":"assistant","message":{"id":"msg_2","content":[{"type":"text","text":"The retry covers a flaky API."}],"usage":{"input_tokens":100,"cache_read_input_tokens":50500,"cache_creation_input_tokens":0,"output_tokens":400}},"session_id":"s-budget"}
+{"type":"result","subtype":"success","is_error":false,"result":"The retry covers a flaky API.","num_turns":2,"duration_ms":4000,"total_cost_usd":0.01,"usage":{"input_tokens":400,"cache_read_input_tokens":100500,"cache_creation_input_tokens":200,"output_tokens":440},"session_id":"s-budget"}

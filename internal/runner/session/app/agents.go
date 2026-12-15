@@ -69,7 +69,7 @@ type Agents interface {
 	Follow(agent, dir string, h AgentFollow) (AgentFollower, error)
 }
 
-// SessionQuery asks whether a CLI's native session can be resumed by a run (KIN-418).
+// SessionQuery names a CLI's native session of a task's run (KIN-418).
 type SessionQuery struct {
 	Project, Task string
 	Agent         string
@@ -78,12 +78,22 @@ type SessionQuery struct {
 	// under Dir); Confined: the run happens in the strict egress sandbox, which sees the task's session store only.
 	Dir, Workdir string
 	Confined     bool
+	// Resumed (Forget): the chat turn continued the attempt's session instead of starting its own.
+	Resumed bool
 }
 
-// SessionFinder tells whether a session can be resumed (the cliagent session store and the CLIs' homes). It may make
-// the session resumable from the run's working directory (a CLI that keeps its sessions per directory gets a copy).
+// SessionFinder lets a chat turn resume the session of its task's attempt (the cliagent session store and the CLIs'
+// homes). Only a session an attempt of the task ran on this runner is ever resumed.
 type SessionFinder interface {
+	// Remember records that an attempt of the task (never a chat turn) ran q.Session in q.Workdir.
+	Remember(q SessionQuery)
+	// Resumable reports whether the chat turn q can resume q.Session; it may make the session resumable from the
+	// turn's working directory (a CLI that keeps its sessions per directory gets a copy, removed by Forget).
 	Resumable(q SessionQuery) bool
+	// Forget removes what the chat turn q left in the CLI's session directory once it ended.
+	Forget(q SessionQuery)
+	// ForgetTask drops the task's records (its sessions were purged, KIN-239).
+	ForgetTask(project, task string)
 }
 
 // ErrAgentLoggedOut: the CLI has no usable login for a sandboxed run (none configured, or the long-lived token

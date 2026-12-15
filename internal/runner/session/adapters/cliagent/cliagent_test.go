@@ -498,7 +498,7 @@ func TestReadOnlyArgs(t *testing.T) {
 	req := domain.AgentRequest{}
 	claude := Claude{}.Args(req, domain.PermissionsReadOnly)
 	if want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--disallowedTools",
-		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
+		"Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
 		t.Fatalf("claude argv = %q", claude)
 	}
 	if codex := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Contains(codex, "read-only") || slices.Contains(codex, "workspace-write") {

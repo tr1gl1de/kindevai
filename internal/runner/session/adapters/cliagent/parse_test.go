@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,5 +177,30 @@ func TestClaudeUsageIsReportedOncePerMessage(t *testing.T) {
 	want := domain.Usage{InputTokens: 12, OutputTokens: 14, CacheReadTokens: 1100, CacheWriteTokens: 40}
 	if usages != 3 || sum != want {
 		t.Fatalf("%d usage events summing to %+v, want 3 summing to %+v", usages, sum, want)
+	}
+}
+
+// KIN-418: past maxSeenMessages the oldest message is forgotten, never the one being printed: its next line does not
+// count its usage again.
+func TestClaudeUsageIsNotCountedAgainPastTheMessageBound(t *testing.T) {
+	t.Parallel()
+	p := Claude{}.Parser()
+	line := func(i int) []byte {
+		return []byte(fmt.Sprintf(`{"type":"assistant","message":{"id":"m%d","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`, i))
+	}
+	var total int64
+	count := func(evs []domain.AgentEvent) {
+		for _, e := range evs {
+			if e.Kind == domain.EventUsage {
+				total += domain.SpentTokens(domain.AgentClaude, *e.Usage)
+			}
+		}
+	}
+	for i := 1; i <= maxSeenMessages+1; i++ {
+		count(p.Parse(line(i)))
+		count(p.Parse(line(i))) // the message's next content block: nothing new
+	}
+	if want := int64(2 * (maxSeenMessages + 1)); total != want {
+		t.Fatalf("counted %d tokens, want %d", total, want)
 	}
 }

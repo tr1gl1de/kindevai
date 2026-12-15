@@ -250,9 +250,11 @@ type run struct {
 	// result is the terminal event kind once the process ended but reporting it failed; the run stays listed
 	// (with the result) and the report is retried.
 	result string
-	// tokens is the CLI run's token budget (KIN-418), observed from the follower's goroutine; overBudget is why the run
-	// was stopped at it ("" while it is within), guarded by the executor's lock.
+	// tokens is the CLI run's token budget (KIN-418), observed from the follower's goroutine only; overC carries why it
+	// was passed to guardBudget, and overBudget is why the run was stopped at it ("" while it is within), guarded by the
+	// executor's lock.
 	tokens     domain.TokenBudget
+	overC      chan string
 	overBudget string
 }
 
@@ -518,7 +520,8 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 			r.outbox = cmd.Collect
 		}
 		if err := r.save(x.Journal, func(rec *domain.Record) {
-			rec.Agent, rec.TokenBudget, rec.ResumeMissed = a.Adapter, a.TokenBudget, cmd.ResumeMissed
+			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, a.Chat()
+			rec.Resumed, rec.ResumeMissed = a.Resume != "" && !cmd.ResumeMissed, cmd.ResumeMissed
 			if r.outbox != "" {
 				rec.OutputsToken = a.OutputsToken.Reveal()
 			}
@@ -638,6 +641,23 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	return cmd, err
 }
 
+// sessionEnded tells the session finder about the CLI session a run ended (KIN-418): an attempt's is remembered for
+// the task's chat turns, a chat turn's leftovers are removed.
+func (x *Executor) sessionEnded(r *run, session string) {
+	rec := r.record()
+	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
+		return
+	}
+	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Workdir: rec.AgentDir,
+		Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
+	switch {
+	case rec.Chat:
+		x.Resumable.Forget(q)
+	case session != "":
+		x.Resumable.Remember(q)
+	}
+}
+
 // ChatFreshNote ends the prompt of a chat turn whose session could not be resumed (KIN-418).
 const ChatFreshNote = "\n\n(This runner no longer holds the session of the task's attempt: you answer in a fresh session. " +
 	"Rely on the context above and read the working directory; say so when something cannot be known from it.)\n"
@@ -710,8 +730,9 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	}
 	var observe func(domain.AgentEvent)
 	if limit := r.record().TokenBudget; limit > 0 { // KIN-418
-		r.tokens = domain.TokenBudget{Limit: limit, Agent: r.agent}
-		observe = func(e domain.AgentEvent) { x.observeTokens(r, e) }
+		r.tokens, r.overC = domain.TokenBudget{Limit: limit, Agent: r.agent}, make(chan string, 1)
+		observe = func(e domain.AgentEvent) { observeTokens(r, e) }
+		x.guardBudget(r)
 	}
 	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
 		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) }, Observe: observe,
@@ -731,23 +752,41 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	return f
 }
 
-// observeTokens counts the run's tokens (from the follower's goroutine, which alone touches r.tokens) and stops the
-// run once they pass its budget (KIN-418): it then fails with code budget, its usage so far in the report.
-func (x *Executor) observeTokens(r *run, e domain.AgentEvent) {
+// observeTokens counts the run's tokens (from the follower's goroutine, which alone touches r.tokens) and hands the
+// reason to guardBudget once they pass the budget. It never blocks: the follower must not wait for the executor's lock.
+func observeTokens(r *run, e domain.AgentEvent) {
 	if !r.tokens.Observe(e) {
 		return
 	}
-	reason := r.tokens.Reason()
-	x.mu.Lock()
-	defer x.mu.Unlock()
-	if x.closed.Load() || ended(r) || r.overBudget != "" || r.cancelled != "" {
-		return
+	select {
+	case r.overC <- r.tokens.Reason():
+	default: // already handed over
 	}
-	k := r.key()
-	x.logger().Warn("CLI run over its token budget; stopping it", "step", k.step, "fence", k.fence, "spent", r.tokens.Spent(),
-		"budget", r.tokens.Limit)
-	r.overBudget = reason
-	x.terminate(r, reason)
+}
+
+// guardBudget stops the run once its tokens passed its budget (KIN-418): it then fails with code budget, its usage so
+// far in the report. Called with x.mu held (as follow is).
+func (x *Executor) guardBudget(r *run) {
+	life := x.lifetime()
+	x.wg.Go(func() {
+		var reason string
+		select {
+		case <-r.done:
+			return
+		case <-life.Done(): // Close: the next runner process counts the run again from its output
+			return
+		case reason = <-r.overC:
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.closed.Load() || ended(r) || r.overBudget != "" || r.cancelled != "" {
+			return
+		}
+		k := r.key()
+		x.logger().Warn("CLI run over its token budget; stopping it", "step", k.step, "fence", k.fence, "reason", reason)
+		r.overBudget = reason
+		x.terminate(r, reason)
+	})
 }
 
 // emitAgent sends one CLI event (masked and bounded like the output it summarises). It is best effort: an event
@@ -1475,6 +1514,9 @@ func (x *Executor) watch(r *run) {
 			v := r.follower.Finish(exit, cancelled)
 			res = &v
 			x.Thoughts.end(r.key())
+			if !x.closed.Load() {
+				x.sessionEnded(r, v.Session)
+			}
 		}
 		summary := ""
 		if r.sandbox != nil {

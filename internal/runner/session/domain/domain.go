@@ -350,8 +350,13 @@ type Record struct {
 	Outputs      *OutputsResult `json:"outputs,omitempty"`
 	// TokenBudget is the CLI run's token budget (KIN-418; 0 none): a restarted runner keeps enforcing it.
 	TokenBudget int64 `json:"tokenBudget,omitempty"`
-	// ResumeMissed: the session to resume was not found, the CLI runs a fresh one (KIN-418); kept for the report.
-	ResumeMissed bool `json:"resumeMissed,omitempty"`
+	// The CLI run's session (KIN-418): AgentDir is its working directory; Chat marks a chat turn (its session is not
+	// remembered for later turns and what it left in the CLI's session directory goes at its end); Resumed: it continues
+	// a session; ResumeMissed: the session to resume was not found, the CLI runs a fresh one (for the report).
+	AgentDir     string `json:"agentDir,omitempty"`
+	Chat         bool   `json:"chat,omitempty"`
+	Resumed      bool   `json:"resumed,omitempty"`
+	ResumeMissed bool   `json:"resumeMissed,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.

@@ -3,39 +3,59 @@
 package cliagent
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
 
-// Resume tells whether a chat turn (KIN-418) can resume a native session of its task's attempt (app.SessionFinder).
-// A sandboxed run sees only its task's session store (KIN-86), a run on the host the CLI's own home. Claude keeps its
-// transcripts per working directory (~/.claude/projects/<encoded cwd>/<id>.jsonl) and a chat turn has a working
-// directory of its own, so a transcript found under another directory is copied (never moved or linked) to the turn's;
-// Codex finds its rollouts by id (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl) wherever they were written. Nothing that is
-// not a regular file of the store or home is read; a session that cannot be found or copied is a fresh session.
+// Resume lets a chat turn (KIN-418) resume a native session of its task's attempt (app.SessionFinder).
+//
+// The runner remembers, per task, the sessions its own attempts ran and the working directory each ran in (Remember,
+// in Index). A chat turn may resume only such a session, and only from where that attempt kept it: a sandboxed run's
+// task session store (KIN-86) or the CLI's home on the host, under the attempt's own directory. A session id the
+// runner has no record of for this task (another task's, the operator's own sessions on this machine, a made-up one)
+// is missing: the turn answers in a fresh session.
+//
+// Claude keeps its transcripts per working directory (~/.claude/projects/<encoded cwd>/<id>.jsonl) and a chat turn has
+// a working directory of its own, so the attempt's transcript is copied (never moved or linked) to the turn's
+// directory, under each name the turn's cwd may be encoded with (its path as given and as resolved). Forget removes
+// those directories once the turn ended, with whatever the turn wrote there, so nothing of a turn stays in the CLI's
+// home. In the store, a copy that would take the task's store over its quota is not made. Codex finds its rollouts by
+// id (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl); a turn that started a fresh Codex session has its rollout removed.
 type Resume struct {
 	Store  *SessionStore
 	Agents *Agents
+	// Index is the directory of the per-task session records (in the runner's data directory).
+	Index string
+	Now   func() time.Time // time.Now when nil
+
+	mu sync.Mutex // the index files
 }
 
 var _ app.SessionFinder = (*Resume)(nil)
 
-// Bounds of the search: a store or home with more entries than these is not searched further.
+// Bounds.
 const (
 	maxResumeEntries = 20000
 	// maxResumeCopy bounds a transcript copied for a chat turn (the task's store holds DefaultSessionLimit in all).
 	maxResumeCopy = 64 << 20
 	// maxClaudeProjectDir: Claude shortens longer encoded directories in its own way; such a turn starts fresh.
 	maxClaudeProjectDir = 200
+	// maxIndexed bounds the sessions remembered per task (the oldest go first).
+	maxIndexed = 256
 )
 
 var (
@@ -43,9 +63,102 @@ var (
 	claudeEncodRe = regexp.MustCompile(`[^A-Za-z0-9]`)
 )
 
+// indexed is one session an attempt of the task ran.
+type indexed struct {
+	Agent    string    `json:"agent"`
+	ID       string    `json:"id"`
+	Dir      string    `json:"dir"` // the attempt's working directory
+	Confined bool      `json:"confined,omitempty"`
+	At       time.Time `json:"at"`
+}
+
+func (r *Resume) now() time.Time {
+	if r.Now == nil {
+		return time.Now()
+	}
+	return r.Now()
+}
+
+func (r *Resume) indexFile(project, task string) (string, bool) {
+	if r.Index == "" || project == "" || task == "" {
+		return "", false
+	}
+	return filepath.Join(r.Index, storeName(project), storeName(task)+".json"), true
+}
+
+func readIndex(name string) []indexed {
+	f, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // the runner's own index
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	var list []indexed
+	if json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&list) != nil {
+		return nil
+	}
+	return list
+}
+
+// Remember records that an attempt of the task ran q.Session in q.Workdir (not for a chat turn: its sessions are
+// removed). Best effort: a session that was not recorded is not resumed.
+func (r *Resume) Remember(q app.SessionQuery) {
+	name, ok := r.indexFile(q.Project, q.Task)
+	if !ok || !resumeIDRe.MatchString(q.Session) || !filepath.IsAbs(q.Workdir) {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	list := slices.DeleteFunc(readIndex(name), func(e indexed) bool { return e.Agent == q.Agent && e.ID == q.Session })
+	list = append(list, indexed{Agent: q.Agent, ID: q.Session, Dir: q.Workdir, Confined: q.Confined, At: r.now()})
+	if len(list) > maxIndexed {
+		list = list[len(list)-maxIndexed:]
+	}
+	b, err := json.Marshal(list)
+	if err != nil {
+		return
+	}
+	for _, d := range []string{r.Index, filepath.Dir(name)} {
+		if secfile.EnsureDir(d) != nil {
+			return
+		}
+	}
+	tmp := name + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) != nil || os.Rename(tmp, name) != nil {
+		_ = os.Remove(tmp)
+	}
+}
+
+// ForgetTask drops the task's records (sessions.purge, KIN-239).
+func (r *Resume) ForgetTask(project, task string) {
+	if name, ok := r.indexFile(project, task); ok {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		_ = os.Remove(name)
+	}
+}
+
+func (r *Resume) lookup(q app.SessionQuery) (indexed, bool) {
+	name, ok := r.indexFile(q.Project, q.Task)
+	if !ok {
+		return indexed{}, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range readIndex(name) {
+		if e.Agent == q.Agent && e.ID == q.Session {
+			return e, true
+		}
+	}
+	return indexed{}, false
+}
+
 // Resumable implements app.SessionFinder.
 func (r *Resume) Resumable(q app.SessionQuery) bool {
 	if !resumeIDRe.MatchString(q.Session) {
+		return false
+	}
+	rec, ok := r.lookup(q)
+	if !ok || rec.Confined != q.Confined { // the session lives where the other kind of run keeps it
 		return false
 	}
 	base, ok := r.base(q)
@@ -54,14 +167,39 @@ func (r *Resume) Resumable(q app.SessionQuery) bool {
 	}
 	switch q.Agent {
 	case domain.AgentClaude:
-		return claudeResumable(base, q)
+		return r.claudeResumable(base, rec, q)
 	case domain.AgentCodex:
-		return codexResumable(base, q.Session)
+		return codexRollout(base, q.Session) != ""
 	}
 	return false
 }
 
-// base is the directory the CLI keeps its sessions in, as the run will see it.
+// Forget removes what a chat turn left in the CLI's session directory: for Claude the turn's own project directories
+// (the copied transcript and anything the turn wrote), for Codex the rollout of a fresh session (q.Session is the
+// session the turn ran, q.Resumed whether it continued the attempt's).
+func (r *Resume) Forget(q app.SessionQuery) {
+	base, ok := r.base(q)
+	if !ok {
+		return
+	}
+	switch q.Agent {
+	case domain.AgentClaude:
+		for _, d := range ClaudeProjectDirs(turnDir(q)) {
+			p := filepath.Join(base, d)
+			if fi, err := os.Lstat(p); err == nil && fi.IsDir() {
+				_ = os.RemoveAll(p)
+			}
+		}
+	case domain.AgentCodex:
+		if !q.Resumed && resumeIDRe.MatchString(q.Session) {
+			if p := codexRollout(base, q.Session); p != "" {
+				_ = os.Remove(p)
+			}
+		}
+	}
+}
+
+// base is the directory the CLI keeps its sessions in, as the run sees it.
 func (r *Resume) base(q app.SessionQuery) (string, bool) {
 	d, err := DialectFor(q.Agent)
 	if err != nil {
@@ -94,62 +232,68 @@ func (r *Resume) base(q app.SessionQuery) (string, bool) {
 // character but ASCII letters and digits becomes "-".
 func ClaudeProjectDir(workdir string) string { return claudeEncodRe.ReplaceAllString(workdir, "-") }
 
-func claudeResumable(base string, q app.SessionQuery) bool {
-	wd := q.Workdir
-	if wd == "" { // the working directory Agents.Prepare makes for a run without a worktree
-		wd = filepath.Join(q.Dir, "work")
+// ClaudeProjectDirs are the names a run in workdir may keep its transcripts under: its path as given and, when a
+// symlink leads to it, as resolved (the CLI names it by the cwd it sees; on the host that is the resolved path, in the
+// sandbox the path the worktree is bound at). Names Claude would shorten are left out.
+func ClaudeProjectDirs(workdir string) []string {
+	paths := []string{workdir}
+	if p, err := filepath.EvalSymlinks(filepath.Dir(workdir)); err == nil {
+		paths = append(paths, filepath.Join(p, filepath.Base(workdir)))
 	}
-	if p, err := filepath.EvalSymlinks(filepath.Dir(wd)); err == nil { // the CLI sees its real cwd
-		wd = filepath.Join(p, filepath.Base(wd))
-	}
-	project := ClaudeProjectDir(wd)
-	if len(project) > maxClaudeProjectDir {
-		return false
-	}
-	name := q.Session + ".jsonl"
-	target := filepath.Join(base, project, name)
-	if regularFile(target) {
-		return true
-	}
-	src := ""
-	err := eachDir(base, func(dir string) bool {
-		if p := filepath.Join(base, dir, name); regularFile(p) {
-			src = p
-			return false
+	var out []string
+	for _, p := range paths {
+		if d := ClaudeProjectDir(p); len(d) <= maxClaudeProjectDir && !slices.Contains(out, d) {
+			out = append(out, d)
 		}
-		return true
-	})
-	if err != nil || src == "" {
-		return false
 	}
-	return copyTranscript(src, target) == nil
+	return out
 }
 
-// eachDir calls fn with the name of each directory directly in dir (no symlink) until it returns false, reading at
-// most maxResumeEntries entries.
-func eachDir(dir string, fn func(name string) bool) error {
-	f, err := os.Open(dir) //nolint:gosec // the CLI's session directory, from the runner's own configuration
-	if err != nil {
-		return err
+// turnDir is the chat turn's working directory ("" Workdir: the one Agents.Prepare makes under Dir).
+func turnDir(q app.SessionQuery) string {
+	if q.Workdir == "" {
+		return filepath.Join(q.Dir, "work")
 	}
-	defer func() { _ = f.Close() }()
-	seen := 0
-	for seen < maxResumeEntries {
-		ents, err := f.ReadDir(readBatch)
-		for _, e := range ents {
-			seen++
-			if e.Type().IsDir() && !fn(e.Name()) {
-				return nil
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
-			}
-			return err
+	return q.Workdir
+}
+
+func (r *Resume) claudeResumable(base string, rec indexed, q app.SessionQuery) bool {
+	name := q.Session + ".jsonl"
+	src := ""
+	for _, d := range ClaudeProjectDirs(rec.Dir) { // only where the task's attempt ran
+		if p := filepath.Join(base, d, name); regularFile(p) {
+			src = p
+			break
 		}
 	}
-	return nil
+	targets := ClaudeProjectDirs(turnDir(q))
+	if src == "" || len(targets) == 0 {
+		return false
+	}
+	fi, err := os.Lstat(src)
+	if err != nil || fi.Size() > maxResumeCopy || q.Confined && !r.roomFor(q, fi.Size()*int64(len(targets)), len(targets)) {
+		return false
+	}
+	for _, d := range targets {
+		dst := filepath.Join(base, d, name)
+		if dst == src || regularFile(dst) {
+			continue
+		}
+		if copyTranscript(src, dst) != nil {
+			r.Forget(q)
+			return false
+		}
+	}
+	return true
+}
+
+// roomFor reports whether the task's store takes bytes more in files more entries (and their directories) within its
+// quota.
+func (r *Resume) roomFor(q app.SessionQuery, bytes int64, files int) bool {
+	s := r.Store
+	taskDir := filepath.Join(s.Root, storeName(q.Project), storeName(q.Task))
+	u, over, err := measure(taskDir, false, s.limit(), s.entryLimit())
+	return err == nil && !over && u.bytes+bytes <= s.limit() && u.entries+2*int64(files) <= s.entryLimit()
 }
 
 func regularFile(p string) bool {
@@ -191,30 +335,31 @@ func copyTranscript(src, dst string) (err error) {
 	return err
 }
 
-// codexResumable looks for the session's rollout in the dated directories below base (YYYY/MM/DD).
-func codexResumable(base, id string) bool {
+// codexRollout is the path of the session's rollout in the dated directories below base (YYYY/MM/DD), "" none.
+func codexRollout(base, id string) string {
 	suffix := "-" + id + ".jsonl"
 	seen := 0
-	var walk func(dir string, depth int) bool
-	walk = func(dir string, depth int) bool {
+	var walk func(dir string, depth int) string
+	walk = func(dir string, depth int) string {
 		ents, err := os.ReadDir(dir)
 		if err != nil {
-			return false
+			return ""
 		}
 		for _, e := range ents {
 			if seen++; seen > maxResumeEntries {
-				return false
+				return ""
 			}
+			p := filepath.Join(dir, e.Name())
 			switch {
 			case depth < 3 && e.Type().IsDir():
-				if walk(filepath.Join(dir, e.Name()), depth+1) {
-					return true
+				if found := walk(p, depth+1); found != "" {
+					return found
 				}
 			case depth == 3 && e.Type().IsRegular() && strings.HasPrefix(e.Name(), "rollout-") && strings.HasSuffix(e.Name(), suffix):
-				return true
+				return p
 			}
 		}
-		return false
+		return ""
 	}
 	return walk(base, 0)
 }

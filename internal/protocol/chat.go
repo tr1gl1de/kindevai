@@ -25,3 +25,13 @@ const FailureBudget = "budget"
 
 // MaxTokenBudget bounds Assign.MaxTokens.
 const MaxTokenBudget int64 = 1 << 40
+
+// Sendable reports whether a may go to a runner that advertised these commands: a chat turn (RoleChat) or a run with
+// a token budget only to one that advertised CapabilityChat. An older runner would run a chat turn as an ordinary
+// attempt that may write, with no token cap, so the Control Plane checks this before it sends one (KIN-419).
+func (a Assign) Sendable(advertised []string) bool {
+	if a.Role != RoleChat && a.MaxTokens == 0 {
+		return true
+	}
+	return SupportsCommand(advertised, CapabilityChat)
+}

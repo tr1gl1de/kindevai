@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -28,11 +29,12 @@ func chatAssignment(agent string) domain.Assignment {
 	return a
 }
 
-// fakeResumable answers whether a session can be resumed.
+// fakeResumable answers whether a session can be resumed and records what the executor tells it.
 type fakeResumable struct {
-	mu    sync.Mutex
-	found bool
-	asked []SessionQuery
+	mu                        sync.Mutex
+	found                     bool
+	asked, remembered, forgot []SessionQuery
+	tasks                     []string
 }
 
 func (f *fakeResumable) Resumable(q SessionQuery) bool {
@@ -40,6 +42,30 @@ func (f *fakeResumable) Resumable(q SessionQuery) bool {
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, q)
 	return f.found
+}
+
+func (f *fakeResumable) Remember(q SessionQuery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.remembered = append(f.remembered, q)
+}
+
+func (f *fakeResumable) Forget(q SessionQuery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forgot = append(f.forgot, q)
+}
+
+func (f *fakeResumable) ForgetTask(project, task string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tasks = append(f.tasks, project+"/"+task)
+}
+
+func (f *fakeResumable) state() (remembered, forgot []SessionQuery) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.remembered), slices.Clone(f.forgot)
 }
 
 func chatCommand(t *testing.T, a protocol.Assign) protocol.Command {
@@ -222,4 +248,82 @@ func TestNonChatResumeIsUnchanged(t *testing.T) {
 		t.Fatalf("request %+v asked %v", ag.prepared[0], s.asked)
 	}
 	l.proc(0).end(domain.Exit{})
+}
+
+// KIN-418: counting tokens never waits for the executor's lock (the follower's goroutine must not block while the
+// lock is held elsewhere); the stop follows once the lock is free.
+func TestTokenBudgetNeverBlocksTheFollower(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	l.termExit = true
+	a := chatAssignment(domain.AgentClaude)
+	a.TokenBudget = 10
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	x.mu.Lock()
+	observed := make(chan struct{})
+	go func() {
+		ag.live(0, domain.AgentEvent{Kind: domain.EventUsage, Usage: &domain.Usage{OutputTokens: 11}})
+		ag.live(0, domain.AgentEvent{Kind: domain.EventUsage, Usage: &domain.Usage{OutputTokens: 11}})
+		close(observed)
+	}()
+	select {
+	case <-observed:
+	case <-time.After(5 * time.Second):
+		x.mu.Unlock()
+		t.Fatal("the follower blocked on the executor's lock")
+	}
+	x.mu.Unlock()
+	if f := failedWith(t, ev); f.Code != protocol.FailureBudget {
+		t.Fatalf("failure %+v", f)
+	}
+}
+
+// KIN-418: an attempt's session is remembered for the task's chat turns (with the directory it ran in); a chat turn's
+// session is not, and what the turn left in the CLI's session directory is removed when it ends.
+func TestSessionsAreRememberedAndChatLeftoversForgotten(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	s := &fakeResumable{found: true}
+	x.Resumable = s
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	remembered, forgot := s.state()
+	if len(remembered) != 1 || len(forgot) != 0 || remembered[0].Session != "sess-1" || remembered[0].Task != "T1" ||
+		remembered[0].Workdir != "/work/S1-1/work" {
+		t.Fatalf("remembered %+v forgot %+v", remembered, forgot)
+	}
+	a := chatAssignment(domain.AgentClaude)
+	a.Step, a.Resume = "TURN1", "sess-1"
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.prepared) != 2 || ag.prepared[1].Resume != "sess-1" {
+		t.Fatalf("prepared %+v", ag.prepared)
+	}
+	l.proc(1).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 2 })
+	remembered, forgot = s.state()
+	if len(remembered) != 1 || len(forgot) != 1 || !forgot[0].Resumed || forgot[0].Workdir != "/work/TURN1-1/work" {
+		t.Fatalf("remembered %+v forgot %+v", remembered, forgot)
+	}
+}
+
+// KIN-418: a purged task's sessions are no longer offered to its chat turns.
+func TestPurgeForgetsTheTasksSessions(t *testing.T) {
+	t.Parallel()
+	x, _, _, _ := newExecutor(domain.Policy{})
+	x.Sessions = &fakeSessions{}
+	r := &fakeResumable{}
+	x.Resumable = r
+	purge(t, x, "P1", "T1")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Equal(r.tasks, []string{"P1/T1"}) {
+		t.Fatalf("forgot %v", r.tasks)
+	}
 }

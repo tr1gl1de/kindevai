@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import * as RadixTabs from "@radix-ui/react-tabs";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, type IconNode } from "./Icon";
 import { DURATION } from "./motion/motion";
 import { useEnterMotion } from "./motion/useEnterMotion";
@@ -12,8 +13,13 @@ export interface TabItem {
 }
 
 /**
- * WAI-ARIA tabs with automatic activation (KIN-156): arrows move and select, Home/End jump; only the selected tab is
- * in the Tab order and only its panel is rendered. Controlled with `selected`/`onSelect` (e.g. from the URL).
+ * WAI-ARIA tabs with automatic activation (KIN-156) on the Radix tabs (KIN-432): arrows move and select, Home/End jump;
+ * only the selected tab is in the Tab order and only its panel is rendered. Controlled with `selected`/`onSelect` (e.g.
+ * from the URL). Radix draws the roles, ids and the panel; choosing stays ours, as it was: Radix moves the focus before
+ * the owner has agreed to a change, asks twice for one click on a tab the owner holds back (press, then focus), selects on
+ * the press instead of the click (a screen reader's or voice control's click has no press) and never asks again for the
+ * tab already selected (a page moves the focus into its panel then, KIN-160). So a click, Enter and Space choose here,
+ * once each, and the arrows select here too.
  */
 export function Tabs({
   label,
@@ -27,7 +33,6 @@ export function Tabs({
   /** `via` tells a click from the arrow keys: only a click may move focus into the panel (KIN-160). */
   onSelect?: (id: string, via: "pointer" | "keyboard") => void;
 }) {
-  const base = useId();
   const [own, setOwn] = useState(tabs[0]?.id);
   const current = tabs.find((x) => x.id === (selected ?? own)) ?? tabs[0];
   const refs = useRef(new Map<string, HTMLButtonElement>());
@@ -54,7 +59,13 @@ export function Tabs({
     if (selected === undefined) setOwn(id);
     onSelect?.(id, focus ? "keyboard" : "pointer");
   };
-  const onKeyDown = (e: KeyboardEvent) => {
+  const onKeyDown = (e: KeyboardEvent, id: string) => {
+    if (e.key === "Enter" || e.key === " ") {
+      // As the button's own click did; preventDefault keeps Radix (and the browser's click) from choosing a second time.
+      e.preventDefault();
+      choose(id);
+      return;
+    }
     const i = tabs.findIndex((x) => x.id === current?.id);
     const next =
       e.key === "ArrowRight" ? (i + 1) % tabs.length
@@ -68,38 +79,39 @@ export function Tabs({
   };
 
   return (
-    <div className="tabs">
-      <div ref={setList} role="tablist" aria-label={label} className="tab-list" data-more={more}>
-        {tabs.map((x) => {
-          const on = x.id === current?.id;
-          return (
-            <button
-              key={x.id}
-              ref={(el) => {
-                if (el) refs.current.set(x.id, el);
-                else refs.current.delete(x.id);
-              }}
-              type="button"
-              role="tab"
-              id={`${base}-tab-${x.id}`}
-              aria-selected={on}
-              aria-controls={on ? `${base}-panel` : undefined}
-              tabIndex={on ? 0 : -1}
-              className="tab"
-              onClick={() => choose(x.id)}
-              onKeyDown={onKeyDown}
-            >
-              {x.icon && <Icon of={x.icon} />}
-              {x.label}
-            </button>
-          );
-        })}
-      </div>
+    <RadixTabs.Root className="tabs" value={current?.id ?? ""} activationMode="manual">
+      <RadixTabs.List ref={setList} aria-label={label} className="tab-list" data-more={more}>
+        {tabs.map((x) => (
+          <RadixTabs.Trigger
+            key={x.id}
+            value={x.id}
+            ref={(el) => {
+              if (el) refs.current.set(x.id, el);
+              else refs.current.delete(x.id);
+            }}
+            tabIndex={x.id === current?.id ? 0 : -1}
+            // Only the selected tab's panel exists; Radix would point every tab at one.
+            {...(x.id === current?.id ? {} : { "aria-controls": undefined })}
+            className="tab"
+            onKeyDown={(e) => onKeyDown(e, x.id)}
+            onMouseDown={(e) => {
+              if (e.button !== 0 || e.ctrlKey) return;
+              // Radix would choose on the press; the press only focuses, as the browser does, and the click chooses.
+              e.preventDefault();
+              e.currentTarget.focus();
+            }}
+            onClick={() => choose(x.id)}
+          >
+            {x.icon && <Icon of={x.icon} />}
+            {x.label}
+          </RadixTabs.Trigger>
+        ))}
+      </RadixTabs.List>
       {current && (
-        <div ref={panel} role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${current.id}`} tabIndex={0} className="tab-panel">
+        <RadixTabs.Content ref={panel} value={current.id} className="tab-panel">
           {current.content}
-        </div>
+        </RadixTabs.Content>
       )}
-    </div>
+    </RadixTabs.Root>
   );
 }

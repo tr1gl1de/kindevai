@@ -317,3 +317,25 @@
     position: static;
   }
 }
+
+/* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */
+.workbench[data-narrow] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-areas: "top" "centre" "rail";
+}
+.workbench[data-narrow] .wb-toggles,
+.workbench[data-narrow] .wb-status {
+  display: none;
+}
+.workbench[data-narrow] .wb-rail {
+  border-top: 1px solid var(--border);
+  border-right: 0;
+}
+.workbench[data-narrow] .wb-rail ul {
+  flex-direction: row;
+  overflow-x: auto;
+}
+.workbench[data-narrow] .wb-main {
+  padding: var(--space-16);
+}

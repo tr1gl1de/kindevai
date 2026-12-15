@@ -1,6 +1,8 @@
 import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
+import { useMediaQuery } from "../../ui/useMediaQuery";
+import { useTelegramLaunch } from "../telegram/TelegramContext";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { MergeTogether } from "../tasks/MergeTogether";
@@ -39,11 +41,15 @@ const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "Runne
  * file names at most as a folded list with a count; the pull request on GitHub is one link away. The conversation with
  * the agent is the right panel's (KIN-394). The classic page stays at the same address until the shell is switched on.
  */
-export function TaskDesk({ isOwner, talkScreen = false }: { isOwner: boolean; talkScreen?: boolean }) {
+export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
   const { hash } = useLocation();
+  // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const telegram = useTelegramLaunch() !== null;
+  const talkScreen = !wide || telegram;
   const back = { to: "/tasks", label: t("tasks.back") };
   // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
   if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;

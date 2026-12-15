@@ -53,6 +53,9 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const current = navPageOf(pathname);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
   const roomy = useMediaQuery("(min-width: 1280px)");
+  // Opened wide and then made narrow (KIN-399: the frame is never swapped while the app runs): one column, no side panels,
+  // the sections as a bar at the bottom; a page's panel content stands in the page, as on a phone.
+  const narrow = !useMediaQuery("(min-width: 1024px)");
   const [left, setLeft] = useKept("left", me.id, LEFT.first, isWidthIn(LEFT.min, LEFT.max));
   const [right, setRight] = useKept("right", me.id, RIGHT.first, isWidthIn(RIGHT.min, RIGHT.max));
   const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true, isBoolean);
@@ -65,8 +68,8 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
-  const showRight = rightOn;
-  const showLeft = leftOn && (roomy || !showRight);
+  const showRight = rightOn && !narrow;
+  const showLeft = leftOn && !narrow && (roomy || !showRight);
 
   // A panel that folds while the focus is in it hands the focus to its toggle (WCAG 2.4.3).
   const keepFocus = (side: "left" | "right") => {
@@ -99,7 +102,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   });
 
   return (
-    <div className="workbench" data-left={showLeft || undefined} data-right={showRight || undefined}>
+    <div className="workbench" data-narrow={narrow || undefined} data-left={showLeft || undefined} data-right={showRight || undefined}>
       <a className="skip-link" href="#main">
         {t("app.skipToContent")}
       </a>
@@ -158,7 +161,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <OpenTabs userId={me.id} />
         <main id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
-          <ContextPanelSlotContext.Provider value={showRight ? slot : null}>
+          <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
             <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
           </ContextPanelSlotContext.Provider>
         </main>

@@ -149,8 +149,12 @@ func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRe
 	if err != nil {
 		return "", protocol.WorkspacePrepared{}, err
 	}
+	rules := repoRules(p.Settings)
 	if w.logger != nil {
-		logRepoRules(w.logger, r.Step, r.Fence, repoRules(p.Settings))
+		logRepoRules(w.logger, r.Step, r.Fence, rules)
+	}
+	if r.Settings != nil { // KIN-424: applied to the CLI over the platform floor and the machine's settings
+		r.Settings(rules)
 	}
 	var merge *protocol.MergeReport
 	if p.Merge != nil {

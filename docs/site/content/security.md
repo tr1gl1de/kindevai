@@ -60,6 +60,9 @@ without root:
 - **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
   base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
   bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.
+  What the agent gets is the platform's limits ∩ the machine's settings ∩ the repository's narrowing: its `deny` and
+  `ask` rules apply in every mode (the sandboxed bypass included), an `allow` rule only when the machine already allows
+  the same rule or the whole tool, and for Codex only `sandbox_mode = "read-only"` and `network_access = false`.
 
 !!! warning "Without the sandbox"
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what

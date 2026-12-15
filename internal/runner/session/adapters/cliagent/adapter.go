@@ -99,6 +99,12 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err != nil {
 		return Command{}, err
 	}
+	// KIN-424: the repository's rules as the CLI gets them, intersected with the machine settings the CLI loads itself
+	// from its HOME (read now: an allow line the operator has since withdrawn is not kept).
+	req.Rules = domain.EffectiveRules(req.Repo, domain.ReadMachineSettings(ReadMachineFiles(a.Config.Home, a.Config.Env)))
+	if err := req.Rules.Check(); err != nil {
+		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
+	}
 	return Command{Path: a.Config.Binary, Args: a.Dialect.Args(req, p), Env: env, Dir: req.Workdir}, nil
 }
 

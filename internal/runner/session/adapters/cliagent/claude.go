@@ -20,7 +20,8 @@ import (
 // the strict-egress sandbox, with the same `--setting-sources user` and hook-free settings (KIN-423: before, the
 // repository's settings loaded unfiltered there). Every mode adds `--strict-mcp-config` without `--mcp-config`: no MCP
 // server starts, so neither the repository's .mcp.json nor mcpServers in a .claude/agents/* frontmatter can run a
-// process on the host (--setting-sources does not cover them; the operator's own servers return in KIN-437).
+// process on the host (--setting-sources does not cover them; the operator's own servers return in KIN-437). The
+// repository's settings reach every mode only as effective rules in the --settings JSON (KIN-424, safeSettings).
 // Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task` with the
 // safe mode's settings: no writes, no shell, no network tools (a user-level allow of the operator cannot re-enable them
@@ -32,27 +33,40 @@ import (
 // and nothing for the summary. Older versions ignore an unknown setting.
 type Claude struct{}
 
-// safeSettings is the settings JSON of safe mode: no hooks run on the host, and the copies of other repositories in
-// ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool that writes files).
-func safeSettings(r domain.AgentRequest) string {
+// safeSettings is the --settings JSON of every mode: no hooks run on the host (KIN-437 merge point: the operator's
+// own hooks), the copies of other repositories in ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool
+// that writes files), and the repository's effective rules apply (KIN-424): its deny lines after the platform's, its
+// ask lines, and in safe mode the allow lines the machine already grants (read-only and the bypass take none: a
+// reviewer gains nothing from them, the bypass ignores them). Deny rules hold in the bypass too.
+func safeSettings(r domain.AgentRequest, p domain.Permissions) string {
+	type perms struct {
+		Allow []string `json:"allow,omitempty"`
+		Deny  []string `json:"deny,omitempty"`
+		Ask   []string `json:"ask,omitempty"`
+	}
 	var s struct {
-		DisableAllHooks       bool `json:"disableAllHooks"`
-		ShowThinkingSummaries bool `json:"showThinkingSummaries,omitempty"`
-		Permissions           *struct {
-			Deny []string `json:"deny"`
-		} `json:"permissions,omitempty"`
+		DisableAllHooks       bool   `json:"disableAllHooks"`
+		ShowThinkingSummaries bool   `json:"showThinkingSummaries,omitempty"`
+		Permissions           *perms `json:"permissions,omitempty"`
 	}
 	s.DisableAllHooks, s.ShowThinkingSummaries = true, r.ShowThinking
-	if len(r.ReadDirs) > 0 {
-		s.Permissions = &struct {
-			Deny []string `json:"deny"`
-		}{}
-		for _, d := range r.ReadDirs {
-			s.Permissions.Deny = append(s.Permissions.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
-		}
+	var ps perms
+	for _, d := range r.ReadDirs {
+		ps.Deny = append(ps.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
 	}
-	b, _ := json.Marshal(s)
-	return string(b)
+	ps.Deny = append(ps.Deny, r.Rules.Claude.Deny...)
+	ps.Ask = append(ps.Ask, r.Rules.Claude.Ask...)
+	if p == domain.PermissionsSafe {
+		ps.Allow = append(ps.Allow, r.Rules.Claude.Allow...)
+	}
+	if len(ps.Allow)+len(ps.Deny)+len(ps.Ask) > 0 {
+		s.Permissions = &ps
+	}
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false) // a rule's "<" or "&" stays one byte in the argument (AgentRules.Check bounds its size)
+	_ = e.Encode(s)
+	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // readOnlyDenied are the tools a read-only run (a reviewer, KIN-35; a chat turn, KIN-418) may not use even if a setting
@@ -71,15 +85,16 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	switch p {
 	case domain.PermissionsBypass:
 		// The repository's .claude/settings*.json are untrusted input: they could allow tools, set env, start MCP
-		// servers or run hooks. They are not loaded here either (KIN-423); their sanitised rules apply separately.
-		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r),
+		// servers or run hooks. They are not loaded here either (KIN-423); their effective rules come in --settings
+		// (KIN-424), so the repository's deny lines hold in the strict sandbox too.
+		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r, p),
 			"--strict-mcp-config")
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings(r), "--strict-mcp-config")
+			"--settings", safeSettings(r, p), "--strict-mcp-config")
 	default:
-		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r),
+		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r, p),
 			"--strict-mcp-config")
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree

@@ -9,7 +9,7 @@ import (
 )
 
 // repoRules sanitises the repository's agent settings the workspace read from the base's head (KIN-423): untrusted,
-// narrow only. Applying them over the platform floor and the machine's settings is KIN-424.
+// narrow only. The CLI adapter applies them over the platform floor and the machine's settings (KIN-424).
 func repoRules(files []workspacedomain.SettingsFile) sessiondomain.RepoRules {
 	in := make([]sessiondomain.SettingsFile, 0, len(files))
 	for _, f := range files {
@@ -24,7 +24,8 @@ func logRepoRules(logger *slog.Logger, step string, fence int64, r sessiondomain
 	if len(r.Files) == 0 && len(r.Warnings) == 0 {
 		return
 	}
-	logger.Info("repository agent settings read (narrow only; applied from KIN-424)", "step", step, "fence", fence,
+	logger.Info("repository agent settings read (narrow only: deny/ask apply, allow only where the machine allows)",
+		"step", step, "fence", fence,
 		"allow", len(r.Claude.Allow), "deny", len(r.Claude.Deny), "ask", len(r.Claude.Ask),
 		"codexSandbox", r.Codex.SandboxMode, "ignored", len(r.Warnings))
 	for _, w := range r.Warnings {

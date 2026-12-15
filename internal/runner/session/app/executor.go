@@ -102,6 +102,9 @@ type WorkspaceRequest struct {
 	Merge bool
 	// Progress gets the preparation's phases (protocol.Preparing*) as it reaches them (KIN-71).
 	Progress func(phase string)
+	// Settings gets the repository's sanitised agent settings read from the base's head (KIN-423), before Prepare
+	// returns; the CLI gets them intersected with the machine's (KIN-424).
+	Settings func(domain.RepoRules)
 }
 
 // Workspaces prepares and finishes attempt worktrees (the workspace context's Manager).
@@ -600,7 +603,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
-		ShowThinking: x.Thoughts.Wanted()}
+		ShowThinking: x.Thoughts.Wanted(), Repo: a.RepoRules}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
 		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
@@ -921,7 +924,7 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 	var workdir, failure string
 	var err error
 	if a.Base != "" {
-		workdir, a.Readable, failure, err = x.prepareWorkspace(ctx, a, r)
+		workdir, a.Readable, a.RepoRules, failure, err = x.prepareWorkspace(ctx, a, r)
 	}
 	if failure == "" && err == nil && len(a.Attachments) > 0 {
 		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
@@ -1100,14 +1103,15 @@ func (p *preparing) end() {
 
 // prepareWorkspace creates the attempt's worktree and reports it. failure: why the attempt fails (to be reported);
 // err: the attempt could not be recorded or reported and is dropped.
-func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads, failure string, err error) {
+func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads,
+	repo domain.RepoRules, failure string, err error) {
 	progress := x.startProgress(r)
 	var prep protocol.WorkspacePrepared
 	err = errors.New("this runner has no workspace manager")
 	if x.Workspaces != nil {
 		dir, prep, err = x.Workspaces.Prepare(ctx, WorkspaceRequest{Step: a.Step, Fence: a.Fence, Task: a.Task,
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
-			Merge: a.Merge, Progress: progress.set})
+			Merge: a.Merge, Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
 	}
 	if err == nil && len(a.Reads) > 0 {
 		progress.set(protocol.PreparingFetching)
@@ -1120,20 +1124,20 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 	progress.end()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errPrepareTimeout) {
-			return "", reads, fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
+			return "", reads, repo, fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
 		}
 		if ctx.Err() == nil {
 			x.logger().Warn("preparing the workspace", "step", a.Step, "fence", a.Fence, "err", err)
 		}
-		return "", reads, r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
+		return "", reads, repo, r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
 	}
 	if err := r.save(x.Journal, func(rec *domain.Record) { rec.Workdir = dir }); err != nil {
-		return "", reads, "", fmt.Errorf("recording the workspace: %w", err)
+		return "", reads, repo, "", fmt.Errorf("recording the workspace: %w", err)
 	}
 	if err := r.stream.Emit(protocol.EventWorkspacePrepared, prep); err != nil {
-		return "", reads, "", fmt.Errorf("emitting workspace.prepared: %w", err)
+		return "", reads, repo, "", fmt.Errorf("emitting workspace.prepared: %w", err)
 	}
-	return dir, reads, "", nil
+	return dir, reads, repo, "", nil
 }
 
 // prepareReads copies the repositories the agent may read; without a workspace manager that can, all are missing.

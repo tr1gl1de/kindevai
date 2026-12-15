@@ -563,3 +563,27 @@ func TestImplementerTestResultIsReportedBeforeTheEnd(t *testing.T) {
 		t.Fatalf("test result %+v (%d bytes)", tr.ExitCode, len(tr.Output))
 	}
 }
+
+// AC (KIN-424): the repository's sanitised agent settings the workspace read from the base's head reach the CLI's
+// request (the adapter intersects them with the machine's settings); an attempt without a workspace has none.
+func TestRepositoryRulesReachTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	repo := domain.RepoRules{Claude: domain.ClaudeRules{Deny: []string{"Bash(rm:*)"}, Allow: []string{"Bash(npm:*)"}},
+		Codex: domain.CodexRules{SandboxMode: domain.CodexReadOnly}}
+	x.Workspaces = &fakeWorkspaces{repo: repo}
+	a := cliAssignment(domain.AgentClaude)
+	a.Base = "dev"
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	got := ag.prepared[0]
+	ag.mu.Unlock()
+	if !slices.Equal(got.Repo.Claude.Deny, repo.Claude.Deny) || !slices.Equal(got.Repo.Claude.Allow, repo.Claude.Allow) ||
+		got.Repo.Codex.SandboxMode != domain.CodexReadOnly || !got.Rules.Empty() {
+		t.Fatalf("request repo %+v rules %+v", got.Repo, got.Rules)
+	}
+	l.proc(0).end(domain.Exit{})
+}

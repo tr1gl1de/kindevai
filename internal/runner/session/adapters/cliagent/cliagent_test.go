@@ -323,7 +323,7 @@ func TestClaudeBypassIgnoresRepositorySettings(t *testing.T) {
 			t.Fatalf("thinking=%v: the bypass loads the repository's settings: %q", thinking, argv)
 		}
 		j := slices.Index(argv, "--settings")
-		if j < 0 || j+1 >= len(argv) || argv[j+1] != safeSettings(req) || !strings.Contains(argv[j+1], `"disableAllHooks":true`) {
+		if j < 0 || j+1 >= len(argv) || argv[j+1] != safeSettings(req, domain.PermissionsBypass) || !strings.Contains(argv[j+1], `"disableAllHooks":true`) {
 			t.Fatalf("thinking=%v: hooks are not disabled in the bypass: %q", thinking, argv)
 		}
 		if strings.Count(strings.Join(argv, "\n"), "--settings") != 1 {

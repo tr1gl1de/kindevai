@@ -167,7 +167,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}
+		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -194,7 +194,7 @@ func TestResumeArgs(t *testing.T) {
 		want []string
 	}{
 		{Claude{}, []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--model", "sonnet", "--resume", "sess-1"}},
+			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--model", "sonnet", "--resume", "sess-1"}},
 		{Codex{}, []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "--model", "sonnet",
 			"resume", "sess-1", "-"}},
 	}
@@ -327,6 +327,20 @@ func TestClaudeBypassIgnoresRepositorySettings(t *testing.T) {
 		}
 		if strings.Count(strings.Join(argv, "\n"), "--settings") != 1 {
 			t.Fatalf("thinking=%v: --settings given twice: %q", thinking, argv)
+		}
+	}
+}
+
+// AC (KIN-423 review): no mode starts an MCP server the repository declares (.mcp.json, mcpServers in a
+// .claude/agents/* frontmatter): --setting-sources user does not cover them, --strict-mcp-config without --mcp-config
+// does (only servers given on the command line, none). The operator's own servers come back explicitly in KIN-437.
+func TestClaudeStartsNoRepositoryMCPServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		argv := args(t, f.adapter(Claude{}), f.request(domain.AgentClaude), p)
+		if !slices.Contains(argv, "--strict-mcp-config") || slices.Contains(argv, "--mcp-config") {
+			t.Fatalf("%s: argv = %q", p, argv)
 		}
 	}
 }
@@ -483,7 +497,7 @@ func TestReadOnlyArgs(t *testing.T) {
 	req := domain.AgentRequest{}
 	claude := Claude{}.Args(req, domain.PermissionsReadOnly)
 	if want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--disallowedTools",
-		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}; !slices.Equal(claude, want) {
+		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
 		t.Fatalf("claude argv = %q", claude)
 	}
 	if codex := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Contains(codex, "read-only") || slices.Contains(codex, "workspace-write") {

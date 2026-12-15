@@ -18,7 +18,10 @@ import (
 // the host (CLAUDE.md, skills and agents still apply); `--settings {"disableAllHooks":true}` also stops hooks that
 // a repository skill or agent could declare in its frontmatter. The bypass is `--dangerously-skip-permissions`, only inside
 // the strict-egress sandbox, with the same `--setting-sources user` and hook-free settings (KIN-423: before, the
-// repository's settings loaded unfiltered there). Read-only (a reviewer, KIN-35) is
+// repository's settings loaded unfiltered there). Every mode adds `--strict-mcp-config` without `--mcp-config`: no MCP
+// server starts, so neither the repository's .mcp.json nor mcpServers in a .claude/agents/* frontmatter can run a
+// process on the host (--setting-sources does not cover them; the operator's own servers return in KIN-437).
+// Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash` with the safe mode's settings.
 //
 // With ShowThinking (KIN-371) the setting showThinkingSummaries asks the API for the summary of the thinking and
@@ -66,13 +69,15 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	case domain.PermissionsBypass:
 		// The repository's .claude/settings*.json are untrusted input: they could allow tools, set env, start MCP
 		// servers or run hooks. They are not loaded here either (KIN-423); their sanitised rules apply separately.
-		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r))
+		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r),
+			"--strict-mcp-config")
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings(r))
+			"--settings", safeSettings(r), "--strict-mcp-config")
 	default:
-		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r))
+		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r),
+			"--strict-mcp-config")
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree
 		args = append(args, "--add-dir", d)

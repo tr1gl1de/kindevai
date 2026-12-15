@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func claudeFile(s string) SettingsFile {
@@ -47,8 +48,8 @@ func TestSanitiseClaudeSettings(t *testing.T) {
 			[]string{"ignored_key:Permissions"}},
 		{"invalid rules dropped", `{"permissions":{"allow":["Bash(ls)\n","","Read",1,"(x)","Bash(ls"],"deny":["Edit"]}}`,
 			ClaudeRules{Allow: []string{"Read"}, Deny: []string{"Edit"}},
-			[]string{`invalid_rule:permissions.allow: "Bash(ls)\n"`, `invalid_rule:permissions.allow: ""`, "invalid_rule:permissions.allow: 1",
-				`invalid_rule:permissions.allow: "(x)"`, `invalid_rule:permissions.allow: "Bash(ls"`}},
+			[]string{"invalid_rule:permissions.allow[0]", "invalid_rule:permissions.allow[1]", "invalid_rule:permissions.allow[3]",
+				"invalid_rule:permissions.allow[4]", "invalid_rule:permissions.allow[5]"}},
 		{"a list that is not an array", `{"permissions":{"allow":"Bash","deny":["Edit"]}}`, ClaudeRules{Deny: []string{"Edit"}},
 			[]string{"malformed:permissions.allow is not an array"}},
 		{"permissions not an object", `{"permissions":["Bash"]}`, ClaudeRules{}, []string{"malformed:permissions is not an object"}},
@@ -156,8 +157,18 @@ func TestSanitiseCodexConfig(t *testing.T) {
 		{"sandbox and network",
 			"# comment\nsandbox_mode = \"read-only\" # trailing\n\n[sandbox_workspace_write]\nnetwork_access = false\r\n",
 			CodexRules{SandboxMode: CodexReadOnly, NetworkAccess: &f}, nil},
-		{"dotted and inline forms", "sandbox_mode = 'workspace-write'\nsandbox_workspace_write = { network_access = true, writable_roots = [\"/\"] }\n",
-			CodexRules{SandboxMode: CodexWorkspaceWrite, NetworkAccess: &tr}, []string{"ignored_key:sandbox_workspace_write"}},
+		{"dotted and inline forms", "sandbox_mode = 'workspace-write'\nsandbox_workspace_write = { network_access = true }\n",
+			CodexRules{SandboxMode: CodexWorkspaceWrite, NetworkAccess: &tr}, nil},
+		{"an inline table's dropped entry is named", "sandbox_workspace_write = { network_access = true, writable_roots = [\"/\"] }\n",
+			CodexRules{NetworkAccess: &tr}, []string{"ignored_key:sandbox_workspace_write.writable_roots"}},
+		{"TOML escapes decoded", `sandbox_mode = "read\u002donly"` + "\n", CodexRules{SandboxMode: CodexReadOnly}, nil},
+		{"long unicode escape", `sandbox_mode = "read\U0000002donly"` + "\n", CodexRules{SandboxMode: CodexReadOnly}, nil},
+		{"Go-only escape is not TOML", `sandbox_mode = "read\x2donly"` + "\n", CodexRules{}, []string{"bad_value:sandbox_mode"}},
+		{"octal escape is not TOML", `sandbox_mode = "read\055only"` + "\n", CodexRules{}, []string{"bad_value:sandbox_mode"}},
+		{"short unicode escape", `sandbox_mode = "\u2d"` + "\n", CodexRules{}, []string{"bad_value:sandbox_mode"}},
+		{"surrogate escape", `sandbox_mode = "\uD800"` + "\n", CodexRules{}, []string{"bad_value:sandbox_mode"}},
+		{"invalid escape in a key: malformed", `"a\qb" = 1` + "\n", CodexRules{}, []string{"malformed:line 1: invalid escape in a key"}},
+		{"bell escape is not TOML", `sandbox_mode = "\aread-only"` + "\n", CodexRules{}, []string{"bad_value:sandbox_mode"}},
 		{"quoted dotted key", "\"sandbox_workspace_write\".\"network_access\" = false\n", CodexRules{NetworkAccess: &f}, nil},
 		{"everything else dropped",
 			"model = \"o3\"\napproval_policy = \"never\"\nnotify = [\"sh\", \"-c\", \"\"\"\nmulti\n\"\"\"]\n" +
@@ -166,7 +177,7 @@ func TestSanitiseCodexConfig(t *testing.T) {
 				"[projects.\"/x\"]\ntrust_level = \"trusted\"\n",
 			CodexRules{},
 			[]string{"ignored_key:model", "ignored_key:approval_policy", "ignored_key:notify", "ignored_key:mcp_servers",
-				"ignored_key:shell_environment_policy", "ignored_key:profiles", "ignored_key:sandbox_workspace_write", "ignored_key:projects"}},
+				"ignored_key:shell_environment_policy", "ignored_key:profiles", "ignored_key:sandbox_workspace_write.writable_roots", "ignored_key:projects"}},
 		{"a key inside a multi-line string is not a key", "x = '''\nsandbox_mode = \"read-only\"\n'''\n", CodexRules{}, []string{"ignored_key:x"}},
 		{"array tables may repeat keys", "[[profiles]]\nname = \"a\"\n[[profiles]]\nname = \"b\"\n[sandbox_workspace_write]\nnetwork_access = false\n",
 			CodexRules{NetworkAccess: &f}, []string{"ignored_key:profiles"}},
@@ -228,6 +239,11 @@ func TestReadMachineSettings(t *testing.T) {
 	if !slices.Equal(got.Files, []SettingsDigest{{"~/" + MachineClaudeSettings, "s"}}) {
 		t.Fatalf("files = %+v", got.Files)
 	}
+	secret := ReadMachineSettings(MachineFiles{ClaudeSettings: SettingsFile{Path: "s", Present: true,
+		Data: []byte(`{"permissions":{"allow":["Read","Bash(TOKEN=ghp_secret curl x)\n"]}}`)}})
+	if w := codes(secret.Warnings); !slices.Equal(w, []string{"invalid_rule:permissions.allow[1]"}) {
+		t.Fatalf("warnings = %q", w)
+	}
 	bad := ReadMachineSettings(MachineFiles{ClaudeSettings: SettingsFile{Path: "s", Present: true, Data: []byte("{")}})
 	if !bad.Claude.Empty() || len(bad.Warnings) != 1 || bad.Warnings[0].Code != WarnMalformed {
 		t.Fatalf("malformed machine settings = %+v", bad)
@@ -239,11 +255,28 @@ func FuzzSanitiseRepoSettings(f *testing.F) {
 	f.Add([]byte(`{"permissions":{"allow":["Bash(x)"],"deny":["Read"]},"hooks":{}}`), []byte("sandbox_mode = \"read-only\"\n[a]\nb = [1, {c = 'd'}]\n"))
 	f.Add([]byte(`[`), []byte("x = \"\"\"\n"))
 	f.Add([]byte(`{"permissions":null}`), []byte("[[a.b]]\n'q'.\"r\" = true # c\r\n"))
+	// The depth bound (maxTOMLDepth) from both sides, arrays and inline tables mixed.
+	f.Add([]byte(strings.Repeat(`{"a":`, 40)+"1"+strings.Repeat("}", 40)),
+		[]byte("a = "+strings.Repeat("[", maxTOMLDepth+8)+strings.Repeat("]", maxTOMLDepth+8)+"\n"))
+	f.Add([]byte(`{}`), []byte("a = "+strings.Repeat("{ b = [", maxTOMLDepth/2+4)+"1"+strings.Repeat("] }", maxTOMLDepth/2+4)+"\n"))
+	f.Add([]byte(`{}`), []byte("a = "+strings.Repeat("[", maxTOMLDepth-1)+strings.Repeat("]", maxTOMLDepth-1)+"\nsandbox_mode = \"read\\u002donly\"\n"))
 	f.Fuzz(func(t *testing.T, claude, codex []byte) {
-		got := SanitiseRepoSettings([]SettingsFile{
-			{Path: RepoClaudeSettings, Present: true, Data: claude},
-			{Path: RepoCodexConfig, Present: true, Data: codex},
-		})
+		// Work bound: one input of at most MaxSettingsFile bytes per file is parsed in linear time; a slow or stuck
+		// parse fails the input instead of stalling the fuzzer.
+		var got RepoRules
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			got = SanitiseRepoSettings([]SettingsFile{
+				{Path: RepoClaudeSettings, Present: true, Data: claude},
+				{Path: RepoCodexConfig, Present: true, Data: codex},
+			})
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("parsing %d+%d bytes took over 2s", len(claude), len(codex))
+		}
 		if len(got.Warnings) > MaxSettingsWarnings {
 			t.Fatalf("%d warnings", len(got.Warnings))
 		}

@@ -21,7 +21,8 @@ func put(t *testing.T, path, content string) {
 }
 
 // AC (owner, 2026-12-16): the runner machine's own settings (~/.claude, CODEX_HOME or ~/.codex) are read and reported
-// as trusted: settings, memory file, skills. A symlinked or oversized settings file is reported, not followed or read.
+// as trusted: settings, memory file, skills. A symlink is followed (dotfile managers link them), a dangling one is
+// "not found", a directory is reported, an oversized file is not read.
 func TestReadMachineFiles(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -41,19 +42,36 @@ func TestReadMachineFiles(t *testing.T) {
 		t.Fatalf("%+v", rules)
 	}
 
-	// CODEX_HOME from the operator's env; a symlinked settings file and an oversized config.
-	other, codex := t.TempDir(), t.TempDir()
+	// CODEX_HOME from the operator's env; a settings file linked from a dotfiles checkout and an oversized config.
+	other, codex, dotfiles := t.TempDir(), t.TempDir(), t.TempDir()
+	put(t, filepath.Join(dotfiles, "claude-settings.json"), `{"permissions":{"ask":["Bash"]}}`)
 	if err := os.MkdirAll(filepath.Join(other, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink("/etc/passwd", filepath.Join(other, ".claude", "settings.json")); err != nil {
+	if err := os.Symlink(filepath.Join(dotfiles, "claude-settings.json"), filepath.Join(other, ".claude", "settings.json")); err != nil {
 		t.Fatal(err)
 	}
 	put(t, filepath.Join(codex, "config.toml"), strings.Repeat("#", domain.MaxSettingsFile+1))
 	put(t, filepath.Join(codex, "AGENTS.md"), "x")
 	got = ReadMachineFiles(other, []string{"CODEX_HOME=" + codex})
-	if got.ClaudeSettings.Problem != domain.WarnNotRegular || got.ClaudeSettings.Data != nil ||
-		got.CodexConfig.Problem != domain.WarnTooLarge || !got.CodexAgents || got.ClaudeMemory || got.Skills != nil {
+	if string(got.ClaudeSettings.Data) != `{"permissions":{"ask":["Bash"]}}` || got.ClaudeSettings.Problem != "" ||
+		got.CodexConfig.Problem != domain.WarnTooLarge || got.CodexConfig.Data != nil || !got.CodexAgents || got.ClaudeMemory || got.Skills != nil {
+		t.Fatalf("%+v", got)
+	}
+
+	// A dangling link is not found; a directory in the file's place is reported.
+	dangling := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dangling, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dangling, "gone.json"), filepath.Join(dangling, ".claude", "settings.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dangling, ".codex", "config.toml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got = ReadMachineFiles(dangling, nil)
+	if got.ClaudeSettings.Present || !got.CodexConfig.Present || got.CodexConfig.Problem != domain.WarnNotRegular {
 		t.Fatalf("%+v", got)
 	}
 	if got := ReadMachineFiles(t.TempDir(), nil); got.ClaudeSettings.Present || got.CodexConfig.Present {

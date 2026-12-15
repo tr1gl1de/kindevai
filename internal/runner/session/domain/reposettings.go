@@ -14,7 +14,8 @@ import (
 // Agent settings from two sources (KIN-423, epic KIN-416); the platform floor applies them in KIN-424:
 //
 //   - the repository's committed settings, read from the base branch's head and never from the agent's working copy:
-//     untrusted input that may only narrow ("narrow only"). Only Claude's permissions allow/deny/ask and Codex's
+//     untrusted input that may only narrow ("narrow only": its allow lines are widening and are kept here only for
+//     KIN-424 to intersect with the floor; deny and ask narrow). Only Claude's permissions allow/deny/ask and Codex's
 //     sandbox_mode and sandbox_workspace_write.network_access are kept; everything else (hooks, env, MCP servers,
 //     apiKeyHelper, defaultMode and bypass switches, additional directories, profiles, providers, …) is dropped with a
 //     warning. settings.local.json and anything outside the repository are never read as the repository's.
@@ -115,7 +116,11 @@ type SettingsFile struct {
 	SHA256  string // of Data, hex; empty when not read
 }
 
-// RepoRules is the sanitised result of a repository's settings files.
+// RepoRules is the sanitised result of a repository's settings files. Sanitised is not safe to apply as is: only
+// Claude.Deny, Claude.Ask, Codex.SandboxMode read-only and Codex.NetworkAccess false narrow. Claude.Allow (and a wider
+// sandbox mode or network access true) WIDEN: KIN-424 must intersect them with the platform floor and the machine's
+// settings, keeping an allow line only when those already allow it, or drop it unless the owner approved the file's
+// hash (KIN-425).
 type RepoRules struct {
 	Claude   ClaudeRules       `json:"claude"`
 	Codex    CodexRules        `json:"codex"`
@@ -305,10 +310,11 @@ func parseClaudePermissions(file string, raw json.RawMessage, src SettingsSource
 			w.add(file, WarnMalformed, "permissions."+k+" is not an array")
 			continue
 		}
-		for _, item := range list {
+		for i, item := range list {
 			var r string
 			if err := json.Unmarshal(item, &r); err != nil || !ValidClaudeRule(r) {
-				w.add(file, WarnInvalidRule, "permissions."+k+": "+string(item))
+				// By position only: a rule's text may hold what the logs must not (a token in a command line).
+				w.add(file, WarnInvalidRule, "permissions."+k+"["+strconv.Itoa(i)+"]")
 				continue
 			}
 			if slices.Contains(*dst, r) {
@@ -348,9 +354,16 @@ func parseCodexConfig(file string, data []byte, src SettingsSource, w *warnings)
 			} else {
 				w.add(file, WarnBadValue, full)
 			}
-		case src == SourceRepository && !ignored[key[0]]:
-			ignored[key[0]] = true
-			w.add(file, WarnIgnoredKey, key[0])
+		case v.kind == tomlTable:
+		case src == SourceRepository:
+			name := key[0] // a dropped key under the one table taken from is named in full
+			if name == "sandbox_workspace_write" {
+				name = full
+			}
+			if !ignored[name] {
+				ignored[name] = true
+				w.add(file, WarnIgnoredKey, name)
+			}
 		}
 	}
 	if err := p.parse(); err != nil {
@@ -366,6 +379,7 @@ const (
 	tomlOther tomlKind = iota
 	tomlString
 	tomlBool
+	tomlTable // an inline table: its entries are recorded one by one
 )
 
 type tomlValue struct {
@@ -521,9 +535,12 @@ func (p *tomlParser) key() ([]string, error) {
 		var part string
 		switch p.peek() {
 		case '"':
-			s, err := p.basicString()
+			s, ok, err := p.basicString()
 			if err != nil {
 				return nil, err
+			}
+			if !ok {
+				return nil, fmt.Errorf("invalid escape in a key")
 			}
 			part = s
 		case '\'':
@@ -567,7 +584,10 @@ func (p *tomlParser) value(key []string, depth int) (tomlValue, error) {
 		if strings.HasPrefix(p.s[p.i:], `"""`) {
 			return tomlValue{}, p.multiline(`"""`, true)
 		}
-		s, err := p.basicString()
+		s, ok, err := p.basicString()
+		if !ok {
+			return tomlValue{}, err // not taken: a known key gets bad_value
+		}
 		return tomlValue{kind: tomlString, str: s}, err
 	case '\'':
 		if strings.HasPrefix(p.s[p.i:], `'''`) {
@@ -578,7 +598,7 @@ func (p *tomlParser) value(key []string, depth int) (tomlValue, error) {
 	case '[':
 		return tomlValue{}, p.array(depth)
 	case '{':
-		return tomlValue{}, p.inlineTable(key, depth)
+		return tomlValue{kind: tomlTable}, p.inlineTable(key, depth)
 	}
 	start := p.i
 	for !p.eof() && !strings.ContainsRune(" \t\r\n,]}#", rune(p.peek())) {
@@ -594,32 +614,82 @@ func (p *tomlParser) value(key []string, depth int) (tomlValue, error) {
 	}
 }
 
-// basicString reads a one-line "…" string; escapes are decoded where Go's rules agree, otherwise the value is kept
-// undecoded (it then matches no known value).
-func (p *tomlParser) basicString() (string, error) {
+// basicString reads a one-line "…" string and decodes its TOML escapes (\" \\ \b \t \n \f \r \uXXXX \UXXXXXXXX);
+// ok is false for any other escape (the value is then not taken).
+func (p *tomlParser) basicString() (s string, ok bool, err error) {
 	start := p.i
 	p.i++
 	for !p.eof() {
 		switch p.peek() {
 		case '\\':
 			if p.i+1 < len(p.s) && p.s[p.i+1] == '\n' {
-				return "", fmt.Errorf("unterminated string")
+				return "", false, fmt.Errorf("unterminated string")
 			}
 			p.i += 2
 			continue
 		case '\n':
-			return "", fmt.Errorf("unterminated string")
+			return "", false, fmt.Errorf("unterminated string")
 		case '"':
 			p.i++
-			raw := p.s[start:p.i]
-			if s, err := strconv.Unquote(raw); err == nil {
-				return s, nil
-			}
-			return raw, nil
+			s, ok := tomlUnescape(p.s[start+1 : p.i-1])
+			return s, ok, nil
 		}
 		p.i++
 	}
-	return "", fmt.Errorf("unterminated string")
+	return "", false, fmt.Errorf("unterminated string")
+}
+
+// tomlUnescape decodes the escapes of a basic string's content; ok is false for an escape TOML does not have.
+func tomlUnescape(in string) (string, bool) {
+	var b strings.Builder
+	for i := 0; i < len(in); i++ {
+		if in[i] != '\\' {
+			b.WriteByte(in[i])
+			continue
+		}
+		if i+1 >= len(in) {
+			return "", false
+		}
+		i++
+		switch c := in[i]; c {
+		case '"', '\\':
+			b.WriteByte(c)
+		case 'b':
+			b.WriteByte('\b')
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case 'f':
+			b.WriteByte('\f')
+		case 'r':
+			b.WriteByte('\r')
+		case 'u', 'U':
+			n := 4
+			if c == 'U' {
+				n = 8
+			}
+			if i+1+n > len(in) {
+				return "", false
+			}
+			var v rune
+			for _, d := range in[i+1 : i+1+n] {
+				h := hexDigit(d)
+				if h < 0 || v > utf8.MaxRune {
+					return "", false
+				}
+				v = v<<4 | h
+			}
+			if !utf8.ValidRune(v) {
+				return "", false
+			}
+			b.WriteRune(v)
+			i += n
+		default:
+			return "", false
+		}
+	}
+	return b.String(), true
 }
 
 func (p *tomlParser) literalString() (string, error) {
@@ -738,4 +808,17 @@ func (p *tomlParser) skipKeyValue(depth int) error {
 	p.skipSpace()
 	_, err := p.value(nil, depth+1)
 	return err
+}
+
+// hexDigit is the value of a hexadecimal digit, -1 for another rune.
+func hexDigit(r rune) rune {
+	switch {
+	case r >= '0' && r <= '9':
+		return r - '0'
+	case r >= 'a' && r <= 'f':
+		return r - 'a' + 10
+	case r >= 'A' && r <= 'F':
+		return r - 'A' + 10
+	}
+	return -1
 }

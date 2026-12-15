@@ -16,8 +16,8 @@ import (
 
 // ReadMachineFiles reads the runner machine's own agent settings (KIN-423): ~/.claude/settings.json, ~/.claude/CLAUDE.md
 // and the skills under ~/.claude/skills; config.toml and AGENTS.md of CODEX_HOME (from env, the operator's CLI
-// environment) or ~/.codex. The operator owns them, so they are trusted; they are still read bounded, and a settings
-// file that is not a regular file is reported, not followed. domain.ReadMachineSettings parses the result.
+// environment) or ~/.codex. The operator owns them, so they are trusted and symlinks are followed; they are still read
+// bounded, and a settings path that is not a regular file is reported. domain.ReadMachineSettings parses the result.
 func ReadMachineFiles(home string, env []string) domain.MachineFiles {
 	codexHome := filepath.Join(home, ".codex")
 	for _, kv := range env {
@@ -34,15 +34,11 @@ func ReadMachineFiles(home string, env []string) domain.MachineFiles {
 	return out
 }
 
-// readSettingsFile reads dir/name, a regular file of at most domain.MaxSettingsFile bytes.
+// readSettingsFile reads dir/name, a regular file of at most domain.MaxSettingsFile bytes. The operator's home is
+// trusted, so a symlink is followed (dotfile managers link these files); a dangling one is not found.
 func readSettingsFile(dir, name string) domain.SettingsFile {
 	f := domain.SettingsFile{Path: filepath.Join(dir, name)}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return f // no such home: nothing to read
-	}
-	defer root.Close()
-	st, err := root.Lstat(name)
+	st, err := os.Stat(f.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return f
@@ -59,13 +55,13 @@ func readSettingsFile(dir, name string) domain.SettingsFile {
 		f.Problem = domain.WarnTooLarge
 		return f
 	}
-	file, err := root.Open(name)
+	file, err := os.Open(f.Path)
 	if err != nil {
 		f.Problem = domain.WarnUnreadable
 		return f
 	}
 	defer file.Close()
-	b, err := io.ReadAll(io.LimitReader(file, domain.MaxSettingsFile+1))
+	b, err := io.ReadAll(io.LimitReader(file, domain.MaxSettingsFile+1)) // bounded even if it grew after Stat
 	switch {
 	case err != nil:
 		f.Problem = domain.WarnUnreadable

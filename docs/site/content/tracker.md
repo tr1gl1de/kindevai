@@ -55,6 +55,9 @@ On the project's page open **Repositories & YouTrack**. In the **YouTrack** sect
 
 ![The project's YouTrack form: 1 the project to choose, 2 Refresh the list, 3 Save](shot:youtrack-project)
 
+Say first who sees the issues in the panel: **The Owner and the project's members** or **Only the Owner**. Kindevai shows what the
+token's user sees in YouTrack, which may be [more than a member may see there](youtrack-issues.md#who-sees).
+
 1. Choose the project. The list holds the projects the user from step 1 can see. One that another Kindevai project
    already uses is shown with its name and cannot be chosen: a YouTrack project feeds one Kindevai project.
 2. Your project is not there? Give the user access to it in YouTrack and click **Refresh the list**.
@@ -71,14 +74,17 @@ This also makes YouTrack the project's source, so the project must have no activ
 
 ### 4. Say who is who
 
-An issue runs for the person who **put the tag on it**. Kindevai has to know this person.
+If you start the agent [from the board](youtrack-issues.md#run), skip this step: the task is yours. An issue with a tag runs for the
+person who **put the tag on it**, and Kindevai has to know this person.
 
 1. On **Settings → Integrations**, on the **YouTrack** card, find **Who is who** and click **Link a person**.
 2. Enter **YouTrack login** and **Login in Kindevai**, then click **Link**.
 
 ### 5. Try it
 
-Put the tag `kindevai` on an issue in YouTrack. Within a minute a task appears under **Tasks**. Open it and click **Plan
+Open **Board**: within a minute it shows the issues. Open one and click **Run the agent** ([how it works](youtrack-issues.md)).
+
+Or work from YouTrack: put the tag `kindevai` on an issue there. Within a minute a task appears under **Tasks**. Open it and click **Plan
 with AI**, or turn on **Plan new tasks from YouTrack with AI automatically** on the project's page.
 
 **If not:** look at **Recent issues** on the project's page. It names the reason. The most frequent one: the person who put
@@ -97,7 +103,7 @@ the tag is not linked (step 4).
 
 | After switching to | What changes |
 |---|---|
-| **YouTrack** | Tagged issues become tasks. The agent no longer takes cards from the board, and the auto-run column stops working. The board becomes a [read-only archive](board.md#archive). |
+| **YouTrack** | Tagged issues become tasks. The agent no longer takes cards from the board, and the auto-run column stops working. **Board** shows the [issues of YouTrack](youtrack-issues.md); your cards become a [read-only archive](board.md#archive). |
 | **Built-in board** | Tagged issues no longer start tasks, and nothing is written to YouTrack. The link is kept: issues tagged meanwhile become tasks if you switch back. |
 
 Linking a YouTrack project ([how](#connect-youtrack)) makes YouTrack the

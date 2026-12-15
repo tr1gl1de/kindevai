@@ -97,12 +97,17 @@ type Server struct {
 // New starts a YouTrack with one project whose state field has the states.
 func New(t *testing.T, project string, states ...State) *Server {
 	t.Helper()
-	s := &Server{Token: "perm:" + "fake.token", Project: project, Field: "State", States: states, Tags: []string{"kindevai"},
-		Issues: map[string]*Issue{}, Status: map[string]int{}, Now: time.Now}
-	srv := httptest.NewServer(http.HandlerFunc(s.serve))
+	s := Make(project, states...)
+	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
 	return s
+}
+
+// Make is New without a listener, for the program in serve/.
+func Make(project string, states ...State) *Server {
+	return &Server{Token: "perm:" + "fake.token", Project: project, Field: "State", States: states, Tags: []string{"kindevai"},
+		Issues: map[string]*Issue{}, Status: map[string]int{}, Now: time.Now}
 }
 
 // Do changes the fake.
@@ -150,7 +155,8 @@ func fail(w http.ResponseWriter, status int, code, text string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "error_description": text})
 }
 
-func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+// ServeHTTP answers a request.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	q := r.URL.Query()

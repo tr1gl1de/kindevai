@@ -346,7 +346,7 @@ describe("board page", () => {
     expect(await screen.findByText("Enter a title.")).toBeInTheDocument();
     await fill(user, await screen.findByLabelText("Title"), "New one");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(creates).toEqual([{ title: "New one", columnId: "todo" }]));
+    await waitFor(() => expect(creates).toEqual([{ title: "New one", columnId: "todo", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) }]));
     await expectStatus("DEMO-5 created in To do.");
     // The form is gone, the focus is back for the next card, and the message leads to the new one (KIN-270).
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

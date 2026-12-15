@@ -586,6 +586,8 @@ type CreateRequest struct {
 	Repository string `json:"repository,omitempty"` // where planning starts; "": the project's main one (KIN-325)
 	// Description is what the person wants (KIN-368, Markdown); on the built-in board it becomes the card's.
 	Description string `json:"description,omitempty"`
+	// RequestKey is the form submission's key (KIN-397): a retry with it answers with the task the first try created.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // MockRunRequest is POST /api/tasks/{id}/mock-run.
@@ -773,7 +775,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := h.Service.CreateTaskAs(r.Context(), p, app.ManualTask{ProjectID: req.ProjectID, Title: req.Title,
-		Description: req.Description, Repository: req.Repository})
+		Description: req.Description, Repository: req.Repository, RequestKey: req.RequestKey})
 	if err != nil {
 		h.fail(w, err)
 		return

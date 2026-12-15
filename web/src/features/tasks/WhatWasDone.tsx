@@ -5,7 +5,6 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { StepStateBadge } from "./badges";
 import { TestsBadge, VerdictBadge } from "./workBadges";
 
-const shownNames = 5;
 
 /**
  * What the agents did, in their own plain words for the person (KIN-390), step by step in plan order: the report, then
@@ -92,9 +91,19 @@ function DoneStep({ s, pr, several }: { s: Step; pr?: PullRequest; several: bool
   );
 }
 
+/** The count, and the names folded under it (owner, 15.12.2026: file names at most as a folded list with a count). */
 function FileLine({ files, total }: { files: string[]; total: number }) {
   const { t } = useTranslation();
-  const names = files.slice(0, shownNames).join(", ");
-  const more = total - Math.min(files.length, shownNames);
-  return <>{more > 0 ? t("tasks.doneFilesMore", { count: total, names, more }) : t("tasks.doneFilesList", { count: total, names })}</>;
+  const more = total - files.length;
+  return (
+    <details>
+      <summary>{t("tasks.doneFilesCount", { count: total })}</summary>
+      <ul className="plain-list">
+        {files.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+        {more > 0 && <li className="muted">{t("tasks.handoffFilesMore", { n: more })}</li>}
+      </ul>
+    </details>
+  );
 }

@@ -8,6 +8,7 @@ import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
 import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
 import { session } from "./forget";
+import { newRequestKey } from "./requestKey";
 import { admit, canRetry, newItem, type FileItem } from "./files";
 
 const FIELDS = ["title", "text"] as const;
@@ -34,7 +35,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const key = me && `${me}/${target.kind === "card" ? `card/${target.projectId}` : "task"}`;
   const start = (): Values => ({
     projectId: target.kind === "card" ? target.projectId : target.projects.some((p) => p.id === target.projectId) ? target.projectId! : (target.projects[0]?.id ?? ""),
-    title: "", text: "", repository: "",
+    title: "", text: "", repository: "", requestKey: newRequestKey(),
   });
   const [values, setValues] = useState<Values>(start);
   const [items, setItems] = useState<FileItem[]>([]);
@@ -67,10 +68,15 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const timer = useRef<number>(undefined);
   const flush = useCallback(() => {
     if (timer.current === undefined) return;
+    if (created.current) { // it exists: its key must not come back with a draft (KIN-397)
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+      return;
+    }
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    const { title, text, projectId, repository } = now.current.values;
-    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository }, since) : dropDraft(key));
+    const { title, text, projectId, repository, requestKey } = now.current.values;
+    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository, requestKey }, since) : dropDraft(key));
   }, [key, since]);
   useEffect(() => {
     let current = true;
@@ -80,7 +86,9 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
         const projects = target.kind === "task" ? target.projects : [];
         // Opened from a project's list, the form is for that project, whatever the draft was for.
         const project = target.kind === "task" && !target.projectId && projects.some((p) => p.id === d.projectId) ? d.projectId! : now.current.values.projectId;
-        const next = { projectId: project, title: d.title, text: d.text, repository: project === d.projectId ? (d.repository ?? "") : "" };
+        // The draft's key: a try sent before the reload may have created the thing already (KIN-397).
+        const next = { projectId: project, title: d.title, text: d.text, repository: project === d.projectId ? (d.repository ?? "") : "",
+          requestKey: d.requestKey ?? now.current.values.requestKey };
         now.current = { values: next, items: d.files.map(newItem) };
         setValues(next);
         setItems(now.current.items);
@@ -113,7 +121,9 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const update = (k: string, f: (i: FileItem) => FileItem) => commit(now.current.items.map((i) => (i.key === k ? f(i) : i)));
 
   const set = (patch: Partial<Values>) => {
-    now.current.values = { ...now.current.values, ...patch };
+    // Something else is asked for now: a new submission, which a try sent before cannot stand for (KIN-397).
+    const changed = (["projectId", "title", "text", "repository"] as const).some((f) => patch[f] !== undefined && patch[f] !== now.current.values[f]);
+    now.current.values = { ...now.current.values, ...patch, ...(changed && { requestKey: newRequestKey() }) };
     setValues(now.current.values);
     for (const f of FIELDS) if (patch[f] !== undefined) clear(f);
     window.clearTimeout(timer.current);
@@ -193,6 +203,10 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     }
     sending.current = true;
     setPhase("create");
+    // The key goes into the draft before the first try: a reload while the answer is out sends the same one.
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    if (key) void saveText(key, { title: now.current.values.title, text: now.current.values.text, projectId: v.projectId, repository: v.repository, requestKey: v.requestKey }, since);
     try {
       created.current = await create(v);
     } catch (err) {

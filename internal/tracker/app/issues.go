@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
 	"github.com/tr1gl1de/kindevai/internal/tracker/domain"
 )
@@ -43,6 +44,8 @@ type CreateIssue struct {
 	ProjectID string
 	ColumnID  string
 	Input     domain.IssueInput
+	// RequestKey is the form submission's key (KIN-397): a retry with it gets the card the first try created.
+	RequestKey string
 }
 
 // IssuePatch is PATCH /api/issues/{key}: nil fields stay. EstimateMinutes -1 clears the estimate.
@@ -70,6 +73,9 @@ type Move struct {
 
 // CreateIssue adds a card with the project's next key.
 func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIssue) (IssueDetails, error) {
+	if requestkey.Valid(in.RequestKey) != nil {
+		return IssueDetails{}, &domain.ValidationError{Field: "requestKey", Code: "invalid"}
+	}
 	var key string
 	err := s.inTx(ctx, func(ctx context.Context) error {
 		p, err := s.open(ctx, a, in.ProjectID)
@@ -78,6 +84,12 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		}
 		if err := p.change(p.access.CanEditIssues()); err != nil {
 			return err
+		}
+		if done, found, err := s.earlierCard(ctx, in.ProjectID, a.UserID, in.RequestKey); err != nil {
+			return err
+		} else if found {
+			key = done.Key(p.settings.Key).String()
+			return nil
 		}
 		cols, byID, err := s.columnsByID(ctx, in.ProjectID)
 		if err != nil {
@@ -93,7 +105,7 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 		if in.Input.Repository, err = s.repository(ctx, in.ProjectID, in.Input.Repository); err != nil {
 			return err
 		}
-		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input)
+		_, key, err = s.addCard(ctx, a, p.settings, col, in.Input, in.RequestKey)
 		return err
 	})
 	if err != nil {
@@ -102,10 +114,29 @@ func (s *Service) CreateIssue(ctx context.Context, a projects.Actor, in CreateIs
 	return s.Issue(ctx, a, key)
 }
 
+// earlierCard finds the card an earlier try of the same submission created (KIN-397): a retry whose first answer was
+// lost gets it instead of a second card. A key past its window is let go of, and the try creates anew. Call it in the
+// creating transaction.
+func (s *Service) earlierCard(ctx context.Context, projectID, createdBy, key string) (domain.Issue, bool, error) {
+	if key == "" || createdBy == "" {
+		return domain.Issue{}, false, nil
+	}
+	i, err := s.Repo.IssueByRequestKey(ctx, projectID, createdBy, key)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return domain.Issue{}, false, nil
+	case err != nil:
+		return domain.Issue{}, false, err
+	case requestkey.Live(i.CreatedAt, s.Now()):
+		return i, true, nil
+	}
+	return domain.Issue{}, false, s.Repo.ForgetIssueRequestKey(ctx, i.ID)
+}
+
 // addCard puts a new card at the end of the column with the project's next key, with its history and audit record.
 // Call it in a transaction; the caller checked the actor's right, the column and the input's references.
 func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Settings, col domain.Column,
-	in domain.IssueInput) (domain.Issue, string, error) {
+	in domain.IssueInput, requestKey string) (domain.Issue, string, error) {
 	none := domain.Issue{}
 	if n, err := s.Repo.CountIssues(ctx, st.ProjectID); err != nil {
 		return none, "", err
@@ -121,6 +152,7 @@ func (s *Service) addCard(ctx context.Context, a projects.Actor, st domain.Setti
 	if err != nil {
 		return none, "", err
 	}
+	i.RequestKey = requestKey
 	if err := s.Repo.CreateIssue(ctx, &i); err != nil {
 		return none, "", err
 	}
@@ -165,7 +197,7 @@ func (s *Service) CardForTask(ctx context.Context, a projects.Actor, projectID s
 		}
 		in.Assignee = domain.AssigneeAgent
 		var i domain.Issue
-		i, key, err = s.addCard(ctx, a, p.settings, col, in)
+		i, key, err = s.addCard(ctx, a, p.settings, col, in, "")
 		id = i.ID
 		return err
 	})

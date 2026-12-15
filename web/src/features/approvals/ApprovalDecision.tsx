@@ -178,13 +178,20 @@ function Risk({ a }: { a: Approval }) {
         {raised ? t("approvals.riskRaised", { from: a.proposedRisk ?? "", to: a.risk }) : t("approvals.riskAsProposed")}
       </p>
       {a.findings.length > 0 && (
-        <ul className="paths" aria-label={t("approvals.findingsTitle")}>
-          {a.findings.map((f) => (
-            <li key={`${f.category}|${f.repository}|${f.path}`}>
-              {t(`approvals.category_${f.category}`)} ({f.risk}): <code>{`${f.repository}:${f.path}`}</code>
-            </li>
-          ))}
-        </ul>
+        // What raised the risk, by kind in the summary; the files under it (owner, 15.12.2026: names only folded).
+        <details className="paths-fold">
+          <summary>
+            {t("approvals.findingsFold", { count: a.findings.length,
+              kinds: [...new Set(a.findings.map((f) => t(`approvals.category_${f.category}`)))].join(", ") })}
+          </summary>
+          <ul className="paths" aria-label={t("approvals.findingsTitle")}>
+            {a.findings.map((f) => (
+              <li key={`${f.category}|${f.repository}|${f.path}`}>
+                {t(`approvals.category_${f.category}`)} ({f.risk}): {`${f.repository}:${f.path}`}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       <p className="muted">{t(`approvals.why_${subject(a)}`, { step: a.stepKey ?? "" })}</p>
     </>
@@ -225,10 +232,11 @@ function Result({ review }: { review: Review }) {
       <MergeTogether prs={prs} />
       {verdicts.map(({ step, v }) => (
         <div key={step.key}>
+          {/* The verdict and how many remarks, never their text: it may quote code (owner, 15.12.2026). */}
           <p className="row">
             {step.title} <VerdictBadge verdict={v.verdict} />
+            {v.findings.length > 0 && <span className="muted">{t("approvals.findingsCount", { count: v.findings.length })}</span>}
           </p>
-          {v.summary && <p className="prewrap muted">{v.summary}</p>}
         </div>
       ))}
     </Part>

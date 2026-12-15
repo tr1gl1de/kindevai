@@ -182,6 +182,9 @@ type Task struct {
 	Repository string
 	// Agent is the AI CLI a person chose for the task (KIN-379): routing takes it first where the project allows it. "": none.
 	Agent string
+	// RequestKey is the key of the submission that created the task (KIN-397, platform/requestkey); "": none. It is
+	// written with the task and only read to find it again.
+	RequestKey string
 	// Description is what the person asked for (KIN-368, Markdown, untrusted). It is set when the task is created and never
 	// changes: the plan that is approved was made from it. Reads of a task leave it out (Repository.TaskDescription); a task
 	// with a card keeps its text on the card.

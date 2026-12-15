@@ -66,7 +66,7 @@ type issueStarter struct {
 
 func (s issueStarter) StartIssue(ctx context.Context, r integrationsapp.IssueStart) (integrationsapp.IssueStarted, error) {
 	out, err := s.wf.StartForYouTrackIssue(ctx, workflowapp.YouTrackIssueRun{ProjectID: r.ProjectID, IssueID: r.IssueID, Title: r.Title,
-		Repository: r.Repository, Agent: r.Agent, Plan: r.Plan, Principal: r.Actor})
+		Repository: r.Repository, Agent: r.Agent, Plan: r.Plan, Principal: r.Actor, RequestKey: r.RequestKey})
 	var limit *workflow.LimitError
 	if errors.As(err, &limit) {
 		return integrationsapp.IssueStarted{}, integrationsapp.ErrStartLimit
@@ -82,7 +82,7 @@ func (s issueStarter) StartIssue(ctx context.Context, r integrationsapp.IssueSta
 		return integrationsapp.IssueStarted{}, err
 	}
 	return integrationsapp.IssueStarted{TaskID: out.TaskID, Created: out.Created, Planned: out.Planned, Active: out.Active, Waits: out.Waits,
-		Replaced: out.Replaced}, nil
+		Replaced: out.Replaced, Again: out.Again}, nil
 }
 
 func (s issueStarter) AgentOffers(ctx context.Context, projectID string) ([]integrationsapp.AgentOffer, error) {

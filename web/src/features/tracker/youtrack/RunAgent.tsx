@@ -18,6 +18,7 @@ import { useTask } from "../../tasks/queries";
 import { RepositoryField } from "../../tasks/RepositoryField";
 import { PrBadges } from "../../tasks/workBadges";
 import { HeldBy, TaskStateLine } from "../issue/AgentPanel";
+import { newRequestKey } from "../../request/requestKey";
 import { useRunChoices, useRunIssue } from "./api";
 
 const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
@@ -105,13 +106,15 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
   const [repository, setRepository] = useState("");
   const [agent, setAgent] = useState("");
   const [wrong, setWrong] = useState<{ repository?: string; agent?: string; form?: string }>({});
+  // One key for this form's run (KIN-397): a retry after a lost answer gets the task the first try started.
+  const [requestKey] = useState(newRequestKey);
   // What was chosen may go away while the form is open: the choice falls back, and the list says why.
   const chosen = choices.data?.agents.find((a) => a.agent === agent)?.available === false ? "" : agent;
 
   const submit = async () => {
     setWrong({});
     try {
-      const r = await run.mutateAsync({ repository, agent: chosen });
+      const r = await run.mutateAsync({ repository, agent: chosen, requestKey });
       onStarted();
       notify(t(r.active ? "youtrackIssues.runActive" : r.planned ? "youtrackIssues.runStarted" : "youtrackIssues.runWaits", { key: issue.id }));
       onClose();

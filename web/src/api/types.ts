@@ -2831,6 +2831,8 @@ export interface CreateIssueRequest {
   estimateMinutes?: number;
   /** The repository planning starts in (KIN-325). */
   repository?: string;
+  /** The submission's key (KIN-397): a retry with it gets the card the first try created. */
+  requestKey?: string;
 }
 
 /** PATCH /api/issues/{key}; absent fields stay; estimateMinutes -1 clears it; 409 on a stale version. */

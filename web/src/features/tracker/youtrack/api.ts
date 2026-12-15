@@ -95,7 +95,7 @@ export function useRunChoices(projectId: string) {
 export function useRunIssue(projectId: string, issueId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (req: { repository: string; agent: string }) => api<YouTrackRunResult>("POST", `${issuePath(projectId, issueId)}/run`, req),
+    mutationFn: (req: { repository: string; agent: string; requestKey: string }) => api<YouTrackRunResult>("POST", `${issuePath(projectId, issueId)}/run`, req),
     onSettled: () =>
       Promise.all([["issue", issueId], youtrackKey(projectId), ["blockers"], ["tasks"]].map((queryKey) => qc.invalidateQueries({ queryKey }))),
   });

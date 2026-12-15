@@ -52,6 +52,8 @@ type WorkspacePrepared struct {
 	InstructionsTruncated bool              `json:"instructionsTruncated,omitempty"`
 	// Reads are the other repositories the assignment named for reading (KIN-329).
 	Reads []ReadReport `json:"reads,omitempty"`
+	// Merge is the merge of Base into the branch (Assign.Merge, KIN-389).
+	Merge *MergeReport `json:"merge,omitempty"`
 }
 
 // ChangedFile is one path the attempt changed against the base: Status A (added), M (modified), D (deleted),
@@ -84,6 +86,8 @@ type WorkspaceChanges struct {
 	Truncated           bool                `json:"truncated,omitempty"`
 	InstructionsChanged []InstructionChange `json:"instructionsChanged,omitempty"`
 	Interim             bool                `json:"interim,omitempty"`
+	// Merge is how an attempt that merged the integration branch ended (final reports only, KIN-389).
+	Merge *MergeOutcome `json:"merge,omitempty"`
 }
 
 // WorkspacePushed is the body of workspace.pushed (KIN-36): the repository's Branch now points to HeadSHA. The

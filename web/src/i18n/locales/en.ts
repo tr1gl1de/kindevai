@@ -1041,7 +1041,7 @@ export const en = {
     more_many: "And {{count}} more",
     more_other: "And {{count}} more",
     openTasks: "Open tasks",
-    start: "Start",
+    start: "Overview", // the same word as the menu item it opens
     untitled: "Task",
     closeTab: "Close {{name}}",
     toggleLeft: "Left panel (Alt+1)",

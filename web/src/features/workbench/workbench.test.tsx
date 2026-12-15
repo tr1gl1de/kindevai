@@ -47,7 +47,7 @@ describe("workbench (KIN-391)", () => {
     signedIn();
     const { container } = await renderApp("/?shell=ide");
     const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
-    expect(within(tabs).getByRole("link", { name: "Start" })).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
@@ -84,7 +84,7 @@ describe("workbench (KIN-391)", () => {
     const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
     const t1 = await within(tabs).findByRole("link", { name: "Add login" });
     expect(t1).toHaveAttribute("aria-current", "page");
-    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Start", "Export CSV", "Add login"]);
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Overview", "Export CSV", "Add login"]);
     await userEvent.click(within(tabs).getByRole("button", { name: "Close Add login" }));
     await waitFor(() => expect(within(tabs).getByRole("link", { name: "Export CSV" })).toHaveAttribute("aria-current", "page"));
     expect(JSON.parse(localStorage.getItem(`kindevai.workbench.tabs.${owner.id}`)!)).toEqual([{ id: "t2", title: "Export CSV" }]);
@@ -192,6 +192,6 @@ describe("workbench (KIN-391)", () => {
     await renderApp("/tasks/gone");
     const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
     await screen.findByRole("heading", { level: 1 });
-    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Start"]);
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Overview"]);
   });
 });

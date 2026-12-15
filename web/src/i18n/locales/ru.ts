@@ -1038,7 +1038,7 @@ export const ru: Messages = {
     more_many: "И ещё {{count}}",
     more_other: "И ещё {{count}}",
     openTasks: "Открытые задачи",
-    start: "Начало",
+    start: "Обзор",
     untitled: "Задача",
     closeTab: "Закрыть «{{name}}»",
     toggleLeft: "Левая панель (Alt+1)",

@@ -75,6 +75,7 @@ const SettingsLayout = page(() => import("../features/settings/SettingsLayout"),
 // KIN-391: the hybrid shell, behind a development flag until KIN-396; its own chunk, so the first visit does not carry it.
 const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
 const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
+const TalkScreen = page(() => import("../features/workbench/TalkScreen"), "TalkScreen"); // KIN-395: the talk as a screen
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
@@ -116,7 +117,9 @@ function Gate() {
   const location = useLocation();
   const tg = useTelegramLaunch();
   const [startDone, setStartDone] = useState(false);
-  const workbench = useWorkbenchFlag() && !tg;
+  // KIN-391/395: the hybrid behind its flag. From 1024 px outside Telegram the workbench; on phones and in the Mini App the
+  // classic frame with its bottom bar, and the same screens one at a time: list, task, talk.
+  const hybrid = useWorkbenchFlag();
   const desktop = useMediaQuery("(min-width: 1024px)");
   const target = tg && !startDone ? startTarget(tg.startParam) : null;
 
@@ -147,10 +150,10 @@ function Gate() {
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   const pageId = boundaryKey(location.pathname);
-  // Phones and the Mini App keep the classic shell until KIN-395. Crossing 1024 px with the flag on swaps the shell and so
-  // remounts the page: accepted while the workbench is a development flag; KIN-395 keeps one shell. A new person gets
-  // their own remembered panels and tabs (key).
-  const ide = workbench && desktop;
+  // Crossing 1024 px with the flag on swaps the frame and so remounts the page (a window resized, a tablet turned): the
+  // screens are the same on both sides and keep nothing unsaved but a message being typed. A new person gets their own
+  // remembered panels and tabs (key).
+  const ide = hybrid && desktop && !tg;
   const Shell = ide ? Workbench : AppShell;
   return (
     <Shell key={me.data.id} me={me.data}>
@@ -167,7 +170,8 @@ function Gate() {
               <Route path="/board" element={<BoardRedirectPage isOwner={me.data.role === "owner"} />} />
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/tasks/:id" element={ide ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
+              <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} talkScreen={!ide} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
+              {hybrid && <Route path="/tasks/:id/talk" element={<TalkScreen userId={me.data.id} />} />}
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

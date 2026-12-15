@@ -989,6 +989,8 @@ export const en = {
   },
   workbench: {
     talkTitle: "Talk with the agent",
+    talkOpen: "Talk with the agent",
+    talkBack: "Back to the task",
     talkNoPlan: "The talk starts with the plan: plan the task first.",
     talkNow: "{{step}}: what the agent thinks now",
     notesTitle: "Messages to the agent",

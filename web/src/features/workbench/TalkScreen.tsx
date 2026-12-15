@@ -1,0 +1,24 @@
+import { useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router";
+import { PageHeading } from "../../ui/feedback";
+import { useTask } from "../tasks/queries";
+import { TaskTalk } from "./TaskTalk";
+
+/**
+ * KIN-395: on a phone and in the Mini App the talk with the agent is a screen of its own after the task (list → task →
+ * talk), the same composition the right panel holds on a computer. Telegram's Back button and the browser's lead back.
+ */
+export function TalkScreen({ userId }: { userId: string }) {
+  const { t } = useTranslation();
+  const { id = "" } = useParams();
+  const title = useTask(id).data?.task.title;
+  return (
+    <>
+      <p className="breadcrumbs">
+        <Link to={`/tasks/${encodeURIComponent(id)}`}>{title ?? t("workbench.talkBack")}</Link>
+      </p>
+      <PageHeading>{t("workbench.talkTitle")}</PageHeading>
+      <TaskTalk taskId={id} userId={userId} />
+    </>
+  );
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,5 +290,26 @@ func TestMigrateRebuildsParentTableWithForeignKeysOff(t *testing.T) {
 	}
 	if err := d.QueryRowContext(t.Context(), "SELECT count(*) FROM p").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("parent rows after the failed rebuild = %d, %v", n, err)
+	}
+}
+
+// The binary's own migrations have one file per number (two PRs once both took 0089, KIN-397): the message names
+// both files, so the later one is renamed to the next free number.
+func TestEmbeddedMigrationsHaveUniqueNumbers(t *testing.T) {
+	t.Parallel()
+	entries, err := fs.ReadDir(Migrations(), ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNumber := map[string]string{}
+	for _, e := range entries {
+		n, _, ok := strings.Cut(e.Name(), "_")
+		if !ok || !isSQL(e.Name()) {
+			continue
+		}
+		if other, dup := byNumber[n]; dup {
+			t.Errorf("migrations %s and %s share the number %s: rename the later one to the next free number", other, e.Name(), n)
+		}
+		byNumber[n] = e.Name()
 	}
 }

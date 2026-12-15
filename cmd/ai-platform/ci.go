@@ -21,6 +21,9 @@ import (
 func wireCI(wf *workflowapp.Service, gate workflowapp.IntegrateGate, msg *messagingModule, gh *integrationsapp.GitHubService) {
 	wf.CI, wf.Integrate = workflowCI{gh: gh}, gate
 	gh.PlatformCI = wf.CIEvent
+	gh.IntegrationMoved = wf.IntegrationMoved       // KIN-389: dev moved, its open pull requests are checked
+	gh.Handlers = append(gh.Handlers, gh.BaseMoved) // for conflicts
+	msg.Outbox.Handle(workflowapp.TopicConflictCheck, wf.HandleConflictCheck)
 	msg.Outbox.Handle(workflowapp.TopicCICheck, wf.HandleCICheck)
 	msg.Outbox.Handle(workflowapp.TopicMerge, wf.HandleMerge)
 }
@@ -104,7 +107,9 @@ func ciError(err error) error {
 		return messaging.Permanent(fmt.Errorf("%w: %w", workflow.ErrProtectedBranch, err))
 	case errors.Is(err, integrations.ErrHeadMoved):
 		return fmt.Errorf("%w: %w", workflowapp.ErrHeadMoved, err)
-	case errors.Is(err, integrations.ErrNotMergeable), errors.Is(err, integrations.ErrNotFound),
+	case errors.Is(err, integrations.ErrNotMergeable): // KIN-389: the merge gate asks whether it conflicts
+		return messaging.Permanent(fmt.Errorf("%w: %w", workflowapp.ErrNotMergeable, err))
+	case errors.Is(err, integrations.ErrNotFound),
 		errors.Is(err, integrations.ErrNotInstalled), errors.Is(err, integrations.ErrNotConfigured),
 		errors.Is(err, integrations.ErrGitHubRepositoryRenamed):
 		return messaging.Permanent(err)

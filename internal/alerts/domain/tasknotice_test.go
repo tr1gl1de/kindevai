@@ -23,6 +23,8 @@ func TestTaskEventTypes(t *testing.T) {
 		domain.TaskEventReleasePR:        domain.NotifyTaskPROpened,
 		domain.TaskEventReleasePRFailed:  domain.NotifyTaskPROpened,
 		domain.TaskEventArtifacts:        domain.NotifyArtifactReturned,
+		domain.TaskEventConflictResolved: domain.NotifyTaskPROpened,
+		domain.TaskEventConflictStopped:  domain.NotifyTaskBlocked,
 	}
 	for k, want := range cases {
 		if got, ok := k.Type(); !ok || got != want {
@@ -109,6 +111,10 @@ func TestRenderTaskEventLines(t *testing.T) {
 		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "free text from the CLI: token=abc"}, "Blocked", "заблокирована"},
 		{domain.TaskEvent{Kind: domain.TaskEventArtifacts, Count: 2, Names: []string{"report.md", "data.zip"}},
 			"2 files: report.md, data.zip", "2: report.md, data.zip"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictResolved, PullRequest: 9, Count: 1, Names: []string{"src/a.go"}},
+			"resolved the conflict, ran the tests", "разрешил конфликт"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictStopped, Reason: "protected"}, "protected, generated or binary", "защищённые"},
+		{domain.TaskEvent{Kind: domain.TaskEventConflictStopped, Reason: "token=abc"}, "could not resolve it", "не смог"},
 	}
 	for _, c := range cases {
 		en := domain.RenderTaskEvents(domain.LangEN, "T", "P", []domain.TaskEvent{c.ev})

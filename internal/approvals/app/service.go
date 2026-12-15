@@ -356,9 +356,16 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 		return fmt.Errorf("loading approvals: %w", err)
 	}
 	for _, a := range all {
-		if a.Scope == domain.ScopeIntegrateDev && a.State == domain.StatePending && a.Revision == ev.Revision {
-			return s.notify(ctx, a)
+		if a.Scope != domain.ScopeIntegrateDev || a.State != domain.StatePending || a.Revision != ev.Revision {
+			continue
 		}
+		if a.Reason == domain.ReasonConflictResolved { // KIN-389: told, but it is no answer about the plan's merge
+			if err := s.notify(ctx, a); err != nil {
+				return err
+			}
+			continue
+		}
+		return s.notify(ctx, a)
 	}
 	if ownerAnswer(all, ev, domain.ScopeIntegrateDev) != "" {
 		return nil

@@ -85,6 +85,29 @@ function taskPage(th: DiscussionThread | (() => DiscussionThread), d: TaskDetail
 }
 
 describe("plan discussion on the task page", () => {
+  // KIN-389 (owner): what the agent did about a merge conflict reads as plain words, files folded, no code.
+  it.each([
+    ["en", /Dev changed the same files as this task/, /tests passed/, "1 file", /too large for the agent/, /Retry merge/],
+    ["ru", /В dev поменяли те же файлы/, /Тесты проекта прошли/, "1 файл", /слишком большой/, /Повторить слияние/],
+  ] as const)("tells what the agent did about a merge conflict (%s)", async (lng, resolved, tests, files, stopped, options) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    const details = { base: "dev", branch: "feature/t1--s1", repository: "acme/api", files: "api/login.go", pullRequest: "41" };
+    taskPage(thread({ messages: [
+      msg({ id: "c1", role: "system", author: "system", notice: "conflict_resolved", text: "conflict_resolved: ...",
+        details: { ...details, count: "1", tests: "passed", reviewed: "true", summary: "Kept both checks." } }),
+      msg({ id: "c2", role: "system", author: "system", notice: "conflict_stopped", text: "conflict_stopped: ...",
+        details: { ...details, code: "too_large", why: "<<<<<<< HEAD" } }),
+    ] }));
+    await renderApp("/tasks/t1", lng);
+    const log = await screen.findByRole("log", { name: lng === "en" ? "Task activity" : /./ });
+    expect(await within(log).findByText(resolved)).toBeInTheDocument();
+    expect(within(log).getByText(tests)).toBeInTheDocument();
+    expect(within(log).getAllByText(files)[0]!.closest("details")).not.toBeNull();
+    expect(within(log).getByText(stopped)).toBeInTheDocument();
+    expect(within(log).getByText(options)).toBeInTheDocument();
+    expect(log).not.toHaveTextContent("<<<<<<<");
+  });
+
   it("shows the thread with each message's revision, the AI answer and the new revision with its diff and re-approval", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     taskPage(answered, task(), [approval(), approval({ id: "a1", planRevision: 1, planHash: H("a"), state: "superseded" })]);

@@ -47,6 +47,7 @@ func (e *Execution) ReopenForCI(stepID, feedback string, now time.Time) error {
 	}
 	s.CIRound++
 	s.CIFeedback = cutUTF8(feedback, maxCIFeedback)
+	s.ConflictAllowed = false // KIN-389: a person's leave was for the conflict it was given on, not a later one
 	s.Phase, s.Round, s.AttemptBase, s.RunnerID, s.Reason = PhaseImplement, 0, len(s.Attempts), "", ""
 	s.move(StepReady)
 	e.State, e.Reason, e.FinishedAt = ExecutionRunning, "", nil

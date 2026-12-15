@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -105,6 +106,10 @@ type Assignment struct {
 	// Reads are other repositories of the project the attempt's AI CLI may read (KIN-329): names only, the credentials are
 	// issued right before sending, if the Owner's switch is still on.
 	Reads []string
+	// Merge: a conflict resolution's implementer merges the head of the integration branch into its work branch first
+	// (KIN-389); Timeout bounds its CLI (0: the runner's default).
+	Merge   bool
+	Timeout time.Duration
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -343,7 +348,11 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				continue
 			}
 			ps := caps[st.Key]
-			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t, ps, st, cands, held)
+			stepCands := cands
+			if st.MergesBase() { // KIN-389: only a runner that merges the integration branch resolves a conflict
+				stepCands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return !c.Merges })
+			}
+			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held)
 			if err != nil {
 				return err
 			}
@@ -561,8 +570,14 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		a.Prompt = domain.ReviewPrompt(domain.ReviewInput{Task: t, Plan: plan, Step: ps,
 			Handoff: domain.ParseHandoff(impl.Report.Result), Files: impl.Files, Tests: impl.Tests, BaseSHA: impl.BaseSHA,
 			HeadSHA: impl.HeadSHA, Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
+		if st.Resolving { // KIN-389
+			a.Prompt += domain.ConflictReviewNote
+		}
 	default:
 		a.TestCommand, a.BranchHead, a.Attachments = st.TestCommand, st.PublishedHead(), req.Files
+		if st.MergesBase() { // KIN-389
+			a.Merge, a.Timeout = true, domain.ConflictTimeout
+		}
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
 			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
 	}
@@ -578,7 +593,10 @@ func executionEqual(a, b domain.Execution) bool {
 		if x.State != y.State || x.Fence != y.Fence || x.WaitReason != y.WaitReason || x.RunnerID != y.RunnerID ||
 			x.Agent != y.Agent || x.Model != y.Model || x.Review != y.Review || x.Phase != y.Phase || x.Round != y.Round ||
 			x.PinnedRunner != y.PinnedRunner || x.TestCommand != y.TestCommand || x.AttemptBase != y.AttemptBase ||
-			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback {
+			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback || x.ConflictRound != y.ConflictRound ||
+			x.Resolving != y.Resolving || x.ResolveFrom != y.ResolveFrom || !slices.Equal(x.Conflicts, y.Conflicts) ||
+			x.ConflictStop != y.ConflictStop || x.ConflictAllowed != y.ConflictAllowed || x.ConflictBeyond != y.ConflictBeyond ||
+			!reflect.DeepEqual(x.Resolved, y.Resolved) {
 			return false
 		}
 	}

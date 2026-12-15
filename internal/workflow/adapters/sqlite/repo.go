@@ -325,20 +325,31 @@ func (r *Repository) loadExecution(ctx context.Context, q string, arg string) (d
 
 const stepCols = `id, step_key, title, repository, depends_on, state, wait_reason, reason, fence, runner_id,
 	lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner, test_command, attempt_base,
-	network_holds, ci_round, ci_feedback`
+	network_holds, ci_round, ci_feedback, conflict_round, resolving, resolve_from, conflicts, conflict_stop,
+	conflict_allowed, conflict_beyond, resolved`
 
 // scanStep reads stepCols after the leading columns lead (attempts are not read).
 func scanStep(row scanner, lead ...any) (domain.Step, error) {
 	var s domain.Step
-	var deps string
+	var deps, conflicts, resolved string
 	var wait, runner, lease, until sql.NullString
 	if err := row.Scan(append(lead, &s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
 		&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
-		&s.NetworkHolds, &s.CIRound, &s.CIFeedback)...); err != nil {
+		&s.NetworkHolds, &s.CIRound, &s.CIFeedback, &s.ConflictRound, &s.Resolving, &s.ResolveFrom, &conflicts,
+		&s.ConflictStop, &s.ConflictAllowed, &s.ConflictBeyond, &resolved)...); err != nil {
 		return s, fmt.Errorf("reading step: %w", err)
 	}
 	if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
 		return s, fmt.Errorf("reading step %s dependencies: %w", s.ID, err)
+	}
+	if err := json.Unmarshal([]byte(conflicts), &s.Conflicts); err != nil {
+		return s, fmt.Errorf("reading step %s conflicts: %w", s.ID, err)
+	}
+	if resolved != "" {
+		s.Resolved = &domain.ResolvedWork{}
+		if err := json.Unmarshal([]byte(resolved), s.Resolved); err != nil {
+			return s, fmt.Errorf("reading step %s resolution: %w", s.ID, err)
+		}
 	}
 	s.WaitReason, s.RunnerID = domain.WaitReason(wait.String), runner.String
 	var err error
@@ -403,11 +414,14 @@ func (r *Repository) SaveExecution(ctx context.Context, e *domain.Execution) err
 	for _, s := range e.Steps {
 		res, err := c.ExecContext(ctx, `UPDATE workflow_steps SET state = ?, wait_reason = ?, reason = ?, fence = ?,
 			runner_id = ?, lease_expires_at = ?, agent = ?, model = ?, wait_until = ?, review = ?, phase = ?, review_round = ?,
-			pinned_runner = ?, test_command = ?, attempt_base = ?, network_holds = ?, ci_round = ?, ci_feedback = ?
+			pinned_runner = ?, test_command = ?, attempt_base = ?, network_holds = ?, ci_round = ?, ci_feedback = ?,
+			conflict_round = ?, resolving = ?, resolve_from = ?, conflicts = ?, conflict_stop = ?, conflict_allowed = ?,
+			conflict_beyond = ?, resolved = ?
 			WHERE id = ? AND execution_id = ?`,
 			s.State, nullStr(s.WaitReason), s.Reason, s.Fence, nullStr(s.RunnerID), nullTS(s.LeaseExpiresAt), s.Agent,
 			s.Model, nullTS(s.WaitUntil), s.Review, s.Phase, s.Round, s.PinnedRunner, s.TestCommand, s.AttemptBase,
-			s.NetworkHolds, s.CIRound, s.CIFeedback, s.ID, e.ID)
+			s.NetworkHolds, s.CIRound, s.CIFeedback, s.ConflictRound, s.Resolving, s.ResolveFrom, jsonList(s.Conflicts),
+			s.ConflictStop, s.ConflictAllowed, s.ConflictBeyond, resolvedJSON(s.Resolved), s.ID, e.ID)
 		if err := oneRow(res, err, "saving step "+s.Key); err != nil {
 			return err
 		}
@@ -419,8 +433,9 @@ func (r *Repository) SaveExecution(ctx context.Context, e *domain.Execution) err
 			if _, err := c.ExecContext(ctx, `INSERT INTO step_attempts(step_id, number, runner_id, fence, state, error,
 				started_at, finished_at, agent, work_started_at, work_ended_at, work_incomplete, agent_session, agent_model,
 				agent_version, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, turns,
-				role, review_round, agent_result, test_command, tests, base_sha, head_sha, files, files_total, pushed_branch)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				role, review_round, agent_result, test_command, tests, base_sha, head_sha, files, files_total, pushed_branch,
+				merged_into, unresolved)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 				ON CONFLICT(step_id, number) DO UPDATE SET state = excluded.state, error = excluded.error,
 				finished_at = excluded.finished_at, agent = excluded.agent,
 				agent_session = excluded.agent_session, agent_model = excluded.agent_model,
@@ -429,7 +444,8 @@ func (r *Repository) SaveExecution(ctx context.Context, e *domain.Execution) err
 				cache_write_tokens = excluded.cache_write_tokens, cost_usd = excluded.cost_usd, turns = excluded.turns,
 				agent_result = excluded.agent_result, tests = excluded.tests, base_sha = excluded.base_sha,
 				head_sha = excluded.head_sha, files = excluded.files, files_total = excluded.files_total,
-				pushed_branch = excluded.pushed_branch,
+				pushed_branch = excluded.pushed_branch, merged_into = excluded.merged_into,
+				unresolved = excluded.unresolved,
 				work_started_at = coalesce(work_started_at, excluded.work_started_at),
 				work_ended_at = coalesce(work_ended_at, excluded.work_ended_at),
 				work_incomplete = max(work_incomplete, excluded.work_incomplete)`,
@@ -437,7 +453,8 @@ func (r *Repository) SaveExecution(ctx context.Context, e *domain.Execution) err
 				nullTS(a.WorkStart), nullTS(a.WorkEnd), a.WorkIncomplete, a.Report.Session, a.Report.Model, a.Report.Version,
 				max(a.Report.Usage.InputTokens, 0), max(a.Report.Usage.OutputTokens, 0), max(a.Report.Usage.CacheReadTokens, 0),
 				max(a.Report.Usage.CacheWriteTokens, 0), max(a.Report.Usage.CostUSD, 0), max(a.Report.Usage.Turns, 0),
-				a.Role, a.Round, a.Report.Result, a.TestCommand, tests, a.BaseSHA, a.HeadSHA, files, max(a.FilesTotal, 0), a.PushedBranch); err != nil {
+				a.Role, a.Round, a.Report.Result, a.TestCommand, tests, a.BaseSHA, a.HeadSHA, files, max(a.FilesTotal, 0), a.PushedBranch,
+				a.MergedInto, jsonList(a.Unresolved)); err != nil {
 				return fmt.Errorf("saving attempt %d of step %s: %w", a.Number, s.Key, err)
 			}
 		}
@@ -681,19 +698,23 @@ const attemptCols = `a.number, a.runner_id, a.fence, a.state, a.error, a.started
 	a.work_started_at, a.work_ended_at, a.work_incomplete, a.agent_session, a.agent_model, a.agent_version,
 	a.input_tokens, a.output_tokens, a.cache_read_tokens, a.cache_write_tokens, a.cost_usd, a.turns, a.role,
 	a.review_round, a.agent_result, a.test_command, a.tests, a.base_sha, a.head_sha, a.files, a.files_total,
-	a.pushed_branch`
+	a.pushed_branch, a.merged_into, a.unresolved`
 
 func scanAttempt(row scanner, key *string) (domain.Attempt, error) {
 	var a domain.Attempt
 	var started string
 	var finished, workStart, workEnd, tests sql.NullString
-	var files string
+	var files, unresolved string
 	if err := row.Scan(key, &a.Number, &a.RunnerID, &a.Fence, &a.State, &a.Error, &started, &finished, &a.Agent,
 		&workStart, &workEnd, &a.WorkIncomplete, &a.Report.Session, &a.Report.Model, &a.Report.Version,
 		&a.Report.Usage.InputTokens, &a.Report.Usage.OutputTokens, &a.Report.Usage.CacheReadTokens,
 		&a.Report.Usage.CacheWriteTokens, &a.Report.Usage.CostUSD, &a.Report.Usage.Turns, &a.Role, &a.Round,
-		&a.Report.Result, &a.TestCommand, &tests, &a.BaseSHA, &a.HeadSHA, &files, &a.FilesTotal, &a.PushedBranch); err != nil {
+		&a.Report.Result, &a.TestCommand, &tests, &a.BaseSHA, &a.HeadSHA, &files, &a.FilesTotal, &a.PushedBranch,
+		&a.MergedInto, &unresolved); err != nil {
 		return a, fmt.Errorf("reading attempt: %w", err)
+	}
+	if err := json.Unmarshal([]byte(unresolved), &a.Unresolved); err != nil {
+		return a, fmt.Errorf("reading attempt %d unresolved paths: %w", a.Number, err)
 	}
 	if tests.Valid {
 		a.Tests = &domain.TestRun{}
@@ -797,6 +818,24 @@ func (r *Repository) ActiveSteps(ctx context.Context) (int, error) {
 }
 
 // attemptJSON encodes the attempt's test evidence (NULL: none) and changed files.
+// resolvedJSON encodes a step's resolution account ("" for none).
+func resolvedJSON(r *domain.ResolvedWork) string {
+	if r == nil {
+		return ""
+	}
+	b, _ := json.Marshal(r) // plain fields always encode
+	return string(b)
+}
+
+// jsonList encodes a list of strings as a JSON array (nil as []).
+func jsonList(l []string) string {
+	if l == nil {
+		l = []string{}
+	}
+	b, _ := json.Marshal(l) // a []string always encodes
+	return string(b)
+}
+
 func attemptJSON(a domain.Attempt) (sql.NullString, string, error) {
 	var tests sql.NullString
 	if a.Tests != nil {

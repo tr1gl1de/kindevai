@@ -43,8 +43,11 @@ func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fe
 	}
 	if !ch.Interim {
 		// The final report is the attempt's handoff artifact (base, head, changed files; KIN-35).
-		if err := r.wf.RecordChanges(ctx, step, runnerID, fence, workflow.WorkChanges{BaseSHA: ch.BaseSHA, HeadSHA: ch.HeadSHA,
-			Files: files, Total: ch.FilesTotal}); err != nil {
+		wc := workflow.WorkChanges{BaseSHA: ch.BaseSHA, HeadSHA: ch.HeadSHA, Files: files, Total: ch.FilesTotal}
+		if m := ch.Merge; m != nil { // KIN-389: how a conflict resolution's merge ended
+			wc.MergedInto, wc.Unresolved = m.Into, m.Unresolved
+		}
+		if err := r.wf.RecordChanges(ctx, step, runnerID, fence, wc); err != nil {
 			return attemptError(err)
 		}
 	}

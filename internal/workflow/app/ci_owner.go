@@ -47,6 +47,10 @@ func (s *Service) RetryMergeAs(ctx context.Context, p auth.Principal, taskID str
 		if !retried {
 			return nil, fmt.Errorf("task %s has no refused merge: retry merge: %w", t.ID, domain.ErrInvalidTransition)
 		}
+		// KIN-389: on a conflict the agent stopped on, retrying is the person's leave to resolve it anyway.
+		if err := s.allowConflictRounds(ctx, arts); err != nil {
+			return nil, err
+		}
 		return nil, s.checkCINow(ctx, t, arts, now)
 	})
 }

@@ -135,6 +135,9 @@ type IntegrateGate interface {
 	ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by Allowance) error
 	// AutoActions names what the platform did for the task without asking.
 	AutoActions(ctx context.Context, taskID string) ([]string, error)
+	// AuthorizeResolution decides whether a step's conflict resolution may be merged (KIN-389): within the task's
+	// autonomy, or approved by the Owner (asked once); why says what holds it.
+	AuthorizeResolution(ctx context.Context, taskID string, r ResolutionRequest) (ok bool, why string, err error)
 }
 
 type artifactRef struct {
@@ -460,6 +463,15 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if why == "" && hold != "" {
 			why, code = hold, ReasonOthersNotReady
 		}
+		if why == "" { // KIN-389: a conflict resolution is new code; it merges within the autonomy or once approved
+			rwhy, err := s.resolutionGate(ctx, t, e, *next)
+			if err != nil {
+				return err
+			}
+			if rwhy != "" {
+				why, code = rwhy, ReasonResolutionNotApproved
+			}
+		}
 		if why == "" && next.CIWaivedByPolicy {
 			if withoutCI, err = s.Integrate.MayMergeWithoutCI(ctx, t.ID, next.Repository); err != nil {
 				return err
@@ -519,6 +531,21 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		return err
 	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
+	if errors.Is(err, ErrNotMergeable) {
+		// KIN-389: a merge GitHub refuses may conflict with the base: the agent resolves it. GitHub may still be working
+		// the pull request out (or the base just moved, KIN-364): the outbox runs the gate again later, bounded.
+		c, cerr := s.CI.CheckPullRequest(ctx, req)
+		switch {
+		case cerr == nil && c.Conflict:
+			return s.Tx.InTx(ctx, func(ctx context.Context) error {
+				return s.startResolution(ctx, p.ExecutionID, target, "GitHub refused the merge: the pull request conflicts with "+req.Base)
+			})
+		case cerr == nil && c.Unknown:
+			return messaging.NotReady(errStillComputing)
+		case cerr != nil && !errors.Is(cerr, ErrHeadMoved) && !messaging.IsPermanent(cerr):
+			return cerr
+		}
+	}
 	refused := errors.Is(err, domain.ErrProtectedBranch)
 	if err != nil && !refused && !errors.Is(err, ErrHeadMoved) && !messaging.IsPermanent(err) {
 		return err // transient: the outbox retries
@@ -618,6 +645,9 @@ func (s *Service) stillAllowed(ctx context.Context, executionID string, a domain
 		if err != nil || g.Basis == "" {
 			return err
 		}
+		if why, err := s.resolutionGate(ctx, t, e, a); err != nil || why != "" {
+			return err
+		}
 		if withoutCI {
 			may, err := s.Integrate.MayMergeWithoutCI(ctx, a.TaskID, a.Repository)
 			if err != nil || may == nil {
@@ -686,6 +716,11 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 	}
 	if c.Merged {
 		return true, nil // somebody merged it on GitHub: the merge finds that and records it
+	}
+	if c.Conflict { // KIN-389
+		return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
+			return s.startResolution(ctx, executionID, target, "the pull request conflicts with "+target.PRBase)
+		})
 	}
 	why := ""
 	switch {
@@ -765,8 +800,10 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 		why := ""
 		switch {
 		case c.Merged:
-		case c.Conflict:
-			why = "it conflicts with " + a.PRBase
+		case c.Conflict: // KIN-389: the agent resolves it (one repository at a time, in merge order) before any merge
+			return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
+				return s.startResolution(ctx, executionID, a, "it conflicts with "+a.PRBase)
+			})
 		case c.Blocked:
 			why = "a rule of the repository holds it on GitHub: a required review or check"
 		case c.NotGreen:

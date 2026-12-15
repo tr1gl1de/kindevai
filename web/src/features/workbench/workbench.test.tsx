@@ -197,4 +197,20 @@ describe("workbench (KIN-391)", () => {
     await screen.findByRole("heading", { level: 1 });
     expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Overview"]);
   });
+
+  it("keeps the frame and the page when the window crosses 1024 px", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    const view = stubViewport(1440);
+    restore = view;
+    signedIn();
+    await renderApp("/");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    act(() => view.resize(390));
+    // The same elements: nothing was mounted again; the side panels give way to the page.
+    expect(screen.getByRole("navigation", { name: "Open tasks" })).toBe(tabs);
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
+    act(() => view.resize(1440));
+    expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+  });
 });

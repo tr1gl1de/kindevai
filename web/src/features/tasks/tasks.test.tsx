@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { TelegramLaunch } from "../telegram/webapp";
-import type { Approval, AttemptWorkspace, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
+import type { Approval, AttemptWorkspace, Blocker, Me, PlanningRun, Project, Step, TaskDetail, TaskList, TaskListItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { boardKey } from "../tracker/board/api";
@@ -1044,6 +1044,136 @@ describe("AI planner (KIN-34)", () => {
     await expectAccessible(container);
   });
 
+  it("says which capabilities the platform left out of the plan (KIN-405)", async () => {
+    const dropped = detail({ ...planned, revision: { ...planned.revision!, droppedCapabilities: [{ step: "api", capability: "rust" }] } });
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1", () => json(dropped)),
+    );
+    await renderApp("/tasks/t1?tab=plan", "ru");
+    // KIN-406: the left-out tool stands marked among the step's tools.
+    const chip = (await screen.findByText("rust: убран, ни одна машина его не сообщает")).closest(".chip");
+    expect(chip).toHaveClass("chip-missing");
+  });
+
+  // KIN-406 criteria 4-5: the running plan shows each step's state; a step waiting for a machine names the tool no
+  // machine has (KIN-405's blocker), and that tool's chip is marked.
+  it("shows each step's live state and marks a tool no machine has", async () => {
+    const running = detail({
+      ...planned,
+      task: { ...planned.task, state: "RUNNING" },
+      execution: { ...detail().execution!, state: "RUNNING", finishedAt: null,
+        steps: [step({ key: "api", state: "WAITING", waitReason: "runner" }), step({ id: "s2", key: "review", title: "Review", dependsOn: ["api"], state: "PENDING" })] },
+    });
+    const noTool: Blocker = { id: "b1", kind: "no_runner", title: "Add login", projectId: "p1", projectName: "Alpha", taskId: "t1",
+      taskState: "RUNNING", stepKey: "api", since: "2026-11-24T10:00:00Z", impact: 1, who: { kind: "owner" }, action: "install_tool",
+      where: { href: "/runners" }, actionable: true, mine: true, missingTools: ["go"],
+      lackingRunners: [{ id: "r7", name: "build-box", missing: ["go"], os: "linux", wsl: true }] };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1", () => json(running)),
+      http.get("/api/blockers", () => json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [noTool], summary: { total: 1, mine: 1, byKind: {}, byWho: {} }, truncated: false })),
+    );
+    const { container } = await renderApp("/tasks/t1?tab=plan");
+    const steps = await screen.findByRole("list", { name: "Steps in order" });
+    expect(await within(steps).findByText("Waiting for a machine: no machine of this project has go")).toBeInTheDocument();
+    expect(within(steps).getByText("go: no machine has it").closest(".chip")).toHaveClass("chip-missing");
+    expect(within(steps).getByText("Pending")).toBeInTheDocument();
+    // The install commands of the blockers page, for the machines without it, one fold away.
+    await userEvent.setup().click(within(steps).getByText("How to install it"));
+    expect(within(steps).getByRole("link", { name: "build-box" })).toHaveAttribute("href", "/runners/r7");
+    expect([...steps.querySelectorAll(".cli-command code")].map((c) => c.textContent)).toContain("sudo apt-get install -y golang-go");
+    await expectAccessible(container);
+  });
+
+  // KIN-406 review of #455: what a blocker says about a step's tools, read the way the step is now.
+  describe("tools in a step's way (review)", () => {
+    const runningWith = (steps: Step[]) => detail({
+      ...planned,
+      task: { ...planned.task, state: "RUNNING" },
+      execution: { ...detail().execution!, state: "RUNNING", finishedAt: null, steps },
+    });
+    const noRunner = (over: Partial<Blocker>): Blocker => ({ id: "b1", kind: "no_runner", title: "Add login", projectId: "p1",
+      projectName: "Alpha", taskId: "t1", taskState: "RUNNING", stepKey: "api", since: "2026-11-24T10:00:00Z", impact: 1,
+      who: { kind: "owner" }, action: "install_tool", where: { href: "/runners" }, actionable: true, mine: true, missingTools: ["go"], ...over });
+    const serve = (d: TaskDetail, blockers: Blocker[], me: Me = owner) =>
+      server.use(
+        http.get("/api/auth/me", () => json(me)),
+        http.get("/api/projects", () => json([alpha])),
+        http.get("/api/approvals", () => json([])),
+        http.get("/api/tasks/t1", () => json(d)),
+        http.get("/api/blockers", () => json({ generatedAt: "2026-12-12T09:00:00Z", blockers, summary: { total: blockers.length, mine: 0, byKind: {}, byWho: {} }, truncated: false })),
+      );
+
+    it.each([["SUCCEEDED", "Succeeded"], ["RUNNING", "Running"]] as const)("ignores a stale blocker of a %s step", async (state, word) => {
+      serve(runningWith([step({ key: "api", state })]), [noRunner({})]);
+      await renderApp("/tasks/t1?tab=plan");
+      const steps = await screen.findByRole("list", { name: "Steps in order" });
+      expect(await within(steps).findByText(word)).toBeInTheDocument();
+      expect(within(steps).getByText("go").closest(".chip")).not.toHaveClass("chip-missing");
+      expect(within(steps).queryByText(/no machine has it/)).not.toBeInTheDocument();
+      expect(within(steps).queryByText("How to install it")).not.toBeInTheDocument();
+    });
+
+    it("merges two blockers of one step: every tool, every machine, one install help", async () => {
+      serve(runningWith([step({ key: "api", state: "WAITING", waitReason: "runner" })]), [
+        noRunner({ id: "b1", missingTools: ["go"], lackingRunners: [{ id: "r7", name: "build-box", missing: ["go"], os: "linux" }] }),
+        noRunner({ id: "b2", missingTools: ["make"], lackingRunners: [{ id: "r7", name: "build-box", missing: ["make"], os: "linux" }, { id: "r8", name: "mac-mini", missing: ["make"], os: "darwin" }] }),
+      ]);
+      await renderApp("/tasks/t1?tab=plan");
+      const steps = await screen.findByRole("list", { name: "Steps in order" });
+      expect(await within(steps).findByText("Waiting for a machine: no machine of this project has go, make")).toBeInTheDocument();
+      expect(within(steps).getAllByText("How to install it")).toHaveLength(1);
+      await userEvent.setup().click(within(steps).getByText("How to install it"));
+      expect(within(steps).getByText(/build-box/).closest("li")).toHaveTextContent("build-box: go, make");
+      expect(within(steps).getByRole("link", { name: "mac-mini" })).toBeInTheDocument();
+    });
+
+    it("names a pinned machine without a name in words, never by its id in a sentence", async () => {
+      serve(runningWith([step({ key: "api", state: "WAITING", waitReason: "runner" })]),
+        [noRunner({ runnerId: "r7", lackingRunners: [{ id: "r7", missing: ["go"] }] })], member);
+      await renderApp("/tasks/t1?tab=plan");
+      expect(await screen.findByText("Waiting for a machine: the machine that holds this step's work lacks go")).toBeInTheDocument();
+      expect(screen.getByText("go: missing on the machine that holds this step")).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/holds this step's work but|missing on r7/);
+    });
+
+    it("lists a left-out tool of a step the plan does not have", async () => {
+      serve(detail({ ...planned, revision: { ...planned.revision!, droppedCapabilities: [{ step: "api", capability: "rust" }, { step: "gone", capability: "zig" }] } }), []);
+      await renderApp("/tasks/t1?tab=plan");
+      expect(await screen.findByText("rust: left out, no machine can report it")).toBeInTheDocument();
+      expect(screen.getByText("Left out by the platform")).toBeInTheDocument();
+      expect(screen.getByText("zig for step gone: no machine can report this tool")).toBeInTheDocument();
+      expect(screen.queryByText(/rust for step api/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("names the machine a pinned step waits for (KIN-405 pinned-runner reason)", async () => {
+    const running = detail({
+      ...planned,
+      task: { ...planned.task, state: "RUNNING" },
+      execution: { ...detail().execution!, state: "RUNNING", finishedAt: null, steps: [step({ key: "api", state: "WAITING", waitReason: "runner" })] },
+    });
+    const pinned: Blocker = { id: "b2", kind: "no_runner", title: "Add login", projectId: "p1", projectName: "Alpha", taskId: "t1",
+      taskState: "RUNNING", stepKey: "api", runnerId: "r7", since: "2026-11-24T10:00:00Z", impact: 1, who: { kind: "owner" },
+      action: "install_tool", where: { href: "/runners/r7" }, actionable: true, mine: true, missingTools: ["go"],
+      lackingRunners: [{ id: "r7", name: "build-box", missing: ["go"], os: "darwin" }] };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1", () => json(running)),
+      http.get("/api/blockers", () => json({ generatedAt: "2026-12-12T09:00:00Z", blockers: [pinned], summary: { total: 1, mine: 1, byKind: {}, byWho: {} }, truncated: false })),
+    );
+    await renderApp("/tasks/t1?tab=plan");
+    expect(await screen.findByText("Waiting for a machine: build-box holds this step's work but lacks go")).toBeInTheDocument();
+    expect(screen.getByText("go: missing on build-box")).toBeInTheDocument();
+  });
+
   it("shows the plan revision with steps by role and scope, and offers a replan", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -1052,10 +1182,12 @@ describe("AI planner (KIN-34)", () => {
       http.get("/api/tasks/t1", () => json(planned)),
     );
     const { container } = await renderApp("/tasks/t1?tab=plan");
-    const table = await screen.findByRole("table", { name: "Plan steps (up to 2 at once)" });
-    expect(within(table).getByText("internal/login/**")).toBeInTheDocument();
-    expect(within(table).getByText("Reviewer")).toBeInTheDocument();
-    expect(within(table).getByText("Nothing (review only)")).toBeInTheDocument();
+    // KIN-406: the readable plan view, steps in the order they run.
+    const steps = await screen.findByRole("list", { name: "Steps in order" });
+    expect(screen.getByText("Up to 2 steps at once")).toBeInTheDocument();
+    expect(within(steps).getByText("internal/login/**")).toBeInTheDocument();
+    expect(within(steps).getByText(/Reviewer/)).toBeInTheDocument();
+    expect(within(steps).getByText("Nothing (review only)")).toBeInTheDocument();
     expect(screen.getByText("0026 sessions table")).toBeInTheDocument();
     expect(screen.getByText("Plan created")).toBeInTheDocument();
     expect(screen.getByText("The planner's CLI session is kept: the plan discussion continues it.")).toBeInTheDocument();
@@ -1073,7 +1205,8 @@ describe("AI planner (KIN-34)", () => {
     );
     const { container } = await renderApp("/tasks/t1?tab=plan", "ru");
     expect(await screen.findByRole("region", { name: "ИИ-планировщик" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "Шаги плана (одновременно до 2)" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Шаги по порядку" })).toBeInTheDocument();
+    expect(screen.getByText("До 2 шагов одновременно")).toBeInTheDocument();
     await expectAccessible(container);
     await userEvent.click(screen.getByRole("button", { name: "Другие действия" }));
     expect(screen.getByRole("menuitem", { name: "Перепланировать с ИИ" })).toBeInTheDocument();

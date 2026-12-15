@@ -15,7 +15,7 @@ import { AlertActions, useAlertActions } from "../alerts/AlertActions";
 import { codeLabel, useAlertText } from "../alerts/alertText";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { RiskBadge } from "../approvals/badges";
-import { blockerAction } from "../blockers/BlockerItem";
+import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
 import { TaskStateBadge } from "../tasks/badges";
 import { alertTask, type WaitingEntry, type WaitingItem } from "./waiting";
 import "./inbox.css";
@@ -149,7 +149,7 @@ function Blocked({ b }: { b: Blocker }) {
       icon={blockedIcon}
       tone="warning"
       what={<strong>{t(`blockers.kind_${b.kind}`)}</strong>}
-      note={t(`blockers.action_${b.action}`)}
+      note={blockerTodo(t, b)}
       facts={[
         t("inbox.kind_blocker"),
         ...(b.impact > 1 ? [`${t("blockers.holdsUp")}: ${t("blockers.impact", { count: b.impact })}`] : []),

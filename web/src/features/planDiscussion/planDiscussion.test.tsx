@@ -135,7 +135,7 @@ describe("plan discussion on the task page", () => {
     await expectAccessible(container);
   });
 
-  it("renders AI text as text: HTML and links in an answer are never executed or turned into elements (XSS)", async () => {
+  it("renders AI text safely (KIN-406): HTML stays text, unsafe links are never turned into elements (XSS)", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> [click](javascript:alert(3)) <a href="https://evil">x</a>';
     taskPage(thread({ messages: [msg({ id: "m9", role: "assistant", author: "planner/claude", agent: "claude", text: evil })] }));

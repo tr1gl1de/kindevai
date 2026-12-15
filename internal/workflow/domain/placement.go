@@ -155,6 +155,10 @@ func PickRoute(cands []RunnerCandidate, caps []string, held map[string]int, chai
 	if nearLimit == nil {
 		nearLimit = func(string, string) bool { return false }
 	}
+	if missing := MissingTools(cands, caps); len(cands) > 0 && len(missing) > 0 {
+		// KIN-405: no runner has a tool the step needs: nothing else is worth saying until one has it.
+		return RunnerCandidate{}, AgentChoice{}, Reason{Code: WaitRunner, Detail: NoRunnerWith(missing)}, false
+	}
 	var limited, owner []string
 	var reset time.Time
 	atLimit, undecided := false, false

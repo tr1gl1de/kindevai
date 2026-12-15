@@ -659,6 +659,14 @@ ai-runner fingerprint                                    # compare with the runn
   task FAILS with the reason. The planner's native session is kept: a repeat or replan on the same runner and the plan
   chat continue it. `KINDEV_REAL_CLI_SMOKE=1 go test -run TestRealCLIPlannerSmoke ./cmd/ai-platform/` asks the
   installed Claude CLI for a real plan.
+- Readable plan (KIN-406): the task page and the approval screen show the plan as a summary with its risk (words and
+  icon) and how many steps run at once, then the steps as numbered cards in the order they can run (repository, role,
+  "after step 1, 2", files as chips folded after three, tools as chips), then the impact as labelled lists (empty ones
+  hidden). Every text the agent writes there, and its plan chat answers, is rendered as Markdown (headings, lists,
+  emphasis, code, tables, links) by one atom (`web/src/ui/Markdown.tsx`, react-markdown + remark-gfm): raw HTML stays
+  text, links are http(s)/mailto only and open without opener or referrer, images are never fetched.
+  Once the task runs, each step shows its state (waiting with the reason, running, done, failed); a step waiting for a
+  machine names the tools no machine of the project has (KIN-405), and those tool chips are marked with an icon and words.
 - Implementation and independent review (KIN-35): a plan step routed to an AI CLI runs a loop on its work branch
   `feature/<task>--<step>`. The implementer gets the approved step (task title and plan text fenced as untrusted, the
   scope, the plan's tests, the repository's test command) and ends with a handoff (summary, documentation impact, open

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -318,7 +319,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		}
 		caps := map[string]domain.PlanStep{}
 		for _, ps := range rev.Plan().Steps {
-			caps[ps.Key] = ps
+			caps[ps.Key] = placeable(ps)
 		}
 		mock := rev.CreatedBy() == MockPlanner
 		routed := s.Agents != nil && !mock
@@ -436,9 +437,19 @@ func (s *Service) runnerLoad(ctx context.Context, cands []Candidate) ([]Candidat
 	return out, held, nil
 }
 
-// noRunner is the WAITING(runner) reason of a step no candidate took: the runners able to take it are all at their
-// parallel-step limit (KIN-76), or there is none.
+// placeable is the plan step as placement sees it (KIN-405): only the capabilities a runner can report count, so a
+// stored plan with a free-form one ("rust", "node-foo") is still placed.
+func placeable(ps domain.PlanStep) domain.PlanStep {
+	ps.Capabilities = protocol.KnownStepCapabilities(ps.Capabilities)
+	return ps
+}
+
+// noRunner is the WAITING(runner) reason of a step no candidate took: no runner of the project has a tool it needs
+// (KIN-405), the runners able to take it are all at their parallel-step limit (KIN-76), or there is none.
 func noRunner(cands []Candidate, caps []string, held map[string]int) domain.Reason {
+	if missing := domain.MissingTools(cands, caps); len(cands) > 0 && len(missing) > 0 {
+		return domain.Reason{Code: domain.WaitRunner, Detail: domain.NoRunnerWith(missing)}
+	}
 	if domain.AtLimit(cands, caps, held) {
 		return domain.Reason{Code: domain.WaitRunner, Detail: domain.DetailRunnersAtLimit}
 	}
@@ -455,6 +466,11 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 		if len(cands) == 0 {
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitRunner,
 				Detail: fmt.Sprintf(DetailPinnedRunner, st.PinnedRunner)}, false, nil
+		}
+		if missing := domain.MissingTools(cands, ps.Capabilities); len(missing) > 0 {
+			// KIN-405: only this runner can take the step, so the tools go there, whatever the other runners have.
+			return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitRunner,
+				Detail: domain.RunnerLacks(st.PinnedRunner, missing)}, false, nil
 		}
 	}
 	if st.Phase == domain.PhasePublish {

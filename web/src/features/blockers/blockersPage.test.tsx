@@ -59,6 +59,55 @@ function serve(blockers: Blocker[], me: Me = owner, more: Partial<BlockerList> =
 const item = (title: string) => screen.findByRole("article", { name: title });
 
 describe("blockers page", () => {
+  // KIN-405: a step waits for a tool no machine has: the blocker names it, the machines without it and fixed commands.
+  const tool = blocker({
+    id: "n", kind: "no_runner", title: "Build the web app", taskId: "t9", taskState: "BLOCKED", who: { kind: "owner" },
+    action: "install_tool", where: { href: "/runners/r7" }, actionable: true, mine: true, missingTools: ["node", "go"],
+    lackingRunners: [{ id: "r7", name: "build-box", missing: ["node"], os: "linux", wsl: true }, { id: "r8", missing: ["node", "go"] }],
+  });
+
+  it("says which tool to install, on which machines and how (KIN-405)", async () => {
+    serve([tool]);
+    const { container } = await renderApp("/blockers");
+    const card = await item("Build the web app");
+    expect(within(card).getByText("No machine can do this work")).toBeInTheDocument();
+    expect(within(card).getByText("Install node, go on a machine of this project, then restart its runner.")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "build-box" })).toHaveAttribute("href", "/runners/r7");
+    expect(within(card).getByText("r8")).toBeInTheDocument();
+    const commands = [...card.querySelectorAll(".cli-command code")].map((c) => c.textContent);
+    expect(commands).toEqual(["sudo apt-get install -y nodejs npm golang-go", "systemctl --user restart kindevai-runner",
+      "sudo systemctl restart kindevai-runner"]);
+    expect(within(card).getByText(/^On Debian or Ubuntu with apt, WSL2 included/)).toBeInTheDocument();
+    expect(within(card).getByText(/without systemd \(common in WSL2\)/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("gives a macOS machine Homebrew and launchd commands (KIN-405 review)", async () => {
+    serve([{ ...tool, missingTools: ["node", "docker"], where: { href: "/runners/m1" },
+      lackingRunners: [{ id: "m1", name: "mac-mini", missing: ["node", "docker"], os: "darwin" }] }]);
+    await renderApp("/blockers");
+    const card = await item("Build the web app");
+    const commands = [...card.querySelectorAll(".cli-command code")].map((c) => c.textContent);
+    expect(commands).toEqual(["brew install node", "launchctl kickstart -k gui/$(id -u)/io.kindevai.runner"]);
+    expect(within(card).getByText("Docker: install Docker Desktop.")).toBeInTheDocument();
+    expect(within(card).queryByText(/apt/)).not.toBeInTheDocument();
+  });
+
+  it("says it in Russian too (KIN-405)", async () => {
+    serve([tool]);
+    await renderApp("/blockers", "ru");
+    const card = await item("Build the web app");
+    expect(within(card).getByText("Установите node, go на машину этого проекта и перезапустите её раннер.")).toBeInTheDocument();
+    expect(within(card).getByText("Машины без него")).toBeInTheDocument();
+  });
+
+  it("shows no install command for a tool it does not know (KIN-405)", async () => {
+    serve([{ ...tool, missingTools: ["rm -rf /"], lackingRunners: [] }]);
+    await renderApp("/blockers");
+    const card = await item("Build the web app");
+    expect(card.querySelectorAll(".cli-command")).toHaveLength(0);
+  });
+
   it("keeps both filters changed one right after the other (KIN-300)", async () => {
     const asked = serve([chained]);
     await renderApp("/blockers?mine=1");

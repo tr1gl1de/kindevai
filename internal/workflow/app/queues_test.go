@@ -266,7 +266,7 @@ func TestWaitReasons(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			e := newSchedEnv()
-			e.task(t, onlyStep("gpu"))
+			e.task(t, onlyStep("docker")) // a known tool: unknown ones are ignored (KIN-405)
 			e.schedule(t)
 			e.pool.set("p1", c.cands...)
 			q, _ := newQueues(e, c.runners...)

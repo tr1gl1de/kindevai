@@ -14,7 +14,7 @@ export const BLOCKER_KINDS = [
 
 export const BLOCKER_ACTIONS = [
   "wait", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
-  "start_runner", "enable_runner", "add_runner", "restore_cli", "enable_agent", "check_network", "plan_task",
+  "start_runner", "enable_runner", "add_runner", "install_tool", "restore_cli", "enable_agent", "check_network", "plan_task",
   "review_findings", "retry_task", "finish_issue", "unblock_issue",
 ] as const satisfies readonly BlockerAction[];
 
@@ -103,3 +103,34 @@ export function destination(href: string): Destination {
   if (href === "/network") return "network";
   return "page";
 }
+
+/** Systems the install commands are written for (KIN-405): apt on Debian/Ubuntu (WSL2 included), Homebrew on macOS.
+ * A runner that reported no system is taken for Linux, where the platform's runners mostly live. */
+export type InstallPlatform = "debian" | "macos";
+
+export const platformOf = (r: { os?: string }): InstallPlatform => (r.os === "darwin" ? "macos" : "debian");
+
+/** Packages of each known step tool per system. Fixed here: nothing from a task or a runner reaches the command the
+ * Owner pastes into a shell. Docker on macOS is Docker Desktop, not a package. */
+const TOOL_PACKAGES: Record<InstallPlatform, Record<string, string[]>> = {
+  debian: { docker: ["docker.io"], git: ["git"], go: ["golang-go"], make: ["make"], node: ["nodejs", "npm"], npm: ["npm"],
+    python3: ["python3"] },
+  macos: { git: ["git"], go: ["go"], make: ["make"], node: ["node"], npm: ["node"], python3: ["python"] },
+};
+
+/** The command that installs the tools on the system, built from known tools only; undefined when none has a package. */
+export function toolInstallCommand(tools: readonly string[], platform: InstallPlatform = "debian"): string | undefined {
+  const known = TOOL_PACKAGES[platform];
+  const pkgs = [...new Set(tools.flatMap((x) => (Object.hasOwn(known, x) ? known[x]! : [])))];
+  if (!pkgs.length) return undefined;
+  return platform === "macos" ? `brew install ${pkgs.join(" ")}` : `sudo apt-get install -y ${pkgs.join(" ")}`;
+}
+
+/** The runner reports its tools when it connects: restart it after installing. The units are install.sh's
+ * (deploy/runner/kindevai-runner.service, installed as kindevai-runner.service for the user or the system) and the
+ * launchd agent io.kindevai.runner on macOS. */
+export const RUNNER_RESTART = {
+  user: "systemctl --user restart kindevai-runner",
+  system: "sudo systemctl restart kindevai-runner",
+  launchd: "launchctl kickstart -k gui/$(id -u)/io.kindevai.runner",
+} as const;

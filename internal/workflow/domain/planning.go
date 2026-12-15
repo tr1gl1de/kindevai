@@ -376,5 +376,7 @@ func ExtractPlan(answer string) (Plan, error) {
 	if start < 0 || end < start {
 		return Plan{}, invalid("plan", "plan_missing")
 	}
-	return ParsePlan([]byte(s[start : end+1]))
+	p, err := ParsePlan([]byte(s[start : end+1]))
+	p.DroppedCapabilities = nil // the platform's note, never the planner's (KIN-405)
+	return p, err
 }

@@ -39,7 +39,7 @@ export function Search({ owner }: { owner: boolean }) {
 
   return (
     <div className="search">
-      <Button variant="ghost" onClick={() => setOpenOn(key)}>
+      <Button variant="ghost" data-palette-button onClick={() => setOpenOn(key)}>
         <Icon of={searchIcon} />
         <span>{t("nav.search")}</span>{" "}
         <kbd>{mac ? "⌘K" : "Ctrl K"}</kbd>

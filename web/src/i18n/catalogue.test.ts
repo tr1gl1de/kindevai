@@ -25,7 +25,7 @@ const ALLOWED_LATIN = new Set([
   // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
   "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",
   // git branch names and keyboard keys
-  "main", "master", "dev", "Ctrl", "Cmd", "Enter", "Esc",
+  "main", "master", "dev", "Ctrl", "Cmd", "Enter", "Esc", "Alt", "Shift", // key names, as printed on the keys
   // single-word values and labels of other products, always «quoted» in the text
   "bot", "localhost", "kindevai", "KIN", "Contents", "Checks", "Metadata", "Administration", "Workflows", "Push",
   "ruleset",

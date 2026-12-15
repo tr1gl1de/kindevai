@@ -3,6 +3,9 @@ package probe
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -211,5 +214,28 @@ func TestCapabilitiesProbeEveryStepTool(t *testing.T) {
 				t.Errorf("version args = %v, want %v", args, want)
 			}
 		})
+	}
+}
+
+// KIN-411: a version probe never switches or downloads a Go toolchain: it runs with GOTOOLCHAIN=local, outside the
+// module the runner was started in (an older go on PATH in a newer module would fetch the toolchain into $HOME).
+func TestVersionCommandRunsWithLocalToolchainOutsideAnyModule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script tool")
+	}
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "go")
+	script := "#!/bin/sh\necho \"toolchain=$GOTOOLCHAIN dir=$(pwd)\"\n"
+	if err := os.WriteFile(tool, []byte(script), 0o700); err != nil { //nolint:gosec // G306: an executable test tool
+		t.Fatal(err)
+	}
+	t.Setenv("GOTOOLCHAIN", "auto")
+	t.Chdir(dir)
+	out, err := run(context.Background(), tool, "version")
+	if err != nil {
+		t.Fatalf("run: %v (%s)", err, out)
+	}
+	if got, want := strings.TrimSpace(string(out)), "toolchain=local dir=/"; got != want {
+		t.Fatalf("tool saw %q, want %q", got, want)
 	}
 }

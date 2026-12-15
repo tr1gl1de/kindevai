@@ -77,8 +77,9 @@ Every project member can create and move cards. People outside the project do no
 
 ## A read-only board { #archive }
 
-If the project takes its tasks from YouTrack, its board is an **archive**: the page says **This board is read-only**, and
-nobody can change the cards. [Switch the source](tracker.md#switch-the-source) to work on them again.
+If the project takes its tasks from YouTrack, **Board** shows [the issues of YouTrack](youtrack-issues.md). The cards of the built-in
+board stay as an **archive** behind **Cards of the former built-in board**: the page says **This board is read-only**, and nobody can
+change them. [Switch the source](tracker.md#switch-the-source) to work on them again.
 
 ## Limits { #limits }
 

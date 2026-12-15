@@ -359,6 +359,20 @@ export const shots: Shot[] = [
     marks: [menu("nav.board"), at("board.addCard", (s, t) => s.getByRole("button", { name: start(t("board.addCard")) }))],
   },
   {
+    key: "youtrack-board",
+    screen: visual("youtrack-board"),
+    height: 860,
+    marks: [choice("youtrackIssues.view_board"), button("youtrackIssues.refresh"), button("youtrackIssues.hideMembers")],
+  },
+  {
+    key: "youtrack-run",
+    screen: visual("youtrack-run"),
+    act: async (page, t) => page.getByRole("button", { name: t("youtrackIssues.run_run") }).click(),
+    crop: dialog,
+    marks: [field("tasks.startRepository"), choice("youtrackIssues.toolDefault"),
+      at("youtrackIssues.run_run", (s, t) => s.locator("dialog").getByRole("button", { name: t("youtrackIssues.run_run"), exact: true }))],
+  },
+  {
     key: "card-edit",
     screen: visual("issue"),
     act: async (page, t) => {

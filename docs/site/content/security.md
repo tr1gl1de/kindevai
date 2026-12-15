@@ -39,6 +39,7 @@ flowchart LR
 | **`main`/`master` guard** | Every GitHub request passes a default-deny guard in code: only the platform's known writes are allowed and any write targeting `main`/`master` is refused. Plus the required [rulesets](installation.md#protect-main). |
 | **Least-privilege GitHub tokens** | Installation tokens are minted per repository with minimal permissions, cached in memory only, and handed to git through a credential helper — never in arguments, environment, files or remote URLs. Agents never get *Administration*. |
 | **Encrypted vault** | Credentials (GitHub App key, YouTrack and Telegram tokens, proxy passwords) are encrypted with AES-256-GCM under `master.key` and are write-only in the API. |
+| **YouTrack issues** | The panel keeps a copy of titles, states, assignees and tags, not of descriptions, comments or files, and [says who sees them](youtrack-issues.md#who-sees): it shows what the token's user sees, which may be more than a member sees in YouTrack. |
 | **Audit log** | Append-only (database triggers refuse changes), values that look like secrets stored as `[redacted]`. |
 
 ## The runner sandbox { #sandbox }

@@ -225,22 +225,22 @@ curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh |
 
 **Docker:** команды из раздела [про бэкап перед миграциями](#pre-migration-backup), затем прежний `KINDEV_IMAGE_TAG`.
 
-**Установщик**, пример с v0.4.0 на v0.3.2. В имени файла указана схема, которую знает старая версия: `v0081` — это v0.3.0–v0.3.2,
-`v0069` — v0.2.0 и v0.2.1.
+**Установщик**, пример с v0.5.0 на v0.4.1. В имени файла указана схема, которую знает старая версия: `v0083` — это v0.4.0 и v0.4.1,
+`v0081` — v0.3.0–v0.3.2, `v0069` — v0.2.0 и v0.2.1. Берите самый ранний файл отменяемого обновления.
 
 ```bash
 sudo -i                                   # системная служба; без root — см. ниже
 d=/var/lib/kindevai
 ls $d/backups
-b=$d/backups/pre-migration-20261215T090000Z-v0081-to-v0083.db
+b=$d/backups/pre-migration-20261216T090000Z-v0083-to-v0091.db
 systemctl stop kindevai
 cp -p "$b" $d/db/platform.db && rm -f $d/db/platform.db-wal $d/db/platform.db-shm
-curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.3.2
+curl -fsSL https://raw.githubusercontent.com/tr1gl1de/kindevai/main/install.sh | sh -s -- control-plane --upgrade --version 0.4.1
 ```
 
 Ставили без root? Тогда `d=~/.local/share/kindevai`, без `sudo -i`, и `systemctl --user stop kindevai`.
 
-Раннеры можно оставить новыми: раннер v0.4.0 работает с панелью v0.3. Он подключится снова примерно через минуту.
+Раннеры можно оставить новыми: раннер v0.5.0 работает с панелью v0.4. Он подключится снова примерно через минуту.
 
 ## Восстановление или переезд на новый хост { #restore }
 

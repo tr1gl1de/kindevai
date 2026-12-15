@@ -26,15 +26,16 @@ const MaxConflicts = 200
 
 // Conflict markers as git writes them (merge.conflictStyle diff3: the base section starts with "|||||||").
 var (
-	markerOurs   = []byte("<<<<<<< ")
-	markerTheirs = []byte(">>>>>>> ")
+	markerOurs      = []byte("<<<<<<< ")
+	markerTheirs    = []byte(">>>>>>> ")
+	markerSeparator = []byte("=======")
 )
 
 // MeasureConflict reads a conflicted file's content: the lines inside its conflict regions, and whether it is no
 // text (a NUL byte in its first 8000 bytes, like git's own check).
 func MeasureConflict(path string, content []byte) Conflict {
 	c := Conflict{Path: path}
-	if len(content) > MaxConflictFileBytes || bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 {
+	if len(content) > MaxConflictFileBytes || HasNUL(content) {
 		c.Binary = true
 		return c
 	}
@@ -56,20 +57,25 @@ func MeasureConflict(path string, content []byte) Conflict {
 	return c
 }
 
-// HasConflictMarkers reports content that still holds a conflict region: a line opening one and a later line
-// closing it.
+// HasConflictMarkers reports content that still holds a conflict region: a line opening one, a separator line
+// ("=======") and a later line closing it.
 func HasConflictMarkers(content []byte) bool {
-	open := false
+	open, separated := false, false
 	for line := range bytes.Lines(content) {
 		switch {
 		case bytes.HasPrefix(line, markerOurs):
-			open = true
-		case open && bytes.HasPrefix(line, markerTheirs):
+			open, separated = true, false
+		case open && bytes.Equal(bytes.TrimRight(line, "\r\n"), markerSeparator):
+			separated = true
+		case open && separated && bytes.HasPrefix(line, markerTheirs):
 			return true
 		}
 	}
 	return false
 }
+
+// HasNUL reports content git treats as binary (a NUL byte in its first 8000 bytes).
+func HasNUL(content []byte) bool { return bytes.IndexByte(content[:min(len(content), 8000)], 0) >= 0 }
 
 // ParseZList splits git's NUL-terminated path list (-z), dropping empty entries.
 func ParseZList(out []byte) []string {

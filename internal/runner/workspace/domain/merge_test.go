@@ -34,10 +34,11 @@ func TestHasConflictMarkers(t *testing.T) {
 	t.Parallel()
 	cases := map[string]bool{
 		"resolved\n": false,
-		"<<<<<<< HEAD\na\n=======\nb\n>>>>>>> dev\n": true,
-		"<<<<<<< only an opening line\n":             false,
-		">>>>>>> closing first\n<<<<<<< then open\n": false,
-		"text with <<<<<<< inside a line\n":          false,
+		"<<<<<<< HEAD\na\n=======\nb\n>>>>>>> dev\n":                 true,
+		"<<<<<<< only an opening line\n":                             false,
+		">>>>>>> closing first\n<<<<<<< then open\n":                 false,
+		"text with <<<<<<< inside a line\n":                          false,
+		"<<<<<<< a doc about markers\n>>>>>>> without a separator\n": false,
 	}
 	for in, want := range cases {
 		if got := HasConflictMarkers([]byte(in)); got != want {

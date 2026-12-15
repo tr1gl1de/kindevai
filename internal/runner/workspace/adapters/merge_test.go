@@ -113,3 +113,26 @@ func TestMergeRoundLeftUnresolvedIsDropped(t *testing.T) {
 		t.Fatal("worktree kept")
 	}
 }
+
+// KIN-389 (review): an agent that drops the merge itself keeps nothing: the branch is set back to the published head
+// and the outcome names no merged commit.
+func TestMergeRoundDroppedByTheAgentKeepsNothing(t *testing.T) {
+	t.Parallel()
+	m, _, published, _ := mergeRepo(t)
+	ctx := t.Context()
+	p, err := m.Prepare(ctx, app.Request{Step: "s1", Fence: 2, Task: "KIN-7", Repository: "acme/api", Base: "dev",
+		BranchHead: published, Merge: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	git(t, p.Dir, "merge", "--abort")
+	write(t, filepath.Join(p.Dir, "main.go"), "package main\n\n// rewritten\n")
+	git(t, p.Dir, "commit", "-q", "-am", "agent's own commit")
+	res, err := m.Finish(ctx, "s1", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Merge == nil || res.Merge.Into != "" || len(res.Merge.Unresolved) != 0 || res.HeadSHA != published {
+		t.Fatalf("%+v %+v", res, res.Merge)
+	}
+}

@@ -172,3 +172,36 @@ func TestMergeRefusesBadCommits(t *testing.T) {
 		t.Fatal("a bad reset target was accepted")
 	}
 }
+
+// KIN-389 (review): deleting the file resolves a modify/delete conflict; it is not reported unresolved.
+func TestDeletedFileResolvesAModifyDeleteConflict(t *testing.T) {
+	t.Parallel()
+	e, admin, _, _ := mergeEnv(t, map[string]string{"dev.txt": "new on dev\n"})
+	ctx := t.Context()
+	// The branch changes old.txt while dev deletes it.
+	remote := strings.TrimPrefix(e.git.URL("acme/api"), "file://")
+	write(t, filepath.Join(e.wt, "old.txt"), "changed on the branch\n")
+	before, err := e.git.Snapshot(ctx, admin, e.wt, "change old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := t.TempDir()
+	sh(t, clone, "clone", "-q", "-b", "dev", remote, ".")
+	sh(t, clone, "rm", "-q", "old.txt")
+	sh(t, clone, "commit", "-q", "-m", "drop old")
+	sh(t, clone, "push", "-q", "origin", "dev")
+	tip2, err := e.git.FetchBase(ctx, e.mirror, "acme/api", "dev", app.Token{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conflicts, err := e.git.Merge(ctx, admin, e.wt, tip2)
+	if err != nil || len(conflicts) != 1 || conflicts[0].Path != "old.txt" {
+		t.Fatalf("conflicts %+v err %v (before %s)", conflicts, err, before)
+	}
+	if err := os.Remove(filepath.Join(e.wt, "old.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.git.Unresolved(ctx, admin, e.wt, []string{"old.txt"}); err != nil || len(got) != 0 {
+		t.Fatalf("unresolved %v %v", got, err)
+	}
+}

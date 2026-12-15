@@ -48,7 +48,8 @@ func (g *Git) Merge(ctx context.Context, admin, dir, commit string) ([]domain.Co
 	}
 	out := make([]domain.Conflict, 0, len(paths))
 	for _, p := range paths {
-		out = append(out, domain.MeasureConflict(p, readBounded(dir, p)))
+		b, _ := readBounded(dir, p)
+		out = append(out, domain.MeasureConflict(p, b))
 	}
 	return out, nil
 }
@@ -62,23 +63,33 @@ func (g *Git) unmerged(ctx context.Context, admin, dir string) ([]string, error)
 	return domain.ParseZList(out), nil
 }
 
-// readBounded reads a worktree file without following a symlink out of it, at most one byte past the measuring bound
-// (a larger file counts as binary); anything unreadable (deleted on one side, a link) reads as one NUL byte: no text.
-func readBounded(dir, rel string) []byte {
-	p := filepath.Join(dir, filepath.FromSlash(rel))
-	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
-		return []byte{0}
-	}
-	f, err := os.Open(p) //nolint:gosec // G304: a path git listed inside the attempt's worktree, a regular file
+// readBounded reads a worktree file through dir as a root (no symlink, in the file's path or as the file, leads out of
+// it), at most one byte past the measuring bound (a larger file counts as binary). exists is false for a path that is
+// gone; anything else unreadable (a link, a directory) reads as one NUL byte: no text.
+func readBounded(dir, rel string) (content []byte, exists bool) {
+	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return []byte{0}
+		return []byte{0}, true
+	}
+	defer root.Close()
+	name := filepath.FromSlash(rel)
+	fi, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false
+	}
+	if err != nil || !fi.Mode().IsRegular() {
+		return []byte{0}, true
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return []byte{0}, true
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, domain.MaxConflictFileBytes+1))
 	if err != nil {
-		return []byte{0}
+		return []byte{0}, true
 	}
-	return b
+	return b, true
 }
 
 // Merging implements app.Merger: whether a merge is in progress in the worktree.
@@ -88,8 +99,9 @@ func (g *Git) Merging(ctx context.Context, admin string) bool {
 }
 
 // Unresolved implements app.Merger: of files, those whose worktree content still holds a conflict region, and those
-// git still has unmerged while its merge is in progress that hold no text (binary, deleted on one side): nothing in
-// such a file tells a resolution apart, so only staging it (git add / git rm) resolves it.
+// git still has unmerged while its merge is in progress that are binary and still there: nothing in such a file tells
+// a resolution apart, so only staging it (git add) resolves it. A deleted file is a resolution (of a modify/delete
+// conflict); the attempt's end stages it.
 func (g *Git) Unresolved(ctx context.Context, admin, dir string, files []string) ([]string, error) {
 	unmerged := map[string]bool{}
 	if g.Merging(ctx, admin) {
@@ -103,8 +115,8 @@ func (g *Git) Unresolved(ctx context.Context, admin, dir string, files []string)
 	}
 	var out []string
 	for _, f := range files {
-		b := readBounded(dir, f)
-		if domain.HasConflictMarkers(b) || unmerged[f] && domain.MeasureConflict(f, b).Binary {
+		b, exists := readBounded(dir, f)
+		if exists && (domain.HasConflictMarkers(b) || unmerged[f] && domain.HasNUL(b)) {
 			out = append(out, f)
 		}
 	}
@@ -132,9 +144,7 @@ func (g *Git) AbortMerge(ctx context.Context, admin, dir, head string) error {
 		return err
 	}
 	if g.Merging(ctx, admin) {
-		if _, err := g.worktreeRun(ctx, admin, dir, "merge", "--abort"); err != nil {
-			return err
-		}
+		_, _ = g.worktreeRun(ctx, admin, dir, "merge", "--abort") // best effort: the hard reset below restores the state
 	}
 	// head is a checked commit id (git reset takes no --end-of-options after its options).
 	if _, err := g.worktreeRun(ctx, admin, dir, "reset", "--quiet", "--hard", head); err != nil {
@@ -160,9 +170,10 @@ func (g *Git) MergeContext(ctx context.Context, admin, dir string, files []strin
 		return "", nil
 	}
 	var b strings.Builder
-	paths := append([]string{"--"}, files...)
+	// Literal pathspecs: a conflicted file named like a glob or with pathspec magic names only itself.
+	paths := append([]string{"--"}, files[:min(len(files), domain.MaxConflicts)]...)
 	side := func(title, rng string) error {
-		out, err := g.worktreeRun(ctx, admin, dir, append([]string{"log", "--no-color", "--format=%h %an: %s", "-n", "50",
+		out, err := g.worktreeRun(ctx, admin, dir, append([]string{"--literal-pathspecs", "log", "--no-color", "--format=%h %an: %s", "-n", "50",
 			rng}, paths...)...)
 		if err != nil {
 			return err
@@ -176,7 +187,7 @@ func (g *Git) MergeContext(ctx context.Context, admin, dir string, files []strin
 	if err := side("Commits of the integration branch to these files (the other side)", "HEAD..MERGE_HEAD"); err != nil {
 		return "", err
 	}
-	out, err := g.worktreeRun(ctx, admin, dir, append([]string{"diff", "--no-color", "--no-ext-diff", "--no-textconv"},
+	out, err := g.worktreeRun(ctx, admin, dir, append([]string{"--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv"},
 		paths...)...)
 	if err != nil && !strings.Contains(err.Error(), "output too large") {
 		return "", err

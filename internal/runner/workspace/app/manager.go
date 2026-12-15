@@ -375,6 +375,10 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
 		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly}
 	var merged *MergeReport
+	if r.Merge && r.ReadOnly {
+		_ = m.removeWorktree(mirror, dir)
+		return Prepared{}, fmt.Errorf("%w: a read-only workspace merges nothing", ErrCannotMerge)
+	}
 	if r.Merge {
 		if merged, err = m.merge(ctx, &meta, tip); err != nil {
 			_ = m.removeWorktree(mirror, dir)
@@ -409,12 +413,16 @@ func (m *Manager) merge(ctx context.Context, meta *Meta, tip string) (*MergeRepo
 	if err != nil {
 		return nil, fmt.Errorf("reading the branch before the merge: %w", err)
 	}
+	// Recorded before the merge: whoever finishes the workspace (a restarted runner too) knows where to set it back.
+	meta.MergeInto, meta.PreMerge, meta.BaseSHA = tip, head, tip
+	if err := m.Store.SaveMeta(*meta); err != nil {
+		return nil, fmt.Errorf("recording the workspace: %w", err)
+	}
 	conflicts, err := mg.Merge(ctx, meta.Admin, meta.Dir, tip)
 	if err != nil {
 		return nil, fmt.Errorf("merging %s into %s: %w", meta.Base, meta.Branch, err)
 	}
-	meta.MergeInto, meta.PreMerge = tip, head
-	for _, c := range conflicts {
+	for _, c := range conflicts[:min(len(conflicts), domain.MaxConflicts)] {
 		meta.Conflicts = append(meta.Conflicts, c.Path)
 	}
 	shown := conflicts[:min(len(conflicts), domain.MaxConflicts)]
@@ -466,11 +474,14 @@ func (m *Manager) finishMerge(ctx context.Context, meta Meta) (*MergeOutcome, er
 	if err != nil {
 		return nil, err
 	}
-	out := &MergeOutcome{}
-	if mg.Contains(ctx, meta.Admin, meta.MergeInto, head) {
-		out.Into = meta.MergeInto
+	if !mg.Contains(ctx, meta.Admin, meta.MergeInto, head) {
+		// The agent dropped the merge (merge --abort, reset): nothing of the attempt is kept, the branch is set back.
+		if err := mg.AbortMerge(ctx, meta.Admin, meta.Dir, meta.PreMerge); err != nil {
+			return nil, fmt.Errorf("setting the branch back: %w", err)
+		}
+		return &MergeOutcome{}, nil
 	}
-	return out, nil
+	return &MergeOutcome{Into: meta.MergeInto}, nil
 }
 
 // checkout fetches the base and creates the worktree, each under its mirror lock; tip is the base's head.

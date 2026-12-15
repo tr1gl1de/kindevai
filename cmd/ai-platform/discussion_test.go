@@ -470,3 +470,46 @@ func TestPlanAnswerIsAnnouncedToParticipantsAway(t *testing.T) {
 		t.Fatalf("answer announced to a reader on the page: %v", got)
 	}
 }
+
+// KIN-385 AC: every send of a plan chat message counts against the hourly limit, a send again of a failed one
+// too: retries are no way around it.
+func TestPlanChatRetriesCountAgainstTheHourlyLimit(t *testing.T) {
+	t.Parallel()
+	cp, runnerID, _, clk := chatCP(t, t.TempDir())
+	ctx := t.Context()
+	task := plannedTask(t, cp, clk, runnerID, planJSON("Login", "L2", "internal/login/**"))
+	lim := workflow.DefaultDiscussionLimits()
+	lim.MaxMessagesPerHour = 2
+	if _, err := cp.wf.SetDiscussionLimits(ctx, ownerP, lim); err != nil {
+		t.Fatal(err)
+	}
+	// failTurn lets the chat turn just sent time out.
+	failTurn := func() {
+		t.Helper()
+		if err := cp.wf.Schedule(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a := lastAssign(t, cp, runnerID)
+		if err := (runnerExecutions{cp.wf}).StartAttempt(ctx, runnerID, a.Step, a.Fence, clk.Now(), "claude"); err != nil {
+			t.Fatal(err)
+		}
+		clk.Add(11 * time.Minute)
+		if err := cp.wf.Schedule(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := cp.wf.PostMessage(ctx, ownerP, task.ID, "Anything to add?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failTurn()
+	if _, err := cp.wf.RetryMessage(ctx, ownerP, task.ID, m.ID); err != nil {
+		t.Fatalf("the first retry is within the limit: %v", err)
+	}
+	failTurn()
+	_, err = cp.wf.RetryMessage(ctx, ownerP, task.ID, m.ID)
+	var le *workflow.LimitError
+	if !errors.As(err, &le) || le.Code != workflow.LimitPerHour {
+		t.Fatalf("the third send in an hour: %v", err)
+	}
+}

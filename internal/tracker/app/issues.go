@@ -26,6 +26,8 @@ type IssueDetails struct {
 	CanRun    bool
 	CanManage bool
 	Source    *domain.IssueSource // where an imported card came from (KIN-252)
+	// RunVersion is the card's run version the viewer sees (domain.CardStamp.Token); a run sends it back (KIN-385).
+	RunVersion string
 }
 
 // LinkDetails is a link seen from the card.
@@ -425,6 +427,11 @@ func (s *Service) details(ctx context.Context, p project, i domain.Issue) (Issue
 	} else if !errors.Is(err, domain.ErrNotFound) {
 		return IssueDetails{}, err
 	}
+	stamp, err := s.Repo.CardStamp(ctx, i.ID)
+	if err != nil {
+		return IssueDetails{}, err
+	}
+	d.RunVersion = stamp.Token()
 	d.Names, err = s.People.Names(ctx, nonEmpty(i.Assignee.UserID(), i.CreatedBy))
 	return d, err
 }

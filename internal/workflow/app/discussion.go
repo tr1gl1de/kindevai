@@ -31,8 +31,9 @@ type DiscussionRepository interface {
 	// Messages returns the task's newest limit messages, oldest first.
 	Messages(ctx context.Context, taskID string, limit int) ([]domain.DiscussionMessage, error)
 	CountUserMessages(ctx context.Context, taskID string) (int, error)
-	// UserMessageTimes returns when the user sent (or sent again) their messages since `since` (all tasks).
-	UserMessageTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
+	// UserTurnTimes returns when the user's chat turns started since `since` (all tasks): every send of a message,
+	// each send again of a failed one too (KIN-385).
+	UserTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
 	DiscussionLimits(ctx context.Context) (domain.DiscussionLimits, error) // the defaults until the Owner sets them
 	SetDiscussionLimits(ctx context.Context, l domain.DiscussionLimits, by string, now time.Time) error
 }
@@ -115,7 +116,7 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err != nil {
 			return err
 		}
-		recent, err := s.Discussion.UserMessageTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -198,7 +199,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 				break
 			}
 		}
-		recent, err := s.Discussion.UserMessageTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}

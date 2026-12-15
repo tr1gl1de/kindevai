@@ -17,7 +17,7 @@ import (
 
 // Runner starts the agent for a card (app.Runs).
 type Runner interface {
-	Run(ctx context.Context, actor projects.Actor, key string, force bool) (app.RunResult, error)
+	Run(ctx context.Context, actor projects.Actor, key string, force bool, seen string) (app.RunResult, error)
 }
 
 // RunHandler serves POST /api/issues/{key}/run ("Run with agent", KIN-242).
@@ -31,7 +31,8 @@ func (h *RunHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/issues/{key}/run", h.run)
 }
 
-// run starts the card's task. The body is optional ({"force": true}: the Owner overrides open blockers).
+// run starts the card's task. The body is optional ({"force": true}: the Owner overrides open blockers; "version":
+// the card's runVersion the person saw, KIN-385).
 func (h *RunHandler) run(w http.ResponseWriter, r *http.Request) {
 	p, ok := auth.FromContext(r.Context())
 	if !ok {
@@ -43,7 +44,7 @@ func (h *RunHandler) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := h.Runs.Run(r.Context(), projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner},
-		r.PathValue("key"), req.Force)
+		r.PathValue("key"), req.Force, req.Version)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -69,6 +70,8 @@ func (h *RunHandler) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &blocked):
 		httpx.WriteError(w, http.StatusConflict, "blocked_by_open_issue",
 			"blocked by issues that are not done: "+strings.Join(blocked.Keys, ", "))
+	case errors.Is(err, app.ErrCardChanged):
+		httpx.WriteError(w, http.StatusConflict, "card_changed", "the card changed since you opened it; look at it again")
 	case errors.Is(err, app.ErrRunActive):
 		httpx.WriteError(w, http.StatusConflict, "task_active", "the card's agent task is still active")
 	case errors.Is(err, domain.ErrNotLocalTracker):

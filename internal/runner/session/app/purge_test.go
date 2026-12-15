@@ -1,8 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 
@@ -99,6 +102,8 @@ func TestPurgeSessionsLeavesARetriedTask(t *testing.T) {
 	x, l, _, _ := newExecutor(domain.Policy{Projects: []string{"P1"}})
 	s := &fakeSessions{}
 	x.Sessions = s
+	logs := &syncLog{}
+	x.Logger = slog.New(slog.NewTextHandler(logs, nil))
 	if err := x.Assign(t.Context(), assignment("P1")); err != nil {
 		t.Fatal(err)
 	}
@@ -109,10 +114,29 @@ func TestPurgeSessionsLeavesARetriedTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.proc(0).end(domain.Exit{Code: 0})
-	waitFor(t, "the old attempt ended", func() bool { return len(x.Attempts()) == 1 })
+	// KIN-386: the waiting purge decides before the new attempt ends; once both have ended, nothing is left to keep.
+	waitFor(t, "the purge kept the retried task", func() bool { return strings.Contains(logs.String(), "retried meanwhile") })
 	l.proc(1).end(domain.Exit{Code: 0})
 	x.wg.Wait()
 	if d, _ := s.state(); d != 0 {
 		t.Fatalf("detached %v", s.detached)
 	}
+}
+
+// syncLog collects the executor's log lines; the purge writes from its own goroutine.
+type syncLog struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *syncLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *syncLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
 }

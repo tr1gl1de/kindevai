@@ -20,8 +20,12 @@ type fakeRunner struct {
 	calls []string
 }
 
-func (f *fakeRunner) Run(_ context.Context, a projects.Actor, key string, force bool) (app.RunResult, error) {
-	f.calls = append(f.calls, a.UserID+" "+key+map[bool]string{true: " force", false: ""}[force])
+func (f *fakeRunner) Run(_ context.Context, a projects.Actor, key string, force bool, seen string) (app.RunResult, error) {
+	call := a.UserID + " " + key + map[bool]string{true: " force", false: ""}[force]
+	if seen != "" {
+		call += " seen=" + seen
+	}
+	f.calls = append(f.calls, call)
 	return app.RunResult{TaskID: "t-9"}, f.err
 }
 
@@ -56,6 +60,11 @@ func TestRunEndpoint(t *testing.T) {
 	if len(r.calls) != 2 || r.calls[0] != "u1 DEMO-3" || r.calls[1] != "u1 DEMO-3 force" {
 		t.Fatalf("calls %v", r.calls)
 	}
+	// KIN-385: the card's run version the person saw goes to the run.
+	if rec := runRequest(t, &RunHandler{Runs: r}, `{"version":"abc123"}`, true); rec.Code != http.StatusOK ||
+		r.calls[len(r.calls)-1] != "u1 DEMO-3 seen=abc123" {
+		t.Fatalf("version: %d %v", rec.Code, r.calls)
+	}
 	// A client that sends no body (chunked, unknown length) runs without force.
 	mux := http.NewServeMux()
 	(&RunHandler{Runs: r}).Register(mux)
@@ -85,6 +94,7 @@ func TestRunEndpointErrors(t *testing.T) {
 		app.ErrRunForbidden:                         {403, "forbidden"},
 		&app.BlockedError{Keys: []string{"DEMO-2"}}: {409, "blocked_by_open_issue"},
 		app.ErrRunActive:                            {409, "task_active"},
+		app.ErrCardChanged:                          {409, "card_changed"},
 		domain.ErrNotLocalTracker:                   {409, "not_local_tracker"},
 		app.ErrAgentUnavailable:                     {503, "planner_unavailable"},
 		errors.New("boom"):                          {500, "internal"},

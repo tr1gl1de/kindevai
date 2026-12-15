@@ -2677,6 +2677,8 @@ export interface IssueDetail extends IssueCard {
   links: IssueLink[];
   canRun: boolean;
   canManage: boolean;
+  /** What the viewer sees of the card (fields, comments, files); "Run with agent" sends it back (KIN-385). */
+  runVersion: string;
   /** "youtrack": the card is in a read-only archive (KIN-261). */
   provider: TrackerProvider;
   youtrackProject?: LinkedYouTrackProject;
@@ -2837,6 +2839,8 @@ export interface MoveIssueRequest {
 /** POST /api/issues/{key}/run; force (Owner) starts despite open blocking cards. */
 export interface RunIssueRequest {
   force?: boolean;
+  /** The card's runVersion the person saw; a card changed since is 409 card_changed (KIN-385). */
+  version?: string;
 }
 
 export interface RunIssueResponse {

@@ -93,6 +93,9 @@ type Assignment struct {
 	// BranchHead is the published head of the step's work branch (a CI fix round's implementer, KIN-106): the
 	// workspace continues from it even when this runner's cache does not hold the branch.
 	BranchHead string
+	// Merge: a conflict resolution's implementer (KIN-389): the workspace merges the head of Base into the work
+	// branch before the CLI starts and leaves the conflicts to it.
+	Merge bool
 	// Attachments are the plan chat message's files (KIN-124): downloaded before the CLI starts.
 	Attachments []AttachmentRef
 	// Delivered is where they were put (set by the executor before the launch).
@@ -201,13 +204,13 @@ func CheckAssignment(a Assignment, p Policy) error {
 	case a.Publish():
 		if a.Role != RolePublisher || a.Base == "" || !commitRe.MatchString(a.DiffHead) || a.DiffBase != "" ||
 			a.Model != "" || a.Prompt != "" || a.Resume != "" || a.BypassPermissions || a.Timeout != 0 ||
-			a.TestCommand != "" || a.Scenario != "" || a.BranchHead != "" {
+			a.TestCommand != "" || a.Scenario != "" || a.BranchHead != "" || a.Merge {
 			return bad("publish assignment")
 		}
 	case a.Adapter != AdapterMock:
 		return fmt.Errorf("%w: %q", ErrUnknownAdapter, a.Adapter)
 	case a.Model != "" || a.Prompt != "" || a.Resume != "" || a.BypassPermissions || a.Timeout != 0 || a.TestCommand != "" ||
-		a.DiffBase != "" || a.DiffHead != "" || a.BranchHead != "":
+		a.DiffBase != "" || a.DiffHead != "" || a.BranchHead != "" || a.Merge:
 		return bad("agent fields for the mock agent")
 	case a.Scenario != "" && !slices.Contains(scenarios, a.Scenario):
 		return bad("scenario")
@@ -250,6 +253,8 @@ func checkAgent(a Assignment) error {
 		return bad("diff range")
 	case a.BranchHead != "" && (a.Base == "" || a.ReadOnly() || !shaRe.MatchString(a.BranchHead)):
 		return bad("branch head")
+	case a.Merge && (a.Base == "" || a.ReadOnly() || a.DiffBase != ""):
+		return bad("merge")
 	}
 	return nil
 }

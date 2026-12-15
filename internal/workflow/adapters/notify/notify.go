@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -63,7 +64,8 @@ func Key(taskID string, e app.TaskEvent) string {
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
 	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
 		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
-			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts, Summary: e.Summary}, Participants: e.Participants})
+			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
+			Summary: plaintext.Defang(e.Summary)}, Participants: e.Participants})
 	if err != nil {
 		return err
 	}

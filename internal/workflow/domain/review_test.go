@@ -410,10 +410,10 @@ func TestParseHandoffReadsThePersonsReport(t *testing.T) {
 	if h.Summary != "Added GET /x" || h.Report != "Теперь список можно скачать: […] и всё." {
 		t.Fatalf("handoff = %+v", h)
 	}
-	if h := ParseHandoff(`{"report":"Only the report."}`); h.Report != "Only the report." || h.Summary != "" {
+	if h := ParseHandoff(`{"report":"Only the report."}`); h.Report != "Only the report." || h.Summary != "Only the report." {
 		t.Fatalf("report-only answer = %+v", h)
 	}
-	if h := ParseHandoff(`{"summary":"s","report":"` + strings.Repeat("я", MaxReport+50) + `"}`); len([]rune(h.Report)) > MaxReport+1 {
+	if h := ParseHandoff(`{"summary":"s","report":"` + strings.Repeat("я", MaxReport+50) + `"}`); len([]rune(h.Report)) > MaxReport {
 		t.Fatalf("report not bounded: %d runes", len([]rune(h.Report)))
 	}
 	if h := ParseHandoff("plain text answer"); h.Report != "" {
@@ -455,6 +455,11 @@ func TestExecutionSummaryJoinsTheStepReports(t *testing.T) {
 	two := Execution{Steps: []Step{{Title: "API", Attempts: ok("Added the list.")}, {Title: "Web"}, {Title: "UI", Attempts: ok("Shown it.")}}}
 	if got := two.HumanSummary(); got != "API: Added the list.\nUI: Shown it." {
 		t.Fatalf("several steps = %q", got)
+	}
+	long := Execution{Steps: []Step{{Title: "A", Attempts: ok(strings.Repeat("я", MaxReport))}, {Title: "B", Attempts: ok(strings.Repeat("я", MaxReport))},
+		{Title: "C", Attempts: ok(strings.Repeat("я", MaxReport))}}}
+	if n := len([]rune(long.HumanSummary())); n > MaxSummary {
+		t.Fatalf("summary is %d runes", n)
 	}
 	if got := (&Execution{}).HumanSummary(); got != "" {
 		t.Fatalf("empty = %q", got)

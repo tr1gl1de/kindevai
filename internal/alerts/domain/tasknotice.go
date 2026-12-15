@@ -88,19 +88,21 @@ type TaskEvent struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-// maxSummary bounds the summary in one message, in characters.
-const maxSummary = 1000
+// maxSummary bounds the summary in one message, in characters; maxMessage keeps a message under Telegram's 4096.
+const (
+	maxSummary = 1000
+	maxMessage = 4000
+)
 
-var summaryURL = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
-
-// summaryBlock is the summary under a finished task's line: control characters but line breaks dropped, no links.
+// summaryBlock is the summary under a finished task's line: control characters but line breaks dropped. The producer
+// (the workflow's notify adapter) has already removed what a chat would make a link.
 func summaryBlock(l Language, s string) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if r != '\n' && unicode.IsControl(r) {
 			return -1
 		}
 		return r
-	}, summaryURL.ReplaceAllString(s, "[…]")))
+	}, s))
 	if s == "" {
 		return ""
 	}
@@ -217,15 +219,14 @@ func eventLine(l Language, e TaskEvent) string {
 	}
 	switch e.Kind {
 	case TaskEventCompleted:
-		return pick("Task completed.", "Задача выполнена.") + summaryBlock(l, e.Summary)
+		return pick("Task completed.", "Задача выполнена.")
 	case TaskEventFailed:
 		return pick("Task failed: open it to see why.", "Задача завершилась с ошибкой: причина в приложении.")
 	case TaskEventPROpened:
 		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
 			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
-		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto) +
-			summaryBlock(l, e.Summary)
+		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
 	case TaskEventReleasePR:
 		base := "main"
 		if e.Base == "master" {
@@ -305,10 +306,17 @@ func RenderTaskEvents(l Language, title, project string, events []TaskEvent) str
 	} else {
 		b.WriteString("\nProject: " + project)
 	}
+	summarized := false // KIN-390: only the newest summary, so grouped events stay one readable message
 	for i := len(events) - 1; i >= 0; i-- {
 		b.WriteString("\n• " + eventLine(l, events[i]))
+		if k := events[i].Kind; !summarized && (k == TaskEventCompleted || k == TaskEventMerged) {
+			if block := summaryBlock(l, events[i].Summary); block != "" {
+				b.WriteString(block)
+				summarized = true
+			}
+		}
 	}
-	return b.String()
+	return clipRunes(b.String(), maxMessage)
 }
 
 // RenderDigest is the message that stands for n task updates folded by the rate cap.

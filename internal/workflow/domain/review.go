@@ -230,7 +230,7 @@ func (e *Execution) HumanSummary() string {
 			lines = append(lines, p.title+": "+p.report)
 		}
 	}
-	return boundText(strings.Join(lines, "\n"), MaxSummary)
+	return boundText(strings.Join(lines, "\n"), MaxSummary-1)
 }
 
 // LastReview returns a copy of the latest reviewer attempt that gave a verdict, and the verdict.
@@ -470,8 +470,9 @@ const (
 // urlRe matches a link with a scheme: a report is plain words, and a chat would make a link clickable.
 var urlRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
 
+// boundReport is at most MaxReport characters with the ellipsis of a cut (links count before the cut too).
 func boundReport(s string) string {
-	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport)
+	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport-1)
 }
 
 // ParseHandoff reads the implementer's final answer leniently: the JSON object {summary, docs, openQuestions}, or
@@ -481,6 +482,9 @@ func ParseHandoff(answer string) Handoff {
 	if obj, ok := jsonObject(answer); ok && json.Unmarshal([]byte(obj), &h) == nil &&
 		(strings.TrimSpace(h.Summary) != "" || strings.TrimSpace(h.Report) != "") {
 		h.Summary, h.Report = boundText(h.Summary, maxHandoffSummary), boundReport(h.Report)
+		if h.Summary == "" { // the reviewer, later steps and the docs decision read the summary
+			h.Summary = h.Report
+		}
 		h.Docs, h.OpenQuestions = boundList(h.Docs), boundList(h.OpenQuestions)
 		h.Articles, h.DocsNotApplicable = boundArticles(h.Articles), boundText(h.DocsNotApplicable, maxHandoffItem)
 		return h

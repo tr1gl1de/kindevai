@@ -1,9 +1,9 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { Me, Project, YouTrackConnection } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import type { IntakeSettings, ProjectYouTrack } from "./intakeApi";
 
@@ -69,12 +69,14 @@ describe("YouTrack intake settings (owner)", () => {
   it("saves the poll interval, sets a write-only webhook secret and links YouTrack logins", async () => {
     let s = settings();
     const bodies: unknown[] = [];
+    const polls: number[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/integrations", () => json({ youtrack: connection })),
       http.get("/api/integrations/youtrack/intake", () => json(s)),
       http.put("/api/integrations/youtrack/intake", async ({ request }) => {
         const b = (await request.json()) as { pollIntervalSeconds: number };
+        polls.push(b.pollIntervalSeconds);
         s = { ...s, pollIntervalSeconds: b.pollIntervalSeconds };
         return json(s);
       }),
@@ -101,19 +103,20 @@ describe("YouTrack intake settings (owner)", () => {
     expect(await screen.findByText(/Off: YouTrack is asked on schedule/)).toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(screen.getByRole("button", { name: "Change how often YouTrack is asked" }));
-    const poll = screen.getByRole("dialog", { name: "How often YouTrack is asked" });
-    const interval = within(poll).getByLabelText("Seconds between requests");
+    // KIN-409: a slider with the server's range, saved once when a move ends; out of range is never sent.
+    const poll = screen.getByRole("slider", { name: "How often YouTrack is asked" });
+    expect(poll).toHaveAttribute("min", "15");
+    expect(poll).toHaveAttribute("max", "3600");
+    expect(poll).toHaveAttribute("aria-valuetext", "1 min");
+    const interval = screen.getByRole("spinbutton", { name: "How often YouTrack is asked: exact value" });
     await user.clear(interval);
     await fill(user, interval, "5");
-    await user.click(within(poll).getByRole("button", { name: "Save interval" }));
-    expect(interval).toHaveAttribute("aria-invalid", "true");
-    await user.clear(interval);
-    await fill(user, interval, "120");
-    await user.click(within(poll).getByRole("button", { name: "Save interval" }));
+    await user.tab();
+    expect(interval).toHaveValue(15);
     await expectStatus("Poll interval saved.");
-    expect(await screen.findByText("Every 120 seconds")).toBeInTheDocument();
-
+    await user.click(screen.getByRole("radio", { name: "5 min" }));
+    await waitFor(() => expect(polls).toEqual([15, 300]));
+    expect(poll).toHaveAttribute("aria-valuetext", "5 min");
     await user.click(screen.getByRole("button", { name: "Set up the webhook" }));
     const hook = screen.getByRole("dialog", { name: "Webhook (optional)" });
     await user.click(within(hook).getByRole("button", { name: "Generate secret" }));
@@ -141,6 +144,26 @@ describe("YouTrack intake settings (owner)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Unlink" }));
     await expectStatus("alice unlinked.");
     expect(await screen.findByText("Nobody is linked yet: tagged issues start nothing.")).toBeInTheDocument();
+  });
+});
+
+describe("YouTrack poll interval slider (KIN-409)", () => {
+  it("shows a refused save on the slider and keeps the value moved to (AC 2)", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/integrations", () => json({ youtrack: connection })),
+      http.get("/api/integrations/youtrack/intake", () => json(settings())),
+      http.put("/api/integrations/youtrack/intake", () => apiError(503, "unavailable")),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/integrations");
+    const poll = await screen.findByRole("slider", { name: "How often YouTrack is asked" });
+    await user.click(poll);
+    await user.keyboard("{ArrowRight}");
+    const interval = screen.getByRole("spinbutton", { name: "How often YouTrack is asked: exact value" });
+    await waitFor(() => expect(interval).toHaveAttribute("aria-invalid", "true"));
+    expect(interval).toHaveValue(61);
+    await expectAccessible(container);
   });
 });
 

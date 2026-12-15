@@ -8,14 +8,16 @@ import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
+import { Slider } from "../../ui/Slider";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { FormDialog } from "../../ui/FormDialog";
-import { formatDateTime } from "../../ui/format";
+import { formatDateTime, formatDuration } from "../../ui/format";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { fieldError } from "./fieldError";
+import { POLL_SECONDS } from "./intakeLimits";
 import { generateSecret } from "./secret";
 import {
   useDisableWebhook,
@@ -36,7 +38,7 @@ import {
 export function IntakeSettingsSection({ check }: { check: ConnectionCheck["status"] }) {
   const { t, i18n } = useTranslation();
   const settings = useIntakeSettings();
-  const [open, setOpen] = useState<"poll" | "webhook">();
+  const [open, setOpen] = useState<"webhook">();
   const close = () => setOpen(undefined);
   const s = settings.data;
   return (
@@ -52,15 +54,7 @@ export function IntakeSettingsSection({ check }: { check: ConnectionCheck["statu
               <Health health={s.health} check={check} />
             </div>
             <div className="system-row">
-              <div>
-                <p>
-                  <strong>{t("intake.pollTitle")}</strong>
-                </p>
-                <p className="muted small">{t("intake.pollEvery", { count: s.pollIntervalSeconds })}</p>
-              </div>
-              <Button size="sm" aria-label={t("intake.changePoll")} onClick={() => setOpen("poll")}>
-                {t("intake.change")}
-              </Button>
+              <PollInterval current={s.pollIntervalSeconds} />
             </div>
             <div className="system-row">
               <div>
@@ -79,7 +73,6 @@ export function IntakeSettingsSection({ check }: { check: ConnectionCheck["statu
             </div>
           </div>
           <UserLinks links={s.links} />
-          {open === "poll" && <PollInterval current={s.pollIntervalSeconds} onDone={close} />}
           {open === "webhook" && <Webhook settings={s} onDone={close} />}
         </>
       )}
@@ -111,60 +104,49 @@ function Health({ health, check }: { health: IntakeSettings["health"]; check: Co
   );
 }
 
-function PollInterval({ current, onDone }: { current: number; onDone: () => void }) {
-  const { t } = useTranslation();
+/**
+ * KIN-409: how often YouTrack is asked, as a slider with the server's range (intakeLimits.ts) and a few presets. It is
+ * saved once a move ends (onCommit), never while dragging; the save shows on the slider, a refusal stays on it.
+ */
+function PollInterval({ current }: { current: number }) {
+  const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSavePollInterval();
-  const { errors, show, clear, register } = useFieldErrors(["pollIntervalSeconds"] as const);
-  const [value, setValue] = useState(String(current));
-  const [formError, setFormError] = useState<string>();
+  const [draft, setDraft] = useState<number | null>(null);
+  const [error, setError] = useState<string>();
+  const words = (v: number) => formatDuration(v * 1000, i18n.language);
 
-  async function submit() {
-    setFormError(undefined);
-    const n = Number(value);
-    if (!Number.isInteger(n) || n < 15 || n > 3600) {
-      show({ pollIntervalSeconds: t("validation.poll_interval_range") });
-      return;
-    }
+  async function commit(v: number) {
+    setError(undefined);
     try {
-      await save.mutateAsync(n);
+      await save.mutateAsync(v);
+      setDraft((d) => (d === v ? null : d)); // a move made meanwhile stays
       notify(t("intake.pollSaved"));
-      onDone();
     } catch (err) {
-      if (isApiError(err, "validation")) show({ pollIntervalSeconds: fieldError(t, err.detail) });
-      else setFormError(errorMessage(t, err));
+      setError(isApiError(err, "validation") ? fieldError(t, err.detail) : errorMessage(t, err));
     }
   }
 
   return (
-    <FormDialog
-      title={t("intake.pollTitle")}
-      saveLabel={t("intake.savePoll")}
-      size="sm"
-      dirty={value !== String(current)}
-      saving={save.isPending}
-      error={formError}
-      onSubmit={() => void submit()}
-      onClose={onDone}
-    >
-      <TextField
-        ref={register("pollIntervalSeconds")}
-        label={t("intake.pollInterval")}
-        hint={t("intake.pollIntervalHint")}
-        error={errors.pollIntervalSeconds}
-        type="number"
-        inputMode="numeric"
-        min={15}
-        max={3600}
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value);
-          clear("pollIntervalSeconds");
-        }}
-      />
-    </FormDialog>
+    <Slider
+      label={t("intake.pollTitle")}
+      unit={t("ui.units.seconds")}
+      min={POLL_SECONDS.min}
+      max={POLL_SECONDS.max}
+      value={draft ?? current}
+      defaultValue={POLL_SECONDS.default}
+      valueText={words}
+      onChange={setDraft}
+      onCommit={(v) => void commit(v)}
+      presets={POLL_PRESETS.map((v) => ({ value: v, label: words(v) }))}
+      hint={t("intake.pollIntervalHint")}
+      error={error}
+      pending={save.isPending}
+    />
   );
 }
+
+const POLL_PRESETS = [POLL_SECONDS.min, POLL_SECONDS.default, 300, 900, POLL_SECONDS.max];
 
 function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () => void }) {
   const { t } = useTranslation();

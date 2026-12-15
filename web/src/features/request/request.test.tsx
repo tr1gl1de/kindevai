@@ -315,6 +315,17 @@ describe("the files", () => {
     await waitFor(() => expect([...sent.files].sort()).toEqual(["task a.txt", "task c.txt", "task d.txt"]));
   });
 
+  it("show the read-only limits as the use against them (KIN-409)", async () => {
+    panel();
+    const { form, user } = await open();
+    const files = within(form).getByRole("progressbar", { name: "Files attached" });
+    expect(files).toHaveAttribute("aria-valuetext", "0 of 3 files (0%)");
+    await user.upload(picker(form), [file("a.txt", 90), file("c.txt", 10), file("big.log", 101)]);
+    // The refused file takes no room.
+    await waitFor(() => expect(files).toHaveAttribute("aria-valuetext", "2 of 3 files (67%)"));
+    expect(within(form).getByRole("progressbar", { name: "Size together" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/\(67%\)$/));
+  });
+
   it("that fail are sent again without a second task, or left out", async () => {
     const sent = panel();
     server.use(http.post("/api/tasks/t9/files", () => apiError(507, "quota_exceeded"), { once: true }));

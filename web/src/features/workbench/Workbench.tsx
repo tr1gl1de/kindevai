@@ -129,7 +129,8 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-left" className="wb-left" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
-            <div className="wb-views">
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- two toggle buttons named as a pair (APG button, aria-pressed); a fieldset would need a legend */}
+            <div className="wb-views" role="group" aria-label={t("workbench.view")}>
               {(["list", "projects"] as const).map((v) => (
                 <Button key={v} size="sm" variant="ghost" aria-pressed={view === v} onClick={() => setView(v)}>
                   {t(v === "list" ? "workbench.viewList" : "workbench.viewProjects")}

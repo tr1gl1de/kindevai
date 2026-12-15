@@ -946,6 +946,11 @@ export const ru: Messages = {
     readOnly: "Менять политику может только владелец.",
   },
   workbench: {
+    view: "Показать в панели",
+    count_one: "{{count}} дело",
+    count_few: "{{count}} дела",
+    count_many: "{{count}} дел",
+    count_other: "{{count}} дела",
     viewList: "Что происходит",
     viewProjects: "Проекты",
     project: "Проект",

@@ -104,23 +104,33 @@ export function destination(href: string): Destination {
   return "page";
 }
 
-/** Debian/Ubuntu packages of each known step tool (KIN-405). Fixed here: nothing from a task or a runner reaches the
- * command the Owner pastes into a shell. */
-const TOOL_PACKAGES: Record<string, string[]> = {
-  docker: ["docker.io"],
-  git: ["git"],
-  go: ["golang-go"],
-  make: ["make"],
-  node: ["nodejs", "npm"],
-  npm: ["npm"],
-  python3: ["python3"],
+/** Systems the install commands are written for (KIN-405): apt on Debian/Ubuntu (WSL2 included), Homebrew on macOS.
+ * A runner that reported no system is taken for Linux, where the platform's runners mostly live. */
+export type InstallPlatform = "debian" | "macos";
+
+export const platformOf = (r: { os?: string }): InstallPlatform => (r.os === "darwin" ? "macos" : "debian");
+
+/** Packages of each known step tool per system. Fixed here: nothing from a task or a runner reaches the command the
+ * Owner pastes into a shell. Docker on macOS is Docker Desktop, not a package. */
+const TOOL_PACKAGES: Record<InstallPlatform, Record<string, string[]>> = {
+  debian: { docker: ["docker.io"], git: ["git"], go: ["golang-go"], make: ["make"], node: ["nodejs", "npm"], npm: ["npm"],
+    python3: ["python3"] },
+  macos: { git: ["git"], go: ["go"], make: ["make"], node: ["node"], npm: ["node"], python3: ["python"] },
 };
 
-/** The apt command that installs the tools, built from known tools only; undefined when none is known. */
-export function toolInstallCommand(tools: readonly string[]): string | undefined {
-  const pkgs = [...new Set(tools.flatMap((x) => (Object.hasOwn(TOOL_PACKAGES, x) ? TOOL_PACKAGES[x]! : [])))];
-  return pkgs.length ? `sudo apt-get install -y ${pkgs.join(" ")}` : undefined;
+/** The command that installs the tools on the system, built from known tools only; undefined when none has a package. */
+export function toolInstallCommand(tools: readonly string[], platform: InstallPlatform = "debian"): string | undefined {
+  const known = TOOL_PACKAGES[platform];
+  const pkgs = [...new Set(tools.flatMap((x) => (Object.hasOwn(known, x) ? known[x]! : [])))];
+  if (!pkgs.length) return undefined;
+  return platform === "macos" ? `brew install ${pkgs.join(" ")}` : `sudo apt-get install -y ${pkgs.join(" ")}`;
 }
 
-/** The runner reports its tools when it connects: restart it after installing, per install.sh layout. */
-export const RUNNER_RESTART = { user: "systemctl --user restart kindevai-runner", system: "sudo systemctl restart kindevai-runner" } as const;
+/** The runner reports its tools when it connects: restart it after installing. The units are install.sh's
+ * (deploy/runner/kindevai-runner.service, installed as kindevai-runner.service for the user or the system) and the
+ * launchd agent io.kindevai.runner on macOS. */
+export const RUNNER_RESTART = {
+  user: "systemctl --user restart kindevai-runner",
+  system: "sudo systemctl restart kindevai-runner",
+  launchd: "launchctl kickstart -k gui/$(id -u)/io.kindevai.runner",
+} as const;

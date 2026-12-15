@@ -86,6 +86,8 @@ type QueueRunner struct {
 	ProjectIDs   []string // the projects it is granted
 	MaxParallel  int      // its effective parallel-step limit; 0 = none
 	Tools        []string // the tools it reported (KIN-405; nil: none yet)
+	OS           string   // its reported GOOS ("": not reported), so an install hint fits its system
+	WSL          bool
 }
 
 // RunnerDirectory is the runners context's API as the queues need it: every runner with its availability.

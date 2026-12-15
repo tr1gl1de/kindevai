@@ -13,7 +13,7 @@ func TestBlockerViewCarriesTheMissingTools(t *testing.T) {
 	t.Parallel()
 	l := app.BlockerList{Blockers: []app.Blocker{
 		{WorkBlocker: app.WorkBlocker{ID: "a", Kind: "no_runner", MissingTools: []string{"node"},
-			LackingRunners: []app.BlockerRunner{{ID: "r1", Name: "box", Missing: []string{"node"}}}}, Action: app.ActionInstallTool},
+			LackingRunners: []app.BlockerRunner{{ID: "r1", Name: "box", Missing: []string{"node"}, OS: "linux", WSL: true}}}, Action: app.ActionInstallTool},
 		{WorkBlocker: app.WorkBlocker{ID: "b", Kind: "failed"}, Action: app.ActionRetryTask},
 	}}
 	body, err := json.Marshal(blockersView(l))
@@ -21,7 +21,7 @@ func TestBlockerViewCarriesTheMissingTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(body)
-	if !strings.Contains(s, `"action":"install_tool","where":{"href":""},"impact":0,"actionable":false,"mine":false,"missingTools":["node"],"lackingRunners":[{"id":"r1","name":"box","missing":["node"]}]}`) {
+	if !strings.Contains(s, `"action":"install_tool","where":{"href":""},"impact":0,"actionable":false,"mine":false,"missingTools":["node"],"lackingRunners":[{"id":"r1","name":"box","missing":["node"],"os":"linux","wsl":true}]}`) {
 		t.Fatalf("view %s", s)
 	}
 	if strings.Count(s, "missingTools") != 1 {

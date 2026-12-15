@@ -13,7 +13,7 @@ import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { blockerDetail, destination, detailIsAnswer, RUNNER_RESTART, toolInstallCommand } from "./model";
+import { blockerDetail, destination, detailIsAnswer, platformOf, RUNNER_RESTART, toolInstallCommand, type InstallPlatform } from "./model";
 import { whoIs } from "./who";
 
 function issueHref(key: string) {
@@ -157,21 +157,24 @@ function Root({ root }: { root: BlockerRoot }) {
   );
 }
 
-/** Where the missing tools go and how (KIN-405): the runners without them, then fixed commands built from the known
- * tool names only. A runner's name is the Owner's to see; others get its id. */
+/** Where the missing tools go and how (KIN-405): the runners without them, then fixed commands for each runner's
+ * system, built from the known tool names only. A runner's name is the Owner's to see; others get its id. */
 function InstallTools({ b }: { b: Blocker }) {
   const { t } = useTranslation();
-  const install = toolInstallCommand(b.missingTools ?? []);
-  const shell = (command: string) => <Command command={command} copyLabel={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />;
+  const runners = b.lackingRunners ?? [];
+  // No runner reported its system: the Linux commands, said to be for Debian or Ubuntu.
+  const platforms: InstallPlatform[] = runners.length ? [...new Set(runners.map(platformOf))].sort() : ["debian"];
+  const toolsOn = (p: InstallPlatform) =>
+    runners.length ? [...new Set(runners.filter((r) => platformOf(r) === p).flatMap((r) => r.missing))] : (b.missingTools ?? []);
   return (
     <div className="blocker-install">
-      {!!b.lackingRunners?.length && (
+      {runners.length > 0 && (
         <dl className="blocker-facts">
           <div>
             <dt>{t("blockers.lacking")}</dt>
             <dd>
               <ul className="plain-list touch-links">
-                {b.lackingRunners.map((r) => (
+                {runners.map((r) => (
                   <li key={r.id}>
                     {r.name ? <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.name}</Link> : <code>{r.id}</code>}
                     {": "}
@@ -183,17 +186,40 @@ function InstallTools({ b }: { b: Blocker }) {
           </div>
         </dl>
       )}
-      {install && (
+      {platforms.map((p) => (
+        <InstallOn key={p} platform={p} tools={toolsOn(p)} />
+      ))}
+    </div>
+  );
+}
+
+/** The install and restart commands of one system. */
+function InstallOn({ platform, tools }: { platform: InstallPlatform; tools: string[] }) {
+  const { t } = useTranslation();
+  const install = toolInstallCommand(tools, platform);
+  const shell = (command: string) => <Command command={command} copyLabel={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />;
+  const desktop = platform === "macos" && tools.includes("docker");
+  if (!install && !desktop) return null;
+  return (
+    <>
+      <p className="small muted">{t(`blockers.installOn_${platform}`)}</p>
+      {install && shell(install)}
+      {desktop && <p className="small">{t("blockers.installDockerDesktop")}</p>}
+      <p className="small muted">{t("blockers.restartHint")}</p>
+      {platform === "macos" ? (
         <>
-          <p className="small muted">{t("blockers.installHint")}</p>
-          {shell(install)}
-          <p className="small muted">{t("blockers.restartHint")}</p>
+          <p className="small">{t("blockers.restartLaunchd")}</p>
+          {shell(RUNNER_RESTART.launchd)}
+        </>
+      ) : (
+        <>
           <p className="small">{t("blockers.restartUser")}</p>
           {shell(RUNNER_RESTART.user)}
           <p className="small">{t("blockers.restartSystem")}</p>
           {shell(RUNNER_RESTART.system)}
+          <p className="small">{t("blockers.restartByHand")}</p>
         </>
       )}
-    </div>
+    </>
   );
 }

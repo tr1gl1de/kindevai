@@ -71,11 +71,13 @@ type BlockerView struct {
 	LackingRunners []BlockerRunnerView `json:"lackingRunners,omitempty"`
 }
 
-// BlockerRunnerView is a runner without some of the tools a step needs.
+// BlockerRunnerView is a runner without some of the tools a step needs; os and wsl choose the install hint.
 type BlockerRunnerView struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name,omitempty"`
 	Missing []string `json:"missing"`
+	OS      string   `json:"os,omitempty"`
+	WSL     bool     `json:"wsl,omitempty"`
 }
 
 // BlockerWhereView is the page to act on.

@@ -127,7 +127,7 @@ func TestNoRunnerBlockerNamesTheMissingToolsAndTheRunners(t *testing.T) {
 	step := BlockedStep{TaskID: "t1", Started: now, Step: domain.Step{ID: "s1", Key: "web", State: domain.StepWaiting,
 		WaitReason: domain.WaitRunner}}
 	runners := []QueueRunner{
-		{ID: "r1", Name: "laptop", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, Tools: []string{"claude", "git", "node"}},
+		{ID: "r1", Name: "laptop", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, Tools: []string{"claude", "git", "node"}, OS: "darwin"},
 		{ID: "r2", Name: "box", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, Tools: []string{"claude", "git", "go", "node"}},
 		{ID: "r3", Name: "old", Availability: RunnerOnline, ProjectIDs: []string{"p1"}}, // reported nothing yet
 		{ID: "r4", Name: "away", Availability: RunnerOffline, ProjectIDs: []string{"p1"}},
@@ -144,7 +144,7 @@ func TestNoRunnerBlockerNamesTheMissingToolsAndTheRunners(t *testing.T) {
 	if x.Kind != BlockerNoRunner || !slices.Equal(x.MissingTools, []string{"go", "node"}) {
 		t.Fatalf("blocker %s tools %v", x.Kind, x.MissingTools)
 	}
-	want := []LackingRunner{{ID: "r1", Name: "laptop", Missing: []string{"go"}}, {ID: "r3", Name: "old", Missing: []string{"go", "node"}}}
+	want := []LackingRunner{{ID: "r1", Name: "laptop", Missing: []string{"go"}, OS: "darwin"}, {ID: "r3", Name: "old", Missing: []string{"go", "node"}}}
 	if !reflect.DeepEqual(x.LackingRunners, want) {
 		t.Fatalf("lacking %+v", x.LackingRunners)
 	}
@@ -154,5 +154,51 @@ func TestNoRunnerBlockerNamesTheMissingToolsAndTheRunners(t *testing.T) {
 	b.Repo = &blockerStore{state: BlockerState{Tasks: []domain.Task{task}, Steps: []BlockedStep{step}}}
 	if got, err := b.Blockers(t.Context(), []string{"p1"}); err != nil || len(got) != 1 || got[0].MissingTools != nil || got[0].LackingRunners != nil {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Review finding (KIN-405): a pinned step's runner lacks a tool another runner of the project has. The reason names
+// that runner, not the project, and the blocker offers the install on it alone.
+func TestPinnedStepNamesThePinnedRunnersMissingTool(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	task := e.task(t, onlyStep("node"))
+	e.schedule(t) // no runner yet: the step waits
+	ex, _ := e.repo.RunningExecution(t.Context(), task.ID)
+	ex.Steps[0].PinnedRunner = "rp"
+	if err := e.repo.SaveExecution(t.Context(), &ex); err != nil {
+		t.Fatal(err)
+	}
+	e.pool.set("p1", Candidate{ID: "rp", Tools: []string{"git"}, DiskHeavyAllowed: true},
+		Candidate{ID: "r2", Tools: []string{"git", "node"}, DiskHeavyAllowed: true})
+	e.schedule(t)
+	got, _ := e.state(t, task.ID)
+	want := "waiting for runner rp: it holds this step's work but lacks node"
+	if got.State != domain.TaskBlocked || got.Reason.Detail != want {
+		t.Fatalf("task %s %+v", got.State, got.Reason)
+	}
+	if tools, runner := domain.ToolsMissingFrom(got.Reason); !slices.Equal(tools, []string{"node"}) || runner != "rp" {
+		t.Fatalf("ToolsMissingFrom = %v %q", tools, runner)
+	}
+
+	now := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	got.BlockedAt = now
+	step := BlockedStep{TaskID: task.ID, Started: now, Step: domain.Step{ID: "s1", Key: "only", State: domain.StepWaiting,
+		WaitReason: domain.WaitRunner, PinnedRunner: "rp"}}
+	runners := []QueueRunner{
+		{ID: "rp", Name: "pinned", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, Tools: []string{"git"}},
+		{ID: "r3", Name: "other", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, Tools: []string{"git"}},
+	}
+	b := &TaskBlockers{Service: &Service{Repo: loadRepo{}, Now: func() time.Time { return now }},
+		Repo:    &blockerStore{state: BlockerState{Tasks: []domain.Task{got}, Steps: []BlockedStep{step}}},
+		Runners: fakeDirectory(runners), Approvals: pendingList(nil)}
+	list, err := b.Blockers(t.Context(), []string{"p1"})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	x := list[0]
+	if x.Kind != BlockerNoRunner || !slices.Equal(x.MissingTools, []string{"node"}) || len(x.LackingRunners) != 1 ||
+		x.LackingRunners[0].ID != "rp" {
+		t.Fatalf("blocker %s tools %v lacking %+v", x.Kind, x.MissingTools, x.LackingRunners)
 	}
 }

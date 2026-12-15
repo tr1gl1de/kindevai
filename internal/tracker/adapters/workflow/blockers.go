@@ -41,7 +41,7 @@ func lackingRunners(rs []workflowapp.LackingRunner) []trackerapp.BlockerRunner {
 	}
 	out := make([]trackerapp.BlockerRunner, 0, len(rs))
 	for _, r := range rs {
-		out = append(out, trackerapp.BlockerRunner{ID: r.ID, Name: r.Name, Missing: r.Missing})
+		out = append(out, trackerapp.BlockerRunner{ID: r.ID, Name: r.Name, Missing: r.Missing, OS: r.OS, WSL: r.WSL})
 	}
 	return out
 }

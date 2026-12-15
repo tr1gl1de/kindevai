@@ -2,6 +2,7 @@ package domain
 
 import (
 	"cmp"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -54,17 +55,38 @@ const noRunnerWith = "waiting for a runner: no runner of this project has "
 // NoRunnerWith is the WAITING(runner) detail naming the tools no runner of the project has.
 func NoRunnerWith(tools []string) string { return noRunnerWith + strings.Join(tools, ", ") }
 
-// ToolsMissingFrom reads the tools back from a NoRunnerWith reason; nil for any other reason.
-func ToolsMissingFrom(r Reason) []string {
+// pinnedLacks words the WAITING(runner) detail of a step pinned to a runner (its review and fix rounds) that lacks
+// tools: only that runner can take it, so only it needs them.
+const (
+	pinnedPrefix = "waiting for runner "
+	pinnedLacks  = ": it holds this step's work but lacks "
+)
+
+var runnerIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// RunnerLacks is the WAITING(runner) detail naming the tools the runner holding a pinned step lacks.
+func RunnerLacks(runnerID string, tools []string) string {
+	return pinnedPrefix + runnerID + pinnedLacks + strings.Join(tools, ", ")
+}
+
+// ToolsMissingFrom reads the tools back from a NoRunnerWith or RunnerLacks reason, with the runner for the latter
+// ("": any runner of the project); nil for any other reason.
+func ToolsMissingFrom(r Reason) (tools []string, runnerID string) {
+	if r.Code != WaitRunner {
+		return nil, ""
+	}
 	rest, ok := strings.CutPrefix(r.Detail, noRunnerWith)
-	if r.Code != WaitRunner || !ok {
-		return nil
+	if !ok {
+		pinned, found := strings.CutPrefix(r.Detail, pinnedPrefix)
+		if runnerID, rest, ok = strings.Cut(pinned, pinnedLacks); !found || !ok || !runnerIDRe.MatchString(runnerID) {
+			return nil, ""
+		}
 	}
-	tools := strings.Split(rest, ", ")
+	tools = strings.Split(rest, ", ")
 	if len(tools) > maxListItems || slices.ContainsFunc(tools, func(t string) bool { return !capabilityRe.MatchString(t) }) {
-		return nil
+		return nil, ""
 	}
-	return tools
+	return tools, runnerID
 }
 
 // MissingTools are the capabilities of caps that no candidate reports, sorted; nil when every one is reported by

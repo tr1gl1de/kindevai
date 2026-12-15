@@ -467,6 +467,11 @@ func (s *Service) route(ctx context.Context, routed bool, routes map[[2]string]A
 			return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitRunner,
 				Detail: fmt.Sprintf(DetailPinnedRunner, st.PinnedRunner)}, false, nil
 		}
+		if missing := domain.MissingTools(cands, ps.Capabilities); len(missing) > 0 {
+			// KIN-405: only this runner can take the step, so the tools go there, whatever the other runners have.
+			return Candidate{}, domain.AgentChoice{}, domain.Reason{Code: domain.WaitRunner,
+				Detail: domain.RunnerLacks(st.PinnedRunner, missing)}, false, nil
+		}
 	}
 	if st.Phase == domain.PhasePublish {
 		// KIN-36: the runner's own git push of the reviewed head, no AI CLI to route.

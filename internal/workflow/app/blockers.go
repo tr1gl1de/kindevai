@@ -71,11 +71,13 @@ type TaskBlocker struct {
 	LackingRunners []LackingRunner
 }
 
-// LackingRunner is an online runner of the project without some of the tools a step needs.
+// LackingRunner is an online runner of the project without some of the tools a step needs, with its reported system.
 type LackingRunner struct {
 	ID      string
 	Name    string
 	Missing []string
+	OS      string
+	WSL     bool
 }
 
 // BlockedStep is a WAITING step of a running execution, or the FAILED step of a failed task's last run. Its Attempts
@@ -390,12 +392,16 @@ func (s *blockerScan) wait(t domain.Task, reason domain.Reason, pinned string) T
 		x.Kind = BlockerNetwork
 	default:
 		x.Kind = BlockerNoRunner
-		x.MissingTools = protocol.KnownStepCapabilities(domain.ToolsMissingFrom(reason))
-		if len(x.MissingTools) == 0 {
+		tools, runner := domain.ToolsMissingFrom(reason)
+		if x.MissingTools = protocol.KnownStepCapabilities(tools); len(x.MissingTools) == 0 {
 			x.MissingTools = nil
 			break
 		}
 		x.LackingRunners = s.lacking(t.ProjectID, x.MissingTools)
+		if runner != "" { // a pinned step: only its runner can take it (KIN-405 review)
+			x.RunnerID = runner
+			x.LackingRunners = slices.DeleteFunc(x.LackingRunners, func(r LackingRunner) bool { return r.ID != runner })
+		}
 	}
 	return x
 }
@@ -409,7 +415,7 @@ func (s *blockerScan) lacking(projectID string, tools []string) []LackingRunner 
 		}
 		missing := slices.DeleteFunc(slices.Clone(tools), func(tool string) bool { return slices.Contains(r.Tools, tool) })
 		if len(missing) > 0 {
-			out = append(out, LackingRunner{ID: r.ID, Name: r.Name, Missing: missing})
+			out = append(out, LackingRunner{ID: r.ID, Name: r.Name, Missing: missing, OS: r.OS, WSL: r.WSL})
 		}
 	}
 	return out

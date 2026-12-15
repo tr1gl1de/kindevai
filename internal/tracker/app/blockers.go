@@ -98,11 +98,13 @@ type WorkBlocker struct {
 	LackingRunners []BlockerRunner
 }
 
-// BlockerRunner is a runner a blocker names, with the tools it lacks.
+// BlockerRunner is a runner a blocker names, with the tools it lacks and its reported system (GOOS, WSL2).
 type BlockerRunner struct {
 	ID      string
 	Name    string
 	Missing []string
+	OS      string
+	WSL     bool
 }
 
 // WorkBlockers is the workflow's part (adapter in internal/tracker/adapters/workflow). Trusted: the caller checked

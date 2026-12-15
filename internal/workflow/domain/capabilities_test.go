@@ -99,12 +99,18 @@ func TestPickRouteNamesTheMissingTools(t *testing.T) {
 	if ok || why.Code != WaitRunner || why.Detail != "waiting for a runner: no runner of this project has go, node" {
 		t.Fatalf("reason = %+v, ok %v", why, ok)
 	}
-	if got := ToolsMissingFrom(why); !slices.Equal(got, []string{"go", "node"}) {
-		t.Fatalf("ToolsMissingFrom = %v", got)
+	if got, runner := ToolsMissingFrom(why); !slices.Equal(got, []string{"go", "node"}) || runner != "" {
+		t.Fatalf("ToolsMissingFrom = %v %q", got, runner)
+	}
+	pinned := Reason{Code: WaitRunner, Detail: RunnerLacks("r-1", []string{"node"})}
+	if got, runner := ToolsMissingFrom(pinned); !slices.Equal(got, []string{"node"}) || runner != "r-1" {
+		t.Fatalf("pinned: ToolsMissingFrom = %v %q", got, runner)
 	}
 	for _, r := range []Reason{{Code: WaitRunner, Detail: DetailRunnersAtLimit}, {Code: WaitCLILimit, Detail: NoRunnerWith([]string{"go"})},
-		{Code: WaitRunner, Detail: "waiting for a runner: no runner of this project has Go!, x"}} {
-		if got := ToolsMissingFrom(r); got != nil {
+		{Code: WaitRunner, Detail: "waiting for a runner: no runner of this project has Go!, x"},
+		{Code: WaitRunner, Detail: "waiting for runner a b: it holds this step's work but lacks node"},
+		{Code: WaitRunner, Detail: "waiting for runner r1: it holds the step's work branch (implementation, review and fixes run there)"}} {
+		if got, _ := ToolsMissingFrom(r); got != nil {
 			t.Errorf("ToolsMissingFrom(%+v) = %v", r, got)
 		}
 	}

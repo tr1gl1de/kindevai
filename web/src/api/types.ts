@@ -3037,6 +3037,9 @@ export interface BlockerRunner {
   id: string;
   name?: string;
   missing: string[];
+  /** Its reported GOOS (linux, darwin) and WSL2: they choose the install commands. */
+  os?: string;
+  wsl?: boolean;
 }
 
 /** GET /api/blockers?projectId=&issue=&taskId=&mine=1&kind=a,b&who=&sort=age|impact — at most 500. The summary counts

@@ -56,4 +56,12 @@ describe("hybrid on a phone (KIN-395)", () => {
     await renderApp("/tasks/t1#chat", "en", tg);
     expect(await screen.findByRole("heading", { level: 1, name: "Talk with the agent" }, { timeout: 15_000 })).toBeInTheDocument();
   });
+
+  it("leads the talk's address to the task on a computer, where the talk is in the right panel", async () => {
+    restore = stubViewport(1440);
+    serve();
+    await renderApp("/tasks/t1/talk");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(screen.getAllByRole("region", { name: "Talk with the agent" })).toHaveLength(1);
+  });
 });

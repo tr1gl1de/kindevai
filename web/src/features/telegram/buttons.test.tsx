@@ -52,6 +52,7 @@ describe("Telegram Back button", () => {
   it("knows the list page above each detail page", () => {
     expect(parentPath("/tasks/T1")).toBe("/tasks");
     expect(parentPath("/tasks/T1/plan/revisions/2")).toBe("/tasks/T1");
+    expect(parentPath("/tasks/T1/talk")).toBe("/tasks/T1"); // KIN-395
     expect(parentPath("/projects/P1")).toBe("/projects");
     expect(parentPath("/machines/R1")).toBe("/machines");
     expect(parentPath("/machines/add")).toBe("/machines");

@@ -171,7 +171,8 @@ function Gate() {
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
               <Route path="/tasks/:id" element={hybrid ? <TaskDesk isOwner={me.data.role === "owner"} talkScreen={!ide} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
-              {hybrid && <Route path="/tasks/:id/talk" element={<TalkScreen userId={me.data.id} />} />}
+              {/* The workbench has the talk in its right panel: there the address leads to the task. */}
+              {hybrid && <Route path="/tasks/:id/talk" element={ide ? <Navigate to=".." relative="path" replace /> : <TalkScreen userId={me.data.id} />} />}
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

@@ -412,12 +412,11 @@ export const screens: Screen[] = [
     name: "task-thinking",
     path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
     answer: {
-      path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/(thinking|events))?$/,
+      path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/thinking)?$/,
       json: async (get, path) => {
         if (path.endsWith("/thinking")) {
           return { state: "text", from: 0, next: thoughts.length, active: true, text: thoughts };
         }
-        if (path.endsWith("/events")) return { events: [{ seq: 1, kind: "execution.started", at }], next: 1, more: false };
         const d = (await get(path)) as { execution: { steps: { attempts: object[] }[] } };
         const step = d.execution.steps[0]!;
         step.attempts = [{ ...step.attempts[0], state: "RUNNING", agent: "claude", finishedAt: null, workEndedAt: null, workStatus: "none" }];

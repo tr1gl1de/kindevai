@@ -119,6 +119,12 @@ type LeakScanner interface {
 	Leaks(ctx context.Context, mirror, base, head string, files []domain.FileDigest) ([]string, error)
 }
 
+// SettingsReader is implemented by a Git that reads files of a commit of the cache (KIN-423).
+type SettingsReader interface {
+	// ReadSettings reads paths from commit: regular files of at most limit bytes, one entry per path, in order.
+	ReadSettings(ctx context.Context, mirror, commit string, paths []string, limit int) ([]domain.SettingsFile, error)
+}
+
 // Scanner discovers instruction files below a worktree without following symlinks out of it.
 type Scanner interface {
 	Scan(dir string) (files []domain.Instruction, truncated bool, err error)
@@ -197,6 +203,9 @@ type Prepared struct {
 	InstructionsTruncated bool
 	// Merge is the merge of the base's head into the branch (Request.Merge), nil otherwise.
 	Merge *MergeReport
+	// Settings are the repository's agent settings files at the base's head (domain.SettingsPaths, KIN-423): untrusted,
+	// sanitised by the session context. Nil when the Git cannot read them.
+	Settings []domain.SettingsFile
 }
 
 // MergeReport is what the merge of the integration branch left (KIN-389): Into the merged commit, Conflicts the
@@ -386,6 +395,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		}
 		fork = tip // the changes are the work against the integration branch's head it now contains
 	}
+	settings := m.readSettings(ctx, mirror, tip)
 	files, truncated, err := m.Scanner.Scan(dir)
 	if err == nil {
 		meta.BaseSHA, meta.Instructions = fork, files
@@ -397,7 +407,24 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)
 	return Prepared{Dir: dir, Repository: r.Repository, Branch: branch, Base: r.Base, BaseSHA: fork,
-		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged}, nil
+		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged, Settings: settings}, nil
+}
+
+// readSettings reads the repository's settings files from the base's head tip, never from the worktree (KIN-423). A
+// failure reports every file unreadable: the attempt runs without the repository's narrowing, never with more.
+func (m *Manager) readSettings(ctx context.Context, mirror, tip string) []domain.SettingsFile {
+	sr, ok := m.Git.(SettingsReader)
+	if !ok {
+		return nil
+	}
+	files, err := sr.ReadSettings(ctx, mirror, tip, domain.SettingsPaths, domain.MaxSettingsFile)
+	if err != nil {
+		files = files[:0]
+		for _, p := range domain.SettingsPaths {
+			files = append(files, domain.SettingsFile{Path: p, Present: true, Problem: domain.SettingsUnreadable})
+		}
+	}
+	return files
 }
 
 // ErrCannotMerge: the runner's git cannot merge the integration branch (KIN-389).

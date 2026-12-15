@@ -307,6 +307,30 @@ func TestPermissionBypassArgs(t *testing.T) {
 	}
 }
 
+// AC (KIN-423): the bypass inside the strict sandbox no longer loads the repository's own .claude/settings*.json
+// unfiltered (allow lines, hooks, env, MCP, apiKeyHelper): only the user's settings load and hooks are off, as in safe
+// mode. The repository's sanitised rules are applied separately (KIN-424).
+func TestClaudeBypassIgnoresRepositorySettings(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, thinking := range []bool{false, true} {
+		req := f.request(domain.AgentClaude)
+		req.ShowThinking = thinking
+		argv := args(t, f.adapter(Claude{}), req, domain.PermissionsBypass)
+		i := slices.Index(argv, "--setting-sources")
+		if i < 0 || i+1 >= len(argv) || argv[i+1] != "user" {
+			t.Fatalf("thinking=%v: the bypass loads the repository's settings: %q", thinking, argv)
+		}
+		j := slices.Index(argv, "--settings")
+		if j < 0 || j+1 >= len(argv) || argv[j+1] != safeSettings(req) || !strings.Contains(argv[j+1], `"disableAllHooks":true`) {
+			t.Fatalf("thinking=%v: hooks are not disabled in the bypass: %q", thinking, argv)
+		}
+		if strings.Count(strings.Join(argv, "\n"), "--settings") != 1 {
+			t.Fatalf("thinking=%v: --settings given twice: %q", thinking, argv)
+		}
+	}
+}
+
 // AC: timeouts: the process group gets SIGTERM, then SIGKILL after the grace period (the fake ignores SIGTERM); the
 // session id seen before the timeout is kept (the run can be resumed).
 func TestTimeoutKillsTheGroup(t *testing.T) {

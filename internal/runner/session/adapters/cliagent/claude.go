@@ -17,7 +17,8 @@ import (
 // .claude/settings*.json are not loaded, so untrusted repository settings can neither allow tools nor run hooks on
 // the host (CLAUDE.md, skills and agents still apply); `--settings {"disableAllHooks":true}` also stops hooks that
 // a repository skill or agent could declare in its frontmatter. The bypass is `--dangerously-skip-permissions`, only inside
-// the strict-egress sandbox, where the repository's settings load as usual. Read-only (a reviewer, KIN-35) is
+// the strict-egress sandbox, with the same `--setting-sources user` and hook-free settings (KIN-423: before, the
+// repository's settings loaded unfiltered there). Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash` with the safe mode's settings.
 //
 // With ShowThinking (KIN-371) the setting showThinkingSummaries asks the API for the summary of the thinking and
@@ -63,10 +64,9 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	}
 	switch p {
 	case domain.PermissionsBypass:
-		args = append(args, "--dangerously-skip-permissions")
-		if r.ShowThinking {
-			args = append(args, "--settings", `{"showThinkingSummaries":true}`)
-		}
+		// The repository's .claude/settings*.json are untrusted input: they could allow tools, set env, start MCP
+		// servers or run hooks. They are not loaded here either (KIN-423); their sanitised rules apply separately.
+		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r))
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",

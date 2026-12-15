@@ -4,11 +4,12 @@ import { useLocation, useNavigate } from "react-router";
 import { isApiError } from "../../api/client";
 import { linkError } from "./signInError";
 import { Button } from "../../ui/Button";
-import { TextField } from "../../ui/Field";
+import { PasswordField, TextField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage, validationMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
+import { newPassword } from "./accountPassword";
 import { AuthLayout } from "./AuthLayout";
 import { useAcceptInvitation, useInvitationPreview } from "./invitationsApi";
 import { useTelegramLaunch } from "../telegram/TelegramContext";
@@ -119,6 +120,8 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
           <form noValidate onSubmit={onSubmit} aria-label={t("invite.title")}>
             <TextField
               ref={register("login")}
+              id="username"
+              name="username"
               label={t("users.login")}
               hint={t("users.loginHint")}
               error={errors.login}
@@ -128,22 +131,24 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
               value={values.login}
               onChange={set("login")}
             />
-            <TextField
+            <PasswordField
               ref={register("password")}
+              id="new-password"
+              name="new-password"
               label={t("login.password")}
               hint={t("invite.passwordHint")}
               error={errors.password}
-              type="password"
-              autoComplete="new-password"
+              {...newPassword}
               value={values.password}
               onChange={set("password")}
             />
-            <TextField
+            <PasswordField
               ref={register("passwordRepeat")}
+              id="new-password-repeat"
+              name="new-password-repeat"
               label={t("invite.passwordRepeat")}
               error={errors.passwordRepeat}
-              type="password"
-              autoComplete="new-password"
+              {...newPassword}
               value={values.passwordRepeat}
               onChange={set("passwordRepeat")}
             />

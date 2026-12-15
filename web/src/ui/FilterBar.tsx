@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Checkbox } from "./Choice";
 import { Dialog } from "./Dialog";
-import { TextField } from "./Field";
+import { TextField, type TextType } from "./Field";
 import { Icon } from "./Icon";
 import { filterIcon } from "./icons";
 import { useMediaQuery } from "./useMediaQuery";
@@ -91,7 +91,8 @@ export function FilterText({ value, onChange, ...field }: {
   onChange: (value: string) => void;
   hint?: string;
   error?: string;
-} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur" | "onKeyDown">) {
+  type?: TextType;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onChange" | "onBlur" | "onKeyDown">) {
   const [draft, setDraft] = useState(value);
   const [seen, setSeen] = useState(value);
   const [sent, setSent] = useState(value);

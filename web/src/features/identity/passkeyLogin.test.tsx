@@ -29,14 +29,13 @@ function fakeCredential() {
 }
 
 let get: Mock<(opts: CredentialRequestOptions) => Promise<unknown>>;
-let conditional = false;
 
 beforeEach(() => {
-  conditional = false;
   get = vi.fn<(opts: CredentialRequestOptions) => Promise<unknown>>();
+  // This browser could offer passkeys in the login field's suggestions.
   vi.stubGlobal(
     "PublicKeyCredential",
-    Object.assign(function PublicKeyCredential() {}, { isConditionalMediationAvailable: () => Promise.resolve(conditional) }),
+    Object.assign(function PublicKeyCredential() {}, { isConditionalMediationAvailable: () => Promise.resolve(true) }),
   );
   Object.defineProperty(navigator, "credentials", { value: { get }, configurable: true });
 });
@@ -78,7 +77,7 @@ describe("passkey sign-in (KIN-150)", () => {
     const { container } = await renderApp("/", "en");
     const button = await screen.findByRole("button", { name: "Sign in with a passkey" });
     await userEvent.setup().click(screen.getByRole("button", { name: "Use login and password" }));
-    expect(screen.getByLabelText("Login")).toHaveAttribute("autocomplete", "username webauthn");
+    expect(screen.getByLabelText("Login")).toHaveAttribute("autocomplete", "username");
     await expectAccessible(container);
     await userEvent.setup().click(button);
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
@@ -101,16 +100,6 @@ describe("passkey sign-in (KIN-150)", () => {
     ]);
   });
 
-  it("signs in from the login field's autofill (RU)", async () => {
-    conditional = true;
-    const finished = passkeyServer();
-    get.mockResolvedValue(fakeCredential());
-    await renderApp("/", "ru");
-    expect(await screen.findByRole("heading", { level: 1, name: "Обзор" })).toBeInTheDocument();
-    expect(get.mock.calls[0]![0].mediation).toBe("conditional");
-    expect(finished).toHaveLength(1);
-  });
-
   it("explains a refused passkey and stays quiet when the user cancels", async () => {
     passkeyServer();
     server.use(http.post("/api/auth/passkeys/login/finish", () => apiError(401, "passkey_invalid")));
@@ -126,8 +115,9 @@ describe("passkey sign-in (KIN-150)", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
-  it("does not retry the autofill request after a refusal it cannot fix (no loop against the rate limit)", async () => {
-    conditional = true;
+  // KIN-354, KIN-383: a request nobody asked for kept Chrome from filling the password, spent sign-in attempts and
+  // could show its error.
+  it("asks for no passkey until the button is pressed", async () => {
     passkeyServer();
     let begins = 0;
     server.use(
@@ -137,9 +127,15 @@ describe("passkey sign-in (KIN-150)", () => {
       }),
     );
     await renderApp("/", "en");
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    await new Promise((r) => setTimeout(r, 300)); // a loop would have called begin again by now
-    expect(begins).toBe(1);
+    const button = await screen.findByRole("button", { name: "Sign in with a passkey" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Use login and password" }));
+    expect(screen.getByLabelText("Login")).toHaveFocus();
+    expect(begins).toBe(0);
     expect(get).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(button);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(begins).toBe(1);
   });
 });

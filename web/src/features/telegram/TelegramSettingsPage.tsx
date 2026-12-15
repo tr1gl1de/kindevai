@@ -4,6 +4,7 @@ import { isApiError } from "../../api/client";
 import { Badge } from "../../ui/Badge";
 import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
+import { SecretField } from "../../ui/SecretField";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
@@ -164,6 +165,7 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           label={t("telegram.botUsername")}
           hint={t("telegram.botUsernameHint")}
           error={errors.botUsername}
+          autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           value={values.botUsername}
@@ -174,12 +176,13 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           label={t("telegram.appShortName")}
           hint={t("telegram.appShortNameHint")}
           error={errors.appShortName}
+          autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           value={values.appShortName}
           onChange={set("appShortName")}
         />
-        <TextField
+        <SecretField
           ref={register("botToken")}
           label={t("telegram.botToken")}
           hint={
@@ -189,9 +192,6 @@ export function SettingsForm({ loaded }: { loaded: TelegramSettings }) {
           }
           keepHint
           error={errors.botToken}
-          type="password"
-          autoComplete="off"
-          spellCheck={false}
           value={values.botToken}
           onChange={set("botToken")}
         />

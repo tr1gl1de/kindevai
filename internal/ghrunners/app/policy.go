@@ -101,6 +101,15 @@ func policyView(n domain.Node) (PolicyView, error) {
 	return v, nil
 }
 
+// checkBudget checks a CI budget's ranges (0: no limit; memory, when set, at least what one runner needs).
+func checkBudget(b Budget) error {
+	if b.CPUMillis < 0 || b.CPUMillis > protocol.MaxCPUMillis || b.MemoryBytes < 0 || b.MemoryBytes > protocol.MaxResourceBytes ||
+		b.MemoryBytes > 0 && b.MemoryBytes < protocol.MinRunnerMemoryBytes {
+		return &domain.ValidationError{Field: "budget", Code: "out_of_range"}
+	}
+	return nil
+}
+
 // SetPolicy replaces a node's resource policy and CI budget (Owner only, audited); a node running CI workloads gets
 // the change as a new generation at once.
 func (s *Service) SetPolicy(ctx context.Context, actor auth.Principal, nodeID string, p protocol.ResourcePolicy, b Budget) (PolicyView, error) {
@@ -110,9 +119,8 @@ func (s *Service) SetPolicy(ctx context.Context, actor auth.Principal, nodeID st
 	if err := p.Validate(); err != nil {
 		return PolicyView{}, wireError("policy", err)
 	}
-	if b.CPUMillis < 0 || b.CPUMillis > protocol.MaxCPUMillis || b.MemoryBytes < 0 || b.MemoryBytes > protocol.MaxResourceBytes ||
-		b.MemoryBytes > 0 && b.MemoryBytes < protocol.MinRunnerMemoryBytes {
-		return PolicyView{}, &domain.ValidationError{Field: "budget", Code: "out_of_range"}
+	if err := checkBudget(b); err != nil {
+		return PolicyView{}, err
 	}
 	info, err := s.node(ctx, nodeID)
 	if err != nil {

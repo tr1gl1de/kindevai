@@ -1,0 +1,5 @@
+{
+  "pollSecondsDefault": 60,
+  "pollSecondsMax": 3600,
+  "pollSecondsMin": 15
+}

@@ -1,4 +1,5 @@
 import type { ResourcePolicy } from "../../api/types";
+import { LIMITS } from "./limits";
 
 // KIN-220: the rules of the Resource Governor policy editor. They mirror protocol.ResourcePolicy.Validate (errors:
 // the server answers 422) and the governor's hysteresis (KIN-215, internal/runner/governor/domain/policy.go).
@@ -18,10 +19,10 @@ export function defaultPolicy(): ResourcePolicy {
   };
 }
 
-export const MAX_POLICY_SECONDS = 86_400;
+export const MAX_POLICY_SECONDS = LIMITS.policy.secondsMax;
 /** protocol.MaxResourceBytes and MaxCPUMillis: the largest sizes and CPU the server accepts. */
-export const MAX_RESOURCE_BYTES = 2 ** 50;
-export const MAX_CPU_MILLIS = 1024 * 1000;
+export const MAX_RESOURCE_BYTES = LIMITS.policy.bytesMax;
+export const MAX_CPU_MILLIS = LIMITS.policy.budgetCpuMillisMax;
 const MAX_MEMORY_MARGIN = 512 * 2 ** 20;
 const MAX_DISK_MARGIN = 2 * 2 ** 30;
 const PSI_RECOVERY_FACTOR = 0.5;
@@ -68,7 +69,7 @@ export function policyIssues(p: ResourcePolicy, budget: { cpuMillis: number; mem
 
   const bytesOk = (v: number) => Number.isFinite(v) && v >= 0 && v <= MAX_RESOURCE_BYTES;
   if (!(budget.cpuMillis >= 0 && budget.cpuMillis <= MAX_CPU_MILLIS)) err("budgetRange", "budgetCpu");
-  else if (!bytesOk(budget.memoryBytes)) err("budgetRange", "budgetMemory");
+  else if (!bytesOk(budget.memoryBytes) || (budget.memoryBytes > 0 && budget.memoryBytes < LIMITS.policy.budgetMemoryBytesMinWhenSet)) err("budgetRange", "budgetMemory");
   const bytes: [number, PolicyField][] = [[s.minAvailableMemoryBytes, "suspendMemoryBytes"], [p.critical.minAvailableMemoryBytes, "criticalMemoryBytes"], [p.disk.minFreeBytes, "disk"]];
   const badBytes = bytes.find(([v]) => !bytesOk(v));
   if (badBytes) err("bytesRange", badBytes[1]);
@@ -132,4 +133,33 @@ export function recoveryMargins(p: ResourcePolicy, memoryTotalBytes?: number): R
     psiMemory: p.suspend.psiMemorySomeAvg60 * PSI_RECOVERY_FACTOR,
     psiIo: p.suspend.psiIoFullAvg60 * PSI_RECOVERY_FACTOR,
   };
+}
+
+export type MemoryBands = { kind: "off" } | { kind: "percent" | "bytes"; critical: number; suspend: number; resume: number };
+
+/**
+ * The available-memory edges as the governor uses them (KIN-215): the larger of percent and bytes for critical and
+ * suspend, resume at the recovery threshold raised by the built-in margin. In percent of the machine's memory when its
+ * size is known; otherwise in bytes, where only the bytes rules and the margin can be said. Off when nothing is set.
+ */
+export function memoryBands(p: ResourcePolicy, totalMemory?: number): MemoryBands {
+  const s = p.suspend;
+  const c = p.critical;
+  if (s.memoryAvailableBelowPercent <= 0 && s.minAvailableMemoryBytes <= 0 && c.memoryAvailableBelowPercent <= 0 && c.minAvailableMemoryBytes <= 0) return { kind: "off" };
+  if (totalMemory && totalMemory > 0) {
+    const m = recoveryMargins(p, totalMemory).memory!;
+    const of = (b: number) => Math.min(100, (b / totalMemory) * 100);
+    const criticalBytes = Math.max(Math.floor((totalMemory * Math.max(0, c.memoryAvailableBelowPercent)) / 100), c.minAvailableMemoryBytes);
+    const suspend = of(m.suspendBytes);
+    const critical = Math.min(of(criticalBytes), suspend);
+    return { kind: "percent", critical, suspend, resume: Math.max(of(m.recoveryBytes), suspend) };
+  }
+  const suspend = s.minAvailableMemoryBytes;
+  const critical = Math.min(c.minAvailableMemoryBytes, suspend);
+  if (s.memoryAvailableBelowPercent > 0 || c.memoryAvailableBelowPercent > 0) {
+    // Without the machine's size the percent rules cannot be put in bytes: say them in percent.
+    const sp = s.memoryAvailableBelowPercent;
+    return { kind: "percent", critical: Math.min(c.memoryAvailableBelowPercent, sp), suspend: sp, resume: Math.max(p.recovery.memoryAvailableAbovePercent, sp) };
+  }
+  return { kind: "bytes", critical, suspend, resume: suspend > 0 ? suspend + Math.min(Math.floor(suspend / 4), MAX_MEMORY_MARGIN) : 0 };
 }

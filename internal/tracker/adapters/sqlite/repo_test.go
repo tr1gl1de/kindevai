@@ -439,6 +439,27 @@ func TestCardStamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	step("file purged")
+	addIssues(t, ctx, r, cols[domain.CategoryTodo], 1, 2, nil)
+	if err := r.AddLink(ctx, domain.Link{From: "i2", To: "i1", Kind: domain.LinkBlocks, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	step("linked")
+	other, err := r.Issue(ctx, "i2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Title = "renamed"
+	if err := r.SaveIssue(ctx, &other); err != nil {
+		t.Fatal(err)
+	}
+	step("linked card renamed")
+	if err := r.RemoveLink(ctx, domain.Link{From: "i2", To: "i1", Kind: domain.LinkBlocks}); err != nil {
+		t.Fatal(err)
+	}
+	// Without the link the card reads as it did before it: the same version.
+	if s, err := r.CardStamp(ctx, "i1"); err != nil || s.Token() != seen["file purged"] {
+		t.Fatalf("unlinked: %v", err)
+	}
 	if _, err := r.CardStamp(ctx, "nope"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing card: %v", err)
 	}

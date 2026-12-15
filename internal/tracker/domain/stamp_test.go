@@ -18,6 +18,7 @@ func TestCardStampToken(t *testing.T) {
 		"comment edited":  {Version: 3, Comments: "c1:t1:", Files: "a1:"},
 		"file purged":     {Version: 3, Comments: "c1::", Files: "a1:t2"},
 		"file moved over": {Version: 3, Comments: "c1::a1:", Files: ""},
+		"linked":          {Version: 3, Comments: "c1::", Files: "a1:", Links: "blocks:i2:1"},
 	} {
 		if s.Token() == base.Token() {
 			t.Errorf("%s: the token stayed", name)

@@ -62,7 +62,8 @@ without root:
   bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.
   What the agent gets is the platform's limits ∩ the machine's settings ∩ the repository's narrowing: its `deny` and
   `ask` rules apply in every mode (the sandboxed bypass included), an `allow` rule only when the machine already allows
-  the same rule or the whole tool, and for Codex only `sandbox_mode = "read-only"` and `network_access = false`.
+  the same rule or the whole tool. For Codex only `sandbox_mode = "read-only"` and `network_access = false` are taken,
+  and only in the safe mode: the Codex permission bypass ignores them (the runner logs a warning).
 
 !!! warning "Without the sandbox"
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what

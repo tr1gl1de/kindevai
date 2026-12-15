@@ -24,9 +24,9 @@ type AgentRules struct {
 	DroppedAllow int         `json:"droppedAllow,omitempty"` // repository allow lines the machine does not grant
 }
 
-// MaxAgentRulesBytes bounds the text of all rules together: Claude gets them in one command-line argument, which Linux
-// caps at 128 KiB (JSON escaping at most doubles a rule). Rules over it fail the attempt rather than lose a deny line.
-const MaxAgentRulesBytes = 48 << 10
+// MaxCLIArg bounds one command-line argument of a CLI: Linux caps one at 128 KiB (MAX_ARG_STRLEN). Claude gets all its
+// rules in the one --settings JSON; a command whose argument is longer fails the attempt rather than lose a deny line.
+const MaxCLIArg = 120 << 10
 
 // Empty reports whether the rules change nothing.
 func (r AgentRules) Empty() bool { return r.Claude.Empty() && r.Codex.Empty() }
@@ -51,37 +51,39 @@ func EffectiveRules(repo RepoRules, machine MachineRules) AgentRules {
 	return out
 }
 
-// machineAllows reports whether the machine's allow lines already grant rule: the same line, or the bare tool for any
-// use of it. Specifier patterns are not reasoned about (a narrower line under "Bash(npm:*)" is dropped): dropping a
-// redundant line changes nothing, keeping a wider one would widen.
+// machineAllows reports whether the machine's allow lines already grant rule, a valid rule: a machine line identical
+// to it, or the bare tool name of it ("Bash" grants "Bash(npm test)"). Specifier patterns are not reasoned about
+// ("Bash(npm:*)" or "Bash(*)" grant no other line): dropping a redundant line changes nothing, keeping a wider one would
+// widen.
 func machineAllows(machine []string, rule string) bool {
-	tool, _, _ := strings.Cut(rule, "(")
+	if !ValidClaudeRule(rule) {
+		return false
+	}
 	for _, m := range machine {
-		if m == rule || m == tool && !strings.Contains(m, "(") {
+		if m == rule || ValidClaudeRule(m) && !strings.Contains(m, "(") && strings.HasPrefix(rule, m+"(") {
 			return true
 		}
 	}
 	return false
 }
 
-// Check refuses rules that could widen or not fit: an invalid or oversized rule list, all rules over
-// MaxAgentRulesBytes, a Codex sandbox other than read-only, network access on. It does not know the machine's settings:
-// that allow lines are granted already is EffectiveRules'.
+// Check refuses rules that could widen: an invalid rule, more than MaxSettingsRules in a list, a Codex sandbox other
+// than read-only, network access on. It does not know the machine's settings (that allow lines are granted already is
+// EffectiveRules') nor the permission mode: the size of what a CLI gets is bounded where its arguments are built
+// (MaxCLIArg). Lists are checked in allow, deny, ask order, so the error is the same every time.
 func (r AgentRules) Check() error {
-	total := 0
-	for name, list := range map[string][]string{"allow": r.Claude.Allow, "deny": r.Claude.Deny, "ask": r.Claude.Ask} {
-		if len(list) > MaxSettingsRules {
-			return fmt.Errorf("too many %s rules", name)
+	for _, l := range []struct {
+		name string
+		list []string
+	}{{"allow", r.Claude.Allow}, {"deny", r.Claude.Deny}, {"ask", r.Claude.Ask}} {
+		if len(l.list) > MaxSettingsRules {
+			return fmt.Errorf("too many %s rules", l.name)
 		}
-		for _, x := range list {
+		for _, x := range l.list {
 			if !ValidClaudeRule(x) {
-				return fmt.Errorf("an invalid %s rule", name)
+				return fmt.Errorf("an invalid %s rule", l.name)
 			}
-			total += len(x)
 		}
-	}
-	if total > MaxAgentRulesBytes {
-		return fmt.Errorf("the rules exceed %d bytes", MaxAgentRulesBytes)
 	}
 	if r.Codex.SandboxMode != "" && r.Codex.SandboxMode != CodexReadOnly {
 		return fmt.Errorf("codex sandbox %q widens", r.Codex.SandboxMode)

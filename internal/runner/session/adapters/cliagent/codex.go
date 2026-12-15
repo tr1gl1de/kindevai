@@ -18,7 +18,7 @@ import (
 // only in the workspace, no network; exec never asks for approval). The bypass is
 // `--dangerously-bypass-approvals-and-sandbox`, only inside the strict-egress sandbox. `--full-auto` is not used. Read-only (a reviewer, KIN-35) is `--sandbox read-only`.
 // The repository's effective rules (KIN-424) narrow safe mode only: its sandbox_mode read-only and network_access false
-// become flags that override the CLI's own config files; the bypass ignores them (supported from KIN-426).
+// become flags that override the CLI's own config files; the bypass ignores them (Adapter logs a warning; KIN-426).
 type Codex struct{}
 
 // Name is the agent name.

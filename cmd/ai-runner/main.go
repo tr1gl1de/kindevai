@@ -470,6 +470,9 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ownCLIs, onPATH := cliDir(home), look
 	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
+	for _, a := range agents.Adapters {
+		a.Logger = logger // KIN-424: repository rules a mode cannot apply
+	}
 	// KIN-423: the operator's own ~/.claude and ~/.codex, trusted
 	logMachineSettings(logger, home, os.Environ())
 	clis := cliStatus(exe, home, look)

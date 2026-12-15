@@ -64,7 +64,7 @@ func safeSettings(r domain.AgentRequest, p domain.Permissions) string {
 	}
 	var b strings.Builder
 	e := json.NewEncoder(&b)
-	e.SetEscapeHTML(false) // a rule's "<" or "&" stays one byte in the argument (AgentRules.Check bounds its size)
+	e.SetEscapeHTML(false) // a rule's "<" or "&" stays one byte in the argument (Adapter.command bounds its size: MaxCLIArg)
 	_ = e.Encode(s)
 	return strings.TrimSuffix(b.String(), "\n")
 }

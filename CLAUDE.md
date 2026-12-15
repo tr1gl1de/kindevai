@@ -22,6 +22,9 @@ Everything goes through `make` (targets are no-ops until that part is scaffolded
 - Tasks run without waiting for owner approval (pre-approved): plan, implement, PR to dev, update YouTrack.
 - Every task: YouTrack issue with `Оценка`, time logged via `scripts/task-time.sh`, entry in the journal `KIN-A-28`,
   KB articles synced when behaviour changes. Full procedure: `/task`.
+- **Parallel agents by default**: planning and any work on 2+ tasks go through `/orchestrate` — the `planner` agent
+  builds conflict-free waves, one `task-executor` agent per task runs in its own worktree in the background, the
+  main session only dispatches and keeps its context near zero.
 
 ## Git flow (hard rules)
 - Branch from `dev`: `feature/KIN-<n>-<slug>`. Task PRs target `dev`: `gh pr create --base dev`.
@@ -37,8 +40,8 @@ Everything goes through `make` (targets are no-ops until that part is scaffolded
 ## Engineering approach
 - **TDD**: failing test first for every acceptance criterion, then code, then refactor (`.claude/rules/process.md`).
 - **DDD**: bounded contexts under `internal/<context>/{domain,app,adapters}`; domain has no I/O (`.claude/rules/ddd.md`).
-- **Subagents** when they save context or give an independent view (spec-reader, test-runner, reviewer, Explore);
-  inline for small steps.
+- **Subagents** when they save context or give an independent view (planner, task-executor, spec-reader, test-runner,
+  reviewer, Explore); inline for small steps.
 - Prefer existing skills, plugins and proven libraries over hand-rolled code.
 - **Bilingual**: README in EN + RU (`README.md`, `README.ru.md`); web UI in EN + RU via i18next.
 

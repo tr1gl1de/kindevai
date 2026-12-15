@@ -5,6 +5,9 @@ argument-hint: KIN-<n> | new "<summary>"
 ---
 # Task workflow ($ARGUMENTS)
 
+Several tasks or "what's next" → use `/orchestrate` (parallel `task-executor` agents); this skill is the per-task
+procedure they follow. Helpers: `scripts/yt-journal.py <entry.md>` (journal), `scripts/yt-kb-append.py <article> <section.md>`.
+
 Autonomy: the owner pre-approved this workflow for this repo. Do NOT wait for approval to plan, start, move Stage,
 comment, log time, create tasks or update the journal/KB. Still stop and ask for: anything touching `main`/`master`,
 production/infra secrets, deleting YouTrack data, or a genuine spec contradiction that blocks the work.

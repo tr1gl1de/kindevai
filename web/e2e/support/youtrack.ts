@@ -30,6 +30,7 @@ export class FakeYouTrack {
       server.stdout.once("data", (b: Buffer) => done(b.toString().trim()));
       server.once("exit", () => fail(new Error("the fake YouTrack did not start")));
     });
+    server.stdin.on("error", () => {}); // it ended already: the line above says so
     server.stdin.write(JSON.stringify(this.world));
     [this.url = "", this.token = ""] = (await line).split(" ");
   }
@@ -43,6 +44,8 @@ export class FakeYouTrack {
     if (!server || server.exitCode !== null) return;
     const gone = new Promise((r) => server.once("exit", r));
     server.stdin?.end();
+    const late = setTimeout(() => server.kill("SIGKILL"), 5_000);
     await gone;
+    clearTimeout(late);
   }
 }

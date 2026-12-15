@@ -1,6 +1,3 @@
----
-icon: kindevai/board
----
 # YouTrack issues in the panel
 
 When a project takes its tasks from YouTrack, **Board** shows the issues of its YouTrack project. You see what the agent
@@ -35,6 +32,10 @@ State field. A column shows its 200 most recently changed issues, a finished one
 The issue's page then shows what the agent does, who has to act, the task and its pull requests. Kindevai writes its comments
 to the issue in YouTrack, and changes its state if you set that up for the project.
 
+**Who may do it:** the Owner, the project's admins, and members if the Owner [lets members start agents](autonomy.md#members), at most 20 times
+a day each. A member's task waits for the Owner as described there. If members may not start agents, the button still makes the
+task, the form says so beforehand, and somebody who may start agents begins the planning.
+
 The trigger tag `kindevai` still works. One issue has one task, whether the button or the tag came first. When the task is
 finished or cancelled, **Run again** starts a new one.
 
@@ -44,7 +45,7 @@ Move a card as on the [built-in board](board.md#moving-cards): the issue gets th
 says that it waits until YouTrack has answered. If a rule in YouTrack does not allow the move, the card goes back and shows
 YouTrack's reason.
 
-YouTrack sees the change as made by the token's user. Who moved the card is in the panel's audit log.
+Everybody in the project who sees the board may move cards. YouTrack sees the change as made by the token's user. Who moved the card is in the panel's audit log.
 
 Title, description, comments, files and the order in a column are changed in YouTrack: **Open in YouTrack** is on every issue.
 

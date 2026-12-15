@@ -36,8 +36,9 @@ const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "Runne
 
 const isView = (v: unknown): v is "list" | "projects" => v === "list" || v === "projects";
 
-const LEFT = { first: 280, min: 200, max: 440 };
-const RIGHT = { first: 400, min: 300, max: 640 };
+// At 1440 px the centre keeps some 740 px (a readable measure) beside both panels.
+const LEFT = { first: 260, min: 200, max: 440 };
+const RIGHT = { first: 360, min: 300, max: 640 };
 
 /**
  * The hybrid shell (KIN-372, owner's choice 15.12.2026, RFC KIN-A-35 §36), from 1024 px: a rail of sections, the left
@@ -162,13 +163,16 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           <div className="wb-panel-body">
+            {/* On a task the panel is the conversation; the machine is in the task's details. */}
             {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} />}
             <div ref={setSlot} className="context-slot" />
-            <ChunkErrorBoundary>
-              <Suspense fallback={<Skeleton variant="card" />}>
-                <RunnerStatusCard taskId={taskId} isOwner={owner} />
-              </Suspense>
-            </ChunkErrorBoundary>
+            {!taskId && (
+              <ChunkErrorBoundary>
+                <Suspense fallback={<Skeleton variant="card" />}>
+                  <RunnerStatusCard taskId={null} isOwner={owner} />
+                </Suspense>
+              </ChunkErrorBoundary>
+            )}
           </div>
         </aside>
       )}

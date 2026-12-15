@@ -114,10 +114,10 @@ describe("workbench (KIN-391)", () => {
     signedIn();
     await renderApp("/");
     const split = await screen.findByRole("separator", { name: "Width of the left panel" });
-    expect(split).toHaveAttribute("aria-valuenow", "280");
+    expect(split).toHaveAttribute("aria-valuenow", "260");
     split.focus();
     await userEvent.keyboard("{ArrowRight}{ArrowRight}");
-    expect(split).toHaveAttribute("aria-valuenow", "312");
+    expect(split).toHaveAttribute("aria-valuenow", "292");
     await userEvent.keyboard("{End}");
     expect(split).toHaveAttribute("aria-valuenow", "440");
     expect(localStorage.getItem(`kindevai.workbench.left.${owner.id}`)).toBe("440");
@@ -178,7 +178,7 @@ describe("workbench (KIN-391)", () => {
     signedIn();
     await renderApp("/");
     const split = await screen.findByRole("separator", { name: "Width of the left panel" });
-    expect(split).toHaveAttribute("aria-valuenow", "280");
+    expect(split).toHaveAttribute("aria-valuenow", "260");
     split.focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(screen.getByRole("button", { name: "Left panel (Alt+1)" })).toHaveFocus());

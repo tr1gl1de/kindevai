@@ -443,6 +443,83 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     expect(saved[2]).toEqual({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 });
   });
 
+  it("review: saves one at a time; a commit made while one is saving is sent after it, with both values", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) await first; // A's answer comes last
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const chars = within(section).getByRole("spinbutton", { name: "Characters per message: exact value" });
+    await user.clear(chars);
+    await fill(user, chars, "2000");
+    await user.tab(); // A
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B, while A is in flight
+    await new Promise((r) => setTimeout(r, 50));
+    expect(saved).toHaveLength(1); // B waits for A
+    release();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(timeout).toHaveAttribute("aria-valuetext", "60 min"));
+    expect(within(section).getByRole("slider", { name: "Characters per message" })).toHaveAttribute("aria-valuetext", "2,000 chars");
+  });
+
+  it("review: a refused value goes back to the saved one with the reason, the other change is still saved, and it can be tried again", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) {
+          await first;
+          return apiError(422, "validation", "maxMessagesPerHour");
+        }
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const perHour = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    perHour.focus();
+    await user.keyboard("{End}"); // A: refused
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B
+    release();
+    expect(await within(section).findByText("Enter a whole number between 1 and 1000.")).toBeInTheDocument();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    // B went without A's refused value; A's slider is back at the saved value.
+    expect(saved[1]).toEqual({ ...limits, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(within(section).getByRole("slider", { name: "Messages per hour per person" })).toHaveAttribute("aria-valuetext", "30 msg"));
+    // The same value again is sent again.
+    const again = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    again.focus();
+    await user.keyboard("{End}");
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ ...limits, maxMessagesPerHour: 1000, answerTimeoutSec: 3600 });
+  });
+
   it("criterion 2+3: shows a 422 on the slider of the refused field, in Russian", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

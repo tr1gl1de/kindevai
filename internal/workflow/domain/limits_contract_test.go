@@ -24,16 +24,16 @@ type limitRange struct {
 func bounds(t *testing.T, with func(DiscussionLimits, int) DiscussionLimits, lo, hi int) (int, int) {
 	t.Helper()
 	ok := func(n int) bool { return with(DefaultDiscussionLimits(), n).Validate() == nil }
-	first, last := 0, 0
+	first, last, found := 0, 0, false
 	for n := lo; n <= hi; n++ {
 		if ok(n) {
-			if first == 0 {
-				first = n
+			if !found {
+				first, found = n, true
 			}
 			last = n
 		}
 	}
-	if first == 0 {
+	if !found {
 		t.Fatal("no value accepted")
 	}
 	return first, last

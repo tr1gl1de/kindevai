@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { Runner } from "../../api/types";
@@ -10,6 +10,7 @@ import { errorMessage } from "../../ui/errors";
 import { LimitGauge } from "../../ui/LimitGauge";
 import { useNotify } from "../../ui/notify";
 import { Slider } from "../../ui/Slider";
+import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useAgentQueues } from "../queues/api";
 import { useRunnerAction } from "./api";
 import { PARALLEL_PRESETS, PARALLEL_RANGE } from "./parallel";
@@ -33,31 +34,49 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
   const shownFor = (o: number | null) => o ?? (effective > 0 ? Math.min(effective, PARALLEL_RANGE.max) : PARALLEL_RANGE.max);
   const [value, setValue] = useState(() => shownFor(owner));
   const [error, setError] = useState<string>();
-  // A saved or refreshed limit moves the slider (React: adjusting state when a prop changes).
-  const [seen, setSeen] = useState(`${owner}/${effective}`);
-  if (seen !== `${owner}/${effective}`) {
-    setSeen(`${owner}/${effective}`);
+  // A move not let go yet: an answer or a refresh does not move the slider under the Owner's finger.
+  const [moving, setMoving] = useState(false);
+  // A saved or refreshed Owner's limit moves the slider (React: adjusting state when a prop changes).
+  const [seen, setSeen] = useState(owner);
+  if (seen !== owner && !moving) {
+    setSeen(owner);
     setValue(shownFor(owner));
   }
-  const busy = queues.data?.runners.find((q) => q.id === runner.id)?.busy;
+  // The steps the limit counts (the scheduler's held steps): the runner's running items of kind "step"; a planning run
+  // does not count. Unknown when the queue was cut or could not be read.
+  const busy = queues.data && !queues.data.truncated
+    ? (queues.data.runners.find((q) => q.id === runner.id)?.running.filter((i) => i.kind === "step").length ?? 0)
+    : null;
   const steps = (n: number) => (n > 0 ? t("runners.parallelSteps", { count: n }) : t("runners.parallelNoLimit"));
 
-  async function save(n: number | null) {
+  // One save at a time (useSaveQueue): the newest wish is sent once the save before it has its answer.
+  const enqueue = useSaveQueue();
+  const wanted = useRef<{ n: number | null } | null>(null);
+  const job = async () => {
+    const want = wanted.current;
+    if (!want) return;
+    wanted.current = null;
     setError(undefined);
     try {
-      await action.mutateAsync({ kind: "maxParallel", maxParallelSteps: n });
-      notify(t(n === null ? "runners.parallelCleared" : "runners.parallelSaved"));
+      await action.mutateAsync({ kind: "maxParallel", maxParallelSteps: want.n });
+      notify(t(want.n === null ? "runners.parallelCleared" : "runners.parallelSaved"));
     } catch (err) {
       setError(isApiError(err, "validation") ? t("runners.parallelRange", { min: PARALLEL_RANGE.min, max: PARALLEL_RANGE.max }) : errorMessage(t, err));
+      // Back to what is saved, unless the Owner already chose again; the Slider then takes it as committed.
+      if (!wanted.current) setValue(shownFor(runner.maxParallelSteps ?? null));
     }
-  }
+  };
+  const save = (n: number | null) => {
+    wanted.current = { n };
+    enqueue(job);
+  };
 
   return (
     <Card title={t("runners.parallelTitle")} className="page-section">
       <p className="muted">
         <CliText>{t("runners.parallelHint")}</CliText>
       </p>
-      <LimitGauge label={t("runners.parallelRunning")} value={queues.isError ? null : busy} limit={effective} format={steps} />
+      <LimitGauge label={t("runners.parallelRunning")} value={busy} limit={effective} format={steps} />
       <DescriptionList
         items={[
           {
@@ -88,16 +107,27 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
           error={error}
           pending={action.isPending}
           disabled={runner.status === "revoked"}
-          onChange={setValue}
-          onCommit={(n) => void save(n)}
+          onChange={(n) => {
+            setMoving(true);
+            setValue(n);
+          }}
+          onCommit={(n) => {
+            setMoving(false);
+            save(n);
+          }}
         />
-        {owner !== null && (
-          <div>
-            <Button size="sm" variant="ghost" disabled={action.isPending} onClick={() => void save(null)}>
+        <div>
+          {owner === null ? (
+            // The slider starts at the value that applies: moving to it commits nothing, so it is set from here.
+            <Button size="sm" onClick={() => save(value)}>
+              {t("runners.parallelSet", { value: steps(value) })}
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" onClick={() => save(null)}>
               {t("runners.parallelClear")}
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </Card>
   );

@@ -65,6 +65,7 @@ const settings: AgentSettings = {
     {
       runnerId: "r-wsl",
       agent: "claude",
+      startedAt: "2026-11-25T12:30:00Z",
       until: "2026-11-25T13:00:00Z",
       reason: "usage limit reached",
       cause: "rate_limit",
@@ -74,6 +75,7 @@ const settings: AgentSettings = {
     {
       runnerId: "r-mac",
       agent: "codex",
+      startedAt: "2026-11-25T13:00:00Z",
       until: "2026-12-02T13:00:00Z",
       reason: "not logged in",
       cause: "auth",
@@ -113,23 +115,29 @@ describe("agents page (Owner)", () => {
   });
 
   it("KIN-408 criterion 2+3: shows the time a hold has left as a gauge against its window, in both languages", async () => {
+    // A rate limit whose CLI named a reset 2 h after the hold began (no client-side copy of the hold rules).
+    const startedAt = new Date(Date.now() - 30 * 60_000 + 30_000).toISOString();
     const until = new Date(Date.now() + 90 * 60_000 + 30_000).toISOString();
-    const held: AgentSettings = { ...settings, cooldowns: [{ ...settings.cooldowns[0]!, cause: "auth", strikes: 2, until }, settings.cooldowns[1]!] };
+    const unknown = { ...settings.cooldowns[0]!, runnerId: "r-old", startedAt: null, until };
+    const held: AgentSettings = { ...settings, cooldowns: [{ ...settings.cooldowns[0]!, startedAt, until }, settings.cooldowns[1]!, unknown] };
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/agents", () => json(held)),
     );
     const { container } = await renderApp("/agents");
-    const gauge = await screen.findByRole("progressbar", { name: "Time left" });
-    // The second sign-out hold waits 2 h; 1 h 30 min of it is left.
+    await screen.findAllByRole("progressbar", { name: "Time left" });
+    const [gauge, old] = screen.getAllByRole("progressbar", { name: "Time left" });
     expect(gauge).toHaveAttribute("aria-valuetext", "1 hr 30 min of 2 hr");
-    expect(Number(gauge.getAttribute("value"))).toBeCloseTo(75, 0);
+    expect(Number(gauge!.getAttribute("value"))).toBeCloseTo(75, 0);
     expect(screen.getByText("Waiting for you (4 holds in a row)")).toBeInTheDocument(); // parked: words only
-    expect(screen.getAllByRole("progressbar", { name: "Time left" })).toHaveLength(1);
+    // A hold stored before its start was kept: the time left, no share.
+    expect(old).toHaveAttribute("aria-valuetext", "1 hr 30 min left");
+    expect(old!.closest(".meter")).toHaveClass("meter-muted");
+    expect(screen.getAllByRole("progressbar", { name: "Time left" })).toHaveLength(2);
     await expectAccessible(container);
 
     await renderApp("/agents", "ru");
-    expect(await screen.findByRole("progressbar", { name: "Осталось" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^1 ч 30 мин из 2 ч$/));
+    expect((await screen.findAllByRole("progressbar", { name: "Осталось" }))[0]).toHaveAttribute("aria-valuetext", expect.stringMatching(/^1 ч 30 мин из 2 ч$/));
   });
 
   it("marks a logged-out CLI ready again (KIN-83)", async () => {

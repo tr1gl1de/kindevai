@@ -17,7 +17,6 @@ import { Intro } from "../../ui/Intro";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Meter } from "../../ui/Meter";
-import { holdWindowMs } from "./holds";
 import { useDiscussionLimits } from "../planDiscussion/api";
 import { LimitsSection } from "../planDiscussion/LimitsSection";
 import { useRunners } from "../runners/api";
@@ -227,8 +226,9 @@ function Cooldowns({ settings }: { settings: AgentSettings }) {
 }
 
 /**
- * KIN-408: the time a hold has left, as the shared gauge: the bar is the share of its window still to wait (the window
- * NextHold gave it, see holds.ts), the words say how long and until when. A parked hold waits for the Owner: words only.
+ * KIN-408: the time a hold has left, as the shared gauge: the bar is the share of the whole hold (startedAt to until,
+ * from the server) still to wait, the words say how long and until when. A hold without a known start shows the time
+ * left with an empty, muted bar; a parked hold waits for the Owner: words only.
  */
 function HoldLeft({ hold }: { hold: Hold }) {
   const { t, i18n } = useTranslation();
@@ -236,10 +236,16 @@ function HoldLeft({ hold }: { hold: Hold }) {
   if (hold.parked) return <>{t("agents.waitingForYou", { count: hold.strikes })}</>;
   const lng = i18n.language;
   const left = Math.max(0, Date.parse(hold.until) - now);
-  const window = holdWindowMs(hold, left) ?? left;
-  const text = left > 0 ? t("agents.timeLeftValue", { left: formatDuration(left, lng), window: formatDuration(window, lng) }) : t("agents.timeLeftEnded");
+  const window = hold.startedAt ? Date.parse(hold.until) - Date.parse(hold.startedAt) : null;
+  const known = window !== null && Number.isFinite(window) && window > 0;
+  const text =
+    left <= 0
+      ? t("agents.timeLeftEnded")
+      : known
+        ? t("agents.timeLeftValue", { left: formatDuration(left, lng), window: formatDuration(window, lng) })
+        : t("agents.timeLeftOnly", { left: formatDuration(left, lng) });
   return (
-    <Meter size="compact" label={t("agents.timeLeft")} value={window > 0 ? (left / window) * 100 : 0} valueText={text} tone="warning">
+    <Meter size="compact" label={t("agents.timeLeft")} value={known ? Math.min(100, (left / window) * 100) : null} valueText={text} tone={known ? "warning" : "muted"}>
       {t("agents.timeLeftUntil", { at: formatDateTime(hold.until, lng) })}
     </Meter>
   );

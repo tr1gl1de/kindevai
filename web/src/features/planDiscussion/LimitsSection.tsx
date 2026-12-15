@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { DiscussionLimits } from "../../api/types";
@@ -7,6 +7,7 @@ import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { Slider } from "../../ui/Slider";
+import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
 import { LIMIT_KEYS, LIMIT_RANGES, type LimitKey } from "./limits";
 import "./planDiscussion.css";
@@ -51,40 +52,70 @@ export function LimitsSection() {
   );
 }
 
+/** The changes of a save as the PUT takes them: the timeout in seconds. */
+const toWire = (changes: Partial<Record<LimitKey, number>>): Partial<DiscussionLimits> =>
+  Object.fromEntries(Object.entries(changes).map(([k, n]) => (k === "answerTimeoutMin" ? ["answerTimeoutSec", n * 60] : [k, n])));
+
 function LimitSliders({ limits }: { limits: DiscussionLimits }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveDiscussionLimits();
+  const enqueue = useSaveQueue();
   const [values, setValues] = useState(() => fromLimits(limits));
   const [errors, setErrors] = useState<Partial<Record<LimitKey, string>>>({});
-  const [saving, setSaving] = useState<LimitKey>();
-  // A saved or refreshed set moves the sliders (React: adjusting state when a prop changes).
+  const [saving, setSaving] = useState<readonly LimitKey[]>([]);
+  // Keys being moved or waiting to be saved keep what the Owner chose; the rest follow the server.
+  const [moving, setMoving] = useState<ReadonlySet<LimitKey>>(new Set());
+  const server = useRef(limits);
+  const changes = useRef<Partial<Record<LimitKey, number>>>({});
+  useEffect(() => {
+    server.current = limits;
+  }, [limits]);
   const [seen, setSeen] = useState(limits);
   if (seen !== limits) {
     setSeen(limits);
-    setValues(fromLimits(limits));
+    const next = fromLimits(limits);
+    setValues((old) => Object.fromEntries(LIMIT_KEYS.map((k) => [k, moving.has(k) ? old[k] : next[k]])) as Record<LimitKey, number>);
   }
-  // Values sent and not answered yet: a second save in the meantime sends them too, so it never undoes the first.
-  const inFlight = useRef<Partial<DiscussionLimits>>({});
+
+  const settle = (keys: readonly LimitKey[]) =>
+    setMoving((old) => new Set([...old].filter((k) => !keys.includes(k) || changes.current[k] !== undefined)));
+
+  /** Sends every change not saved yet with the server's other values; one save at a time (useSaveQueue). */
+  const job = async () => {
+    const sent = { ...changes.current };
+    const keys = Object.keys(sent) as LimitKey[];
+    if (keys.length === 0) return;
+    setSaving(keys);
+    try {
+      const l = await save.mutateAsync({ ...server.current, ...toWire(sent) });
+      server.current = l;
+      // A key moved again meanwhile stays to be saved by the next job.
+      for (const k of keys) if (changes.current[k] === sent[k]) delete changes.current[k];
+      notify(t("planDiscussion.limitsSaved"));
+    } catch (err) {
+      const field = isApiError(err, "validation") ? serverField(err.field) : undefined;
+      // A refused field goes back to the saved value with the reason; any other failure does so for every key sent.
+      // The Slider takes a value from outside as its committed one, so the same value can be committed again (and the
+      // focus stays on it, which remounting it would lose).
+      const failed = field ? [field] : keys;
+      const saved = fromLimits(server.current);
+      for (const k of failed) if (changes.current[k] === sent[k]) delete changes.current[k];
+      setValues((old) => ({ ...old, ...Object.fromEntries(failed.map((k) => [k, saved[k]])) }));
+      const message = (k: LimitKey) =>
+        field ? t("planDiscussion.rangeError", { min: LIMIT_RANGES[k].min, max: LIMIT_RANGES[k].max }) : errorMessage(t, err);
+      setErrors((old) => ({ ...old, ...Object.fromEntries(failed.map((k) => [k, message(k)])) }));
+      if (field && changes.current[field] === undefined) enqueue(job); // the other values sent still need saving
+    } finally {
+      setSaving([]);
+      settle(keys);
+    }
+  };
 
   const commit = (k: LimitKey, n: number) => {
-    const change: Partial<DiscussionLimits> = k === "answerTimeoutMin" ? { answerTimeoutSec: n * 60 } : { [k]: n };
-    const sent = { ...inFlight.current, ...change };
-    inFlight.current = sent;
+    changes.current = { ...changes.current, [k]: n };
     setErrors((old) => ({ ...old, [k]: undefined }));
-    setSaving(k);
-    save.mutate({ ...limits, ...sent }, {
-      onSuccess: () => notify(t("planDiscussion.limitsSaved")),
-      onError: (err) => {
-        const field = isApiError(err, "validation") ? serverField(err.field) : undefined;
-        const r = LIMIT_RANGES[field ?? k];
-        setErrors((old) => ({ ...old, [field ?? k]: field ? t("planDiscussion.rangeError", { min: r.min, max: r.max }) : errorMessage(t, err) }));
-      },
-      onSettled: () => {
-        if (inFlight.current === sent) inFlight.current = {};
-        setSaving((s) => (s === k ? undefined : s));
-      },
-    });
+    enqueue(job);
   };
 
   return (
@@ -103,8 +134,11 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
             defaultValue={r.default}
             hint={t(`planDiscussion.limitHint_${k}`)}
             error={errors[k]}
-            pending={saving === k && save.isPending}
-            onChange={(n) => setValues((old) => ({ ...old, [k]: n }))}
+            pending={saving.includes(k)}
+            onChange={(n) => {
+              setMoving((old) => new Set(old).add(k));
+              setValues((old) => ({ ...old, [k]: n }));
+            }}
             onCommit={(n) => commit(k, n)}
           />
         );

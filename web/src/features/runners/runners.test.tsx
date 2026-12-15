@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -196,8 +196,14 @@ describe("runner parallel-step limit (KIN-116)", () => {
     effectiveMaxParallelSteps: 4,
   };
 
-  const queues = (busy: number) => ({ generatedAt: "2026-11-24T11:00:00Z", runners: [{ id: "r1", name: "wsl-box", availability: "online",
-    maxParallel: 4, busy, running: [], queued: [] }], agents: [], running: [], queue: [] });
+  /** `busy` steps on r1 (as the scheduler counts them) plus a planning run, which does not count against the limit. */
+  const queues = (busy: number, truncated = false) => {
+    const item = (kind: string, i: number) => ({ id: `${kind}${i}`, kind, taskId: "t1", taskTitle: "T", projectId: "p1", phase: "implement",
+      agent: "codex", status: "running", position: 0, runnerId: "r1", eligibleRunners: [], since: "2026-11-24T11:00:00Z" });
+    const running = [...Array.from({ length: busy }, (_, i) => item("step", i)), item("planning", 0)];
+    return { generatedAt: "2026-11-24T11:00:00Z", paused: false, truncated, runners: [{ id: "r1", name: "wsl-box", availability: "online",
+      maxParallel: 4, busy: running.length, running, queued: [] }], agents: [], running, queue: [] };
+  };
 
   it("criterion 1+2: a slider 1–64 with presets, saved once per move; running steps against the effective limit; clears to the flag", async () => {
     let current: Runner = approved;
@@ -256,6 +262,80 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await user.keyboard("{ArrowLeft}");
     expect(await within(section).findByText("Choose a whole number from 1 to 64.")).toBeInTheDocument();
     expect(slider).toHaveAccessibleDescription(/^Choose a whole number from 1 to 64\./);
+  });
+
+  it("review: the running steps are the steps the limit counts, unknown when the queue is cut", async () => {
+    let cut = false;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(approved)),
+      http.get("/api/agent-queues", () => json(queues(2, cut))),
+    );
+    const { client } = await renderApp("/machines/r1?tab=limits");
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    const gauge = await within(section).findByRole("progressbar", { name: "Steps running now" });
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "2 steps of 4 steps (50%)"));
+    cut = true;
+    await client.invalidateQueries({ queryKey: ["agent-queues"] });
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "Use unknown, limit 4 steps"));
+  });
+
+  it("review: sets the shown value as the Owner's limit when none is set", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(approved)),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
+        const b = (await request.json()) as { maxParallelSteps: number | null };
+        bodies.push(b);
+        return json({ ...approved, maxParallelSteps: b.maxParallelSteps });
+      }),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    await user.click(within(section).getByRole("button", { name: "Set the limit to 4 steps" }));
+    await expectStatus("Parallel-step limit saved.");
+    expect(bodies).toEqual([{ maxParallelSteps: 4 }]);
+    expect(within(section).queryByRole("button", { name: /Set the limit/ })).toBeNull();
+  });
+
+  it("review: saves one at a time and keeps a move in progress when an answer arrives", async () => {
+    const bodies: unknown[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    let current: Runner = approved;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(current)),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
+        const b = (await request.json()) as { maxParallelSteps: number | null };
+        bodies.push(b);
+        if (bodies.length === 1) await first;
+        current = { ...current, maxParallelSteps: b.maxParallelSteps, effectiveMaxParallelSteps: Math.min(b.maxParallelSteps ?? 4, 4) };
+        return json(current);
+      }),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    await user.click(within(section).getByRole("radio", { name: "2" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await user.click(within(section).getByRole("radio", { name: "8" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bodies).toHaveLength(1); // the second waits for the first
+    // A move in progress (not let go yet) is not undone by the answer.
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    fireEvent.change(slider, { target: { value: "12" } });
+    release();
+    await waitFor(() => expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: 8 }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(slider).toHaveAttribute("aria-valuetext", "12 steps");
   });
 
   it("names a runner without any limit, in Russian", async () => {

@@ -1,9 +1,0 @@
-{
-  "humanBackoffMin": [
-    30,
-    120,
-    360
-  ],
-  "maxHoldMin": 10080,
-  "rateLimitMin": 30
-}

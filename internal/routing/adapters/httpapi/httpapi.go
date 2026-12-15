@@ -55,15 +55,17 @@ type SwitchJSON struct {
 }
 
 // CooldownJSON is a runner's CLI held after cli_limit: cause rate_limit | auth | billing, strikes = holds of that
-// cause in a row, parked = waiting for the Owner's "ready again" (until is then only an upper bound).
+// cause in a row, parked = waiting for the Owner's "ready again" (until is then only an upper bound); startedAt =
+// when the hold began (KIN-408; null for one stored before), so the time left is measured against the whole hold.
 type CooldownJSON struct {
-	RunnerID string    `json:"runnerId"`
-	Agent    string    `json:"agent"`
-	Until    time.Time `json:"until"`
-	Reason   string    `json:"reason"`
-	Cause    string    `json:"cause"`
-	Strikes  int       `json:"strikes"`
-	Parked   bool      `json:"parked"`
+	RunnerID  string     `json:"runnerId"`
+	Agent     string     `json:"agent"`
+	StartedAt *time.Time `json:"startedAt"`
+	Until     time.Time  `json:"until"`
+	Reason    string     `json:"reason"`
+	Cause     string     `json:"cause"`
+	Strikes   int        `json:"strikes"`
+	Parked    bool       `json:"parked"`
 }
 
 // SettingsJSON is GET /api/agents.
@@ -173,8 +175,13 @@ func (h *Handler) settings(w http.ResponseWriter, r *http.Request) {
 		out.Bindings = append(out.Bindings, bindingJSON(v))
 	}
 	for _, c := range s.Cooldowns {
-		out.Cooldowns = append(out.Cooldowns, CooldownJSON{RunnerID: c.RunnerID, Agent: c.Agent, Until: c.Until, Reason: c.Reason,
-			Cause: c.Cause, Strikes: c.Strikes, Parked: c.Parked})
+		v := CooldownJSON{RunnerID: c.RunnerID, Agent: c.Agent, Until: c.Until, Reason: c.Reason, Cause: c.Cause,
+			Strikes: c.Strikes, Parked: c.Parked}
+		if !c.Since.IsZero() {
+			since := c.Since
+			v.StartedAt = &since
+		}
+		out.Cooldowns = append(out.Cooldowns, v)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

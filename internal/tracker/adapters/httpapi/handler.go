@@ -257,7 +257,7 @@ func (h *Handler) createIssue(w http.ResponseWriter, r *http.Request) {
 func issueView(d app.IssueDetails) IssueView {
 	v := IssueView{IssueCardView: cardView(d.Issue, d.Key, d.BlockedBy, d.Task, d.Names), ProjectID: d.Issue.ProjectID,
 		Description: d.Issue.Description, CreatedBy: d.Issue.CreatedBy, CreatedByName: d.Names[d.Issue.CreatedBy],
-		CreatedAt: d.Issue.CreatedAt, Links: make([]LinkView, 0, len(d.Links)), CanRun: d.CanRun, CanManage: d.CanManage,
+		CreatedAt: d.Issue.CreatedAt, Links: make([]LinkView, 0, len(d.Links)), CanRun: d.CanRun, CanManage: d.CanManage, RunVersion: d.RunVersion,
 		Provider: string(d.Provider), YouTrackProject: linkedView(d.Linked)}
 	for _, l := range d.Links {
 		v.Links = append(v.Links, LinkView{Kind: l.Kind, Issue: LinkedIssueView{ID: l.Issue.ID, Key: l.Key,

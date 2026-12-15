@@ -38,6 +38,8 @@ type AgentStore interface {
 	RecentHumanComments(ctx context.Context, issueID string, limit int) ([]domain.Comment, error)
 	SaveComment(ctx context.Context, c domain.Comment) error
 	AppendEvents(ctx context.Context, events []domain.IssueEvent) error
+	// CardStamp is what the agent would read of the card: its version, comments and files (KIN-385).
+	CardStamp(ctx context.Context, issueID string) (domain.CardStamp, error)
 }
 
 // ActorAgent is the history feed's actor of the agent's changes.

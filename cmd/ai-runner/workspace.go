@@ -149,6 +149,9 @@ func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRe
 	if err != nil {
 		return "", protocol.WorkspacePrepared{}, err
 	}
+	if w.logger != nil {
+		logRepoRules(w.logger, r.Step, r.Fence, repoRules(p.Settings))
+	}
 	var merge *protocol.MergeReport
 	if p.Merge != nil {
 		merge = &protocol.MergeReport{Into: p.Merge.Into, Total: p.Merge.Total, Conflicts: []protocol.ConflictFile{}}

@@ -167,7 +167,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}
+		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -194,7 +194,7 @@ func TestResumeArgs(t *testing.T) {
 		want []string
 	}{
 		{Claude{}, []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--model", "sonnet", "--resume", "sess-1"}},
+			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--model", "sonnet", "--resume", "sess-1"}},
 		{Codex{}, []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "--model", "sonnet",
 			"resume", "sess-1", "-"}},
 	}
@@ -303,6 +303,44 @@ func TestPermissionBypassArgs(t *testing.T) {
 		argv := args(t, f.adapter(c.d), f.request(c.d.Name()), domain.PermissionsBypass)
 		if !slices.Contains(argv, c.flag) || slices.Contains(argv, "--permission-mode") || slices.Contains(argv, "--sandbox") {
 			t.Fatalf("%s argv = %q", c.d.Name(), argv)
+		}
+	}
+}
+
+// AC (KIN-423): the bypass inside the strict sandbox no longer loads the repository's own .claude/settings*.json
+// unfiltered (allow lines, hooks, env, MCP, apiKeyHelper): only the user's settings load and hooks are off, as in safe
+// mode. The repository's sanitised rules are applied separately (KIN-424).
+func TestClaudeBypassIgnoresRepositorySettings(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, thinking := range []bool{false, true} {
+		req := f.request(domain.AgentClaude)
+		req.ShowThinking = thinking
+		argv := args(t, f.adapter(Claude{}), req, domain.PermissionsBypass)
+		i := slices.Index(argv, "--setting-sources")
+		if i < 0 || i+1 >= len(argv) || argv[i+1] != "user" {
+			t.Fatalf("thinking=%v: the bypass loads the repository's settings: %q", thinking, argv)
+		}
+		j := slices.Index(argv, "--settings")
+		if j < 0 || j+1 >= len(argv) || argv[j+1] != safeSettings(req) || !strings.Contains(argv[j+1], `"disableAllHooks":true`) {
+			t.Fatalf("thinking=%v: hooks are not disabled in the bypass: %q", thinking, argv)
+		}
+		if strings.Count(strings.Join(argv, "\n"), "--settings") != 1 {
+			t.Fatalf("thinking=%v: --settings given twice: %q", thinking, argv)
+		}
+	}
+}
+
+// AC (KIN-423 review): no mode starts an MCP server the repository declares (.mcp.json, mcpServers in a
+// .claude/agents/* frontmatter): --setting-sources user does not cover them, --strict-mcp-config without --mcp-config
+// does (only servers given on the command line, none). The operator's own servers come back explicitly in KIN-437.
+func TestClaudeStartsNoRepositoryMCPServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		argv := args(t, f.adapter(Claude{}), f.request(domain.AgentClaude), p)
+		if !slices.Contains(argv, "--strict-mcp-config") || slices.Contains(argv, "--mcp-config") {
+			t.Fatalf("%s: argv = %q", p, argv)
 		}
 	}
 }
@@ -459,7 +497,7 @@ func TestReadOnlyArgs(t *testing.T) {
 	req := domain.AgentRequest{}
 	claude := Claude{}.Args(req, domain.PermissionsReadOnly)
 	if want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--disallowedTools",
-		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}; !slices.Equal(claude, want) {
+		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
 		t.Fatalf("claude argv = %q", claude)
 	}
 	if codex := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Contains(codex, "read-only") || slices.Contains(codex, "workspace-write") {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Task lifecycle notifications (KIN-144). The workflow announces a task's events; the Alert Center keeps one notice
@@ -82,6 +83,34 @@ type TaskEvent struct {
 	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
 	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
 	BlockedByID string        `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
+	// Summary is what was done, in the agent's words for the person (KIN-390): completed and merged only. Untrusted
+	// model output: the message is plain text, links are removed and it is clipped to maxSummary.
+	Summary string `json:"summary,omitempty"`
+}
+
+// maxSummary bounds the summary in one message, in characters; maxMessage keeps a message under Telegram's 4096.
+const (
+	maxSummary = 1000
+	maxMessage = 4000
+)
+
+// summaryBlock is the summary under a finished task's line: control characters but line breaks dropped. The producer
+// (the workflow's notify adapter) has already removed what a chat would make a link.
+func summaryBlock(l Language, s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if s == "" {
+		return ""
+	}
+	s = clipRunes(s, maxSummary)
+	if l == LangRU {
+		return "\nЧто сделано:\n" + s
+	}
+	return "\nWhat was done:\n" + s
 }
 
 // CardKey is the card a card event's link opens: where to act, as on the Blockers page.
@@ -277,10 +306,17 @@ func RenderTaskEvents(l Language, title, project string, events []TaskEvent) str
 	} else {
 		b.WriteString("\nProject: " + project)
 	}
+	summarized := false // KIN-390: only the newest summary, so grouped events stay one readable message
 	for i := len(events) - 1; i >= 0; i-- {
 		b.WriteString("\n• " + eventLine(l, events[i]))
+		if k := events[i].Kind; !summarized && (k == TaskEventCompleted || k == TaskEventMerged) {
+			if block := summaryBlock(l, events[i].Summary); block != "" {
+				b.WriteString(block)
+				summarized = true
+			}
+		}
 	}
-	return b.String()
+	return clipRunes(b.String(), maxMessage)
 }
 
 // RenderDigest is the message that stands for n task updates folded by the rate cap.

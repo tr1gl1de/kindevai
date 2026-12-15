@@ -207,3 +207,46 @@ func TestViewersExpire(t *testing.T) {
 		t.Fatal("presence window")
 	}
 }
+
+// KIN-390: the message about a finished task carries the agent's summary for the person.
+func TestCompletedTaskEventCarriesTheSummary(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	n := &fakeNotifier{}
+	e.svc.Notifier = n
+	task := e.readyTask(t)
+	ctx := t.Context()
+	ex, err := e.svc.StartExecution(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ex.StepByKey("backend").ID
+	lease, err := e.svc.Claim(ctx, id, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.StartStep(ctx, id, "r1", lease.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.RecordAgentReport(ctx, id, "r1", lease.Fence,
+		domain.AgentReport{Result: `{"summary":"x","report":"Вход теперь проверяет почту."}`}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(ctx, id, "r1", lease.Fence); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []domain.TaskState{domain.TaskVerifying, domain.TaskCompleted} {
+		if _, err := e.svc.updateTask(ctx, task.ID, func(_ context.Context, tk *domain.Task, now time.Time) error {
+			if tk.State == to {
+				return nil
+			}
+			return tk.Transition(to, domain.Reason{}, now)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := n.of(EventCompleted)
+	if len(got) != 1 || got[0].Summary != "Вход теперь проверяет почту." {
+		t.Fatalf("completed events = %+v", got)
+	}
+}

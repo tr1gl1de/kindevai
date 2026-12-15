@@ -68,6 +68,11 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const timer = useRef<number>(undefined);
   const flush = useCallback(() => {
     if (timer.current === undefined) return;
+    if (created.current) { // it exists: its key must not come back with a draft (KIN-397)
+      window.clearTimeout(timer.current);
+      timer.current = undefined;
+      return;
+    }
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const { title, text, projectId, repository, requestKey } = now.current.values;
@@ -116,7 +121,9 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const update = (k: string, f: (i: FileItem) => FileItem) => commit(now.current.items.map((i) => (i.key === k ? f(i) : i)));
 
   const set = (patch: Partial<Values>) => {
-    now.current.values = { ...now.current.values, ...patch };
+    // Something else is asked for now: a new submission, which a try sent before cannot stand for (KIN-397).
+    const changed = (["projectId", "title", "text", "repository"] as const).some((f) => patch[f] !== undefined && patch[f] !== now.current.values[f]);
+    now.current.values = { ...now.current.values, ...patch, ...(changed && { requestKey: newRequestKey() }) };
     setValues(now.current.values);
     for (const f of FIELDS) if (patch[f] !== undefined) clear(f);
     window.clearTimeout(timer.current);

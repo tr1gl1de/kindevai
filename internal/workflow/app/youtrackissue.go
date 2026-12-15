@@ -59,6 +59,8 @@ func (s *Service) StartForYouTrackIssue(ctx context.Context, r YouTrackIssueRun)
 		out = YouTrackIssueStart{}
 		if t, found, err := s.earlier(ctx, r.ProjectID, r.Principal.UserID, r.RequestKey); err != nil {
 			return err
+		} else if found && t.YouTrackIssue != r.IssueID { // the key of another submission: no answer of this one
+			return &domain.ValidationError{Field: "requestKey", Code: "reused"}
 		} else if found {
 			out = YouTrackIssueStart{TaskID: t.ID, Created: true, Planned: t.State != domain.TaskCreated, Again: true}
 			return nil

@@ -80,4 +80,10 @@ func TestYouTrackRunWithTheSameRequestKeyGivesTheSameTask(t *testing.T) {
 	if again != (YouTrackIssueStart{TaskID: first.TaskID, Created: true, Planned: true, Again: true}) {
 		t.Fatalf("the retry: %+v", again)
 	}
+	// The same key for another issue is no retry of this run: refused, nothing started.
+	var ve *domain.ValidationError
+	if _, err := e.svc.StartForYouTrackIssue(t.Context(), YouTrackIssueRun{ProjectID: "p1", IssueID: "SHOP-2", Title: "SHOP-2: Refund",
+		Plan: true, Principal: admin, RequestKey: formKey}); !errors.As(err, &ve) || ve.Code != "reused" {
+		t.Fatalf("another issue with the key: %v", err)
+	}
 }

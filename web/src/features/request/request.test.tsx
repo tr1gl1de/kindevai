@@ -138,6 +138,24 @@ describe("a new task", () => {
     expect(sent.created[0]).toMatchObject({ title: "Receipt link", requestKey: key });
   });
 
+  it("takes a new key when the text is changed after a lost answer: it asks for something else (KIN-397)", async () => {
+    const sent = panel();
+    const lost: { requestKey?: string }[] = [];
+    server.use(http.post("/api/tasks", async ({ request }) => {
+      lost.push((await request.json()) as { requestKey?: string });
+      return HttpResponse.error();
+    }, { once: true }));
+    const { form, user } = await open();
+    await fill(user, within(form).getByLabelText("Title"), "Receipt link");
+    await user.click(within(form).getByRole("button", { name: "Create task" }));
+    expect(await within(form).findByRole("alert")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText("Title"), "s");
+    await user.click(within(form).getByRole("button", { name: "Create task" }));
+    await waitFor(() => expect(sent.created).toHaveLength(1));
+    expect(sent.created[0]).toMatchObject({ title: "Receipt links" });
+    expect((sent.created[0] as { requestKey: string }).requestKey).not.toBe(lost[0]?.requestKey);
+  });
+
   it("gives the next task a new key", async () => {
     const sent = panel();
     const first = await open();

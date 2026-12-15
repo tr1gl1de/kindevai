@@ -4714,6 +4714,7 @@ export const en = {
       project_member_starts_on: "Members may start agents",
       project_member_starts_off: "Members may no longer start agents",
       project_member_starts_notice_dismissed: "Notice about members starting agents closed",
+      task_agent_note_sent: "Message sent to the agent at work",
       task_agent_started: "Agent started on a task",
       task_cancelled: "Task cancelled",
       auth_login_succeeded: "Signed in",

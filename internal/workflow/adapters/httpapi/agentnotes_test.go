@@ -1,0 +1,53 @@
+package httpapi
+
+import (
+	"net/http"
+	"testing"
+
+	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// KIN-398: while a task works its managers write to the agent; readers of the project see the notes; others get 404;
+// a task that does not work takes none.
+func TestAgentNotesAPI(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Planning, svc.Discussion, svc.AgentNotes = repo, repo, repo
+	svc.Access = access{"owner": {"p1": app.RoleOwner}, "viewer": {"p1": "viewer"}, "outsider": {"p2": app.RoleProjectAdmin}}
+	ctx := t.Context()
+	task, err := svc.CreateTask(ctx, "p1", "Notes", "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := domain.Plan{Summary: "S", Risk: domain.RiskL1, MaxParallel: 1, Steps: []domain.PlanStep{{Key: "a", Title: "A", Repository: "acme/app"}}}
+	if _, err := svc.StartAnalysis(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitPlan(ctx, task.ID, plan, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/tasks/" + task.ID + "/notes"
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"early"}`, nil); code != http.StatusConflict {
+		t.Fatalf("a READY task: %d", code)
+	}
+	if _, err := svc.StartExecution(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	var made AgentNoteView
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"Name it bills"}`, &made); code != http.StatusCreated || made.Text != "Name it bills" {
+		t.Fatalf("owner writes: %d %+v", code, made)
+	}
+	if code := call(t, srv, "viewer", http.MethodPost, path, `{"text":"x"}`, nil); code != http.StatusForbidden && code != http.StatusNotFound {
+		t.Fatalf("viewer writes: %d", code)
+	}
+	var seen AgentNotesView
+	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 1 || seen.CanWrite || seen.Notes[0].Read != nil {
+		t.Fatalf("viewer reads: %d %+v", code, seen)
+	}
+	if code := call(t, srv, "outsider", http.MethodGet, path, "", nil); code != http.StatusNotFound {
+		t.Fatalf("outsider: %d", code)
+	}
+}

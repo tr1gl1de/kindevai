@@ -385,6 +385,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				return err
 			}
 			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req)
+			if err := s.notesCarried(ctx, st, req.Notes, l.Fence, now); err != nil {
+				return err
+			}
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -548,7 +551,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads), Reads: others}
+		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads, req.Notes...), Reads: others}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:
@@ -564,7 +567,8 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	default:
 		a.TestCommand, a.BranchHead, a.Attachments = st.TestCommand, st.PublishedHead(), req.Files
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
-			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files)})
+			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files),
+			Notes: req.Notes})
 	}
 	return a
 }

@@ -30,7 +30,7 @@ func TestRunnerDirectoryAvailability(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	fresh := now.Add(-5 * time.Second)
-	caps := &runnersdomain.Capabilities{MaxParallelSteps: 3}
+	caps := &runnersdomain.Capabilities{MaxParallelSteps: 3, Tools: []runnersdomain.Tool{{Name: "git"}, {Name: "node"}}}
 	runner := func(id string, st runnersdomain.Status) runnersdomain.Runner {
 		return runnersdomain.Runner{ID: id, Status: st, Metadata: runnersdomain.Metadata{Hostname: id + ".local"},
 			ProjectIDs: []string{"p1"}, MaxParallelSteps: 2}
@@ -56,6 +56,9 @@ func TestRunnerDirectoryAvailability(t *testing.T) {
 		if r.Availability != want[r.ID] || r.Name != r.ID+".local" || !slices.Equal(r.ProjectIDs, []string{"p1"}) {
 			t.Errorf("%s: %+v, want %s", r.ID, r, want[r.ID])
 		}
+	}
+	if !slices.Equal(got[0].Tools, []string{"git", "node"}) || got[1].Tools != nil { // KIN-405: the blockers name what is missing
+		t.Fatalf("tools %v / %v", got[0].Tools, got[1].Tools)
 	}
 	if got[0].MaxParallel != 2 || len(got) != 6 {
 		t.Fatalf("limit %d (owner 2, flag 3), %d runners", got[0].MaxParallel, len(got))

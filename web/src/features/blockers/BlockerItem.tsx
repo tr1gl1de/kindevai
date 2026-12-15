@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import type { Blocker, BlockerRoot } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { CliText } from "../../ui/CliText";
+import { Command } from "../../ui/Command";
 import { agentLabel } from "../../ui/labels";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -12,7 +13,7 @@ import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { blockerDetail, destination, detailIsAnswer } from "./model";
+import { blockerDetail, destination, detailIsAnswer, RUNNER_RESTART, toolInstallCommand } from "./model";
 import { whoIs } from "./who";
 
 function issueHref(key: string) {
@@ -26,6 +27,13 @@ export function blockerAction(t: TFunction, b: Blocker): string {
   return to === "approval" && b.actionable
     ? t("blockers.decide")
     : t(`blockers.open_${to}`, { key: to === "issue" ? (b.blockedBy?.key ?? b.issue?.key ?? "") : "" });
+}
+
+/** What to do about a blocker; a tool no runner has is named (KIN-405). */
+export function blockerTodo(t: TFunction, b: Pick<Blocker, "action" | "missingTools">): string {
+  return b.action === "install_tool" && b.missingTools?.length
+    ? t("blockers.action_install_tools", { tools: b.missingTools.join(", ") })
+    : t(`blockers.action_${b.action}`);
 }
 
 /** One blocker: the task it holds, then what holds it, who acts, what to do and where. Task texts are untrusted: text only. */
@@ -50,8 +58,9 @@ export function BlockerItem({ b }: { b: Blocker }) {
         </p>
         <p className="blocker-todo">
           <span className="visually-hidden">{t("blockers.todo")}: </span>
-          <span>{t(`blockers.action_${b.action}`)}</span>
+          <span>{blockerTodo(t, b)}</span>
         </p>
+        {b.action === "install_tool" && !!b.missingTools?.length && <InstallTools b={b} />}
         <dl className="blocker-facts">
           <div>
             <dt>{t("blockers.who")}</dt>
@@ -144,6 +153,47 @@ function Root({ root }: { root: BlockerRoot }) {
         <span className="muted"> · {whoIs(t, root.who)}</span>
         {root.kind && <span className="muted"> · {t("blockers.rootKind", { kind: t(`blockers.kind_${root.kind}`) })}</span>}
       </dd>
+    </div>
+  );
+}
+
+/** Where the missing tools go and how (KIN-405): the runners without them, then fixed commands built from the known
+ * tool names only. A runner's name is the Owner's to see; others get its id. */
+function InstallTools({ b }: { b: Blocker }) {
+  const { t } = useTranslation();
+  const install = toolInstallCommand(b.missingTools ?? []);
+  const shell = (command: string) => <Command command={command} copyLabel={t("runners.copyCommand")} failedHint={t("runners.copyFailed")} />;
+  return (
+    <div className="blocker-install">
+      {!!b.lackingRunners?.length && (
+        <dl className="blocker-facts">
+          <div>
+            <dt>{t("blockers.lacking")}</dt>
+            <dd>
+              <ul className="plain-list touch-links">
+                {b.lackingRunners.map((r) => (
+                  <li key={r.id}>
+                    {r.name ? <Link to={`/runners/${encodeURIComponent(r.id)}`}>{r.name}</Link> : <code>{r.id}</code>}
+                    {": "}
+                    {r.missing.join(", ")}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        </dl>
+      )}
+      {install && (
+        <>
+          <p className="small muted">{t("blockers.installHint")}</p>
+          {shell(install)}
+          <p className="small muted">{t("blockers.restartHint")}</p>
+          <p className="small">{t("blockers.restartUser")}</p>
+          {shell(RUNNER_RESTART.user)}
+          <p className="small">{t("blockers.restartSystem")}</p>
+          {shell(RUNNER_RESTART.system)}
+        </>
+      )}
     </div>
   );
 }

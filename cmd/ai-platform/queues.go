@@ -39,11 +39,15 @@ func (r runnerDirectory) QueueRunners(ctx context.Context) ([]workflowapp.QueueR
 	for _, x := range rs {
 		p, seen := pres[x.ID]
 		flag := 0
+		var tools []string
 		if p.Capabilities != nil {
 			flag = p.Capabilities.MaxParallelSteps
+			for _, t := range p.Capabilities.Tools {
+				tools = append(tools, t.Name)
+			}
 		}
 		q := workflowapp.QueueRunner{ID: x.ID, Name: x.Metadata.Hostname, ProjectIDs: x.ProjectIDs,
-			MaxParallel: runnersdomain.EffectiveMaxParallelSteps(x.MaxParallelSteps, flag)}
+			MaxParallel: runnersdomain.EffectiveMaxParallelSteps(x.MaxParallelSteps, flag), Tools: tools}
 		switch {
 		case x.Status == runnersdomain.StatusPending:
 			q.Availability = workflowapp.RunnerPending

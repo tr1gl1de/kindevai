@@ -65,6 +65,17 @@ type BlockerView struct {
 	Impact      int               `json:"impact"`     // tasks it holds up, the blocked one included
 	Actionable  bool              `json:"actionable"` // it waits for the caller
 	Mine        bool              `json:"mine"`       // actionable, or the blocked card is the caller's
+	// MissingTools (no_runner, KIN-405): known tool names no runner of the project has; LackingRunners: its online
+	// runners without some of them (the name only for the Owner).
+	MissingTools   []string            `json:"missingTools,omitempty"`
+	LackingRunners []BlockerRunnerView `json:"lackingRunners,omitempty"`
+}
+
+// BlockerRunnerView is a runner without some of the tools a step needs.
+type BlockerRunnerView struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name,omitempty"`
+	Missing []string `json:"missing"`
 }
 
 // BlockerWhereView is the page to act on.
@@ -144,6 +155,10 @@ func blockersView(l app.BlockerList) BlockersView {
 			if b.IssueProvider == "local" {
 				v.Issue.Href = "/issues/" + b.IssueKey
 			}
+		}
+		v.MissingTools = b.MissingTools
+		for _, r := range b.LackingRunners {
+			v.LackingRunners = append(v.LackingRunners, BlockerRunnerView(r))
 		}
 		if b.RetryAt != nil {
 			at := b.RetryAt.UTC()

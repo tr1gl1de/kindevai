@@ -14,7 +14,7 @@ export const BLOCKER_KINDS = [
 
 export const BLOCKER_ACTIONS = [
   "wait", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
-  "start_runner", "enable_runner", "add_runner", "restore_cli", "enable_agent", "check_network", "plan_task",
+  "start_runner", "enable_runner", "add_runner", "install_tool", "restore_cli", "enable_agent", "check_network", "plan_task",
   "review_findings", "retry_task", "finish_issue", "unblock_issue",
 ] as const satisfies readonly BlockerAction[];
 
@@ -103,3 +103,24 @@ export function destination(href: string): Destination {
   if (href === "/network") return "network";
   return "page";
 }
+
+/** Debian/Ubuntu packages of each known step tool (KIN-405). Fixed here: nothing from a task or a runner reaches the
+ * command the Owner pastes into a shell. */
+const TOOL_PACKAGES: Record<string, string[]> = {
+  docker: ["docker.io"],
+  git: ["git"],
+  go: ["golang-go"],
+  make: ["make"],
+  node: ["nodejs", "npm"],
+  npm: ["npm"],
+  python3: ["python3"],
+};
+
+/** The apt command that installs the tools, built from known tools only; undefined when none is known. */
+export function toolInstallCommand(tools: readonly string[]): string | undefined {
+  const pkgs = [...new Set(tools.flatMap((x) => (Object.hasOwn(TOOL_PACKAGES, x) ? TOOL_PACKAGES[x]! : [])))];
+  return pkgs.length ? `sudo apt-get install -y ${pkgs.join(" ")}` : undefined;
+}
+
+/** The runner reports its tools when it connects: restart it after installing, per install.sh layout. */
+export const RUNNER_RESTART = { user: "systemctl --user restart kindevai-runner", system: "sudo systemctl restart kindevai-runner" } as const;

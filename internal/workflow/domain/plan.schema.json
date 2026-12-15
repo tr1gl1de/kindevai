@@ -61,8 +61,8 @@
         "capabilities": {
           "type": "array",
           "maxItems": 64,
-          "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._:-]{0,63}$"},
-          "description": "Runner tools the step needs, e.g. go, node, docker."
+          "items": {"enum": ["docker", "git", "go", "make", "node", "npm", "python3"]},
+          "description": "Runner tools the step needs to build or test, only from this list; leave out anything else."
         }
       }
     }

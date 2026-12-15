@@ -83,7 +83,9 @@ func TestPlanSchemaMatchesThePlanType(t *testing.T) {
 	if !strings.Contains(schema.ID, PlanSchemaVersion) || schema.Additional || schema.Defs.Step.Additional {
 		t.Fatalf("schema id %q, additionalProperties %v/%v", schema.ID, schema.Additional, schema.Defs.Step.Additional)
 	}
-	if got, want := sortedKeys(schema.Properties), jsonFields(reflect.TypeFor[Plan]()); !slices.Equal(got, want) {
+	// droppedCapabilities is the platform's note (KIN-405): the planner is not asked for it and cannot set it.
+	planFields := slices.DeleteFunc(jsonFields(reflect.TypeFor[Plan]()), func(f string) bool { return f == "droppedCapabilities" })
+	if got, want := sortedKeys(schema.Properties), planFields; !slices.Equal(got, want) {
 		t.Fatalf("plan properties %v, type fields %v", got, want)
 	}
 	if got, want := sortedKeys(schema.Defs.Step.Properties), jsonFields(reflect.TypeFor[PlanStep]()); !slices.Equal(got, want) {

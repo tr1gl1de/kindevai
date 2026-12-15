@@ -73,6 +73,10 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         {impact.map((k) => (
           <ImpactRow key={k} label={t(`tasks.impact_${k}`)} items={rev[k]} />
         ))}
+        {!!rev.droppedCapabilities?.length && (
+          <ImpactRow label={t("tasks.droppedCapabilities")}
+            items={rev.droppedCapabilities.map((d) => t("tasks.droppedCapability", { capability: d.capability, step: d.step }))} />
+        )}
       </dl>
       {rev.steps.length > 0 && (
         <div className="table-wrap">

@@ -30,7 +30,18 @@ func (b Blockers) WorkBlockers(ctx context.Context, projectIDs []string) ([]trac
 			TaskID: x.Task.ID, TaskTitle: x.Task.Title, TaskState: string(x.Task.State), IssueProvider: string(issue.Provider),
 			IssueKey: issue.Key, CardID: x.Task.LocalIssueID, StepKey: x.StepKey, StepTitle: x.StepTitle,
 			ApprovalID: x.ApprovalID, RunnerID: x.RunnerID, Agent: x.Agent, Since: x.Since, Detail: x.Detail, RetryAt: x.RetryAt,
-			NeedsOwner: x.NeedsOwner, Planned: x.Planned})
+			NeedsOwner: x.NeedsOwner, Planned: x.Planned, MissingTools: x.MissingTools, LackingRunners: lackingRunners(x.LackingRunners)})
 	}
 	return out, nil
+}
+
+func lackingRunners(rs []workflowapp.LackingRunner) []trackerapp.BlockerRunner {
+	if len(rs) == 0 {
+		return nil
+	}
+	out := make([]trackerapp.BlockerRunner, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, trackerapp.BlockerRunner{ID: r.ID, Name: r.Name, Missing: r.Missing})
+	}
+	return out
 }

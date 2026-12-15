@@ -16,7 +16,7 @@ func fakeProbe(wsl bool) *Probe {
 		DataDir: "/home/u/.local/share/kindevai-runner",
 		GOOS:    "linux", GOARCH: "amd64",
 		LookPath: func(name string) (string, error) {
-			if name == "codex" {
+			if !slices.Contains([]string{"claude", "git", "docker"}, name) {
 				return "", errors.New("not found")
 			}
 			return "/usr/bin/" + name, nil
@@ -179,5 +179,37 @@ func TestCapabilitiesReportUpdateResult(t *testing.T) {
 	p.Update = func() *protocol.AgentUpdateResult { return res }
 	if got := p.Capabilities(t.Context()).Update; got == nil || *got != *res {
 		t.Fatalf("update = %+v", got)
+	}
+}
+
+// KIN-405: the runner probes every step capability besides the AI CLIs, each with its own version command.
+func TestCapabilitiesProbeEveryStepTool(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"node", "npm", "go", "python3", "make", "claude", "codex", "git", "docker"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			var args []string
+			p := fakeProbe(false)
+			p.LookPath = func(name string) (string, error) {
+				if name != tool {
+					return "", errors.New("not found")
+				}
+				return "/opt/bin/" + name, nil
+			}
+			p.Run = func(_ context.Context, path string, a ...string) ([]byte, error) {
+				if path != "/opt/bin/"+tool {
+					t.Errorf("ran %s", path)
+				}
+				args = a
+				return []byte(tool + " 1.2.3\n"), nil
+			}
+			c := p.Capabilities(t.Context())
+			if len(c.Tools) != 1 || c.Tools[0].Name != tool || c.Tools[0].Version != tool+" 1.2.3" {
+				t.Fatalf("tools = %+v", c.Tools)
+			}
+			if want := protocol.ToolVersionArgs(tool); !slices.Equal(args, want) {
+				t.Errorf("version args = %v, want %v", args, want)
+			}
+		})
 	}
 }

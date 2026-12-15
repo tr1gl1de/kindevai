@@ -63,10 +63,13 @@ const (
 // database migrations it adds, tests that prove it) are sets of short descriptions. They are omitted when empty,
 // so plans without them keep their canonical JSON and hash.
 type Plan struct {
-	Contracts   []string `json:"contracts,omitempty"`
-	Docs        []string `json:"docs,omitempty"`
-	MaxParallel int      `json:"maxParallel"` // steps that may hold a runner at once; 0 means 1
-	Migrations  []string `json:"migrations,omitempty"`
+	Contracts []string `json:"contracts,omitempty"`
+	Docs      []string `json:"docs,omitempty"`
+	// DroppedCapabilities is the platform's note (KIN-405): the capabilities it removed from the planner's steps because
+	// no runner can report them. Omitted when empty; a planner's answer never sets it (ExtractPlan, ProposedPlan).
+	DroppedCapabilities []DroppedCapability `json:"droppedCapabilities,omitempty"`
+	MaxParallel         int                 `json:"maxParallel"` // steps that may hold a runner at once; 0 means 1
+	Migrations          []string            `json:"migrations,omitempty"`
 	// Repositories say why the task touches each repository (KIN-325), for the Owner; omitted when empty like the lists.
 	Repositories []PlanRepository `json:"repositories,omitempty"`
 	Risk         Risk             `json:"risk"`  // the risk the planner proposed; policy may only raise it
@@ -154,6 +157,7 @@ func (p Plan) Normalize() Plan {
 		n.Repositories = append(n.Repositories, PlanRepository{Repository: strings.TrimSpace(r.Repository), Why: strings.TrimSpace(r.Why)})
 	}
 	slices.SortFunc(n.Repositories, func(a, b PlanRepository) int { return strings.Compare(a.Repository, b.Repository) })
+	n.DroppedCapabilities = normDropped(p.DroppedCapabilities)
 	for _, s := range p.Steps {
 		n.Steps = append(n.Steps, PlanStep{
 			Capabilities: normSet(s.Capabilities), DependsOn: normSet(s.DependsOn), Key: strings.TrimSpace(s.Key),
@@ -252,6 +256,11 @@ func ValidatePlan(p Plan, projectRepos []string) error {
 		}) {
 			return invalid(field, "impact_format")
 		}
+	}
+	if len(n.DroppedCapabilities) > MaxPlanSteps*maxListItems || slices.ContainsFunc(n.DroppedCapabilities, func(d DroppedCapability) bool {
+		return !stepKeyRe.MatchString(d.Step) || !capabilityRe.MatchString(d.Capability)
+	}) {
+		return invalid("droppedCapabilities", "capability_format")
 	}
 	keys := make(map[string]bool, len(n.Steps))
 	for i, s := range n.Steps {

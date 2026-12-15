@@ -85,6 +85,7 @@ type QueueRunner struct {
 	Availability RunnerAvailability
 	ProjectIDs   []string // the projects it is granted
 	MaxParallel  int      // its effective parallel-step limit; 0 = none
+	Tools        []string // the tools it reported (KIN-405; nil: none yet)
 }
 
 // RunnerDirectory is the runners context's API as the queues need it: every runner with its availability.
@@ -513,7 +514,7 @@ func (r *replay) execution(ctx context.Context, x QueuedExecution, kind string) 
 	e, t, rev := x.Execution, x.Task, x.Revision
 	caps := map[string]domain.PlanStep{}
 	for _, ps := range rev.Plan().Steps {
-		caps[ps.Key] = ps
+		caps[ps.Key] = placeable(ps)
 	}
 	mock := rev.CreatedBy() == MockPlanner
 	routed := r.s.Agents != nil && !mock

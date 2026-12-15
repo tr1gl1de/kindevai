@@ -42,7 +42,8 @@ const (
 	ActionFixPullRequest BlockerAction = "fix_pull_request" // repair the GitHub access, or cancel the task
 	ActionStartRunner    BlockerAction = "start_runner"
 	ActionEnableRunner   BlockerAction = "enable_runner"
-	ActionAddRunner      BlockerAction = "add_runner" // add one, or give one the missing CLI or capabilities
+	ActionAddRunner      BlockerAction = "add_runner"   // add one, or give one the missing CLI or capabilities
+	ActionInstallTool    BlockerAction = "install_tool" // install the missing tools on a runner of the project (KIN-405)
 	ActionRestoreCLI     BlockerAction = "restore_cli"
 	ActionEnableAgent    BlockerAction = "enable_agent"
 	ActionCheckNetwork   BlockerAction = "check_network"
@@ -91,6 +92,17 @@ type WorkBlocker struct {
 	RetryAt       *time.Time
 	NeedsOwner    bool // a wait that normally ends by itself does not
 	Planned       bool // the task has a plan
+	// MissingTools (no_runner, KIN-405): the known tools no runner of the project has; LackingRunners: the project's
+	// online runners without some of them.
+	MissingTools   []string
+	LackingRunners []BlockerRunner
+}
+
+// BlockerRunner is a runner a blocker names, with the tools it lacks.
+type BlockerRunner struct {
+	ID      string
+	Name    string
+	Missing []string
 }
 
 // WorkBlockers is the workflow's part (adapter in internal/tracker/adapters/workflow). Trusted: the caller checked
@@ -278,6 +290,17 @@ func (b *Blocker) resolve(owner bool) {
 		b.Who, b.Action = BlockerWho{Kind: WhoOwner}, ActionCheckNetwork
 	case b.Kind == "failed" && !b.Planned:
 		b.Action = ActionPlanTask
+	case b.Kind == "no_runner" && len(b.MissingTools) > 0:
+		b.Action = ActionInstallTool
+		if len(b.LackingRunners) == 1 { // the one place to install it
+			r.href, b.RunnerID = "/runners/{runner}", b.LackingRunners[0].ID
+		}
+	}
+	if !owner && len(b.LackingRunners) > 0 { // a runner's host name is the Owner's to see
+		b.LackingRunners = slices.Clone(b.LackingRunners)
+		for i := range b.LackingRunners {
+			b.LackingRunners[i].Name = ""
+		}
 	}
 	b.Href = r.href
 	if r.ownerPage && !owner || strings.Contains(r.href, "{approval}") && b.ApprovalID == "" {

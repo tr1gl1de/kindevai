@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AuthHero } from "../ui/AuthHero";
 import { Badge } from "../ui/Badge";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { ChartFrame } from "../ui/chart/ChartFrame";
 import { ColumnChart } from "../ui/chart/ColumnChart";
 import { LineChart } from "../ui/chart/LineChart";
@@ -16,9 +16,12 @@ import { SelectField, TextField } from "../ui/Field";
 import { FilterBar, FilterCheck, FilterText } from "../ui/FilterBar";
 import { FormDialog } from "../ui/FormDialog";
 import { FormFooter } from "../ui/FormFooter";
+import { Menu } from "../ui/Menu";
 import { PageHeader } from "../ui/PageHeader";
+import { Popover } from "../ui/Popover";
+import { Tooltip } from "../ui/Tooltip";
 import { UnsavedChangesGuard } from "../ui/unsaved";
-import { Group, nothing, Part, Specimen } from "./parts";
+import { Group, nothing, Part, Refresh, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
 interface Row {
@@ -171,6 +174,16 @@ export function Organisms({ s }: { s: Strings }) {
       {open === "dialog" && (
         <Dialog title={s.details} onClose={close} footer={<div className="dialog-actions"><Button onClick={close}>{s.cancel}</Button></div>}>
           <p>{s.body}</p>
+          {/* KIN-432: the floating layers open inside the dialog and Escape closes only them (e2e/overlays.e2e.ts). */}
+          <div className="row">
+            <Menu label={s.more} items={[{ id: "r", label: s.refresh, onSelect: nothing }, { id: "d", label: s.remove, onSelect: nothing, danger: true }]} />
+            <Popover label={s.columns} trigger={<Button>{s.columns}</Button>}>
+              <Button>{s.showAll}</Button>
+            </Popover>
+            <Tooltip text={s.tipText}>
+              <IconButton label={s.refresh} icon={<Refresh />} />
+            </Tooltip>
+          </div>
         </Dialog>
       )}
       {open === "confirm" && <ConfirmDialog title={s.removeAsk} text={s.body} confirmLabel={s.remove} cancelLabel={s.cancel} onConfirm={close} onCancel={close} />}

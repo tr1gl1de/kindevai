@@ -20,6 +20,7 @@ import { RelativeTime } from "../ui/RelativeTime";
 import { Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { Tag } from "../ui/Tag";
+import { Tooltip } from "../ui/Tooltip";
 import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
@@ -211,6 +212,13 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
           <Specimen label={s.empty}>
             <Tag>{s.value}</Tag>
+          </Specimen>
+        </Part>
+        <Part name="Tooltip">
+          <Specimen label={s.pointOrTab}>
+            <Tooltip text={s.tipText}>
+              <IconButton label={s.refresh} icon={<Refresh />} />
+            </Tooltip>
           </Specimen>
         </Part>
         <Part name="Chip">

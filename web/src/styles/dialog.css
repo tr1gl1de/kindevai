@@ -6,7 +6,7 @@
   margin: auto;
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg); /* a large surface: the large radius (owner 16.12, KIN-432); KIN-431 brings size tiers */
   background: var(--bg);
   color: var(--text);
   overflow: hidden auto;

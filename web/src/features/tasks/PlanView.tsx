@@ -1,12 +1,13 @@
 import type { TFunction } from "i18next";
 import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { PlanStep, RiskLevel } from "../../api/types";
+import type { PlanStep, RiskLevel, StepState, WaitReason } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import type { IconNode } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { riskHighIcon, riskLowIcon, riskMediumIcon, riskNoneIcon } from "../../ui/ownIcons";
 import { PathChips } from "../../ui/PathChips";
+import { StepStateBadge } from "./badges";
 import "./planView.css";
 
 /** What a plan says, as both the task's revision and an approval's revision carry it. */
@@ -19,6 +20,26 @@ export interface PlanViewData {
   migrations: string[];
   tests: string[];
   docs: string[];
+}
+
+/** A step of the running plan: its state and, while it waits, for what (KIN-406 criterion 4). */
+export interface StepLive {
+  state: StepState;
+  waitReason?: WaitReason;
+}
+
+/**
+ * What stands in the way of a step's tools (KIN-405): `missing` tools no machine of the project has, or — with
+ * `machine` — the one machine that holds the step's work lacks; `dropped` the platform left out (no machine can
+ * report them); `help` how to install them (the blockers page's commands).
+ */
+export interface StepTools {
+  missing: string[];
+  /** The step is pinned to the machine that holds its work; `machine` is its name when the reader may see it. */
+  pinned?: boolean;
+  machine?: string;
+  dropped?: string[];
+  help?: ReactNode;
 }
 
 const IMPACT = ["contracts", "migrations", "tests", "docs"] as const;
@@ -72,7 +93,15 @@ const Heading = ({ level, id, children }: { level: Level; id: string; children: 
  * Every text the agent wrote is untrusted Markdown (ui/Markdown). `header={false}` where the page already shows the
  * summary and the risk (the approval's decision). `level`: the level of its headings under the page's own.
  */
-export function PlanView({ plan, header = true, level = 3 }: { plan: PlanViewData; header?: boolean; level?: Level }) {
+export function PlanView({ plan, header = true, level = 3, live, tools }: {
+  plan: PlanViewData;
+  header?: boolean;
+  level?: Level;
+  /** By step key, once the plan runs: each step's state and what it waits for. */
+  live?: Record<string, StepLive>;
+  /** By step key: the tools in its way (KIN-405), shown marked among the step's tools. */
+  tools?: Record<string, StepTools>;
+}) {
   const { t } = useTranslation();
   const ordered = orderSteps(plan.steps);
   const number = new Map(ordered.map((s, i) => [s.key, i + 1]));
@@ -93,7 +122,7 @@ export function PlanView({ plan, header = true, level = 3 }: { plan: PlanViewDat
       {ordered.length > 0 && (
         <ol className="plan-steps" aria-label={t("planView.stepsLabel")}>
           {ordered.map((s, i) => (
-            <Step key={s.key} step={s} n={i + 1} after={afterNumbers(s, number)} />
+            <Step key={s.key} step={s} n={i + 1} after={afterNumbers(s, number)} live={live?.[s.key]} tools={tools?.[s.key]} />
           ))}
         </ol>
       )}
@@ -140,8 +169,28 @@ function facts(t: TFunction, s: PlanStep, after: (number | string)[]) {
   ].filter(Boolean).join(" · ");
 }
 
-function Step({ step: s, n, after }: { step: PlanStep; n: number; after: (number | string)[] }) {
+/** Why a step waits, in words; a machine it waits for names the tools in its way and, for a pinned step, the machine. */
+function waitText(t: TFunction, reason: WaitReason, tools?: StepTools) {
+  const why = t(`tasks.block_${reason}`);
+  if (reason !== "runner" || !tools?.missing.length) return why;
+  const list = tools.missing.join(", ");
+  if (tools.machine) return t("planView.waitToolsOn", { reason: why, machine: tools.machine, tools: list });
+  return tools.pinned ? t("planView.waitToolsPinned", { reason: why, tools: list }) : t("planView.waitTools", { reason: why, tools: list });
+}
+
+function Step({ step: s, n, after, live, tools: notes }: { step: PlanStep; n: number; after: (number | string)[]; live?: StepLive; tools?: StepTools }) {
   const { t } = useTranslation();
+  const missing = notes?.missing ?? [];
+  const dropped = notes?.dropped ?? [];
+  const tools = [...new Set([...s.capabilities, ...missing, ...dropped])];
+  const lacking = new Set([...missing, ...dropped]);
+  const toolLabel = (tool: string) =>
+    missing.includes(tool)
+      ? notes?.machine
+        ? t("planView.toolMissingOn", { tool, machine: notes.machine })
+        : notes?.pinned ? t("planView.toolMissingPinned", { tool }) : t("planView.toolMissing", { tool })
+      : t("planView.toolDropped", { tool });
+  const waiting = live?.state === "WAITING";
   return (
     <li className="plan-step">
       <span className="plan-step-number" aria-hidden="true">
@@ -152,6 +201,18 @@ function Step({ step: s, n, after }: { step: PlanStep; n: number; after: (number
           <Markdown inline text={s.title} />
         </p>
         <p className="plan-step-facts muted small">{facts(t, s, after)}</p>
+        {live && (
+          <p className="row plan-step-state small">
+            <StepStateBadge state={live.state} />
+            {waiting && live.waitReason && <span>{waitText(t, live.waitReason, notes)}</span>}
+          </p>
+        )}
+        {waiting && missing.length > 0 && notes?.help && (
+          <details className="plan-step-help">
+            <summary>{t("planView.howToInstall")}</summary>
+            {notes.help}
+          </details>
+        )}
         {!!s.reads?.length && <p className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</p>}
         <div className="plan-step-row">
           <span className="plan-step-label small">{t("planView.files")}</span>
@@ -163,10 +224,11 @@ function Step({ step: s, n, after }: { step: PlanStep; n: number; after: (number
             <PathChips items={s.scope} label={t("planView.filesOf", { n })} />
           )}
         </div>
-        {s.capabilities.length > 0 && (
+        {tools.length > 0 && (
           <div className="plan-step-row">
             <span className="plan-step-label small">{t("planView.tools")}</span>
-            <PathChips items={s.capabilities} label={t("planView.toolsOf", { n })} />
+            <PathChips items={tools} label={t("planView.toolsOf", { n })} missing={lacking}
+              missingLabel={toolLabel} />
           </div>
         )}
       </div>

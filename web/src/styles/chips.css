@@ -26,3 +26,8 @@
   list-style: none;
   min-width: 0;
 }
+/* KIN-406: a tool no machine has; the icon and the words say it, the frame only underlines it. */
+.chip-missing {
+  border-style: dashed;
+  border-color: var(--warn-border);
+}

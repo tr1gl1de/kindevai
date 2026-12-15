@@ -41,7 +41,7 @@ func (m *memNotes) MarkAgentNotesRead(_ context.Context, ids []string, stepID st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.notes {
-		if slices.Contains(ids, m.notes[i].ID) && m.notes[i].ReadAt == nil {
+		if slices.Contains(ids, m.notes[i].ID) {
 			m.notes[i].ReadStepID, m.notes[i].ReadFence, m.notes[i].ReadAt = stepID, fence, &at
 		}
 	}
@@ -65,11 +65,19 @@ func notesEnv() (schedEnv, *memNotes) {
 	e, _ := newRoutedEnv()
 	notes := &memNotes{}
 	e.svc.AgentNotes = notes
-	e.svc.Discussion = limitsOnly{lim: domain.DiscussionLimits{MaxMessageChars: 100, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 2,
-		AnswerTimeout: time.Minute}}
+	e.svc.Discussion = chatTurns{limitsOnly: limitsOnly{lim: domain.DiscussionLimits{MaxMessageChars: 100, MaxMessagesPerPlan: 20,
+		MaxMessagesPerHour: 3, AnswerTimeout: time.Minute}}, turns: []time.Time{t0}}
 	e.svc.Access = fakeAccess{"owner": {"p1": RoleOwner}, "member": {"p1": "member"}, "zoe": {"p2": "member"}}
 	return e, notes
 }
+
+// chatTurns: the plan chat's limits and one turn the owner had this hour (the hourly budget is shared).
+type chatTurns struct {
+	limitsOnly
+	turns []time.Time
+}
+
+func (c chatTurns) UserTurnTimes(context.Context, string, time.Time) ([]time.Time, error) { return c.turns, nil }
 
 var noteOwner = auth.Principal{UserID: "owner", Login: "owner"}
 

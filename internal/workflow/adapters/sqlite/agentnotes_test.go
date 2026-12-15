@@ -31,7 +31,7 @@ func TestAgentNotesRoundTrip(t *testing.T) {
 	if err := repo.MarkAgentNotesRead(ctx, []string{"nsecond"}, "s1", 4, t0.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.MarkAgentNotesRead(ctx, []string{"nsecond", "nthird"}, "s2", 9, t0.Add(2*time.Hour)); err != nil {
+	if err := repo.MarkAgentNotesRead(ctx, []string{"nthird"}, "s2", 9, t0.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = repo.AgentNotes(ctx, task.ID, 10)

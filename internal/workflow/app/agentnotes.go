@@ -40,9 +40,12 @@ type AgentNotesOf struct {
 	Limits   domain.DiscussionLimits
 }
 
+// ErrAgentNotesUnavailable: messages to the agent are not configured in this process.
+var ErrAgentNotesUnavailable = errors.New("workflow: messages to the agent not configured")
+
 func (s *Service) agentNotesOn() error {
 	if s.AgentNotes == nil || s.Discussion == nil {
-		return ErrDiscussionUnavailable
+		return ErrAgentNotesUnavailable
 	}
 	return nil
 }
@@ -77,11 +80,22 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 		if err != nil {
 			return err
 		}
+		// One hourly budget with the plan chat; at most MaxAgentNotes a task, which an agent can still be given.
 		recent, err := s.AgentNotes.AgentNoteTimes(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
-		if err := lim.Check(false, 0, recent, now); errors.As(err, &le) {
+		turns, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		if err != nil {
+			return err
+		}
+		had, err := s.AgentNotes.AgentNotes(ctx, t.ID, MaxAgentNotes)
+		if err != nil {
+			return err
+		}
+		perTask := lim
+		perTask.MaxMessagesPerPlan = MaxAgentNotes
+		if err := perTask.Check(false, len(had), append(recent, turns...), now); errors.As(err, &le) {
 			refused = le
 			return s.limitHit(ctx, p, t, le)
 		}
@@ -145,15 +159,16 @@ func (s *Service) workNotes(ctx context.Context, taskID string) ([]domain.AgentN
 	return s.AgentNotes.AgentNotes(ctx, taskID, MaxAgentNotes)
 }
 
-// notesCarried records that the work assignment of step under fence carried the notes (KIN-398): a reviewer's or a
+// notesCarried records that the work assignment of step under fence carried the notes its prompt holds whole (KIN-398):
+// the first such assignment, or the next one when that one's claim lapsed before an attempt. A reviewer's or a
 // publisher's prompt carries none.
-func (s *Service) notesCarried(ctx context.Context, st *domain.Step, notes []domain.AgentNote, fence int64, now time.Time) error {
+func (s *Service) notesCarried(ctx context.Context, e *domain.Execution, st *domain.Step, notes []domain.AgentNote, fence int64, now time.Time) error {
 	if s.AgentNotes == nil || len(notes) == 0 || st.Review && (st.Phase == domain.PhaseReview || st.Phase == domain.PhasePublish) {
 		return nil
 	}
-	ids := make([]string, 0, len(notes))
-	for _, n := range notes {
-		if n.ReadAt == nil {
+	var ids []string
+	for _, n := range domain.NotesCarried(notes) {
+		if e.NoteToMark(n, st.ID, fence) {
 			ids = append(ids, n.ID)
 		}
 	}

@@ -22,7 +22,7 @@ func TestNewAgentNote(t *testing.T) {
 		t.Fatal("an empty note is refused")
 	}
 	var le *LimitError
-	if _, err := NewAgentNote("n3", running, "u1", strings.Repeat("я", lim.MaxMessageChars+1), lim, noteAt); !errors.As(err, &le) || le.Code != LimitMessageTooLong {
+	if _, err := NewAgentNote("n3", running, "u1", strings.Repeat("я", MaxAgentNoteChars+1), lim, noteAt); !errors.As(err, &le) || le.Code != LimitMessageTooLong || le.Limit != MaxAgentNoteChars {
 		t.Fatalf("too long: %v", err)
 	}
 	for _, s := range []TaskState{TaskRunning, TaskVerifying, TaskBlocked} {
@@ -61,6 +61,15 @@ func TestNotesBlock(t *testing.T) {
 	if b := NotesBlock(many); len(b) > maxNotesBytes+1000 || !strings.Contains(b, "earlier") {
 		t.Fatalf("not bounded: %d bytes", len(b))
 	}
+	// Only the notes that went in whole are carried: the newest.
+	carried := NotesCarried(many)
+	if len(carried) == 0 || len(carried) == len(many) || carried[len(carried)-1].ID != many[len(many)-1].ID {
+		t.Fatalf("carried %d of %d", len(carried), len(many))
+	}
+	longest := AgentNote{ID: "x", Text: strings.Repeat("я", MaxAgentNoteChars)}
+	if b := NotesBlock([]AgentNote{longest}); !strings.Contains(b, longest.Text) {
+		t.Fatal("the longest note goes in whole")
+	}
 }
 
 // KIN-398: a note names the attempt whose assignment first carried it.
@@ -77,6 +86,26 @@ func TestNoteReadBy(t *testing.T) {
 	}
 	if _, ok := e.NoteReadBy(AgentNote{}); ok {
 		t.Fatal("not read yet")
+	}
+	// A claim that never became an attempt gives way to the next assignment.
+	lapsed := AgentNote{ReadStepID: "s1", ReadFence: 7, ReadAt: &at}
+	if !e.NoteToMark(lapsed, "s1", 8) || e.NoteToMark(AgentNote{ReadStepID: "s1", ReadFence: 5, ReadAt: &at}, "s1", 8) ||
+		e.NoteToMark(lapsed, "s1", 7) || !e.NoteToMark(AgentNote{}, "s1", 8) {
+		t.Fatal("NoteToMark")
+	}
+}
+
+// KIN-398: the implementer's rules and answer format survive the longest feedback and the most notes.
+func TestImplementerRulesSurviveFeedbackAndNotes(t *testing.T) {
+	t.Parallel()
+	var notes []AgentNote
+	for i := range 20 {
+		notes = append(notes, AgentNote{ID: string(rune('a' + i)), Text: strings.Repeat("я", MaxAgentNoteChars)})
+	}
+	p := ImplementerPrompt(ImplementerInput{Task: Task{Title: "x"}, Plan: Plan{Summary: strings.Repeat("s", MaxPromptBytes)},
+		Step: PlanStep{Key: "a", Title: "A", Repository: "r"}, Feedback: strings.Repeat("f", 3*MaxPromptBytes), Notes: notes})
+	if len(p) > MaxPromptBytes || !strings.Contains(p, "## Rules") || !strings.Contains(p, `"report"`) {
+		t.Fatalf("rules or format lost (%d bytes)", len(p))
 	}
 }
 

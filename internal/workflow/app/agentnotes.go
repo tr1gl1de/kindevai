@@ -80,12 +80,9 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 		if err != nil {
 			return err
 		}
-		// One hourly budget with the plan chat; at most MaxAgentNotes a task, which an agent can still be given.
-		recent, err := s.AgentNotes.AgentNoteTimes(ctx, p.UserID, now.Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		turns, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		// One hourly budget with the plan chat and the task chat; at most MaxAgentNotes a task, which an agent can still
+		// be given.
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -95,7 +92,7 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 		}
 		perTask := lim
 		perTask.MaxMessagesPerPlan = MaxAgentNotes
-		if err := perTask.Check(false, len(had), append(recent, turns...), now); errors.As(err, &le) {
+		if err := perTask.Check(false, len(had), recent, now); errors.As(err, &le) {
 			refused = le
 			return s.limitHit(ctx, p, t, le)
 		}

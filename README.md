@@ -1037,7 +1037,8 @@ allowlist denied are counted and reported at the end of the attempt's output. Af
 strict attempt gets its proxy adapter back on the same socket, or is stopped and waits for the network. The runner reports
 `strictEgress` only after a self-test sandbox verified, and the scheduler gives strict steps only to such runners
 (macOS: unsupported). CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed only inside this
-sandbox. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
+sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings,
+hooks off). A repository's settings are read from the base branch and may only narrow permissions. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`). Known limits: inside the sandbox `git add`/`git commit` by the agent fail (the mirror's
 objects are read-only; the runner commits after the run); a CLI login refreshed inside the sandbox is not kept;
 Linux 5.12+ is required. **Without the sandbox** (macOS, no user namespaces, or a profile

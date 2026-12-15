@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
@@ -70,10 +70,11 @@ async function toRunnersStep(page: Page, repo = REPO) {
   await expect(page.getByRole("heading", { level: 2, name: "Runners" })).toBeFocused();
 }
 
+/** The runners step's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
 async function fillRunners(page: Page, count: string, cpu: string, memory: string) {
-  await page.getByLabel("Number of runners").fill(count);
-  await page.getByLabel("CPU per runner").fill(cpu);
-  await page.getByLabel("Memory per runner, GB").fill(memory);
+  await page.getByRole("slider", { name: "Number of runners", exact: true }).fill(count);
+  await page.getByRole("slider", { name: "CPU per runner", exact: true }).fill(cpu);
+  await page.getByRole("slider", { name: "Memory per runner", exact: true }).fill(memory);
 }
 
 /** Confirms the step-up with the password; wrongFirst tries a wrong one first (once in the file: it counts against
@@ -112,10 +113,11 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   await page.getByRole("radio", { name: REPO }).check();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await fillRunners(page, "0", "x", "0.1");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Enter a whole number from 1 to 16.")).toBeVisible();
-  await expect(page.getByLabel("Number of runners")).toBeFocused();
+  // A value outside the server's range is never taken: typed into the exact field, it moves to the nearest allowed one.
+  const exactCount = page.getByRole("spinbutton", { name: "Number of runners: exact value" });
+  await exactCount.fill("0");
+  await exactCount.press("Tab");
+  await expect(exactCount).toHaveValue("1");
   await fillRunners(page, "1", "0.5", "1");
   await page.getByRole("button", { name: "Continue" }).click();
 
@@ -218,28 +220,29 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
 
   await form.getByRole("heading", { name: "Fine tuning" }).click();
 
-  // Conflicts are warned about as they are typed; errors block the save and say what to fix.
-  await recovery.getByLabel("CPU use below, %").fill("85");
+  // The thresholds are sliders (ui/Slider, KIN-409), found by their exact name; a value outside the server's range
+  // cannot be set, so conflicts are what is left to check.
+  const range = (where: Locator, name: string) => where.getByRole("slider", { name, exact: true });
+  // Conflicts are warned about as they are set; errors block the save and say what to fix.
+  await range(recovery, "CPU use below").fill("85");
   await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
-  await critical.getByLabel("Available memory below, %").fill("30");
-  await suspend.getByLabel("CPU use above, %").fill("101");
+  await range(critical, "Available memory below").fill("30");
   // An error in the closed part opens it and takes the focus.
   await form.getByRole("heading", { name: "Fine tuning" }).click();
   await expect(suspend).toBeHidden();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(suspend.getByLabel("CPU use above, %")).toBeFocused();
+  await expect(range(critical, "Available memory below")).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
   await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
-  await expect(page.getByText("Percentages go from 0 to 100.")).toBeVisible();
 
-  // A budget larger than the server protects nothing.
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("64");
-  await expect(page.getByText("The budget is larger than the machine: it protects nothing.")).toBeVisible();
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("12");
+  // The budget's scale ends at the machine (16 CPU).
+  const budgetCpu = range(form.getByRole("region", { name: "CI budget" }), "CPU");
+  await expect(budgetCpu).toHaveAttribute("max", "16");
+  await budgetCpu.fill("12");
 
-  await suspend.getByLabel("CPU use above, %").fill("90");
-  await critical.getByLabel("Available memory below, %").fill("5");
-  await recovery.getByLabel("CPU use below, %").fill("50");
+  await range(suspend, "CPU use above").fill("90");
+  await range(critical, "Available memory below").fill("5");
+  await range(recovery, "CPU use below").fill("50");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);

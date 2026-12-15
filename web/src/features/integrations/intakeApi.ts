@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
 import { api } from "../../api/client";
 import type { SecretMeta } from "../../api/types";
 
@@ -101,23 +100,10 @@ function useSettingsMutation<V>(fn: (v: V) => Promise<IntakeSettings>) {
   });
 }
 
-/**
- * KIN-409: a slider may save again before the last save answered. Only the newest save writes the settings into the
- * cache; an older answer that comes later is ignored, and a failed newest save reads the stored value again.
- */
 export function useSavePollInterval() {
-  const qc = useQueryClient();
-  const newest = useRef(0);
-  return useMutation({
-    mutationFn: (pollIntervalSeconds: number) => api<IntakeSettings>("PUT", "/api/integrations/youtrack/intake", { pollIntervalSeconds }),
-    onMutate: () => ({ seq: ++newest.current }),
-    onSuccess: (s, _v, ctx) => {
-      if (ctx?.seq === newest.current) qc.setQueryData(keys.settings, s);
-    },
-    onError: (_e, _v, ctx) => {
-      if (ctx?.seq === newest.current) void qc.invalidateQueries({ queryKey: keys.settings });
-    },
-  });
+  return useSettingsMutation((pollIntervalSeconds: number) =>
+    api<IntakeSettings>("PUT", "/api/integrations/youtrack/intake", { pollIntervalSeconds }),
+  );
 }
 
 export function useSaveWebhookSecret() {

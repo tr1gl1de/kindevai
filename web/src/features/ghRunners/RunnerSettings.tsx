@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { isApiError } from "../../api/client";
@@ -13,6 +13,7 @@ import { numberFormat } from "../../ui/intl";
 import { LimitGauge } from "../../ui/LimitGauge";
 import { useNotify } from "../../ui/notify";
 import { Slider } from "../../ui/Slider";
+import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useNodeBudget, useNodeMetrics } from "../servers/api";
 import { useSetGHRunnerSchedule, useUpdateGHRunner } from "./api";
 import { DEFAULT_DRAIN_MINUTES } from "./deploy";
@@ -242,33 +243,42 @@ function LimitsForm({ r }: { r: GHRunner }) {
   // The node's other runners: what is allocated without this one.
   const others = b && { cpuMillis: Math.max(0, b.allocated.cpuMillis - initial.cpu), memoryBytes: Math.max(0, b.allocated.memoryBytes - initial.memory) };
 
-  async function send(confirmOversubscription: boolean) {
-    setError(undefined);
-    // Only what was changed is sent: an untouched limit is never rounded onto the slider's steps.
-    const changed: GHRunnerUpdate = {};
-    if (draft.cpu !== initial.cpu) changed.cpuMillis = draft.cpu;
-    if (draft.memory !== initial.memory) changed.memoryBytes = draft.memory;
-    if (draft.swap !== initial.swap) changed.swapBytes = draft.swap;
-    if (draft.priority !== initial.priority) changed.priority = draft.priority;
-    if (draft.drain !== initial.drain) changed.drainTimeoutSec = draft.drain;
-    const sent = { ...edit };
-    try {
-      await update.mutateAsync({ ...changed, confirmOversubscription });
-      // What was sent is saved; a field moved again meanwhile keeps its new value.
-      setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f, v]) => sent[f as Field] !== v)));
-      notify(t("ghRunners.settingsSaved", { name: r.name }));
-    } catch (e) {
-      if (isApiError(e, "oversubscribed")) setAskOver(true);
-      else setError(opErrorMessage(t, e));
-    }
-  }
+  // One save at a time (ui/useSaveQueue): a save asked for while one is on its way runs after its answer, with the
+  // values as they are then, so nothing changed meanwhile is lost or sent twice.
+  const enqueue = useSaveQueue();
+  const current = useRef({ initial, edit });
+  useEffect(() => {
+    current.current = { initial, edit };
+  });
+  const send = (confirmOversubscription: boolean) =>
+    enqueue(async () => {
+      setError(undefined);
+      const { initial: base, edit: sent } = current.current;
+      const want: Values = { ...base, ...sent };
+      // Only what was changed is sent: an untouched limit is never rounded onto the slider's steps.
+      const changed: GHRunnerUpdate = {};
+      if (want.cpu !== base.cpu) changed.cpuMillis = want.cpu;
+      if (want.memory !== base.memory) changed.memoryBytes = want.memory;
+      if (want.swap !== base.swap) changed.swapBytes = want.swap;
+      if (want.priority !== base.priority) changed.priority = want.priority;
+      if (want.drain !== base.drain) changed.drainTimeoutSec = want.drain;
+      try {
+        await update.mutateAsync({ ...changed, confirmOversubscription });
+        // What was sent is saved; a field moved again meanwhile keeps its new value.
+        setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f, v]) => sent[f as Field] !== v)));
+        notify(t("ghRunners.settingsSaved", { name: r.name }));
+      } catch (e) {
+        if (isApiError(e, "oversubscribed")) setAskOver(true);
+        else setError(opErrorMessage(t, e));
+      }
+    });
   return (
     <form
       noValidate
       aria-label={t("ghRunners.limitsFormLabel")}
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        void send(false);
+        send(false);
       }}
     >
       <FormAlert message={error} />
@@ -286,7 +296,7 @@ function LimitsForm({ r }: { r: GHRunner }) {
           onCancel={() => setAskOver(false)}
           onConfirm={() => {
             setAskOver(false);
-            void send(true);
+            send(true);
           }}
         />
       )}

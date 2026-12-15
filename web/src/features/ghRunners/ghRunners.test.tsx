@@ -555,11 +555,14 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     serve([idle]);
     let answer = () => {};
     let stored = idle;
+    const bodies: unknown[] = [];
     server.use(
       http.get("/api/ghrunners/g1", () => json(stored)),
-      http.patch("/api/ghrunners/g1", async () => {
-        await new Promise<void>((r) => (answer = r));
-        stored = { ...idle, priority: 70, updatedAt: "2026-12-01T09:01:00Z" };
+      http.patch("/api/ghrunners/g1", async ({ request }) => {
+        const b = (await request.json()) as { priority?: number; drainTimeoutSec?: number };
+        bodies.push(b);
+        if (bodies.length === 1) await new Promise<void>((r) => (answer = r));
+        stored = { ...stored, ...(b.priority !== undefined && { priority: b.priority }), ...(b.drainTimeoutSec !== undefined && { drainTimeoutSec: b.drainTimeoutSec }) };
         return json(stored);
       }),
     );
@@ -572,13 +575,15 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
     await user.clear(exact("Drain timeout"));
+    // The save button shows the save under way, so no second save starts; the change made meanwhile stays unsaved.
     await fill(user, exact("Drain timeout"), "30");
-    await user.tab();
+    await user.keyboard("{Enter}");
     answer();
     await expectStatus("Limits of kdv-build01-a saved.");
+    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
+    expect(within(settings).getByText("Unsaved changes")).toBeInTheDocument();
     expect(exact("Priority")).toHaveValue(70);
     expect(exact("Drain timeout")).toHaveValue(30);
-    expect(within(settings).getByText("Unsaved changes")).toBeInTheDocument();
   });
 
   it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {

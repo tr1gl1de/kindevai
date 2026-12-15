@@ -173,26 +173,32 @@ describe("YouTrack poll interval slider (KIN-409)", () => {
     await waitFor(() => expect(puts).toBe(2));
   });
 
-  it("lets only the newest of overlapping saves decide what the slider shows", async () => {
+  it("saves one value at a time: a move during a save is sent after its answer, and the newest value stays", async () => {
     base();
     let release = () => {};
+    const puts: number[] = [];
+    let stored = settings();
     server.use(
       http.put("/api/integrations/youtrack/intake", async ({ request }) => {
         const b = (await request.json()) as { pollIntervalSeconds: number };
-        // The first save answers last.
+        puts.push(b.pollIntervalSeconds);
         if (b.pollIntervalSeconds === 300) await new Promise<void>((r) => (release = r));
-        return json({ ...settings(), pollIntervalSeconds: b.pollIntervalSeconds });
+        stored = { ...stored, pollIntervalSeconds: b.pollIntervalSeconds };
+        return json(stored);
       }),
+      http.get("/api/integrations/youtrack/intake", () => json(stored)),
     );
     const user = userEvent.setup();
     const { client } = await renderApp("/integrations");
     const poll = await screen.findByRole("slider", { name: "How often YouTrack is asked" });
     await user.click(screen.getByRole("radio", { name: "5 min" }));
+    await waitFor(() => expect(puts).toEqual([300]));
     await user.click(screen.getByRole("radio", { name: "15 min" }));
-    await waitFor(() => expect(poll).toHaveAttribute("aria-valuetext", "15 min"));
-    await expectStatus("Poll interval saved.");
+    expect(poll).toHaveAttribute("aria-valuetext", "15 min");
+    expect(puts).toEqual([300]); // the second waits for the first answer
     release();
-    // The late answer of the older save changes nothing.
+    await waitFor(() => expect(puts).toEqual([300, 900]));
+    await expectStatus("Poll interval saved.");
     await waitFor(() => expect(client.isMutating()).toBe(0));
     expect(poll).toHaveAttribute("aria-valuetext", "15 min");
   });

@@ -9,6 +9,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { Slider } from "../../ui/Slider";
+import { useSaveQueue } from "../../ui/useSaveQueue";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
@@ -116,23 +117,31 @@ function PollInterval({ current }: { current: number }) {
   const [error, setError] = useState<string>();
   const words = (v: number) => formatDuration(v * 1000, i18n.language);
 
-  // Only the newest save speaks: an older one that answers later changes neither the slider nor the notice.
-  const newest = useRef(0);
-  async function commit(v: number) {
-    const seq = ++newest.current;
+  // One save at a time (ui/useSaveQueue): a move made while a save is on its way is sent after its answer, so a late
+  // answer never undoes a newer value.
+  const enqueue = useSaveQueue();
+  const wanted = useRef<number | null>(null);
+  const job = async () => {
+    const v = wanted.current;
+    if (v === null) return;
+    wanted.current = null;
     setError(undefined);
     try {
       await save.mutateAsync(v);
-      if (seq !== newest.current) return;
+      if (wanted.current !== null) return; // a newer value follows
       setDraft((d) => (d === v ? null : d)); // a move made meanwhile stays
       notify(t("intake.pollSaved"));
     } catch (err) {
-      if (seq !== newest.current) return;
-      // The thumb goes back to the stored value, so the same value can be tried again; the error says why.
-      setDraft((d) => (d === v ? null : d));
       setError(isApiError(err, "validation") ? fieldError(t, err.detail) : errorMessage(t, err));
+      // The thumb goes back to the stored value, unless the Owner already chose again; the Slider takes it as
+      // committed, so the same value can be tried again.
+      if (wanted.current === null) setDraft((d) => (d === v ? null : d));
     }
-  }
+  };
+  const commit = (v: number) => {
+    wanted.current = v;
+    enqueue(job);
+  };
 
   return (
     <Slider
@@ -144,7 +153,7 @@ function PollInterval({ current }: { current: number }) {
       defaultValue={POLL_SECONDS.default}
       valueText={words}
       onChange={setDraft}
-      onCommit={(v) => void commit(v)}
+      onCommit={commit}
       presets={POLL_PRESETS.map((v) => ({ value: v, label: words(v) }))}
       hint={t("intake.pollIntervalHint")}
       error={error}

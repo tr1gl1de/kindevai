@@ -1,0 +1,189 @@
+import { useId, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router";
+import { isApiError } from "../../api/client";
+import type { Approval, TaskDetail } from "../../api/types";
+import { ExternalLink } from "../../ui/ExternalLink";
+import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
+import { errorMessage } from "../../ui/errors";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { Skeleton } from "../../ui/Skeleton";
+import { ApprovalDecision } from "../approvals/ApprovalDecision";
+import { useApprovalReview } from "../approvals/useApprovalReview";
+import { useTaskBlockers } from "../blockers/api";
+import { useProjects } from "../projects/queries";
+import { TaskRequest } from "../request/TaskRequest";
+import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
+import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
+import { decidable } from "../tasks/taskActivity";
+import { TaskHeader } from "../tasks/TaskHeader";
+import { WhatWasDone } from "../tasks/WhatWasDone";
+import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
+
+/**
+ * A task in the workbench's centre (KIN-393, variant B's page; owner 15.12.2026: "I don't need to look at code"): first
+ * what is needed from the person — the task's state and next step, and the decision with its risk and answers — then what
+ * was done in plain words, then the plan, the checks and the details, folded. No diff, code, log or test output anywhere:
+ * file names at most as a folded list with a count; the pull request on GitHub is one link away. The conversation with
+ * the agent is the right panel's (KIN-394). The classic page stays at the same address until the shell is switched on.
+ */
+export function TaskDesk({ isOwner }: { isOwner: boolean }) {
+  const { t } = useTranslation();
+  const { id = "" } = useParams();
+  const q = useTask(id);
+  const back = { to: "/tasks", label: t("tasks.back") };
+  if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
+  if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
+    return (
+      <>
+        <PageHeading>{t("tasks.notFound")}</PageHeading>
+        <p>{t("tasks.notFoundText")}</p>
+        <Link to="/tasks">{t("tasks.openList")}</Link>
+      </>
+    );
+  }
+  if (q.isError) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  return <Desk d={q.data} isOwner={isOwner} />;
+}
+
+function Desk({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
+  const { t } = useTranslation();
+  const task = d.task;
+  const projects = useProjects();
+  const approvals = useTaskApprovals(task.id, d.canManage);
+  const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
+  if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
+  const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
+  const decision = decidable(d, approvals.data);
+  // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
+  // point at another request than the one on the screen.
+  const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
+  const unknown = d.canManage && approvals.isError && !approvals.data;
+  return (
+    <div className="stack wb-desk">
+      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain />
+      {unknown && (
+        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
+      )}
+      {decision && <Decision id={decision.id} />}
+      <WhatWasDone d={d} />
+      <TaskRequest d={d} />
+      <Folded title={t("workbench.deskPlan")}>
+        <Plan d={d} />
+      </Folded>
+      <Folded title={t("workbench.deskChecks")}>
+        <Checks d={d} />
+      </Folded>
+      <Folded title={t("tasks.details")}>
+        <dl className="details">
+          <dt>{t("tasks.project")}</dt>
+          <dd>
+            <Link to={tasksPath(task)}>{projectName}</Link>
+          </dd>
+          <dt>{t("tasks.createdAt")}</dt>
+          <dd><RelativeTime iso={task.createdAt} /></dd>
+          <dt>{t("tasks.updatedAt")}</dt>
+          <dd><RelativeTime iso={task.updatedAt} /></dd>
+          <dt>{t("tasks.agentTime")}</dt>
+          <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
+        </dl>
+      </Folded>
+    </div>
+  );
+}
+
+/** The request that waits, as the approval page draws its decision; the evidence is one link away. */
+function Decision({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const { query, review, loading } = useApprovalReview(id);
+  const href = `/approvals/${encodeURIComponent(id)}`;
+  if (loading || query.isPending) return <Skeleton variant="card" />;
+  if (!review) return <ErrorState title={t("workbench.deskDecisionFailed")} message={errorMessage(t, query.error)} onRetry={() => void query.refetch()} />;
+  return (
+    <div className="stack">
+      <ApprovalDecision review={review} onShowChanges={() => document.getElementById(href)?.focus()} />
+      <p>
+        <Link id={href} to={href}>{t("workbench.deskWholeRequest")}</Link>
+      </p>
+    </div>
+  );
+}
+
+/** A folded part, named by its summary: a heading inside a summary is lost to some screen readers. */
+function Folded({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="card" aria-labelledby={id}>
+      <details>
+        <summary id={id} className="wb-fold-title">{title}</summary>
+        {children}
+      </details>
+    </section>
+  );
+}
+
+/** The approved plan in words: its summary and its steps with where each stands. */
+function Plan({ d }: { d: TaskDetail }) {
+  const { t } = useTranslation();
+  if (!d.revision) return <p className="muted">{t("workbench.deskNoPlan")}</p>;
+  const state = new Map((d.execution?.steps ?? []).map((s) => [s.key, s.state]));
+  return (
+    <>
+      {d.revision.summary && <p className="wb-plan-summary">{d.revision.summary}</p>}
+      <ol>
+        {d.revision.steps.map((s) => {
+          const st = state.get(s.key);
+          return (
+            <li key={s.key}>
+              {s.title} {st && <StepStateBadge state={st} />}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+/** What was checked, as results only: tests, the second agent's verdict with a count, CI and the pull requests. */
+function Checks({ d }: { d: TaskDetail }) {
+  const { t } = useTranslation();
+  const steps = (d.execution?.steps ?? []).filter((s) => s.review?.handoff || s.review?.verdict);
+  const prs = (d.pullRequests ?? []).filter((p) => p.current !== false);
+  if (steps.length === 0 && prs.length === 0) return <p className="muted">{t("workbench.deskNoChecks")}</p>;
+  return (
+    <>
+      {steps.length > 0 && (
+        <ul className="plain-list stack">
+          {steps.map((s) => (
+            <li key={s.id} className="row">
+              <strong>{s.title}</strong>
+              {s.review?.handoff && <TestsBadge status={s.review.handoff.testStatus} />}
+              {s.review?.verdict && (
+                <>
+                  <VerdictBadge verdict={s.review.verdict.verdict} />
+                  {s.review.verdict.findings.length > 0 && (
+                    <span className="muted">{t("workbench.deskFindings", { count: s.review.verdict.findings.length })}</span>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {prs.length > 0 && (
+        <ul className="plain-list stack">
+          {prs.map((p) => (
+            <li key={`${p.repository} ${p.branch}`} className="row">
+              {p.url && p.number ? (
+                <ExternalLink href={p.url}>{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
+              ) : (
+                <strong>{p.repository}</strong>
+              )}
+              <PrBadges p={p} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

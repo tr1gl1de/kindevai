@@ -74,6 +74,7 @@ const SettingsPage = page(() => import("../features/settings/SettingsPage"), "Se
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
 // KIN-391: the hybrid shell, behind a development flag until KIN-396; its own chunk, so the first visit does not carry it.
 const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
+const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
@@ -149,7 +150,8 @@ function Gate() {
   // Phones and the Mini App keep the classic shell until KIN-395. Crossing 1024 px with the flag on swaps the shell and so
   // remounts the page: accepted while the workbench is a development flag; KIN-395 keeps one shell. A new person gets
   // their own remembered panels and tabs (key).
-  const Shell = workbench && desktop ? Workbench : AppShell;
+  const ide = workbench && desktop;
+  const Shell = ide ? Workbench : AppShell;
   return (
     <Shell key={me.data.id} me={me.data}>
       <PageMotion id={pageId}>
@@ -165,7 +167,7 @@ function Gate() {
               <Route path="/board" element={<BoardRedirectPage isOwner={me.data.role === "owner"} />} />
               <Route path="/issues/:key" element={<IssuePage me={me.data} />} />
               <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/tasks/:id" element={<TaskPage isOwner={me.data.role === "owner"} />} />
+              <Route path="/tasks/:id" element={ide ? <TaskDesk isOwner={me.data.role === "owner"} /> : <TaskPage isOwner={me.data.role === "owner"} />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

@@ -34,7 +34,10 @@ describe("WhatWasDone (KIN-390)", () => {
     );
     const s = screen.getByRole("region", { name: "What was done" });
     expect(within(s).getByText(/Login now checks the e-mail\./)).toBeInTheDocument();
-    expect(within(s).getByText("2 files: api/a.go, api/b.go")).toBeInTheDocument();
+    // No code: the names only folded under their count.
+    const count = within(s).getByText("2 files");
+    expect(count.closest("summary")).not.toBeNull();
+    expect(within(count.closest("details")!).getByText("api/a.go")).toBeInTheDocument();
     expect(within(s).getByText("Passed")).toBeInTheDocument();
     expect(within(s).getByText("Approved")).toBeInTheDocument();
     expect(within(s).getByRole("link", { name: /Pull request #12/ })).toHaveAttribute("href", pr.url);
@@ -57,10 +60,11 @@ describe("WhatWasDone (KIN-390)", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("lists at most five file names and counts the rest", async () => {
+  it("counts the files the runner did not name", async () => {
     const files = ["a", "b", "c", "d", "e", "f", "g"];
     const r = { ...reviewed!, handoff: { ...reviewed!.handoff!, files, filesTotal: 9 } };
     await renderWithI18n(<WhatWasDone d={detail([step({ review: r, report: "x" })])} />);
-    expect(screen.getByText("9 files: a, b, c, d, e and 4 more")).toBeInTheDocument();
+    expect(screen.getByText("9 files")).toBeInTheDocument();
+    expect(screen.getByText("…and 2 more")).toBeInTheDocument();
   });
 });

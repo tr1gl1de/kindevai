@@ -1,8 +1,35 @@
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../ui/Badge";
 
-/** Files and folders, never shortened: this is what an approval allows. `isNew` marks what the last revision did not have. */
+/**
+ * Files and folders, never shortened: this is what an approval allows. `isNew` marks what the last revision did not have.
+ * Folded under their count (owner, 15.12.2026: no code, file names at most as a folded list with a count); what is new
+ * is counted on the fold too, so it is not missed.
+ */
 export function Paths({ paths, label, isNew }: { paths: string[]; label?: string; isNew?: (path: string) => boolean }) {
+  const { t } = useTranslation();
+  if (paths.length === 0) return null;
+  if (paths.length === 1 && paths[0] === ".") {
+    return (
+      <p>
+        <strong>{t("approvals.wholeRepository")}</strong>
+        {isNew?.(".") && <> <Badge tone="info">{t("approvals.newPath")}</Badge></>}
+      </p>
+    );
+  }
+  const fresh = isNew ? paths.filter(isNew).length : 0;
+  return (
+    <details className="paths-fold">
+      <summary>
+        {t("approvals.pathsCount", { count: paths.length })}
+        {fresh > 0 && <> <Badge tone="info">{t("approvals.newPaths", { count: fresh })}</Badge></>}
+      </summary>
+      <List paths={paths} label={label} isNew={isNew} />
+    </details>
+  );
+}
+
+function List({ paths, label, isNew }: { paths: string[]; label?: string; isNew?: (path: string) => boolean }) {
   const { t } = useTranslation();
   return (
     <ul className="paths" aria-label={label}>

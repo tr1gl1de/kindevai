@@ -241,3 +241,12 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+
+/* KIN-393: the task in the centre. */
+.wb-fold-title {
+  font-weight: 700;
+}
+.wb-plan-summary {
+  white-space: pre-line;
+  max-width: 75ch;
+}

@@ -203,6 +203,7 @@
 }
 .wb-group-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
   margin: 0 0 var(--space-8);
@@ -275,4 +276,8 @@
 }
 .wb-desk > * {
   margin-block: 0;
+}
+/* The count stays one piece after the name ("3 дела"), never a column of its own. */
+.wb-group-title > .muted {
+  white-space: nowrap;
 }

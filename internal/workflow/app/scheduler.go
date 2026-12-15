@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -594,7 +595,8 @@ func executionEqual(a, b domain.Execution) bool {
 			x.PinnedRunner != y.PinnedRunner || x.TestCommand != y.TestCommand || x.AttemptBase != y.AttemptBase ||
 			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback || x.ConflictRound != y.ConflictRound ||
 			x.Resolving != y.Resolving || x.ResolveFrom != y.ResolveFrom || !slices.Equal(x.Conflicts, y.Conflicts) ||
-			x.ConflictStop != y.ConflictStop || x.ConflictAllowed != y.ConflictAllowed || x.ConflictBeyond != y.ConflictBeyond {
+			x.ConflictStop != y.ConflictStop || x.ConflictAllowed != y.ConflictAllowed || x.ConflictBeyond != y.ConflictBeyond ||
+			!reflect.DeepEqual(x.Resolved, y.Resolved) {
 			return false
 		}
 	}

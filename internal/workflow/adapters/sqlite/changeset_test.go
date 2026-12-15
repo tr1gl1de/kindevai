@@ -78,6 +78,7 @@ func TestConflictResolutionStateIsStored(t *testing.T) {
 	st := e.StepByKey("backend")
 	st.ConflictRound, st.Resolving, st.ResolveFrom, st.Conflicts = 2, true, 3, []string{"api/x.go", "api/y.go"}
 	st.ConflictStop, st.ConflictAllowed, st.ConflictBeyond = domain.ConflictStopTooLarge, true, true
+	st.Resolved = &domain.ResolvedWork{Summary: "kept both", Tests: domain.TestsPassed, Approved: true}
 	st.Attempts = append(st.Attempts, domain.Attempt{Number: 1, RunnerID: "r1", Fence: 1, State: domain.AttemptFailed,
 		StartedAt: t0, MergedInto: "dev2", Unresolved: []string{"api/x.go"}})
 	if err := repo.SaveExecution(ctx, &e); err != nil {
@@ -89,7 +90,7 @@ func TestConflictResolutionStateIsStored(t *testing.T) {
 	}
 	s := got.Step(st.ID)
 	if s.ConflictRound != 2 || !s.Resolving || s.ResolveFrom != 3 || len(s.Conflicts) != 2 || s.ConflictStop != domain.ConflictStopTooLarge ||
-		!s.ConflictAllowed || !s.ConflictBeyond || len(s.Attempts) != 1 || s.Attempts[0].MergedInto != "dev2" ||
+		!s.ConflictAllowed || !s.ConflictBeyond || s.Resolved == nil || *s.Resolved != *st.Resolved || len(s.Attempts) != 1 || s.Attempts[0].MergedInto != "dev2" ||
 		len(s.Attempts[0].Unresolved) != 1 {
 		t.Fatalf("step %+v", s)
 	}

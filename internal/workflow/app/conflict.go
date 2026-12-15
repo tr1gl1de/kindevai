@@ -53,7 +53,8 @@ type ResolutionRequest struct {
 }
 
 // IntegrationMoved takes a push to repository's branch (a GitHub webhook, in the inbox transaction): every open,
-// unmerged pull request into that branch of a VERIFYING task gets one conflict check.
+// unmerged pull request into that branch of a VERIFYING task gets one conflict check (of the first reconcileBatch such
+// pull requests of the installation; a conflict of any other is still found by its merge gate).
 func (s *Service) IntegrationMoved(ctx context.Context, repository, branch, headSHA, delivery string) error {
 	if s.ChangeSets == nil || s.Outbox == nil || branch == "" || domain.IsProtectedBranch(branch) {
 		return nil

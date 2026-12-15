@@ -342,3 +342,40 @@ func TestAResolutionWaitsForARunnerThatMerges(t *testing.T) {
 	}
 	_ = task
 }
+
+// KIN-389 (review): a CI fix round after a resolution does not hide the resolution from the merge gate: the merge
+// still waits for the Owner's approval of it.
+func TestACIFixAfterAResolutionStillNeedsItsApproval(t *testing.T) {
+	t.Parallel()
+	e := newConflictEnv()
+	task, a := e.conflicting(t)
+	e.ciEvent(t, a, "d1")
+	e.resolveRound(t, task, oneConflict, "dev2", nil)
+	e.ci.mu.Lock()
+	e.ci.mergeErr, e.ci.check = nil, PullRequestCheck{}
+	e.ci.mu.Unlock()
+	e.gate.change(func(g *fakeGate) { g.holdResolutions = true })
+	e.reviewAndPublish(t, task, a, "m1")
+	e.ci.set("m1", CIStatus{State: domain.CIFailed, Detail: "test (failure)"})
+	e.ciEvent(t, e.artifact(t, task.ID), "red")
+	fixed := domain.WorkChanges{BaseSHA: "dev2", HeadSHA: "m2", Files: []string{"src/a.go"}, Total: 1}
+	for _, answer := range []string{`{"summary":"fixed"}`, approve} {
+		e.schedule(t)
+		e.disp.takeAssigned()
+		runAssigned(t, e.schedEnv, task.ID, "only", "r1", answer, nil, fixed)
+	}
+	e.schedule(t)
+	pub := e.disp.takeAssigned()
+	if err := e.push(t, pub[0], domain.Push{Repository: "api", Branch: a.Branch, HeadSHA: "m2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.drain(t); err != nil {
+		t.Fatal(err)
+	}
+	e.ci.set("m2", CIStatus{State: domain.CIPassed})
+	e.ciEvent(t, e.artifact(t, task.ID), "green")
+	got := e.artifact(t, task.ID)
+	if got.Merge != domain.MergeWaiting || !strings.Contains(got.MergeError, "Owner's approval") || len(e.ci.merged()) != 1 {
+		t.Fatalf("artifact %+v merges %d", got, len(e.ci.merged()))
+	}
+}

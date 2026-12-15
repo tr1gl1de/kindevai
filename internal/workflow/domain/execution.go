@@ -206,6 +206,8 @@ type Step struct {
 	ConflictStop    string
 	ConflictAllowed bool
 	ConflictBeyond  bool
+	// Resolved is the latest published resolution's account (nil before one, or while a round runs).
+	Resolved *ResolvedWork
 }
 
 // WaitingForNetwork is what the UI shows as WAITING_FOR_NETWORK.
@@ -315,6 +317,7 @@ func (e Execution) Clone() Execution {
 		}
 		s.WaitUntil = clonePtr(s.WaitUntil)
 		s.Conflicts = slices.Clone(s.Conflicts)
+		s.Resolved = clonePtr(s.Resolved)
 		s.Attempts = slices.Clone(s.Attempts)
 		for j, a := range s.Attempts {
 			s.Attempts[j].Tests = clonePtr(a.Tests)

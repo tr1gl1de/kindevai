@@ -106,7 +106,9 @@ func (e *Execution) finishPublish(s *Step, now time.Time, maxAttempts int) bool 
 		return false
 	}
 	s.finishAttempt(AttemptSucceeded, "", now)
-	s.Resolving = false // KIN-389: a conflict resolution round ends with its push
+	if s.Resolving { // KIN-389: a conflict resolution round ends with its push
+		s.Resolving, s.Resolved = false, s.resolvedWork()
+	}
 	return true
 }
 

@@ -74,7 +74,7 @@ func (e *Execution) ReopenForConflict(stepID string, now time.Time) error {
 	}
 	s.ConflictRound++
 	s.Resolving, s.ConflictBeyond, s.ConflictAllowed = true, s.ConflictAllowed, false
-	s.Conflicts, s.ConflictStop, s.ResolveFrom = nil, "", s.AttemptBase
+	s.Conflicts, s.ConflictStop, s.ResolveFrom, s.Resolved = nil, "", s.AttemptBase, nil
 	s.Phase, s.Round, s.AttemptBase, s.RunnerID, s.Reason = PhaseImplement, 0, len(s.Attempts), "", ""
 	s.move(StepReady)
 	e.State, e.Reason, e.FinishedAt = ExecutionRunning, "", nil
@@ -279,12 +279,18 @@ type Resolution struct {
 // maxResolutionSummary bounds the agent's account of a resolution (runes).
 const maxResolutionSummary = 600
 
-// LastResolution is the step's published conflict resolution, if it published one.
-func (s *Step) LastResolution() (Resolution, bool) {
-	if s.ConflictRound == 0 || s.Resolving || s.ConflictStop != "" {
-		return Resolution{}, false
-	}
-	r := Resolution{StepID: s.ID, StepKey: s.Key, Round: s.ConflictRound, Files: slices.Clone(s.Conflicts), Beyond: s.ConflictBeyond}
+// ResolvedWork is what a step's published conflict resolution was, recorded when its round ends with the push: the
+// agent's account in plain words, the runner's test evidence and the review's verdict. Kept on the step, so a later CI
+// fix round (which resets the attempt window) never hides the resolution from the merge gate.
+type ResolvedWork struct {
+	Summary  string `json:"summary,omitempty"`
+	Tests    string `json:"tests,omitempty"`
+	Approved bool   `json:"approved,omitempty"`
+}
+
+// resolvedWork reads the round's resolution from the step's current attempts (at the end of the round).
+func (s *Step) resolvedWork() *ResolvedWork {
+	r := &ResolvedWork{}
 	for i := len(s.Attempts) - 1; i >= s.AttemptBase && i >= 0; i-- {
 		a := s.Attempts[i]
 		if a.Role == StepRoleImplementer && a.State == AttemptSucceeded && a.MergedInto != "" {
@@ -296,10 +302,16 @@ func (s *Step) LastResolution() (Resolution, bool) {
 	if _, v, ok := s.LastReview(); ok {
 		r.Approved = v.Verdict == VerdictApprove
 	}
-	if r.Summary == "" && r.Tests == "" {
-		return Resolution{}, false // the round's attempts are not the step's current ones (a later round reset them)
+	return r
+}
+
+// LastResolution is the step's published conflict resolution, if it published one (its latest round).
+func (s *Step) LastResolution() (Resolution, bool) {
+	if s.ConflictRound == 0 || s.Resolving || s.ConflictStop != "" || s.Resolved == nil {
+		return Resolution{}, false
 	}
-	return r, true
+	return Resolution{StepID: s.ID, StepKey: s.Key, Round: s.ConflictRound, Files: slices.Clone(s.Conflicts),
+		Beyond: s.ConflictBeyond, Summary: s.Resolved.Summary, Tests: s.Resolved.Tests, Approved: s.Resolved.Approved}, true
 }
 
 func cutRunes(s string, n int) string {

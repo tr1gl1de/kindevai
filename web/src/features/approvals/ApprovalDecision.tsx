@@ -23,7 +23,7 @@ import type { Review } from "./useApprovalReview";
 import "./approvals.css"; // it stands outside the approval page too (the workbench's desk, KIN-393)
 
 /** What is asked: to run a plan, to accept files beyond it, to merge its result, or to merge a conflict resolution (KIN-389). */
-const subject = (a: Approval) =>
+export const subject = (a: Approval) =>
   a.reason === "scope_exceeded" ? "scope" : a.reason === "conflict_resolved" ? "resolution" : a.scope === "execute" ? "plan" : "merge";
 
 /**

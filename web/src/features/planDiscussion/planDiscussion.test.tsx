@@ -410,6 +410,12 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     const { container } = await renderApp("/agents");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    // KIN-408 follow-up (KIN-279 page height): the values in one line, the sliders on demand.
+    expect(within(section).getByText("Characters per message: 4,000 chars · Messages per task: 20 msg · Messages per hour per person: 30 msg · Answer timeout: 11 min")).toBeInTheDocument();
+    const fold = within(section).getByText("Change the limits").closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    await user.click(within(section).getByText("Change the limits"));
+    expect(fold).toHaveAttribute("open");
     const chars = within(section).getByRole("slider", { name: "Characters per message" });
     expect(chars).toHaveAttribute("min", "1");
     expect(chars).toHaveAttribute("max", "8000");

@@ -4584,6 +4584,7 @@ export const en = {
     rangeError: "Enter a whole number between {{min}} and {{max}}.",
     refreshFailed: "Could not refresh the discussion. It retries by itself; what you typed is kept.",
     limitsSaved: "Plan discussion limits saved.",
+    limitsChange: "Change the limits",
     status: { PENDING: "Waiting for a machine", DELIVERED: "AI is answering", ANSWERED: "Answered", FAILED: "No answer" },
     limits: {
       message_too_long: "The message is longer than {{limit}} characters.",

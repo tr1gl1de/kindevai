@@ -1,32 +1,30 @@
 import { useEffect } from "react";
 import { useLocation } from "react-router";
-import { useMockControls } from "../demo/api";
 
-// KIN-391: the hybrid shell (KIN-372) stays behind a development flag until it has passed the browser walk (KIN-396).
-// `?shell=ide` turns it on in this browser, `?shell=classic` off. A production build ignores it unless it serves the demo.
+// KIN-396: the hybrid shell (KIN-372) is the shell. `?shell=classic` keeps the old frame in this browser while it is still
+// there (to compare, or if something is missing), `?shell=ide` comes back.
 const KEY = "kindevai.shell";
 
-function stored(): boolean {
+function classic(): boolean {
   try {
-    return localStorage.getItem(KEY) === "ide";
+    return localStorage.getItem(KEY) === "classic";
   } catch {
-    return false; // storage blocked: the classic shell
+    return false; // storage blocked: the hybrid
   }
 }
 
-/** Whether to show the workbench: chosen in this browser, in a development build or the demo. */
+/** Whether to show the hybrid shell: always, unless this browser chose the classic frame. */
 export function useWorkbenchFlag(): boolean {
-  const allowed = useMockControls();
   const { search } = useLocation();
   const asked = new URLSearchParams(search).get("shell");
   useEffect(() => {
     if (asked !== "ide" && asked !== "classic") return;
     try {
-      if (asked === "ide") localStorage.setItem(KEY, "ide");
+      if (asked === "classic") localStorage.setItem(KEY, "classic");
       else localStorage.removeItem(KEY);
     } catch {
       // storage blocked: the choice lasts while the address carries it
     }
   }, [asked]);
-  return allowed && (asked === "ide" || (asked !== "classic" && stored()));
+  return asked === "ide" || (asked !== "classic" && !classic());
 }

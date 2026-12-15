@@ -93,10 +93,10 @@ describe("task desk (KIN-393)", () => {
     expect(within(checks).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
   });
 
-  it("keeps the classic task page without the flag", async () => {
+  it("keeps the classic task page for a browser that chose the classic frame", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.removeItem("kindevai.shell");
+    localStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("tablist")).toBeInTheDocument();
   });

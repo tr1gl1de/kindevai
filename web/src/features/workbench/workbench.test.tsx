@@ -34,15 +34,15 @@ describe("workbench (KIN-391)", () => {
     vi.mocked(devBuild).mockReturnValue(true);
   });
 
-  it("is off by default: the classic shell", async () => {
+  it("is the classic frame only when this browser chose it", async () => {
     restore = stubViewport(1440);
     signedIn();
-    await renderApp("/");
+    await renderApp("/?shell=classic");
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
 
-  it("turns on with ?shell=ide in a development build and stays on, with rail, panels, tabs and status line", async () => {
+  it("comes back with ?shell=ide, with rail, panels, tabs and status line", async () => {
     restore = stubViewport(1440);
     signedIn();
     const { container } = await renderApp("/?shell=ide");
@@ -52,18 +52,17 @@ describe("workbench (KIN-391)", () => {
     expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
-    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
     await expectAccessible(container);
   });
 
-  it("is ignored by a production build that does not serve the demo", async () => {
+  it("is on by default, also in a production build", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
-    localStorage.setItem("kindevai.shell", "ide");
+    localStorage.removeItem("kindevai.shell");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
-    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
   });
 
   it("keeps the classic shell on phones", async () => {

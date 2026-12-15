@@ -9,7 +9,7 @@ import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
-import { limitHit } from "../planDiscussion/api";
+import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { useAgentNotes, usePostAgentNote, type AgentNote } from "./notesApi";
@@ -43,6 +43,9 @@ export function TaskTalk({ taskId, userId }: { taskId: string; userId: string })
 function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
   const working = WORKING.includes(d.task.state);
+  // The plan chat stands while the plan may change, and after only when somebody wrote in it: an empty closed chat is noise.
+  const planOpen = d.task.state === "READY" || d.task.state === "AWAITING_APPROVAL";
+  const chat = useDiscussion(d.task.id, !!d.revision && !planOpen);
   const running = (d.execution?.steps ?? []).flatMap((s) => {
     const a = s.attempts.at(-1);
     return a && a.state === "RUNNING" ? [{ s, a }] : [];
@@ -50,14 +53,16 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   return (
     <>
       {!d.revision && !working && <p className="muted">{t("workbench.talkNoPlan")}</p>}
-      {d.revision && <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} />}
+      {d.revision && (planOpen || (chat.data?.messages.length ?? 0) > 0) && (
+        <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} />
+      )}
       {running.map(({ s, a }) => (
         <div key={`${s.id}/${a.fence}`} className="stack">
           <p className="muted small">{t("workbench.talkNow", { step: s.title })}</p>
           <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
         </div>
       ))}
-      <Notes taskId={d.task.id} working={working} userId={userId} quiet={!d.revision && running.length === 0} />
+      <Notes taskId={d.task.id} working={working} userId={userId} quiet={!planOpen && (chat.data?.messages.length ?? 0) === 0 && running.length === 0} />
     </>
   );
 }

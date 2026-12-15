@@ -267,3 +267,11 @@
 .wb-desk .task-now {
   max-width: 75ch;
 }
+
+/* The desk's parts stand at one even distance; their own page margins do not add up. */
+.wb-desk {
+  gap: var(--space-24);
+}
+.wb-desk > * {
+  margin-block: 0;
+}

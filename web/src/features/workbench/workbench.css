@@ -305,7 +305,7 @@
 /* On its own screen (a phone, the Mini App) the field stays at the bottom, above the tab bar, as in a messenger. */
 .wb-talk-screen form {
   position: sticky;
-  bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom) + var(--space-8));
   z-index: var(--z-raised);
   padding-block: var(--space-8);
   border-top: 1px solid var(--border);

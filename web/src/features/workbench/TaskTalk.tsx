@@ -123,7 +123,7 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {running.map(({ s, a }) => (
         <div key={`${s.id}/${a.fence}`} className="stack">
-          <p className="row">
+          <p className="line">
             <Icon of={agentIcon} size={16} />
             <span>{t("workbench.talkWorkingOn", { step: s.title })}</span>
           </p>

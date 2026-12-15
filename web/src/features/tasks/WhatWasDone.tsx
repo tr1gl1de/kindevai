@@ -82,7 +82,7 @@ function DoneStep({ s, pr, several }: { s: Step; pr?: PullRequest; several: bool
             <>
               <dt>{t("tasks.doneChange")}</dt>
               <dd>
-                <ExternalLink href={pr.url!}>{t("tasks.donePullRequest", { n: pr.number!, repository: pr.repository })}</ExternalLink>
+                <ExternalLink href={pr.url!} className="touch-link">{t("tasks.donePullRequest", { n: pr.number!, repository: pr.repository })}</ExternalLink>
               </dd>
             </>
           )}

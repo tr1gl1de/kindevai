@@ -1,7 +1,8 @@
 // KIN-156: the shared design-system components (Brand System v1.0). Each variant renders the shared classes the
 // stylesheet styles, works with the keyboard and passes axe.
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
@@ -12,6 +13,7 @@ import { Card, Section } from "./Card";
 import { DataTable, type Column } from "./DataTable";
 import { DescriptionList } from "./DescriptionList";
 import { SelectField, TextAreaField, TextField } from "./Field";
+import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 import { Tabs } from "./Tabs";
 import { Toolbar } from "./Toolbar";
@@ -470,6 +472,8 @@ describe("Tabs", () => {
     const [general, runners, danger] = within(list).getAllByRole("tab");
     expect(general).toHaveAttribute("aria-selected", "true");
     expect(runners).toHaveAttribute("tabindex", "-1");
+    expect(runners).not.toHaveAttribute("aria-controls"); // its panel is not rendered
+    expect(general).toHaveAttribute("aria-controls", screen.getByRole("tabpanel").id);
     expect(screen.getByRole("tabpanel", { name: "General" })).toHaveTextContent("General settings");
     await expectAccessible(container);
 
@@ -498,6 +502,35 @@ describe("Tabs", () => {
     expect(onSelect).toHaveBeenCalledWith("danger", "pointer");
     await userEvent.setup().keyboard("{ArrowLeft}");
     expect(onSelect).toHaveBeenLastCalledWith("general", "keyboard");
+  });
+
+  it("selects on a click without a press, as screen readers and voice control send it (KIN-432 review)", async () => {
+    const onSelect = vi.fn<(id: string, via: "pointer" | "keyboard") => void>();
+    await renderWithI18n(<Tabs label="Project settings" tabs={tabs} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Danger zone" }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("danger", "pointer");
+    expect(screen.getByRole("tab", { name: "Danger zone" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it.each(["{Enter}", " "])("asks once for %s, also on the tab already selected (KIN-160: the page moves the focus into it)", async (key) => {
+    const onSelect = vi.fn<(id: string, via: "pointer" | "keyboard") => void>();
+    await renderWithI18n(<Tabs label="Project settings" tabs={tabs} selected="runners" onSelect={onSelect} />);
+    screen.getByRole("tab", { name: "Danger zone" }).focus();
+    await userEvent.setup().keyboard(key);
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith("danger", "pointer");
+    screen.getByRole("tab", { name: "Runners" }).focus();
+    await userEvent.setup().keyboard(key);
+    expect(onSelect).toHaveBeenLastCalledWith("runners", "pointer");
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks the owner once per click, also when the owner holds the change back (KIN-432)", async () => {
+    const onSelect = vi.fn<(id: string, via: "pointer" | "keyboard") => void>();
+    await renderWithI18n(<Tabs label="Project settings" tabs={tabs} selected="runners" onSelect={onSelect} />);
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Danger zone" }));
+    expect(onSelect).toHaveBeenCalledOnce(); // e.g. one "unsaved changes" question, not two
+    expect(screen.getByRole("tab", { name: "Runners" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tabpanel", { name: "Runners" })).toBeInTheDocument();
   });
 });
 
@@ -631,6 +664,63 @@ describe("Menu", () => {
       await user.click(screen.getByRole("button", { name: "Elsewhere" }));
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("opens inside the dialog it is in, so the modal dialog does not cover or disable it (KIN-432)", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn<() => void>();
+    await renderWithI18n(
+      <Dialog title="Repository" onClose={onClose}>
+        <Menu label="Actions for repo" items={[{ id: "remove", label: "Remove", onSelect: () => {} }]} />
+      </Dialog>,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions for repo" }));
+    const menu = screen.getByRole("menu", { name: "Actions for repo" });
+    expect(menu.closest("dialog")).toBe(screen.getByRole("dialog", { name: "Repository" }));
+    expect(screen.getByRole("menuitem", { name: "Remove" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled(); // Escape closed only the menu
+    expect(screen.getByRole("button", { name: "Actions for repo" })).toHaveFocus();
+  });
+
+  it("leaves the focus where the chosen action put it, e.g. a rename field (KIN-432 review)", async () => {
+    const user = userEvent.setup();
+    const Rename = () => {
+      const [editing, setEditing] = useState(false);
+      return (
+        <>
+          <Menu label="Actions for notes" items={[{ id: "rename", label: "Rename", onSelect: () => setEditing(true) }]} />
+          {editing && <input aria-label="New name" ref={(el) => el?.focus()} />}
+        </>
+      );
+    };
+    await renderWithI18n(<Rename />);
+    await user.click(screen.getByRole("button", { name: "Actions for notes" }));
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // Radix gives the focus back in a zero timeout after the menu unmounts: let that tick run.
+    await act(() => new Promise<void>((done) => setTimeout(done, 0)));
+    expect(screen.getByRole("textbox", { name: "New name" })).toHaveFocus();
+  });
+
+  it.each(["scroll", "resize"])("closes when the page %ss, as it would leave the button behind (KIN-156)", async (kind) => {
+    const { user } = await setup();
+    await user.click(screen.getByRole("button", { name: "Actions for alice" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    // Scrolling the menu's own list keeps it open.
+    act(() => void screen.getByRole("menu").dispatchEvent(new Event("scroll")));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    act(() => void (kind === "scroll" ? document : window).dispatchEvent(new Event(kind)));
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("adds no <style> element: the CSP (default-src 'self') would refuse it (KIN-432)", async () => {
+    const { user } = await setup();
+    const before = document.querySelectorAll("style").length;
+    await user.click(screen.getByRole("button", { name: "Actions for alice" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(document.querySelectorAll("style")).toHaveLength(before);
   });
 });
 

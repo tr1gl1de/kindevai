@@ -18,6 +18,7 @@ import { LimitGauge } from "../ui/LimitGauge";
 import { Menu } from "../ui/Menu";
 import { Meter } from "../ui/Meter";
 import { PathChips } from "../ui/PathChips";
+import { Popover } from "../ui/Popover";
 import { useNotify } from "../ui/notify";
 import { Segmented } from "../ui/Segmented";
 import { StatTile, StatTiles } from "../ui/StatTile";
@@ -174,6 +175,13 @@ export function Molecules({ s }: { s: Strings }) {
         <Part name="Menu">
           <Specimen label={s.play}>
             <Menu label={s.more} items={[{ id: "r", label: s.refresh, onSelect: nothing }, { id: "c", label: s.copy, onSelect: nothing, disabled: true }, { id: "d", label: s.remove, onSelect: nothing, danger: true }]} />
+          </Specimen>
+        </Part>
+        <Part name="Popover">
+          <Specimen label={s.play}>
+            <Popover label={s.columns} trigger={<Button>{s.columns}</Button>}>
+              <Button>{s.showAll}</Button>
+            </Popover>
           </Specimen>
         </Part>
         <Part name="Toolbar">

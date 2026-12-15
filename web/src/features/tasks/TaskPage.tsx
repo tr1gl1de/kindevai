@@ -23,6 +23,7 @@ import { DocsSection, PublicationStatus } from "./YouTrackSync";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
+import { WhatWasDone } from "./WhatWasDone";
 import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -116,6 +117,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       )}
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
+      <WhatWasDone d={d} />
       <Tabs
         label={t("taskPage.sections")}
         selected={tab}

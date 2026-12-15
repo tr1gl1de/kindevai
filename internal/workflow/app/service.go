@@ -654,6 +654,15 @@ func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domai
 		kind = EventFailed
 	}
 	ev := TaskEvent{Kind: kind, Seq: versionSeq(t)}
+	if kind != EventFailed { // KIN-390: what was done, in the agent's words for the person
+		e, err := s.Repo.LatestExecution(ctx, t.ID)
+		switch {
+		case err == nil:
+			ev.Summary = e.HumanSummary()
+		case !errors.Is(err, domain.ErrNotFound):
+			return err
+		}
+	}
 	if kind == EventMerged && s.Integrate != nil { // KIN-291: the one message about the task says what nobody approved
 		var err error
 		if ev.Auto, err = s.Integrate.AutoActions(ctx, t.ID); err != nil {

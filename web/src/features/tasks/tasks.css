@@ -346,3 +346,13 @@ td.ws-path {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* KIN-390: the agents' words for the person, line breaks kept, a readable measure (ux.md: 75 characters). */
+.what-was-done .report {
+  white-space: pre-line;
+  max-width: 75ch;
+}
+
+.done-steps > li + li {
+  margin-top: var(--space-4);
+}

@@ -19,8 +19,9 @@ export function PathChips({ items, label, chip }: { items: string[]; label: stri
   return (
     <div className="row chips">
       <ul className="tags chips-list" aria-label={label}>
-        {shown.map((x) => (
-          <li key={x}>{chip ? chip(x) : <Chip code>{x}</Chip>}</li>
+        {shown.map((x, i) => (
+          // The agent may name one path twice: the position keeps the keys apart.
+          <li key={`${i}:${x}`}>{chip ? chip(x) : <Chip code>{x}</Chip>}</li>
         ))}
       </ul>
       {folds && (

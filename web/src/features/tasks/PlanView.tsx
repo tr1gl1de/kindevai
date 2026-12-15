@@ -108,8 +108,9 @@ export function PlanView({ plan, header = true, level = 3 }: { plan: PlanViewDat
                 <dt>{t(`tasks.impact_${k}`)}</dt>
                 <dd>
                   <ul>
-                    {plan[k].map((x) => (
-                      <li key={x}>
+                    {plan[k].map((x, i) => (
+                      // The agent may repeat an item: the position keeps the keys apart.
+                      <li key={`${i}:${x}`}>
                         <Markdown inline text={x} />
                       </li>
                     ))}
@@ -124,9 +125,12 @@ export function PlanView({ plan, header = true, level = 3 }: { plan: PlanViewDat
   );
 }
 
-/** The numbers of the steps this one waits for, in order; a step the plan lacks keeps its key. */
-const afterNumbers = (s: PlanStep, number: Map<string, number>) =>
-  s.dependsOn.map((d) => number.get(d) ?? d).sort((a, b) => (typeof a === "number" && typeof b === "number" ? a - b : 0));
+/** The numbers of the steps this one waits for, in order; a step the plan lacks keeps its key and comes after them. */
+export const afterNumbers = (s: PlanStep, number: Map<string, number>): (number | string)[] => {
+  const known = s.dependsOn.flatMap((d) => (number.has(d) ? [number.get(d)!] : [])).sort((a, b) => a - b);
+  const unknown = s.dependsOn.filter((d) => !number.has(d)).sort();
+  return [...known, ...unknown];
+};
 
 function facts(t: TFunction, s: PlanStep, after: (number | string)[]) {
   return [

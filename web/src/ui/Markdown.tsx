@@ -87,6 +87,13 @@ const INLINE: Components = {
 const PLUGINS = [remarkGfm];
 
 /**
+ * A one-line text that begins like a list ("1. Add X", "2) Then", "- note") is a title, not a list: its marker is
+ * escaped so the number or dash stays (a list in inline mode would lose it).
+ */
+export const escapeListStart = (text: string) =>
+  text.replace(/^( {0,3})(\d{1,9})([.)])(?=[ \t]|$)/gm, "$1$2\\$3").replace(/^( {0,3})([-*+])(?=[ \t]|$)/gm, "$1\\$2");
+
+/**
  * Untrusted Markdown in the brand's type (styles/markdown.css). `inline`: a one-line text (a step's title, an item of a
  * list) keeps its emphasis, code and links but no blocks. `fold`: fenced blocks of these languages are folded under the
  * given label (the plan's JSON in a chat answer: no raw JSON in the owner's view).
@@ -94,7 +101,7 @@ const PLUGINS = [remarkGfm];
 export function Markdown({ text, inline, fold }: { text: string; inline?: boolean; fold?: Record<string, string> }) {
   const body = (
     <ReactMarkdown remarkPlugins={PLUGINS} urlTransform={safeUrl} components={inline ? INLINE : blockComponents(fold)}>
-      {text}
+      {inline ? escapeListStart(text) : text}
     </ReactMarkdown>
   );
   return inline ? <span className="md md-inline">{body}</span> : <div className="md">{body}</div>;

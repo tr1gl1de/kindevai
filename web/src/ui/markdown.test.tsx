@@ -90,6 +90,23 @@ describe("Markdown", () => {
     expect(screen.getByText("api").tagName).toBe("CODE");
   });
 
+  it("keeps a leading number or dash of a one-line text (review: \"1. Add X\" is a title, not a list)", async () => {
+    const { container } = await renderWithI18n(
+      <>
+        <Markdown inline text="1. Add **X**" />
+        <Markdown inline text="2) Then Y" />
+        <Markdown inline text="- not a bullet" />
+        <Markdown inline text="+ plus" />
+      </>,
+    );
+    expect(container.querySelector("ol, ul")).toBeNull();
+    expect(container).toHaveTextContent("1. Add X");
+    expect(screen.getByText("X").tagName).toBe("STRONG");
+    expect(container).toHaveTextContent("2) Then Y");
+    expect(container).toHaveTextContent("- not a bullet");
+    expect(container).toHaveTextContent("+ plus");
+  });
+
   it("folds code blocks of a named language under their label", async () => {
     await renderWithI18n(<Markdown text={"Done.\n\n```json\n{\"summary\":\"x\"}\n```\n\n```sh\nmake test\n```"} fold={{ json: "Plan as JSON" }} />);
     const fold = screen.getByText("Plan as JSON").closest("details");

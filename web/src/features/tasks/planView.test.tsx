@@ -1,7 +1,7 @@
 // KIN-406: the readable plan, as the task page and the approval screen show it.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../../test/render";
 import { PlanView, orderSteps, type PlanViewData } from "./PlanView";
 
@@ -103,6 +103,27 @@ describe("PlanView", () => {
     expect(screen.getByText(/После шагов 1, 2/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Что ещё меняется" })).toBeInTheDocument();
     await expectAccessible(container);
+  });
+});
+
+describe("review fixes", () => {
+  it("lists the steps waited for with numbers first, in order, then keys the plan lacks", async () => {
+    const s = (key: string, dependsOn: string[] = []) => ({ key, title: key, repository: "r", scope: [], dependsOn, capabilities: [] });
+    await renderWithI18n(<PlanView plan={{ ...plan, steps: [s("a"), s("b"), s("c", ["zeta", "b", "alpha", "a"])] }} />);
+    expect(screen.getByText(/After steps 1, 2, alpha, zeta/)).toBeInTheDocument();
+  });
+
+  it("shows the same item twice without a duplicate key warning", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const twice = { ...plan, tests: ["go test ./...", "go test ./..."], steps: [{ ...plan.steps[2]!, scope: ["a.go", "a.go"] }] };
+      await renderWithI18n(<PlanView plan={twice} />);
+      expect(screen.getAllByText("go test ./...")).toHaveLength(2);
+      expect(screen.getAllByText("a.go")).toHaveLength(2);
+      expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

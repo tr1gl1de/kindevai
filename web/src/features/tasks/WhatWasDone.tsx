@@ -4,6 +4,7 @@ import type { PullRequest, Step, TaskDetail } from "../../api/types";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { StepStateBadge } from "./badges";
 import { TestsBadge, VerdictBadge } from "./workBadges";
+import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 
 /**

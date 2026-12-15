@@ -122,4 +122,16 @@ describe("task desk (KIN-393)", () => {
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.getByRole("main")).not.toHaveTextContent("main.go:12");
   });
+
+  it("keeps words apart in the header and says who started the task in plain words", async () => {
+    restore = stubViewport(1440);
+    serve({ ...task("VERIFYING"), startedBy: "demo", task: { ...task("VERIFYING").task, youtrackIssue: "ATLAS-105" } } as TaskDetail);
+    await renderApp("/tasks/t1", "ru");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    const facts = await screen.findByRole("list", { name: /Факты|сведения/i });
+    expect(facts).toHaveTextContent("Проект Alpha");
+    expect(facts).toHaveTextContent("Автор demo"); // "Кто запустил" once a planner ran; no gender brackets either way
+    expect(facts).toHaveTextContent("YouTrack ATLAS-105");
+    expect(facts.textContent).not.toMatch(/\(а\)/);
+  });
 });

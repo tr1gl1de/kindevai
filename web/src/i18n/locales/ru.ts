@@ -988,7 +988,6 @@ export const ru: Messages = {
     talkTitle: "Разговор с агентом",
     talkAboutPlan: "О плане",
     talkAnswer: "Ответ агента",
-    talkCodeHidden: "фрагмент кода опущен: он в плане и в пул-реквесте",
     talkStepDone: "Агент закончил «{{step}}»",
     talkHistory: "Что говорилось",
     talkWorkingOn: "Агент работает над «{{step}}»",
@@ -1014,6 +1013,7 @@ export const ru: Messages = {
     deskNoChecks: "Пока ничего не проверялось.",
     deskDecisionFailed: "Не удалось загрузить запрос",
     deskWholeRequest: "Открыть запрос целиком",
+    deskSummaryFailed: "Не удалось загрузить суть плана.",
     deskDecide: "Посмотреть и решить",
     deskFindings_one: "{{count}} замечание",
     deskFindings_few: "{{count}} замечания",
@@ -4424,6 +4424,7 @@ export const ru: Messages = {
     ended: "Ход мыслей не сохраняется: он виден, только пока идёт работа.",
   },
   planDiscussion: {
+    codeLeftOut: "фрагмент кода опущен: он в плане и в пул-реквесте",
     title: "Обсуждение плана",
     intro: "Попросите ИИ объяснить или изменить план. План в ответе становится новой ревизией, и её нужно одобрить заново.",
     loading: "Загружаем обсуждение…",

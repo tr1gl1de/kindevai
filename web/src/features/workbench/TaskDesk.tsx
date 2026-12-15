@@ -6,7 +6,8 @@ import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, TaskDetail } from "../../api/types";
-import { buttonClass } from "../../ui/Button";
+import { Button, buttonClass } from "../../ui/Button";
+import { plainText } from "../planDiscussion/plainText";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -132,7 +133,16 @@ function Decision({ a }: { a: Approval }) {
   return (
     <section className="card wb-decision" aria-labelledby={id}>
       <h2 id={id}>{t(`approvals.subject_${subject(a)}`, { number: a.planRevision })}</h2>
-      {q.data ? <p className="wb-plan-summary">{q.data.revision.plan.summary}</p> : q.isPending ? <Skeleton /> : null}
+      {q.data ? (
+        <p className="wb-plan-summary">{plainText(q.data.revision.plan.summary, t("planDiscussion.codeLeftOut"))}</p>
+      ) : q.isPending ? (
+        <Skeleton />
+      ) : (
+        <p className="muted small">
+          {t("workbench.deskSummaryFailed")}{" "}
+          <Button size="sm" variant="ghost" onClick={() => void q.refetch()}>{t("app.retry")}</Button>
+        </p>
+      )}
       <p>
         <RiskBadge risk={a.risk} /> {t(`approvals.risk_${a.risk}`)}
       </p>

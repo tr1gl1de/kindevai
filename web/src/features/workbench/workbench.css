@@ -306,6 +306,14 @@
 .wb-talk-screen form {
   position: sticky;
   bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  z-index: var(--z-raised);
   padding-block: var(--space-8);
+  border-top: 1px solid var(--border);
   background: var(--bg);
+}
+/* A short window (a phone held sideways, the keyboard open) keeps the field in the flow: it never covers the rest. */
+@media (max-height: 480px) {
+  .wb-talk-screen form {
+    position: static;
+  }
 }

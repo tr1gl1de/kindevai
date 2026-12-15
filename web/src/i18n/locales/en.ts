@@ -991,7 +991,6 @@ export const en = {
     talkTitle: "Talk with the agent",
     talkAboutPlan: "About the plan",
     talkAnswer: "The agent answered",
-    talkCodeHidden: "a piece of code, left out: it is in the plan and the pull request",
     talkStepDone: "The agent finished “{{step}}”",
     talkHistory: "What was said",
     talkWorkingOn: "The agent works on “{{step}}”",
@@ -1017,6 +1016,7 @@ export const en = {
     deskNoChecks: "Nothing has been checked yet.",
     deskDecisionFailed: "The request could not be loaded",
     deskWholeRequest: "Open the whole request",
+    deskSummaryFailed: "The plan's summary did not load.",
     deskDecide: "Review and decide",
     deskFindings_one: "{{count}} remark",
     deskFindings_few: "{{count}} remarks",
@@ -4427,6 +4427,7 @@ export const en = {
     ended: "Thoughts are not stored: they are shown only while the work goes on.",
   },
   planDiscussion: {
+    codeLeftOut: "a piece of code, left out: it is in the plan and the pull request",
     title: "Plan discussion",
     intro: "Ask the AI to explain or change the plan. A plan in its answer becomes a new revision that needs approval again.",
     loading: "Loading the discussion…",

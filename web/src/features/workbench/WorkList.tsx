@@ -13,10 +13,13 @@ import { useWaiting } from "../inbox/useWaiting";
 import type { WaitingItem } from "../inbox/waiting";
 import { useProjects } from "../projects/queries";
 import { useAgentQueues } from "../queues/api";
+import { useAlertText } from "../alerts/alertText";
 import { useKept } from "./useKept";
 
 /** How many rows a group shows before "and N more" leads to its page. */
 const SHOWN = 8;
+/** The panel is on every page: the Overview's pace, not the queue page's 5 s (TanStack takes the shortest of all). */
+const PANEL_POLL_MS = 15_000;
 
 const KIND: Record<"approval" | "blocker" | "alert", { icon: IconNode; word: "workbench.kindDecision" | "workbench.kindBlocked" | "workbench.kindFailure" }> = {
   approval: { icon: decisionsIcon, word: "workbench.kindDecision" },
@@ -48,18 +51,22 @@ export function WorkList({ userId }: { userId: string }) {
   const [project, setProject] = useKept("project", userId, "", isString);
   const projects = useProjects();
   const waiting = useWaiting();
-  const queues = useAgentQueues();
+  const queues = useAgentQueues(PANEL_POLL_MS);
+  const alertText = useAlertText();
   const currentTask = useMatch("/tasks/:id/*")?.params.id;
-  const keep = (r: Row) => !project || r.projectId === project;
+  // A remembered project the person no longer sees filters nothing; a failure of the platform belongs to every project.
+  const active = projects.data?.some((p) => p.id === project) ? project : "";
+  const keep = (r: Row) => !active || !r.projectId || r.projectId === active;
   const needs = waiting.items.map(needRow).filter(keep);
   const running = taskRows(queues.data?.running ?? [], (q) => q.stepTitle ?? "").filter(keep);
   const next = taskRows(queues.data?.queue ?? [], (q) => (q.position > 0 ? t("workbench.position", { n: q.position }) : t("workbench.held"))).filter(keep);
-  const waitFailed = [waiting.approvals, waiting.blockers, waiting.alerts].find((q) => q.isError && !q.data);
+  const parts = [waiting.approvals, waiting.blockers, waiting.alerts];
+  const waitFailed = parts.find((q) => q.isError && !q.data);
 
   return (
     <div className="stack wb-worklist">
       {(projects.data?.length ?? 0) > 1 && (
-        <SelectField id={filterId} label={t("workbench.project")} value={project} onChange={(e) => setProject(e.target.value)} measure="full">
+        <SelectField id={filterId} label={t("workbench.project")} value={active} onChange={(e) => setProject(e.target.value)} measure="full">
           <option value="">{t("workbench.allProjects")}</option>
           {projects.data!.map((p) => (
             <option key={p.id} value={p.id}>
@@ -69,7 +76,7 @@ export function WorkList({ userId }: { userId: string }) {
         </SelectField>
       )}
       <Group icon={inboxIcon} title={t("workbench.needsYou")} more="/inbox" rows={needs} current={currentTask}
-        empty={t("workbench.needsYouEmpty")} loading={waiting.approvals.isPending}
+        empty={t("workbench.needsYouEmpty")} loading={parts.some((q) => q.isPending)}
         error={waitFailed && <ErrorState message={errorMessage(t, waitFailed.error)} onRetry={() => void waitFailed.refetch()} />} />
       <Group icon={agentIcon} title={t("workbench.working")} more="/queues" rows={running} current={currentTask}
         empty={t("workbench.workingEmpty")} loading={queues.isPending}
@@ -83,9 +90,12 @@ export function WorkList({ userId }: { userId: string }) {
   function needRow(item: WaitingItem): Row {
     const task = taskOf(item);
     const first = item.entries[0]!;
-    const projectId = first.type === "approval" ? first.approval.projectId : first.type === "blocker" ? first.blocker.projectId : first.alert.projectId;
-    const fallback = first.type === "alert" ? { title: t("workbench.kindFailure"), href: "/alerts" } : { title: "", href: "/inbox" };
-    return { key: item.key, title: task?.title ?? fallback.title, href: task?.href ?? fallback.href, project: task?.project,
+    const projectId = item.entries
+      .map((e) => (e.type === "approval" ? e.approval.projectId : e.type === "blocker" ? e.blocker.projectId : e.alert.projectId))
+      .find(Boolean);
+    // Without a task: a blocker by its own title, a failure by what it says.
+    const title = task?.title || (first.type === "alert" ? alertText(first.alert) : first.type === "blocker" ? first.blocker.title : "");
+    return { key: item.key, title, href: task?.href ?? (first.type === "alert" ? "/alerts" : "/inbox"), project: task?.project,
       projectId, kind: KIND[first.type] };
   }
 }
@@ -110,11 +120,11 @@ function Group({ icon, title, more, rows, current, empty, loading, error }: {
       <h2 id={id} className="wb-group-title">
         <Icon of={icon} size={16} />
         <span>{title}</span>
-        {rows.length > 0 && <span className="muted">{rows.length}</span>}
+        {rows.length > 0 && <span className="muted">{t("workbench.count", { count: rows.length })}</span>}
       </h2>
-      {error ? (
+      {error && rows.length === 0 ? (
         error
-      ) : loading ? (
+      ) : loading && rows.length === 0 ? (
         <Skeleton />
       ) : rows.length === 0 ? (
         <p className="muted">{empty}</p>
@@ -123,7 +133,7 @@ function Group({ icon, title, more, rows, current, empty, loading, error }: {
           <ul className="nav-list wb-rows">
             {rows.slice(0, SHOWN).map((r) => (
               <li key={r.key}>
-                <Link to={r.href} aria-current={current && r.href === `/tasks/${encodeURIComponent(current)}` ? "page" : undefined}>
+                <Link to={r.href} aria-current={current && r.href === `/tasks/${encodeURIComponent(current)}` ? "location" : undefined}>
                   {r.kind && (
                     <span className="wb-row-kind">
                       <Icon of={r.kind.icon} size={14} />
@@ -141,6 +151,7 @@ function Group({ icon, title, more, rows, current, empty, loading, error }: {
               {t("workbench.more", { count: rows.length - SHOWN })}
             </Link>
           )}
+          {error}
         </>
       )}
     </section>

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentQueues, Approval, Project, QueueItem } from "../../api/types";
+import type { AgentQueues, Alert, Approval, Project, QueueItem } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -27,13 +27,20 @@ const queues = (over: Partial<AgentQueues> = {}): AgentQueues => ({
   ...over,
 });
 
-function serve(q: AgentQueues | null = queues()) {
+const offline: Alert = {
+  id: "A1", kind: "runner_unreachable", severity: "warning", subject: "r1", details: { runnerId: "r1" }, state: "OPEN", occurrences: 1,
+  firstSeenAt: "2026-12-15T10:00:00Z", lastSeenAt: "2026-12-15T10:20:00Z", ackedAt: null, closedAt: null, canManage: true,
+  names: { r1: "build-01" },
+};
+
+function serve(q: AgentQueues | null = queues(), alerts: Alert[] = []) {
   localStorage.setItem("kindevai.shell", "ide");
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects", () => json([alpha, beta])),
     http.get("/api/approvals", () => json([plan])),
     http.get("/api/agent-queues", () => (q ? json(q) : apiError(500, "internal"))),
+    http.get("/api/alerts", () => json(alerts)),
   );
 }
 
@@ -92,5 +99,28 @@ describe("work list (KIN-392)", () => {
     await userEvent.click(within(p).getByRole("button", { name: "Projects" }));
     expect(await within(p).findByRole("tree", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(within(p).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps platform failures under a project filter, names them, and ignores a project that is gone", async () => {
+    restore = stubViewport(1440);
+    serve(queues(), [offline]);
+    localStorage.setItem(`kindevai.workbench.project.${owner.id}`, JSON.stringify("gone"));
+    await renderApp("/");
+    const p = await panel();
+    // The stale project filters nothing.
+    expect(await within(p).findByRole("link", { name: /Add billing tables/ })).toBeInTheDocument();
+    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Project" }), "Beta");
+    const failure = await within(p).findByRole("link", { name: /Failure.*build-01/ });
+    expect(failure).toHaveAttribute("href", "/alerts");
+  });
+
+  it("shows eight rows a group and leads to the rest", async () => {
+    restore = stubViewport(1440);
+    const many = Array.from({ length: 11 }, (_, i) => item({ id: `q${i}`, taskId: `t${i + 10}`, taskTitle: `Task ${i}`, position: i + 1 }));
+    serve(queues({ queue: many }));
+    await renderApp("/");
+    const next = within(await panel()).getByRole("region", { name: /Next in the queue/ });
+    await waitFor(() => expect(within(next).getAllByRole("listitem")).toHaveLength(8));
+    expect(within(next).getByRole("link", { name: "And 3 more" })).toHaveAttribute("href", "/queues");
   });
 });

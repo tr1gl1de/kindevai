@@ -949,6 +949,11 @@ export const en = {
     readOnly: "Only the Owner can change the policy.",
   },
   workbench: {
+    view: "Show in the panel",
+    count_one: "{{count}} item",
+    count_few: "{{count}} items",
+    count_many: "{{count}} items",
+    count_other: "{{count}} items",
     viewList: "What goes on",
     viewProjects: "Projects",
     project: "Project",

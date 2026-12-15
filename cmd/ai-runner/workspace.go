@@ -145,16 +145,28 @@ func (w sessionWorkspaces) ForgetReads(project, repository string) {
 func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRequest) (string, protocol.WorkspacePrepared, error) {
 	p, err := w.m.Prepare(ctx, workspaceapp.Request{Step: r.Step, Fence: r.Fence, Task: r.Task, Repository: r.Repository,
 		Base: r.Base, Token: workspaceapp.NewToken(r.Token.Reveal()), Progress: r.Progress, ReadOnly: r.ReadOnly,
-		BranchHead: r.BranchHead})
+		BranchHead: r.BranchHead, Merge: r.Merge})
 	if err != nil {
 		return "", protocol.WorkspacePrepared{}, err
+	}
+	var merge *protocol.MergeReport
+	if p.Merge != nil {
+		merge = &protocol.MergeReport{Into: p.Merge.Into, Total: p.Merge.Total, Conflicts: []protocol.ConflictFile{}}
+		for _, c := range p.Merge.Conflicts {
+			merge.Conflicts = append(merge.Conflicts, protocol.ConflictFile{Path: c.Path, Lines: c.Lines, Binary: c.Binary})
+		}
 	}
 	files := make([]protocol.InstructionFile, 0, len(p.Instructions))
 	for _, i := range p.Instructions {
 		files = append(files, protocol.InstructionFile{Path: i.Path, SHA256: i.SHA256, Size: i.Size, Symlink: i.Symlink})
 	}
 	return p.Dir, protocol.WorkspacePrepared{Repository: p.Repository, Branch: p.Branch, Base: p.Base, BaseSHA: p.BaseSHA,
-		Instructions: files, InstructionsTruncated: p.InstructionsTruncated}, nil
+		Instructions: files, InstructionsTruncated: p.InstructionsTruncated, Merge: merge}, nil
+}
+
+// MergeContext gives a conflict resolution's agent both sides of its conflicts (KIN-389).
+func (w sessionWorkspaces) MergeContext(ctx context.Context, step string, fence int64, limit int) (string, error) {
+	return w.m.MergeContext(ctx, step, fence, limit)
 }
 
 func (w sessionWorkspaces) Finish(ctx context.Context, step string, fence int64) (*protocol.WorkspaceChanges, error) {
@@ -185,8 +197,12 @@ func changes(res *workspaceapp.Result) *protocol.WorkspaceChanges {
 	for _, c := range res.InstructionsChanged {
 		ichanged = append(ichanged, protocol.InstructionChange{Path: c.Path, Before: c.Before, After: c.After})
 	}
+	var merge *protocol.MergeOutcome
+	if res.Merge != nil {
+		merge = &protocol.MergeOutcome{Into: res.Merge.Into, Unresolved: res.Merge.Unresolved}
+	}
 	return &protocol.WorkspaceChanges{Branch: res.Branch, BaseSHA: res.BaseSHA, HeadSHA: res.HeadSHA, Files: files,
-		FilesTotal: res.Total, Truncated: res.Truncated, InstructionsChanged: ichanged}
+		FilesTotal: res.Total, Truncated: res.Truncated, InstructionsChanged: ichanged, Merge: merge}
 }
 
 // Diff is the diff a reviewer reviews (KIN-35).

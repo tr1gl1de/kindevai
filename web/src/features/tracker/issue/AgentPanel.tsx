@@ -44,6 +44,8 @@ export function runErrorMessage(t: TFunction, e: unknown): string {
         return t("issue.err_gone");
       case "conflict":
         return t("issue.err_conflict");
+      case "card_changed":
+        return t("issue.err_changed");
       case "validation":
         return t("issue.err_title");
     }
@@ -61,6 +63,12 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
   const run = useRunAgent(issue);
   const runs = useIssueRuns(issue.key);
   const [confirm, setConfirm] = useState<"run" | "force">();
+  // The card as the person saw it when they chose to run it: a change while the dialog is open is not started (KIN-385).
+  const seen = useRef("");
+  const ask = (what: "run" | "force") => {
+    seen.current = issue.runVersion;
+    setConfirm(what);
+  };
   const [error, setError] = useState<string>();
   const archived = isArchived(issue);
   const task = issue.task;
@@ -131,12 +139,12 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
             aria-describedby={whyId}
             loading={run.isPending}
             loadingText={t("issue.running")}
-            onClick={() => setConfirm("run")}
+            onClick={() => ask("run")}
           >
             {label}
           </Button>
           {blocked && isOwner && !reason && (
-            <Button disabled={run.isPending} onClick={() => setConfirm("force")}>
+            <Button disabled={run.isPending} onClick={() => ask("force")}>
               {t("issue.force")}
             </Button>
           )}
@@ -159,7 +167,7 @@ export function AgentPanel({ issue, isOwner }: { issue: IssueDetail; isOwner: bo
           onCancel={() => setConfirm(undefined)}
           onConfirm={() => {
             setError(undefined);
-            run.mutate(force, {
+            run.mutate({ force, version: seen.current }, {
               onSuccess: () => {
                 started.current = true;
                 notify(t("issue.runStarted", { key: issue.key }));

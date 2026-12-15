@@ -5263,6 +5263,7 @@ export const en = {
     err_forbidden: "Not started: only the Owner can start a blocked card, and the others are started by those the project allows.",
     err_gone: "Not started: the card was deleted, or you can no longer see its project.",
     err_conflict: "Not started: the card changed at the same moment. Try again.",
+    err_changed: "Not started: the card changed after you opened it. Look at it again, then run the agent.",
     err_title: "Not started: the agent cannot use this card's title. Change the title and try again.",
     links: "Links",
     noLinks: "No linked cards.",

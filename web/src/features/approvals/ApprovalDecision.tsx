@@ -17,6 +17,7 @@ import { MergeTogether } from "../tasks/MergeTogether";
 import { PrBadges, VerdictBadge } from "../tasks/workBadges";
 import { useTelegramMainButton } from "../telegram/buttons";
 import { RiskBadge } from "./badges";
+import { Markdown } from "../../ui/Markdown";
 import { Paths } from "./Paths";
 import { Resolution } from "./Resolution";
 import type { Review } from "./useApprovalReview";
@@ -40,7 +41,7 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
     <section aria-labelledby={title} className="card approval-decision">
       <h2 id={title}>{t(`approvals.subject_${about}`, { number: a.planRevision })}</h2>
       <Outcome d={d} />
-      <p className="approval-summary">{d.revision.plan.summary}</p>
+      <Markdown text={d.revision.plan.summary} />
       {d.previous && d.changes.length > 0 && (
         <p>
           <Button variant="ghost" size="sm" className="approval-changed" onClick={onShowChanges}>

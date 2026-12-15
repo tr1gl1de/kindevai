@@ -4,15 +4,17 @@ import { Badge, LevelBadge } from "../ui/Badge";
 import { BrandLogo } from "../ui/BrandLogo";
 import { BareButton, Button, IconButton, type ButtonVariant } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { Chip } from "../ui/Chip";
 import { Checkbox, Radio, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
 import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
 import { Figure } from "../ui/Figure";
 import { Icon } from "../ui/Icon";
-import { boardIcon } from "../ui/icons";
+import { boardIcon, warningIcon } from "../ui/icons";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
+import { Markdown } from "../ui/Markdown";
 import { Progress } from "../ui/Progress";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Skeleton } from "../ui/Skeleton";
@@ -211,6 +213,17 @@ export function Atoms({ s }: { s: Strings }) {
             <Tag>{s.value}</Tag>
           </Specimen>
         </Part>
+        <Part name="Chip">
+          <Specimen label={s.rest}>
+            <Chip>{s.value}</Chip>
+          </Specimen>
+          <Specimen label="code">
+            <Chip code>internal/login/**</Chip>
+          </Specimen>
+          <Specimen label={s.icon}>
+            <Chip code icon={warningIcon}>docker</Chip>
+          </Specimen>
+        </Part>
         <Part name="LevelBadge">
           {(["info", "ok", "warning", "high", "critical"] as const).map((level) => (
             <Specimen key={level} label={level}>
@@ -263,6 +276,14 @@ export function Atoms({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.content}>
+        <Part name="Markdown">
+          <Specimen wide label={s.rest}>
+            <Markdown text={s.markdown} />
+          </Specimen>
+          <Specimen wide label="inline">
+            <Markdown inline text={s.markdownInline} />
+          </Specimen>
+        </Part>
         <Part name="h3, p, .muted">
           <Specimen wide label={s.rest}>
             <div>

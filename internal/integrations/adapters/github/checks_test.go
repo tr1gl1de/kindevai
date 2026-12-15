@@ -41,6 +41,9 @@ func (f *fakeMerge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"name": "lint", "status": "completed", "conclusion": "success"},
 			{"name": "test", "status": "completed", "conclusion": "failure",
 				"output": map[string]any{"title": "1 test failed", "summary": "FAIL TestLogin"}}}})
+	case "GET /repos/acme/api/commits/h1/status":
+		_ = json.NewEncoder(w).Encode(map[string]any{"state": "pending", "total_count": 1,
+			"statuses": []map[string]any{{"context": "ci/legacy", "state": "pending"}}})
 	case "GET /repos/acme/api/pulls/7":
 		_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "state": "open", "merged": false,
 			"head": map[string]any{"ref": "feature/t1--s1", "sha": f.head}, "base": map[string]any{"ref": "dev"}})
@@ -73,6 +76,10 @@ func TestChecksPullRequestAndMerge(t *testing.T) {
 	if st, detail := domain.CombineChecks(runs, total); err != nil || total != 2 || st != domain.CIStateFailed ||
 		detail != "failed checks: test (failure)" || domain.FailedOutput(runs) != "### test (failure): 1 test failed\nFAIL TestLogin" {
 		t.Fatalf("checks %+v %v", runs, err)
+	}
+	// KIN-436: the combined commit status: a status-only CI is CI too.
+	if st, err := c.CombinedStatus(ctx, tok, "acme", "api", "h1"); err != nil || st.State != "pending" || st.Total != 1 {
+		t.Fatalf("status %+v %v", st, err)
 	}
 	pr, err := c.PullRequest(ctx, tok, "acme", "api", 7)
 	if err != nil || pr.HeadSHA != "h1" || pr.Base != "dev" || pr.HeadRef != "feature/t1--s1" || pr.State != "open" {

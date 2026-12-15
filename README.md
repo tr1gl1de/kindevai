@@ -690,20 +690,23 @@ ai-runner fingerprint                                    # compare with the runn
   merge commit with the expected head SHA (a moved head, a conflict or a protected base is never merged: the task is
   BLOCKED with the reason); a multi-repository change set merges in order and stops at the first failure. When every
   PR is merged the task is COMPLETED. `main`/`master` are never a merge target.
-- CI-blocked tasks and repositories without CI (KIN-105): a repository without CI is never merged automatically — a
-  head with no check run at all shows "No CI checks", and after 30 minutes without one the task is BLOCKED (reason
-  `ci`). On a task blocked on CI the Owner or a project admin can **Resume** (`POST /api/tasks/{id}/resume`: CI is
+- CI-blocked tasks and repositories without CI (KIN-105, KIN-436): a head with no check run at all shows "No CI
+  checks". A repository without any CI is merged like after green CI once the merge is allowed (see agent autonomy
+  below); with **Require CI** on, after 30 minutes without a check the task is BLOCKED (reason `ci`). On a task blocked on CI the Owner or a project admin can **Resume** (`POST /api/tasks/{id}/resume`: CI is
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
-  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
-  are not read: CI must report check runs (GitHub Actions does).
+  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. A head without check
+  runs is judged by its commit statuses (KIN-436, with the App's *Commit statuses: read*): any status means CI is there.
 - Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
   step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
-  approval, merge into dev without approval, pull request into main, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
+  approval, merge into dev without approval, pull request into main, **Require CI**); a repository may differ and the strictest one decides for a task
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
-  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
-  "no CI" needs its own switch, 10 minutes without a check run, no check runs or workflow files on the base branch and a
-  pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
+  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review.
+  A repository with no CI checks configured (KIN-436) is merged without CI by default, as an allowed merge would be after
+  green CI: 3 minutes after the push without a check run or commit status, no check runs or workflow files on the base
+  branch, no required check on GitHub and a pull request GitHub calls clean; a check that appears first is waited for, a
+  new push starts the 3 minutes again. The merge is audited with the reason "no CI checks configured". **Require CI**
+  (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
@@ -927,6 +930,7 @@ go into the encrypted vault and are write-only. Minimal App permissions — gran
 | Contents | read and write |
 | Pull requests | read and write |
 | Checks | read |
+| Commit statuses | read — tells a CI that reports commit statuses only from no CI (KIN-436); an App without it still works |
 | Metadata | read |
 | Administration | read and write — **only** if the platform deploys GitHub Actions runners ([Operating GitHub runners](#operating-github-runners)) |
 
@@ -1271,7 +1275,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 2. Webhook: **Active**, URL `https://ai.example.com/api/webhooks/github` and a random webhook secret of 16+ characters.
    Keep the secret: you enter it again in step 9.
 3. Repository permissions: only those listed in [GitHub App](#github-app) (Contents and Pull requests read and write,
-   Checks and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
+   Checks, Commit statuses and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
 4. Subscribe to the events **Push**, **Pull request**, **Check suite** and **Check run**.
 5. Leave **Only on this account** selected and click **Create GitHub App**.
 6. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
@@ -1284,9 +1288,9 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
    App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
-    `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
-    on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
-    task is BLOCKED (reason `ci`) after 30 minutes.
+    `main`/`master`. Add the test command (e.g. `make test`). CI reports **check runs** on pull requests
+    (GitHub Actions does) or commit statuses (read only where there is no check run, KIN-436). A repository without any CI is
+    merged after 3 minutes unless the project's autonomy requires CI; then the task is BLOCKED (reason `ci`) after 30 minutes.
     Click **Refresh**: the App must show as installed.
 
 ### 5. Connect YouTrack

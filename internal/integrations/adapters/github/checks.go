@@ -36,6 +36,19 @@ func (c *Client) CheckRuns(ctx context.Context, tok domain.Secret, owner, name, 
 	return runs, max(out.Total, len(runs)), nil
 }
 
+// CombinedStatus reads the combined commit status of sha (KIN-436): its state and how many statuses there are.
+func (c *Client) CombinedStatus(ctx context.Context, tok domain.Secret, owner, name, sha string) (domain.CommitStatus, error) {
+	var out struct {
+		State string `json:"state"`
+		Total int    `json:"total_count"`
+	}
+	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/commits/"+url.PathEscape(sha)+"/status?per_page=1",
+		tok.Reveal(), nil, &out, http.StatusOK); err != nil {
+		return domain.CommitStatus{}, err
+	}
+	return domain.CommitStatus{State: out.State, Total: out.Total}, nil
+}
+
 // PullRequest reads pull request number.
 func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int) (domain.PullRequestState, error) {
 	var p struct {

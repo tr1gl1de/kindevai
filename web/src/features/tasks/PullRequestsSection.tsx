@@ -49,9 +49,11 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
             {p.state === "failed" && <p>{t("tasks.prFailed", { error: p.error ?? "" })}</p>}
             {noChecks(p) &&
               (p.ciWaived ? (
-                <p className="muted">{t("tasks.ciWaived")}</p>
+                <p className="muted">{t(p.ciWaivedReason === "no_ci_checks" ? "tasks.ciWaivedNoChecks" : "tasks.ciWaived")}</p>
               ) : (
-                <p className="muted">{t("tasks.ciNoChecks", { minutes: p.ciNoChecksBlockMinutes ?? 0 })}</p>
+                <p className="muted">
+                  {t("tasks.ciNoChecks", { minutes: p.ciNoChecksBlockMinutes ?? 0, merge: p.ciNoChecksMergeMinutes ?? 0 })}
+                </p>
               ))}
             {p.ci === "failed" && p.ciDetail && <p className="muted">{p.ciDetail}</p>}
             {p.merge === "merged" && p.mergeSha && (

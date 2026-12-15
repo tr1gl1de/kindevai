@@ -39,8 +39,11 @@ type githubAPI struct {
 	read   domain.SyncResult
 	calls  []string
 	tokens int
-	runs   []domain.CheckRun       // KIN-37: check runs of any commit
-	pr     domain.PullRequestState // KIN-37: the pull request read before a merge
+	runs   []domain.CheckRun   // KIN-37: check runs of any commit
+	status domain.CommitStatus // KIN-436: the combined commit status of any commit
+	// KIN-436: an App installed before it asked for "statuses: read" gets no token for them.
+	statusTokenErr error
+	pr             domain.PullRequestState // KIN-37: the pull request read before a merge
 	// KIN-301: the answer to a merge, and what the pull request looks like after it.
 	mergeErr     error
 	prAfterMerge domain.PullRequestState
@@ -107,6 +110,16 @@ func (g *githubAPI) InstallationToken(_ context.Context, c app.AppCredentials, i
 	g.tokens++
 	g.calls = append(g.calls, "token "+repo)
 	return domain.NewSecret("ghs_token-for-" + repo)
+}
+
+func (g *githubAPI) StatusToken(_ context.Context, _ app.AppCredentials, _ int64, repo string) (domain.Secret, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "status token "+repo)
+	if g.statusTokenErr != nil {
+		return domain.Secret{}, g.statusTokenErr
+	}
+	return domain.NewSecret("ghs_statuses-for-" + repo)
 }
 
 func (g *githubAPI) ReadToken(_ context.Context, _ app.AppCredentials, _ int64, repo string) (domain.Secret, error) {

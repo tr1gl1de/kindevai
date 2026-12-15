@@ -92,7 +92,7 @@ test("a member starts, the Owner decides; with the Owner's permit nobody is aske
   const autonomy = async (memberTasks: boolean) => {
     const { exposures } = await owner<{ exposures: { code: string }[] }>("GET", `/api/projects/${project}/autonomy`);
     await owner("POST", "/api/auth/step-up", { method: "password", scope: `autonomy:${project}`, password: PASSWORD });
-    await owner("PUT", `/api/projects/${project}/autonomy`, { project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false }, repositories: {}, memberTasks,
+    await owner("PUT", `/api/projects/${project}/autonomy`, { project: { start: true, merge: true, requireCi: false, releasePr: false }, repositories: {}, memberTasks,
       acknowledged: exposures.map((e) => e.code) });
   };
   await autonomy(false);

@@ -98,12 +98,22 @@ func (s *Service) requestFiles(ctx context.Context, t domain.Task) ([]domain.Att
 type planRequest struct {
 	Context domain.PlanningContext
 	Files   []domain.Attachment
+	Notes   []domain.AgentNote // KIN-398: the person's messages while the task works
 }
 
 // planRequest reads what the planner of the task's plan was given: that text, not today's, and those files that are
 // still stored. A later planner run that failed left the plan, and any approval of it, as they were, so what it was given
 // does not count (KIN-384). A task that no planner planned (the demo) has its description only.
 func (s *Service) planRequest(ctx context.Context, t domain.Task) (planRequest, error) {
+	req, err := s.plannedRequest(ctx, t)
+	if err != nil {
+		return req, err
+	}
+	req.Notes, err = s.workNotes(ctx, t.ID)
+	return req, err
+}
+
+func (s *Service) plannedRequest(ctx context.Context, t domain.Task) (planRequest, error) {
 	if s.Planning != nil {
 		run, err := s.Planning.LatestPlannedRun(ctx, t.ID)
 		if err == nil {

@@ -4784,6 +4784,7 @@ export const ru: Messages = {
       project_member_starts_on: "Участникам разрешено запускать агентов",
       project_member_starts_off: "Участникам запрещено запускать агентов",
       project_member_starts_notice_dismissed: "Закрыто сообщение о запуске агентов участниками",
+      task_agent_note_sent: "Сообщение агенту во время работы",
       task_agent_started: "Агент запущен на задаче",
       task_cancelled: "Задача отменена",
       auth_login_succeeded: "Вход выполнен",

@@ -274,6 +274,8 @@ type Service struct {
 	// Discussion stores the plan discussion (KIN-43; with Planning); nil: the plan chat is off. Audit records its
 	// messages, answers and limits (KIN-16); nil: not audited.
 	Discussion DiscussionRepository
+	// AgentNotes stores the person's messages to the agent while a task works (KIN-398); nil turns them off.
+	AgentNotes AgentNoteRepository
 	Audit      AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are

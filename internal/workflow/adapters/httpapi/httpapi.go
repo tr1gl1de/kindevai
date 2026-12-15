@@ -617,6 +617,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
 	h.registerDiscussion(mux)
+	h.registerAgentNotes(mux) // KIN-398
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
 	h.registerShares(mux) // KIN-133

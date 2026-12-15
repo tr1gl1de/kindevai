@@ -77,7 +77,9 @@ type chatTurns struct {
 	turns []time.Time
 }
 
-func (c chatTurns) UserTurnTimes(context.Context, string, time.Time) ([]time.Time, error) { return c.turns, nil }
+func (c chatTurns) UserTurnTimes(context.Context, string, time.Time) ([]time.Time, error) {
+	return c.turns, nil
+}
 
 var noteOwner = auth.Principal{UserID: "owner", Login: "owner"}
 

@@ -150,7 +150,7 @@ describe("Radix wrappers", () => {
     .filter(({ code }) => code.includes("@radix-ui/"));
   const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 
-  it("are found", () => expect(sources.map((s) => s.file).sort()).toEqual(["ui/Menu.tsx", "ui/Popover.tsx", "ui/Tooltip.tsx"]));
+  it("are found", () => expect(sources.map((s) => s.file).sort()).toEqual(["ui/Menu.tsx", "ui/Popover.tsx", "ui/Tabs.tsx", "ui/Tooltip.tsx"]));
 
   it.each(["react-dialog", "react-alert-dialog"])("never use @radix-ui/%s", (pkg) => {
     expect(sources.filter((s) => s.code.includes(`@radix-ui/${pkg}`)).map((s) => s.file)).toEqual([]);

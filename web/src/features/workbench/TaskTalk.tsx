@@ -22,13 +22,14 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
  * messages to it, each saying when the agent reads or read it (KIN-398). Knows nothing of where it stands: the right
  * panel on a computer, a screen of its own on a phone (KIN-395). The agent's and the people's words are text only.
  */
-export function TaskTalk({ taskId, userId }: { taskId: string; userId: string }) {
+export function TaskTalk({ taskId, userId, heading = true }: { taskId: string; userId: string; heading?: boolean }) {
   const { t } = useTranslation();
   const q = useTask(taskId);
   const titleId = useId();
+  // As a screen of its own the page's heading names it already: no second one.
   return (
-    <section className="stack wb-talk" aria-labelledby={titleId}>
-      <h2 id={titleId}>{t("workbench.talkTitle")}</h2>
+    <section className="stack wb-talk" {...(heading ? { "aria-labelledby": titleId } : { "aria-label": t("workbench.talkTitle") })}>
+      {heading && <h2 id={titleId}>{t("workbench.talkTitle")}</h2>}
       {q.isPending ? (
         <Skeleton variant="card" />
       ) : q.isError ? (

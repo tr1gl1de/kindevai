@@ -6,6 +6,7 @@ import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, TaskDetail } from "../../api/types";
+import { buttonClass } from "../../ui/Button";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -78,7 +79,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
       {decision && <Decision id={decision.id} />}
       {talkScreen && (
         <p>
-          <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className="tap-link">{t("workbench.talkOpen")}</Link>
+          <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className={buttonClass("secondary")}>{t("workbench.talkOpen")}</Link>
         </p>
       )}
       <WhatWasDone d={d} />

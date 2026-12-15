@@ -25,6 +25,9 @@ var (
 	ErrMemberStartsOff = fmt.Errorf("the project does not let its members start agents: %w", ErrRunForbidden)
 	// ErrRunActive: the card's workflow task is still active; a card has one task (HTTP 409, retry later).
 	ErrRunActive = errors.New("the card's agent task is still active")
+	// ErrCardChanged: the card (its fields, comments or files) changed since the person looked at it (KIN-385, HTTP
+	// 409): they look again before the agent reads it.
+	ErrCardChanged = errors.New("the card changed since it was seen")
 	// ErrAgentUnavailable: the workflow's planner is not configured in this process (HTTP 503).
 	ErrAgentUnavailable = errors.New("the agent is not available")
 )
@@ -76,8 +79,10 @@ func (e *BlockedError) Error() string {
 
 func (e *BlockedError) Unwrap() error { return domain.ErrBlockedByOpenIssue }
 
-// Run starts the agent for the card with the key. force: the Owner starts despite open blocked-by cards.
-func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force bool) (RunResult, error) {
+// Run starts the agent for the card with the key. force: the Owner starts despite open blocked-by cards. seen is
+// the card's run version (domain.CardStamp.Token) the person saw; a card that changed since is ErrCardChanged, and ""
+// skips the check (callers that show no card).
+func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force bool, seen string) (RunResult, error) {
 	k, err := domain.ParseIssueKey(key)
 	if err != nil {
 		return RunResult{}, fmt.Errorf("card %q: %w", key, domain.ErrNotFound)
@@ -103,6 +108,15 @@ func (r *Runs) Run(ctx context.Context, actor projects.Actor, key string, force 
 		card, err := r.Repo.IssueByNumber(ctx, st.ProjectID, k.Number)
 		if err != nil {
 			return err
+		}
+		if seen != "" {
+			stamp, err := r.Repo.CardStamp(ctx, card.ID)
+			if err != nil {
+				return err
+			}
+			if stamp.Token() != seen {
+				return ErrCardChanged
+			}
 		}
 		blockers, err := r.openBlockers(ctx, st.Key, card.ID)
 		if err != nil {

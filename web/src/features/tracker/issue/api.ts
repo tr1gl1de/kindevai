@@ -3,8 +3,9 @@ import { useRef } from "react";
 import { api, isApiError } from "../../../api/client";
 import type {
   AddLinkRequest, IssueComment, IssueDetail, IssueEvent, IssueLabel, IssueRun, LabelRequest, MoveIssueRequest, PatchIssueRequest,
-  RunIssueResponse,
+  RunIssueRequest, RunIssueResponse,
 } from "../../../api/types";
+import { cardAttachmentsKey } from "../../cardAttachments/api";
 import { boardKey } from "../board/api";
 import { saveChanges, type IssueChanges } from "./model";
 
@@ -130,10 +131,17 @@ export function useMoveToColumn(issue: IssueDetail) {
 export function useRunAgent(issue: IssueDetail) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (force: boolean) => api<RunIssueResponse>("POST", `${path(issue.key)}/run`, force ? { force } : {}),
-    onSettled: () => {
+    // version: the card's runVersion the person saw when they chose to run it (KIN-385).
+    mutationFn: ({ force, version }: { force: boolean; version: string }) =>
+      api<RunIssueResponse>("POST", `${path(issue.key)}/run`, { ...(force ? { force } : {}), ...(version ? { version } : {}) } satisfies RunIssueRequest),
+    onSettled: (_d, e) => {
       refresh(qc, issue);
       void qc.invalidateQueries({ queryKey: ["tasks"] });
+      if (isApiError(e, "card_changed")) {
+        // The person looks again: comments and files are read anew too, not at their slower pace.
+        void qc.invalidateQueries({ queryKey: ["issue", issue.key] });
+        void qc.invalidateQueries({ queryKey: cardAttachmentsKey(issue.key) });
+      }
     },
   });
 }

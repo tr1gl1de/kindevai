@@ -727,6 +727,25 @@ func (r *Repository) RecentHumanComments(ctx context.Context, issueID string, li
 	return out, err
 }
 
+// CardStamp reads what the agent would read of a card (KIN-385): its version, and its comments and files by id with
+// their latest change (an edit, a deletion, a purge), in id order.
+func (r *Repository) CardStamp(ctx context.Context, issueID string) (domain.CardStamp, error) {
+	var s domain.CardStamp
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT version,
+		(SELECT COALESCE(group_concat(x, ','), '') FROM (SELECT id || ':' || COALESCE(edited_at, '') || ':' ||
+			COALESCE(deleted_at, '') AS x FROM tracker_comments WHERE issue_id = ?1 ORDER BY id)),
+		(SELECT COALESCE(group_concat(x, ','), '') FROM (SELECT id || ':' || COALESCE(comment_id, '') || ':' ||
+			COALESCE(purged_at, '') AS x FROM tracker_attachments WHERE issue_id = ?1 ORDER BY id))
+		FROM tracker_issues WHERE id = ?1`, issueID).Scan(&s.Version, &s.Comments, &s.Files)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, domain.ErrNotFound
+	}
+	if err != nil {
+		return s, fmt.Errorf("reading the card's stamp: %w", err)
+	}
+	return s, nil
+}
+
 // CountComments counts a card's comments, deleted ones too.
 func (r *Repository) CountComments(ctx context.Context, issueID string) (int, error) {
 	var n int

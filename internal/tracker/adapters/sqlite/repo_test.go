@@ -380,3 +380,66 @@ func TestCommentsAndEvents(t *testing.T) {
 		t.Fatalf("events = %+v, %v", got, err)
 	}
 }
+
+// KIN-385: the card's stamp changes with a field, a comment (added, edited, deleted) and a file (added, purged).
+func TestCardStamp(t *testing.T) {
+	t.Parallel()
+	r, cols := setup(t)
+	ctx := t.Context()
+	addIssues(t, ctx, r, cols[domain.CategoryTodo], 1, 1, nil)
+	seen := map[string]string{}
+	step := func(name string) {
+		t.Helper()
+		s, err := r.CardStamp(ctx, "i1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for before, tok := range seen {
+			if tok == s.Token() {
+				t.Fatalf("%s: the same stamp as after %s", name, before)
+			}
+		}
+		seen[name] = s.Token()
+	}
+	step("created")
+	if s, err := r.CardStamp(ctx, "i1"); err != nil || s.Token() != seen["created"] {
+		t.Fatalf("an unchanged card: %v", err)
+	}
+	i, err := r.Issue(ctx, "i1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	i.Description = "edited"
+	if err := r.SaveIssue(ctx, &i); err != nil {
+		t.Fatal(err)
+	}
+	step("edited")
+	c := domain.Comment{ID: "m1", IssueID: "i1", AuthorKind: domain.AuthorUser, AuthorID: "u1", Body: "b", CreatedAt: now}
+	if err := r.SaveComment(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	step("commented")
+	at := now.Add(time.Second)
+	c.Body, c.EditedAt = "b2", &at
+	if err := r.SaveComment(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	step("comment edited")
+	c.DeletedAt = &at
+	if err := r.SaveComment(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	step("comment deleted")
+	if err := r.CreateAttachment(ctx, domain.Attachment{ID: "a1", IssueID: "i1", UploadedBy: "u1", Name: "f.txt", Size: 1,
+		ContentType: "text/plain", Kind: "text", SHA256: "00", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	step("file added")
+	if _, err := r.PurgeAttachments(ctx, []string{"a1"}, domain.PurgeTaskFinished, at); err != nil {
+		t.Fatal(err)
+	}
+	step("file purged")
+	if _, err := r.CardStamp(ctx, "nope"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("missing card: %v", err)
+	}
+}

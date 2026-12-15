@@ -133,10 +133,11 @@ func (r *Repository) CountUserMessages(ctx context.Context, taskID string) (int,
 	return n, nil
 }
 
-// UserMessageTimes returns when the user wrote messages since `since`.
-func (r *Repository) UserMessageTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error) {
-	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT sent_at FROM plan_discussion_messages WHERE role = 'user'
-		AND author = ? AND sent_at >= ? ORDER BY sent_at`, userID, ts(since))
+// UserTurnTimes returns when the user's chat turns started since `since`: one discussion run per send, a send again
+// included (a message's sent_at moves with each send again, so it would count them once, KIN-385).
+func (r *Repository) UserTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT created_at FROM planning_runs WHERE kind = 'discussion'
+		AND created_by = ? AND created_at >= ? ORDER BY created_at`, userID, ts(since))
 	if err != nil {
 		return nil, fmt.Errorf("listing the user's discussion messages: %w", err)
 	}

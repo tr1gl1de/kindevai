@@ -38,7 +38,7 @@ type Samples struct {
 		CreateIssue(ctx context.Context, a projects.Actor, in CreateIssue) (IssueDetails, error)
 	}
 	Runs interface {
-		Run(ctx context.Context, actor projects.Actor, key string, force bool) (RunResult, error)
+		Run(ctx context.Context, actor projects.Actor, key string, force bool, seen string) (RunResult, error)
 	}
 	// Hold makes the task ask the Owner before it starts and before it merges.
 	Hold func(ctx context.Context, a projects.Actor, taskID string) error
@@ -61,7 +61,7 @@ func (s *Samples) Start(ctx context.Context, actor projects.Actor, projectID, la
 		if err != nil {
 			return fmt.Errorf("sample card: %w", err)
 		}
-		if out, err = s.Runs.Run(ctx, actor, card.Key, false); err != nil {
+		if out, err = s.Runs.Run(ctx, actor, card.Key, false, ""); err != nil {
 			return fmt.Errorf("sample card %s: %w", card.Key, err)
 		}
 		if err := s.Hold(ctx, actor, out.TaskID); err != nil {

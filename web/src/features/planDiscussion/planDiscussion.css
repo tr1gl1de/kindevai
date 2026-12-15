@@ -87,6 +87,7 @@
 .limit-sliders {
   display: grid;
   gap: var(--space-24);
+  padding-block-start: var(--space-8);
 }
 @media (min-width: 60rem) {
   .limit-sliders {

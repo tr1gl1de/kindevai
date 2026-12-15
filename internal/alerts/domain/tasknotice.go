@@ -270,7 +270,7 @@ func eventLine(l Language, e TaskEvent) string {
 		return pick(fmt.Sprintf("Dev changed the same files as this task (%d). The agent merged dev into the task's branch, "+
 			"resolved the conflict, ran the tests and had it reviewed; pull request #%d runs CI again.", n, e.PullRequest),
 			fmt.Sprintf("В dev поменяли те же файлы, что и эта задача (%d). Агент влил dev в ветку задачи, разрешил конфликт, "+
-				"прогнал тесты и отдал на ревью; pull request #%d снова проходит CI.", n, e.PullRequest))
+				"прогнал тесты и отдал на ревью; пул-реквест #%d снова проходит CI.", n, e.PullRequest))
 	case TaskEventConflictStopped:
 		why := conflictStops[l][e.Reason] // a known code only: never free text
 		if why == "" {
@@ -296,7 +296,7 @@ var conflictStops = map[Language]map[string]string{
 		"rounds": "the agent already resolved conflicts of this pull request three times", "no_runner": "no machine can merge"},
 	LangRU: {"too_large": "он слишком большой, чтобы агент разрешал его сам",
 		"protected": "он затрагивает защищённые, сгенерированные или бинарные файлы", "failed": "агент не смог его разрешить",
-		"rounds": "агент уже трижды разрешал конфликты этого pull request", "no_runner": "ни одна машина не умеет сливать"},
+		"rounds": "агент уже трижды разрешал конфликты этого пул-реквеста", "no_runner": "ни одна машина не умеет сливать"},
 }
 
 var autoActions = map[Language]map[string]string{

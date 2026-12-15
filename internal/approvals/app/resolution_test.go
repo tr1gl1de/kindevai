@@ -8,7 +8,7 @@ import (
 
 func resolutionIn(round int, beyond bool) ResolutionInput {
 	return ResolutionInput{TaskID: "t1", StepID: "st1", StepKey: "s1", Repository: "acme/api", Files: []string{"api/x.go"},
-		Resolution: domain.Resolution{Round: round, Summary: "kept both handlers‮ evil", Tests: "passed", Reviewed: true,
+		Resolution: domain.Resolution{Round: round, Summary: "kept both handlers\u202e evil", Tests: "passed", Reviewed: true,
 			Beyond: beyond}}
 }
 

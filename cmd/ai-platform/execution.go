@@ -219,8 +219,8 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		Project: a.ProjectID, Repository: a.Repository, Scope: scope, Adapter: a.Agent, Model: a.Model, Role: a.Role,
 		Prompt: a.Prompt, Resume: a.Resume, // the CLI run's prompt/context package (KIN-79) and session (KIN-34)
 		TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, // the review loop (KIN-35)
-		BranchHead: a.BranchHead, // a CI fix round continues the published branch (KIN-106)
-		Merge: a.Merge, TimeoutSec: int64(a.Timeout / time.Second)} // a conflict resolution merges dev first (KIN-389)
+		BranchHead: a.BranchHead,                                        // a CI fix round continues the published branch (KIN-106)
+		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second)} // a conflict resolution merges dev first (KIN-389)
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})

@@ -277,6 +277,9 @@
 .wb-desk > * {
   margin-block: 0;
 }
+.wb-desk > section > h2:first-child {
+  margin-top: 0;
+}
 /* The count stays one piece after the name ("3 дела"), never a column of its own. */
 .wb-group-title > .muted {
   white-space: nowrap;

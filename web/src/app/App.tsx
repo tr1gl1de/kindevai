@@ -15,6 +15,8 @@ import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
 import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
+import { useWorkbenchFlag } from "../features/workbench/flag";
+import { useMediaQuery } from "../ui/useMediaQuery";
 
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
@@ -70,6 +72,8 @@ const InboxLayout = page(() => import("../features/inbox/InboxLayout"), "InboxLa
 const InboxPage = page(() => import("../features/inbox/InboxPage"), "InboxPage");
 const SettingsPage = page(() => import("../features/settings/SettingsPage"), "SettingsPage");
 const SettingsLayout = page(() => import("../features/settings/SettingsLayout"), "SettingsLayout");
+// KIN-391: the hybrid shell, behind a development flag until KIN-396; its own chunk, so the first visit does not carry it.
+const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
 const StartRedirect = page(() => import("../features/telegram/StartRedirect"), "StartRedirect", { core: true }); // KIN-249
@@ -111,6 +115,8 @@ function Gate() {
   const location = useLocation();
   const tg = useTelegramLaunch();
   const [startDone, setStartDone] = useState(false);
+  const workbench = useWorkbenchFlag() && !tg;
+  const desktop = useMediaQuery("(min-width: 1024px)");
   const target = tg && !startDone ? startTarget(tg.startParam) : null;
 
   // Invitation links are for people without an account: no setup or session checks apply.
@@ -140,8 +146,9 @@ function Gate() {
   if (target) return <StartRedirect target={target} onDone={() => setStartDone(true)} />;
 
   const pageId = boundaryKey(location.pathname);
+  const Shell = workbench && desktop ? Workbench : AppShell; // phones and the Mini App: KIN-395
   return (
-    <AppShell me={me.data}>
+    <Shell me={me.data}>
       <PageMotion id={pageId}>
         <ChunkErrorBoundary key={pageId}>
           <Suspense fallback={<Skeleton variant="page" />}>
@@ -200,6 +207,6 @@ function Gate() {
           </Suspense>
         </ChunkErrorBoundary>
       </PageMotion>
-    </AppShell>
+    </Shell>
   );
 }

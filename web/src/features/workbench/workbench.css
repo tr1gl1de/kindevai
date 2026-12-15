@@ -1,0 +1,199 @@
+/* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
+   The page scrolls inside the centre, each panel inside itself; the frame is one screen tall. */
+.workbench {
+  --wb-rail: 76px;
+  display: grid;
+  grid-template-columns: var(--wb-rail) auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--header) minmax(0, 1fr) auto;
+  grid-template-areas: "top top top top" "rail left centre right" "status status status status";
+  height: 100dvh;
+  background: var(--bg);
+}
+
+.wb-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: var(--space-16);
+  padding: var(--space-8) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-top-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-left: auto;
+}
+.wb-toggles {
+  display: flex;
+  gap: var(--space-4);
+}
+
+.wb-rail {
+  grid-area: rail;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-rail ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-8) var(--space-4);
+  list-style: none;
+}
+/* The rail is narrow, so the word stands under the icon (ux.md: an icon is never alone where there is room for a word). */
+.wb-rail a {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-4);
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  text-align: center;
+  text-decoration: none;
+}
+.wb-rail a:hover,
+.wb-rail a[aria-current] {
+  background: var(--bg);
+  color: var(--text);
+}
+.wb-rail-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.wb-rail .nav-count {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+}
+
+.wb-left,
+.wb-right {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  background: var(--surface);
+}
+.wb-left {
+  grid-area: left;
+  width: var(--wb-left);
+  border-right: 1px solid var(--border);
+}
+.wb-right {
+  grid-area: right;
+  width: var(--wb-right);
+  border-left: 1px solid var(--border);
+}
+.wb-panel-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: var(--space-16);
+}
+
+/* WAI-ARIA window splitter: 8 px to grab, a visible line on hover and focus. */
+.wb-split {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: var(--z-raised);
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.wb-split-left {
+  right: -4px;
+}
+.wb-split-right {
+  left: -4px;
+}
+.wb-split:hover,
+.wb-split:focus-visible {
+  background: linear-gradient(to right, transparent 3px, var(--focus) 3px, var(--focus) 5px, transparent 5px);
+}
+
+.wb-centre {
+  grid-area: centre;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.wb-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-24) var(--space-32);
+}
+
+.wb-tabs {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.wb-tabs ul {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+.wb-tab {
+  display: flex;
+  align-items: center;
+  max-width: 240px;
+  border-right: 1px solid var(--border);
+}
+.wb-tab[data-current] {
+  background: var(--bg);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.wb-tab a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 var(--space-12);
+  color: var(--text);
+  text-decoration: none;
+}
+.wb-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-tab-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.wb-tab-close:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.wb-status {
+  grid-area: status;
+  display: flex;
+  gap: var(--space-24);
+  padding: var(--space-4) var(--space-16);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.wb-status a {
+  color: var(--text);
+}

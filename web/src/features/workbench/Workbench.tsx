@@ -1,0 +1,150 @@
+import { Suspense, useState, type CSSProperties, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useLocation, useMatch } from "react-router";
+import type { Me } from "../../api/types";
+import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
+import { navPageOf, navPath, navSections } from "../../app/navigation";
+import { InboxCount } from "../../app/NavLinks";
+import { NavIcon, placeIcon } from "../../app/NavIcon";
+import { page } from "../../app/page";
+import { ProjectTree } from "../../app/ProjectTree";
+import { Search } from "../../app/Search";
+import { SetupReminder } from "../../app/SetupReminder";
+import { UserMenu } from "../../app/UserMenu";
+import { BrandLogo } from "../../ui/BrandLogo";
+import { IconButton } from "../../ui/Button";
+import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
+import { PlaceContext } from "../../ui/feedback";
+import { Icon } from "../../ui/Icon";
+import { leftPanelIcon, sidePanelIcon } from "../../ui/icons";
+import { Skeleton } from "../../ui/Skeleton";
+import { useMediaQuery } from "../../ui/useMediaQuery";
+import { DemoBadge } from "../demo/DemoBadge";
+import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
+import { useTask } from "../tasks/queries";
+import { useShellKeys } from "./keys";
+import { OpenTabs } from "./OpenTabs";
+import { Splitter } from "./Splitter";
+import { StatusBar } from "./StatusBar";
+import { useKept } from "./useKept";
+import "./workbench.css";
+
+// The panel's card loads when the panel first opens, as in the classic shell.
+const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+
+const LEFT = { first: 280, min: 200, max: 440 };
+const RIGHT = { first: 400, min: 300, max: 640 };
+
+/**
+ * The hybrid shell (KIN-372, owner's choice 15.12.2026, RFC KIN-A-35 §36), from 1024 px: a rail of sections, the left
+ * panel, the open tasks as tabs over the centre, the right panel and a status line. Panels change their width and fold;
+ * both are remembered per person. Below 1280 px only one side panel shows at a time. Its content grows in KIN-392…394;
+ * phones and the Mini App keep the classic shell (KIN-395).
+ */
+export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
+  const { t } = useTranslation();
+  const owner = me.role === "owner";
+  const { pathname } = useLocation();
+  const current = navPageOf(pathname);
+  const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
+  const roomy = useMediaQuery("(min-width: 1280px)");
+  const [left, setLeft] = useKept("left", me.id, LEFT.first);
+  const [right, setRight] = useKept("right", me.id, RIGHT.first);
+  const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true);
+  const [rightOn, setRightOn] = useKept("rightOpen", me.id, true);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const task = useTask(taskId ?? "", taskId !== null);
+  const showRight = rightOn;
+  const showLeft = leftOn && (roomy || !showRight);
+
+  const openLeft = (on: boolean) => {
+    setLeftOn(on);
+    if (on && !roomy) setRightOn(false); // one side panel at a time when there is no room for two
+  };
+  const openRight = (on: boolean) => {
+    setRightOn(on);
+    if (on && !roomy) setLeftOn(false);
+  };
+  useShellKeys({
+    "Alt+1": () => openLeft(!showLeft),
+    "Alt+2": () => openRight(!showRight),
+    "Alt+0": () => {
+      const any = showLeft || showRight;
+      setLeftOn(!any);
+      setRightOn(!any);
+    },
+    search: () => document.querySelector<HTMLButtonElement>("[data-palette-button]")?.click(),
+  });
+
+  const style = { "--wb-left": `${left}px`, "--wb-right": `${right}px` } as CSSProperties;
+  return (
+    <div className="workbench" style={style} data-left={showLeft || undefined} data-right={showRight || undefined}>
+      <a className="skip-link" href="#main">
+        {t("app.skipToContent")}
+      </a>
+      <header className="wb-top">
+        <span className="brand">
+          <BrandLogo />
+        </span>
+        <DemoBadge />
+        <div className="wb-top-end">
+          <Search owner={owner} />
+          <div className="wb-toggles">
+            <IconButton label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls="wb-left"
+              icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
+            <IconButton label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls="wb-right"
+              icon={<Icon of={sidePanelIcon} size={16} />} onClick={() => openRight(!showRight)} />
+          </div>
+          <UserMenu me={me} themeChoice />
+        </div>
+      </header>
+      <nav id="main-nav" className="wb-rail" aria-label={t("nav.label")}>
+        <ul>
+          {navSections(owner).flatMap((s) => s.pages).map((p) => (
+            <li key={p}>
+              <Link to={navPath[p]} aria-current={p === current ? "page" : undefined}>
+                <NavIcon page={p} />
+                <span className="wb-rail-name">{t(`nav.${p}`)}</span>
+                {p === "inbox" && <InboxCount />}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {showLeft && (
+        <aside id="wb-left" className="wb-left" aria-label={t("workbench.left")}>
+          <div className="wb-panel-body">
+            {owner && <SetupReminder />}
+            <ProjectTree currentTaskId={taskId} currentProjectId={task.data?.task.projectId ?? null} />
+          </div>
+          <Splitter label={t("workbench.leftWidth")} controls="wb-left" side="left" size={left} {...LEFT}
+            onSize={setLeft} onClose={() => openLeft(false)} />
+        </aside>
+      )}
+      <div className="wb-centre">
+        <OpenTabs userId={me.id} />
+        <main id="main" className="wb-main" tabIndex={-1}>
+          <MaintenanceBanner owner={owner} />
+          <ContextPanelSlotContext.Provider value={showRight ? slot : null}>
+            <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
+          </ContextPanelSlotContext.Provider>
+        </main>
+      </div>
+      {showRight && (
+        <aside id="wb-right" className="wb-right" aria-label={t("workbench.right")}>
+          <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
+            onSize={setRight} onClose={() => openRight(false)} />
+          <div className="wb-panel-body">
+            <div ref={setSlot} className="context-slot" />
+            <ChunkErrorBoundary>
+              <Suspense fallback={<Skeleton variant="card" />}>
+                <RunnerStatusCard taskId={taskId} isOwner={owner} />
+              </Suspense>
+            </ChunkErrorBoundary>
+          </div>
+        </aside>
+      )}
+      <StatusBar />
+    </div>
+  );
+}

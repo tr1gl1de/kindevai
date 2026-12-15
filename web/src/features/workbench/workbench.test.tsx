@@ -1,0 +1,156 @@
+// KIN-391: the hybrid shell behind its development flag. jsdom has no layout: stubViewport answers the media queries; the
+// CSS side is checked in a real browser (KIN-396).
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { TaskDetail } from "../../api/types";
+import { json, owner, server } from "../../test/msw";
+import { expectAccessible, renderApp } from "../../test/render";
+import { stubContainerWidth, stubViewport } from "../../test/viewport";
+import { devBuild } from "../demo/build";
+
+vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
+
+const detail = (id: string, title: string): TaskDetail => ({
+  task: { id, projectId: "p1", title, state: "RUNNING", planRevision: 1, createdAt: "2026-12-15T10:00:00Z", updatedAt: "2026-12-15T10:00:00Z" },
+  revision: null, planning: null, execution: null, canManage: true, canMergeWithoutCI: false, pullRequests: [],
+  time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+}) as TaskDetail;
+
+function signedIn() {
+  server.use(
+    http.get("/api/auth/me", () => json(owner)),
+    http.get("/api/tasks/t1", () => json(detail("t1", "Add login"))),
+    http.get("/api/tasks/t2", () => json(detail("t2", "Export CSV"))),
+  );
+}
+
+describe("workbench (KIN-391)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+    vi.mocked(devBuild).mockReturnValue(true);
+  });
+
+  it("is off by default: the classic shell", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+  });
+
+  it("turns on with ?shell=ide in a development build and stays on, with rail, panels, tabs and status line", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    const { container } = await renderApp("/?shell=ide");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    expect(within(tabs).getByRole("link", { name: "Start" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
+    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    await expectAccessible(container);
+  });
+
+  it("is ignored by a production build that does not serve the demo", async () => {
+    vi.mocked(devBuild).mockReturnValue(false);
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+  });
+
+  it("keeps the classic shell on phones", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(390);
+    signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+  });
+
+  it("opens a tab per task, remembers them, and closing the current one goes to its neighbour", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t2", title: "Export CSV" }]));
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/tasks/t1");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    const t1 = await within(tabs).findByRole("link", { name: "Add login" });
+    expect(t1).toHaveAttribute("aria-current", "page");
+    expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Start", "Export CSV", "Add login"]);
+    await userEvent.click(within(tabs).getByRole("button", { name: "Close Add login" }));
+    await waitFor(() => expect(within(tabs).getByRole("link", { name: "Export CSV" })).toHaveAttribute("aria-current", "page"));
+    expect(JSON.parse(localStorage.getItem(`kindevai.workbench.tabs.${owner.id}`)!)).toEqual([{ id: "t2", title: "Export CSV" }]);
+  });
+
+  it("folds panels with the toggles and Alt+1, Alt+2, Alt+0, and remembers the choice", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    const left = await screen.findByRole("button", { name: "Left panel (Alt+1)" });
+    expect(left).toHaveAttribute("aria-pressed", "true");
+    fireEvent.keyDown(window, { key: "1", code: "Digit1", altKey: true });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
+    expect(localStorage.getItem(`kindevai.workbench.leftOpen.${owner.id}`)).toBe("false");
+    fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull());
+    fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
+    expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
+    expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
+  });
+
+  it("changes a panel's width with the splitter's keys, within its bounds, and remembers it", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    const split = await screen.findByRole("separator", { name: "Width of the left panel" });
+    expect(split).toHaveAttribute("aria-valuenow", "280");
+    split.focus();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    expect(split).toHaveAttribute("aria-valuenow", "312");
+    await userEvent.keyboard("{End}");
+    expect(split).toHaveAttribute("aria-valuenow", "440");
+    expect(localStorage.getItem(`kindevai.workbench.left.${owner.id}`)).toBe("440");
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
+  });
+
+  it("shows one side panel at a time below 1280 px", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1100);
+    signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Left panel (Alt+1)" }));
+    expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
+    await act(async () => {});
+  });
+
+  it("opens search with a double Shift, as in Rider", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    const page = stubViewport(1440);
+    const box = stubContainerWidth(600); // the palette's list measures itself
+    restore = () => {
+      box.restore();
+      page();
+    };
+    signedIn();
+    await renderApp("/");
+    await screen.findByRole("navigation", { name: "Open tasks" });
+    fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft", timeStamp: 1000 });
+    fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft", timeStamp: 1200 });
+    expect(await screen.findByRole("dialog", { name: "Search" })).toBeInTheDocument();
+  });
+});

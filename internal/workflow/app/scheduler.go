@@ -111,6 +111,9 @@ type Assignment struct {
 	// (KIN-389); Timeout bounds its CLI (0: the runner's default).
 	Merge   bool
 	Timeout time.Duration
+	// MaxTokens is a chat turn's token budget (KIN-419; 0: none). Role RoleChat and a budget go only to a runner that
+	// advertised execution.assign.chat (protocol.Assign.Sendable).
+	MaxTokens int64
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -257,6 +260,10 @@ func (s *Service) Schedule(ctx context.Context) error {
 		if err := s.scheduleExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrConflict) {
 			errs = append(errs, fmt.Errorf("scheduling execution %s: %w", r.ID, err))
 		}
+	}
+	// KIN-419: chat turns take what the steps left of the runners' slots.
+	if err := s.scheduleChats(ctx); err != nil {
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }
@@ -738,15 +745,19 @@ func (s *Service) ReconcileRunner(ctx context.Context, runnerID string, reports 
 	if _, err := s.ExpireLeases(ctx); err != nil {
 		return err
 	}
-	var planning []AttemptReport
+	var planning, chats []AttemptReport
 	reports = slices.DeleteFunc(slices.Clone(reports), func(r AttemptReport) bool {
+		if _, ok := domain.ChatTurnID(r.StepID); ok { // KIN-419
+			chats = append(chats, r)
+			return true
+		}
 		_, ok := domain.PlanningRunID(r.StepID)
 		if ok {
 			planning = append(planning, r)
 		}
 		return ok
 	})
-	planErr := s.reconcilePlanning(ctx, runnerID, planning)
+	planErr := errors.Join(s.reconcilePlanning(ctx, runnerID, planning), s.reconcileChats(ctx, runnerID, chats))
 	ids, err := s.Repo.ExecutionsHeldBy(ctx, runnerID)
 	if err != nil {
 		return err

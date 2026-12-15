@@ -176,6 +176,25 @@ func (r *Repository) ActiveChatTurn(ctx context.Context, taskID string) (domain.
 		WHERE task_id = ? AND state IN ('QUEUED', 'RUNNING')`, taskID))
 }
 
+// ActiveChatTurns returns at most limit QUEUED or RUNNING turns of every task, oldest first (task_chat_turns_active).
+func (r *Repository) ActiveChatTurns(ctx context.Context, limit int) ([]domain.ChatTurn, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+chatTurnCols+` FROM task_chat_turns
+		WHERE state IN ('QUEUED', 'RUNNING') ORDER BY created_at, id LIMIT ?`, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing active chat turns: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.ChatTurn
+	for rows.Next() {
+		c, err := scanChatTurn(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // ChatTurnsOf loads the turns with the given ids, by id (unknown ids are left out).
 func (r *Repository) ChatTurnsOf(ctx context.Context, ids []string) (map[string]domain.ChatTurn, error) {
 	out := make(map[string]domain.ChatTurn, len(ids))

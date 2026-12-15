@@ -173,10 +173,11 @@ func (r *Repository) UserTurnTimes(ctx context.Context, userID string, since tim
 // DiscussionLimits returns the limits the Owner set, or the defaults.
 func (r *Repository) DiscussionLimits(ctx context.Context) (domain.DiscussionLimits, error) {
 	var l domain.DiscussionLimits
-	var secs, chatSecs int64
+	var secs, chatSecs, queueSecs int64
 	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT max_message_chars, max_messages_per_plan, max_messages_per_hour,
-		answer_timeout_seconds, chat_answer_timeout_seconds, chat_answer_tokens FROM plan_discussion_settings WHERE id = 1`).Scan(
-		&l.MaxMessageChars, &l.MaxMessagesPerPlan, &l.MaxMessagesPerHour, &secs, &chatSecs, &l.ChatAnswerTokens)
+		answer_timeout_seconds, chat_answer_timeout_seconds, chat_answer_tokens, chat_queue_timeout_seconds
+		FROM plan_discussion_settings WHERE id = 1`).Scan(
+		&l.MaxMessageChars, &l.MaxMessagesPerPlan, &l.MaxMessagesPerHour, &secs, &chatSecs, &l.ChatAnswerTokens, &queueSecs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.DefaultDiscussionLimits(), nil
 	}
@@ -185,6 +186,7 @@ func (r *Repository) DiscussionLimits(ctx context.Context) (domain.DiscussionLim
 	}
 	l.AnswerTimeout = time.Duration(secs) * time.Second
 	l.ChatAnswerTimeout = time.Duration(chatSecs) * time.Second
+	l.ChatQueueTimeout = time.Duration(queueSecs) * time.Second
 	return l, nil
 }
 
@@ -192,14 +194,14 @@ func (r *Repository) DiscussionLimits(ctx context.Context) (domain.DiscussionLim
 func (r *Repository) SetDiscussionLimits(ctx context.Context, l domain.DiscussionLimits, by string, now time.Time) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_settings(id, max_message_chars,
 		max_messages_per_plan, max_messages_per_hour, answer_timeout_seconds, chat_answer_timeout_seconds, chat_answer_tokens,
-		updated_by, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+		chat_queue_timeout_seconds, updated_by, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET max_message_chars = excluded.max_message_chars,
 		max_messages_per_plan = excluded.max_messages_per_plan, max_messages_per_hour = excluded.max_messages_per_hour,
 		answer_timeout_seconds = excluded.answer_timeout_seconds,
 		chat_answer_timeout_seconds = excluded.chat_answer_timeout_seconds, chat_answer_tokens = excluded.chat_answer_tokens,
-		updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+		chat_queue_timeout_seconds = excluded.chat_queue_timeout_seconds, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
 		l.MaxMessageChars, l.MaxMessagesPerPlan, l.MaxMessagesPerHour, int64(l.AnswerTimeout/time.Second),
-		int64(l.ChatAnswerTimeout/time.Second), l.ChatAnswerTokens, by, ts(now))
+		int64(l.ChatAnswerTimeout/time.Second), l.ChatAnswerTokens, int64(l.ChatQueueTimeout/time.Second), by, ts(now))
 	if err != nil {
 		return fmt.Errorf("saving discussion limits: %w", err)
 	}

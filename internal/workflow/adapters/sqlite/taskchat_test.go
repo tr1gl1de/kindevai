@@ -59,7 +59,7 @@ func TestTaskChatRoundTrip(t *testing.T) {
 		t.Fatalf("active %+v %v", active, err)
 	}
 
-	if err := active.Start("r1", "claude", 3, t0.Add(time.Minute)); err != nil {
+	if err := active.Start("r1", "claude", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.SaveChatTurn(ctx, &active); err != nil || active.Version != 2 {
@@ -89,7 +89,7 @@ func TestTaskChatRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded, err := repo.ChatTurn(ctx, "c1")
-	if err != nil || loaded.State != domain.ChatFailed || loaded.Reason != "timeout" || loaded.RunnerID != "r1" || loaded.Fence != 3 ||
+	if err != nil || loaded.State != domain.ChatFailed || loaded.Reason != "timeout" || loaded.RunnerID != "r1" || loaded.Fence != 1 ||
 		loaded.StartedAt == nil || loaded.EndedAt == nil || loaded.Number != 1 || loaded.CreatedBy != "u1" {
 		t.Fatalf("loaded %+v %v", loaded, err)
 	}
@@ -142,7 +142,7 @@ func TestChatAnswerCapStored(t *testing.T) {
 	if err != nil || l != domain.DefaultDiscussionLimits() {
 		t.Fatalf("defaults %+v %v", l, err)
 	}
-	l.ChatAnswerTimeout, l.ChatAnswerTokens = 7*time.Minute, 50_000
+	l.ChatAnswerTimeout, l.ChatAnswerTokens, l.ChatQueueTimeout = 7*time.Minute, 50_000, 2*time.Hour
 	if err := repo.SetDiscussionLimits(ctx, l, "owner", t0); err != nil {
 		t.Fatal(err)
 	}
@@ -228,5 +228,47 @@ func TestChatMessageTextBounded(t *testing.T) {
 	}
 	if err := repo.CreateChatMessage(ctx, q("long-a", domain.RoleAssistant, domain.MaxAnswerBytes+1)); err == nil {
 		t.Fatal("an answer over the bound is stored")
+	}
+}
+
+// KIN-419: the scheduler lists the active turns of every task, oldest first and bounded; an ended one is left out.
+func TestActiveChatTurns(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	repo := sqlite.New(d)
+	var turns []domain.ChatTurn
+	for i, title := range []string{"A", "B", "C"} {
+		task, err := service(d, fixed).CreateTask(ctx, "p1", title, "", "u1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := t0.Add(time.Duration(3-i) * time.Second) // the last task asked first
+		q := domain.ChatMessage{ID: "m" + title, TaskID: task.ID, Role: domain.RoleUser, Author: "u1", Text: "Why?",
+			TurnID: "c" + title, CreatedAt: at}
+		c := domain.NewChatTurn("c"+title, q, "u1", 1, at)
+		if err := errors.Join(repo.CreateChatMessage(ctx, q), repo.CreateChatTurn(ctx, &c)); err != nil {
+			t.Fatal(err)
+		}
+		turns = append(turns, c)
+	}
+	if err := turns[1].Start("r1", "claude", t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := turns[0].Cancel(t0); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if err := repo.SaveChatTurn(ctx, &turns[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := repo.ActiveChatTurns(ctx, 10)
+	if err != nil || len(got) != 2 || got[0].ID != "cC" || got[1].ID != "cB" || got[1].State != domain.ChatRunning ||
+		got[1].RunnerID != "r1" || got[1].Fence != 1 {
+		t.Fatalf("active %+v %v", got, err)
+	}
+	if got, err := repo.ActiveChatTurns(ctx, 1); err != nil || len(got) != 1 || got[0].ID != "cC" {
+		t.Fatalf("bounded %+v %v", got, err)
 	}
 }

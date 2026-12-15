@@ -39,6 +39,8 @@ type TaskChatRepository interface {
 	ChatTurnsOf(ctx context.Context, ids []string) (map[string]domain.ChatTurn, error)
 	// ChatTurnTimes returns when the user sent chat turns since `since` (all tasks; every send).
 	ChatTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
+	// ActiveChatTurns returns at most limit QUEUED or RUNNING turns of every task, oldest first (KIN-419).
+	ActiveChatTurns(ctx context.Context, limit int) ([]domain.ChatTurn, error)
 }
 
 // Audit event kinds of the task chat.
@@ -332,11 +334,17 @@ func (s *Service) CancelTaskChat(ctx context.Context, p auth.Principal, taskID, 
 				return err
 			}
 		}
+		running, runner, fence := turn.State == domain.ChatRunning, turn.RunnerID, turn.Fence
 		if err := turn.Cancel(s.now()); err != nil {
 			return err
 		}
 		if err := s.Chats.SaveChatTurn(ctx, &turn); err != nil {
 			return err
+		}
+		if running && s.Dispatcher != nil { // KIN-419: its CLI is stopped; a late answer is stale
+			if err := s.Dispatcher.Cancel(ctx, runner, turn.StepID(), fence, CancelReasonCancelled); err != nil {
+				return err
+			}
 		}
 		out = turn
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatCancelled, ProjectID: t.ProjectID,
@@ -452,9 +460,13 @@ func (s *Service) chatWait(ctx context.Context, projectID string) (domain.ChatWa
 	if s.Runners == nil {
 		return domain.ChatWaitNoRunner, "", nil
 	}
-	cands, err := s.Runners.Candidates(ctx, projectID)
+	all, err := s.Runners.Candidates(ctx, projectID)
 	if err != nil {
 		return "", "", fmt.Errorf("runners of project %s: %w", projectID, err)
+	}
+	cands := chatCandidates(all)
+	if len(all) > 0 && len(cands) == 0 { // KIN-419: only an updated runner answers
+		return domain.ChatWaitNoRunner, DetailNoChatRunner, nil
 	}
 	var route AgentRoute
 	if s.Agents != nil {
@@ -465,7 +477,7 @@ func (s *Service) chatWait(ctx context.Context, projectID string) (domain.ChatWa
 	chain := len(route.Chain) > 0
 	var why domain.Reason
 	if len(cands) > 0 && chain {
-		held, err := s.Repo.HeldSteps(ctx)
+		held, err := s.chatHeld(ctx)
 		if err != nil {
 			return "", "", err
 		}

@@ -147,6 +147,7 @@ func (s *Service) TaskAgentNotes(ctx context.Context, p auth.Principal, taskID s
 	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
 		return out, err
 	}
+	out.Limits.MaxMessageChars = min(out.Limits.MaxMessageChars, domain.MaxAgentNoteChars) // what a note may hold
 	out.CanWrite = domain.TakesAgentNotes(t) && s.mayWork(ctx, p, t) == nil
 	return out, nil
 }

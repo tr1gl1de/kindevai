@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { isApiError } from "../../api/client";
 import type { TaskDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { TextAreaField } from "../../ui/Field";
@@ -7,7 +8,6 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { useMe } from "../identity/api";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit } from "../planDiscussion/api";
 import { useTask } from "../tasks/queries";
@@ -22,7 +22,7 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
  * messages to it, each saying when the agent reads or read it (KIN-398). Knows nothing of where it stands: the right
  * panel on a computer, a screen of its own on a phone (KIN-395). The agent's and the people's words are text only.
  */
-export function TaskTalk({ taskId }: { taskId: string }) {
+export function TaskTalk({ taskId, userId }: { taskId: string; userId: string }) {
   const { t } = useTranslation();
   const q = useTask(taskId);
   const titleId = useId();
@@ -34,13 +34,13 @@ export function TaskTalk({ taskId }: { taskId: string }) {
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <Talk d={q.data} />
+        <Talk d={q.data} userId={userId} />
       )}
     </section>
   );
 }
 
-function Talk({ d }: { d: TaskDetail }) {
+function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
   const working = WORKING.includes(d.task.state);
   const running = (d.execution?.steps ?? []).flatMap((s) => {
@@ -57,22 +57,27 @@ function Talk({ d }: { d: TaskDetail }) {
           <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
         </div>
       ))}
-      <Notes taskId={d.task.id} working={working} />
+      <Notes taskId={d.task.id} working={working} userId={userId} quiet={!d.revision && running.length === 0} />
     </>
   );
 }
 
 /** The messages to the agent while it works, and the field to write one. */
-function Notes({ taskId, working }: { taskId: string; working: boolean }) {
+function Notes({ taskId, working, userId, quiet }: { taskId: string; working: boolean; userId: string; quiet: boolean }) {
   const { t } = useTranslation();
   const q = useAgentNotes(taskId, working);
-  const me = useMe(false).data?.id;
+  const me = userId;
   if (q.isPending) return working ? <Skeleton /> : null;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (q.isError && !q.data) {
+    if (isApiError(q.error, "forbidden")) return null;
+    return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  }
   const { notes, canWrite, maxMessageChars } = q.data;
-  if (notes.length === 0 && !canWrite) return null;
+  // Nothing else stands in the talk: one line says so, never an empty panel.
+  if (notes.length === 0 && !canWrite) return quiet ? <p className="muted">{t("workbench.talkQuiet")}</p> : null;
   return (
     <div className="stack">
+      {q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
       {notes.length > 0 && (
         <ol className="plain-list stack wb-notes" aria-label={t("workbench.notesTitle")}>
           {notes.map((n) => (
@@ -119,7 +124,7 @@ function NoteForm({ taskId, max }: { taskId: string; max: number }) {
       document.getElementById(id)?.focus();
       return;
     }
-    if (value.length > max) {
+    if ([...value].length > max) { // characters, as the server counts
       setWrong(t("workbench.noteTooLong", { max }));
       document.getElementById(id)?.focus();
       return;
@@ -137,7 +142,7 @@ function NoteForm({ taskId, max }: { taskId: string; max: number }) {
   };
   return (
     <form className="stack" onSubmit={submit} noValidate>
-      <TextAreaField id={id} label={t("workbench.noteLabel")} hint={t("workbench.noteHint")} error={wrong} value={text}
+      <TextAreaField id={id} label={t("workbench.noteLabel")} hint={t("workbench.noteHint", { max })} error={wrong} value={text}
         onChange={(e) => {
           setText(e.target.value);
           if (wrong) setWrong(undefined);

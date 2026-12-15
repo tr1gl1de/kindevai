@@ -162,7 +162,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           <div className="wb-panel-body">
-            {taskId && <TaskTalk key={taskId} taskId={taskId} />}
+            {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} />}
             <div ref={setSlot} className="context-slot" />
             <ChunkErrorBoundary>
               <Suspense fallback={<Skeleton variant="card" />}>

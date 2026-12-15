@@ -147,6 +147,16 @@ const en = {
   changed: "Changed",
   typeAndLeave: "Type, then press the link",
   removeAsk: "Remove Online shop?",
+  timeout: "Answer timeout",
+  outputLimit: "Output limit",
+  inUse: "In use",
+  perHour: "Messages this hour",
+  memory: "Memory",
+  phone: "Phone, 320 px",
+  presets: "Presets",
+  marker: "Current use",
+  over: "Over the limit",
+  noLimit: "No limit",
 };
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends string ? string : { [N in keyof (typeof en)[K]]: string } };
 
@@ -298,6 +308,16 @@ const ru: Strings = {
   changed: "Изменено",
   typeAndLeave: "Введите текст и нажмите ссылку",
   removeAsk: "Удалить проект «Интернет-магазин»?",
+  timeout: "Время ответа",
+  outputLimit: "Лимит вывода",
+  inUse: "Занято",
+  perHour: "Сообщений за час",
+  memory: "Память",
+  phone: "Телефон, 320 px",
+  presets: "Готовые значения",
+  marker: "Текущий расход",
+  over: "Сверх лимита",
+  noLimit: "Без лимита",
 };
 
 export const strings: Record<"en" | "ru", Strings> = { en, ru };

@@ -212,3 +212,8 @@
   height: var(--space-24);
   border: 1px dashed var(--border-strong);
 }
+/* KIN-407: a phone's width, for the parts that must hold at 320 px. */
+.gallery-phone {
+  width: 320px;
+  max-width: 100%;
+}

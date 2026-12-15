@@ -24,6 +24,37 @@ export const ru: Messages = {
     // KIN-406: a folded list of chips (ui/PathChips)
     showAllCount: "Показать все: {{n}}",
     showFewer: "Свернуть",
+    // KIN-407: настройка лимита (ui/Slider) и расход против лимита (ui/LimitGauge)
+    slider: {
+      exact: "{{name}}: точное значение",
+      range: "От {{min}} до {{max}}.",
+      rangeStep: "От {{min}} до {{max}}, с шагом {{step}}.",
+      reset: "Сбросить до {{value}}",
+      resetNamed: "Сбросить до {{value}}: {{name}}",
+      wasReset: "«{{name}}»: сброшено до {{value}}.",
+      clamped: "«{{name}}»: установлено {{value}}, ближайшее допустимое значение.",
+      presets: "{{name}}: готовые значения",
+      marker: "{{label}}: {{value}}",
+    },
+    gauge: {
+      of: "{{value}} из {{limit}}",
+      share: "{{text}} ({{percent}})",
+      unknown: "Неизвестно",
+      noLimit: "{{value}}, без лимита",
+      near: "Близко к лимиту",
+      at: "Лимит исчерпан",
+      over: "Сверх лимита",
+    },
+    units: {
+      seconds: "с",
+      minutes: "мин",
+      hours: "ч",
+      megabytes: "МБ",
+      gigabytes: "ГБ",
+      percent: "%",
+      characters: "симв.",
+      messages: "сообщ.",
+    },
   },
   app: {
     title: "Kindevai",

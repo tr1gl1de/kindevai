@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio } from "../ui/Choice";
@@ -7,11 +8,13 @@ import { CopyButton } from "../ui/CopyButton";
 import { DescriptionList } from "../ui/DescriptionList";
 import { SelectField, TextAreaField, TextField } from "../ui/Field";
 import { SecretField } from "../ui/SecretField";
+import { Slider } from "../ui/Slider";
 import { FieldGroup } from "../ui/FieldGroup";
 import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
 import { Intro } from "../ui/Intro";
 import { ItemAbout } from "../ui/ItemAbout";
+import { LimitGauge } from "../ui/LimitGauge";
 import { Menu } from "../ui/Menu";
 import { Meter } from "../ui/Meter";
 import { PathChips } from "../ui/PathChips";
@@ -25,11 +28,20 @@ import { StepPanel, Steps } from "../ui/Wizard";
 import { Group, nothing, Part, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
+/** A Slider that moves: the gallery shows a state, then lets it be played with. */
+function PlaySlider({ initial, ...rest }: { initial: number } & Omit<ComponentProps<typeof Slider>, "value" | "onChange">) {
+  const [value, setValue] = useState(initial);
+  return <Slider {...rest} value={value} onChange={setValue} />;
+}
+
 const COMMAND = "kindevai runner --server https://kindevai.example.com";
 
 /** Every molecule of web/src/ui in every state (KIN-339): a few atoms that do one job together. */
 export function Molecules({ s }: { s: Strings }) {
+  const { t } = useTranslation();
   const notify = useNotify();
+  const min = t("ui.units.minutes");
+  const gb = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} ${t("ui.units.gigabytes")}`;
   const [view, setView] = useState("list");
   const views = [{ value: "list", label: s.list }, { value: "board", label: s.board }];
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
@@ -63,6 +75,28 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.disabled}>
             <TextField label={s.name} defaultValue={s.value} disabled />
+          </Specimen>
+        </Part>
+        <Part name="Slider">
+          <Specimen wide label={s.rest}>
+            <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={10} defaultValue={10} />
+          </Specimen>
+          <Specimen wide label={s.changed}>
+            <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={25} defaultValue={10} hint={s.placeholder} />
+          </Specimen>
+          <Specimen wide label={s.marker}>
+            <PlaySlider label={s.outputLimit} unit={t("ui.units.megabytes")} min={256} max={8192} step={256} initial={2048} defaultValue={2048} valueText={gb} marker={{ value: 1300, label: s.inUse }} />
+          </Specimen>
+          <Specimen wide label={s.presets}>
+            <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={15} defaultValue={10} presets={[5, 10, 15, 30, 60].map((v) => ({ value: v, label: `${v} ${min}` }))} />
+          </Specimen>
+          <Specimen wide label={s.disabled}>
+            <Slider label={s.timeout} unit={min} min={1} max={60} value={30} defaultValue={10} onChange={nothing} disabled />
+          </Specimen>
+          <Specimen label={s.phone}>
+            <div className="gallery-phone">
+              <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={25} defaultValue={10} marker={{ value: 12, label: s.inUse }} presets={[5, 15, 30].map((v) => ({ value: v, label: `${v} ${min}` }))} />
+            </div>
           </Specimen>
         </Part>
         <Part name="SelectField, TextAreaField">
@@ -180,6 +214,31 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label="bar">
             <Meter size="bar" label={s.disk} value={60} valueText="60%" tone="ok" />
+          </Specimen>
+        </Part>
+        <Part name="LimitGauge">
+          <Specimen wide label="ok">
+            <LimitGauge label={s.perHour} value={12} limit={60} />
+          </Specimen>
+          <Specimen wide label="warning">
+            <LimitGauge label={s.memory} value={6.9} limit={8} unit={t("ui.units.gigabytes")}>{s.muted}</LimitGauge>
+          </Specimen>
+          <Specimen wide label="danger">
+            <LimitGauge label={s.memory} value={8} limit={8} unit={t("ui.units.gigabytes")} />
+          </Specimen>
+          <Specimen wide label={s.over}>
+            <LimitGauge label={s.outputLimit} value={2600} limit={2048} format={gb} />
+          </Specimen>
+          <Specimen wide label={s.unknown}>
+            <LimitGauge label={s.memory} value={null} limit={8} unit={t("ui.units.gigabytes")} />
+          </Specimen>
+          <Specimen wide label={s.noLimit}>
+            <LimitGauge label={s.memory} value={3} limit={0} unit={t("ui.units.gigabytes")} />
+          </Specimen>
+          <Specimen label={s.phone}>
+            <div className="gallery-phone">
+              <LimitGauge size="compact" label={s.perHour} value={50} limit={60} />
+            </div>
           </Specimen>
         </Part>
       </Group>

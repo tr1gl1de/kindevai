@@ -25,6 +25,37 @@ export const en = {
     // KIN-406: a folded list of chips (ui/PathChips)
     showAllCount: "Show all {{n}}",
     showFewer: "Show fewer",
+    // KIN-407: a limit setting (ui/Slider) and a use against its limit (ui/LimitGauge)
+    slider: {
+      exact: "{{name}}: exact value",
+      range: "From {{min}} to {{max}}.",
+      rangeStep: "From {{min}} to {{max}}, in steps of {{step}}.",
+      reset: "Reset to {{value}}",
+      resetNamed: "Reset to {{value}}: {{name}}",
+      wasReset: "{{name}} reset to {{value}}.",
+      clamped: "{{name}} set to {{value}}, the nearest allowed value.",
+      presets: "{{name}}: presets",
+      marker: "{{label}}: {{value}}",
+    },
+    gauge: {
+      of: "{{value}} of {{limit}}",
+      share: "{{text}} ({{percent}})",
+      unknown: "Unknown",
+      noLimit: "{{value}}, no limit",
+      near: "Near the limit",
+      at: "At the limit",
+      over: "Over the limit",
+    },
+    units: {
+      seconds: "s",
+      minutes: "min",
+      hours: "h",
+      megabytes: "MB",
+      gigabytes: "GB",
+      percent: "%",
+      characters: "chars",
+      messages: "msg",
+    },
   },
   app: {
     title: "Kindevai",

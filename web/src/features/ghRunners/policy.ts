@@ -1,4 +1,5 @@
 import type { ResourcePolicy } from "../../api/types";
+import { LIMITS } from "./limits";
 
 // KIN-220: the rules of the Resource Governor policy editor. They mirror protocol.ResourcePolicy.Validate (errors:
 // the server answers 422) and the governor's hysteresis (KIN-215, internal/runner/governor/domain/policy.go).
@@ -18,10 +19,10 @@ export function defaultPolicy(): ResourcePolicy {
   };
 }
 
-export const MAX_POLICY_SECONDS = 86_400;
+export const MAX_POLICY_SECONDS = LIMITS.policy.secondsMax;
 /** protocol.MaxResourceBytes and MaxCPUMillis: the largest sizes and CPU the server accepts. */
-export const MAX_RESOURCE_BYTES = 2 ** 50;
-export const MAX_CPU_MILLIS = 1024 * 1000;
+export const MAX_RESOURCE_BYTES = LIMITS.policy.bytesMax;
+export const MAX_CPU_MILLIS = LIMITS.policy.budgetCpuMillisMax;
 const MAX_MEMORY_MARGIN = 512 * 2 ** 20;
 const MAX_DISK_MARGIN = 2 * 2 ** 30;
 const PSI_RECOVERY_FACTOR = 0.5;
@@ -68,7 +69,7 @@ export function policyIssues(p: ResourcePolicy, budget: { cpuMillis: number; mem
 
   const bytesOk = (v: number) => Number.isFinite(v) && v >= 0 && v <= MAX_RESOURCE_BYTES;
   if (!(budget.cpuMillis >= 0 && budget.cpuMillis <= MAX_CPU_MILLIS)) err("budgetRange", "budgetCpu");
-  else if (!bytesOk(budget.memoryBytes)) err("budgetRange", "budgetMemory");
+  else if (!bytesOk(budget.memoryBytes) || (budget.memoryBytes > 0 && budget.memoryBytes < LIMITS.policy.budgetMemoryBytesMinWhenSet)) err("budgetRange", "budgetMemory");
   const bytes: [number, PolicyField][] = [[s.minAvailableMemoryBytes, "suspendMemoryBytes"], [p.critical.minAvailableMemoryBytes, "criticalMemoryBytes"], [p.disk.minFreeBytes, "disk"]];
   const badBytes = bytes.find(([v]) => !bytesOk(v));
   if (badBytes) err("bytesRange", badBytes[1]);

@@ -16,6 +16,11 @@ describe("policy issues (KIN-220 AC: conflicting thresholds warn)", () => {
     expect(policyIssues(defaultPolicy(), { cpuMillis: 0, memoryBytes: 0 })).toEqual([]);
   });
 
+  it("refuses a memory budget below one runner's minimum, as app.SetPolicy does (KIN-409 AC 1)", () => {
+    expect(codes(defaultPolicy(), { cpuMillis: 0, memoryBytes: 256 * MiB })).toContain("error:budgetRange");
+    expect(codes(defaultPolicy(), { cpuMillis: 0, memoryBytes: 512 * MiB })).toEqual([]);
+  });
+
   it("refuses a memory recovery threshold below the suspend threshold (the server answers 422)", () => {
     const p = withPolicy((x) => (x.recovery.memoryAvailableAbovePercent = 10));
     expect(codes(p)).toContain("error:recoveryMemoryBelowSuspend");

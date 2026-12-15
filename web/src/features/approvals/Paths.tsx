@@ -8,6 +8,7 @@ import { Badge } from "../../ui/Badge";
  */
 export function Paths({ paths, label, isNew }: { paths: string[]; label?: string; isNew?: (path: string) => boolean }) {
   const { t } = useTranslation();
+  if (paths.length === 0) return null;
   if (paths.length === 1 && paths[0] === ".") {
     return (
       <p>

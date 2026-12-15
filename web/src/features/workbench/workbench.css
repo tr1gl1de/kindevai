@@ -244,7 +244,7 @@
 
 /* KIN-393: the task in the centre. */
 .wb-fold-title {
-  display: inline;
+  font-weight: 700;
 }
 .wb-plan-summary {
   white-space: pre-line;

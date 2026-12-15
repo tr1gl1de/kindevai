@@ -624,6 +624,10 @@ export const en = {
     saved: "Notification settings saved.",
   },
   approvals: {
+    findingsFold_one: "{{count}} file raised it: {{kinds}}",
+    findingsFold_few: "{{count}} files raised it: {{kinds}}",
+    findingsFold_many: "{{count}} files raised it: {{kinds}}",
+    findingsFold_other: "{{count}} files raised it: {{kinds}}",
     pathsCount_one: "{{count}} file or folder",
     pathsCount_few: "{{count}} files and folders",
     pathsCount_many: "{{count}} files and folders",

@@ -621,6 +621,10 @@ export const ru: Messages = {
     saved: "Настройки уведомлений сохранены.",
   },
   approvals: {
+    findingsFold_one: "Риск поднял {{count}} файл: {{kinds}}",
+    findingsFold_few: "Риск подняли {{count}} файла: {{kinds}}",
+    findingsFold_many: "Риск подняли {{count}} файлов: {{kinds}}",
+    findingsFold_other: "Риск подняли {{count}} файла: {{kinds}}",
     pathsCount_one: "{{count}} файл или папка",
     pathsCount_few: "{{count}} файла и папки",
     pathsCount_many: "{{count}} файлов и папок",

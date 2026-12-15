@@ -32,12 +32,14 @@ import { PrBadges, VerdictBadge } from "./workBadges";
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
   blockers?: Blocker[];
   isOwner: boolean;
+  /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
+  plain?: boolean;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -57,9 +59,9 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner }: {
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
               is announced (a region inserted together with its text is not). */}
           <output className="task-status">
-            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} />}
+            {held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
           </output>
-          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} />)}
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
         </div>
         {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
         {canWork(d) && (
@@ -118,9 +120,9 @@ function HeldBy({ b }: { b: Blocker }) {
 }
 
 /** The technical reason, the next try and the place to act, where that is not this page or its main button. */
-function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covered: boolean }) {
+function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string; covered: boolean; plain: boolean }) {
   const { t, i18n } = useTranslation();
-  const detail = blockerDetail(b);
+  const detail = plain ? undefined : blockerDetail(b);
   const to = b.where.href;
   const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
   if (!detail && !b.retryAt && !elsewhere) return null;
@@ -141,10 +143,11 @@ function HeldDetail({ b, taskId, covered }: { b: Blocker; taskId: string; covere
 }
 
 /** Nothing holds the task, or it is not known what: its state in a sentence. */
-function StatusText({ d }: { d: TaskDetail }) {
+function StatusText({ d, plain }: { d: TaskDetail; plain: boolean }) {
   const { t } = useTranslation();
   const task = d.task;
-  if (task.blockReason) return <>{t(`tasks.block_${task.blockReason}`)}{task.reason && ` — ${task.reason}`}</>;
+  const reason = plain ? undefined : task.reason;
+  if (task.blockReason) return <>{t(`tasks.block_${task.blockReason}`)}{reason && ` — ${reason}`}</>;
   // Red CI that the agent is already fixing is not the person's problem yet: say so, and when it becomes one.
   const red = task.state === "RUNNING" || task.state === "VERIFYING"
     ? (d.pullRequests ?? []).find((p) => p.state === "open" && p.ci === "failed" && (p.ciRound ?? 0) > 0)
@@ -157,7 +160,7 @@ function StatusText({ d }: { d: TaskDetail }) {
       </>
     );
   }
-  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && task.reason && <span>{task.reason}</span>}</>;
+  return <>{t(`taskPage.status_${task.state}`)}{task.state === "FAILED" && reason && <span>{reason}</span>}</>;
 }
 
 function PrChip({ p }: { p: PullRequest }) {

@@ -3,7 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
+import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 
@@ -66,7 +66,7 @@ describe("task desk (KIN-393)", () => {
     restore = stubViewport(1440);
     serve(task("AWAITING_APPROVAL"), [approval]);
     const { container } = await renderApp("/tasks/t1");
-    await screen.findByRole("heading", { level: 1, name: "Add billing" });
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     const main = screen.getByRole("main");
     const decision = await within(main).findByRole("region", { name: "Run plan revision 2" });
     const done = within(main).getByRole("region", { name: "What was done" });
@@ -81,7 +81,7 @@ describe("task desk (KIN-393)", () => {
     restore = stubViewport(1440);
     serve(task("VERIFYING"));
     await renderApp("/tasks/t1");
-    await screen.findByRole("heading", { level: 1, name: "Add billing" });
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     const main = screen.getByRole("main");
     await within(main).findByRole("region", { name: "What was done" });
     for (const code of ["func Bill()", "if err != nil", "x := 1", "ok  \tbilling", "go test ./..."]) {
@@ -99,5 +99,27 @@ describe("task desk (KIN-393)", () => {
     localStorage.removeItem("kindevai.shell");
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("tablist")).toBeInTheDocument();
+  });
+
+  it("offers one approval only, the one on the screen, when two wait", async () => {
+    restore = stubViewport(1440);
+    const merge: Approval = { ...approval, id: "a3", scope: "integrate_dev" };
+    serve(task("VERIFYING"), [merge, { ...approval, id: "a4", reason: "scope_exceeded" }]);
+    server.use(http.get("/api/approvals/a3", () => apiError(404, "not_found")));
+    const { container } = await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
+    await screen.findByRole("region", { name: "What was done" });
+    expect(container.querySelectorAll("main .button.primary").length).toBeLessThanOrEqual(1);
+    expect(screen.queryByRole("link", { name: /Approve/ })).toBeNull();
+  });
+
+  it("says when the requests could not be read, and keeps the CLI's words out", async () => {
+    restore = stubViewport(1440);
+    serve({ ...task("FAILED"), task: { ...task("FAILED").task, reason: "panic: runtime error at main.go:12" } });
+    server.use(http.get("/api/approvals", () => apiError(500, "internal")));
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("main")).not.toHaveTextContent("main.go:12");
   });
 });

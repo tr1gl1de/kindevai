@@ -55,11 +55,16 @@ function Desk({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
   const decision = decidable(d, approvals.data);
-  // The decision stands below as the page's one primary action: the header does not offer it a second time.
-  const others: Approval[] | undefined = approvals.data?.filter((a) => a.id !== decision?.id);
+  // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
+  // point at another request than the one on the screen.
+  const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
+  const unknown = d.canManage && approvals.isError && !approvals.data;
   return (
     <div className="stack wb-desk">
-      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} />
+      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain />
+      {unknown && (
+        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
+      )}
       {decision && <Decision id={decision.id} />}
       <WhatWasDone d={d} />
       <TaskRequest d={d} />
@@ -104,14 +109,13 @@ function Decision({ id }: { id: string }) {
   );
 }
 
+/** A folded part, named by its summary: a heading inside a summary is lost to some screen readers. */
 function Folded({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section className="card" aria-labelledby={id}>
       <details>
-        <summary>
-          <h2 id={id} className="heading-text wb-fold-title">{title}</h2>
-        </summary>
+        <summary id={id} className="wb-fold-title">{title}</summary>
         {children}
       </details>
     </section>

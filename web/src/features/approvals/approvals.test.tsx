@@ -252,8 +252,8 @@ describe("approval center (owner)", () => {
   // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
   // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "2 files and folders", "1 new"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "2 файла и папки", "1 новый"],
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
   ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);

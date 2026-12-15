@@ -44,7 +44,8 @@ func TestAgentNotesAPI(t *testing.T) {
 		t.Fatalf("viewer writes: %d", code)
 	}
 	var seen AgentNotesView
-	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 1 || seen.CanWrite || seen.Notes[0].Read != nil {
+	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 1 || seen.CanWrite || seen.Notes[0].Read != nil ||
+		seen.MaxMessageChars != domain.MaxAgentNoteChars {
 		t.Fatalf("viewer reads: %d %+v", code, seen)
 	}
 	if code := call(t, srv, "outsider", http.MethodGet, path, "", nil); code != http.StatusNotFound {

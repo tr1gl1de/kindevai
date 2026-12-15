@@ -1,8 +1,10 @@
-import { useId, type ReactNode } from "react";
+import { Suspense, useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
+import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
+import { page } from "../../app/page";
 import type { Approval, TaskDetail } from "../../api/types";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
@@ -20,6 +22,8 @@ import { decidable } from "../tasks/taskActivity";
 import { TaskHeader } from "../tasks/TaskHeader";
 import { WhatWasDone } from "../tasks/WhatWasDone";
 import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
+
+const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 
 /**
  * A task in the workbench's centre (KIN-393, variant B's page; owner 15.12.2026: "I don't need to look at code"): first
@@ -66,7 +70,8 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const unknown = d.canManage && approvals.isError && !approvals.data;
   return (
     <div className="stack wb-desk">
-      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain />
+      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
+        decisionBelow={!!decision} />
       {unknown && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
       )}
@@ -97,6 +102,12 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           <dt>{t("tasks.agentTime")}</dt>
           <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
         </dl>
+        {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
+        <ChunkErrorBoundary>
+          <Suspense fallback={<Skeleton variant="card" />}>
+            <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
+          </Suspense>
+        </ChunkErrorBoundary>
       </Folded>
     </div>
   );

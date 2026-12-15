@@ -25,6 +25,7 @@ import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork, decidable, taskActions, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
+import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
  * The task header (KIN-159, KIN-277): the title with its state; then what happens now, in plain words, beside the one
@@ -32,7 +33,7 @@ import { PrBadges, VerdictBadge } from "./workBadges";
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decisionBelow = false }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
@@ -40,6 +41,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   isOwner: boolean;
   /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
   plain?: boolean;
+  /** KIN-393: the decision stands right below (the workbench's desk): the header keeps only the other actions. */
+  decisionBelow?: boolean;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -54,6 +57,9 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
+      {decisionBelow ? (
+        canWork(d) && <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+      ) : (
       <div className={needsPerson ? "card warn task-now" : "card task-now"}>
         <div className="task-now-text">
           {/* KIN-164: one polite status region (<output>, implicit role="status") that stays in place, so a state change
@@ -68,20 +74,21 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
+      )}
       <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.project")}</span>
+          <span className="task-chip-label">{t("tasks.project")}</span>{" "}
           <Link to={tasksPath(task)}>{projectName}</Link>
         </li>
         {task.youtrackIssue && (
           <li className="task-chip">
-            <span className="task-chip-label">{t("taskPage.youtrack")}</span>
+            <span className="task-chip-label">{t("taskPage.youtrack")}</span>{" "}
             <code>{task.youtrackIssue}</code>
           </li>
         )}
         {task.issue?.provider === "local" && (
           <li className="task-chip">
-            <span className="task-chip-label">{t("issue.title")}</span>
+            <span className="task-chip-label">{t("issue.title")}</span>{" "}
             <Link to={`/issues/${encodeURIComponent(task.issue.key)}`}>{task.issue.key}</Link>
           </li>
         )}
@@ -91,12 +98,12 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
         <ReviewChip d={d} />
         {d.startedBy && (
           <li className="task-chip">
-            <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>
+            <span className="task-chip-label">{t(d.planning ? "taskPage.startedBy" : "taskPage.createdBy")}</span>{" "}
             <span>{d.startedBy}</span>
           </li>
         )}
         <li className="task-chip">
-          <span className="task-chip-label">{t("tasks.agentTime")}</span>
+          <span className="task-chip-label">{t("tasks.agentTime")}</span>{" "}
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
@@ -109,9 +116,10 @@ function HeldBy({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   return (
     <>
-      <strong>{t(`blockers.kind_${b.kind}`)}</strong>
-      {/* What to do is for the one who can do it; the others read who that is. */}
-      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}
+      <strong>{t(`blockers.kind_${b.kind}`)}</strong>{" "}
+      {/* What to do is for the one who can do it; the others read who that is. The spaces keep the words apart when
+          the styles are not there (copied text, a screen reader's line). */}
+      {(b.actionable || b.who.kind === "system") && <span>{t(`blockers.action_${b.action}`)}</span>}{" "}
       {b.who.kind !== "system" && (
         <span className="small">{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>
       )}
@@ -183,7 +191,7 @@ function ReviewChip({ d }: { d: TaskDetail }) {
   const approved = loops.some((r) => r.verdict?.verdict === "approve");
   return (
     <li className="task-chip">
-      <span className="task-chip-label">{t("taskPage.review")}</span>
+      <span className="task-chip-label">{t("taskPage.review")}</span>{" "}
       {/* Rounds count from 0 (the first review); people count from 1. */}
       {inReview ? <Badge tone="info">{t("taskPage.reviewRound", { n: inReview.round + 1 })}</Badge>
         : changes ? <VerdictBadge verdict="changes_requested" />

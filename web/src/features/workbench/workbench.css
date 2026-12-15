@@ -2,7 +2,7 @@
    The page scrolls inside the centre, each panel inside itself; the frame is one screen tall. */
 .workbench {
   display: grid;
-  grid-template-columns: 76px auto minmax(0, 1fr) auto;
+  grid-template-columns: 88px auto minmax(0, 1fr) auto;
   grid-template-rows: var(--header) minmax(0, 1fr) auto;
   grid-template-areas: "top top top top" "rail left centre right" "status status status status";
   height: 100dvh;
@@ -64,9 +64,11 @@
   background: var(--bg);
   color: var(--text);
 }
+/* A name breaks between words only, never inside one ("Настройки" fits the rail). */
 .wb-rail-name {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  hyphens: none;
 }
 .wb-rail .nav-count {
   position: absolute;
@@ -258,7 +260,18 @@
 }
 /* The talk scrolls in itself, so the task's files and machine below it stay in reach. */
 .wb-talk {
-  max-height: 70vh;
-  overflow-y: auto;
   margin-bottom: var(--space-16);
+}
+
+/* A note of what holds the task is a note, not a banner across the centre. */
+.wb-desk .task-now {
+  max-width: 75ch;
+}
+
+/* The desk's parts stand at one even distance; their own page margins do not add up. */
+.wb-desk {
+  gap: var(--space-24);
+}
+.wb-desk > * {
+  margin-block: 0;
 }

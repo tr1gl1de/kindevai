@@ -6,6 +6,7 @@ import { Section } from "../../ui/Card";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
+import { numberFormat } from "../../ui/intl";
 import { Slider } from "../../ui/Slider";
 import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
@@ -57,7 +58,7 @@ const toWire = (changes: Partial<Record<LimitKey, number>>): Partial<DiscussionL
   Object.fromEntries(Object.entries(changes).map(([k, n]) => (k === "answerTimeoutMin" ? ["answerTimeoutSec", n * 60] : [k, n])));
 
 function LimitSliders({ limits }: { limits: DiscussionLimits }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const notify = useNotify();
   const save = useSaveDiscussionLimits();
   const enqueue = useSaveQueue();
@@ -119,30 +120,39 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
   };
 
   return (
-    <div className="limit-sliders">
-      {LIMIT_KEYS.map((k) => {
-        const r = LIMIT_RANGES[k];
-        return (
-          <Slider
-            key={k}
-            label={t(`planDiscussion.limit_${k}`)}
-            unit={t(UNIT[k])}
-            min={r.min}
-            max={r.max}
-            step={r.step}
-            value={values[k]}
-            defaultValue={r.default}
-            hint={t(`planDiscussion.limitHint_${k}`)}
-            error={errors[k]}
-            pending={saving.includes(k)}
-            onChange={(n) => {
-              setMoving((old) => new Set(old).add(k));
-              setValues((old) => ({ ...old, [k]: n }));
-            }}
-            onCommit={(n) => commit(k, n)}
-          />
-        );
-      })}
-    </div>
+    <>
+      <p className="limit-values">
+        {LIMIT_KEYS.map((k) => `${t(`planDiscussion.limit_${k}`)}: ${numberFormat(i18n.language).format(values[k])} ${t(UNIT[k])}`).join(" · ")}
+      </p>
+      {/* KIN-279: the values on the page, the controls on demand, so the Agents page stays short (visual.e2e.ts). */}
+      <details className="fold">
+        <summary>{t("planDiscussion.limitsChange")}</summary>
+        <div className="limit-sliders">
+          {LIMIT_KEYS.map((k) => {
+            const r = LIMIT_RANGES[k];
+            return (
+              <Slider
+                key={k}
+                label={t(`planDiscussion.limit_${k}`)}
+                unit={t(UNIT[k])}
+                min={r.min}
+                max={r.max}
+                step={r.step}
+                value={values[k]}
+                defaultValue={r.default}
+                hint={t(`planDiscussion.limitHint_${k}`)}
+                error={errors[k]}
+                pending={saving.includes(k)}
+                onChange={(n) => {
+                  setMoving((old) => new Set(old).add(k));
+                  setValues((old) => ({ ...old, [k]: n }));
+                }}
+                onCommit={(n) => commit(k, n)}
+              />
+            );
+          })}
+        </div>
+      </details>
+    </>
   );
 }

@@ -4592,6 +4592,7 @@ export const ru: Messages = {
     rangeError: "Введите целое число от {{min}} до {{max}}.",
     refreshFailed: "Не удалось обновить обсуждение. Повторим автоматически; набранный текст сохранён.",
     limitsSaved: "Лимиты обсуждения плана сохранены.",
+    limitsChange: "Изменить лимиты",
     status: { PENDING: "Ждёт машину", DELIVERED: "ИИ отвечает", ANSWERED: "Есть ответ", FAILED: "Нет ответа" },
     limits: {
       message_too_long: "Сообщение длиннее {{limit}} символов.",

@@ -159,7 +159,7 @@ describe("task list", () => {
     await fill(user, screen.getByLabelText("Title"), "Try it");
     await user.click(screen.getByRole("button", { name: "Create task" }));
     await expectStatus("Task “Try it” created.");
-    expect(body).toEqual({ projectId: "p1", title: "Try it" });
+    expect(body).toEqual({ projectId: "p1", title: "Try it", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) });
     // KIN-184: the new task opens (its next step, Plan with AI, is there).
     expect(await screen.findByRole("heading", { level: 1, name: "Try it" })).toBeInTheDocument();
   });
@@ -203,11 +203,11 @@ describe("task list", () => {
     await fill(user, within(form).getByLabelText("Title"), "Fix the footer");
     await user.selectOptions(field, "acme/api · Backend");
     await user.click(within(form).getByRole("button", { name: "Create task" }));
-    await waitFor(() => expect(sent).toEqual([{ projectId: "p1", title: "Fix the footer", repository: "acme/api" }]));
+    await waitFor(() => expect(sent).toEqual([{ projectId: "p1", title: "Fix the footer", repository: "acme/api", requestKey: expect.any(String) }]));
     await user.selectOptions(within(form).getByLabelText("Project"), "Beta");
     await waitFor(() => expect(within(form).queryByLabelText("Start in repository")).not.toBeInTheDocument());
     await user.click(within(form).getByRole("button", { name: "Create task" }));
-    await waitFor(() => expect(sent[1]).toEqual({ projectId: "p2", title: "Fix the footer" }));
+    await waitFor(() => expect(sent[1]).toEqual({ projectId: "p2", title: "Fix the footer", requestKey: expect.any(String) }));
   });
 
   it("invalidates the board by the key the board uses (KIN-296)", () => {

@@ -46,6 +46,8 @@ type YouTrackAgentOffer struct {
 type YouTrackRunRequest struct {
 	Repository string `json:"repository"`
 	Agent      string `json:"agent"`
+	// RequestKey is the run's key (KIN-397): a retry with it answers with the task the first try created.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // YouTrackRunResult is its answer. Active: the issue's task was under way already; Waits: it has one that a project admin has
@@ -433,7 +435,7 @@ func (h *BoardHandler) run(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	s, err := h.Runs.Run(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), req.Repository, req.Agent)
+	s, err := h.Runs.Run(r.Context(), p, r.PathValue("id"), r.PathValue("issue"), req.Repository, req.Agent, req.RequestKey)
 	if err != nil {
 		h.fail(w, err)
 		return

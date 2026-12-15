@@ -302,6 +302,22 @@ func (r *Repository) Issue(ctx context.Context, id string) (domain.Issue, error)
 	return r.one(ctx, "i.id = ?", id)
 }
 
+// IssueByRequestKey finds the card the creator's submission with the key made in the project (KIN-397), however old;
+// domain.ErrNotFound if there is none.
+func (r *Repository) IssueByRequestKey(ctx context.Context, projectID, createdBy, key string) (domain.Issue, error) {
+	i, err := r.one(ctx, "i.project_id = ? AND i.created_by = ? AND i.request_key = ?", projectID, createdBy, key)
+	i.RequestKey = key
+	return i, err
+}
+
+// ForgetIssueRequestKey lets go of the key of the card's submission: a key past its window may create anew (KIN-397).
+func (r *Repository) ForgetIssueRequestKey(ctx context.Context, issueID string) error {
+	if _, err := r.conn(ctx).ExecContext(ctx, "UPDATE tracker_issues SET request_key = NULL WHERE id = ?", issueID); err != nil {
+		return fmt.Errorf("forgetting the request key: %w", err)
+	}
+	return nil
+}
+
 // IssueByNumber loads a card by its number in the project.
 func (r *Repository) IssueByNumber(ctx context.Context, projectID string, number int) (domain.Issue, error) {
 	return r.one(ctx, "i.project_id = ? AND i.number = ?", projectID, number)
@@ -335,11 +351,11 @@ func nullUser(id string) any {
 // CreateIssue inserts a card with version 1.
 func (r *Repository) CreateIssue(ctx context.Context, i *domain.Issue) error {
 	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_issues(id, project_id, number, column_id, rank, title, description,
-		priority, assignee, estimate_minutes, blocked_note, repository, created_by, created_at, updated_at, version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+		priority, assignee, estimate_minutes, blocked_note, repository, created_by, created_at, updated_at, version, request_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		i.ID, i.ProjectID, i.Number, i.ColumnID, string(i.Rank), i.Title, i.Description, string(i.Priority),
 		string(i.Assignee), estimateArg(i.EstimateMinutes), i.BlockedNote, i.Repository, nullUser(i.CreatedBy), ts(i.CreatedAt),
-		ts(i.UpdatedAt))
+		ts(i.UpdatedAt), nullUser(i.RequestKey))
 	if db.IsUniqueViolation(err) {
 		return domain.ErrConflict
 	}

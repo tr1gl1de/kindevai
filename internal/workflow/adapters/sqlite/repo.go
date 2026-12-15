@@ -105,11 +105,11 @@ func blockedAt(t time.Time) any {
 
 // CreateTask inserts a new task at version 1.
 func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
-	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`, description)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO tasks(`+taskCols+`, description, request_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
 		t.ID, t.ProjectID, t.Title, nullStr(t.YouTrackIssue), t.State, nullStr(t.BlockReason), nullStr(t.BlockedFrom),
 		t.Reason.Detail, t.PlanRevision, nullStr(t.CreatedBy), ts(t.CreatedAt), ts(t.UpdatedAt), nullStr(t.LocalIssueID),
-		blockedAt(t.BlockedAt), t.Repository, t.Agent, t.Description)
+		blockedAt(t.BlockedAt), t.Repository, t.Agent, t.Description, nullStr(t.RequestKey))
 	switch {
 	case db.IsUniqueViolation(err) && (strings.Contains(err.Error(), "youtrack_issue") ||
 		strings.Contains(err.Error(), "local_issue_id")):
@@ -122,6 +122,24 @@ func (r *Repository) CreateTask(ctx context.Context, t *domain.Task) error {
 		return fmt.Errorf("creating task: %w", err)
 	}
 	t.Version = 1
+	return nil
+}
+
+// TaskByRequestKey finds the task the creator's submission with the key made in the project (KIN-397), however old;
+// domain.ErrNotFound if there is none.
+func (r *Repository) TaskByRequestKey(ctx context.Context, projectID, createdBy, key string) (domain.Task, error) {
+	t, err := scanTask(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+taskSelect+
+		" FROM tasks t WHERE project_id = ? AND created_by = ? AND request_key = ?", projectID, createdBy, key))
+	t.RequestKey = key
+	return t, err
+}
+
+// ForgetRequestKey lets go of the key of the task's submission: a key past its window may create anew (KIN-397).
+func (r *Repository) ForgetRequestKey(ctx context.Context, taskID string) error {
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, "UPDATE tasks SET request_key = NULL WHERE id = ?", taskID)
+	if err != nil {
+		return fmt.Errorf("forgetting the request key: %w", err)
+	}
 	return nil
 }
 

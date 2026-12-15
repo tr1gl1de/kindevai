@@ -5,6 +5,8 @@ export interface Draft {
   text: string;
   projectId?: string;
   repository?: string;
+  /** The key of this submission (KIN-397): kept until the thing exists, so a retry after a reload is the same one. */
+  requestKey?: string;
   files: File[];
 }
 

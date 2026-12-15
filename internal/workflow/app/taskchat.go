@@ -1,0 +1,445 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// The task chat (KIN-416, KIN-417): anyone with a role in the task's project asks the agent about the task in any
+// state. The question and its QUEUED turn — the durable outbox item a runner's CLI answers read-only (dispatch:
+// KIN-419) — commit in one transaction with the audit entry. A task answers one question at a time; a turn no runner
+// can take now waits QUEUED and the API says why. Limits are the plan chat's: the message length, and one hourly
+// budget a user spends on the plan chat, the notes to the agent and the task chat. Attachments are not taken.
+
+// TaskChatRepository stores the task chat on the caller's transaction.
+type TaskChatRepository interface {
+	// CreateChatMessage inserts a question or an answer; domain.ErrConflict for a request key the author used on the
+	// task already or a second answer of a turn.
+	CreateChatMessage(ctx context.Context, m domain.ChatMessage) error
+	ChatMessage(ctx context.Context, id string) (domain.ChatMessage, error)
+	// ChatMessages returns the task's newest limit messages, oldest first.
+	ChatMessages(ctx context.Context, taskID string, limit int) ([]domain.ChatMessage, error)
+	ChatQuestionByRequestKey(ctx context.Context, taskID, author, key string) (domain.ChatMessage, error)
+	ForgetChatRequestKey(ctx context.Context, messageID string) error
+	SetChatQuestionTurn(ctx context.Context, messageID, turnID string) error
+	// CreateChatTurn inserts a turn at version 1; domain.ErrConflict when the task has an active turn.
+	CreateChatTurn(ctx context.Context, c *domain.ChatTurn) error
+	ChatTurn(ctx context.Context, id string) (domain.ChatTurn, error)
+	SaveChatTurn(ctx context.Context, c *domain.ChatTurn) error
+	// ActiveChatTurn returns the task's QUEUED or RUNNING turn; domain.ErrNotFound.
+	ActiveChatTurn(ctx context.Context, taskID string) (domain.ChatTurn, error)
+	ChatTurnsOf(ctx context.Context, ids []string) (map[string]domain.ChatTurn, error)
+	// ChatTurnTimes returns when the user sent chat turns since `since` (all tasks; every send).
+	ChatTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
+}
+
+// Audit event kinds of the task chat.
+const (
+	KindTaskChatAsked     = "task_chat.asked"
+	KindTaskChatRetried   = "task_chat.retried"
+	KindTaskChatCancelled = "task_chat.cancelled"
+	KindTaskChatLimitHit  = "task_chat.limit_hit"
+)
+
+// MaxTaskChatList bounds the messages one task chat response returns.
+const MaxTaskChatList = 200
+
+// RoleTaskChat is the routing role whose CLI chain answers the task chat: the planner's (read-only, explains the plan).
+const RoleTaskChat = RolePlanner
+
+// ErrTaskChatUnavailable: the task chat is not configured in this process.
+var ErrTaskChatUnavailable = errors.New("workflow: task chat not configured")
+
+func (s *Service) taskChatOn() error {
+	if s.Chats == nil || s.Discussion == nil {
+		return ErrTaskChatUnavailable
+	}
+	return nil
+}
+
+// mayAsk: the Owner and anyone with a role in the task's project; domain.ErrNotFound when p does not see it.
+func (s *Service) mayAsk(ctx context.Context, p auth.Principal, t domain.Task) error {
+	v, err := s.visible(ctx, p)
+	if err != nil {
+		return err
+	}
+	role, ok := v[t.ProjectID]
+	switch {
+	case !ok:
+		return domain.ErrNotFound
+	case p.Owner || role == RoleOwner || role == RoleProjectAdmin || role == RoleMember:
+		return nil
+	}
+	return ErrForbidden
+}
+
+// TaskChatPosted is a question with its current turn and, while it is QUEUED, why it waits.
+type TaskChatPosted struct {
+	Message    domain.ChatMessage
+	Turn       domain.ChatTurn
+	Wait       domain.ChatWait
+	WaitDetail string
+	Replayed   bool // the same request key brought the question asked before
+}
+
+// AskTaskChat stores p's question about the task and queues its answer. requestKey ("": none) makes a retry of the same
+// submission get the first question. A limit refuses it with a *domain.LimitError, recorded in the audit log.
+func (s *Service) AskTaskChat(ctx context.Context, p auth.Principal, taskID, text, requestKey string) (TaskChatPosted, error) {
+	if err := s.taskChatOn(); err != nil {
+		return TaskChatPosted{}, err
+	}
+	if err := validRequestKey(requestKey); err != nil {
+		return TaskChatPosted{}, err
+	}
+	var out TaskChatPosted
+	var refused error
+	var projectID string
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if err := s.mayAsk(ctx, p, t); err != nil {
+			return err
+		}
+		projectID = t.ProjectID
+		now := s.now()
+		if done, err := s.askedBefore(ctx, p, t, requestKey, now, &out); done || err != nil {
+			return err
+		}
+		lim, err := s.Discussion.DiscussionLimits(ctx)
+		if err != nil {
+			return err
+		}
+		m, err := domain.NewChatQuestion(s.NewID(), t, p.UserID, text, requestKey, lim, now)
+		var le *domain.LimitError
+		if errors.As(err, &le) {
+			refused = le
+			return s.chatLimitHit(ctx, p, t, le)
+		}
+		if err != nil {
+			return err
+		}
+		if le, err = s.chatSendAllowed(ctx, p, t, lim, now); err != nil || le != nil {
+			if le != nil {
+				refused = le
+			}
+			return err
+		}
+		turn := domain.NewChatTurn(s.NewID(), m, p.UserID, 1, now)
+		m.TurnID = turn.ID
+		if err := s.Chats.CreateChatMessage(ctx, m); err != nil {
+			return err
+		}
+		if err := s.Chats.CreateChatTurn(ctx, &turn); err != nil {
+			if errors.Is(err, domain.ErrConflict) {
+				return &domain.LimitError{Code: domain.LimitAnswerInFlight}
+			}
+			return err
+		}
+		out = TaskChatPosted{Message: m, Turn: turn}
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatAsked, ProjectID: t.ProjectID,
+			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "turn": turn.ID, "state": string(t.State),
+				"chars": strconv.Itoa(len([]rune(m.Text)))}})
+	})
+	if err != nil {
+		return TaskChatPosted{}, err
+	}
+	if refused != nil {
+		return TaskChatPosted{}, refused
+	}
+	return s.withWait(ctx, projectID, out)
+}
+
+// askedBefore fills out with the question an earlier try of the same submission stored, while its key counts; a key
+// past its window is let go of.
+func (s *Service) askedBefore(ctx context.Context, p auth.Principal, t domain.Task, key string, now time.Time, out *TaskChatPosted) (bool, error) {
+	if key == "" {
+		return false, nil
+	}
+	m, err := s.Chats.ChatQuestionByRequestKey(ctx, t.ID, p.UserID, key)
+	switch {
+	case errors.Is(err, domain.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	case !requestkey.Live(m.CreatedAt, now):
+		return false, s.Chats.ForgetChatRequestKey(ctx, m.ID)
+	}
+	turn, err := s.Chats.ChatTurn(ctx, m.TurnID)
+	if err != nil {
+		return false, err
+	}
+	*out = TaskChatPosted{Message: m, Turn: turn, Replayed: true}
+	return true, nil
+}
+
+// chatSendAllowed applies one answer at a time per task and the user's hourly budget (shared with the plan chat and
+// the notes to the agent); a refusal is audited and returned as the *domain.LimitError.
+func (s *Service) chatSendAllowed(ctx context.Context, p auth.Principal, t domain.Task, lim domain.DiscussionLimits, now time.Time) (*domain.LimitError, error) {
+	_, err := s.Chats.ActiveChatTurn(ctx, t.ID)
+	inFlight := err == nil
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	since := now.Add(-time.Hour)
+	recent, err := s.Chats.ChatTurnTimes(ctx, p.UserID, since)
+	if err != nil {
+		return nil, err
+	}
+	turns, err := s.Discussion.UserTurnTimes(ctx, p.UserID, since)
+	if err != nil {
+		return nil, err
+	}
+	recent = append(recent, turns...)
+	if s.AgentNotes != nil {
+		notes, err := s.AgentNotes.AgentNoteTimes(ctx, p.UserID, since)
+		if err != nil {
+			return nil, err
+		}
+		recent = append(recent, notes...)
+	}
+	perTask := lim
+	perTask.MaxMessagesPerPlan = 1 // no per-task count: the chat lasts the task's life (Check sees 0)
+	var le *domain.LimitError
+	if err := perTask.Check(inFlight, 0, recent, now); errors.As(err, &le) {
+		return le, s.chatLimitHit(ctx, p, t, le)
+	}
+	return nil, nil
+}
+
+func (s *Service) chatLimitHit(ctx context.Context, p auth.Principal, t domain.Task, le *domain.LimitError) error {
+	return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatLimitHit, ProjectID: t.ProjectID,
+		Subject: "task:" + t.ID, Details: map[string]string{"limit": le.Code, "value": strconv.Itoa(le.Limit)}})
+}
+
+// chatQuestion loads a question of the task and its current turn.
+func (s *Service) chatQuestion(ctx context.Context, t domain.Task, messageID string) (domain.ChatMessage, domain.ChatTurn, error) {
+	m, err := s.Chats.ChatMessage(ctx, messageID)
+	if err != nil {
+		return m, domain.ChatTurn{}, err
+	}
+	if m.TaskID != t.ID || m.Role != domain.RoleUser {
+		return m, domain.ChatTurn{}, domain.ErrNotFound
+	}
+	turn, err := s.Chats.ChatTurn(ctx, m.TurnID)
+	return m, turn, err
+}
+
+// RetryTaskChat sends a question whose turn FAILED again, as its next turn: by anyone who may ask, within the hourly
+// budget, while the task has no other active turn.
+func (s *Service) RetryTaskChat(ctx context.Context, p auth.Principal, taskID, messageID string) (TaskChatPosted, error) {
+	if err := s.taskChatOn(); err != nil {
+		return TaskChatPosted{}, err
+	}
+	var out TaskChatPosted
+	var refused error
+	var projectID string
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if err := s.mayAsk(ctx, p, t); err != nil {
+			return err
+		}
+		projectID = t.ProjectID
+		m, prev, err := s.chatQuestion(ctx, t, messageID)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		next, err := prev.Retry(s.NewID(), p.UserID, now)
+		if err != nil {
+			return err
+		}
+		lim, err := s.Discussion.DiscussionLimits(ctx)
+		if err != nil {
+			return err
+		}
+		if le, err := s.chatSendAllowed(ctx, p, t, lim, now); err != nil || le != nil {
+			if le != nil {
+				refused = le
+			}
+			return err
+		}
+		if err := s.Chats.CreateChatTurn(ctx, &next); err != nil {
+			if errors.Is(err, domain.ErrConflict) {
+				return &domain.LimitError{Code: domain.LimitAnswerInFlight}
+			}
+			return err
+		}
+		if err := s.Chats.SetChatQuestionTurn(ctx, m.ID, next.ID); err != nil {
+			return err
+		}
+		m.TurnID = next.ID
+		out = TaskChatPosted{Message: m, Turn: next}
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatRetried, ProjectID: t.ProjectID,
+			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "turn": next.ID, "number": strconv.Itoa(next.Number)}})
+	})
+	if err != nil {
+		return TaskChatPosted{}, err
+	}
+	if refused != nil {
+		return TaskChatPosted{}, refused
+	}
+	return s.withWait(ctx, projectID, out)
+}
+
+// CancelTaskChat takes back a question whose turn is QUEUED or RUNNING: its author or a manager of the project.
+func (s *Service) CancelTaskChat(ctx context.Context, p auth.Principal, taskID, messageID string) (domain.ChatTurn, error) {
+	if err := s.taskChatOn(); err != nil {
+		return domain.ChatTurn{}, err
+	}
+	var out domain.ChatTurn
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if err := s.mayAsk(ctx, p, t); err != nil {
+			return err
+		}
+		m, turn, err := s.chatQuestion(ctx, t, messageID)
+		if err != nil {
+			return err
+		}
+		if m.Author != p.UserID {
+			if err := s.mayManage(ctx, p, t.ProjectID); err != nil {
+				return err
+			}
+		}
+		if err := turn.Cancel(s.now()); err != nil {
+			return err
+		}
+		if err := s.Chats.SaveChatTurn(ctx, &turn); err != nil {
+			return err
+		}
+		out = turn
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskChatCancelled, ProjectID: t.ProjectID,
+			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "turn": turn.ID}})
+	})
+	return out, err
+}
+
+// TaskChatEntry is a message with, for a question, its current turn.
+type TaskChatEntry struct {
+	Message domain.ChatMessage
+	Turn    *domain.ChatTurn // questions only
+}
+
+// TaskChatThread is a task's chat as its readers see it.
+type TaskChatThread struct {
+	Messages []TaskChatEntry // the newest MaxTaskChatList, oldest first
+	Active   *domain.ChatTurn
+	// Wait says why the active turn is QUEUED ("" while a runner can take it or it runs).
+	Wait       domain.ChatWait
+	WaitDetail string
+	CanAsk     bool
+	Limits     domain.DiscussionLimits
+}
+
+// TaskChat returns the task's chat to anyone who sees the task (domain.ErrNotFound otherwise).
+func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string) (TaskChatThread, error) {
+	if err := s.taskChatOn(); err != nil {
+		return TaskChatThread{}, err
+	}
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return TaskChatThread{}, err
+	}
+	switch err := s.mayAsk(ctx, p, t); {
+	case err == nil:
+	case errors.Is(err, ErrForbidden):
+	default:
+		return TaskChatThread{}, err
+	}
+	var out TaskChatThread
+	out.CanAsk = s.mayAsk(ctx, p, t) == nil
+	msgs, err := s.Chats.ChatMessages(ctx, t.ID, MaxTaskChatList)
+	if err != nil {
+		return out, err
+	}
+	var ids []string
+	for _, m := range msgs {
+		if m.Role == domain.RoleUser && m.TurnID != "" {
+			ids = append(ids, m.TurnID)
+		}
+	}
+	turns, err := s.Chats.ChatTurnsOf(ctx, ids)
+	if err != nil {
+		return out, err
+	}
+	out.Messages = make([]TaskChatEntry, 0, len(msgs))
+	for _, m := range msgs {
+		e := TaskChatEntry{Message: m}
+		if c, ok := turns[m.TurnID]; ok && m.Role == domain.RoleUser {
+			e.Turn = &c
+		}
+		out.Messages = append(out.Messages, e)
+	}
+	active, err := s.Chats.ActiveChatTurn(ctx, t.ID)
+	switch {
+	case err == nil:
+		out.Active = &active
+		if active.State == domain.ChatQueued {
+			if out.Wait, out.WaitDetail, err = s.chatWait(ctx, t.ProjectID); err != nil {
+				return out, err
+			}
+		}
+	case !errors.Is(err, domain.ErrNotFound):
+		return out, err
+	}
+	out.Limits, err = s.Discussion.DiscussionLimits(ctx)
+	return out, err
+}
+
+func (s *Service) withWait(ctx context.Context, projectID string, out TaskChatPosted) (TaskChatPosted, error) {
+	if out.Turn.State != domain.ChatQueued {
+		return out, nil
+	}
+	var err error
+	out.Wait, out.WaitDetail, err = s.chatWait(ctx, projectID)
+	return out, err
+}
+
+// chatWait says why a queued turn of the project would not start now: routing's answer for the chat's CLI chain over
+// the project's online runners and their load.
+func (s *Service) chatWait(ctx context.Context, projectID string) (domain.ChatWait, string, error) {
+	if s.Runners == nil {
+		return domain.ChatWaitNoRunner, "", nil
+	}
+	cands, err := s.Runners.Candidates(ctx, projectID)
+	if err != nil {
+		return "", "", fmt.Errorf("runners of project %s: %w", projectID, err)
+	}
+	var route AgentRoute
+	if s.Agents != nil {
+		if route, err = s.Agents.Route(ctx, projectID, RoleTaskChat, ""); err != nil {
+			return "", "", fmt.Errorf("routing the task chat: %w", err)
+		}
+	}
+	chain := len(route.Chain) > 0
+	var why domain.Reason
+	if len(cands) > 0 && chain {
+		held, err := s.Repo.HeldSteps(ctx)
+		if err != nil {
+			return "", "", err
+		}
+		_, _, why, _ = domain.PickRoute(cands, nil, held, route.Chain, route.Cooling, route.NearLimit)
+	}
+	w := domain.ChatWaitFor(len(cands), chain, why)
+	detail := why.Detail
+	if w == domain.ChatWaitNoAgent && detail == "" {
+		detail = route.Blocked
+	}
+	return w, detail, nil
+}

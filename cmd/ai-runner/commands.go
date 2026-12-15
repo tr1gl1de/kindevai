@@ -9,7 +9,8 @@ func advertisedCommands(ciWorkloads, selfUpdate, cliInstall bool) []string {
 		protocol.CommandNetworkTest, protocol.CommandUsageRefresh, protocol.CommandMirrorsPrune,
 		protocol.CommandEgressCheck, protocol.CommandSessionsPurge, protocol.CommandReadsForget,
 		protocol.CapabilityReads, // not a command: this runner handles Assign.Reads (KIN-329)
-		protocol.CapabilityMerge} // nor this: it handles Assign.Merge (KIN-389)
+		protocol.CapabilityMerge, // nor this: it handles Assign.Merge (KIN-389)
+		protocol.CapabilityChat}  // nor this: it runs chat turns read-only with their token budget (KIN-418)
 	if ciWorkloads {
 		kinds = append(kinds, protocol.CommandWorkloadsApply, protocol.CommandWorkloadsAction)
 	}

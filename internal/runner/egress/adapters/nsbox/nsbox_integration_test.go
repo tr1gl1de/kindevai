@@ -48,6 +48,14 @@ func TestMain(m *testing.M) {
 		os.Exit(sessionsAgent())
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "poll":
 		pollMain()
+	case os.Getenv("KINDEV_NSBOX_AGENT") == "cwd": // the working directory as a CLI in the sandbox sees it (KIN-418)
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Println("FAIL getwd", err)
+			os.Exit(1)
+		}
+		fmt.Printf("cwd=%s\n", wd)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -933,4 +941,62 @@ exit 0`
 		}
 	}
 	t.Logf("in the sandbox:\n%s", got)
+}
+
+// TestChatResumeFindsTheSandboxCwd (KIN-418): a chat turn's Claude transcript is copied under the names
+// cliagent.ClaudeProjectDirs gives its working directory; one of them must be the name of the cwd the CLI sees in the
+// sandbox (bind mounts at the worktree's path, a data directory reached through a symlink), or resume silently misses.
+func TestChatResumeFindsTheSandboxCwd(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		f := newFixture(t)
+		if linked {
+			link := filepath.Join(t.TempDir(), "data-link")
+			if err := os.Symlink(f.m.DataDir, link); err != nil {
+				t.Fatal(err)
+			}
+			real := f.m.DataDir
+			f.m.DataDir = link
+			f.dir = strings.Replace(f.dir, real, link, 1)
+			f.workdir = strings.Replace(f.workdir, real, link, 1)
+		}
+		box, err := f.m.Open(t.Context(), egress.BoxRequest{Dir: f.dir, Workdir: f.workdir, Profile: f.profile("203.0.113.7")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := box.(*Box)
+		t.Cleanup(b.Release)
+		cmd, err := b.Command([]string{f.agentCopy(t)}, []string{"KINDEV_NSBOX_AGENT=cwd"}, f.workdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		if err := b.Await(ctx); err != nil {
+			cancel()
+			t.Fatalf("verdict: %v\n%s", err, out.String())
+		}
+		cancel()
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("agent: %v\n%s", err, out.String())
+		}
+		_, cwd, ok := strings.Cut(strings.TrimSpace(out.String()), "cwd=")
+		if !ok {
+			t.Fatalf("no cwd in %q", out.String())
+		}
+		// The turn's working directory is f.workdir as the executor names it; ClaudeProjectDirs covers it.
+		names := cliagent.ClaudeProjectDirs(f.workdir)
+		found := false
+		for _, n := range names {
+			found = found || n == cliagent.ClaudeProjectDir(cwd)
+		}
+		if !found {
+			t.Fatalf("linked=%v: the sandbox cwd %q is not among %v", linked, cwd, names)
+		}
+	}
 }

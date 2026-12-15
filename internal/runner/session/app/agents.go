@@ -31,6 +31,8 @@ type AgentCommand struct {
 	// TestsFile holds the test command agent-exec runs after a successful CLI (KIN-35; "" none), TestsTimeout bounds it.
 	TestsFile    string
 	TestsTimeout time.Duration
+	// ResumeMissed: a chat turn's session to resume was not found, the CLI starts a fresh one (KIN-418).
+	ResumeMissed bool
 }
 
 // AgentFollow says where a follower sends what the CLI writes.
@@ -45,6 +47,9 @@ type AgentFollow struct {
 	OnThought func(thoughts.Piece)
 	// Progress receives the offsets reported so far, now and then (to persist them for a restart).
 	Progress func(domain.OutputOffsets)
+	// Observe receives every parsed event, those read again after a restart too (KIN-418: the run's token budget
+	// counts them all). Nil: not wanted.
+	Observe func(domain.AgentEvent)
 }
 
 // AgentFollower follows one attempt's CLI output.
@@ -62,6 +67,33 @@ type Agents interface {
 	Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error)
 	// Follow starts following the output files of the attempt's CLI in dir.
 	Follow(agent, dir string, h AgentFollow) (AgentFollower, error)
+}
+
+// SessionQuery names a CLI's native session of a task's run (KIN-418).
+type SessionQuery struct {
+	Project, Task string
+	Agent         string
+	Session       string
+	// Dir is the attempt's state directory and Workdir the run's working directory ("": the one Agents.Prepare makes
+	// under Dir); Confined: the run happens in the strict egress sandbox, which sees the task's session store only.
+	Dir, Workdir string
+	Confined     bool
+	// Resumed (Forget): the chat turn continued the attempt's session instead of starting its own.
+	Resumed bool
+}
+
+// SessionFinder lets a chat turn resume the session of its task's attempt (the cliagent session store and the CLIs'
+// homes). Only a session an attempt of the task ran on this runner is ever resumed.
+type SessionFinder interface {
+	// Remember records that an attempt of the task (never a chat turn) ran q.Session in q.Workdir.
+	Remember(q SessionQuery)
+	// Resumable reports whether the chat turn q can resume q.Session; it may make the session resumable from the
+	// turn's working directory (a CLI that keeps its sessions per directory gets a copy, removed by Forget).
+	Resumable(q SessionQuery) bool
+	// Forget removes what the chat turn q left in the CLI's session directory once it ended.
+	Forget(q SessionQuery)
+	// ForgetTask drops the task's records (its sessions were purged, KIN-239).
+	ForgetTask(project, task string)
 }
 
 // ErrAgentLoggedOut: the CLI has no usable login for a sandboxed run (none configured, or the long-lived token

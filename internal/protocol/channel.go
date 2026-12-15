@@ -140,6 +140,9 @@ type Assign struct {
 	Resume            string `json:"resume,omitempty"`
 	BypassPermissions bool   `json:"bypassPermissions,omitempty"`
 	TimeoutSec        int64  `json:"timeoutSec,omitempty"`
+	// MaxTokens is the run's token budget (KIN-418, chat.go): the runner stops the CLI once it spent more and fails the
+	// attempt with FailureBudget. 0: none. Only for a runner that advertised CapabilityChat.
+	MaxTokens int64 `json:"maxTokens,omitempty"`
 	// The review loop (KIN-35). TestCommand is the repository's test command: after the CLI ended successfully the
 	// runner runs it with /bin/sh in the worktree, inside the attempt's confinement, and reports execution.tests.
 	// DiffBase..DiffHead is the work a reviewer (Role reviewer) reviews: the runner adds the bounded diff to its
@@ -382,6 +385,9 @@ type AgentReport struct {
 	Result  string      `json:"result,omitempty"`
 	// Outputs is what became of the files the agent left in its outbox (KIN-132); nil when the attempt had none.
 	Outputs *OutputsReport `json:"outputs,omitempty"`
+	// ResumeMissed: the session to resume (Assign.Resume) was not found on the runner, so a chat turn (KIN-418) was
+	// answered in a fresh session from its prompt alone.
+	ResumeMissed bool `json:"resumeMissed,omitempty"`
 }
 
 // OutputsReport is the attempt's agent artifacts (KIN-132, KB KIN-A-29): the files uploaded (their manifest), the

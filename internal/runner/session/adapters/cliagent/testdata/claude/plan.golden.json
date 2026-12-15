@@ -12,9 +12,35 @@
     "input": "{\"pattern\":\"login\"}"
   },
   {
+    "kind": "usage",
+    "session": "5f0c7a2e-1b3d-4c5e-8f9a-0b1c2d3e4f50",
+    "usage": {
+      "inputTokens": 3,
+      "outputTokens": 12,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "turns": 0,
+      "durationMs": 0
+    }
+  },
+  {
     "kind": "text",
     "session": "5f0c7a2e-1b3d-4c5e-8f9a-0b1c2d3e4f50",
     "text": "```json\n{\"summary\": \"Add a login endpoint and a review\", \"risk\": \"L1\", \"maxParallel\": 1, \"steps\": [{\"key\": \"api\", \"title\": \"Login endpoint\", \"repository\": \"acme/app\", \"scope\": [\"internal/login/**\"], \"dependsOn\": [], \"capabilities\": [\"go\"]}, {\"key\": \"review\", \"title\": \"Review the endpoint\", \"repository\": \"acme/app\", \"role\": \"reviewer\", \"scope\": [], \"dependsOn\": [\"api\"], \"capabilities\": []}], \"tests\": [\"login handler unit tests\"], \"docs\": [\"README: login\"]}\n```"
+  },
+  {
+    "kind": "usage",
+    "session": "5f0c7a2e-1b3d-4c5e-8f9a-0b1c2d3e4f50",
+    "usage": {
+      "inputTokens": 4,
+      "outputTokens": 240,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "turns": 0,
+      "durationMs": 0
+    }
   },
   {
     "kind": "result",

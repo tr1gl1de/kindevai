@@ -394,7 +394,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 				return err
 			}
 			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req)
-			if err := s.notesCarried(ctx, st, req.Notes, l.Fence, now); err != nil {
+			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
 				return err
 			}
 			if a.Role == domain.StepRolePublisher {

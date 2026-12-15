@@ -77,7 +77,7 @@ func (r *Repository) AgentNoteTimes(ctx context.Context, author string, since ti
 	return out, rows.Err()
 }
 
-// MarkAgentNotesRead records the assignment that carried the notes, only for those none carried before.
+// MarkAgentNotesRead records the assignment that carried the notes (the workflow decides which: domain.NoteToMark).
 func (r *Repository) MarkAgentNotesRead(ctx context.Context, ids []string, stepID string, fence int64, at time.Time) error {
 	if len(ids) == 0 {
 		return nil
@@ -87,7 +87,7 @@ func (r *Repository) MarkAgentNotesRead(ctx context.Context, ids []string, stepI
 		args = append(args, id)
 	}
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE agent_notes SET read_step_id = ?, read_fence = ?, read_at = ?
-		WHERE read_at IS NULL AND id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
+		WHERE id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)`, args...)
 	if err != nil {
 		return fmt.Errorf("marking agent notes read: %w", err)
 	}

@@ -1,11 +1,26 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
+
+// notesFail words the notes' own refusals; the rest as the plan chat's (limits) and the task API's.
+func (h *Handler) notesFail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, app.ErrAgentNotesUnavailable):
+		httpx.WriteError(w, http.StatusServiceUnavailable, "notes_unavailable", "messages to the agent are not configured")
+	case errors.Is(err, domain.ErrInvalidTransition):
+		httpx.WriteError(w, http.StatusConflict, "invalid_state", "the task is not working: no agent would read the message")
+	default:
+		h.discussionFail(w, err)
+	}
+}
 
 // KIN-398: the person's messages to the agent while the task works.
 
@@ -50,7 +65,7 @@ func (h *Handler) agentNotes(w http.ResponseWriter, r *http.Request) {
 	}
 	got, err := h.Service.TaskAgentNotes(r.Context(), p, r.PathValue("id"))
 	if err != nil {
-		h.discussionFail(w, err)
+		h.notesFail(w, err)
 		return
 	}
 	out := AgentNotesView{Notes: make([]AgentNoteView, 0, len(got.Notes)), CanWrite: got.CanWrite, MaxMessageChars: got.Limits.MaxMessageChars}
@@ -75,7 +90,7 @@ func (h *Handler) postAgentNote(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := h.Service.PostAgentNote(r.Context(), p, r.PathValue("id"), req.Text)
 	if err != nil {
-		h.discussionFail(w, err)
+		h.notesFail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, AgentNoteView{ID: n.ID, Author: n.Author, Text: n.Text, CreatedAt: n.CreatedAt})

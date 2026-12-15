@@ -21,10 +21,11 @@ type AgentNote struct {
 	ReadAt     *time.Time
 }
 
-// maxNotesBytes bounds the notes in one prompt; maxNoteInPrompt one note.
+// MaxAgentNoteChars bounds one note: it always fits whole into a prompt (4 bytes a character at most, with its fence).
+// maxNotesBytes bounds the notes in one prompt; the newest that fit whole go in.
 const (
-	maxNotesBytes   = 6 << 10
-	maxNoteInPrompt = 2 << 10
+	MaxAgentNoteChars = 1000
+	maxNotesBytes     = 8 << 10
 )
 
 // TakesAgentNotes reports whether the task works, so that an agent will read a note: running, verifying, or blocked
@@ -42,27 +43,40 @@ func NewAgentNote(id string, t Task, author, text string, lim DiscussionLimits, 
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return AgentNote{}, invalid("text", "text_required")
 	}
-	if utf8.RuneCountInString(text) > lim.MaxMessageChars {
-		return AgentNote{}, &LimitError{Code: LimitMessageTooLong, Limit: lim.MaxMessageChars}
+	if most := min(lim.MaxMessageChars, MaxAgentNoteChars); utf8.RuneCountInString(text) > most {
+		return AgentNote{}, &LimitError{Code: LimitMessageTooLong, Limit: most}
 	}
 	return AgentNote{ID: id, TaskID: t.ID, Author: author, Text: text, CreatedAt: now}, nil
 }
 
-// NotesBlock is the notes for an agent's prompt, oldest first, each fenced, within maxNotesBytes: the oldest go first
-// when they do not fit, and the block says so.
+// NotesBlock is the notes for an agent's prompt, oldest first, each fenced and whole, within maxNotesBytes: the oldest go
+// first when they do not fit, and the block says so.
 func NotesBlock(notes []AgentNote) string {
+	block, _ := notesBlock(notes)
+	return block
+}
+
+// NotesCarried are the notes NotesBlock puts into a prompt: only they are read.
+func NotesCarried(notes []AgentNote) []AgentNote {
+	_, in := notesBlock(notes)
+	return in
+}
+
+func notesBlock(notes []AgentNote) (string, []AgentNote) {
 	if len(notes) == 0 {
-		return ""
+		return "", nil
 	}
 	var parts []string
+	var in []AgentNote
 	used, dropped := 0, 0
 	for i := len(notes) - 1; i >= 0; i-- {
-		p := fence("person", "note-"+notes[i].ID, cutUTF8(notes[i].Text, maxNoteInPrompt))
+		p := fence("person", "note-"+notes[i].ID, notes[i].Text)
 		if used+len(p) > maxNotesBytes {
 			dropped = i + 1
 			break
 		}
 		parts = append([]string{p}, parts...)
+		in = append([]AgentNote{notes[i]}, in...)
 		used += len(p)
 	}
 	var b strings.Builder
@@ -75,7 +89,29 @@ func NotesBlock(notes []AgentNote) string {
 	for _, p := range parts {
 		b.WriteString(p)
 	}
-	return b.String()
+	return b.String(), in
+}
+
+// NoteToMark reports whether the assignment of step under fence is the note's first: none carried it yet, or the one
+// that did never became an attempt (its claim lapsed before the runner started it).
+func (e *Execution) NoteToMark(n AgentNote, stepID string, fence int64) bool {
+	if n.ReadAt == nil {
+		return true
+	}
+	if n.ReadStepID == stepID && n.ReadFence == fence {
+		return false
+	}
+	for i := range e.Steps {
+		if e.Steps[i].ID != n.ReadStepID {
+			continue
+		}
+		for _, a := range e.Steps[i].Attempts {
+			if a.Fence == n.ReadFence {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // NoteRead is the work attempt that read a note first.

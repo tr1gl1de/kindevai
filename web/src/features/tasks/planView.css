@@ -96,3 +96,7 @@
     padding: var(--space-12);
   }
 }
+/* With .row. */
+.plan-step-state {
+  margin: 0;
+}

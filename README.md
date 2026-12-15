@@ -665,6 +665,8 @@ ai-runner fingerprint                                    # compare with the runn
   hidden). Every text the agent writes there, and its plan chat answers, is rendered as Markdown (headings, lists,
   emphasis, code, tables, links) by one atom (`web/src/ui/Markdown.tsx`, react-markdown + remark-gfm): raw HTML stays
   text, links are http(s)/mailto only and open without opener or referrer, images are never fetched.
+  Once the task runs, each step shows its state (waiting with the reason, running, done, failed); a step waiting for a
+  machine names the tools no machine of the project has (KIN-405), and those tool chips are marked with an icon and words.
 - Implementation and independent review (KIN-35): a plan step routed to an AI CLI runs a loop on its work branch
   `feature/<task>--<step>`. The implementer gets the approved step (task title and plan text fenced as untrusted, the
   scope, the plan's tests, the repository's test command) and ends with a handoff (summary, documentation impact, open

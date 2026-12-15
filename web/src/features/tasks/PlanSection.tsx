@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import type { PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
+import type { Blocker, Execution, PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
 import { formatDateTime } from "../../ui/format";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { taskChatHash } from "../telegram/webapp";
@@ -9,7 +9,9 @@ import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
 import { PlanRepositories } from "./PlanRepositories";
-import { PlanView } from "./PlanView";
+import { PlanView, type StepLive, type StepTools } from "./PlanView";
+import { useTaskBlockers } from "../blockers/api";
+import { InstallTools } from "../blockers/BlockerItem";
 import { canWork } from "./taskActivity";
 import { PlanningBadge } from "./workBadges";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -37,7 +39,7 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
         {t("tasks.planTitle")}
       </h2>
       {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} isOwner={isOwner} />}
-      {d.revision ? <Revision taskId={d.task.id} rev={d.revision} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
+      {d.revision ? <Revision taskId={d.task.id} rev={d.revision} execution={d.execution} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
         <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={canWork(d)}
           approvals={approvals.data} focusLatest={toChat} />
@@ -46,11 +48,39 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
   );
 }
 
-function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
+/** The running plan's steps by key (KIN-406 criterion 4): only an execution of this revision speaks for its steps. */
+function liveSteps(rev: TaskRevision, execution: Execution | null): Record<string, StepLive> | undefined {
+  if (!execution || execution.planRevision !== rev.number) return undefined;
+  return Object.fromEntries(execution.steps.map((s) => [s.key, { state: s.state, waitReason: s.waitReason }]));
+}
+
+/**
+ * By step key: the tools in its way (KIN-405). A step's no_runner blocker names the tools no machine of the project has,
+ * or — pinned to the machine that holds its work — the ones that machine lacks, with the install commands of the
+ * blockers page; the revision names the tools the platform left out.
+ */
+function stepTools(taskId: string, rev: TaskRevision, blockers: Blocker[] | undefined): Record<string, StepTools> {
+  const out: Record<string, StepTools> = {};
+  const of = (key: string) => (out[key] ??= { missing: [] });
+  for (const d of rev.droppedCapabilities ?? []) of(d.step).dropped = [...(of(d.step).dropped ?? []), d.capability];
+  for (const b of blockers ?? []) {
+    if (b.taskId !== taskId || !b.stepKey || !b.missingTools?.length) continue;
+    const notes = of(b.stepKey);
+    notes.missing = [...new Set([...notes.missing, ...b.missingTools])];
+    if (b.runnerId) notes.machine = b.lackingRunners?.find((r) => r.id === b.runnerId)?.name ?? b.runnerId;
+    notes.help = <InstallTools b={b} />;
+  }
+  return out;
+}
+
+function Revision({ taskId, rev, execution }: { taskId: string; rev: TaskRevision; execution: Execution | null }) {
   const { t } = useTranslation();
+  const live = liveSteps(rev, execution);
+  // The page above asks for the same list (TaskPage): this reads it from the cache. Blocked steps exist only while it runs.
+  const blockers = useTaskBlockers(taskId, !!live);
   return (
     <>
-      <PlanView plan={rev} />
+      <PlanView plan={rev} live={live} tools={stepTools(taskId, rev, blockers.data?.blockers)} />
       <dl className="details">
         <dt>{t("tasks.revision")}</dt>
         <dd>
@@ -64,18 +94,6 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
         <dd>
           {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />
         </dd>
-        {!!rev.droppedCapabilities?.length && (
-          <>
-            <dt>{t("tasks.droppedCapabilities")}</dt>
-            <dd>
-              <ul className="plain-list">
-                {rev.droppedCapabilities.map((d) => (
-                  <li key={`${d.step}/${d.capability}`}>{t("tasks.droppedCapability", { capability: d.capability, step: d.step })}</li>
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
       </dl>
     </>
   );

@@ -106,6 +106,65 @@ describe("PlanView", () => {
   });
 });
 
+describe("live state (KIN-406 criteria 4-5)", () => {
+  it("criterion 4: each step shows its state once the task runs; a waiting one says why", async () => {
+    const live = { api: { state: "SUCCEEDED" as const }, ui: { state: "WAITING" as const, waitReason: "runner" as const }, review: { state: "PENDING" as const } };
+    const { container } = await renderWithI18n(<PlanView plan={plan} live={live} tools={{ ui: { missing: ["node"], help: <p>Install node like this</p> } }} />);
+    const steps = screen.getByRole("list", { name: "Steps in order" });
+    const [api, ui, review] = within(steps).getAllByRole("listitem").filter((li) => li.parentElement === steps) as [HTMLElement, HTMLElement, HTMLElement];
+    expect(within(api).getByText("Succeeded")).toBeInTheDocument();
+    expect(within(ui).getByText("Waiting")).toBeInTheDocument();
+    expect(within(ui).getByText("Waiting for a machine: no machine of this project has node")).toBeInTheDocument();
+    expect(within(review).getByText("Pending")).toBeInTheDocument();
+    // How to install it is one fold away, under the reason.
+    const help = within(ui).getByText("How to install it");
+    expect(help.closest("details")).not.toHaveAttribute("open");
+    expect(within(ui).getByText("Install node like this")).toBeInTheDocument();
+    expect(within(api).queryByText("How to install it")).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("criterion 4: no state before the task runs", async () => {
+    await renderWithI18n(<PlanView plan={plan} />);
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
+    expect(screen.queryByText("Succeeded")).not.toBeInTheDocument();
+  });
+
+  it("criterion 5: a tool no machine has is marked by an icon and words, also when the step did not list it", async () => {
+    await renderWithI18n(<PlanView plan={plan} tools={{ api: { missing: ["docker", "rust"] } }} />);
+    const tools = screen.getByRole("list", { name: "Tools step 1 needs" });
+    expect(within(tools).getAllByRole("listitem")).toHaveLength(3);
+    const go = within(tools).getByText("go").closest(".chip")!;
+    expect(go).not.toHaveClass("chip-missing");
+    for (const tool of ["docker", "rust"]) {
+      const chip = within(tools).getByText(`${tool}: no machine has it`).closest(".chip")!;
+      expect(chip).toHaveClass("chip-missing");
+      expect(chip).toHaveTextContent(`${tool}: no machine has it`);
+      expect(chip.querySelector("svg")).not.toBeNull();
+    }
+  });
+
+  it("criterion 4: a step pinned to a machine names that machine, and its chips say the tool is missing there", async () => {
+    await renderWithI18n(<PlanView plan={plan} live={{ api: { state: "WAITING", waitReason: "runner" } }} tools={{ api: { missing: ["docker"], machine: "build-box" } }} />);
+    expect(screen.getByText("Waiting for a machine: build-box holds this step's work but lacks docker")).toBeInTheDocument();
+    expect(screen.getByText("docker: missing on build-box").closest(".chip")).toHaveClass("chip-missing");
+    expect(screen.queryByText(/no machine has it/)).not.toBeInTheDocument();
+  });
+
+  it("criterion 5: a tool the platform left out is shown among the step's tools, marked", async () => {
+    await renderWithI18n(<PlanView plan={plan} tools={{ api: { missing: [], dropped: ["rust"] } }} />);
+    const chip = screen.getByText("rust: left out, no machine can report it").closest(".chip")!;
+    expect(chip).toHaveClass("chip-missing");
+    expect(chip.querySelector("svg")).not.toBeNull();
+  });
+
+  it("criteria 4-5: are translated to Russian", async () => {
+    await renderWithI18n(<PlanView plan={plan} live={{ ui: { state: "WAITING", waitReason: "runner" } }} tools={{ ui: { missing: ["node"] } }} />, "ru");
+    expect(screen.getByText("Ждёт машину: ни у одной машины проекта нет node")).toBeInTheDocument();
+    expect(screen.getByText("node: нет ни на одной машине")).toBeInTheDocument();
+  });
+});
+
 describe("review fixes", () => {
   it("lists the steps waited for with numbers first, in order, then keys the plan lacks", async () => {
     const s = (key: string, dependsOn: string[] = []) => ({ key, title: key, repository: "r", scope: [], dependsOn, capabilities: [] });

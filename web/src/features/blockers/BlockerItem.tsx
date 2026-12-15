@@ -159,7 +159,7 @@ function Root({ root }: { root: BlockerRoot }) {
 
 /** Where the missing tools go and how (KIN-405): the runners without them, then fixed commands for each runner's
  * system, built from the known tool names only. A runner's name is the Owner's to see; others get its id. */
-function InstallTools({ b }: { b: Blocker }) {
+export function InstallTools({ b }: { b: Blocker }) {
   const { t } = useTranslation();
   const runners = b.lackingRunners ?? [];
   // No runner reported its system: the Linux commands, said to be for Debian or Ubuntu.

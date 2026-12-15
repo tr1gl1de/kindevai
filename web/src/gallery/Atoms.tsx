@@ -221,7 +221,7 @@ export function Atoms({ s }: { s: Strings }) {
             <Chip code>internal/login/**</Chip>
           </Specimen>
           <Specimen label={s.icon}>
-            <Chip code icon={warningIcon}>docker</Chip>
+            <Chip code icon={warningIcon} missing>docker</Chip>
           </Specimen>
         </Part>
         <Part name="LevelBadge">

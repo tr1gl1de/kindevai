@@ -134,3 +134,32 @@ export function recoveryMargins(p: ResourcePolicy, memoryTotalBytes?: number): R
     psiIo: p.suspend.psiIoFullAvg60 * PSI_RECOVERY_FACTOR,
   };
 }
+
+export type MemoryBands = { kind: "off" } | { kind: "percent" | "bytes"; critical: number; suspend: number; resume: number };
+
+/**
+ * The available-memory edges as the governor uses them (KIN-215): the larger of percent and bytes for critical and
+ * suspend, resume at the recovery threshold raised by the built-in margin. In percent of the machine's memory when its
+ * size is known; otherwise in bytes, where only the bytes rules and the margin can be said. Off when nothing is set.
+ */
+export function memoryBands(p: ResourcePolicy, totalMemory?: number): MemoryBands {
+  const s = p.suspend;
+  const c = p.critical;
+  if (s.memoryAvailableBelowPercent <= 0 && s.minAvailableMemoryBytes <= 0 && c.memoryAvailableBelowPercent <= 0 && c.minAvailableMemoryBytes <= 0) return { kind: "off" };
+  if (totalMemory && totalMemory > 0) {
+    const m = recoveryMargins(p, totalMemory).memory!;
+    const of = (b: number) => Math.min(100, (b / totalMemory) * 100);
+    const criticalBytes = Math.max(Math.floor((totalMemory * Math.max(0, c.memoryAvailableBelowPercent)) / 100), c.minAvailableMemoryBytes);
+    const suspend = of(m.suspendBytes);
+    const critical = Math.min(of(criticalBytes), suspend);
+    return { kind: "percent", critical, suspend, resume: Math.max(of(m.recoveryBytes), suspend) };
+  }
+  const suspend = s.minAvailableMemoryBytes;
+  const critical = Math.min(c.minAvailableMemoryBytes, suspend);
+  if (s.memoryAvailableBelowPercent > 0 || c.memoryAvailableBelowPercent > 0) {
+    // Without the machine's size the percent rules cannot be put in bytes: say them in percent.
+    const sp = s.memoryAvailableBelowPercent;
+    return { kind: "percent", critical: Math.min(c.memoryAvailableBelowPercent, sp), suspend: sp, resume: Math.max(p.recovery.memoryAvailableAbovePercent, sp) };
+  }
+  return { kind: "bytes", critical, suspend, resume: suspend > 0 ? suspend + Math.min(Math.floor(suspend / 4), MAX_MEMORY_MARGIN) : 0 };
+}

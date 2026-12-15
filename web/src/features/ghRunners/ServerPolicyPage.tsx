@@ -22,8 +22,8 @@ import { Slider } from "../../ui/Slider";
 import { UnsavedChangesGuard } from "../../ui/unsaved";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNodeSchedule, useSetNodeSchedule, useSetResourcePolicy } from "./api";
-import { CORE_STEP, FALLBACK, GIB, GIB_STEP, LIMITS, scaleEnd, type Scale } from "./limits";
-import { blocking, defaultPolicy, policyIssues, recoveryMargins, type PolicyField, type PolicyIssue } from "./policy";
+import { budgetMemoryStop, CORE_STEP, FALLBACK, firstPositive, GIB, GIB_STEP, LIMITS, scaleEnd, type Scale } from "./limits";
+import { blocking, defaultPolicy, memoryBands, policyIssues, recoveryMargins, type PolicyField, type PolicyIssue } from "./policy";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
@@ -213,10 +213,10 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
   const planDirty = JSON.stringify(planned) !== JSON.stringify(plan);
   const planErrors = planDirty && planned?.on ? scheduleIssues(planned.schedule).filter((i) => i.level === "error") : [];
   const sample = metrics.data && !metrics.data.stale ? metrics.data.metrics : null;
-  const totalMemory = metrics.data?.hardware?.memoryBytes ?? metrics.data?.metrics?.memory?.totalBytes;
+  const totalMemory = firstPositive(metrics.data?.hardware?.memoryBytes, metrics.data?.metrics?.memory?.totalBytes);
   const machine: Machine = {
-    threads: metrics.data?.hardware?.threads || undefined,
-    memoryBytes: totalMemory || undefined,
+    threads: firstPositive(metrics.data?.hardware?.threads, metrics.data?.metrics?.cpu?.cores),
+    memoryBytes: totalMemory,
     diskBytes: Math.max(0, ...(metrics.data?.metrics?.filesystems ?? []).map((x) => x.totalBytes)) || undefined,
   };
   const margins = recoveryMargins(parsed.policy, totalMemory);
@@ -298,7 +298,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
           value={shown(f, draft.num[f])}
           defaultValue={fallback}
           valueText={words}
-          onChange={(v) => setNum(f, stored(f, v))}
+          onChange={(v) => setNum(f, stored(f, f === "budgetMemory" ? budgetMemoryStop(v, shown(f, draft.num[f])) : v))}
           marker={markerOf(f)}
           hint={extra?.hint ?? t(`ghPolicy.unit_${u}`)}
           error={shownError(f)}
@@ -391,7 +391,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
             {num("recoverySustained")}
             {num("startupInterval")}
           </div>
-          <Bands policy={parsed.policy} now={sample} />
+          <Bands policy={parsed.policy} now={sample} totalMemory={totalMemory} gib={gib} />
           <Margins m={margins} lng={lng} gib={gib} />
         </Group>
         <Group title={t("ghPolicy.diskTitle")}>
@@ -478,15 +478,13 @@ function BudgetFacts(props: { budget?: NodeBudget; hwThreads?: number; hwMemory?
  * The hysteresis on one track each (KIN-409): where runners are suspended, where they come back and the band between,
  * in which nothing changes. The bands are drawn for the eye; the words under each track say the same.
  */
-function Bands({ policy: p, now }: { policy: ResourcePolicy; now: NodeMetricsSample | null }) {
+function Bands({ policy: p, now, totalMemory, gib }: { policy: ResourcePolicy; now: NodeMetricsSample | null; totalMemory?: number; gib: (b: number) => string }) {
   const { t, i18n } = useTranslation();
   const pct = (v: number) => numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(v);
   const clamp = (v: number) => Math.min(100, Math.max(0, v));
   const cpuSuspend = p.suspend.cpuAbovePercent;
-  const cpuResume = p.recovery.cpuBelowPercent > 0 ? p.recovery.cpuBelowPercent : cpuSuspend;
-  const memSuspend = p.suspend.memoryAvailableBelowPercent;
-  const memCritical = p.critical.memoryAvailableBelowPercent;
-  const memResume = Math.max(p.recovery.memoryAvailableAbovePercent, memSuspend);
+  const cpuResume = Math.min(p.recovery.cpuBelowPercent > 0 ? p.recovery.cpuBelowPercent : cpuSuspend, cpuSuspend);
+  const memory = memoryBands(p, totalMemory);
   const memNow = now?.memory && now.memory.totalBytes > 0 ? (now.memory.availableBytes / now.memory.totalBytes) * 100 : null;
   const track = (bands: { from: number; to: number; tone: string }[], mark: number | null | undefined) => (
     <div className="gh-bands-track" aria-hidden="true">
@@ -512,22 +510,24 @@ function Bands({ policy: p, now }: { policy: ResourcePolicy; now: NodeMetricsSam
       </div>
       <div className="gh-bands-row">
         <p className="gh-bands-label">{t("ghPolicy.band_memory")}</p>
-        {memSuspend > 0 ? (
+        {memory.kind === "percent" ? (
           <>
             {track(
               [
-                { from: 0, to: Math.min(memCritical, memSuspend), tone: "critical" },
-                { from: Math.min(memCritical, memSuspend), to: memSuspend, tone: "suspend" },
-                { from: memSuspend, to: memResume, tone: "hold" },
-                { from: memResume, to: 100, tone: "resume" },
+                { from: 0, to: memory.critical, tone: "critical" },
+                { from: memory.critical, to: memory.suspend, tone: "suspend" },
+                { from: memory.suspend, to: memory.resume, tone: "hold" },
+                { from: memory.resume, to: 100, tone: "resume" },
               ],
               memNow,
             )}
             <p className="muted small">
-              {t("ghPolicy.band_memoryText", { critical: pct(memCritical), suspend: pct(memSuspend), resume: pct(memResume) })}
+              {t("ghPolicy.band_memoryText", { critical: pct(memory.critical), suspend: pct(memory.suspend), resume: pct(memory.resume) })}
               {memNow !== null ? ` ${t("ghPolicy.band_now", { value: pct(memNow) })}` : ""}
             </p>
           </>
+        ) : memory.kind === "bytes" ? (
+          <p className="muted small">{t("ghPolicy.band_memoryBytes", { critical: gib(memory.critical), suspend: gib(memory.suspend), resume: gib(memory.resume) })}</p>
         ) : (
           <p className="muted small">{t("ghPolicy.band_memoryOff")}</p>
         )}

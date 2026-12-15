@@ -111,6 +111,48 @@ describe("server resource policy editor (KIN-220, sliders KIN-409)", () => {
     await expectAccessible(container);
   });
 
+  it("skips the memory budget stop below one runner's minimum (KIN-409 review)", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    const memory = within(form).getByRole("slider", { name: "Memory" });
+    await user.click(memory);
+    await user.keyboard("{Home}");
+    expect(memory).toHaveAttribute("aria-valuetext", "No limit");
+    await user.keyboard("{ArrowRight}");
+    expect(memory).toHaveAttribute("aria-valuetext", "0.5 GiB");
+    await user.keyboard("{ArrowLeft}");
+    expect(memory).toHaveAttribute("aria-valuetext", "No limit");
+  });
+
+  it("takes the machine's size from the live metrics when the hardware says 0 (KIN-409 review)", async () => {
+    serve();
+    server.use(
+      http.get("/api/runners/n1/metrics", () =>
+        json({ ...metrics, hardware: { cores: 0, threads: 0, memoryBytes: 0, cgroupV2: true }, metrics: sample }),
+      ),
+    );
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    await waitFor(() => expect(within(form).getByRole("slider", { name: "Memory" })).toHaveAttribute("max", "16"));
+    expect(within(form).getByRole("slider", { name: "CPU" })).toHaveAttribute("max", "16");
+    const margins = within(form).getByRole("region", { name: "When runners really come back" });
+    expect(within(margins).getByText(/Available memory above 4.8 GiB/)).toBeInTheDocument();
+  });
+
+  it("never draws the CPU resume band above the suspend threshold (KIN-409 review)", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/machines/n1/policy");
+    const form = await policyForm();
+    await set(user, exact(within(form).getByRole("region", { name: "Resume runners when" }), "CPU use below"), "95");
+    const bands = within(form).getByRole("region", { name: "Suspend and resume bands" });
+    expect(within(bands).getByText(/^Resume below 85%, no change in between, suspend above 85%\./)).toBeInTheDocument();
+    // The memory edges come from the margins on this 16 GiB machine: suspend below 20%, resume above 30%.
+    expect(within(bands).getByText(/^Critical below 5%, suspend below 20%, no change in between, resume above 30%\./)).toBeInTheDocument();
+  });
+
   it("warns about conflicting thresholds next to the slider and refuses ones the server would reject (AC 3)", async () => {
     serve();
     let puts = 0;
@@ -143,10 +185,10 @@ describe("server resource policy editor (KIN-220, sliders KIN-409)", () => {
     const suspendCpu = exact(within(form).getByRole("region", { name: "Suspend runners when" }), "CPU use above");
     await set(user, suspendCpu, "101");
     expect(suspendCpu).toHaveValue(100);
+    // 0.25 GiB is below one runner (512 MiB), which the server refuses: the budget goes to the minimum instead.
     await set(user, exact(form, "Memory"), "0.3");
-    expect(exact(form, "Memory")).toHaveValue(0.25);
-    // 0.25 GiB is below one runner (512 MiB): the server would refuse it, so the slider says so.
-    expect(within(form).getByText(/memory, when set, at least 0.5 GiB/)).toBeInTheDocument();
+    expect(exact(form, "Memory")).toHaveValue(0.5);
+    expect(within(form).queryByText(/memory, when set, at least 0.5 GiB/)).not.toBeInTheDocument();
   });
 
   it("saves the policy and the budget", async () => {

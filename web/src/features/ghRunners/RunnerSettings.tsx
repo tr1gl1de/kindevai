@@ -16,7 +16,7 @@ import { Slider } from "../../ui/Slider";
 import { useNodeBudget, useNodeMetrics } from "../servers/api";
 import { useSetGHRunnerSchedule, useUpdateGHRunner } from "./api";
 import { DEFAULT_DRAIN_MINUTES } from "./deploy";
-import { CORE_STEP, FALLBACK, fromCores, fromGib, GIB, GIB_STEP, LIMITS, scaleEnd, toCores, toGib } from "./limits";
+import { FALLBACK, firstPositive, fromCores, fromGib, GIB, GIB_STEP, LIMITS, runnerCpuScale, scaleEnd, toCores, toGib } from "./limits";
 import { opErrorMessage } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
@@ -51,8 +51,9 @@ export function RunnerSettings({ r }: { r: GHRunner }) {
         {t("ghRunners.settingsIntro")}{" "}
         <Link to={`/machines/${encodeURIComponent(r.nodeId)}/policy`}>{t("ghRunners.serverPolicyLink")}</Link>
       </p>
-      {/* Each form starts over only when its own values change on the server: saving one keeps the other's edits. */}
-      <LimitsForm key={JSON.stringify([r.resources, r.priority, r.drainTimeoutSec])} r={r} />
+      {/* The limits keep what is changed over a save (only what was sent is taken back); the schedule starts over only
+          when its own value changes on the server, so saving one keeps the other's edits. */}
+      <LimitsForm r={r} />
       <RunnerScheduleForm key={JSON.stringify(r.schedule)} r={r} />
     </Card>
   );
@@ -80,7 +81,11 @@ export interface NodeRoom {
 export function useNodeRoom(nodeId: string): NodeRoom {
   const metrics = useNodeMetrics(nodeId).data;
   const budget = useNodeBudget(nodeId).data;
-  return { threads: metrics?.hardware?.threads || undefined, memoryBytes: (metrics?.hardware?.memoryBytes ?? metrics?.metrics?.memory?.totalBytes) || undefined, budget };
+  return {
+    threads: firstPositive(metrics?.hardware?.threads, metrics?.metrics?.cpu?.cores),
+    memoryBytes: firstPositive(metrics?.hardware?.memoryBytes, metrics?.metrics?.memory?.totalBytes),
+    budget,
+  };
 }
 
 /**
@@ -114,7 +119,6 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
   const gibUnit = t("ghPolicy.unitShort_gib");
   const coresUnit = t("ghPolicy.unitShort_cores");
   const memGib = room.memoryBytes ? toGib(room.memoryBytes) : FALLBACK.memoryGib;
-  const cpuMin = CORE_STEP;
   const memMin = toGib(R.memoryBytesMin);
   const cap = room.budget?.capacity;
   // The most one runner may have here without going over the node's CI capacity, as a mark on the track.
@@ -126,9 +130,7 @@ export function ResourceSliders({ values, onChange, room, others, count = 1, kee
             <Slider
             label={words("cpu").label}
             unit={coresUnit}
-            min={cpuMin}
-            max={scaleEnd(cpuMin, CORE_STEP, R.cpuMillisMax / 1000, room.threads ?? FALLBACK.cores, toCores(values.cpu), toCores(keep?.cpu ?? 0), toCores(R.defaultCpuMillis))}
-            step={CORE_STEP}
+            {...runnerCpuScale(keep?.cpu ?? values.cpu, room.threads ?? FALLBACK.cores, toCores(values.cpu), toCores(R.defaultCpuMillis))}
             value={toCores(values.cpu)}
             defaultValue={toCores(R.defaultCpuMillis)}
             onChange={(v) => onChange("cpu", fromCores(v))}
@@ -230,10 +232,12 @@ function LimitsForm({ r }: { r: GHRunner }) {
   const update = useUpdateGHRunner(r.id);
   const room = useNodeRoom(r.nodeId);
   const initial = useMemo(() => valuesOf(r), [r]);
-  const [draft, setDraft] = useState(initial);
+  // Only what the Owner changed: the rest follows the server, and a change made while a save is on its way stays.
+  const [edit, setEdit] = useState<Partial<Values>>({});
+  const draft: Values = { ...initial, ...edit };
   const [error, setError] = useState<string>();
   const [askOver, setAskOver] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const dirty = ALL_FIELDS.some((f) => draft[f] !== initial[f]);
   const b = room.budget;
   // The node's other runners: what is allocated without this one.
   const others = b && { cpuMillis: Math.max(0, b.allocated.cpuMillis - initial.cpu), memoryBytes: Math.max(0, b.allocated.memoryBytes - initial.memory) };
@@ -247,8 +251,11 @@ function LimitsForm({ r }: { r: GHRunner }) {
     if (draft.swap !== initial.swap) changed.swapBytes = draft.swap;
     if (draft.priority !== initial.priority) changed.priority = draft.priority;
     if (draft.drain !== initial.drain) changed.drainTimeoutSec = draft.drain;
+    const sent = { ...edit };
     try {
       await update.mutateAsync({ ...changed, confirmOversubscription });
+      // What was sent is saved; a field moved again meanwhile keeps its new value.
+      setEdit((now) => Object.fromEntries(Object.entries(now).filter(([f, v]) => sent[f as Field] !== v)));
       notify(t("ghRunners.settingsSaved", { name: r.name }));
     } catch (e) {
       if (isApiError(e, "oversubscribed")) setAskOver(true);
@@ -265,7 +272,7 @@ function LimitsForm({ r }: { r: GHRunner }) {
       }}
     >
       <FormAlert message={error} />
-      <ResourceSliders values={draft} keep={initial} room={room} others={others} onChange={(f, v) => setDraft((d) => ({ ...d, [f]: v }))} />
+      <ResourceSliders values={draft} keep={initial} room={room} others={others} onChange={(f, v) => setEdit((e) => ({ ...e, [f]: v }))} />
       <p className="muted small">{t("ghRunners.settingsApply")}</p>
       <FormFooter dirty={dirty} saving={update.isPending} label={t("ghRunners.settingsSave")} />
       {askOver && (

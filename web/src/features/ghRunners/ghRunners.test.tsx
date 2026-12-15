@@ -518,6 +518,69 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await expectAccessible(container);
   });
 
+  it("ends the memory scale at the live memory when the hardware says 0 (KIN-409 review)", async () => {
+    serve([idle]);
+    server.use(
+      http.get("/api/runners/n1/metrics", () =>
+        json({
+          sampledAt: null, receivedAt: null, stale: false, history: [], hardware: { cores: 0, threads: 0, memoryBytes: 0, cgroupV2: true },
+          metrics: { intervalSec: 15, ageSeconds: 1, cpu: { usagePercent: 10, cores: 8 }, memory: { totalBytes: 32 * 2 ** 30, availableBytes: 2 ** 34, swapTotalBytes: 0, swapUsedBytes: 0 } },
+        }),
+      ),
+    );
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    await waitFor(() => expect(within(settings).getByRole("slider", { name: "Memory limit" })).toHaveAttribute("max", "32"));
+    expect(within(settings).getByRole("slider", { name: "CPU limit" })).toHaveAttribute("max", "8");
+  });
+
+  it("shows and keeps a stored CPU limit below a quarter of a CPU (KIN-409 review)", async () => {
+    const small = ghRunner({ id: "g1", name: "kdv-build01-a", nodeId: "n1", resources: { cpuMillis: 100, memoryBytes: 2 ** 30, swapBytes: 0, cpuWeight: 100 } });
+    serve([small]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json(small))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    expect(within(settings).getByRole("slider", { name: "CPU limit" })).toHaveAttribute("aria-valuetext", "0.1 CPU");
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(priority);
+    await fill(user, priority, "60");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await waitFor(() => expect(bodies).toEqual([{ priority: 60, confirmOversubscription: false }]));
+  });
+
+  it("keeps a change made while the save is on its way (KIN-409 review)", async () => {
+    serve([idle]);
+    let answer = () => {};
+    let stored = idle;
+    server.use(
+      http.get("/api/ghrunners/g1", () => json(stored)),
+      http.patch("/api/ghrunners/g1", async () => {
+        await new Promise<void>((r) => (answer = r));
+        stored = { ...idle, priority: 70, updatedAt: "2026-12-01T09:01:00Z" };
+        return json(stored);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const exact = (name: string) => within(settings).getByRole("spinbutton", { name: `${name}: exact value` });
+    await user.clear(exact("Priority"));
+    await fill(user, exact("Priority"), "70");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await user.clear(exact("Drain timeout"));
+    await fill(user, exact("Drain timeout"), "30");
+    await user.tab();
+    answer();
+    await expectStatus("Limits of kdv-build01-a saved.");
+    expect(exact("Priority")).toHaveValue(70);
+    expect(exact("Drain timeout")).toHaveValue(30);
+    expect(within(settings).getByText("Unsaved changes")).toBeInTheDocument();
+  });
+
   it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {
     serve([idle]);
     server.use(http.patch("/api/ghrunners/g1", () => apiError(422, "validation")));

@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ConnectionCheck } from "../../api/types";
@@ -116,13 +116,20 @@ function PollInterval({ current }: { current: number }) {
   const [error, setError] = useState<string>();
   const words = (v: number) => formatDuration(v * 1000, i18n.language);
 
+  // Only the newest save speaks: an older one that answers later changes neither the slider nor the notice.
+  const newest = useRef(0);
   async function commit(v: number) {
+    const seq = ++newest.current;
     setError(undefined);
     try {
       await save.mutateAsync(v);
+      if (seq !== newest.current) return;
       setDraft((d) => (d === v ? null : d)); // a move made meanwhile stays
       notify(t("intake.pollSaved"));
     } catch (err) {
+      if (seq !== newest.current) return;
+      // The thumb goes back to the stored value, so the same value can be tried again; the error says why.
+      setDraft((d) => (d === v ? null : d));
       setError(isApiError(err, "validation") ? fieldError(t, err.detail) : errorMessage(t, err));
     }
   }

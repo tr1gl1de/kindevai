@@ -148,13 +148,17 @@ describe("YouTrack intake settings (owner)", () => {
 });
 
 describe("YouTrack poll interval slider (KIN-409)", () => {
-  it("shows a refused save on the slider and keeps the value moved to (AC 2)", async () => {
+  const base = () =>
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/integrations", () => json({ youtrack: connection })),
       http.get("/api/integrations/youtrack/intake", () => json(settings())),
-      http.put("/api/integrations/youtrack/intake", () => apiError(503, "unavailable")),
     );
+
+  it("shows a refused save on the slider, puts the thumb back on the stored value and lets the same value be tried again (AC 2)", async () => {
+    base();
+    let puts = 0;
+    server.use(http.put("/api/integrations/youtrack/intake", () => (puts++, apiError(503, "unavailable"))));
     const user = userEvent.setup();
     const { container } = await renderApp("/integrations");
     const poll = await screen.findByRole("slider", { name: "How often YouTrack is asked" });
@@ -162,8 +166,35 @@ describe("YouTrack poll interval slider (KIN-409)", () => {
     await user.keyboard("{ArrowRight}");
     const interval = screen.getByRole("spinbutton", { name: "How often YouTrack is asked: exact value" });
     await waitFor(() => expect(interval).toHaveAttribute("aria-invalid", "true"));
-    expect(interval).toHaveValue(61);
+    expect(interval).toHaveValue(60);
+    expect(poll).toHaveAttribute("aria-valuetext", "1 min");
     await expectAccessible(container);
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(puts).toBe(2));
+  });
+
+  it("lets only the newest of overlapping saves decide what the slider shows", async () => {
+    base();
+    let release = () => {};
+    server.use(
+      http.put("/api/integrations/youtrack/intake", async ({ request }) => {
+        const b = (await request.json()) as { pollIntervalSeconds: number };
+        // The first save answers last.
+        if (b.pollIntervalSeconds === 300) await new Promise<void>((r) => (release = r));
+        return json({ ...settings(), pollIntervalSeconds: b.pollIntervalSeconds });
+      }),
+    );
+    const user = userEvent.setup();
+    const { client } = await renderApp("/integrations");
+    const poll = await screen.findByRole("slider", { name: "How often YouTrack is asked" });
+    await user.click(screen.getByRole("radio", { name: "5 min" }));
+    await user.click(screen.getByRole("radio", { name: "15 min" }));
+    await waitFor(() => expect(poll).toHaveAttribute("aria-valuetext", "15 min"));
+    await expectStatus("Poll interval saved.");
+    release();
+    // The late answer of the older save changes nothing.
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(poll).toHaveAttribute("aria-valuetext", "15 min");
   });
 });
 

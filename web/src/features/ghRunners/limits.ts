@@ -77,3 +77,31 @@ export const fromCores = (cores: number) => Math.round(cores * 1000);
 export function formatGib(bytes: number, lng: string, unit: string): string {
   return `${numberFormat(lng, { maximumFractionDigits: 2 }).format(bytes / GIB)} ${unit}`;
 }
+
+/** The first figure that is a positive number: a machine that reports 0 bytes or threads does not know them. */
+export function firstPositive(...values: (number | null | undefined)[]): number | undefined {
+  return values.find((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+}
+
+/**
+ * The CPU scale of one runner: quarters of a CPU from 0.25. A stored limit below that (the server takes 1 millicore
+ * up) starts the scale itself, with a step fine enough to stay on it, so it is shown and kept, never raised unseen.
+ */
+export function runnerCpuScale(storedMillis: number, practicalCores: number, ...keepCores: number[]): Scale {
+  const stored = Number.isFinite(storedMillis) && storedMillis >= LIMITS.runner.cpuMillisMin ? storedMillis : LIMITS.runner.defaultCpuMillis;
+  const low = stored < CORE_STEP * 1000;
+  const min = low ? stored / 1000 : CORE_STEP;
+  const step = !low ? CORE_STEP : stored % 10 === 0 ? 0.01 : 0.001;
+  return { min, max: scaleEnd(min, step, LIMITS.runner.cpuMillisMax / 1000, practicalCores, toCores(stored), ...keepCores), step };
+}
+
+/**
+ * A memory budget is none (0) or at least one runner (0.5 GiB, the server's minimum): the stop between them is skipped
+ * in the direction of the move, and a typed value there goes to the nearer of the two.
+ */
+export function budgetMemoryStop(gib: number, current: number): number {
+  const least = LIMITS.policy.budgetMemoryBytesMinWhenSet / GIB;
+  if (gib <= 0 || gib >= least) return gib;
+  if (Math.abs(gib - current) <= GIB_STEP) return gib > current ? least : 0;
+  return gib >= least / 2 ? least : 0;
+}

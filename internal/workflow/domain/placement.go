@@ -34,6 +34,9 @@ type RunnerCandidate struct {
 	// Merges: its agent merges the integration branch for a conflict resolution (KIN-389); a resolution's merging
 	// attempt waits for such a runner.
 	Merges bool
+	// Chats: its agent runs task chat turns read-only with a token cap (KIN-418, execution.assign.chat); a chat turn
+	// is never sent to another runner (KIN-419).
+	Chats bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).

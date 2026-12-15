@@ -27,6 +27,16 @@ type runnerScope struct {
 // CheckChanges implements runnersapp.ScopeChecker. Files the report leaves out (FilesTotal beyond the listed ones,
 // or a truncated report) are unreported and stop the step; a hold that loses the race to a newer token is stale.
 func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fence int64, ch protocol.WorkspaceChanges) error {
+	if chat(step) { // KIN-419: a chat turn may only read
+		if len(ch.Files) == 0 && ch.FilesTotal == 0 && !ch.Truncated {
+			return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+		}
+		files := make([]string, 0, len(ch.Files))
+		for _, f := range ch.Files {
+			files = append(files, f.Path)
+		}
+		return attemptError(r.wf.ChatChangedFiles(ctx, step, runnerID, fence, files))
+	}
 	if planning(step) {
 		if len(ch.Files) == 0 && ch.FilesTotal == 0 && !ch.Truncated {
 			return nil
@@ -64,6 +74,9 @@ func (r runnerScope) CheckChanges(ctx context.Context, runnerID, step string, fe
 // the step with a scope_exceeded request for the missing report (KIN-78).
 // A planner attempt without a changes report completes as usual.
 func (r runnerScope) ChangesMissing(ctx context.Context, runnerID, step string, fence int64) error {
+	if chat(step) {
+		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))
 	}

@@ -164,6 +164,18 @@ func (m *memChat) ChatTurnTimes(_ context.Context, userID string, since time.Tim
 	return out, nil
 }
 
+func (m *memChat) ActiveChatTurns(_ context.Context, limit int) ([]domain.ChatTurn, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []domain.ChatTurn
+	for _, x := range m.turns {
+		if x.State.Active() && len(out) < limit {
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 // fail marks the task's active turn FAILED, as the dispatcher would (KIN-419).
 func (m *memChat) fail(t *testing.T, taskID string) {
 	t.Helper()

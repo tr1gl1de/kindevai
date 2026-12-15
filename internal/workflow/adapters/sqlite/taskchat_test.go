@@ -230,3 +230,45 @@ func TestChatMessageTextBounded(t *testing.T) {
 		t.Fatal("an answer over the bound is stored")
 	}
 }
+
+// KIN-419: the scheduler lists the active turns of every task, oldest first and bounded; an ended one is left out.
+func TestActiveChatTurns(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	repo := sqlite.New(d)
+	var turns []domain.ChatTurn
+	for i, title := range []string{"A", "B", "C"} {
+		task, err := service(d, fixed).CreateTask(ctx, "p1", title, "", "u1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := t0.Add(time.Duration(3-i) * time.Second) // the last task asked first
+		q := domain.ChatMessage{ID: "m" + title, TaskID: task.ID, Role: domain.RoleUser, Author: "u1", Text: "Why?",
+			TurnID: "c" + title, CreatedAt: at}
+		c := domain.NewChatTurn("c"+title, q, "u1", 1, at)
+		if err := errors.Join(repo.CreateChatMessage(ctx, q), repo.CreateChatTurn(ctx, &c)); err != nil {
+			t.Fatal(err)
+		}
+		turns = append(turns, c)
+	}
+	if err := turns[1].Start("r1", "claude", domain.ChatFence, t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := turns[0].Cancel(t0); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 2 {
+		if err := repo.SaveChatTurn(ctx, &turns[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := repo.ActiveChatTurns(ctx, 10)
+	if err != nil || len(got) != 2 || got[0].ID != "cC" || got[1].ID != "cB" || got[1].State != domain.ChatRunning ||
+		got[1].RunnerID != "r1" || got[1].Fence != domain.ChatFence {
+		t.Fatalf("active %+v %v", got, err)
+	}
+	if got, err := repo.ActiveChatTurns(ctx, 1); err != nil || len(got) != 1 || got[0].ID != "cC" {
+		t.Fatalf("bounded %+v %v", got, err)
+	}
+}

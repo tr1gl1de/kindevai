@@ -4904,6 +4904,8 @@ export const en = {
       task_chat_retried: "Task chat question sent again",
       task_chat_cancelled: "Task chat question taken back",
       task_chat_limit_hit: "Task chat limit reached",
+      task_chat_answered: "Task chat question answered",
+      task_chat_failed: "Task chat question not answered",
       task_cancelled: "Task cancelled",
       auth_login_succeeded: "Signed in",
       auth_login_failed: "Sign-in failed",

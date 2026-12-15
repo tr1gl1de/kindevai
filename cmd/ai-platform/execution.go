@@ -169,7 +169,7 @@ func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool)
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
 			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers,
-			Merges: c.Merges})
+			Merges: c.Merges, Chats: c.Chats})
 	}
 	return out
 }
@@ -205,7 +205,32 @@ type runnerDispatcher struct{ ch *runnersapp.Channel }
 func mockScenario(stepKey string) string { return workflowapp.MockScenarioOf(stepKey) }
 
 func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflowapp.Assignment) error {
-	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, assignBody(a))
+	body := assignBody(a)
+	if err := d.sendable(ctx, runnerID, body); err != nil {
+		return err
+	}
+	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, body)
+}
+
+// sendable refuses a chat turn (role chat, a token budget) for a runner that did not advertise execution.assign.chat
+// (KIN-419): an older runner would run it as an ordinary attempt that may write, without the cap. The scheduler only
+// routes chat turns to such runners; this is the last check, and it fails closed when the advertised commands are
+// unknown.
+func (d runnerDispatcher) sendable(ctx context.Context, runnerID string, body protocol.Assign) error {
+	if body.Role != protocol.RoleChat && body.MaxTokens == 0 {
+		return nil
+	}
+	var kinds []string
+	if d.ch.Agents != nil {
+		var err error
+		if kinds, err = d.ch.Agents.AdvertisedCommands(ctx, runnerID); err != nil {
+			return err
+		}
+	}
+	if d.ch.Agents == nil || !body.Sendable(kinds) {
+		return &protocol.UnsupportedCommandError{RunnerID: runnerID, Kind: protocol.CapabilityChat}
+	}
+	return nil
 }
 
 // assignBody is the execution.assign of an assignment: the AI CLI, model and role routing chose (KIN-33), or the
@@ -220,7 +245,8 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		Prompt: a.Prompt, Resume: a.Resume, // the CLI run's prompt/context package (KIN-79) and session (KIN-34)
 		TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, // the review loop (KIN-35)
 		BranchHead: a.BranchHead,                                        // a CI fix round continues the published branch (KIN-106)
-		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second)} // a conflict resolution merges dev first (KIN-389)
+		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second), // a conflict resolution merges dev first (KIN-389)
+		MaxTokens: a.MaxTokens} // a chat turn's token cap (KIN-419)
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})

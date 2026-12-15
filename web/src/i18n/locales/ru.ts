@@ -4901,6 +4901,8 @@ export const ru: Messages = {
       task_chat_retried: "Вопрос в чате задачи отправлен снова",
       task_chat_cancelled: "Вопрос в чате задачи отозван",
       task_chat_limit_hit: "Достигнут лимит чата задачи",
+      task_chat_answered: "Ответ в чате задачи получен",
+      task_chat_failed: "Вопрос в чате задачи остался без ответа",
       task_cancelled: "Задача отменена",
       auth_login_succeeded: "Вход выполнен",
       auth_login_failed: "Неудачный вход",

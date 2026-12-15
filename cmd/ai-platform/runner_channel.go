@@ -134,7 +134,16 @@ func planning(step string) bool {
 	return ok
 }
 
+// chat reports a task chat turn (KIN-419): the runner runs it read-only, the workflow's chat turns own it.
+func chat(step string) bool {
+	_, ok := workflow.ChatTurnID(step)
+	return ok
+}
+
 func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if chat(step) {
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -142,6 +151,9 @@ func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step strin
 }
 
 func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time, agent string) error {
+	if chat(step) { // the turn is RUNNING since its assignment
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.StartPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -151,6 +163,9 @@ func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step strin
 // RenewAttempt extends the claim of a step whose workspace the runner is preparing (KIN-71, workspace.preparing):
 // a lease already run out is stale (the attempt is cancelled), as for a late start.
 func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if chat(step) { // a turn has no lease: its answer cap bounds it
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.RenewPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -159,6 +174,9 @@ func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step strin
 }
 
 func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -166,18 +184,38 @@ func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step st
 }
 
 func (r runnerExecutions) FailAttempt(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Reason: reason}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.FailPlanningAttempt(ctx, step, runnerID, fence, reason))
 	}
 	return attemptError(r.wf.FailStepAt(ctx, step, runnerID, fence, reason, at))
 }
 
-var _ runnersapp.NetworkHolder = runnerExecutions{}
+var (
+	_ runnersapp.NetworkHolder = runnerExecutions{}
+	_ runnersapp.CodedFailer   = runnerExecutions{}
+)
+
+// FailAttemptWithCode ends a failed attempt: a chat turn FAILS with what the code says (timeout, budget), any other
+// attempt as FailAttempt.
+func (r runnerExecutions) FailAttemptWithCode(ctx context.Context, runnerID, step string, fence int64, code, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: code, Reason: reason}))
+	}
+	return r.FailAttempt(ctx, runnerID, step, fence, reason, at)
+}
+
 var _ runnersapp.AttemptRenewer = runnerExecutions{}
 
 // HoldAttemptForNetwork parks the step WAITING(network): the runner refused to run it without a verified strict
 // egress sandbox (KIN-31).
 func (r runnerExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureNetwork,
+			Reason: reason}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.HoldPlanningForNetwork(ctx, step, runnerID, fence, reason))
 	}
@@ -193,6 +231,10 @@ var (
 // resets (KIN-79).
 func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, step string, fence int64, cause, reason string,
 	resetsAt, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureCLILimit,
+			Cause: cause, Reason: reason, ResetsAt: resetsAt}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.HoldPlanningForCLILimit(ctx, step, runnerID, fence, cause, reason, resetsAt))
 	}
@@ -202,6 +244,9 @@ func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, 
 // RecordAgentReport stores the CLI's usage, session, model and version with the attempt (KIN-79).
 // A planner attempt's report also carries its final answer: the plan (KIN-34).
 func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step string, fence int64, rep protocol.AgentReport) error {
+	if chat(step) { // the answer, stored when the turn completes (KIN-419)
+		return attemptError(r.wf.RecordChatReport(ctx, step, runnerID, fence, agentReport(rep)))
+	}
 	if planning(step) {
 		return attemptError(r.wf.RecordPlanningReport(ctx, step, runnerID, fence, agentReport(rep), rep.Result))
 	}
@@ -212,6 +257,9 @@ var _ runnersapp.TestReporter = runnerExecutions{}
 
 // RecordTests stores the runner's test evidence with the attempt (KIN-35); a planner attempt has none (checked only).
 func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string, fence int64, t protocol.TestResult) error {
+	if chat(step) {
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
 	}

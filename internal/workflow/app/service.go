@@ -1169,6 +1169,16 @@ func (s *Service) FinishedSteps(ctx context.Context, stepIDs []string) (map[stri
 		if known[id] {
 			continue
 		}
+		if _, ok := domain.ChatTurnID(id); ok { // KIN-419
+			at, done, err := s.finishedChatStep(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if known[id] = true; done {
+				out[id] = at
+			}
+			continue
+		}
 		if _, ok := domain.PlanningRunID(id); ok {
 			at, done, err := s.finishedPlanningStep(ctx, id)
 			if err != nil {

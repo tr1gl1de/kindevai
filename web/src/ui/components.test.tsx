@@ -12,6 +12,7 @@ import { Card, Section } from "./Card";
 import { DataTable, type Column } from "./DataTable";
 import { DescriptionList } from "./DescriptionList";
 import { SelectField, TextAreaField, TextField } from "./Field";
+import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 import { Tabs } from "./Tabs";
 import { Toolbar } from "./Toolbar";
@@ -631,6 +632,32 @@ describe("Menu", () => {
       await user.click(screen.getByRole("button", { name: "Elsewhere" }));
     });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("opens inside the dialog it is in, so the modal dialog does not cover or disable it (KIN-432)", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn<() => void>();
+    await renderWithI18n(
+      <Dialog title="Repository" onClose={onClose}>
+        <Menu label="Actions for repo" items={[{ id: "remove", label: "Remove", onSelect: () => {} }]} />
+      </Dialog>,
+    );
+    await user.click(screen.getByRole("button", { name: "Actions for repo" }));
+    const menu = screen.getByRole("menu", { name: "Actions for repo" });
+    expect(menu.closest("dialog")).toBe(screen.getByRole("dialog", { name: "Repository" }));
+    expect(screen.getByRole("menuitem", { name: "Remove" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled(); // Escape closed only the menu
+    expect(screen.getByRole("button", { name: "Actions for repo" })).toHaveFocus();
+  });
+
+  it("adds no <style> element: the CSP (default-src 'self') would refuse it (KIN-432)", async () => {
+    const { user } = await setup();
+    const before = document.querySelectorAll("style").length;
+    await user.click(screen.getByRole("button", { name: "Actions for alice" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(document.querySelectorAll("style")).toHaveLength(before);
   });
 });
 

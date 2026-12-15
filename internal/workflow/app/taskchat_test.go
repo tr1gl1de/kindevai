@@ -416,9 +416,21 @@ func TestTaskChatWaitReason(t *testing.T) {
 		t.Fatalf("a runner can answer: %q", th.Wait)
 	}
 	e.router.set(func(r *fakeRouter) { r.cooling = map[string]time.Time{"r1/claude": t0.Add(time.Hour)} })
-	if th, _ = e.svc.TaskChat(ctx, chatMember, task.ID); th.Wait != domain.ChatWaitCLILimit || th.WaitDetail == "" {
-		t.Fatalf("usage limit: %q %q", th.Wait, th.WaitDetail)
+	if th, _ = e.svc.TaskChat(ctx, chatAdmin, task.ID); th.Wait != domain.ChatWaitCLILimit || th.WaitDetail == "" {
+		t.Fatalf("usage limit, a manager: %q %q", th.Wait, th.WaitDetail)
 	}
+	// KIN-417 review: routing's detail names runners: a member or a reader without a role gets the code alone.
+	for _, who := range []auth.Principal{chatMember, {UserID: "guest"}} {
+		if th, _ = e.svc.TaskChat(ctx, who, task.ID); th.Wait != domain.ChatWaitCLILimit || th.WaitDetail != "" {
+			t.Fatalf("usage limit, %s: %q %q", who.UserID, th.Wait, th.WaitDetail)
+		}
+	}
+	task2 := e.task(t, onlyStep())
+	if got, err := e.svc.AskTaskChat(ctx, chatMember, task2.ID, "And this one?", ""); err != nil || got.Wait != domain.ChatWaitCLILimit ||
+		got.WaitDetail != "" {
+		t.Fatalf("a member's ask: %+v %v", got, err)
+	}
+
 	e.router.set(func(r *fakeRouter) { r.cooling = nil })
 	busy := cliRunner("r1", "claude")
 	busy.MaxParallel = 1
@@ -465,4 +477,47 @@ func (l *limitsStore) DiscussionLimits(context.Context) (domain.DiscussionLimits
 func (l *limitsStore) SetDiscussionLimits(_ context.Context, lim domain.DiscussionLimits, _ string, _ time.Time) error {
 	l.lim = lim
 	return nil
+}
+
+// planChatCounts is the plan chat's repository as far as a refused message needs it: no messages yet.
+type planChatCounts struct{ chatTurns }
+
+func (planChatCounts) CountUserMessages(context.Context, string) (int, error) { return 0, nil }
+
+// KIN-417 review: one hourly budget both ways — task chat turns count against the plan chat and the notes to the
+// agent, and notes count against the task chat.
+func TestHourlyBudgetSharedBothWays(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	e.svc.Discussion = planChatCounts{chatTurns{limitsOnly: e.svc.Discussion.(chatTurns).limitsOnly}} // no plan chat turns
+	e.svc.Planning = newMemPlanning()
+	notes := &memNotes{}
+	e.svc.AgentNotes = notes
+	task := e.task(t, onlyStep())
+	ctx := t.Context()
+	for _, q := range []string{"one", "two", "three"} { // the budget of 3, spent on the task chat
+		if _, err := e.svc.AskTaskChat(ctx, chatOwner, task.ID, q, ""); err != nil {
+			t.Fatal(err)
+		}
+		e.chat.fail(t, task.ID)
+	}
+	var le *domain.LimitError
+	if _, err := e.svc.PostMessage(ctx, chatOwner, task.ID, "about the plan"); !errors.As(err, &le) || le.Code != domain.LimitPerHour {
+		t.Fatalf("a plan chat message after 3 task chat turns: %v", err)
+	}
+	if _, err := e.svc.StartExecution(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.PostAgentNote(ctx, chatOwner, task.ID, "a note"); !errors.As(err, &le) || le.Code != domain.LimitPerHour {
+		t.Fatalf("a note after 3 task chat turns: %v", err)
+	}
+	// The other way: the member's notes spend the member's budget for the task chat.
+	for _, n := range []string{"n1", "n2", "n3"} {
+		if err := notes.CreateAgentNote(ctx, domain.AgentNote{ID: n, TaskID: task.ID, Author: "member", Text: n, CreatedAt: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.svc.AskTaskChat(ctx, chatMember, task.ID, "why?", ""); !errors.As(err, &le) || le.Code != domain.LimitPerHour {
+		t.Fatalf("a question after 3 notes: %v", err)
+	}
 }

@@ -18,7 +18,10 @@ CREATE TABLE task_chat_messages (
   model       TEXT NOT NULL DEFAULT '',
   usage_json  TEXT NOT NULL DEFAULT '{}',
   work_ms     INTEGER NOT NULL DEFAULT 0 CHECK (work_ms >= 0),
-  created_at  TEXT NOT NULL
+  created_at  TEXT NOT NULL,
+  -- A backstop for the application's bounds: a question at most domain.MaxDiscussionMessageChars characters, an
+  -- answer at most domain.MaxAnswerBytes bytes (so as many characters at most).
+  CHECK (role = 'user' AND length(text) <= 8000 OR role = 'assistant' AND length(text) <= 24576)
 ) STRICT;
 CREATE INDEX task_chat_messages_task ON task_chat_messages(task_id, created_at);
 CREATE UNIQUE INDEX task_chat_messages_request_key ON task_chat_messages(task_id, author, request_key)

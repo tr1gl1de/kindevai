@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -200,5 +201,32 @@ func TestAskTaskChatOneTransaction(t *testing.T) {
 	th, err := svc.TaskChat(ctx, p, task.ID)
 	if err != nil || len(th.Messages) != 1 || th.Active == nil || th.Wait != domain.ChatWaitNoRunner {
 		t.Fatalf("thread %+v %v", th, err)
+	}
+}
+
+// KIN-417 review: the database refuses a question or an answer longer than the application's bounds.
+func TestChatMessageTextBounded(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	ctx := t.Context()
+	task, err := service(d, fixed).CreateTask(ctx, "p1", "Login", "", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := sqlite.New(d)
+	q := func(id string, role domain.MessageRole, n int) domain.ChatMessage {
+		return domain.ChatMessage{ID: id, TaskID: task.ID, Role: role, Author: "u1", Text: strings.Repeat("я", n), TurnID: "t-" + id, CreatedAt: t0}
+	}
+	if err := repo.CreateChatMessage(ctx, q("ok-q", domain.RoleUser, domain.MaxDiscussionMessageChars)); err != nil {
+		t.Fatalf("a question at the bound: %v", err)
+	}
+	if err := repo.CreateChatMessage(ctx, q("long-q", domain.RoleUser, domain.MaxDiscussionMessageChars+1)); err == nil {
+		t.Fatal("a question over the bound is stored")
+	}
+	if err := repo.CreateChatMessage(ctx, q("ok-a", domain.RoleAssistant, domain.MaxAnswerBytes)); err != nil {
+		t.Fatalf("an answer at the bound: %v", err)
+	}
+	if err := repo.CreateChatMessage(ctx, q("long-a", domain.RoleAssistant, domain.MaxAnswerBytes+1)); err == nil {
+		t.Fatal("an answer over the bound is stored")
 	}
 }

@@ -156,7 +156,7 @@ func (s *Service) AskTaskChat(ctx context.Context, p auth.Principal, taskID, tex
 	if refused != nil {
 		return TaskChatPosted{}, refused
 	}
-	return s.withWait(ctx, projectID, out)
+	return s.withWait(ctx, p, projectID, out)
 }
 
 // askedBefore fills out with the question an earlier try of the same submission stored, while its key counts; a key
@@ -190,22 +190,9 @@ func (s *Service) chatSendAllowed(ctx context.Context, p auth.Principal, t domai
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return nil, err
 	}
-	since := now.Add(-time.Hour)
-	recent, err := s.Chats.ChatTurnTimes(ctx, p.UserID, since)
+	recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 	if err != nil {
 		return nil, err
-	}
-	turns, err := s.Discussion.UserTurnTimes(ctx, p.UserID, since)
-	if err != nil {
-		return nil, err
-	}
-	recent = append(recent, turns...)
-	if s.AgentNotes != nil {
-		notes, err := s.AgentNotes.AgentNoteTimes(ctx, p.UserID, since)
-		if err != nil {
-			return nil, err
-		}
-		recent = append(recent, notes...)
 	}
 	perTask := lim
 	perTask.MaxMessagesPerPlan = 1 // no per-task count: the chat lasts the task's life (Check sees 0)
@@ -214,6 +201,34 @@ func (s *Service) chatSendAllowed(ctx context.Context, p auth.Principal, t domai
 		return le, s.chatLimitHit(ctx, p, t, le)
 	}
 	return nil, nil
+}
+
+// hourlySends are the times userID sent something since `since` that the one hourly budget counts: plan chat turns,
+// notes to the agent and task chat turns, whichever of them this process has on.
+func (s *Service) hourlySends(ctx context.Context, userID string, since time.Time) ([]time.Time, error) {
+	var out []time.Time
+	if s.Discussion != nil {
+		turns, err := s.Discussion.UserTurnTimes(ctx, userID, since)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, turns...)
+	}
+	if s.AgentNotes != nil {
+		notes, err := s.AgentNotes.AgentNoteTimes(ctx, userID, since)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, notes...)
+	}
+	if s.Chats != nil {
+		chats, err := s.Chats.ChatTurnTimes(ctx, userID, since)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, chats...)
+	}
+	return out, nil
 }
 
 func (s *Service) chatLimitHit(ctx context.Context, p auth.Principal, t domain.Task, le *domain.LimitError) error {
@@ -291,7 +306,7 @@ func (s *Service) RetryTaskChat(ctx context.Context, p auth.Principal, taskID, m
 	if refused != nil {
 		return TaskChatPosted{}, refused
 	}
-	return s.withWait(ctx, projectID, out)
+	return s.withWait(ctx, p, projectID, out)
 }
 
 // CancelTaskChat takes back a question whose turn is QUEUED or RUNNING: its author or a manager of the project.
@@ -340,7 +355,8 @@ type TaskChatEntry struct {
 type TaskChatThread struct {
 	Messages []TaskChatEntry // the newest MaxTaskChatList, oldest first
 	Active   *domain.ChatTurn
-	// Wait says why the active turn is QUEUED ("" while a runner can take it or it runs).
+	// Wait says why the active turn is QUEUED ("" while a runner can take it or it runs); WaitDetail is routing's own
+	// words (they name runners), for the Owner and the project's managers only.
 	Wait       domain.ChatWait
 	WaitDetail string
 	CanAsk     bool
@@ -394,6 +410,9 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 			if out.Wait, out.WaitDetail, err = s.chatWait(ctx, t.ProjectID); err != nil {
 				return out, err
 			}
+			if out.WaitDetail, err = s.waitDetailFor(ctx, p, t.ProjectID, out.WaitDetail); err != nil {
+				return out, err
+			}
 		}
 	case !errors.Is(err, domain.ErrNotFound):
 		return out, err
@@ -402,13 +421,29 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 	return out, err
 }
 
-func (s *Service) withWait(ctx context.Context, projectID string, out TaskChatPosted) (TaskChatPosted, error) {
+func (s *Service) withWait(ctx context.Context, p auth.Principal, projectID string, out TaskChatPosted) (TaskChatPosted, error) {
 	if out.Turn.State != domain.ChatQueued {
 		return out, nil
 	}
 	var err error
-	out.Wait, out.WaitDetail, err = s.chatWait(ctx, projectID)
+	if out.Wait, out.WaitDetail, err = s.chatWait(ctx, projectID); err != nil {
+		return out, err
+	}
+	out.WaitDetail, err = s.waitDetailFor(ctx, p, projectID, out.WaitDetail)
 	return out, err
+}
+
+// waitDetailFor keeps routing's free-text detail (it names runners and their CLIs) for the Owner and the project's
+// managers; everyone else gets the wait code alone, which the UI words.
+func (s *Service) waitDetailFor(ctx context.Context, p auth.Principal, projectID, detail string) (string, error) {
+	switch err := s.mayManage(ctx, p, projectID); {
+	case err == nil:
+		return detail, nil
+	case errors.Is(err, ErrForbidden), errors.Is(err, domain.ErrNotFound):
+		return "", nil
+	default:
+		return "", err
+	}
 }
 
 // chatWait says why a queued turn of the project would not start now: routing's answer for the chat's CLI chain over

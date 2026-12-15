@@ -116,7 +116,7 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err != nil {
 			return err
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 				break
 			}
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}

@@ -1,18 +1,19 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { isApiError } from "../../api/client";
 import type { TaskDetail } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { TextAreaField } from "../../ui/Field";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Icon } from "../../ui/Icon";
+import { agentIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
-import { useAgentNotes, usePostAgentNote, type AgentNote } from "./notesApi";
+import { useAgentNotes, usePostAgentNote } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
 
@@ -22,13 +23,14 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
  * messages to it, each saying when the agent reads or read it (KIN-398). Knows nothing of where it stands: the right
  * panel on a computer, a screen of its own on a phone (KIN-395). The agent's and the people's words are text only.
  */
-export function TaskTalk({ taskId, userId }: { taskId: string; userId: string }) {
+export function TaskTalk({ taskId, userId, heading = true }: { taskId: string; userId: string; heading?: boolean }) {
   const { t } = useTranslation();
   const q = useTask(taskId);
   const titleId = useId();
+  // As a screen of its own the page's heading names it already: no second one.
   return (
-    <section className="stack wb-talk" aria-labelledby={titleId}>
-      <h2 id={titleId}>{t("workbench.talkTitle")}</h2>
+    <section className={heading ? "stack wb-talk" : "stack wb-talk wb-talk-screen"} {...(heading ? { "aria-labelledby": titleId } : { "aria-label": t("workbench.talkTitle") })}>
+      {heading && <h2 id={titleId}>{t("workbench.talkTitle")}</h2>}
       {q.isPending ? (
         <Skeleton variant="card" />
       ) : q.isError ? (
@@ -42,75 +44,90 @@ export function TaskTalk({ taskId, userId }: { taskId: string; userId: string })
 
 function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
-  const working = WORKING.includes(d.task.state);
-  // The plan chat stands while the plan may change, and after only when somebody wrote in it: an empty closed chat is noise.
+  // While the plan may change the talk is the plan chat, with its own history and field.
   const planOpen = d.task.state === "READY" || d.task.state === "AWAITING_APPROVAL";
-  const chat = useDiscussion(d.task.id, !!d.revision && !planOpen);
+  if (planOpen && d.revision) return <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} />;
+  if (!d.revision && !WORKING.includes(d.task.state)) return <p className="muted">{t("workbench.talkNoPlan")}</p>;
+  return <History d={d} userId={userId} />;
+}
+
+interface Said {
+  key: string;
+  at: string;
+  who: "you" | "someone" | "agent";
+  /** What the agent's line is: an answer in the plan chat or a step's report. */
+  label?: string;
+  text: string;
+  foot?: string;
+}
+
+/** A fenced block is code: the history says that it is left out, never shows it (owner, 15.12.2026). */
+const withoutCode = (text: string, hidden: string) => text.replace(/```[\s\S]*?(```|$)/g, `[${hidden}]`).trim();
+
+/**
+ * Everything said about the task once the plan is fixed (KIN-399), oldest first: the plan chat, the messages to the agent
+ * with when it read them, and each step's report as the agent's own line; what the agent thinks now while it works; the
+ * field to write to it. People's and agents' words are text only.
+ */
+function History({ d, userId }: { d: TaskDetail; userId: string }) {
+  const { t } = useTranslation();
+  const working = WORKING.includes(d.task.state);
+  const chat = useDiscussion(d.task.id, !!d.revision);
+  const notes = useAgentNotes(d.task.id, working);
   const running = (d.execution?.steps ?? []).flatMap((s) => {
     const a = s.attempts.at(-1);
     return a && a.state === "RUNNING" ? [{ s, a }] : [];
   });
+  const said: Said[] = [];
+  for (const m of chat.data?.messages ?? []) {
+    if (m.role === "system") continue;
+    said.push(m.role === "user"
+      ? { key: m.id, at: m.createdAt, who: m.author === userId ? "you" : "someone", text: m.text, foot: t("workbench.talkAboutPlan") }
+      : { key: m.id, at: m.createdAt, who: "agent", label: t("workbench.talkAnswer"), text: withoutCode(m.text, t("workbench.talkCodeHidden")) });
+  }
+  for (const n of notes.data?.notes ?? []) {
+    said.push({ key: n.id, at: n.createdAt, who: n.author === userId ? "you" : "someone", text: n.text,
+      foot: !n.read ? t("workbench.noteNext") : n.read.attempt === 0 ? t("workbench.noteReading", { step: n.read.stepTitle })
+        : t("workbench.noteRead", { step: n.read.stepTitle, n: n.read.attempt }) });
+  }
+  for (const s of d.execution?.steps ?? []) {
+    const done = [...s.attempts].reverse().find((a) => a.state === "SUCCEEDED" && a.role !== "reviewer" && a.role !== "publisher");
+    if (s.report && done) said.push({ key: `report-${s.id}`, at: done.finishedAt ?? done.startedAt, who: "agent", label: t("workbench.talkStepDone", { step: s.title }), text: s.report });
+  }
+  said.sort((x, y) => x.at.localeCompare(y.at));
+  const loading = (!!d.revision && chat.isPending) || notes.isPending;
+  const failed = [chat, notes].find((q) => q.isError && !q.data);
   return (
     <>
-      {!d.revision && !working && <p className="muted">{t("workbench.talkNoPlan")}</p>}
-      {d.revision && (planOpen || (chat.data?.messages.length ?? 0) > 0) && (
-        <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={d.canManage} level={3} />
-      )}
-      {running.map(({ s, a }) => (
-        <div key={`${s.id}/${a.fence}`} className="stack">
-          <p className="muted small">{t("workbench.talkNow", { step: s.title })}</p>
-          <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
-        </div>
-      ))}
-      <Notes taskId={d.task.id} working={working} userId={userId} quiet={!planOpen && (chat.data?.messages.length ?? 0) === 0 && running.length === 0} />
-    </>
-  );
-}
-
-/** The messages to the agent while it works, and the field to write one. */
-function Notes({ taskId, working, userId, quiet }: { taskId: string; working: boolean; userId: string; quiet: boolean }) {
-  const { t } = useTranslation();
-  const q = useAgentNotes(taskId, working);
-  const me = userId;
-  if (q.isPending) return working ? <Skeleton /> : null;
-  if (q.isError && !q.data) {
-    if (isApiError(q.error, "forbidden")) return null;
-    return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  }
-  const { notes, canWrite, maxMessageChars } = q.data;
-  // Nothing else stands in the talk: one line says so, never an empty panel.
-  if (notes.length === 0 && !canWrite) return quiet ? <p className="muted">{t("workbench.talkQuiet")}</p> : null;
-  return (
-    <div className="stack">
-      {q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
-      {notes.length > 0 && (
-        <ol className="plain-list stack wb-notes" aria-label={t("workbench.notesTitle")}>
-          {notes.map((n) => (
-            <Note key={n.id} n={n} mine={n.author === me} />
+      {loading && said.length === 0 ? (
+        <Skeleton />
+      ) : said.length === 0 ? (
+        <p className="muted">{t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")}</p>
+      ) : (
+        <ol className="plain-list stack wb-history" aria-label={t("workbench.talkHistory")}>
+          {said.map((x) => (
+            <li key={x.key} className="card wb-said" data-who={x.who}>
+              <p className="muted small">
+                {x.who === "agent" ? x.label : x.who === "you" ? t("workbench.noteYou") : t("workbench.noteSomeone")} · <RelativeTime iso={x.at} />
+              </p>
+              <p className="wb-note-text">{x.text}</p>
+              {x.foot && <p className="small">{x.foot}</p>}
+            </li>
           ))}
         </ol>
       )}
-      {canWrite && <NoteForm taskId={taskId} max={maxMessageChars} />}
-    </div>
-  );
-}
-
-function Note({ n, mine }: { n: AgentNote; mine: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <li className="card wb-note">
-      <p className="muted small">
-        {mine ? t("workbench.noteYou") : t("workbench.noteSomeone")} · <RelativeTime iso={n.createdAt} />
-      </p>
-      <p className="wb-note-text">{n.text}</p>
-      <p className="small">
-        {!n.read
-          ? t("workbench.noteNext")
-          : n.read.attempt === 0
-            ? t("workbench.noteReading", { step: n.read.stepTitle })
-            : t("workbench.noteRead", { step: n.read.stepTitle, n: n.read.attempt })}
-      </p>
-    </li>
+      {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
+      {running.map(({ s, a }) => (
+        <div key={`${s.id}/${a.fence}`} className="stack">
+          <p className="row">
+            <Icon of={agentIcon} size={16} />
+            <span>{t("workbench.talkWorkingOn", { step: s.title })}</span>
+          </p>
+          <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
+        </div>
+      ))}
+      {notes.data?.canWrite && <NoteForm taskId={d.task.id} max={notes.data.maxMessageChars} />}
+    </>
   );
 }
 

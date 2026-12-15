@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -33,7 +33,7 @@ import "./tasks.css"; // KIN-393: it stands outside the task page too (the workb
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decisionBelow = false }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decision, summary }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
@@ -41,8 +41,13 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   isOwner: boolean;
   /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
   plain?: boolean;
-  /** KIN-393: the decision stands right below (the workbench's desk): the header keeps only the other actions. */
-  decisionBelow?: boolean;
+  /**
+   * KIN-399, the workbench's desk: the decision that waits, in place of the note of what happens now; the header's other
+   * actions (cancel) then follow the facts, away from it.
+   */
+  decision?: ReactNode;
+  /** KIN-399: what was done, right after what is needed from the person and before the facts. */
+  summary?: ReactNode;
 }) {
   const { t } = useTranslation();
   const task = d.task;
@@ -57,8 +62,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
       </div>
-      {decisionBelow ? (
-        canWork(d) && <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+      {decision ? (
+        decision
       ) : (
       <div className={needsPerson ? "card warn task-now" : "card task-now"}>
         <div className="task-now-text">
@@ -75,6 +80,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
         )}
       </div>
       )}
+      {summary}
       <ul className="plain-list actions touch-links" aria-label={t("taskPage.facts")}>
         <li className="task-chip">
           <span className="task-chip-label">{t("tasks.project")}</span>{" "}
@@ -107,6 +113,9 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
+      {decision && canWork(d) && (
+        <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
+      )}
     </header>
   );
 }

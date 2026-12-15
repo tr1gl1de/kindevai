@@ -134,10 +134,14 @@
 }
 
 .wb-tabs {
+  display: flex;
+  align-items: center;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 .wb-tabs ul {
+  flex: 1;
+  min-width: 0;
   display: flex;
   margin: 0;
   padding: 0;
@@ -283,4 +287,25 @@
 /* The count stays one piece after the name ("3 дела"), never a column of its own. */
 .wb-group-title > .muted {
   white-space: nowrap;
+}
+
+/* KIN-399: the tab list's "…" stands at the row's end, always in reach; a task tab's mark before its name. */
+.wb-tabs-more {
+  flex: none;
+  padding: 0 var(--space-4);
+  border-left: 1px solid var(--border);
+}
+.wb-tab-mark {
+  flex: none;
+  color: var(--accent);
+}
+.wb-decision {
+  max-width: 75ch;
+}
+/* On its own screen (a phone, the Mini App) the field stays at the bottom, above the tab bar, as in a messenger. */
+.wb-talk-screen form {
+  position: sticky;
+  bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  padding-block: var(--space-8);
+  background: var(--bg);
 }

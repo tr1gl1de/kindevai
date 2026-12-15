@@ -6,13 +6,15 @@ import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
 import type { Approval, TaskDetail } from "../../api/types";
+import { buttonClass } from "../../ui/Button";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { ApprovalDecision } from "../approvals/ApprovalDecision";
-import { useApprovalReview } from "../approvals/useApprovalReview";
+import { subject } from "../approvals/ApprovalDecision";
+import { useApproval } from "../approvals/api";
+import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
@@ -68,20 +70,25 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // point at another request than the one on the screen.
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
+  // The first screen (KIN-399): what is needed from the person, then what was done; the facts, the other actions and the
+  // rest below.
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
-        decisionBelow={!!decision} />
-      {unknown && (
-        <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
-      )}
-      {decision && <Decision id={decision.id} />}
-      {talkScreen && (
-        <p>
-          <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className="tap-link">{t("workbench.talkOpen")}</Link>
-        </p>
-      )}
-      <WhatWasDone d={d} />
+        decision={decision && <Decision a={decision} />}
+        summary={
+          <>
+            {unknown && (
+              <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />
+            )}
+            {talkScreen && (
+              <p>
+                <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className={buttonClass("secondary")}>{t("workbench.talkOpen")}</Link>
+              </p>
+            )}
+            <WhatWasDone d={d} />
+          </>
+        } />
       <TaskRequest d={d} />
       <Folded title={t("workbench.deskPlan")}>
         <Plan d={d} />
@@ -113,24 +120,29 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   );
 }
 
-/** The request that waits, as the approval page draws its decision; the evidence is one link away. */
-function Decision({ id }: { id: string }) {
+/**
+ * The request that waits, first on the page (KIN-399): what is decided, in a sentence, and how risky it is, with the one
+ * main button to the request itself. The decision is taken there, where everything it allows is shown in full (KIN-370).
+ */
+function Decision({ a }: { a: Approval }) {
   const { t } = useTranslation();
-  const { query, review, loading } = useApprovalReview(id);
-  const href = `/approvals/${encodeURIComponent(id)}`;
-  if (loading || query.isPending) return <Skeleton variant="card" />;
-  if (!review) return <ErrorState title={t("workbench.deskDecisionFailed")} message={errorMessage(t, query.error)} onRetry={() => void query.refetch()} />;
+  const id = useId();
+  const q = useApproval(a.id);
+  const href = `/approvals/${encodeURIComponent(a.id)}`;
   return (
-    <div className="stack">
-      <ApprovalDecision review={review} onShowChanges={() => document.getElementById(href)?.focus()} />
+    <section className="card wb-decision" aria-labelledby={id}>
+      <h2 id={id}>{t(`approvals.subject_${subject(a)}`, { number: a.planRevision })}</h2>
+      {q.data ? <p className="wb-plan-summary">{q.data.revision.plan.summary}</p> : q.isPending ? <Skeleton /> : null}
       <p>
-        <Link id={href} to={href}>{t("workbench.deskWholeRequest")}</Link>
+        <RiskBadge risk={a.risk} /> {t(`approvals.risk_${a.risk}`)}
       </p>
-    </div>
+      <p>
+        <Link to={href} className={buttonClass("primary")}>{t("workbench.deskDecide")}</Link>
+      </p>
+    </section>
   );
 }
 
-/** A folded part, named by its summary: a heading inside a summary is lost to some screen readers. */
 function Folded({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (

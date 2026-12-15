@@ -56,7 +56,12 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [left, setLeft] = useKept("left", me.id, LEFT.first, isWidthIn(LEFT.min, LEFT.max));
   const [right, setRight] = useKept("right", me.id, RIGHT.first, isWidthIn(RIGHT.min, RIGHT.max));
   const [leftOn, setLeftOn] = useKept("leftOpen", me.id, true, isBoolean);
-  const [rightOn, setRightOn] = useKept("rightOpen", me.id, true, isBoolean);
+  // The right panel holds the talk on a task and is open there; elsewhere it holds little and starts closed. Each choice
+  // is remembered apart, as the classic frame did (KIN-271).
+  const [rightOnTask, setRightOnTask] = useKept("rightOpen", me.id, true, isBoolean);
+  const [rightOnOther, setRightOnOther] = useKept("rightOpenElsewhere", me.id, false, isBoolean);
+  const rightOn = taskId !== null ? rightOnTask : rightOnOther;
+  const setRightOn = taskId !== null ? setRightOnTask : setRightOnOther;
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
@@ -106,9 +111,9 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <div className="wb-top-end">
           <Search owner={owner} />
           <div className="wb-toggles">
-            <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls="wb-left"
+            <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
-            <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls="wb-right"
+            <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls={showRight ? "wb-right" : undefined}
               icon={<Icon of={sidePanelIcon} size={16} />} onClick={() => openRight(!showRight)} />
           </div>
           <UserMenu me={me} themeChoice />

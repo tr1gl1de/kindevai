@@ -1,13 +1,12 @@
-/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx). Radix places it (KIN-432): its wrapper is fixed to the viewport and takes
+   this z-index; the list stays within the room it has on the side it opens to. */
 .menu-wrap {
-  position: relative;
   display: inline-block;
 }
 .menu {
-  position: fixed;
   z-index: var(--z-popover);
   min-width: 12rem;
-  max-height: 45vh;
+  max-height: min(45vh, var(--radix-dropdown-menu-content-available-height, 45vh));
   overflow-y: auto;
   margin: 0;
   padding: var(--space-4);
@@ -15,7 +14,8 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  /* Concentric with its items (owner 16.12, KIN-432): outer = inner + padding. KIN-431 swaps in the size tiers. */
+  border-radius: calc(var(--radius-sm) + var(--space-4));
 }
 .menu-item {
   display: block;
@@ -40,4 +40,31 @@
 .menu-item[aria-disabled="true"] {
   color: var(--muted);
   cursor: not-allowed;
+}
+
+/* A panel beside its button (KIN-432, web/src/ui/Popover.tsx); Radix places it like the menu. */
+.popover {
+  z-index: var(--z-popover);
+  max-width: min(24rem, calc(100vw - 2 * var(--space-8)));
+  max-height: var(--radix-popover-content-available-height, 60vh);
+  overflow-y: auto;
+  padding: var(--space-12);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  /* A large surface: the large radius (owner 16.12, KIN-432); KIN-431 swaps in the size tiers. */
+  border-radius: var(--radius-lg);
+}
+
+/* A short hint at the pointer and the focus (KIN-432, web/src/ui/Tooltip.tsx). */
+.tooltip {
+  z-index: var(--z-popover);
+  max-width: min(20rem, calc(100vw - 2 * var(--space-8)));
+  padding: var(--space-4) var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm); /* a small control: the small radius; KIN-431 swaps in the size tiers */
 }

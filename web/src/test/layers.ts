@@ -26,6 +26,7 @@ export const LAYERS = {
     "Skeleton",
     "Spinner",
     "Tag",
+    "Tooltip",
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
@@ -41,6 +42,7 @@ export const LAYERS = {
     "Menu",
     "Meter",
     "PathChips",
+    "Popover",
     "SecretField",
     "Segmented",
     "Slider",
@@ -89,6 +91,7 @@ export const HELPERS = [
   "useWidth",
   "useTabRow",
   "useUrlParams",
+  "overlayHost",
   "motion/PageMotion",
   "motion/motion",
   "motion/useEnterMotion",

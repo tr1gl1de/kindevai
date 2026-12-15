@@ -37,7 +37,7 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
           <Link to={`/issues/${encodeURIComponent(card)}`}>{t("request.onCard", { key: card })}</Link>
         </p>
       )}
-      {files.length > 0 && <MessageAttachments taskId={d.task.id} files={files} canDelete={d.canManage} />}
+      {files.length > 0 && <MessageAttachments taskId={d.task.id} files={files} canDelete={d.canManage || (!!d.canWork && d.task.state === "CREATED")} />}
       {d.canAddFiles && <AddFiles d={d} />}
     </Card>
   );

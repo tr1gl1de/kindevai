@@ -33,9 +33,28 @@ func newYouTrackBoards(inst *bootstrap.Installation, msg *messagingModule, integ
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackDetails, details.HandleDetails)
 	boards := &integrationsapp.Boards{Integrations: integ.Service, Store: store, Viewers: trk.Projects.svc, Details: details,
 		Work: issueWork{tasks: wf, blockers: trk.Service.Blockers}}
-	return &integrationshttp.BoardHandler{Logger: logger, Boards: boards, ReadLimiter: reads,
+	// KIN-381: cards people move, through the write-back of the tasks (wireWriteBack comes first).
+	var moves *integrationsapp.IssueMoves
+	if sync := issueSyncOf(wf); sync != nil {
+		moves = &integrationsapp.IssueMoves{Boards: boards, Store: store, Movers: trk.Projects.svc, Writer: sync, Source: &youtrack.Client{}}
+		sync.Moves = moves
+	}
+	return &integrationshttp.BoardHandler{Logger: logger, Moves: moves,
+		MoveLimiter: ratelimit.New(ratelimit.Config{Burst: 60, Every: time.Second, MaxKeys: 10_000}, time.Now), Boards: boards, ReadLimiter: reads,
 		RunLimiter: ratelimit.New(ratelimit.Config{Burst: 20, Every: 3 * time.Second, MaxKeys: 10_000}, time.Now),
 		Runs:       &integrationsapp.IssueRuns{Boards: boards, Intake: intake.Intake, Tasks: issueStarter{wf: wf, trk: trk, clis: clis}}}
+}
+
+// issueSyncOf finds the YouTrack write-back behind the routing by provider; nil when it is off.
+func issueSyncOf(wf *workflowapp.Service) *integrationsapp.IssueSync {
+	s := wf.IssueSync
+	if r, ok := s.(trackerRouter); ok {
+		s = r.youtrack
+	}
+	if w, ok := s.(workflowIssueSync); ok {
+		return w.s
+	}
+	return nil
 }
 
 // issueStarter starts the agent for a YouTrack issue through the workflow context (KIN-379).

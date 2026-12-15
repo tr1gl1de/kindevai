@@ -67,7 +67,8 @@ export function BoardCardBody({ card, boardLabels, work, refused, link, href, ac
           card.title
         )}
       </h3>
-      {refused && <p className="board-card-refused">{refused}</p>}
+      {(refused ?? card.moveRefused) && <p className="board-card-refused">{refused ?? card.moveRefused}</p>}
+      {card.moving && <p className="muted small">{card.moving}</p>}
       {blocked && (
         <p className="board-card-blocked">
           <Icon of={blockedIcon} size={14} />

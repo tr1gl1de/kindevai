@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -198,6 +199,38 @@ func (s *Step) LastImplementation() (Attempt, bool) {
 		return *a, true
 	}
 	return Attempt{}, false
+}
+
+// HumanReport is the report for the person of the step's latest succeeded work attempt (KIN-390): an implementer
+// in the review loop, the step's own attempt outside it; "" when the agent wrote none.
+func (s *Step) HumanReport() string {
+	for i := len(s.Attempts) - 1; i >= s.AttemptBase; i-- { // work before a restarted review loop is gone
+		if a := s.Attempts[i]; a.State == AttemptSucceeded && (a.Role == "" || a.Role == StepRoleImplementer) {
+			return ParseHandoff(a.Report.Result).Report
+		}
+	}
+	return ""
+}
+
+// HumanSummary is the task's summary for the person (KIN-390): its steps' reports in plan order, each after its
+// step's title when there are several, at most MaxSummary characters. The agent writes every part; no model call.
+func (e *Execution) HumanSummary() string {
+	type part struct{ title, report string }
+	var parts []part
+	for i := range e.Steps {
+		if r := e.Steps[i].HumanReport(); r != "" {
+			parts = append(parts, part{e.Steps[i].Title, r})
+		}
+	}
+	lines := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len(parts) == 1 {
+			lines = append(lines, p.report)
+		} else {
+			lines = append(lines, p.title+": "+p.report)
+		}
+	}
+	return boundText(strings.Join(lines, "\n"), MaxSummary)
 }
 
 // LastReview returns a copy of the latest reviewer attempt that gave a verdict, and the verdict.
@@ -423,14 +456,31 @@ type Handoff struct {
 	// KIN-38: the Knowledge Base sections the change updates, or why documentation does not apply.
 	Articles          []ArticleChange `json:"articles,omitempty"`
 	DocsNotApplicable string          `json:"docsNotApplicable,omitempty"`
+	// Report is the step's account for the person who asked (KIN-390): plain words, their language, no links. It is
+	// untrusted model output: shown only as text.
+	Report string `json:"report,omitempty"`
+}
+
+// MaxReport bounds a step's report for the person (KIN-390), in characters; MaxSummary bounds a task's summary.
+const (
+	MaxReport  = 800
+	MaxSummary = 2000
+)
+
+// urlRe matches a link with a scheme: a report is plain words, and a chat would make a link clickable.
+var urlRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+
+func boundReport(s string) string {
+	return boundText(urlRe.ReplaceAllString(s, "[…]"), MaxReport)
 }
 
 // ParseHandoff reads the implementer's final answer leniently: the JSON object {summary, docs, openQuestions}, or
 // the answer's text as the summary. Every field is bounded.
 func ParseHandoff(answer string) Handoff {
 	var h Handoff
-	if obj, ok := jsonObject(answer); ok && json.Unmarshal([]byte(obj), &h) == nil && strings.TrimSpace(h.Summary) != "" {
-		h.Summary = boundText(h.Summary, maxHandoffSummary)
+	if obj, ok := jsonObject(answer); ok && json.Unmarshal([]byte(obj), &h) == nil &&
+		(strings.TrimSpace(h.Summary) != "" || strings.TrimSpace(h.Report) != "") {
+		h.Summary, h.Report = boundText(h.Summary, maxHandoffSummary), boundReport(h.Report)
 		h.Docs, h.OpenQuestions = boundList(h.Docs), boundList(h.OpenQuestions)
 		h.Articles, h.DocsNotApplicable = boundArticles(h.Articles), boundText(h.DocsNotApplicable, maxHandoffItem)
 		return h

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Task lifecycle notifications (KIN-144). The workflow announces a task's events; the Alert Center keeps one notice
@@ -82,6 +83,32 @@ type TaskEvent struct {
 	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
 	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
 	BlockedByID string        `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
+	// Summary is what was done, in the agent's words for the person (KIN-390): completed and merged only. Untrusted
+	// model output: the message is plain text, links are removed and it is clipped to maxSummary.
+	Summary string `json:"summary,omitempty"`
+}
+
+// maxSummary bounds the summary in one message, in characters.
+const maxSummary = 1000
+
+var summaryURL = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`)
+
+// summaryBlock is the summary under a finished task's line: control characters but line breaks dropped, no links.
+func summaryBlock(l Language, s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, summaryURL.ReplaceAllString(s, "[…]")))
+	if s == "" {
+		return ""
+	}
+	s = clipRunes(s, maxSummary)
+	if l == LangRU {
+		return "\nЧто сделано:\n" + s
+	}
+	return "\nWhat was done:\n" + s
 }
 
 // CardKey is the card a card event's link opens: where to act, as on the Blockers page.
@@ -190,14 +217,15 @@ func eventLine(l Language, e TaskEvent) string {
 	}
 	switch e.Kind {
 	case TaskEventCompleted:
-		return pick("Task completed.", "Задача выполнена.")
+		return pick("Task completed.", "Задача выполнена.") + summaryBlock(l, e.Summary)
 	case TaskEventFailed:
 		return pick("Task failed: open it to see why.", "Задача завершилась с ошибкой: причина в приложении.")
 	case TaskEventPROpened:
 		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
 			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
-		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
+		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto) +
+			summaryBlock(l, e.Summary)
 	case TaskEventReleasePR:
 		base := "main"
 		if e.Base == "master" {

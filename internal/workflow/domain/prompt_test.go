@@ -22,3 +22,20 @@ func TestStepPromptCarriesTheTaskPlanAndScope(t *testing.T) {
 		t.Fatalf("bounded prompt is %d bytes", len(p))
 	}
 }
+
+// KIN-390: every agent that does a step's work ends with a report for the person, in the language of their request.
+func TestWorkPromptsAskForAReportForThePerson(t *testing.T) {
+	t.Parallel()
+	task := Task{Title: "Fix login"}
+	step := PlanStep{Key: "api", Title: "Patch", Repository: "acme/app"}
+	for name, p := range map[string]string{
+		"step":        StepPrompt(task, Plan{}, step, PlanningContext{}, nil, false),
+		"implementer": ImplementerPrompt(ImplementerInput{Task: task, Step: step}),
+	} {
+		for _, want := range []string{`"report"`, "language of the person's request", "does not read code"} {
+			if !strings.Contains(p, want) {
+				t.Fatalf("%s prompt lacks %q:\n%s", name, want, p)
+			}
+		}
+	}
+}

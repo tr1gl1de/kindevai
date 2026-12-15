@@ -213,3 +213,25 @@ func TestMergedNamesWhatNobodyApproved(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// KIN-390: a finished task's message says what was done in the agent's words: plain text, bounded, no links.
+func TestFinishedTaskMessageCarriesTheSummary(t *testing.T) {
+	t.Parallel()
+	ev := domain.TaskEvent{Kind: domain.TaskEventMerged, Summary: "API: Список готов.\nUI: Показан\x00 на https://x.example/p странице."}
+	ru := domain.RenderTaskEvents(domain.LangRU, "Fix", "Shop", []domain.TaskEvent{ev})
+	if !strings.Contains(ru, "Что сделано:\nAPI: Список готов.\nUI: Показан на […] странице.") {
+		t.Fatalf("ru = %q", ru)
+	}
+	en := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventCompleted, Summary: "Done it."}})
+	if !strings.Contains(en, "What was done:\nDone it.") {
+		t.Fatalf("en = %q", en)
+	}
+	long := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventCompleted,
+		Summary: strings.Repeat("я", 5000)}})
+	if n := len([]rune(long)); n > 1200 {
+		t.Fatalf("summary not clipped: %d runes", n)
+	}
+	if got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventFailed, Summary: "x"}}); strings.Contains(got, "What was done") {
+		t.Fatalf("a failed task shows no summary: %q", got)
+	}
+}

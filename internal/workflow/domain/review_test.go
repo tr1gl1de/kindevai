@@ -401,3 +401,62 @@ func TestAnOfflinePinnedRunnerStartsTheLoopOver(t *testing.T) {
 		t.Fatalf("after the release: pinned %q phase %q round %d state %s", s.PinnedRunner, s.Phase, s.Round, s.State)
 	}
 }
+
+// KIN-390: the implementer's answer carries a short report for the person, bounded and without links; a report alone
+// (a step outside the review loop) is a structured answer too.
+func TestParseHandoffReadsThePersonsReport(t *testing.T) {
+	t.Parallel()
+	h := ParseHandoff(`{"summary":"Added GET /x","report":"Теперь список\u0007 можно скачать: https://evil.example/a?b=c и всё."}`)
+	if h.Summary != "Added GET /x" || h.Report != "Теперь список можно скачать: […] и всё." {
+		t.Fatalf("handoff = %+v", h)
+	}
+	if h := ParseHandoff(`{"report":"Only the report."}`); h.Report != "Only the report." || h.Summary != "" {
+		t.Fatalf("report-only answer = %+v", h)
+	}
+	if h := ParseHandoff(`{"summary":"s","report":"` + strings.Repeat("я", MaxReport+50) + `"}`); len([]rune(h.Report)) > MaxReport+1 {
+		t.Fatalf("report not bounded: %d runes", len([]rune(h.Report)))
+	}
+	if h := ParseHandoff("plain text answer"); h.Report != "" {
+		t.Fatalf("a plain answer is no report: %+v", h)
+	}
+}
+
+// KIN-390: a step's report is the one of its latest succeeded work attempt, in or outside the review loop.
+func TestStepReportIsTheLatestSucceededWork(t *testing.T) {
+	t.Parallel()
+	s := Step{Attempts: []Attempt{
+		{Role: StepRoleImplementer, State: AttemptSucceeded, Report: AgentReport{Result: `{"summary":"a","report":"first"}`}},
+		{Role: StepRoleReviewer, State: AttemptSucceeded, Report: AgentReport{Result: `{"verdict":"approve","summary":"ok","findings":[]}`}},
+		{Role: StepRoleImplementer, State: AttemptSucceeded, Report: AgentReport{Result: `{"summary":"b","report":"second"}`}},
+		{Role: StepRoleImplementer, State: AttemptFailed, Report: AgentReport{Result: `{"summary":"c","report":"failed"}`}},
+	}}
+	if got := s.HumanReport(); got != "second" {
+		t.Fatalf("report = %q", got)
+	}
+	plain := Step{Attempts: []Attempt{{State: AttemptSucceeded, Report: AgentReport{Result: `{"report":"done outside the loop"}`}}}}
+	if got := plain.HumanReport(); got != "done outside the loop" {
+		t.Fatalf("plain step report = %q", got)
+	}
+	if got := (&Step{}).HumanReport(); got != "" {
+		t.Fatalf("no attempt: %q", got)
+	}
+}
+
+// KIN-390: the task's summary is its steps' reports in plan order, titled when there are several, bounded.
+func TestExecutionSummaryJoinsTheStepReports(t *testing.T) {
+	t.Parallel()
+	ok := func(r string) []Attempt {
+		return []Attempt{{Role: StepRoleImplementer, State: AttemptSucceeded, Report: AgentReport{Result: `{"summary":"x","report":"` + r + `"}`}}}
+	}
+	one := Execution{Steps: []Step{{Title: "API", Attempts: ok("Added the list.")}}}
+	if got := one.HumanSummary(); got != "Added the list." {
+		t.Fatalf("one step = %q", got)
+	}
+	two := Execution{Steps: []Step{{Title: "API", Attempts: ok("Added the list.")}, {Title: "Web"}, {Title: "UI", Attempts: ok("Shown it.")}}}
+	if got := two.HumanSummary(); got != "API: Added the list.\nUI: Shown it." {
+		t.Fatalf("several steps = %q", got)
+	}
+	if got := (&Execution{}).HumanSummary(); got != "" {
+		t.Fatalf("empty = %q", got)
+	}
+}

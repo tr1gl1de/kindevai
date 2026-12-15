@@ -221,6 +221,8 @@ type StepView struct {
 	AgentTime  AgentTimeView `json:"agentTime"`
 	// Review is the step's implementation and review loop (KIN-35); null outside it.
 	Review *ReviewLoopView `json:"review"`
+	// Report is the agent's account of the step for the person (KIN-390): untrusted text, "" before one.
+	Report string `json:"report"`
 }
 
 // ExecutionView is a run of a plan revision.
@@ -235,6 +237,8 @@ type ExecutionView struct {
 	Steps        []StepView    `json:"steps"`
 	AgentTime    AgentTimeView `json:"agentTime"`
 	Usage        *UsageView    `json:"usage,omitempty"` // the AI CLI usage of all attempts (KIN-79)
+	// Summary is the task's summary for the person: the steps' reports (KIN-390); untrusted text, "" before one.
+	Summary string `json:"summary"`
 }
 
 // RevisionView is the task's current plan revision: the DAG of steps and the plan's declared impact (KIN-34).
@@ -685,7 +689,8 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 	for _, s := range e.Steps {
 		sv := StepView{ID: s.ID, Key: s.Key, Title: s.Title, Repository: s.Repository, DependsOn: orEmpty(s.DependsOn),
 			State: string(s.State), WaitReason: string(s.WaitReason), Reason: s.Reason, RunnerID: s.RunnerID, Fence: s.Fence,
-			Attempts: make([]AttemptView, 0, len(s.Attempts)), AgentTime: agentTimeView(s.AgentTime(now)), Review: reviewLoopView(s)}
+			Attempts: make([]AttemptView, 0, len(s.Attempts)), AgentTime: agentTimeView(s.AgentTime(now)), Review: reviewLoopView(s),
+			Report: s.HumanReport()}
 		for _, a := range s.Attempts {
 			st, d := a.Work(now)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
@@ -697,7 +702,7 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 		}
 		v.Steps = append(v.Steps, sv)
 	}
-	v.Usage = usageView(total)
+	v.Usage, v.Summary = usageView(total), e.HumanSummary()
 	return v
 }
 

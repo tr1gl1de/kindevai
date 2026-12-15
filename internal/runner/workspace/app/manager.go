@@ -93,6 +93,25 @@ type Git interface {
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
 }
 
+// Merger is implemented by a Git that merges the integration branch into a work branch (KIN-389). Every method works
+// on the attempt's worktree through its administrative directory.
+type Merger interface {
+	// Merge merges commit into the worktree's branch without committing (never a rebase) and returns the conflicts.
+	Merge(ctx context.Context, admin, dir, commit string) ([]domain.Conflict, error)
+	// Merging reports a merge in progress (MERGE_HEAD).
+	Merging(ctx context.Context, admin string) bool
+	// Unresolved returns those of files that are not resolved yet.
+	Unresolved(ctx context.Context, admin, dir string, files []string) ([]string, error)
+	// ConcludeMerge commits a merge in progress as the merge commit.
+	ConcludeMerge(ctx context.Context, admin, dir, message string) error
+	// AbortMerge drops a merge in progress and sets the worktree's branch back to head.
+	AbortMerge(ctx context.Context, admin, dir, head string) error
+	// Contains reports whether head contains commit.
+	Contains(ctx context.Context, admin, commit, head string) bool
+	// MergeContext is both sides of the conflicted files for the agent: commits and the combined diff, at most limit bytes.
+	MergeContext(ctx context.Context, admin, dir string, files []string, limit int) (string, error)
+}
+
 // LeakScanner is implemented by a Git that can check a work branch for copies of given files (KIN-229).
 type LeakScanner interface {
 	// Leaks returns the paths of files head added or changed since its merge base with base (a branch of the
@@ -121,6 +140,11 @@ type Meta struct {
 	// ReadOnly: a reviewer's workspace (KIN-35). Its end commits nothing: whatever it wrote is discarded with the
 	// worktree, so the work branch keeps the reviewed head.
 	ReadOnly bool `json:"readOnly,omitempty"`
+	// The merge of the integration branch (KIN-389): MergeInto is the commit merged into the branch, PreMerge the
+	// branch's head before it and Conflicts the paths git could not merge (all of them, for the end's check).
+	MergeInto string   `json:"mergeInto,omitempty"`
+	PreMerge  string   `json:"preMerge,omitempty"`
+	Conflicts []string `json:"conflicts,omitempty"`
 }
 
 // Store is the workspace layout under the runner data dir (adapters/fsstore).
@@ -149,6 +173,9 @@ type Request struct {
 	// from it even when this runner's cache does not hold the branch (another runner did the earlier work) or holds
 	// an older copy of it. Empty: the branch is this runner's own (or new, from the base).
 	BranchHead string
+	// Merge: merge the base's head into the branch after checking it out (a conflict resolution's implementer,
+	// KIN-389); the conflicts are left in the worktree and the base's head becomes the attempt's base.
+	Merge bool
 	// Progress, when set, gets the preparation's phases (Phase*) as it reaches them.
 	Progress func(phase string)
 }
@@ -168,6 +195,24 @@ type Prepared struct {
 	BaseSHA               string
 	Instructions          []domain.Instruction
 	InstructionsTruncated bool
+	// Merge is the merge of the base's head into the branch (Request.Merge), nil otherwise.
+	Merge *MergeReport
+}
+
+// MergeReport is what the merge of the integration branch left (KIN-389): Into the merged commit, Conflicts the
+// paths git could not merge (at most domain.MaxConflicts; Total counts all).
+type MergeReport struct {
+	Into      string
+	Conflicts []domain.Conflict
+	Total     int
+}
+
+// MergeOutcome is how an attempt that merged the integration branch ended: Into is the merged commit when the
+// attempt's head contains it (the merge was concluded), Unresolved the conflicted paths still unresolved (the merge
+// was then dropped and the branch set back to its head before it).
+type MergeOutcome struct {
+	Into       string
+	Unresolved []string
 }
 
 // Result is what an attempt changed.
@@ -179,6 +224,7 @@ type Result struct {
 	Total               int
 	Truncated           bool
 	InstructionsChanged []domain.InstructionChange
+	Merge               *MergeOutcome // set for an attempt that merged the integration branch (KIN-389)
 }
 
 // Manager prepares and finishes workspaces.
@@ -322,14 +368,24 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, err
 	}
 	defer releaseSlot()
-	fork, admin, err := m.checkout(ctx, r, branch, mirror, dir, &queued)
+	fork, admin, tip, err := m.checkout(ctx, r, branch, mirror, dir, &queued)
 	if err != nil {
 		return Prepared{}, err
 	}
+	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
+		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly}
+	var merged *MergeReport
+	if r.Merge {
+		if merged, err = m.merge(ctx, &meta, tip); err != nil {
+			_ = m.removeWorktree(mirror, dir)
+			return Prepared{}, err
+		}
+		fork = tip // the changes are the work against the integration branch's head it now contains
+	}
 	files, truncated, err := m.Scanner.Scan(dir)
 	if err == nil {
-		err = m.Store.SaveMeta(Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
-			BaseSHA: fork, Mirror: mirror, Dir: dir, Admin: admin, Instructions: files, ReadOnly: r.ReadOnly})
+		meta.BaseSHA, meta.Instructions = fork, files
+		err = m.Store.SaveMeta(meta)
 	}
 	if err != nil {
 		_ = m.removeWorktree(mirror, dir)
@@ -337,38 +393,115 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)
 	return Prepared{Dir: dir, Repository: r.Repository, Branch: branch, Base: r.Base, BaseSHA: fork,
-		Instructions: fitted, InstructionsTruncated: truncated || cut}, nil
+		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged}, nil
 }
 
-// checkout fetches the base and creates the worktree, each under its mirror lock.
-func (m *Manager) checkout(ctx context.Context, r Request, branch, mirror, dir string, queued *bool) (fork, admin string, err error) {
+// ErrCannotMerge: the runner's git cannot merge the integration branch (KIN-389).
+var ErrCannotMerge = errors.New("this runner cannot merge the integration branch")
+
+// merge merges the base's head tip into the worktree's branch (KIN-389), recording it in meta.
+func (m *Manager) merge(ctx context.Context, meta *Meta, tip string) (*MergeReport, error) {
+	mg, ok := m.Git.(Merger)
+	if !ok {
+		return nil, ErrCannotMerge
+	}
+	head, err := m.Git.Head(ctx, meta.Admin)
+	if err != nil {
+		return nil, fmt.Errorf("reading the branch before the merge: %w", err)
+	}
+	conflicts, err := mg.Merge(ctx, meta.Admin, meta.Dir, tip)
+	if err != nil {
+		return nil, fmt.Errorf("merging %s into %s: %w", meta.Base, meta.Branch, err)
+	}
+	meta.MergeInto, meta.PreMerge = tip, head
+	for _, c := range conflicts {
+		meta.Conflicts = append(meta.Conflicts, c.Path)
+	}
+	shown := conflicts[:min(len(conflicts), domain.MaxConflicts)]
+	return &MergeReport{Into: tip, Conflicts: shown, Total: len(conflicts)}, nil
+}
+
+// MergeContext is both sides of an attempt's conflicted files for its agent's prompt (KIN-389), at most limit bytes;
+// "" for an attempt that merged nothing or has no conflicts.
+func (m *Manager) MergeContext(ctx context.Context, step string, fence int64, limit int) (string, error) {
+	meta, ok, err := m.Store.LoadMeta(step, fence)
+	if err != nil || !ok || meta.MergeInto == "" || len(meta.Conflicts) == 0 {
+		return "", err
+	}
+	mg, ok := m.Git.(Merger)
+	if !ok {
+		return "", ErrCannotMerge
+	}
+	return mg.MergeContext(ctx, meta.Admin, meta.Dir, meta.Conflicts, limit)
+}
+
+// MergeMessage is the message of the merge commit of a conflict resolution (KIN-389).
+const MergeMessage = "Merge %s into %s"
+
+// finishMerge ends an attempt's merge of the integration branch before its work is saved: unresolved conflicts drop
+// the merge and set the branch back to its head before it (nothing half-merged is ever kept); otherwise a merge still
+// in progress is committed. The outcome says whether the branch now contains the merged commit.
+func (m *Manager) finishMerge(ctx context.Context, meta Meta) (*MergeOutcome, error) {
+	if meta.MergeInto == "" || meta.ReadOnly {
+		return nil, nil
+	}
+	mg, ok := m.Git.(Merger)
+	if !ok {
+		return nil, ErrCannotMerge
+	}
+	unresolved, err := mg.Unresolved(ctx, meta.Admin, meta.Dir, meta.Conflicts)
+	if err != nil {
+		return nil, fmt.Errorf("checking the conflicts: %w", err)
+	}
+	if len(unresolved) > 0 {
+		if err := mg.AbortMerge(ctx, meta.Admin, meta.Dir, meta.PreMerge); err != nil {
+			return nil, fmt.Errorf("dropping the unresolved merge: %w", err)
+		}
+		return &MergeOutcome{Unresolved: unresolved[:min(len(unresolved), domain.MaxConflicts)]}, nil
+	}
+	if err := mg.ConcludeMerge(ctx, meta.Admin, meta.Dir, fmt.Sprintf(MergeMessage, meta.Base, meta.Branch)); err != nil {
+		return nil, fmt.Errorf("committing the merge: %w", err)
+	}
+	head, err := m.Git.Head(ctx, meta.Admin)
+	if err != nil {
+		return nil, err
+	}
+	out := &MergeOutcome{}
+	if mg.Contains(ctx, meta.Admin, meta.MergeInto, head) {
+		out.Into = meta.MergeInto
+	}
+	return out, nil
+}
+
+// checkout fetches the base and creates the worktree, each under its mirror lock; tip is the base's head.
+func (m *Manager) checkout(ctx context.Context, r Request, branch, mirror, dir string, queued *bool) (fork, admin, tip string, err error) {
 	release, err := acquire(ctx, m.mirrorSem(&m.fetches, mirror), r, queued)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	r.progress(PhaseFetching)
 	sha, err := m.Git.FetchBase(ctx, mirror, r.Repository, r.Base, r.Token)
 	if err != nil {
 		release()
-		return "", "", fmt.Errorf("fetching %s of %s: %w", r.Base, r.Repository, err)
+		return "", "", "", fmt.Errorf("fetching %s of %s: %w", r.Base, r.Repository, err)
 	}
 	if r.BranchHead != "" {
 		err = m.Git.SyncBranch(ctx, mirror, r.Repository, branch, r.BranchHead, r.Token)
 	}
 	release()
 	if err != nil {
-		return "", "", fmt.Errorf("continuing %s from its published head %s: %w", branch, r.BranchHead, err)
+		return "", "", "", fmt.Errorf("continuing %s from its published head %s: %w", branch, r.BranchHead, err)
 	}
 	if release, err = acquire(ctx, m.mirrorSem(&m.worktrees, mirror), r, queued); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	r.progress(PhaseCheckout)
 	fork, admin, err = m.Git.AddWorktree(ctx, mirror, dir, branch, sha)
 	release()
 	if err != nil {
-		return "", "", fmt.Errorf("creating the worktree: %w", err)
+		return "", "", "", fmt.Errorf("creating the worktree: %w", err)
 	}
-	return fork, admin, nil
+	return fork, admin, sha, nil
 }
 
 // Changes reports what a running attempt changed so far (KIN-51): the worktree against the base, untracked files
@@ -435,6 +568,13 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	if err != nil {
 		return nil, fmt.Errorf("scanning instructions: %w", err)
 	}
+	merged, err := m.finishMerge(ctx, meta)
+	if err != nil {
+		return nil, err
+	}
+	if merged != nil && merged.Into == "" {
+		meta.BaseSHA = meta.PreMerge // set back: nothing of the attempt is left to report against the merged commit
+	}
 	var head string
 	if meta.ReadOnly {
 		head, err = m.Git.Head(ctx, meta.Admin)
@@ -458,7 +598,7 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	ichanged, _ := domain.Fit(domain.InstructionChanges(meta.Instructions, after),
 		func(c domain.InstructionChange) int { return len(c.Path) + 2*entryOverhead }, instructionBudget/4)
 	return &Result{Branch: meta.Branch, BaseSHA: meta.BaseSHA, HeadSHA: head, Files: fitted, Total: len(files),
-		Truncated: cut, InstructionsChanged: ichanged}, nil
+		Truncated: cut, InstructionsChanged: ichanged, Merge: merged}, nil
 }
 
 // PushRequest asks to publish a step's work branch (KIN-36): Head is the commit the review approved.

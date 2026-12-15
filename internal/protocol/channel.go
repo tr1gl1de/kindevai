@@ -170,6 +170,9 @@ type Assign struct {
 	// Reads are the project's other repositories the agent may read (KIN-329), only for a runner that advertised
 	// CapabilityReads and a project whose Owner allowed it. At most MaxReads.
 	Reads []RepositoryRead `json:"reads,omitempty"`
+	// Merge asks a conflict resolution's implementer (KIN-389, merge.go) to merge the head of Base into the step's work
+	// branch (continued from BranchHead) before the CLI starts. Only for a runner that advertised CapabilityMerge.
+	Merge bool `json:"merge,omitempty"`
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

@@ -587,7 +587,8 @@ describe("task detail", () => {
   it("shows a head without CI check runs, in English and Russian (KIN-105)", async () => {
     const noCI = detail({ pullRequests: [{ repository: "acme/app", branch: "feature/t1--s1", headSha: "bbbbbbbbbbbb",
       state: "open", number: 7, url: "https://github.com/acme/app/pull/7", base: "dev", ci: "pending", ciRound: 0,
-      ciMaxRounds: 3, ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, updatedAt: "2026-11-24T10:06:00Z" }] });
+      ciMaxRounds: 3, ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, ciNoChecksMergeMinutes: 3,
+      updatedAt: "2026-11-24T10:06:00Z" }] });
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
@@ -597,12 +598,32 @@ describe("task detail", () => {
     const { unmount } = await renderApp("/tasks/t1?tab=steps");
     let prs = await screen.findByRole("region", { name: "Pull requests" });
     expect(within(prs).getByText("No CI checks")).toBeInTheDocument();
-    expect(within(prs).getByText(/No check run on this commit yet\. Without CI nothing is merged: the task waits for you after 30 minutes\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/No check run on this commit yet\. If none appears within 3 minutes, it is merged like after a green CI once the merge is allowed\. If the project requires CI, the task waits for you after 30 minutes\./)).toBeInTheDocument();
     unmount();
     await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("Нет проверок CI")).toBeInTheDocument();
-    expect(within(prs).getByText(/Без CI ничего не сливается: через 30 мин задача ждёт вас\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/Если за 3 мин ни одна не появится.*через 30 мин задача ждёт вас\./)).toBeInTheDocument();
+  });
+
+  it("says why a head is merged without CI: no CI checks configured (KIN-436)", async () => {
+    const pr = { repository: "acme/app", branch: "feature/t1--s1", headSha: "bbbbbbbbbbbb", state: "open", number: 7,
+      url: "https://github.com/acme/app/pull/7", base: "dev", ci: "pending", ciRound: 0, ciMaxRounds: 3,
+      ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, ciNoChecksMergeMinutes: 3, ciWaived: true,
+      ciWaivedReason: "no_ci_checks", updatedAt: "2026-11-24T10:06:00Z" } as const;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks/t1", () => json(detail({ pullRequests: [pr] }))),
+      http.get("/api/approvals", () => json([])),
+    );
+    const { unmount } = await renderApp("/tasks/t1?tab=steps");
+    let prs = await screen.findByRole("region", { name: "Pull requests" });
+    expect(within(prs).getByText(/^No CI checks configured: this commit is merged like after a green CI\./)).toBeInTheDocument();
+    unmount();
+    await renderApp("/tasks/t1?tab=steps", "ru");
+    prs = await screen.findByRole("region", { name: "Пул-реквесты" });
+    expect(within(prs).getByText(/^Проверки CI не настроены: коммит сливается, как после зелёного CI\./)).toBeInTheDocument();
   });
 
   it("names the pull requests in Russian", async () => {

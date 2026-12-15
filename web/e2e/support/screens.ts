@@ -327,15 +327,15 @@ export const screens: Screen[] = [
     },
   },
   { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
-  // KIN-291: how far the project's agents go without asking; one repository differs and has no CI.
+  // KIN-291: how far the project's agents go without asking; one repository differs and requires CI (KIN-436).
   {
     name: "project-autonomy",
     path: (ids) => `/projects/${ids.project}/autonomy`,
     answer: {
       path: /^\/api\/projects\/[^/]+\/autonomy$/,
       json: async () => {
-        const dev = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "demo", setAt: at };
-        const lab = { ...dev, start: false, mergeWithoutCi: true, preset: "custom" };
+        const dev = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "demo", setAt: at };
+        const lab = { ...dev, start: false, requireCi: true, preset: "custom" };
         return { project: dev, pause: null, exposures: [], canEdit: true,
           repositories: [{ repository: "acme/payments", own: null, inForce: dev }, { repository: "acme/payments-lab", own: lab, inForce: lab }] };
       },

@@ -69,7 +69,9 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
                 )}{" "}
                 <span className="muted small">
                   {formatDateTime(x.at, i18n.language)} ·{" "}
-                  {t("autonomy.allowedBy", { by: x.enabledBy, at: formatDateTime(x.enabledAt, i18n.language) })}
+                  {x.enabledBy === "" || x.enabledBy === "default"
+                    ? t("autonomy.allowedByDefault")
+                    : t("autonomy.allowedBy", { by: x.enabledBy, at: formatDateTime(x.enabledAt, i18n.language) })}
                 </span>
               </li>
             ))}

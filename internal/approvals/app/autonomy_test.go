@@ -92,7 +92,7 @@ func TestAutonomyMatrix(t *testing.T) {
 			pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
 		{name: "merge only L2", set: domain.Autonomy{Merge: true}, risk: domain.RiskL2, start: StartNeedsApproval,
 			merge: MergeByAutonomy, pending: []domain.Scope{domain.ScopeExecute}},
-		{name: "no CI alone L2", set: domain.Autonomy{MergeWithoutCI: true}, risk: domain.RiskL2, start: StartNeedsApproval,
+		{name: "require CI alone L2", set: domain.Autonomy{RequireCI: true}, risk: domain.RiskL2, start: StartNeedsApproval,
 			merge: no, pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
 		{name: "paused L1", paused: true, risk: domain.RiskL1, start: StartPaused, merge: no, heldByPause: true},
 		{name: "paused dev L2", set: dev, paused: true, risk: domain.RiskL2, start: StartPaused, merge: no, heldByPause: true},
@@ -271,31 +271,80 @@ func TestTheOwnersApprovalWorksDuringAPause(t *testing.T) {
 	}
 }
 
-func TestWithoutCIFollowsTheRepositoryPauseAndAskMe(t *testing.T) {
+// KIN-436: a repository without CI may be merged by default; "require CI" (here on one repository), a pause and
+// "ask me" withdraw that.
+func TestWithoutCIByDefaultUnlessRequiredPausedOrAskMe(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()
-	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: dev,
-		Repositories: map[string]domain.Autonomy{"web": {Start: true, Merge: true, MergeWithoutCI: true}}}); err != nil {
-		t.Fatal(err)
-	}
 	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
-	may := func(repo string) bool {
-		_, ok, err := e.svc.MayMergeWithoutCI(t.Context(), "t1", repo)
+	may := func(repo string) (domain.AutonomySetting, bool) {
+		s, ok, err := e.svc.MayMergeWithoutCI(t.Context(), "t1", repo)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return ok
+		return s, ok
 	}
-	if may("api") || !may("web") {
-		t.Error("only the repository that allows it")
+	if s, ok := may("api"); !ok || s.By != "" || !s.At.IsZero() {
+		t.Fatalf("no setting: %+v %v", s, ok)
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: dev,
+		Repositories: map[string]domain.Autonomy{"web": {Start: true, Merge: true, RequireCI: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := may("api"); !ok || s.By != "owner" {
+		t.Errorf("api: %+v %v", s, ok)
+	}
+	if _, ok := may("web"); ok {
+		t.Error("web requires CI")
 	}
 	e.store.pauses["p1"] = &domain.Hold{}
-	if may("web") {
+	if _, ok := may("api"); ok {
 		t.Error("paused")
 	}
 	e.store.pauses["p1"], e.store.asks["t1"] = nil, &domain.Hold{}
-	if may("web") {
+	if _, ok := may("api"); ok {
 		t.Error("ask me")
+	}
+}
+
+// KIN-436: a merge without CI is audited with its reason; a default nobody set says so.
+func TestAMergeWithoutCISaysWhy(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	by, _, err := e.svc.MayMergeWithoutCI(t.Context(), "t1", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Merged(t.Context(), "t1", domain.AutoMergeWithoutCI, "api", "h1", by); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range e.audit.entries {
+		if a.Kind == KindAutonomyMergedWithoutCI {
+			if a.Details["reason"] != NoCIChecksConfigured || a.Details["enabledBy"] != "default" || a.Details["enabledAt"] != "" {
+				t.Errorf("details %v", a.Details)
+			}
+			return
+		}
+	}
+	t.Errorf("not audited: %v", e.audit.kinds())
+}
+
+// KIN-436: requiring CI tightens without a question; lifting it loosens, so the warnings must be confirmed.
+func TestLiftingRequireCINeedsTheWarningsConfirmed(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	public := true
+	e.facts.repos = []RepositoryFact{{Name: "api", Public: &public}}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{RequireCI: true}}); err != nil {
+		t.Fatalf("requiring CI: %v", err)
+	}
+	var ex *ExposureError
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{}); !errors.As(err, &ex) {
+		t.Fatalf("lifting it unconfirmed: %v", err)
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), member, "p1", AutonomyInput{Project: domain.Autonomy{RequireCI: true}}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("a member: %v", err)
 	}
 }
 
@@ -366,7 +415,7 @@ func TestAutonomyChangesAreAuditedOldToNew(t *testing.T) {
 	e.set(t, dev)
 	e.set(t, dev) // nothing changed: no second entry
 	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: dev,
-		Repositories: map[string]domain.Autonomy{"web": {Start: true, Merge: true, MergeWithoutCI: true}}}); err != nil {
+		Repositories: map[string]domain.Autonomy{"web": {Start: true, Merge: true, RequireCI: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	var got []map[string]string
@@ -376,7 +425,7 @@ func TestAutonomyChangesAreAuditedOldToNew(t *testing.T) {
 		}
 	}
 	want := []map[string]string{{"project": "ask → start + merge into dev"},
-		{"repositories": "web: as the project → start + merge into dev + merge without CI"}}
+		{"repositories": "web: as the project → start + merge into dev + require CI"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("audit %v", got)
 	}

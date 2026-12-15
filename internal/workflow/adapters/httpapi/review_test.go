@@ -121,8 +121,28 @@ func TestPullRequestsViewShowsAHeadWithoutCheckRuns(t *testing.T) {
 		HeadSHA: "h1", State: domain.ArtifactOpen, CI: domain.CIPending, CIHeadSHA: "h1", NoChecksSince: since}}
 	v := pullRequestViews(arts, nil)
 	if v[0].CI != "pending" || v[0].CINoChecksSince == nil || !v[0].CINoChecksSince.Equal(since) ||
-		v[0].CINoChecksBlockMinutes != 30 {
+		v[0].CINoChecksBlockMinutes != 30 || v[0].CINoChecksMergeMinutes != 3 || v[0].CIWaivedReason != "" {
 		t.Fatalf("view %+v", v[0])
+	}
+}
+
+// KIN-436: a head merged without CI by the project's setting says why; the Owner's own waiver does not.
+func TestPullRequestsViewSaysNoCIChecksConfigured(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+	a := domain.GitArtifact{ExecutionID: "e1", StepID: "s1", Repository: "acme/app", Branch: "feature/t1--s1",
+		HeadSHA: "h1", State: domain.ArtifactOpen, CI: domain.CIPending, CIHeadSHA: "h1", NoChecksSince: since,
+		PRNumber: 7, PRBase: "dev"}
+	owners := a
+	if err := a.WaiveCIByPolicy(since); err != nil {
+		t.Fatal(err)
+	}
+	if err := owners.WaiveCI(since); err != nil {
+		t.Fatal(err)
+	}
+	v := pullRequestViews([]domain.GitArtifact{a, owners}, nil)
+	if !v[0].CIWaived || v[0].CIWaivedReason != "no_ci_checks" || !v[1].CIWaived || v[1].CIWaivedReason != "" {
+		t.Fatalf("views %+v", v)
 	}
 }
 

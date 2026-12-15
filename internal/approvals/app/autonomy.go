@@ -31,6 +31,9 @@ const (
 	KindAutonomyReleasePR       = "autonomy.release_pr"
 )
 
+// NoCIChecksConfigured is why a merge did not wait for CI (KIN-436): the repository has no CI checks at all.
+const NoCIChecksConfigured = "no CI checks configured"
+
 var autoActionKinds = map[domain.AutoAction]string{
 	domain.AutoStart:          KindAutonomyStarted,
 	domain.AutoMerge:          KindAutonomyMerged,
@@ -276,15 +279,16 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 	return MergeGrant{Basis: MergeByAutonomy, Setting: st.setting}, nil
 }
 
-// MayMergeWithoutCI reports whether the task's work may be merged into the repository although it has no CI, and the
-// setting that says so.
+// MayMergeWithoutCI reports whether the task's work may be merged into the repository although it has no CI at all,
+// and the setting that says so (KIN-436: by default, unless the setting requires CI; a default nobody set has no
+// author). It never allows the merge itself: AuthorizeMerge still decides that. A pause or "ask me" keeps the Owner's.
 func (s *Service) MayMergeWithoutCI(ctx context.Context, taskID, repository string) (domain.AutonomySetting, bool, error) {
 	t, err := s.Workflow.Task(ctx, taskID)
 	if err != nil {
 		return domain.AutonomySetting{}, false, err
 	}
 	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repository)
-	if err != nil || st.askMe || st.paused || !st.setting.MergeWithoutCI {
+	if err != nil || st.askMe || st.paused || st.setting.RequireCI {
 		return domain.AutonomySetting{}, false, err
 	}
 	return st.setting, true, nil
@@ -337,8 +341,16 @@ func (s *Service) actedAt(ctx context.Context, ev PlanEvent, action domain.AutoA
 		At: s.now()}); err != nil {
 		return fmt.Errorf("recording an automatic action: %w", err)
 	}
-	d := map[string]string{"planRevision": fmt.Sprint(ev.Revision), "risk": string(ev.Risk), "enabledBy": by.By,
-		"enabledAt": by.At.UTC().Format(time.RFC3339)}
+	d := map[string]string{"planRevision": fmt.Sprint(ev.Revision), "risk": string(ev.Risk), "enabledBy": by.By}
+	if !by.At.IsZero() {
+		d["enabledAt"] = by.At.UTC().Format(time.RFC3339)
+	}
+	if action == domain.AutoMergeWithoutCI {
+		d["reason"] = NoCIChecksConfigured // KIN-436
+		if by.At.IsZero() {
+			d["enabledBy"] = "default" // nobody required CI: the project's default
+		}
+	}
 	if repository != "" {
 		d["repository"], d["head"] = repository, head
 	}
@@ -525,9 +537,9 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	return old, next, nil
 }
 
-// more reports a switch that is on in b and off in a.
+// more reports a switch that is on in b and off in a, or CI that a requires and b does not.
 func more(a, b domain.Autonomy) bool {
-	return b.Start && !a.Start || b.Merge && !a.Merge || b.MergeWithoutCI && !a.MergeWithoutCI ||
+	return b.Start && !a.Start || b.Merge && !a.Merge || a.RequireCI && !b.RequireCI ||
 		b.ReleasePR && !a.ReleasePR
 }
 
@@ -609,8 +621,8 @@ func describe(a *domain.AutonomySetting) string {
 	if a.Merge {
 		on = append(on, "merge into dev")
 	}
-	if a.MergeWithoutCI {
-		on = append(on, "merge without CI")
+	if a.RequireCI {
+		on = append(on, "require CI")
 	}
 	if a.ReleasePR {
 		on = append(on, "pull request into main")

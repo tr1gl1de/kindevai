@@ -13,12 +13,12 @@ func TestAutonomyPresets(t *testing.T) {
 	}{
 		{Autonomy{}, PresetAsk},
 		{Autonomy{Start: true, Merge: true}, PresetDev},
-		{Autonomy{Start: true, Merge: true, MergeWithoutCI: true}, PresetDev}, // a fact about the repository, not a level
+		{Autonomy{Start: true, Merge: true, RequireCI: true}, PresetDev}, // a fact about the repository, not a level
 		{Autonomy{Start: true, Merge: true, ReleasePR: true}, PresetMain},
 		{Autonomy{ReleasePR: true}, PresetCustom},
 		{Autonomy{Start: true}, PresetCustom},
 		{Autonomy{Merge: true}, PresetCustom},
-		{Autonomy{MergeWithoutCI: true}, PresetCustom}, // never shown as "ask me": it lifts a check
+		{Autonomy{RequireCI: true}, PresetAsk}, // KIN-436: requiring CI only tightens
 	} {
 		if got := c.a.Preset(); got != c.want {
 			t.Errorf("%+v = %s, want %s", c.a, got, c.want)
@@ -33,7 +33,7 @@ func TestTheStrictestRepositoryDecides(t *testing.T) {
 		Project: AutonomySetting{Autonomy: Autonomy{Start: true, Merge: true}, By: "owner", At: t1},
 		Repositories: map[string]AutonomySetting{
 			"acme/Site": {Autonomy: Autonomy{Start: true}, By: "second", At: t2},
-			"acme/lab":  {Autonomy: Autonomy{Start: true, Merge: true, MergeWithoutCI: true}, By: "owner", At: t1},
+			"acme/lab":  {Autonomy: Autonomy{Start: true, Merge: true, RequireCI: true}, By: "owner", At: t1},
 		}}
 	for _, c := range []struct {
 		name  string
@@ -44,7 +44,7 @@ func TestTheStrictestRepositoryDecides(t *testing.T) {
 		{"project value", []string{"acme/app"}, Autonomy{Start: true, Merge: true}, "owner"},
 		{"override, any case", []string{"ACME/site"}, Autonomy{Start: true}, "second"},
 		{"strictest of two", []string{"acme/app", "acme/site"}, Autonomy{Start: true}, "second"},
-		{"one without CI is not all", []string{"acme/lab", "acme/app"}, Autonomy{Start: true, Merge: true}, "owner"},
+		{"one that requires CI requires it of all", []string{"acme/lab", "acme/app"}, Autonomy{Start: true, Merge: true, RequireCI: true}, "owner"},
 		{"a plan without repositories asks", nil, Autonomy{}, ""},
 	} {
 		got := p.For(c.repos...)

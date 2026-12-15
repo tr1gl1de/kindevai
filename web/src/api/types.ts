@@ -1001,7 +1001,8 @@ export interface RiskPolicy {
 export interface AutonomySwitches {
   start: boolean;
   merge: boolean;
-  mergeWithoutCi: boolean;
+  /** KIN-436: never merge a repository without CI checks; off, one without any is merged like after green CI. */
+  requireCi: boolean;
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
 }
@@ -1574,8 +1575,12 @@ export interface PullRequest {
   ciNoChecksSince?: string;
   /** Minutes without any check run after which the task is blocked rather than merged. */
   ciNoChecksBlockMinutes?: number;
-  /** The Owner merges this head without CI (KIN-113); it holds while the head has no check run. */
+  /** Without any check, the head is merged like after green CI after this long unless CI is required (KIN-436). */
+  ciNoChecksMergeMinutes?: number;
+  /** This head is merged without CI (the Owner's, KIN-113, or the setting's); it holds while the head has no check run. */
   ciWaived?: boolean;
+  /** "no_ci_checks": merged without CI by the project's setting, as no CI checks are configured (KIN-436). */
+  ciWaivedReason?: "no_ci_checks";
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
   mergeError?: string;

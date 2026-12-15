@@ -114,6 +114,10 @@ type MergeGrant struct {
 	Autonomy *Allowance // set when nobody approved the merge and the project's autonomy allows it
 }
 
+// NoCIChecksConfigured is the reason a merge did not wait for CI by the project's setting (KIN-436): the repository
+// has no check run, commit status, workflow or required check at all.
+const NoCIChecksConfigured = "no CI checks configured"
+
 // Automatic actions as IntegrateGate records them.
 const (
 	AutoMerge          = "merge"
@@ -125,7 +129,9 @@ type IntegrateGate interface {
 	// AuthorizeMerge decides whether the task's current plan revision may be merged into dev now: approved by the
 	// Owner, granted by the risk policy (L0/L1) or by the project's autonomy.
 	AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant, error)
-	// MayMergeWithoutCI: the repository's setting allows merging although it has no CI; nil when it does not.
+	// MayMergeWithoutCI: a repository without CI may be merged like after a green CI (KIN-436: unless its project
+	// requires CI, is paused or the task asks the Owner); nil when it may not. The merge itself still needs
+	// AuthorizeMerge.
 	MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*Allowance, error)
 	// Merged records a merge (AutoMerge, AutoMergeWithoutCI) the autonomy allowed.
 	Merged(ctx context.Context, taskID, action, repository, head string, by Allowance) error
@@ -346,7 +352,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 				"merged without it; add CI and resume, or the Owner merges it without CI", cur.Branch, cur.HeadSHA,
 				domain.NoCIBlockAfter)
 			if noWaiver != "" {
-				why += " (the project merges repositories without CI by itself, but " + noWaiver + ")"
+				why += " (a repository without CI checks is merged by itself, but " + noWaiver + ")"
 			}
 			if err := s.blockOnCI(ctx, &t, why); err != nil {
 				return err
@@ -595,6 +601,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		entry.Details["approvedBy"] = grant.Basis
 		if !target.CIPassedOnHead() {
 			entry.Details["ciWaived"] = "true"
+			if withoutCI != nil {
+				entry.Details["ciWaivedReason"] = NoCIChecksConfigured
+			}
 		}
 		if grant.Autonomy != nil {
 			if serr := s.Integrate.Merged(ctx, t.ID, AutoMerge, a.Repository, a.HeadSHA, *grant.Autonomy); serr != nil {
@@ -663,9 +672,9 @@ func (s *Service) stillAllowed(ctx context.Context, executionID string, a domain
 	return ok, err
 }
 
-// mayWaiveCI decides, before the transaction that records a CI result, whether the project's autonomy merges the
-// artifact without CI (KIN-291): the head has had no check run for NoCIMergeAfter, the repository's setting allows it
-// and GitHub confirms that there is nothing to wait for. why says what GitHub objects to.
+// mayWaiveCI decides, before the transaction that records a CI result, whether the artifact is merged without CI
+// (KIN-291, KIN-436): the head has had no check run for NoCIMergeAfter, the project does not require CI and GitHub
+// confirms that there is nothing to wait for. why says what GitHub objects to.
 func (s *Service) mayWaiveCI(ctx context.Context, t domain.Task, a domain.GitArtifact, st CIStatus) (ok bool, why string, err error) {
 	if s.Integrate == nil || !st.NoChecks || t.State != domain.TaskVerifying || a.CIWaivedOnHead() ||
 		a.NoChecksFor(s.now()) < domain.NoCIMergeAfter {
@@ -695,6 +704,8 @@ func (c PullRequestCheck) withoutCIObjection() string {
 	switch {
 	case c.HasCI:
 		return "the target branch has CI checks or workflows, so this repository does have CI"
+	case c.Blocked:
+		return "a required check or review is configured on GitHub and has not reported yet"
 	case c.NotGreen:
 		return "a status on the pull request is not green"
 	case !c.Clean:

@@ -25,10 +25,11 @@ func TaskAutonomyScope(taskID string) string { return "autonomy_task:" + taskID 
 
 // AutonomySwitches are the switches of one setting.
 type AutonomySwitches struct {
-	Start          bool `json:"start"`
-	Merge          bool `json:"merge"`
-	MergeWithoutCI bool `json:"mergeWithoutCi"`
-	ReleasePR      bool `json:"releasePr"`
+	Start bool `json:"start"`
+	Merge bool `json:"merge"`
+	// RequireCI: never merge a repository without CI checks (KIN-436); off, one without any is merged like after green CI.
+	RequireCI bool `json:"requireCi"`
+	ReleasePR bool `json:"releasePr"`
 }
 
 func (s AutonomySwitches) domain() domain.Autonomy { return domain.Autonomy(s) }

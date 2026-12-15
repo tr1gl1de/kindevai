@@ -281,7 +281,7 @@ func TestAutonomyRoundTrip(t *testing.T) {
 		t.Fatalf("a project without a setting: %+v %v", a, err)
 	}
 	set := domain.AutonomySetting{Autonomy: domain.Autonomy{Start: true, Merge: true, ReleasePR: true}, ByID: "u1", By: "owner", At: t0}
-	own := domain.AutonomySetting{Autonomy: domain.Autonomy{MergeWithoutCI: true}, ByID: "u1", By: "owner", At: t0}
+	own := domain.AutonomySetting{Autonomy: domain.Autonomy{RequireCI: true}, ByID: "u1", By: "owner", At: t0}
 	want := domain.ProjectAutonomy{Project: set, Repositories: map[string]domain.AutonomySetting{"acme/app": own}}
 	for range 2 { // saving replaces
 		if err := repo.SaveAutonomy(ctx, "p1", domain.ProjectAutonomy{Project: set,

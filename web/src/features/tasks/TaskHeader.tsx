@@ -25,6 +25,7 @@ import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canWork, decidable, taskActions, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
+import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
  * The task header (KIN-159, KIN-277): the title with its state; then what happens now, in plain words, beside the one

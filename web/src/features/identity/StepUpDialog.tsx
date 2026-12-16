@@ -73,6 +73,13 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
     };
   }, []);
 
+  // The latest onGranted, read when the grant arrives: an owner that re-renders with a new callback (the shell's prompt,
+  // KIN-442) must not restart the Telegram poll each time.
+  const grantedRef = useRef(onGranted);
+  useEffect(() => {
+    grantedRef.current = onGranted;
+  });
+
   // Waiting for the Telegram answer: poll the challenge until it is decided or expires.
   const waitingId = tg.phase === "waiting" ? tg.id : null;
   useEffect(() => {
@@ -86,7 +93,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
           if (v.status === "granted") {
             ctl.abort(); // stop polling: the grant is single use, report it once
             setTg({ phase: "granted" });
-            onGranted();
+            grantedRef.current();
           } else if (v.status === "denied" || v.status === "expired") setTg({ phase: v.status });
         })
         .catch((e: unknown) => {
@@ -98,7 +105,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
       clearInterval(timer);
       ctl.abort();
     };
-  }, [waitingId, pollMs, onGranted]);
+  }, [waitingId, pollMs]);
 
   async function submitPassword(e: FormEvent) {
     e.preventDefault();
@@ -111,7 +118,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
     setPasswordError(undefined);
     try {
       await confirmWithPassword(scope, password);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (isApiError(err, "invalid_password")) setPasswordError(t("stepUp.passwordWrong"));
       else if (isApiError(err, "rate_limited")) setError(t("stepUp.rateLimited"));
@@ -131,7 +138,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
       const credential = await getAssertion(begin.options);
       const done = await finishPasskeyStepUp(scope, begin.id, credential);
       if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));
       else if (isApiError(err, "passkey_invalid")) setError(t("stepUp.passkeyInvalid"));

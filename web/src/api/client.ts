@@ -20,11 +20,15 @@ export function isApiError(e: unknown, code?: string): e is ApiError {
   return e instanceof ApiError && (code === undefined || e.code === code);
 }
 
-/** What a 403 step_up_required asks for (KIN-441): the scope to confirm, its tier and the methods the account has. */
+/**
+ * What a 403 step_up_required asks for (KIN-441): the scope to confirm, its tier, its reuse family (KIN-440: one sensitive
+ * grant covers the family) and the methods the account has; without methods the prompt asks the server for them.
+ */
 export interface StepUpChallenge {
   scope: string;
   tier: string;
-  methods: StepUpMethod[];
+  family: string;
+  methods?: StepUpMethod[];
 }
 
 /** Shows the step-up prompt and resolves true once the scope is granted, false when the user cancels. */
@@ -62,13 +66,15 @@ export async function api<T>(method: string, path: string, body?: unknown, signa
   } catch (e) {
     const handler = stepUpHandler;
     if (!handler || !isApiError(e, "step_up_required") || isStepUpEndpoint(path) || signal?.aborted) throw e;
+    const scope = typeof e.body?.scope === "string" ? e.body.scope : "";
     const challenge: StepUpChallenge = {
-      scope: typeof e.body?.scope === "string" ? e.body.scope : "",
+      scope,
       tier: typeof e.body?.tier === "string" ? e.body.tier : "dangerous",
-      methods: Array.isArray(e.body?.methods) ? (e.body.methods as StepUpMethod[]) : [],
+      family: typeof e.body?.family === "string" && e.body.family ? e.body.family : scope.split(":", 1)[0]!,
+      methods: Array.isArray(e.body?.methods) ? (e.body.methods as StepUpMethod[]) : undefined,
     };
     // No way to confirm (a password-less account without Telegram): the caller explains, a prompt could not help.
-    if (!challenge.scope || challenge.methods.length === 0) throw e;
+    if (!scope || challenge.methods?.length === 0) throw e;
     const granted = await handler(challenge, signal);
     signal?.throwIfAborted();
     if (!granted) throw new ApiError(403, "step_up_cancelled", undefined, undefined, { scope: challenge.scope });

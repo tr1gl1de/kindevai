@@ -4651,6 +4651,7 @@ export const en = {
     errorGeneric: "Could not confirm right now. Check the connection and try again.",
     cancel: "Cancel",
     introSensitive: "{{action}} needs one more confirmation. For the next 5 minutes, similar actions will not ask again.",
+    tryAgain: "The confirmation did not go through. Please try again.",
     cancelled: "Not confirmed, so nothing was changed.",
     // KIN-442: what the prompt confirms, by the scope's action (identity/domain/stepup_policy.go).
     actions: {

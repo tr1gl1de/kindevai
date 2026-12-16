@@ -10,9 +10,9 @@ interface Pending {
   id: number;
   challenge: StepUpChallenge;
   resolve: (granted: boolean) => void;
+  /** Stops listening to the caller's abort signal. */
+  release: () => void;
 }
-
-const actionOf = (scope: string) => scope.split(":", 1)[0];
 
 /**
  * KIN-442: answers every 403 step_up_required of the API client with one prompt at a time, and the client then sends
@@ -34,7 +34,10 @@ export function StepUpHost() {
     const done = new Set(items);
     pending.current = pending.current.filter((p) => !done.has(p));
     setQueue(pending.current);
-    for (const p of items) p.resolve(granted);
+    for (const p of items) {
+      p.release();
+      p.resolve(granted);
+    }
   }, []);
 
   useEffect(
@@ -42,10 +45,11 @@ export function StepUpHost() {
       setStepUpHandler(
         (challenge, signal) =>
           new Promise<boolean>((resolve) => {
-            const item: Pending = { id: ++last.current, challenge, resolve };
+            const abort = () => settle([item], false);
+            const item: Pending = { id: ++last.current, challenge, resolve, release: () => signal?.removeEventListener("abort", abort) };
             pending.current = [...pending.current, item];
             setQueue(pending.current);
-            signal?.addEventListener("abort", () => settle([item], false), { once: true });
+            signal?.addEventListener("abort", abort, { once: true });
           }),
       ),
     [settle],
@@ -72,9 +76,9 @@ export function StepUpHost() {
 
   if (!current || !Prompt) return null;
   const granted = () => {
-    const { tier, scope } = current.challenge;
-    const same = tier === "sensitive" ? queue.filter((p) => p.challenge.tier === "sensitive" && actionOf(p.challenge.scope) === actionOf(scope)) : [current];
-    settle(same, true);
+    const { tier, family } = current.challenge;
+    const covered = (p: Pending) => p === current || (tier === "sensitive" && p.challenge.tier === "sensitive" && p.challenge.family === family);
+    settle(pending.current.filter(covered), true);
   };
   const cancel = () => settle([current], false); // the prompt has said that nothing was changed
   return <Prompt key={current.id} challenge={current.challenge} onGranted={granted} onCancel={cancel} />;

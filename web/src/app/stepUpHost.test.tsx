@@ -14,8 +14,8 @@ import { useTranslation } from "react-i18next";
 import { createQueryClient } from "./queryClient";
 import { StepUpHost } from "./StepUpHost";
 
-const required = (scope: string, tier = "dangerous", methods = ["password"]) =>
-  json({ error: "step_up_required", message: "confirm this action first", scope, tier, methods }, 403);
+const required = (scope: string, tier = "dangerous", family = scope.split(":")[0], methods = ["password"]) =>
+  json({ error: "step_up_required", message: "confirm this action first", scope, tier, family, methods }, 403);
 const granted = (scope: string) => json({ status: "granted", scope, method: "password", expiresAt: "2026-12-16T10:05:00Z" });
 
 /** A screen with buttons that send guarded requests and show what came back, as a feature would. */
@@ -107,8 +107,8 @@ describe("global step-up prompt (KIN-442)", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
     await fill(user, within(dialog).getByLabelText("Your password"), "pw");
     await user.click(within(dialog).getByRole("button", { name: "Confirm with password" }));
-    const [r] = await results();
-    expect(r).not.toBe("(nothing)");
+    // KIN-442 review: not "link Telegram" (that is for an account without a way to confirm), but try again.
+    expect(await results()).toEqual(["The confirmation did not go through. Please try again."]);
     expect(posts).toBe(2);
     expect(prompts).toBe(1);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -132,6 +132,60 @@ describe("global step-up prompt (KIN-442)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Confirm with password" }));
     expect(await results()).toEqual(["a1", "a2"]);
     expect(prompts).toBe(1);
+  });
+
+  /** Each guarded path answers 403 once, then ok; the step-up grants whatever it is asked for. */
+  function guarded(paths: Record<string, [scope: string, tier: string, family: string]>) {
+    const posts: Record<string, number> = {};
+    let prompts = 0;
+    server.use(
+      ...Object.entries(paths).map(([path, [scope, tier, family]]) =>
+        http.post(path, () => ((posts[path] = (posts[path] ?? 0) + 1) === 1 ? required(scope, tier, family) : json({ ok: scope }))),
+      ),
+      http.post("/api/auth/step-up", async ({ request }) => {
+        prompts++;
+        return granted(((await request.json()) as { scope: string }).scope);
+      }),
+    );
+    return { prompts: () => prompts };
+  }
+  async function confirmEach(user: ReturnType<typeof userEvent.setup>, times: number) {
+    for (let i = 0; i < times; i++) {
+      const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+      await fill(user, within(dialog).getByLabelText("Your password"), "pw");
+      await user.click(within(dialog).getByRole("button", { name: "Confirm with password" }));
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    }
+  }
+
+  it("two dangerous requests waiting together get a prompt each", async () => {
+    const g = guarded({ "/api/runners/r1/revoke": ["runner_revoke:r1", "dangerous", "runner_revoke"], "/api/runners/r2/revoke": ["runner_revoke:r2", "dangerous", "runner_revoke"] });
+    renderHost(["/api/runners/r1/revoke", "/api/runners/r2/revoke"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Run" }));
+    await confirmEach(user, 2);
+    expect(await results()).toEqual(["runner_revoke:r1", "runner_revoke:r2"]);
+    expect(g.prompts()).toBe(2);
+  });
+
+  it("one sensitive confirmation answers its whole family, as the server does (risk policy and task autonomy)", async () => {
+    const g = guarded({ "/api/projects/p1/risk-policy": ["risk_policy:p1", "sensitive", "autonomy"], "/api/tasks/t1/autonomy": ["autonomy_task:t1", "sensitive", "autonomy"] });
+    renderHost(["/api/projects/p1/risk-policy", "/api/tasks/t1/autonomy"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Run" }));
+    await confirmEach(user, 1);
+    expect(await results()).toEqual(["risk_policy:p1", "autonomy_task:t1"]);
+    expect(g.prompts()).toBe(1);
+  });
+
+  it("a sensitive confirmation does not answer another family", async () => {
+    const g = guarded({ "/api/approvals/a1/approve": ["approval:a1.h", "sensitive", "approval"], "/api/projects/p1/risk-policy": ["risk_policy:p1", "sensitive", "autonomy"] });
+    renderHost(["/api/approvals/a1/approve", "/api/projects/p1/risk-policy"]);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Run" }));
+    await confirmEach(user, 2);
+    expect(await results()).toEqual(["approval:a1.h", "risk_policy:p1"]);
+    expect(g.prompts()).toBe(2);
   });
 
   it("speaks Russian", async () => {

@@ -44,7 +44,7 @@ describe("api", () => {
 
 describe("api step-up (KIN-442)", () => {
   const required = (scope: string, tier = "dangerous") =>
-    HttpResponse.json({ error: "step_up_required", message: "confirm this action first", scope, tier, methods: ["passkey", "password"] }, { status: 403 });
+    HttpResponse.json({ error: "step_up_required", message: "confirm this action first", scope, tier, family: scope.split(":")[0], methods: ["passkey", "password"] }, { status: 403 });
 
   it("asks once and sends the original request again after a grant", async () => {
     let posts = 0;
@@ -68,7 +68,7 @@ describe("api step-up (KIN-442)", () => {
     }
     expect(posts).toBe(2);
     expect(bodies).toEqual([{ name: "a" }, { name: "a" }]);
-    expect(asked).toEqual([{ scope: "enrollment_token:create", tier: "dangerous", methods: ["passkey", "password"] }]);
+    expect(asked).toEqual([{ scope: "enrollment_token:create", tier: "dangerous", family: "enrollment_token", methods: ["passkey", "password"] }]);
   });
 
   it("rejects with step_up_cancelled and does not resend when the prompt is cancelled", async () => {
@@ -137,6 +137,18 @@ describe("api step-up (KIN-442)", () => {
       off();
     }
     expect(asked).toBe(0);
+  });
+
+  it("prompts when the answer does not list the methods: the prompt asks the server for them", async () => {
+    const asked: StepUpChallenge[] = [];
+    server.use(http.post("/api/x", () => HttpResponse.json({ error: "step_up_required", scope: "sessions:revoke", methods: null }, { status: 403 })));
+    const off = setStepUpHandler(async (c) => (asked.push(c), false));
+    try {
+      await expect(api("POST", "/api/x")).rejects.toMatchObject({ code: "step_up_cancelled" });
+    } finally {
+      off();
+    }
+    expect(asked).toEqual([{ scope: "sessions:revoke", tier: "dangerous", family: "sessions", methods: undefined }]);
   });
 
   it("gives up when the caller aborts while the prompt is open", async () => {

@@ -62,7 +62,8 @@ func TestStepUpSensitiveGrantExpiresAtFiveMinutes(t *testing.T) {
 	e.clock.add(domain.StepUpReuseWindow) // the window does not slide with use
 	rec := doCall(t, e.h, call{method: "GET", target: "/api/test/sensitive/p1", cookie: owner})
 	wantError(t, rec, http.StatusForbidden, "step_up_required")
-	if b := decode(t, rec); b["tier"] != "sensitive" || b["scope"] != "autonomy:p1" {
+	// KIN-442: the family tells the web panel which waiting prompts one sensitive grant answers.
+	if b := decode(t, rec); b["tier"] != "sensitive" || b["scope"] != "autonomy:p1" || b["family"] != "autonomy" {
 		t.Fatalf("403 body = %v", b)
 	}
 }
@@ -85,8 +86,8 @@ func TestStepUpTiersDoNotCross(t *testing.T) {
 	e.grantSensitive(t, owner)
 	rec := doCall(t, e.h, call{method: "GET", target: "/api/test/danger/r1", cookie: owner})
 	wantError(t, rec, http.StatusForbidden, "step_up_required") // never upgrades to a dangerous scope
-	if b := decode(t, rec); b["tier"] != "dangerous" {
-		t.Fatalf("403 tier = %v", b["tier"])
+	if b := decode(t, rec); b["tier"] != "dangerous" || b["family"] != "terminal" {
+		t.Fatalf("403 tier = %v, family = %v", b["tier"], b["family"])
 	}
 	// A dangerous grant opens neither a sensitive scope nor its own twice.
 	other, _ := login(t, e.h, "owner", "correct horse battery")

@@ -317,7 +317,8 @@ func (h *PasskeysHandler) revoke(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, domain.ErrStepUpRequired): // a Mini App session confirms the removal first (KIN-177)
 		if h.StepUp == nil {
 			httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{ErrorBody: httpx.ErrorBody{Error: "step_up_required",
-				Message: "confirm this action first"}, Scope: app.ScopePasskeyRevoke})
+				Message: "confirm this action first"}, Scope: app.ScopePasskeyRevoke,
+				Tier: tierOf(app.ScopePasskeyRevoke), Family: familyOf(app.ScopePasskeyRevoke)})
 			return
 		}
 		h.StepUp.WriteRequired(w, r, p, app.ScopePasskeyRevoke)

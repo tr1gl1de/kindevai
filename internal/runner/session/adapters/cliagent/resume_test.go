@@ -201,7 +201,7 @@ func TestChatTurnArgs(t *testing.T) {
 		t.Errorf("claude args\n got %q\nwant %q", got, want)
 	}
 	req.Agent = domain.AgentCodex
-	want = []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-c", "features.hooks=false", "--model",
+	want = []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "-c", `projects={"/ws/turn"={trust_level="untrusted"}}`, "-c", "features.hooks=false", "--model",
 		"sonnet", "resume", "sess-1", "-"}
 	if got := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Equal(got, want) {
 		t.Errorf("codex args\n got %q\nwant %q", got, want)

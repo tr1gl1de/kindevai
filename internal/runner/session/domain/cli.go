@@ -89,6 +89,9 @@ type AgentRequest struct {
 	MemoryDir       string
 	SkillsPlugin    string
 	Copied          []RuleFile
+	// WorkdirResolved is Workdir with its symlinks resolved, set by the adapter: Codex is told that both name an
+	// untrusted project (KIN-426).
+	WorkdirResolved string
 }
 
 var (

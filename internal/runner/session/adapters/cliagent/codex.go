@@ -2,6 +2,8 @@ package cliagent
 
 import (
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
@@ -18,7 +20,7 @@ import (
 // only in the workspace, no network; exec never asks for approval). The bypass is
 // `--dangerously-bypass-approvals-and-sandbox`, only inside the strict-egress sandbox. `--full-auto` is not used. Read-only (a reviewer, KIN-35) is `--sandbox read-only`.
 // The repository's effective rules (KIN-424) narrow safe mode only: its sandbox_mode read-only and network_access false
-// become flags that override the CLI's own config files; the bypass ignores them (Adapter logs a warning; KIN-426).
+// become flags that override the CLI's own config files; the bypass, which turns Codex's sandbox off, ignores them (Adapter logs a warning).
 type Codex struct{}
 
 // Name is the agent name.
@@ -47,6 +49,9 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 			args = append(args, "-c", `sandbox_workspace_write.writable_roots=["`+r.Outputs+`"]`)
 		}
 	}
+	// The repository is never a trusted Codex project (KIN-426), whatever the operator's config.toml says: its
+	// .codex/config.toml (MCP servers on the host) and .codex/rules (commands out of the sandbox) stay unloaded.
+	args = append(args, "-c", untrustedProjects(r.Workdir, r.WorkdirResolved))
 	// The operator's hooks and MCP servers (KIN-437): off unless they opted in and the floor allows, in every mode.
 	if !r.Ext.Hooks {
 		args = append(args, "-c", "features.hooks=false")
@@ -65,6 +70,45 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		args = append(args, "--image="+strings.Join(r.Images, ","))
 	}
 	return append(args, "-")
+}
+
+// untrustedProjects is the `projects` override that marks each directory an untrusted Codex project (a TOML inline
+// table; it replaces the operator's table for this run only).
+func untrustedProjects(dirs ...string) string {
+	var b strings.Builder
+	b.WriteString("projects={")
+	n := 0
+	for i, d := range dirs {
+		if d == "" || slices.Contains(dirs[:i], d) {
+			continue
+		}
+		if n > 0 {
+			b.WriteByte(',')
+		}
+		n++
+		b.WriteString(tomlString(d) + `={trust_level="untrusted"}`)
+	}
+	b.WriteByte('}')
+	return b.String()
+}
+
+// tomlString quotes s as a TOML basic string.
+func tomlString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, c := range s {
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, `\u%04X`, c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // Env is the dialect's own environment (none: CODEX_HOME, when not ~/.codex, comes from the runner's config).

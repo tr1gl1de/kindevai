@@ -32,6 +32,11 @@ import (
 //     `--mcp-config ~/.claude.json` (the operator's user-scope servers, by path; --strict-mcp-config keeps every
 //     other source out, the repository's .mcp.json included); Codex gets `-c features.hooks=false` and every machine
 //     server `-c mcp_servers.<name>.enabled=false` when they are off.
+//   - Codex loads a project's .codex/config.toml (its MCP servers, which start on the host, and its execpolicy
+//     .codex/rules, whose allow lets a command out of Codex's sandbox, read-only included) only when the operator's
+//     config.toml trusts that very path (KIN-426, checked with 0.178.0 in safe, read-only and the bypass; notify,
+//     profile(s) and model_provider(s) of a project are ignored even then). Every run therefore names the worktree an
+//     untrusted project (-c projects=…, Codex.Args): no trust the operator gave a path can reach a repository.
 
 // ClaudeMemoryEnv makes Claude Code load CLAUDE.md and .claude/rules of its added directories: the copy of the
 // repository's (MemoryDirName).
@@ -73,6 +78,9 @@ func (a *Adapter) extensions(req *domain.AgentRequest, p domain.Permissions, hom
 			req.MCPConfig = filepath.Join(home, ClaudeMCPConfig)
 		}
 	case domain.AgentCodex:
+		if wd, err := filepath.EvalSymlinks(req.Workdir); err == nil {
+			req.WorkdirResolved = wd
+		}
 		// Codex reads AGENTS.md itself and follows a symlink: one that leaves the worktree (~/.aws/credentials) would
 		// put a file of the host into the agent's context, so the run is refused.
 		for _, m := range codexMemories {

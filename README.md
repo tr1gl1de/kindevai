@@ -1052,8 +1052,9 @@ that way): regular files only — a symlink is never read — bounded, and an `@
 `.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
 injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). The machine's
 `~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
-repository `AGENTS.md` that links out of the worktree refuses the run); an untrusted project's `.codex/config.toml` and
-MCP servers stay off. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
+repository `AGENTS.md` that links out of the worktree refuses the run); the worktree is always passed as an untrusted
+Codex project, even if the machine's `config.toml` trusts its path, so the repository's `.codex/config.toml`, MCP
+servers and `.codex/rules` stay off. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
 with the attempt.
 
 **Commits and pull requests** are the agent's: it commits in the repository's own style and proposes the pull

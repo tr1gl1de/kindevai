@@ -85,8 +85,8 @@ func TestClaudeSettingsWithoutRules(t *testing.T) {
 }
 
 // AC (KIN-424): Codex in safe mode narrows to the repository's read-only sandbox and network off; nothing the
-// repository says widens it, and its read-only mode and bypass (unsupported for repository rules until KIN-426) are
-// unchanged.
+// repository says widens it, and its read-only mode and bypass are unchanged (the bypass turns Codex's own sandbox
+// off, KIN-426).
 func TestCodexAppliesRepositoryRules(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -221,7 +221,7 @@ func TestClaudeBypassPassesNoAllowLine(t *testing.T) {
 	}
 }
 
-// AC (KIN-424 review): the Codex bypass does not apply the repository's narrowing (KIN-426) and says so in the log,
+// AC (KIN-424 review, KIN-426): the Codex bypass does not apply the repository's narrowing and says so in the log,
 // without the rule texts; safe mode logs nothing.
 func TestCodexBypassWarnsThatRepositoryRulesAreNotApplied(t *testing.T) {
 	t.Parallel()
@@ -239,7 +239,7 @@ func TestCodexBypassWarnsThatRepositoryRulesAreNotApplied(t *testing.T) {
 	if strings.Contains(argv, "--sandbox") || strings.Contains(argv, "network_access") || !strings.Contains(argv, "--dangerously-bypass") {
 		t.Errorf("bypass: %s", argv)
 	}
-	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "KIN-426") {
+	if out := buf.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "permission bypass") {
 		t.Errorf("log: %s", out)
 	}
 }

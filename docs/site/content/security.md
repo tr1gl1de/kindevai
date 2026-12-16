@@ -63,7 +63,18 @@ without root:
   What the agent gets is the platform's limits ∩ the machine's settings ∩ the repository's narrowing: its `deny` and
   `ask` rules apply in every mode (the sandboxed bypass included), an `allow` rule only when the machine already allows
   the same rule or the whole tool. For Codex only `sandbox_mode = "read-only"` and `network_access = false` are taken,
-  and only in the safe mode: the Codex permission bypass ignores them (the runner logs a warning).
+  and only in the safe mode: the Codex permission bypass turns Codex's own sandbox off, so they have nothing to narrow
+  there (the runner logs a warning; the strict sandbox confines the run).
+- **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`
+  only if the machine's `config.toml` trusts that path; such a project could start MCP servers on the host and let
+  commands out of Codex's sandbox (checked with Codex 0.178.0, in a read-only chat too). The runner always tells
+  Codex that the worktree is untrusted, in every mode, whatever the machine's file says. `notify`, profiles and model
+  providers of a project are ignored by Codex in any case.
+- **Tested end to end.** A hostile repository (settings with `allow`, hooks, `env`, MCP servers, `bypassPermissions`,
+  extra directories, `apiKeyHelper` and plugins; `.mcp.json`; agents with MCP servers; skills with tool grants, hooks,
+  scripts and shell injections; `CLAUDE.md`, rules and `AGENTS.md` linked out of the worktree; a Codex config with MCP
+  servers, `notify`, profiles and `danger-full-access`) runs against recording CLIs in the safe mode, the bypass and
+  a read-only chat, for Claude and Codex: nothing of it widens the agent.
 
 !!! warning "Without the sandbox"
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what

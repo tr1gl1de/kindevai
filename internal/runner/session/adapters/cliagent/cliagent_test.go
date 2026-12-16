@@ -209,8 +209,9 @@ func TestResumeArgs(t *testing.T) {
 				"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config",
 				"--model", "sonnet", "--resume", "sess-1"}
 		}},
-		{Codex{}, func(string) []string {
-			return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "features.hooks=false",
+		{Codex{}, func(wd string) []string {
+			return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+				"-c", `projects={"` + wd + `"={trust_level="untrusted"}}`, "-c", "features.hooks=false",
 				"--model", "sonnet", "resume", "sess-1", "-"}
 		}},
 	}
@@ -235,7 +236,8 @@ func TestCodexRun(t *testing.T) {
 	if ok, reason := r.res.Outcome(); !ok || r.res.Session != "0199a213-81c0-7800-8aa1-bbab2a035a53" {
 		t.Fatalf("result = %+v (%s)", r.res, reason)
 	}
-	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "features.hooks=false", "-"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+		"-c", `projects={"` + f.workdir + `"={trust_level="untrusted"}}`, "-c", "features.hooks=false", "-"}
 	if got := strings.Fields(f.recorded("argv")); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}

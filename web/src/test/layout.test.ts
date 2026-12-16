@@ -133,7 +133,7 @@ describe("tab bar", () => {
   it("sits on the safe area, with tabs of at least 44 px, and the page, the toast and the focus keep clear of it", () => {
     expect(decl(".tab-bar", "position")).toBe("fixed");
     expect(decl(".tab-bar", "padding")).toBe("0 var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".tab-link", "min-height")).toBe("var(--tap)");
+    expect(decl(".tab-link", "min-height")).toBe("var(--control-h)");
     expect(parseInt(decl(":root:has(.tab-bar)", "--bottom-bar") ?? "", 10)).toBeGreaterThan(44);
     expect(decl(":root", "--bottom-bar")).toBe("0px");
     expect(decl(".shell", "padding-bottom")).toBe("var(--bottom-bar)");

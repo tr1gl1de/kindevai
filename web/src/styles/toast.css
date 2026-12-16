@@ -68,7 +68,7 @@
 .notice-action {
   flex: none;
   pointer-events: auto;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   min-width: var(--tap);
   margin-block: calc(-1 * var(--space-8));
   padding: 0 var(--space-8);

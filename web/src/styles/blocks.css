@@ -134,7 +134,7 @@ legend {
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: var(--space-4) var(--space-12) var(--space-4) var(--space-4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);

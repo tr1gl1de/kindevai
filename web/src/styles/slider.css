@@ -37,7 +37,7 @@
   appearance: none;
   display: block;
   width: 100%;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0;
   border: 0;
   background: transparent;
@@ -92,7 +92,7 @@
 /* The current use: a tick across the track, in the text colour; its words stand under the slider. */
 .slider-marker {
   position: absolute;
-  top: calc(var(--tap) / 2 - 10px);
+  top: calc(var(--control-h) / 2 - 10px);
   width: 3px;
   height: 20px;
   transform: translateX(-50%);
@@ -116,7 +116,7 @@
 }
 /* The unit the number field takes, which may differ from the one the value reads in (MB typed, GB shown). */
 .slider-unit {
-  line-height: var(--tap); /* level with the number field */
+  line-height: var(--control-h); /* level with the number field */
   color: var(--muted);
   white-space: nowrap;
 }

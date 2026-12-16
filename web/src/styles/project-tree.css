@@ -19,7 +19,7 @@
 .tree-skeleton-row {
   display: flex;
   align-items: center;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0 var(--space-12);
 }
 .tree-skeleton-task {
@@ -39,7 +39,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0 var(--space-12);
   border-radius: var(--radius);
   cursor: pointer;

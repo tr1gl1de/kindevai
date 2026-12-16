@@ -27,6 +27,7 @@ afterEach(() => {
   stop = undefined;
   for (const name of [...root.style].filter((p) => p.startsWith("--tg-theme-"))) root.style.removeProperty(name);
   delete root.dataset.theme;
+  delete root.dataset.tg;
   window.sessionStorage.clear();
   delete host.Telegram;
   delete host.TelegramGameProxy;
@@ -35,6 +36,17 @@ afterEach(() => {
 });
 
 describe("Telegram theme", () => {
+  // KIN-431: compact density must never reach the Mini App, also in Telegram Desktop with a mouse.
+  it("marks the root as the Mini App, also after a reload", () => {
+    expect(root.dataset.tg).toBeUndefined();
+    readLaunch(at(launchHash(DARK)));
+    expect(root.dataset.tg).toBe("");
+    delete root.dataset.tg;
+    readLaunch(at(""));
+    expect(root.dataset.tg).toBe("");
+  });
+
+
   it("applies the launch theme again after a reload", () => {
     expect(readLaunch(at(launchHash(DARK)))).not.toBeNull();
     expect(root.dataset.theme).toBe("dark");

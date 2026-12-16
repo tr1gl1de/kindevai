@@ -74,7 +74,7 @@
 }
 .md-fold summary {
   cursor: pointer;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   display: flex;
   align-items: center;
 }

@@ -86,6 +86,26 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	// KIN-425: approve widening lines of a repository's agent settings file: single use, these lines and hash only.
 	"agent_settings_widen": {TierDangerous, "agent_settings_widen"},
 
+	// KIN-452: the remaining security settings. Only the loosening direction asks (enabling, opening, lifting); the
+	// emergency stop is a safety brake and never has a scope. Anything granting access, secrets or trust is dangerous.
+	"network_profile":         {TierDangerous, "network_profile"},         // create ("new") or change a profile: proxy, credentials, egress rules
+	"network_profile_delete":  {TierDangerous, "network_profile_delete"},  // delete a profile and its proxy password
+	"network_assignment":      {TierDangerous, "network_assignment"},      // which profile applies to the system, a runner, project or CLI
+	"invitation_create":       {TierDangerous, "invitation_create"},       // KIN-451: hands out a new account with a project role
+	"invitation_revoke":       {TierDangerous, "invitation_revoke"},       // KIN-451
+	"youtrack_bind":           {TierDangerous, "youtrack_bind"},           // link a project to a YouTrack project: its issues start agents
+	"youtrack_user_link":      {TierDangerous, "youtrack_user_link"},      // a YouTrack login runs issues with an account's permissions
+	"youtrack_user_unlink":    {TierDangerous, "youtrack_user_unlink"},    // remove that link
+	"board_access":            {TierDangerous, "board_access"},            // open the YouTrack board copy to the project's members
+	"ghrunners_critical_apps": {TierDangerous, "ghrunners_critical_apps"}, // clear a machine's "critical applications" protection
+	"maintenance":             {TierDangerous, "maintenance"},             // lift maintenance mode ("off")
+
+	"agent_switch":      {TierSensitive, "autonomy"}, // KIN-452: turn a CLI on (globally, lifting an emergency stop, or in a project)
+	"agent_binding":     {TierSensitive, "autonomy"}, // KIN-452: which CLI and model a role uses (set or reset)
+	"youtrack_trigger":  {TierSensitive, "autonomy"}, // KIN-452: the YouTrack tag that starts agents
+	"youtrack_autoplan": {TierSensitive, "autonomy"}, // KIN-452: intake tasks go to the AI planner at once
+	"youtrack_states":   {TierSensitive, "autonomy"}, // KIN-452: which YouTrack states the platform sets
+
 	"risk_policy":      {TierSensitive, "autonomy"}, // KIN-441: a project's risk policy is part of what agents may do alone
 	"merge_without_ci": {TierSensitive, "autonomy"}, // KIN-441: merge a task into dev without CI checks
 

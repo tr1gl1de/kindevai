@@ -141,7 +141,7 @@ describe("Telegram Login on the website (KIN-148)", () => {
     await user.click(await screen.findByRole("button", { name: "Подтвердить и привязать" }));
     expect(screen.queryByLabelText("Пароль")).not.toBeInTheDocument();
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Привязка Telegram к вашей учётной записи");
+    expect(dialog).toHaveTextContent("Привязка или отвязка Telegram для вашей учётной записи");
     await fill(user, within(dialog).getByLabelText("Ваш пароль"), "correct horse battery");
     await user.click(within(dialog).getByRole("button", { name: "Подтвердить паролем" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Telegram привязан" })).toBeInTheDocument();

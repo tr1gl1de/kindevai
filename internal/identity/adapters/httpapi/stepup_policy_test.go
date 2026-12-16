@@ -188,6 +188,7 @@ func TestStepUpTelegramLinkAndUnlinkRevokeGrants(t *testing.T) {
 		t.Fatalf("%d grants survived the Telegram link", n)
 	}
 	e.grantSensitive(t, alice)
+	stepUpWith(t, e.h, alice, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: alice}); rec.Code != 204 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -752,12 +753,28 @@ func (h *Handler) setCriticalApps(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if err := h.Service.SetCriticalApps(r.Context(), p, r.PathValue("id"), req.CriticalApps); err != nil {
+	id := r.PathValue("id")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.SetCriticalApps(r.Context(), p, id, req.CriticalApps); err != nil {
+			h.fail(w, err)
+			return
+		}
+		h.writeModes(w, r, p)
+	}
+	if req.CriticalApps { // marking protects the machine: never asks
+		set(w, r)
+		return
+	}
+	if err := h.Service.CheckCriticalApps(r.Context(), p, id); err != nil { // KIN-452: refusals before the step-up
 		h.fail(w, err)
 		return
 	}
-	h.writeModes(w, r, p)
+	h.guard(func(*http.Request) string { return CriticalAppsScope(id) }, http.HandlerFunc(set)).ServeHTTP(w, r)
 }
+
+// CriticalAppsScope is the step-up scope of clearing the "critical applications" mark of node id (KIN-452): without
+// the mark host-socket runners may be deployed next to the machine's other applications.
+func CriticalAppsScope(id string) string { return "ghrunners_critical_apps:" + stepupscope.Target(id) }
 
 // ScheduleView is a node's schedule (null: always on) and its policy after a host boot (KIN-216).
 type ScheduleView struct {

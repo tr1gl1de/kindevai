@@ -51,6 +51,16 @@ func (s *Service) DockerModes(ctx context.Context, actor auth.Principal, nodeID 
 		Modes: domain.ModeProfiles(info.Modes, protected)}, nil
 }
 
+// CheckCriticalApps answers SetCriticalApps' own refusals (not the Owner, an unknown node) without changing anything,
+// so they come before the step-up that clearing the flag needs (KIN-452).
+func (s *Service) CheckCriticalApps(ctx context.Context, actor auth.Principal, nodeID string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.node(ctx, nodeID)
+	return err
+}
+
 // SetCriticalApps sets the Owner's flag that the node hosts critical third-party applications (audited).
 func (s *Service) SetCriticalApps(ctx context.Context, actor auth.Principal, nodeID string, on bool) error {
 	if err := ownerOnly(actor); err != nil {

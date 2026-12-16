@@ -258,6 +258,82 @@ func (s *Service) storePassword(ctx context.Context, a auth.Principal, p domain.
 	return true, s.Secrets.Put(ctx, name, pw.Reveal(), a.UserID)
 }
 
+// CheckProfile answers CreateProfile's (id "") or UpdateProfile's own refusals without changing anything: not the
+// Owner, an invalid request, an unknown profile, a name another profile has. They come before the step-up (KIN-452).
+func (s *Service) CheckProfile(ctx context.Context, a auth.Principal, id string, r ProfileRequest) error {
+	if err := owner(a); err != nil {
+		return err
+	}
+	check := id
+	if check == "" {
+		check = "new"
+	}
+	p, _, err := r.parse(check)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		if _, err := s.Repo.Profile(ctx, id); err != nil {
+			return err
+		}
+	}
+	ps, err := s.Repo.Profiles(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(ps, func(x domain.Profile) bool { return x.Name == p.Name && x.ID != id }) {
+		return domain.ErrNameTaken
+	}
+	return nil
+}
+
+// CheckDeleteProfile answers DeleteProfile's own refusals (not the Owner, unknown, still assigned) without changing
+// anything (KIN-452).
+func (s *Service) CheckDeleteProfile(ctx context.Context, a auth.Principal, id string) error {
+	if err := owner(a); err != nil {
+		return err
+	}
+	if _, err := s.Repo.Profile(ctx, id); err != nil {
+		return err
+	}
+	as, err := s.Repo.Assignments(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(as, func(x domain.Assignment) bool { return x.ProfileID == id }) {
+		return domain.ErrInUse
+	}
+	return nil
+}
+
+// CheckAssign answers Assign's own refusals (not the Owner, an invalid scope, an unknown runner, project or profile)
+// without changing anything and returns the scope (KIN-452).
+func (s *Service) CheckAssign(ctx context.Context, a auth.Principal, level, target, profileID string) (domain.Scope, error) {
+	if err := owner(a); err != nil {
+		return domain.Scope{}, err
+	}
+	sc, err := domain.NewScope(level, target)
+	if err != nil {
+		return domain.Scope{}, err
+	}
+	switch sc.Level {
+	case domain.LevelRunner:
+		if _, err := s.Runners.Runner(ctx, sc.Target); err != nil {
+			return domain.Scope{}, err
+		}
+	case domain.LevelProject:
+		if err := s.Projects.Exists(ctx, sc.Target); err != nil {
+			return domain.Scope{}, err
+		}
+	}
+	if profileID != "" {
+		if _, err := s.Repo.Profile(ctx, profileID); err != nil {
+			return domain.Scope{}, err
+		}
+	}
+	return sc, nil
+}
+
 // CreateProfile adds a profile.
 func (s *Service) CreateProfile(ctx context.Context, a auth.Principal, r ProfileRequest) (ProfileView, error) {
 	if err := owner(a); err != nil {

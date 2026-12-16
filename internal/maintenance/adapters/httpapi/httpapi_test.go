@@ -34,8 +34,14 @@ func (passTx) InTx(ctx context.Context, fn func(context.Context) error) error { 
 
 func newServer(t *testing.T) http.Handler {
 	t.Helper()
+	return newServerGate(t, func(_ func(*http.Request) string, next http.Handler) http.Handler { return next })
+}
+
+// newServerGate serves the API with stepUp as its step-up (nil: no step-up service).
+func newServerGate(t *testing.T, stepUp httpapi.StepUpFunc) http.Handler {
+	t.Helper()
 	svc := &app.Service{Store: &memStore{}, Audit: nopAudit{}, Tx: passTx{}, Now: time.Now}
-	h := &httpapi.Handler{Service: svc}
+	h := &httpapi.Handler{Service: svc, StepUp: stepUp}
 	mux := http.NewServeMux()
 	h.Register(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })

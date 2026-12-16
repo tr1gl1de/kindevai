@@ -92,6 +92,41 @@ func (s *InvitationsService) logger() *slog.Logger {
 
 var errProjectNotFound = &domain.ValidationError{Field: "projectId", Code: "project_not_found"}
 
+// CheckCreate answers Create's own refusals (not the Owner, an unknown role, TTL or project) without changing
+// anything, so they come before the step-up that creating an invitation needs (KIN-451/452).
+func (s *InvitationsService) CheckCreate(ctx context.Context, actor auth.Principal, projectID, role string, ttlHours int) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	if err := s.Projects.ValidateRole(role); err != nil {
+		return err
+	}
+	if _, err := domain.InvitationTTL(ttlHours); err != nil {
+		return err
+	}
+	if _, err := s.Projects.Lookup(ctx, projectID); errors.Is(err, domain.ErrNotFound) {
+		return errProjectNotFound
+	} else if err != nil {
+		return fmt.Errorf("looking up project: %w", err)
+	}
+	return nil
+}
+
+// CheckRevoke answers Revoke's own refusals (not the Owner, unknown, no longer pending) without changing anything.
+func (s *InvitationsService) CheckRevoke(ctx context.Context, actor auth.Principal, id string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	inv, err := s.Invitations.ByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := inv.Usable(s.Now()); err != nil {
+		return &domain.ValidationError{Field: "invitation", Code: "invitation_not_pending"}
+	}
+	return nil
+}
+
 // Create issues an invitation (Owner only) and returns the plaintext token once.
 func (s *InvitationsService) Create(ctx context.Context, actor auth.Principal, projectID, role string, ttlHours int) (InvitationView, string, error) {
 	if err := ownerOnly(actor); err != nil {

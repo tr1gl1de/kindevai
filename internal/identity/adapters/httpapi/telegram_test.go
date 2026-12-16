@@ -169,7 +169,8 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	tgHTTP.Register(mux)
 	e.tgHTTP = tgHTTP
 	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
-	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
+	invitationsHTTP := &InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}
+	invitationsHTTP.Register(mux)
 	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
 	accountsHTTP.Register(mux)
 	e.accounts = accountsHTTP
@@ -184,6 +185,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
 	accounts.GrantRevoker = sqlite.NewStepUpRepository(d)   // KIN-440 a password change revokes the user's grants
 	tg.StepUp, tgHTTP.StepUp = e.stepUp, stepUp             // KIN-173 website link of a passwordless account
+	invitationsHTTP.StepUp = stepUp                         // KIN-452 creating and revoking invitations
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	// KIN-440: sensitive-tier test actions share one reusable grant.
@@ -513,6 +515,7 @@ func TestUnlinkRevokesTelegramSessions(t *testing.T) {
 	e.configure(t)
 	web := e.link(t, "alice", 42, "Ann")
 	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code != 204 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}
@@ -569,6 +572,9 @@ func TestUnlinkLeavingPasskeysOnlyNeedsTwo(t *testing.T) {
 			t.Fatal(err)
 		}
 		tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+		if tc.code != 409 { // KIN-452: unlinking asks for a step-up, confirmed in Telegram by a passwordless account
+			e.telegramGrant(t, tg, 42, TelegramUnlinkScope)
+		}
 		r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
 		r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
 		rec := httptest.NewRecorder()
@@ -628,6 +634,7 @@ func TestInvitationAcceptedInMiniAppLinksTelegram(t *testing.T) {
 	e.configure(t)
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
 	invite := func() string {
+		stepUpWith(t, e.h, owner, InvitationCreateScope("p1"))
 		rec := doCall(t, e.h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: owner})
 		if rec.Code != 201 {
 			t.Fatalf("invite = %d %s", rec.Code, rec.Body)
@@ -685,5 +692,19 @@ func TestTelegramSignInRacingUnlinkOpensNoSession(t *testing.T) {
 	wantError(t, e.miniAppLogin(t, 777, "Alice"), 401, "telegram_not_linked")
 	if n := countRows(t, e.db, "SELECT count(*) FROM user_sessions WHERE user_id = 'u-alice' AND via = 'telegram'"); n != 0 {
 		t.Fatalf("%d Telegram sessions opened after the link was removed", n)
+	}
+}
+
+// telegramGrant confirms scope in Telegram (account tgID) for the Mini App session tg.
+func (e *tgEnv) telegramGrant(t *testing.T, tg string, tgID int64, scope string) {
+	t.Helper()
+	rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/step-up", headers: map[string]string{"Cookie": TelegramSessionCookie + "=" + tg},
+		body: `{"method":"telegram","scope":"` + scope + `"}`})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("telegram step-up %s = %d %s", scope, rec.Code, rec.Body)
+	}
+	id, _ := decode(t, rec)["id"].(string)
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), tgID, domain.StepUpCallbackData(id, true)); err != nil {
+		t.Fatal(err)
 	}
 }

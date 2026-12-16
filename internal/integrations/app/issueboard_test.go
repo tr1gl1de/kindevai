@@ -38,6 +38,7 @@ func (e *boardEnv) UseYouTrack(_ context.Context, _ auth.Principal, projectID st
 	delete(e.local, projectID)
 	return nil
 }
+func (e *boardEnv) CheckUseYouTrack(context.Context, auth.Principal, string) error { return nil }
 
 func ytStates(names ...string) []youtracktest.State {
 	out := make([]youtracktest.State, len(names))

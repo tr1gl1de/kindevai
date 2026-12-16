@@ -445,12 +445,24 @@ func (h *Handler) bind(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := h.Service.BindYouTrackProject(r.Context(), p, r.PathValue("id"), req.ShortName, req.BoardAccess)
+	id := r.PathValue("id")
+	l, err := h.Service.CheckBindYouTrackProject(r.Context(), p, id, req.ShortName, req.BoardAccess) // KIN-452
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, projectView(v))
+	scope := YouTrackBindScope(id)
+	if l == app.BindOpensBoard {
+		scope = BoardAccessScope(id)
+	}
+	confirmIf(w, r, h.StepUp, l != app.BindNothing, scope, func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.BindYouTrackProject(r.Context(), p, id, req.ShortName, req.BoardAccess)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, projectView(v))
+	})
 }
 
 func (h *Handler) addRepo(w http.ResponseWriter, r *http.Request) {

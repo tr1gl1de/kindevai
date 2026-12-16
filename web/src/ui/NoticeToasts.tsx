@@ -2,7 +2,7 @@ import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { DURATION } from "./motion/motion";
-import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./notify";
+import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
 
 /**
  * The notices of one place, on Radix Toast (MIT). Loaded apart from the app's first visit (the bundle budget): the

@@ -58,3 +58,21 @@ func TestRecoveryChallengeBinding(t *testing.T) {
 		t.Fatal("binding is not stable for one link")
 	}
 }
+
+// KIN-443 review: the keep-passkeys choice made at begin is bound into the challenge and checked at finish.
+func TestRecoveryPasskeyChoice(t *testing.T) {
+	t.Parallel()
+	keep, revoke := RecoveryChoiceTag(true), RecoveryChoiceTag(false)
+	if keep == revoke || keep == "" || revoke == "" {
+		t.Fatalf("scopes %q / %q must differ and be non-empty", keep, revoke)
+	}
+	if err := CheckRecoveryChoice(keep, true); err != nil {
+		t.Fatalf("same choice = %v", err)
+	}
+	if err := CheckRecoveryChoice(keep, false); !errors.Is(err, ErrRecoveryChoiceChanged) {
+		t.Fatalf("changed choice = %v, want ErrRecoveryChoiceChanged", err)
+	}
+	if err := CheckRecoveryChoice("", false); !errors.Is(err, ErrRecoveryChoiceChanged) {
+		t.Fatalf("challenge without a recovery choice = %v, want ErrRecoveryChoiceChanged", err)
+	}
+}

@@ -36,7 +36,7 @@ function useFragmentToken(): string {
 /**
  * Public page behind the link printed by `ai-platform recover-owner` on the host (KIN-149): the holder sets a new
  * Owner password, revokes the passkeys and unlinks the Telegram account unless kept (KIN-196), and is signed in; every other session of the Owner ends.
- * A passwordless (passkey-only) Owner may enrol a new passkey instead of setting a password (KIN-443).
+ * The Owner may enrol a new passkey instead of setting a password; any current password is then removed (KIN-443).
  */
 export function RecoverPage() {
   const { t, i18n } = useTranslation();
@@ -121,6 +121,7 @@ export function RecoverPage() {
             {t("recover.doneTitle")}
           </h2>
           <p>{t(method === "passkey" ? "recover.doneTextPasskey" : "recover.doneText")}</p>
+          {method === "passkey" && (!keepPasskeys || passkeys.length === 0) && <p className="warning">{t("recover.doneOnePasskey")}</p>}
           <p>{t("recover.doneReview")}</p>
           <div className="form-actions">
             <Button variant="primary" onClick={() => navigate("/audit/review", { replace: true })}>
@@ -135,7 +136,7 @@ export function RecoverPage() {
       {preview.data && !done && (
         <>
           <p>
-            {t(preview.data.hasPassword === false ? "recover.introPasswordless" : "recover.intro", {
+            {t(canPasskey ? "recover.introChoice" : "recover.intro", {
               login: preview.data.login,
               date: formatDateTime(preview.data.expiresAt, i18n.language),
             })}
@@ -226,6 +227,7 @@ export function RecoverPage() {
                 </Checkbox>
               </FieldGroup>
             )}
+            {method === "passkey" && preview.data.hasPassword && <p className="warning">{t("recover.passwordRemovedNotice")}</p>}
             <div className="form-actions">
               <Button type="submit" variant="primary" loading={recover.isPending || recoverPasskey.isPending} loadingText={t("form.submitting")}>
                 {t(method === "passkey" ? "recover.submitPasskey" : "recover.submit")}

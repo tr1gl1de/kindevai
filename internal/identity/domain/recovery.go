@@ -16,9 +16,9 @@ var (
 	ErrRecoveryUsed    = errors.New("recovery link already used")
 	ErrRecoveryRevoked = errors.New("recovery link replaced by a newer one")
 	ErrRecoveryExpired = errors.New("recovery link expired")
-	// ErrRecoveryPasswordRequired: the Owner still has a password, so recovery must replace it; enrolling a passkey
-	// instead is for passwordless (passkey-only) Owners (KIN-443), else a leaked password would survive recovery.
-	ErrRecoveryPasswordRequired = errors.New("the Owner has a password: recovery sets a new one")
+	// ErrRecoveryChoiceChanged: a passkey recovery finished with another keep-passkeys choice than the one its
+	// challenge was issued for (KIN-443).
+	ErrRecoveryChoiceChanged = errors.New("the recovery choices changed since the passkey registration started")
 )
 
 // RecoveryTTL is how long an Owner recovery link works.
@@ -63,6 +63,24 @@ func HashRecoveryToken(plain string) []byte {
 func RecoveryChallengeBinding(plain string) []byte {
 	h := sha256.Sum256([]byte("kindevai/owner-recovery/passkey\x00" + plain))
 	return h[:]
+}
+
+// RecoveryChoiceTag is stored in the scope column of a recovery passkey challenge (it is not a step-up scope): the
+// keep-passkeys choice made when the registration began, so the finish cannot change it (the creation options
+// excluded the kept passkeys).
+func RecoveryChoiceTag(keepPasskeys bool) string {
+	if keepPasskeys {
+		return "recovery-keep-passkeys"
+	}
+	return "recovery-revoke-passkeys"
+}
+
+// CheckRecoveryChoice returns ErrRecoveryChoiceChanged unless the challenge scope records keepPasskeys.
+func CheckRecoveryChoice(challengeScope string, keepPasskeys bool) error {
+	if challengeScope != RecoveryChoiceTag(keepPasskeys) {
+		return ErrRecoveryChoiceChanged
+	}
+	return nil
 }
 
 // Usable returns nil while the token may be used at now. Used and revoked win over expired.

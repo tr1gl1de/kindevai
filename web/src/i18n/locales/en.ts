@@ -474,7 +474,7 @@ export const en = {
     recovery_revoked: "A newer recovery link replaced this one. Use the latest link.",
     recovery_expired: "This recovery link has expired (links work for 15 minutes). Run ai-platform recover-owner on the server for a new one.",
     // KIN-443: a passwordless Owner may enrol a new passkey instead of setting a password
-    introPasswordless: "This one-time link restores the Owner account {{login}}. Add a new passkey or choose a password: every session of this account ends and you are signed in here. The link works until {{date}}.",
+    introChoice: "This one-time link restores the Owner account {{login}}. Add a new passkey or choose a password: every session of this account ends and you are signed in here. The link works until {{date}}.",
     methodLegend: "How will you sign in from now on?",
     methodPasskey: "Add a new passkey",
     methodPasskeyHint: "Use this device's fingerprint, face or screen lock. No password is set.",
@@ -483,8 +483,10 @@ export const en = {
     passkeyNameHint: "For example, the name of this device. Up to 64 characters.",
     submitPasskey: "Add passkey and restore access",
     passkeyCancelled: "The passkey was not created. Try again, or set a password instead.",
-    doneTextPasskey: "The new passkey is added and you are signed in. Add a second passkey or set a password, so losing this device does not lock you out.",
-    recovery_password_required: "This Owner account has a password, so recovery sets a new one.",
+    doneTextPasskey: "The new passkey is added and you are signed in.",
+    recovery_choice_changed: "The choices changed after the passkey registration started. Try again.",
+    passwordRemovedNotice: "Your current password will be removed: from now on you sign in with passkeys only. You can set a password again later in Security.",
+    doneOnePasskey: "This passkey is now your only way to sign in. Add a second passkey or set a password in Security, so losing this device does not lock you out.",
   },
   telegram: {
     sectionTitle: "Telegram",

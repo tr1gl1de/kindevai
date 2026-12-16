@@ -75,8 +75,8 @@ type RecoveryPreviewView struct {
 	Passkeys  []PasskeyView `json:"passkeys"`
 	// Telegram is the linked Telegram account (null without one).
 	Telegram *RecoveryTelegramView `json:"telegram"`
-	// HasPassword: recovery must set a new password. PasskeyEnrolment: this passwordless Owner may enrol a new
-	// passkey instead (wired, and passkeys work at this address) (KIN-443).
+	// HasPassword: the Owner has a password (a passkey recovery clears it). PasskeyEnrolment: the Owner may enrol a
+	// new passkey instead of setting a password (wired, and passkeys work at this address) (KIN-443).
 	HasPassword      bool `json:"hasPassword"`
 	PasskeyEnrolment bool `json:"passkeyEnrolment"`
 }
@@ -111,8 +111,8 @@ func (h *RecoveryHandler) fail(w http.ResponseWriter, err error) {
 		gone("recovery_expired", "recovery link expired")
 	case errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: ve.Code, Field: ve.Field})
-	case errors.Is(err, domain.ErrRecoveryPasswordRequired): // KIN-443
-		httpx.WriteError(w, http.StatusConflict, "recovery_password_required", "this Owner has a password: set a new one")
+	case errors.Is(err, domain.ErrRecoveryChoiceChanged): // KIN-443
+		httpx.WriteError(w, http.StatusConflict, "recovery_choice_changed", "the choices changed since the passkey registration started; start again")
 	case errors.As(err, &ue):
 		httpx.WriteJSON(w, http.StatusConflict, unavailableBody{Error: "passkeys_unavailable",
 			Message: "passkeys are not available at this address", Reason: ue.Reason})
@@ -161,7 +161,7 @@ func (h *RecoveryHandler) preview(w http.ResponseWriter, r *http.Request) {
 		out.Telegram = &RecoveryTelegramView{ID: tg.TelegramID, Username: tg.Username, LinkedAt: tg.LinkedAt}
 	}
 	out.HasPassword = p.HasPassword
-	if _, rpErr := h.relyingParty(r); rpErr == nil && !p.HasPassword && h.Service.CanEnrolPasskey() {
+	if _, rpErr := h.relyingParty(r); rpErr == nil && h.Service.CanEnrolPasskey() {
 		out.PasskeyEnrolment = true
 	}
 	w.Header().Set("Cache-Control", "no-store")

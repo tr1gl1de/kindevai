@@ -159,8 +159,8 @@ audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegr
 linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`.
 
-An Owner without a password (passkey-only sign-in) can instead add a new passkey on the recovery page; no password
-is set then. An Owner who has a password always sets a new one. Passkey-only sign-in is opt-in: **Security → Use
+Instead of a new password you can add a new passkey on the recovery page; any current password is then removed in
+the same step, so a leaked password never survives recovery. Passkey-only sign-in is opt-in: **Security → Use
 passkeys only** removes the password once the account has at least two passkeys, and the server refuses removing
 a passkey that would leave fewer than two. A password can be set again at any time after a step-up confirmation.
 

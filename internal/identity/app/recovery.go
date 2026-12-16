@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"time"
 
@@ -176,8 +177,8 @@ type RecoveryPreview struct {
 	ExpiresAt time.Time
 	Passkeys  []PasskeyInfo
 	Telegram  *domain.TelegramIdentity // the linked Telegram account, removed on completion unless kept
-	// HasPassword: the Owner has a password, so recovery must set a new one; a passwordless Owner may enrol a
-	// passkey instead (KIN-443).
+	// HasPassword: the Owner has a password; recovery replaces it, or clears it when a passkey is enrolled instead
+	// (KIN-443).
 	HasPassword bool
 }
 
@@ -281,19 +282,19 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 	if err != nil {
 		return "", domain.User{}, fmt.Errorf("hashing password: %w", err)
 	}
-	return s.finish(ctx, token, opts, client, recoveryByPassword, func(ctx context.Context, u domain.User) error {
+	return s.finish(ctx, token, opts, client, recoveryByPassword, func(ctx context.Context, u domain.User) (map[string]string, error) {
 		if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
-			return fmt.Errorf("updating password: %w", err)
+			return nil, fmt.Errorf("updating password: %w", err)
 		}
-		return nil
+		return nil, nil
 	})
 }
 
 // finish spends the token in one transaction: setCredential gives the Owner their new way in (after the old
 // passkeys are removed unless kept), then every session and step-up grant ends, a new session opens, the alert
-// is queued and auth.owner_recovered records method.
+// is queued and auth.owner_recovered records method and the details setCredential returns.
 func (s *RecoveryService) finish(ctx context.Context, token string, opts RecoveryOptions, client, method string,
-	setCredential func(ctx context.Context, u domain.User) error) (string, domain.User, error) {
+	setCredential func(ctx context.Context, u domain.User) (map[string]string, error)) (string, domain.User, error) {
 	var u domain.User
 	now := s.Now()
 	plain, sess, err := domain.NewSession(s.Rand, "", now)
@@ -332,7 +333,8 @@ func (s *RecoveryService) finish(ctx context.Context, token string, opts Recover
 				return fmt.Errorf("revoking passkeys: %w", err)
 			}
 		}
-		if err := setCredential(ctx, u); err != nil {
+		extra, err := setCredential(ctx, u)
+		if err != nil {
 			return err
 		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
@@ -354,6 +356,7 @@ func (s *RecoveryService) finish(ctx context.Context, token string, opts Recover
 		if tgID != "" {
 			details["telegramId"] = tgID
 		}
+		maps.Copy(details, extra)
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.User(u.ID, string(u.Login)), Kind: KindOwnerRecovered,
 			Subject: userSubject(u.ID), Details: details})
 	})

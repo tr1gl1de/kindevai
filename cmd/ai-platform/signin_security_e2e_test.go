@@ -950,7 +950,7 @@ func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	// Login CSRF: a cross-site page cannot post a sign-in (e.g. an attacker's Telegram result or recovery link) into
 	// the victim's browser through any method.
 	for _, path := range []string{"/api/auth/login", "/api/auth/passkeys/login/finish", "/api/auth/telegram-web/login",
-		"/api/telegram/login", "/api/auth/recover"} {
+		"/api/telegram/login", "/api/auth/recover", "/api/auth/recover/passkey/begin", "/api/auth/recover/passkey/finish"} {
 		for _, h := range []map[string]string{
 			{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
 			{"Origin": "https://evil.example"}, // a browser without Fetch Metadata

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
@@ -179,8 +180,9 @@ func TestOwnerRecoveryWithPasskeyCanKeepOldPasskeys(t *testing.T) {
 	}
 }
 
-// An Owner who still has a password must replace it: a leaked password must not survive recovery.
-func TestOwnerRecoveryWithPasskeyRefusedWhileAPasswordExists(t *testing.T) {
+// Owner decision (KIN-443 review): an Owner who has a password may recover with a passkey too; the password is
+// cleared in the same transaction, so a possibly leaked password never survives recovery.
+func TestOwnerRecoveryWithPasskeyClearsThePassword(t *testing.T) {
 	t.Parallel()
 	e := passkeyStack(t, pkOrigin)
 	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET platform_role = 'owner' WHERE id = 'u-alice'"); err != nil {
@@ -191,13 +193,88 @@ func TestOwnerRecoveryWithPasskeyRefusedWhileAPasswordExists(t *testing.T) {
 		t.Fatal(err)
 	}
 	prev := decode(t, e.call(t, "POST", "/api/auth/recover/preview", "", map[string]string{"token": token}))
-	if prev["hasPassword"] != true || prev["passkeyEnrolment"] != false {
-		t.Fatalf("preview = %v", prev)
+	if prev["hasPassword"] != true || prev["passkeyEnrolment"] != true {
+		t.Fatalf("preview = %v, want passkey enrolment offered to an Owner with a password", prev)
+	}
+	id, opts := e.recoverBegin(t, token, false)
+	rec := e.call(t, "POST", "/api/auth/recover/passkey/finish", "", RecoverPasskeyFinishRequest{Token: token,
+		ChallengeID: id, Name: "new", Credential: newAuthenticator(t).create(t, opts)})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("recover finish = %d %s", rec.Code, rec.Body)
+	}
+	wantError(t, e.call(t, "POST", "/api/auth/login", "", map[string]string{"login": "alice", "password": pkPass}),
+		http.StatusUnauthorized, "invalid_credentials")
+	details := e.stepUpAudit(t, "auth.owner_recovered")
+	if len(details) != 1 || !strings.Contains(details[0], `"passwordRemoved":"true"`) {
+		t.Fatalf("owner_recovered audit = %v, want passwordRemoved", details)
+	}
+}
+
+// The keep-passkeys choice is bound into the challenge at begin: a finish with another choice is refused (409) and
+// the link stays unspent.
+func TestOwnerRecoveryPasskeyChoiceIsBoundAtBegin(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	_, token := e.passkeyOnlyOwner(t)
+	id, opts := e.recoverBegin(t, token, false)
+	wantError(t, e.call(t, "POST", "/api/auth/recover/passkey/finish", "", RecoverPasskeyFinishRequest{Token: token,
+		ChallengeID: id, Credential: newAuthenticator(t).create(t, opts), KeepPasskeys: true}),
+		http.StatusConflict, "recovery_choice_changed")
+	if n := countRows(t, e.db, "SELECT count(*) FROM owner_recovery_tokens WHERE consumed_at IS NOT NULL"); n != 0 {
+		t.Fatalf("spent links = %d after a changed choice", n)
+	}
+	if n := countRows(t, e.db, "SELECT count(*) FROM webauthn_credentials WHERE user_id = 'u-alice'"); n != 1 {
+		t.Fatalf("passkeys = %d, want the old one untouched", n)
+	}
+}
+
+// Without passkey enrolment wired, the recovery passkey routes answer 409 passkeys_unavailable, never 500.
+func TestOwnerRecoveryPasskeyUnwiredIsUnavailable(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	_, token := e.passkeyOnlyOwner(t)
+	e.recovery.Enrolment = nil
+	if prev := decode(t, e.call(t, "POST", "/api/auth/recover/preview", "", map[string]string{"token": token})); prev["passkeyEnrolment"] != false {
+		t.Fatalf("preview = %v, want no passkey enrolment", prev)
 	}
 	wantError(t, e.call(t, "POST", "/api/auth/recover/passkey/begin", "", map[string]any{"token": token}),
-		http.StatusConflict, "recovery_password_required")
+		http.StatusConflict, "passkeys_unavailable")
 	wantError(t, e.call(t, "POST", "/api/auth/recover/passkey/finish", "", map[string]any{"token": token,
-		"challengeId": "x", "credential": json.RawMessage(`{}`)}), http.StatusConflict, "recovery_password_required")
+		"challengeId": "x", "credential": json.RawMessage(`{}`)}), http.StatusConflict, "passkeys_unavailable")
+}
+
+// Two removals at once on a passkey-only account with three passkeys: exactly one wins, the other is refused, and
+// two passkeys remain (with two, either removal alone is refused).
+func TestPasskeyOnlyConcurrentRemovalsKeepTwo(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	a, b := e.register(t, alice, "a"), e.register(t, alice, "b")
+	e.register(t, alice, "c")
+	if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	codes := make([]*httptest.ResponseRecorder, 2)
+	start := make(chan struct{})
+	for i, id := range []string{a, b} {
+		wg.Go(func() { <-start; codes[i] = e.call(t, "DELETE", "/api/auth/passkeys/"+id, alice, nil) })
+	}
+	close(start)
+	wg.Wait()
+	ok := 0
+	for _, r := range codes {
+		switch {
+		case r.Code == http.StatusNoContent:
+			ok++
+		case r.Code == http.StatusConflict && decode(t, r)["error"] == "passkey_only_needs_two":
+		default:
+			t.Fatalf("concurrent removal = %d %s", r.Code, r.Body)
+		}
+	}
+	if l := e.list(t, alice); ok != 1 || len(l.Passkeys) != 2 {
+		t.Fatalf("removals succeeded %d, passkeys left %d; want 1 and 2", ok, len(l.Passkeys))
+	}
 }
 
 // The registration challenge is bound to the link: another link (or a session) cannot finish it, and a refused

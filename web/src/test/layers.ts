@@ -97,6 +97,8 @@ export const HELPERS = [
   "useWidth",
   "useTabRow",
   "useUrlParams",
+  "NoticeToasts", // the lazy half of notify
+  "noticeRules",
   "overlayHost",
   "motion/PageMotion",
   "motion/motion",

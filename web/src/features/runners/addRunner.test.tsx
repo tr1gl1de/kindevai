@@ -75,7 +75,7 @@ describe("add machine", () => {
     // The result of copying is announced inside the modal: the rest of the page is inert.
     const write = vi.spyOn(navigator.clipboard, "writeText");
     await user.click(within(dialog).getByRole("button", { name: "Copy command" }));
-    await waitFor(() => expect(within(dialog.parentElement!).getAllByRole("status").some((s) => s.textContent === "Copied to the clipboard.")).toBe(true));
+    await waitFor(() => expect(within(dialog.parentElement!).getAllByRole("status").some((s) => s.textContent?.endsWith("Copied to the clipboard."))).toBe(true));
     expect(write).toHaveBeenLastCalledWith(command(dialog));
     await user.click(within(dialog).getByRole("button", { name: "Copy token" }));
     await waitFor(() => expect(write).toHaveBeenLastCalledWith("secret-token-1"));

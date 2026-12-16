@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -24,7 +25,9 @@ const (
 // IntakeHandler serves the YouTrack intake (KIN-27): the Owner's settings under /api/integrations/youtrack/...,
 // the members' view and "run by issue ID" under /api/projects/{id}/youtrack and the public webhook.
 type IntakeHandler struct {
-	Intake         *app.Intake
+	Intake *app.Intake
+	// StepUp guards setting and removing the webhook secret (KIN-441); nil: refused.
+	StepUp         StepUpFunc
 	WebhookLimiter *ratelimit.Limiter // webhook calls per client address; nil = unlimited
 	RunLimiter     *ratelimit.Limiter // runs by ID per user; nil = unlimited
 	Logger         *slog.Logger
@@ -218,11 +221,23 @@ func (h *IntakeHandler) putWebhook(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, &domain.ValidationError{Field: "webhookSecret", Code: "webhook_secret_range"})
 		return
 	}
-	if err := h.Intake.SetWebhookSecret(r.Context(), p, req.Secret); err != nil {
+	h.setWebhookSecret(w, r, p, req.Secret, h.settings)
+}
+
+// setWebhookSecret sets (or with "" removes) the webhook secret after a fresh step-up (KIN-441); a refusal comes
+// before it, so it never uses up a grant.
+func (h *IntakeHandler) setWebhookSecret(w http.ResponseWriter, r *http.Request, p auth.Principal, secret string, done http.HandlerFunc) {
+	if err := h.Intake.CheckWebhookSecret(p, secret); err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.settings(w, r)
+	confirm(w, r, h.StepUp, YouTrackWebhookSecretScope, func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Intake.SetWebhookSecret(r.Context(), p, secret); err != nil {
+			h.fail(w, err)
+			return
+		}
+		done(w, r)
+	})
 }
 
 func (h *IntakeHandler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
@@ -230,11 +245,7 @@ func (h *IntakeHandler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Intake.SetWebhookSecret(r.Context(), p, ""); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	h.setWebhookSecret(w, r, p, "", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 }
 
 func (h *IntakeHandler) link(w http.ResponseWriter, r *http.Request) {

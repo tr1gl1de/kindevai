@@ -5,6 +5,8 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,6 +17,7 @@ import (
 	approvalshttp "github.com/tr1gl1de/kindevai/internal/approvals/adapters/httpapi"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	ghrunnershttp "github.com/tr1gl1de/kindevai/internal/ghrunners/adapters/httpapi"
+	identityhttp "github.com/tr1gl1de/kindevai/internal/identity/adapters/httpapi"
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
@@ -23,6 +26,7 @@ import (
 	provhttp "github.com/tr1gl1de/kindevai/internal/provisioning/adapters/httpapi"
 	runnershttp "github.com/tr1gl1de/kindevai/internal/runners/adapters/httpapi"
 	terminalhttp "github.com/tr1gl1de/kindevai/internal/runners/terminal/adapters/httpapi"
+	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
 )
 
 // KIN-440: every step-up scope a guarded endpoint asks for is registered in the identity policy with the tier the
@@ -57,6 +61,30 @@ func TestEveryStepUpScopeIsRegistered(t *testing.T) {
 		app.ScopeTelegramLink:                              identity.TierDangerous,
 		approvalshttp.AutonomyScope(id):                    identity.TierSensitive,
 		approvalshttp.TaskAutonomyScope(id):                identity.TierSensitive,
+		// KIN-441: the remaining sensitive endpoints.
+		approvalshttp.ApprovalScope(id, strings.Repeat("a", 64)):   identity.TierSensitive,
+		runnershttp.EnrollmentTokenScope:                           identity.TierDangerous,
+		runnershttp.EnrollmentTokenRevokeScope(id):                 identity.TierDangerous,
+		runnershttp.RevokeScope(id):                                identity.TierDangerous,
+		integrationshttp.YouTrackSecretScope:                       identity.TierDangerous,
+		integrationshttp.YouTrackWebhookSecretScope:                identity.TierDangerous,
+		integrationshttp.GitHubSecretScope:                         identity.TierDangerous,
+		integrationshttp.RemoveScope("youtrack"):                   identity.TierDangerous,
+		integrationshttp.RemoveScope("github"):                     identity.TierDangerous,
+		integrationshttp.RepositoryRemoveScope(id, id):             identity.TierDangerous,
+		identityhttp.UserCreateScope:                               identity.TierDangerous,
+		identityhttp.UserDisableScope(withID(id)):                  identity.TierDangerous,
+		identityhttp.UserEnableScope(withID(id)):                   identity.TierDangerous,
+		identityhttp.UserPasswordResetScope(withID(id)):            identity.TierDangerous,
+		identityhttp.TelegramBotScope:                              identity.TierDangerous,
+		projectshttp.MemberRoleScope(id, "alice"):                  identity.TierDangerous,
+		approvalshttp.ApprovalL3Scope(id, strings.Repeat("a", 64)): identity.TierDangerous,
+		approvalshttp.RiskPolicyScope(id):                          identity.TierSensitive,
+		workflowhttp.MergeWithoutCIScope(id):                       identity.TierSensitive,
+		runnershttp.ApproveScope(id):                               identity.TierDangerous,
+		runnershttp.ProjectsScope(id):                              identity.TierDangerous,
+		integrationshttp.RepositoryAddScope(id):                    identity.TierDangerous,
+		integrationshttp.RepositoryUpdateScope(id, id):             identity.TierDangerous,
 	} {
 		sc, err := identity.NewStepUpScope(scope)
 		if err != nil {
@@ -67,6 +95,13 @@ func TestEveryStepUpScopeIsRegistered(t *testing.T) {
 			t.Errorf("scope %q tier = %q, want %q", scope, sc.Tier(), want)
 		}
 	}
+}
+
+// withID is a request whose path value "id" is id.
+func withID(id string) *http.Request {
+	r := httptest.NewRequest(http.MethodPost, "/", nil)
+	r.SetPathValue("id", id)
+	return r
 }
 
 // scopeLiteral is the "<action>:" start of a step-up scope string literal.
@@ -157,7 +192,7 @@ func stepUpScopeActions(t *testing.T, root string) map[string]string {
 func TestEveryStepUpScopeInTheSourcesIsRegistered(t *testing.T) {
 	t.Parallel()
 	found := stepUpScopeActions(t, filepath.Join("..", "..", "internal"))
-	if len(found) < 20 { // guards the walker itself: today there are 25 actions
+	if len(found) < 20 { // guards the walker itself: today there are 43 actions
 		t.Fatalf("found only %d step-up scope actions: %v", len(found), found)
 	}
 	for action, where := range found {

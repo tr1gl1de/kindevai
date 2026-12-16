@@ -51,6 +51,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	_, body := owner("POST", "/api/projects", `{"name":"Web","slug":"web"}`)
 	var project struct{ ID string }
 	_ = json.Unmarshal([]byte(body), &project)
+	ownerStepUp(t, client, base, "enrollment_token:create") // KIN-441
 	_, body = owner("POST", "/api/runners/enrollment-tokens", "")
 	var created struct{ Token string }
 	_ = json.Unmarshal([]byte(body), &created)
@@ -61,6 +62,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &reg); code != 201 || err != nil {
 		t.Fatalf("enroll = %d %s", code, body)
 	}
+	ownerStepUp(t, client, base, "runner_approve:"+reg.RunnerID) // KIN-441
 	if code, body := owner("POST", "/api/runners/"+reg.RunnerID+"/approve", `{"projectIds":["`+project.ID+`"]}`); code != 200 {
 		t.Fatalf("approve = %d %s", code, body)
 	}

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { fetchConfirmed } from "./support/stepUp";
 
 // KIN-329: an agent reads the project's other private repositories while the Owner allows it. Panel, runner and git are real;
 // GitHub, which checks every token, and Claude Code are fakes. The agent then tries what it must not be able to do: change
@@ -106,7 +107,7 @@ interface ReadAccess {
 
 test("an agent reads the project's other repositories and can do nothing else with them", async ({ page }) => {
   test.setTimeout(240_000);
-  const fetch = (method: string, at: string, data?: unknown) => page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+  const fetch = (method: string, at: string, data?: unknown) => fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
     const res = await fetch(method, at, data);
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);

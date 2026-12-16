@@ -57,10 +57,11 @@ func (h *AccountsHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/password", h.changePassword)
 	mux.HandleFunc("DELETE /api/auth/password", h.removePassword)
 	mux.HandleFunc("GET /api/users", h.list)
-	mux.HandleFunc("POST /api/users", h.create)
-	mux.HandleFunc("POST /api/users/{id}/disable", h.setDisabled(true))
-	mux.HandleFunc("POST /api/users/{id}/enable", h.setDisabled(false))
-	mux.HandleFunc("POST /api/users/{id}/reset-password", h.resetPassword)
+	// KIN-441: creating, disabling, enabling an account and resetting its password need a fresh step-up.
+	mux.HandleFunc("POST /api/users", h.createGuarded)
+	mux.HandleFunc("POST /api/users/{id}/disable", h.guarded(UserDisableScope, h.checkAccount, h.setDisabled(true)))
+	mux.HandleFunc("POST /api/users/{id}/enable", h.guarded(UserEnableScope, h.checkAccount, h.setDisabled(false)))
+	mux.HandleFunc("POST /api/users/{id}/reset-password", h.guarded(UserPasswordResetScope, h.checkAccount, h.resetPassword))
 }
 
 func (h *AccountsHandler) logger() *slog.Logger {
@@ -197,7 +198,9 @@ func (h *AccountsHandler) list(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *AccountsHandler) create(w http.ResponseWriter, r *http.Request) {
+// createGuarded decodes the new account, refuses an invalid or taken login, then creates it after a fresh step-up
+// (KIN-441).
+func (h *AccountsHandler) createGuarded(w http.ResponseWriter, r *http.Request) {
 	p, ok := principal(w, r)
 	if !ok {
 		return
@@ -206,6 +209,14 @@ func (h *AccountsHandler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
+	h.guarded(func(*http.Request) string { return UserCreateScope },
+		func(r *http.Request, p auth.Principal) error {
+			return h.Service.CheckCreateUser(r.Context(), p, in.Login)
+		},
+		func(w http.ResponseWriter, r *http.Request) { h.create(w, r, p, in) })(w, r)
+}
+
+func (h *AccountsHandler) create(w http.ResponseWriter, r *http.Request, p auth.Principal, in CreateUserRequest) {
 	u, temp, err := h.Service.CreateUser(r.Context(), p, in.Login)
 	if err != nil {
 		h.fail(w, err, "")

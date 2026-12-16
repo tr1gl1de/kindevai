@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,13 @@ func (nopDispatch) Cancel(context.Context, string, string, int64, string) error 
 
 func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 	t.Helper()
+	srv, svc, _ := newServerWith(t, func(scope func(*http.Request) string, next http.Handler) http.Handler { return next })
+	return srv, svc
+}
+
+// newServerWith serves the API with the step-up stepUp (KIN-441) and returns its database too.
+func newServerWith(t *testing.T, stepUp StepUpFunc) (*httptest.Server, *app.Service, *sql.DB) {
+	t.Helper()
 	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner', 'owner', 'h', 'owner', 'x')",
@@ -69,7 +77,7 @@ func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 		Runners: pool{}, Dispatcher: nopDispatch{},
 		Access: access{"owner": {"p1": app.RoleOwner}, "member": {"p1": "member"}}}
 	mux := http.NewServeMux()
-	(&Handler{Service: svc}).Register(mux)
+	(&Handler{Service: svc, StepUp: stepUp}).Register(mux)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u := r.Header.Get("X-User"); u != "" {
 			r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: u, Owner: u == "owner"}))
@@ -77,7 +85,7 @@ func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return srv, svc
+	return srv, svc, d
 }
 
 func call(t *testing.T, srv *httptest.Server, user, method, path, body string, out any) int {

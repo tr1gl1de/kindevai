@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/projects/domain"
 )
@@ -16,7 +18,7 @@ import (
 // Handler serves /api/projects.
 type Handler struct {
 	Service *app.Service
-	// StepUp guards turning "members may start agents" on (KIN-384); nil: it is refused.
+	// StepUp guards turning "members may start agents" on (KIN-384) and member changes (KIN-441); nil: refused.
 	StepUp StepUpFunc
 	Logger *slog.Logger
 }
@@ -180,12 +182,36 @@ func (h *Handler) setMember(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	m, err := h.Service.SetMember(r.Context(), a, r.PathValue("id"), r.PathValue("login"), in.Role)
-	if err != nil {
+	id, login := r.PathValue("id"), r.PathValue("login")
+	h.memberChange(w, r, a, id, login, in.Role, true, func(w http.ResponseWriter, r *http.Request) {
+		m, err := h.Service.SetMember(r.Context(), a, id, login, in.Role)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, MemberView(m))
+	})
+}
+
+// MemberRoleScope is the step-up scope of adding, changing or removing login's membership in project projectID
+// (KIN-441): a dangerous, single-use grant for this very member.
+func MemberRoleScope(projectID, login string) string {
+	return "member_role:" + stepupscope.Target(projectID, strings.ToLower(strings.TrimSpace(login)))
+}
+
+// memberChange runs next after a fresh step-up for the member change, if the use case would accept it at all (a
+// refusal comes without a prompt); without a step-up service it refuses (fail closed).
+func (h *Handler) memberChange(w http.ResponseWriter, r *http.Request, a domain.Actor, projectID, login, role string, set bool,
+	next http.HandlerFunc) {
+	if err := h.Service.CheckMemberChange(r.Context(), a, projectID, login, role, set); err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, MemberView(m))
+	if h.StepUp == nil {
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+		return
+	}
+	h.StepUp(func(*http.Request) string { return MemberRoleScope(projectID, login) }, next).ServeHTTP(w, r)
 }
 
 func (h *Handler) removeMember(w http.ResponseWriter, r *http.Request) {
@@ -193,9 +219,12 @@ func (h *Handler) removeMember(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.RemoveMember(r.Context(), a, r.PathValue("id"), r.PathValue("login")); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	id, login := r.PathValue("id"), r.PathValue("login")
+	h.memberChange(w, r, a, id, login, "", false, func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.RemoveMember(r.Context(), a, id, login); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }

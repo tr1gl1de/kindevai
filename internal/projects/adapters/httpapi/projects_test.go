@@ -17,6 +17,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -59,7 +60,24 @@ func stack(t *testing.T) http.Handler {
 // stackWith is stack with its database; log replaces the real audit service when not nil.
 func stackWith(t *testing.T, log func(*sql.DB) app.AuditLog) (http.Handler, *sql.DB) {
 	t.Helper()
-	return stackStepUp(t, log, nil)
+	return stackStepUp(t, log, confirmMemberRole(nil))
+}
+
+// confirmMemberRole is a fake step-up that confirms every member change (KIN-441) and hands other scopes to other,
+// or refuses them when other is nil.
+func confirmMemberRole(other StepUpFunc) StepUpFunc {
+	return func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasPrefix(scope(r), "member_role:"):
+				next.ServeHTTP(w, r)
+			case other != nil:
+				other(scope, next).ServeHTTP(w, r)
+			default:
+				httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "step_up_required", "scope": scope(r)})
+			}
+		})
+	}
 }
 
 // stackStepUp is stackWith with a step-up service.

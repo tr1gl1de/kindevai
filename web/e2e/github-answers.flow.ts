@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub } from "./support/firstRun";
+import { fetchConfirmed } from "./support/stepUp";
 
 // KIN-362: repositories as people have them, in the setup guide and on the project's page. The panel is the real binary; GitHub
 // answers as the real one does (support/firstRun.ts): private and Free, master renamed to main, a renamed repository, an
@@ -41,7 +42,7 @@ for (const lang of ["en", "ru"] as const) {
     test.setTimeout(180_000);
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key!, value!), ["kindevai.locale", lang]);
     const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
-      const res = await page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+      const res = await fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
       expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
       return (res.status() === 204 ? undefined : await res.json()) as T;
     };
@@ -109,7 +110,7 @@ for (const lang of ["en", "ru"] as const) {
   test(`an empty repository in the setup guide: ${lang}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key!, value!), ["kindevai.locale", lang]);
-    const post = (at: string, data?: unknown, method = "POST") => page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+    const post = (at: string, data?: unknown, method = "POST") => fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
     const main = page.getByRole("main");
     await post("/api/setup", { token: panel.setupToken(), login: "maria", password: PASSWORD, platformName: "Acme" });
     await post("/api/auth/login", { login: "maria", password: PASSWORD });

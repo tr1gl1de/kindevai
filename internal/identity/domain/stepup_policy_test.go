@@ -46,6 +46,16 @@ func TestStepUpRegistryOwnerDefaults(t *testing.T) {
 		"ghrunners_public_dind": domain.TierDangerous, "ghrunner_public_dind": domain.TierDangerous,
 		"passkey": domain.TierDangerous, "github_app": domain.TierDangerous,
 		"autonomy": domain.TierSensitive, "autonomy_task": domain.TierSensitive, "approval": domain.TierSensitive,
+		// KIN-441: tokens, secrets, runner revoke and user/role changes stay single use.
+		"enrollment_token": domain.TierDangerous, "enrollment_token_revoke": domain.TierDangerous,
+		"runner_revoke": domain.TierDangerous, "repository_remove": domain.TierDangerous,
+		"integration_remove": domain.TierDangerous, "integration_secret": domain.TierDangerous,
+		"user_create": domain.TierDangerous, "user_disable": domain.TierDangerous, "user_enable": domain.TierDangerous,
+		"user_password_reset": domain.TierDangerous, "member_role": domain.TierDangerous,
+		"approval_critical": domain.TierDangerous, "runner_approve": domain.TierDangerous,
+		"runner_projects": domain.TierDangerous, "repository_add": domain.TierDangerous,
+		"repository_update": domain.TierDangerous, "risk_policy": domain.TierSensitive,
+		"merge_without_ci": domain.TierSensitive,
 	} {
 		if got, _ := domain.StepUpActionTier(action); got != want {
 			t.Errorf("%s tier = %q, want %q", action, got, want)
@@ -121,6 +131,7 @@ func TestStepUpRegistryFamilies(t *testing.T) {
 	t.Parallel()
 	for scope, want := range map[domain.StepUpScope]string{
 		"autonomy:p1": "autonomy", "autonomy_task:t1": "autonomy", "approval:a1": "approval", "terminal:r1": "terminal",
+		"risk_policy:p1": "autonomy", "merge_without_ci:t1": "autonomy", "approval_critical:a1.h": "approval_critical",
 	} {
 		if got := scope.Family(); got != want {
 			t.Errorf("%s family = %q, want %q", scope, got, want)
@@ -130,6 +141,34 @@ func TestStepUpRegistryFamilies(t *testing.T) {
 		sc := domain.StepUpScope(a + ":x")
 		if sc.Family() == "" {
 			t.Errorf("action %q has no family", a)
+		}
+	}
+}
+
+// KIN-441 review: an L2 approval grant is reused for the next L2 approval of the session; an L3 approval grant is
+// single use and covers exactly its approval and plan hash, so a replanned or another L3 plan prompts again, and an
+// L2 grant never opens an L3 approval.
+func TestApprovalGrantReuseByRisk(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	sess := []byte("s")
+	grant := func(scope domain.StepUpScope) domain.StepUpGrant {
+		return domain.StepUpGrant{ID: "g", SessionHash: sess, Scope: scope, ExpiresAt: now.Add(5 * time.Minute)}
+	}
+	l2 := grant("approval:A1.h1")
+	if !l2.Covers(sess, "approval:A2.h9", now) || l2.SingleUse() {
+		t.Fatal("an L2 approval grant must cover the next L2 approval")
+	}
+	if l2.Covers(sess, "approval_critical:A1.h1", now) {
+		t.Fatal("an L2 grant opened an L3 approval")
+	}
+	l3 := grant("approval_critical:A1.h1")
+	if !l3.SingleUse() || !l3.Covers(sess, "approval_critical:A1.h1", now) {
+		t.Fatal("an L3 grant must be single use for its own approval")
+	}
+	for _, other := range []domain.StepUpScope{"approval_critical:A1.h2", "approval_critical:A2.h1", "approval:A1.h1"} {
+		if l3.Covers(sess, other, now) {
+			t.Errorf("an L3 grant covered %s", other)
 		}
 	}
 }

@@ -62,6 +62,20 @@ type AccountsService struct {
 	Guard *SignInGuard
 }
 
+// CheckOwner refuses everyone but the Owner. Handlers call it before a step-up (KIN-441), so a user who may not
+// act at all gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
+// CheckAccountChange refuses a change of account userID before a step-up (KIN-441): anyone but the Owner, and an
+// unknown account (domain.ErrNotFound).
+func (s *AccountsService) CheckAccountChange(ctx context.Context, actor auth.Principal, userID string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Accounts.ByID(ctx, userID)
+	return err
+}
+
 func ownerOnly(p auth.Principal) error {
 	if !p.Owner {
 		return domain.ErrForbidden
@@ -69,19 +83,34 @@ func ownerOnly(p auth.Principal) error {
 	return nil
 }
 
-// CreateUser adds an account with a server-generated temporary password, returned once for the Owner to hand over.
-func (s *AccountsService) CreateUser(ctx context.Context, actor auth.Principal, login string) (domain.User, string, error) {
+// CheckCreateUser refuses creating an account before a step-up (KIN-441): not the Owner, an invalid login, a login
+// already taken (domain.ErrLoginTaken). It creates nothing.
+func (s *AccountsService) CheckCreateUser(ctx context.Context, actor auth.Principal, login string) error {
+	_, err := s.newLogin(ctx, actor, login)
+	return err
+}
+
+func (s *AccountsService) newLogin(ctx context.Context, actor auth.Principal, login string) (domain.Login, error) {
 	if err := ownerOnly(actor); err != nil {
-		return domain.User{}, "", err
+		return "", err
 	}
 	l, err := domain.NewLogin(login)
 	if err != nil {
-		return domain.User{}, "", err
+		return "", err
 	}
 	if _, err := s.Accounts.ByLogin(ctx, l); err == nil {
-		return domain.User{}, "", domain.ErrLoginTaken
+		return "", domain.ErrLoginTaken
 	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.User{}, "", fmt.Errorf("checking login: %w", err)
+		return "", fmt.Errorf("checking login: %w", err)
+	}
+	return l, nil
+}
+
+// CreateUser adds an account with a server-generated temporary password, returned once for the Owner to hand over.
+func (s *AccountsService) CreateUser(ctx context.Context, actor auth.Principal, login string) (domain.User, string, error) {
+	l, err := s.newLogin(ctx, actor, login)
+	if err != nil {
+		return domain.User{}, "", err
 	}
 	temp, hash, err := s.temporary(ctx)
 	if err != nil {

@@ -397,13 +397,23 @@ export function BoardView({
     [ownChange, expectMove],
   );
   // KIN-458: the form of a new card belongs to the board, not to its column: a window that turns narrow shows one column,
-  // and the form for a hidden one must stay open (the column's button comes back with it, a new element).
-  const [adding, setAdding] = useState<BoardColumn | null>(null);
+  // and the form for a hidden one must stay open (the column's button comes back with it, a new element). It follows the
+  // board: another project, a poll without its column, a done column or a read-only board close it.
+  const [adding, setAdding] = useState<{ projectId: string; columnId: string } | null>(null);
+  const addingTo =
+    adding && adding.projectId === projectId && editable && !elsewhere
+      ? board.columns.find((c) => c.id === adding.columnId && c.category !== "done")
+      : undefined;
   const addedTo = useRef<string | null>(null);
-  const add = useCallback((c: BoardColumn) => {
-    addedTo.current = c.id;
-    setAdding(c);
-  }, []);
+  const add = useCallback(
+    (c: BoardColumn) => {
+      addedTo.current = c.id;
+      setAdding({ projectId, columnId: c.id });
+    },
+    [projectId],
+  );
+  // Gone for good, not hidden: it does not open again if the column comes back (state adjusted while rendering).
+  if (adding && !addingTo) setAdding(null);
   useEffect(() => {
     if (adding || addedTo.current === null) return;
     const id = addedTo.current;
@@ -491,10 +501,10 @@ export function BoardView({
           ) : null}
         </DragOverlay>
       </DndContext>
-      {adding && (
+      {addingTo && (
         <RequestDialog
-          key={adding.id}
-          target={{ kind: "card", projectId, column: { id: adding.id, title: columnTitle(t, adding) }, onCreated: created }}
+          key={`${projectId}/${addingTo.id}`}
+          target={{ kind: "card", projectId, column: { id: addingTo.id, title: columnTitle(t, addingTo) }, onCreated: created }}
           onClose={() => setAdding(null)}
         />
       )}

@@ -30,6 +30,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 const (
@@ -561,10 +562,8 @@ func TestPasskeyRegistrationAcceptsAStepUpGrant(t *testing.T) {
 		}
 	}
 	rec := e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{})
-	wantError(t, rec, 403, "reauth_required")
-	if decode(t, rec)["scope"] != app.ScopePasskeyRegister {
-		t.Fatalf("reauth_required must name the step-up scope: %s", rec.Body)
-	}
+	// This route answers reauth_required (with the step-up scope), not step_up_required: CoversError names it.
+	stepuptest.CoversError(t, "POST /api/auth/passkeys/register/begin", "passkey:register", "reauth_required", rec.Code, rec.Body.Bytes())
 
 	// A grant for another action does not count, and stays usable for that action.
 	stepUp("terminal:r1")
@@ -753,10 +752,7 @@ func TestPasskeyRevokeFromMiniAppNeedsStepUp(t *testing.T) {
 	mini := e.miniAppSession(t, "u-alice")
 
 	rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, mini, nil)
-	wantError(t, rec, 403, "step_up_required")
-	if decode(t, rec)["scope"] != app.ScopePasskeyRevoke {
-		t.Fatalf("step_up_required must name the scope: %s", rec.Body)
-	}
+	stepuptest.Covers(t, "DELETE /api/auth/passkeys/{id}", "passkey:revoke", rec.Code, rec.Body.Bytes())
 	// A grant for another action does not count.
 	stepUp := func(scope string) {
 		t.Helper()

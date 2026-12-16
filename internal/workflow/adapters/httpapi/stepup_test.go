@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -34,8 +33,7 @@ func TestMergeWithoutCINeedsStepUp(t *testing.T) {
 		t.Fatalf("member = %d, asked %v", c, asked)
 	}
 	var body map[string]string
-	if c := call(t, srv, "owner", "POST", path, `{"confirm":true}`, &body); c != http.StatusForbidden || body["scope"] != MergeWithoutCIScope(task.ID) ||
-		!strings.HasPrefix(body["scope"], "merge_without_ci:") {
+	if c := call(t, srv, "owner", "POST", path, `{"confirm":true}`, &body); c != http.StatusForbidden || body["scope"] != "merge_without_ci:"+task.ID {
 		t.Fatalf("without step-up = %d %v", c, body)
 	}
 }

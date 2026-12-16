@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 type projects struct{}
@@ -120,6 +121,24 @@ func TestApproveIsGuardedByAStepUpOfItsScope(t *testing.T) {
 	if len(scopes) != 0 {
 		t.Fatalf("a refused request asked for a step-up: %q", scopes)
 	}
+	ask := ap0(t, req)
+	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"step_up_required","scope":"` + scope(r) + `"}`))
+		})
+	}
+	if w := call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), `"scope":"`+WidenScope("p1", ask)+`"`) {
+		t.Fatalf("without a grant: %d %s", w.Code, w.Body)
+	}
+	stepuptest.Covers(t, "POST /api/projects/{id}/agent-settings/approvals", "agent_settings_widen:id")
+	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			scopes = append(scopes, scope(r))
+			next.ServeHTTP(w, r)
+		})
+	}
 	w := call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"approved":true`) {
 		t.Fatalf("approve: %d %s", w.Code, w.Body)
@@ -135,4 +154,14 @@ func TestApproveIsGuardedByAStepUpOfItsScope(t *testing.T) {
 	if strings.Join(au.kinds, ",") != app.KindWideningApproved+","+app.KindWideningRevoked {
 		t.Errorf("audit %q", au.kinds)
 	}
+}
+
+// ap0 is the approval a request asks for.
+func ap0(t *testing.T, req ApproveRequest) domain.Approval {
+	t.Helper()
+	ap, err := domain.NewApproval("p1", req.Repository, req.Path, req.SHA256, req.Allow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ap
 }

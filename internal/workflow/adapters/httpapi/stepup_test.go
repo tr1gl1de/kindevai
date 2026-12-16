@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // KIN-441 review: merging without CI needs a fresh step-up (sensitive, autonomy family) once the use case would
@@ -38,6 +40,7 @@ func TestMergeWithoutCINeedsStepUp(t *testing.T) {
 		!strings.HasPrefix(body["scope"], "merge_without_ci:") {
 		t.Fatalf("without step-up = %d %v", c, body)
 	}
+	stepuptest.Covers(t, "POST /api/tasks/{id}/merge-without-ci", "merge_without_ci:id")
 }
 
 func TestMergeWithoutCIRefusedWithoutStepUpService(t *testing.T) {

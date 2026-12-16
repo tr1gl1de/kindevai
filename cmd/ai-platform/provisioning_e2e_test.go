@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	"github.com/tr1gl1de/kindevai/internal/provisioning/adapters/sshhost/sshtest"
 )
 
@@ -160,6 +161,7 @@ func TestProvisioningEndToEndKeepsSecretsOut(t *testing.T) {
 	if r := owner.call("POST", confirm, map[string]any{"confirmDangerous": true, "confirmDockerAccess": true}); r.code != 403 || r.body["scope"] != "provision:"+id {
 		t.Fatalf("confirm without step-up = %d %s", r.code, r.raw)
 	}
+	stepuptest.Covers(t, "POST /api/provisioning/jobs/{id}/confirm", "provision:id")
 	owner.must(200, "POST", "/api/auth/step-up", map[string]string{"method": "password", "scope": "provision:" + id,
 		"password": secOwnerPass})
 	call(202, "POST", confirm, map[string]any{"confirmDangerous": true, "confirmDockerAccess": true})

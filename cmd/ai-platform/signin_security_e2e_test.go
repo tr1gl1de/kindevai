@@ -30,6 +30,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // KIN-153: the security acceptance matrix of every sign-in method, end to end through the served Control Plane
@@ -505,7 +506,12 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 	id, opts = stepUpBegin(t, carol, "passkey:register")
 	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "passkey:register",
 		"challengeId": id, "credential": key.assert(t, opts)})
-	setPassword(carol).refused(t, "grant of another scope", 403, "step_up_required")
+	r := setPassword(carol)
+	r.refused(t, "grant of another scope", 403, "step_up_required")
+	if r.body["scope"] != "account:password" {
+		t.Fatalf("step_up_required names the scope %v, want account:password", r.body["scope"])
+	}
+	stepuptest.Covers(t, "POST /api/auth/password", "account:password")
 	// The right grant, replayed, and used from another session.
 	id, opts = stepUpBegin(t, carol, "account:password")
 	cred := key.assert(t, opts)

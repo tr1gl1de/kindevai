@@ -30,6 +30,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 const (
@@ -565,6 +566,7 @@ func TestPasskeyRegistrationAcceptsAStepUpGrant(t *testing.T) {
 	if decode(t, rec)["scope"] != app.ScopePasskeyRegister {
 		t.Fatalf("reauth_required must name the step-up scope: %s", rec.Body)
 	}
+	stepuptest.Covers(t, "POST /api/auth/passkeys/register/begin", "passkey:register")
 
 	// A grant for another action does not count, and stays usable for that action.
 	stepUp("terminal:r1")
@@ -757,6 +759,7 @@ func TestPasskeyRevokeFromMiniAppNeedsStepUp(t *testing.T) {
 	if decode(t, rec)["scope"] != app.ScopePasskeyRevoke {
 		t.Fatalf("step_up_required must name the scope: %s", rec.Body)
 	}
+	stepuptest.Covers(t, "DELETE /api/auth/passkeys/{id}", "passkey:revoke")
 	// A grant for another action does not count.
 	stepUp := func(scope string) {
 		t.Helper()

@@ -16,6 +16,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // webAuth builds a tgAuthResult like oauth.telegram.org does (URL-safe base64 of JSON, HMAC-SHA256 keyed with
@@ -276,6 +277,7 @@ func TestLinkTelegramFromWebsiteWithStepUpGrant(t *testing.T) {
 	if decode(t, rec)["scope"] != "telegram:link" {
 		t.Fatalf("scope = %v", decode(t, rec)["scope"])
 	}
+	stepuptest.Covers(t, "POST /api/telegram/link/web", "telegram:link")
 }
 
 // KIN-173 AC: a grant for another scope or an expired grant does not link, and a refused attempt (here: Telegram

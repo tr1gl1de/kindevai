@@ -3,6 +3,8 @@ package httpapi
 import (
 	"net/http"
 	"testing"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // KIN-452 AC: unlinking Telegram removes a sign-in method, the Telegram confirmations and the alerts sent there, so it
@@ -19,6 +21,7 @@ func TestTelegramUnlinkNeedsStepUp(t *testing.T) {
 	if got := decode(t, rec)["scope"]; got != TelegramUnlinkScope {
 		t.Fatalf("scope = %v", got)
 	}
+	stepuptest.Covers(t, "DELETE /api/telegram/link", "telegram:unlink")
 	if countRows(t, e.db, "SELECT count(*) FROM telegram_identities WHERE user_id = 'u-alice'") != 1 {
 		t.Fatal("Telegram unlinked without a step-up")
 	}

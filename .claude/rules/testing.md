@@ -44,6 +44,13 @@ paths:
   repo (a Go test reading `web/`, any test reading `docs/`) needs those paths in `scripts/ci-changes.sh`, or a PR that
   changes only them skips it.
 
+## Step-up coverage (KIN-462)
+- A guarded route (KIN-441 classification) is proved either by a case in `cmd/ai-platform/stepup_matrix_e2e_test.go` or,
+  when its guard needs state the served binary cannot reach, by a handler test listed in `stepUpGuardedElsewhere`.
+  That test calls `stepuptest.Covers(t, "METHOD /pattern", "<action>:<target>")` (literals) right after its 403
+  assertion. The matrix reads the calls from the test sources (tests of other packages run in other binaries) and
+  fails when a listed route/action has no call, or a call is not listed.
+
 ## Visual regression suite (KIN-155) — `make test-visual`
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo
   --reset`, KIN-154) inside the pinned container and opens every screen of `web/e2e/support/screens.ts`

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runners/domain"
 )
@@ -60,6 +61,7 @@ func TestCLIInstallAPI(t *testing.T) {
 	if w := e.do(t, "owner", "POST", path, nil); !strings.Contains(w.Body.String(), `"scope":"cli_install:`+id+`"`) {
 		t.Fatalf("scope %s", w.Body)
 	}
+	stepuptest.Covers(t, "POST /api/runners/{id}/clis/{cli}/install", "cli_install:id")
 	if len(e.cmds.kinds) != 0 || e.audited(t, "runners.cli_install_requested") != 0 {
 		t.Fatal("a refused request was sent or audited")
 	}

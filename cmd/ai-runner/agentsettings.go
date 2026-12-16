@@ -35,12 +35,27 @@ func logRepoRules(logger *slog.Logger, step string, fence int64, r sessiondomain
 }
 
 // logMachineSettings reports the runner machine's own agent settings once at start (KIN-423): the operator's, trusted.
-func logMachineSettings(logger *slog.Logger, home string, env []string) sessiondomain.MachineRules {
+// With the operator's MCP servers off (no --agent-mcp, KIN-437), each Codex server that tasks will not start is named.
+func logMachineSettings(logger *slog.Logger, home string, env []string, ext sessiondomain.AgentExtensions) sessiondomain.MachineRules {
 	m := sessiondomain.ReadMachineSettings(cliagent.ReadMachineFiles(home, env))
 	logger.Info("machine agent settings", "allow", len(m.Claude.Allow), "deny", len(m.Claude.Deny), "ask", len(m.Claude.Ask),
 		"codexSandbox", m.Codex.SandboxMode, "claudeMemory", m.ClaudeMemory, "codexAgents", m.CodexAgents, "skills", len(m.Skills))
 	for _, w := range m.Warnings {
 		logger.Warn("machine agent settings file not used", "file", w.File, "code", w.Code, "detail", w.Detail)
+	}
+	if !ext.MCP {
+		for _, s := range m.CodexMCPServers {
+			if cliagent.CodexServerName(s) {
+				logger.Info("Codex MCP server of this machine switched off in tasks (start the runner with --agent-mcp to "+
+					"allow it)", "server", s)
+			} else {
+				logger.Warn("Codex MCP server name Codex does not accept: skipped", "server", s)
+			}
+		}
+		if m.CodexConfigUnread {
+			logger.Warn("the machine's Codex config.toml could not be read: Codex tasks fail until it is fixed or the " +
+				"runner starts with --agent-mcp")
+		}
 	}
 	return m
 }

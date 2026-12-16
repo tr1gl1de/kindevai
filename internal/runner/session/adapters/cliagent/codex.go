@@ -47,6 +47,13 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 			args = append(args, "-c", `sandbox_workspace_write.writable_roots=["`+r.Outputs+`"]`)
 		}
 	}
+	// The operator's hooks and MCP servers (KIN-437): off unless they opted in and the floor allows, in every mode.
+	if !r.Ext.Hooks {
+		args = append(args, "-c", "features.hooks=false")
+	}
+	for _, s := range r.CodexMCPServers { // a bare TOML key (cliagent checks the name)
+		args = append(args, "-c", "mcp_servers."+s+".enabled=false")
+	}
 	if r.Model != "" {
 		args = append(args, "--model", r.Model)
 	}

@@ -388,7 +388,31 @@ type AgentReport struct {
 	// ResumeMissed: the session to resume (Assign.Resume) was not found on the runner, so a chat turn (KIN-418) was
 	// answered in a fresh session from its prompt alone.
 	ResumeMissed bool `json:"resumeMissed,omitempty"`
+	// Rules are the files the CLI loaded as rules (KIN-437): the repository's and the runner machine's memory, rules,
+	// skills, settings and MCP configuration, by path and SHA-256, never their content; at most MaxRuleFiles, RulesMore
+	// counts the rest.
+	Rules     []RuleFile `json:"rules,omitempty"`
+	RulesMore int        `json:"rulesMore,omitempty"`
 }
+
+// RuleFile is one rule file of an AgentReport. Source is "repository" or "machine"; Kind is memory | rule | skill |
+// settings | mcp; Path is repository-relative or under "~/" (or "$CODEX_HOME/") on the runner, at most
+// MaxRuleFilePath bytes; SHA256 is hex ("" when the file was too large to hash).
+type RuleFile struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	// Status is "" for a file that applied, else why it did not: not_regular (a symlink is never read), too_large,
+	// over_limit.
+	Status string `json:"status,omitempty"`
+}
+
+// Bounds of AgentReport.Rules.
+const (
+	MaxRuleFiles    = 64
+	MaxRuleFilePath = 160
+)
 
 // OutputsReport is the attempt's agent artifacts (KIN-132, KB KIN-A-29): the files uploaded (their manifest), the
 // entries skipped with the reason (at most MaxOutputSkips, MoreSkipped counts the rest), and Lost, why the files

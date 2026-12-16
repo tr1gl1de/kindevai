@@ -118,6 +118,11 @@ func Main(args []string, stderr io.Writer) int {
 	if err := confineSockets(); err != nil {
 		return report(verdict, domain.Verdict{Setup: err.Error()}, stderr)
 	}
+	if fs.rulesSkipped > 0 { // KIN-437: the attempt's log says the agent got only part of the machine's rules
+		fmt.Fprintf(stderr, "strict egress sandbox: %d of the machine's rule files (~/.claude/rules, skills, ~/.codex/skills) "+
+			"were not copied into the agent's HOME: over the bounds of %d files, %d MiB in all, %d KiB each\n", fs.rulesSkipped,
+			domain.MaxHomeRuleFiles, domain.MaxHomeRuleBytes>>20, domain.MaxHomeRuleFile>>10)
+	}
 	v := domain.Verdict{Leaks: append(leaks(ctx, s), fs.leaks()...)}
 	if s.Probe != nil {
 		v.ProxyChecked = true

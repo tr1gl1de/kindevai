@@ -29,7 +29,8 @@ import (
 // With ShowThinking (KIN-371) the setting showThinkingSummaries asks the API for the summary of the thinking and
 // `--include-partial-messages` prints it while it is written. Checked with 2.1.347 against a local fake API: the request
 // keeps its model, effort and limits, only thinking.display changes; the API bills the same thinking tokens either way
-// and nothing for the summary. Older versions ignore an unknown setting.
+// and nothing for the summary. Older versions ignore an unknown setting. StreamAnswer (KIN-420) asks only for the partial
+// messages: the answer's text_delta pieces; without ShowThinking the thinking stays unsummarised.
 type Claude struct{}
 
 // safeSettings is the --settings JSON of every mode: hooks off unless the operator opted in and the floor allows it
@@ -79,7 +80,7 @@ func (Claude) Name() string { return domain.AgentClaude }
 // Args builds the command line. Every value is validated by domain.AgentRequest.Check.
 func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
-	if r.ShowThinking {
+	if r.ShowThinking || r.StreamAnswer { // KIN-420: a chat turn's answer while it is written, also without the thinking
 		args = append(args, "--include-partial-messages")
 	}
 	switch p {

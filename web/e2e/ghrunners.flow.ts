@@ -167,7 +167,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   await toRunnersStep(page);
   await fillRunners(page, "1", "0.5", "1");
   await page.getByText("Advanced settings").click();
-  const modes = page.getByRole("group", { name: "Docker in jobs" });
+  const modes = page.getByRole("radiogroup", { name: "Docker in jobs" });
   await expect(modes.getByText(/^Own Docker in a privileged sidecar/)).toBeVisible();
   await expect(modes.getByText(/^No Docker in jobs/)).toBeVisible();
   await expect(modes.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();

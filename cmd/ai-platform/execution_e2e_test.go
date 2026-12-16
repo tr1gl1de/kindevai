@@ -32,6 +32,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/nettest"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/controlplane"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/probe"
 	"github.com/tr1gl1de/kindevai/internal/runner/connection/adapters/spool"
@@ -359,6 +360,8 @@ func e2eProbe(dir string) *probe.Probe {
 	p.Stat = func(string) (diskusage.Usage, error) {
 		return diskusage.Usage{MountPoint: "/", TotalBytes: 100 << 30, AvailableBytes: 80 << 30, FreeBytes: 80 << 30}, nil
 	}
+	// What every runner of this version advertises (as nil did) and the task chat (KIN-420: chat turns end to end).
+	p.Commands = append(protocol.LegacyCommands(), protocol.CapabilityChat)
 	return p
 }
 

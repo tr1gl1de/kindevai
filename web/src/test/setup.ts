@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { forgetDrafts } from "../features/request/forget";
 import "./dialog";
+import "./resizeObserver";
 import { server } from "./msw";
 import { dropNotifications, trackNotifications } from "./notifications";
 

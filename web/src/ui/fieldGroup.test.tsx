@@ -3,7 +3,7 @@ import { createRef } from "react";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
-import { Checkbox, Radio } from "./Choice";
+import { Checkbox } from "./Choice";
 import { FieldGroup } from "./FieldGroup";
 
 describe("FieldGroup", () => {
@@ -21,7 +21,7 @@ describe("FieldGroup", () => {
   });
 
   it("has no description and no alert while there is nothing to say", async () => {
-    await renderWithI18n(<FieldGroup legend="When"><Radio name="w">Always</Radio></FieldGroup>);
+    await renderWithI18n(<FieldGroup legend="When"><Checkbox>Always</Checkbox></FieldGroup>);
     const group = screen.getByRole("group", { name: "When" });
     expect(group).not.toHaveAttribute("aria-describedby");
     expect(group).not.toHaveAttribute("aria-invalid");

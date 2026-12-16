@@ -1,0 +1,27 @@
+[
+  {
+    "kind": "session",
+    "session": "2e09f582-b226-4d32-b186-82390622e9ce",
+    "model": "claude-opus-5-5",
+    "version": "2.1.347"
+  },
+  {
+    "kind": "text",
+    "session": "2e09f582-b226-4d32-b186-82390622e9ce",
+    "text": "The table keeps history."
+  },
+  {
+    "kind": "result",
+    "session": "2e09f582-b226-4d32-b186-82390622e9ce",
+    "text": "The table keeps history.",
+    "usage": {
+      "inputTokens": 5,
+      "outputTokens": 9,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "costUsd": 0,
+      "turns": 1,
+      "durationMs": 10
+    }
+  }
+]

@@ -23,12 +23,18 @@ func (c *conn) Send(_ context.Context, typ string, _ any) error {
 }
 
 type source struct {
-	want  atomic.Bool
-	taken atomic.Int64
+	want, answers atomic.Bool
+	taken         atomic.Int64
+	answered      atomic.Int64
 }
 
-func (s *source) Want(on bool) { s.want.Store(on) }
-func (s *source) Announce()    {}
+func (s *source) Want(on bool)        { s.want.Store(on) }
+func (s *source) WantAnswers(on bool) { s.answers.Store(on) }
+func (s *source) TakeAnswers() []protocol.Answer {
+	s.answered.Add(1)
+	return []protocol.Answer{{Step: "chat-1", Fence: 1}}
+}
+func (s *source) Announce() {}
 func (s *source) Take() []protocol.Thinking {
 	s.taken.Add(1)
 	return []protocol.Thinking{{Step: "s", Fence: 1}}
@@ -81,6 +87,39 @@ func TestSendsOnlyWhileNoEventsWait(t *testing.T) {
 				t.Fatal(err)
 			}
 			return
+		}
+	}
+}
+
+// KIN-420: answers have their own grant: with it alone answers are sent and thinking is not taken; with thinking alone
+// no answer is.
+func TestAnswersAndThinkingHaveTheirOwnGrants(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		grant             string
+		thinking, answers bool
+		typ               string
+	}{
+		{protocol.GrantAnswer, false, true, protocol.TypeAnswer},
+		{protocol.GrantThinking, true, false, protocol.TypeThinking},
+	} {
+		s := &source{}
+		ctx, cancel := context.WithCancel(t.Context())
+		cn := &conn{grants: []string{c.grant}, sent: make(chan string, 64)}
+		done := make(chan error, 1)
+		go func() { done <- (&Link{Source: s, Every: time.Millisecond}).Serve(ctx, cn) }()
+		for range 3 {
+			if typ := <-cn.sent; typ != c.typ {
+				t.Fatalf("%s: sent %s", c.grant, typ)
+			}
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if s.want.Load() != c.thinking || s.answers.Load() != c.answers || (s.taken.Load() > 0) != c.thinking ||
+			(s.answered.Load() > 0) != c.answers {
+			t.Fatalf("%s: want %v/%v, taken %d/%d", c.grant, s.want.Load(), s.answers.Load(), s.taken.Load(), s.answered.Load())
 		}
 	}
 }

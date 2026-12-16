@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	projectshttp "github.com/tr1gl1de/kindevai/internal/projects/adapters/httpapi"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
@@ -74,7 +75,9 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 	}
 	apv.Workflow = approvalswf.Port{Svc: wf}
 	return &approvalsModule{Workflow: wf, Approvals: apv, Gate: hooks,
-		HTTP: &approvalshttp.Handler{Service: apv, Logger: logger}, Tasks: &workflowhttp.Handler{Service: wf, Logger: logger}}
+		HTTP: &approvalshttp.Handler{Service: apv, Logger: logger}, Tasks: &workflowhttp.Handler{Service: wf, Logger: logger,
+			// KIN-420: a reader polls a chat turn's live answer about once a second; a few tabs fit, a loop does not.
+			LiveLimiter: ratelimit.New(ratelimit.Config{Burst: 10, Every: 500 * time.Millisecond, MaxKeys: 10_000}, time.Now)}}
 }
 
 // taskAccess gives the task API (KIN-23) the projects visible to a user, with their role.

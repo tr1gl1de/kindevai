@@ -5,12 +5,11 @@ import { isApiError } from "../../api/client";
 import type { NodeBudget, NodeMetricsSample, NodePolicy, NodeSchedule, OnBoot, ResourcePolicy, Runner, Schedule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { SelectField } from "../../ui/Field";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { FormFooter } from "../../ui/FormFooter";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -308,7 +307,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
     );
   };
   const flag = (f: Flag) => (
-    <Checkbox key={f} ref={fe.register(f)} checked={draft.flag[f]} onChange={(e) => setFlag(f, e.target.checked)} note={t(`ghPolicy.flagHint_${f}`)} error={shownError(f)}>
+    <Checkbox key={f} ref={fe.register(f)} checked={draft.flag[f]} onCheckedChange={(on) => setFlag(f, on)} note={t(`ghPolicy.flagHint_${f}`)} error={shownError(f)}>
       <strong>{t(`ghPolicy.flag_${f}`)}</strong>
     </Checkbox>
   );
@@ -586,14 +585,10 @@ function PlanFields({ value, onChange, showErrors }: { value: Plan; onChange: (p
   const issues = value.on ? scheduleIssues(value.schedule) : [];
   return (
     <div className="gh-schedule-form">
-      <FieldGroup legend={t("ghPolicy.whenRun")}>
-        <Radio name="sched" checked={!value.on} onChange={() => onChange({ on: false })}>
-          {t("ghPolicy.alwaysOn")}
-        </Radio>
-        <Radio name="sched" checked={value.on} onChange={() => onChange({ on: true })}>
-          {t("ghPolicy.onSchedule")}
-        </Radio>
-      </FieldGroup>
+      <RadioGroup legend={t("ghPolicy.whenRun")} name="sched" value={value.on ? "schedule" : "always"} onValueChange={(v) => onChange({ on: v === "schedule" })}>
+        <Radio value="always">{t("ghPolicy.alwaysOn")}</Radio>
+        <Radio value="schedule">{t("ghPolicy.onSchedule")}</Radio>
+      </RadioGroup>
       {value.on && (
         <>
           <ScheduleEditor value={value.schedule} onChange={(schedule) => onChange({ schedule })} issues={issues} showErrors={showErrors} />

@@ -157,6 +157,11 @@ plan chat). It shows what Claude Code or Codex says about its thinking.
 
 To switch it off for the whole installation, start the Control Plane with `KINDEV_LIVE_THINKING=false`.
 
+A task chat answer is also shown while it is written, to everyone who may read the task. This is separate from the
+thinking: with `KINDEV_LIVE_THINKING=false` and the default `KINDEV_LIVE_ANSWER=true`, readers see the answer as it is
+written, but no thinking summaries are requested or shown. The draft is masked like the output and stored nowhere. Only
+the finished answer is kept. `KINDEV_LIVE_ANSWER=false` turns the draft off.
+
 ## Accounts and sessions { #accounts }
 
 - First Owner via a one-time setup token from the host; then sign-in by **passkey**, **Telegram** or

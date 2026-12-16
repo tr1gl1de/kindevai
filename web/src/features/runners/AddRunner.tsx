@@ -245,7 +245,7 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
           </p>
           {install.ciWorkloads && (
             <>
-              <Checkbox checked={value.ci} onChange={(e) => onChange({ ...value, ci: e.target.checked })} hint={t("addRunner.hint_ci")}>
+              <Checkbox checked={value.ci} onCheckedChange={(on) => onChange({ ...value, ci: on })} hint={t("addRunner.hint_ci")}>
                 {t("addRunner.ci")}
               </Checkbox>
             </>

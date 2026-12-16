@@ -136,7 +136,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
         {...text("password")}
       />
       {profile?.passwordSet && (
-        <Checkbox checked={v.clearPassword} onChange={(e) => set({ clearPassword: e.target.checked })}>
+        <Checkbox checked={v.clearPassword} onCheckedChange={(on) => set({ clearPassword: on })}>
           {t("network.clearPassword")}
         </Checkbox>
       )}
@@ -152,7 +152,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
               <option value="system">{t("network.dns_system")}</option>
               <option value="proxy">{t("network.dns_proxy")}</option>
             </SelectField>
-            <Checkbox checked={strict || v.failClosed} disabled={strict} onChange={(e) => set({ failClosed: e.target.checked })}>
+            <Checkbox checked={strict || v.failClosed} disabled={strict} onCheckedChange={(on) => set({ failClosed: on })}>
               {t("network.failClosed")}
             </Checkbox>
           </FieldGroup>

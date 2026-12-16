@@ -155,7 +155,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       <Checkbox
         checked={c.mode === "skip"}
         disabled={set.isPending}
-        onChange={(e) => (e.target.checked ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
+        onCheckedChange={(on) => (on ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
         hint={t("egressCheck.skipHint")}
       >
         {t("egressCheck.skip")}

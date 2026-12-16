@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 import { confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-183/KIN-184: the investor demo path, as a presenter clicks it on `make demo` (playwright.demo.config.ts).
 // In order, one after the other: the last test checks what the whole run left behind (KIN-195).
@@ -12,7 +13,7 @@ async function approve(page: Page) {
   await expect(button).toBeVisible();
   await page.waitForTimeout(700);
   await button.click();
-  await expect(page.getByText("Approved.")).toBeVisible();
+  await expect(notice(page, "Approved.")).toBeVisible();
 }
 
 test("the investor demo runs from sign-in to a merged change with a downloadable artifact", async ({ page }) => {
@@ -43,7 +44,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   const add = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   await add.getByLabel("Passkey name").fill("Presenter laptop");
   await add.getByRole("button", { name: "Create passkey" }).click();
-  await expect(page.getByText("Passkey “Presenter laptop” added. You can sign in with it now.")).toBeVisible();
+  await expect(notice(page, "Passkey “Presenter laptop” added. You can sign in with it now.")).toBeVisible();
 
   // Create a task: it opens.
   const title = "Show a receipt link after payment";

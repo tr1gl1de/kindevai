@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { notice } from "./support/flow";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
 // (playwright.demo.config.ts): the deploy wizard (main path, the oversubscription confirmation, the Docker mode risks,
@@ -245,7 +246,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   await range(recovery, "CPU use below").fill("50");
   await page.getByRole("button", { name: "Save changes" }).click();
   await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
-  await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
+  await expect(notice(page, "Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
   expect(view.policy.suspend.cpuAbovePercent).toBe(90);
@@ -278,7 +279,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. The machine applies it within seconds.").last()).toBeVisible();
+  await expect(notice(page, "Saved. The machine applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 

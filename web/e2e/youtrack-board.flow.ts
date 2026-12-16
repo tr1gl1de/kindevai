@@ -6,6 +6,7 @@ import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
 import { FakeYouTrack } from "./support/youtrack";
 import { confirmStepUps, fetchConfirmed } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-382: an issue of YouTrack goes the whole way from the panel's board: run, plan, approval, pull request, merge, and its
 // state and comments in YouTrack. Panel and runner are the real binaries with real git; YouTrack, GitHub and Claude Code are
@@ -156,7 +157,7 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
     await button.waitFor();
     await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
     await button.click();
-    await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+    await expect(notice(page, t("approvals.approved"))).toBeVisible();
   };
   const detail = () => call<Detail>("GET", `/api/tasks/${planned.issue.task!.id}`);
   await approve(t("approvals.scope_execute"));

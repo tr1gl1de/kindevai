@@ -1138,7 +1138,7 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 			return err
 		}
 		rep = protocol.AgentReport{Session: "impl-" + demoSHA(st.ID, fmt.Sprint(n))[:12], Model: "claude-sonnet-4-5",
-			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0)}
+			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0), Rules: demoRuleFiles()}
 	}
 	s.clk.Add(work)
 	if rep.Result != "" {
@@ -1312,4 +1312,21 @@ func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 		}
 	}
 	return nil
+}
+
+func demoRuleSHA(name string) string {
+	sum := sha256.Sum256([]byte("rules\x00" + name))
+	return hex.EncodeToString(sum[:])
+}
+
+// demoRuleFiles are the rule files a demo implementer's CLI loaded (KIN-437): the repository's and the runner's.
+func demoRuleFiles() []protocol.RuleFile {
+	return []protocol.RuleFile{
+		{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: demoRuleSHA("CLAUDE.md")},
+		{Source: "repository", Kind: "rule", Path: ".claude/rules/go.md", SHA256: demoRuleSHA("go.md")},
+		{Source: "repository", Kind: "skill", Path: ".claude/skills/release/SKILL.md", SHA256: demoRuleSHA("release")},
+		{Source: "repository", Kind: "settings", Path: ".claude/settings.json", SHA256: demoRuleSHA("settings")},
+		{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md", SHA256: demoRuleSHA("machine")},
+		{Source: "machine", Kind: "settings", Path: "~/.claude/settings.json", SHA256: demoRuleSHA("machine-settings")},
+	}
 }

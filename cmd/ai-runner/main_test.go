@@ -494,3 +494,14 @@ func TestRunAcceptsCIWorkloads(t *testing.T) {
 		t.Fatalf("err = %v, want the not-enrolled error (the flag parsed)", r.err)
 	}
 }
+
+// KIN-437: --agent-hooks and --agent-mcp default from the environment; only a clear "on" turns them on.
+func TestBoolWord(t *testing.T) {
+	t.Parallel()
+	for v, want := range map[string]bool{"1": true, "true": true, " YES ": true, "on": true, "": false, "0": false,
+		"off": false, "maybe": false} {
+		if got := boolWord(v); got != want {
+			t.Errorf("boolWord(%q) = %v", v, got)
+		}
+	}
+}

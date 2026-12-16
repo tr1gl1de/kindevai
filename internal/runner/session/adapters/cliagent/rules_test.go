@@ -106,7 +106,7 @@ func TestCodexAppliesRepositoryRules(t *testing.T) {
 	ro := strings.Join(Codex{}.Args(r, domain.PermissionsReadOnly), " ")
 	by := strings.Join(Codex{}.Args(r, domain.PermissionsBypass), " ")
 	if strings.Contains(ro, "network_access") || !strings.Contains(ro, "--sandbox read-only") ||
-		strings.Contains(by, "-c ") || strings.Contains(by, "--sandbox") {
+		strings.Contains(by, "sandbox_workspace_write") || strings.Contains(by, "--sandbox") {
 		t.Errorf("read-only %s / bypass %s", ro, by)
 	}
 	if strings.Contains(strings.Join(Codex{}.Args(f.request(domain.AgentCodex), domain.PermissionsSafe), " "),

@@ -22,6 +22,8 @@ type Command struct {
 	Args []string
 	Env  []string
 	Dir  string
+	// RuleFiles are the files the CLI loads as rules (KIN-437): names and hashes for the attempt's report.
+	RuleFiles domain.RuleFiles
 }
 
 // Defaults of Config and of agent-exec.
@@ -50,6 +52,9 @@ type Config struct {
 	Env []string
 	// ProxyEnv are the proxy variables of the runner's service (ProxyVars, KIN-289), for a CLI outside the sandbox.
 	ProxyEnv []string
+	// Extensions are the operator's opt-ins to their own hooks and MCP servers (--agent-hooks, --agent-mcp; KIN-437),
+	// cut by the floor for each run (domain.AgentExtensions.For).
+	Extensions domain.AgentExtensions
 	// MaxLine bounds one output line kept for parsing (longer lines are passed through but not parsed);
 	// DefaultMaxLine when zero.
 	MaxLine int
@@ -110,9 +115,16 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if !filepath.IsAbs(home) { // never a path relative to the runner's working directory
 		home = a.Config.Home
 	}
-	req.Rules = domain.EffectiveRules(req.Repo, domain.ReadMachineSettings(ReadMachineFiles(home, env)))
+	machine := domain.ReadMachineSettings(ReadMachineFiles(home, env))
+	req.Rules = domain.EffectiveRules(req.Repo, machine)
 	if err := req.Rules.Check(); err != nil {
 		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
+	}
+	if err := a.extensions(&req, p, home, machine); err != nil {
+		return Command{}, err
+	}
+	if req.MemoryDir != "" {
+		env = append(env, ClaudeMemoryEnv)
 	}
 	if p == domain.PermissionsBypass && a.Dialect.Name() == domain.AgentCodex && !req.Rules.Codex.Empty() && a.Logger != nil {
 		a.Logger.Warn("the repository's Codex settings are not applied in the permission bypass (until KIN-426)",
@@ -125,7 +137,8 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 				domain.ErrInvalidAgentRequest, len(x))
 		}
 	}
-	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir}, nil
+	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir,
+		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, codexHomeOf(home, env))}, nil
 }
 
 // envValue is the value of key in env, the last one when it is set more than once (as exec passes it).

@@ -261,4 +261,15 @@ func TestCLIHomeFiles(t *testing.T) {
 			t.Errorf("the CLI login %s is not copied", want)
 		}
 	}
+	// KIN-437: the operator's own rules reach a sandboxed run.
+	for _, want := range []string{".claude/CLAUDE.md", ".codex/AGENTS.md"} {
+		if !slices.Contains(CLIHomeFiles, want) {
+			t.Errorf("the machine's rules %s are not copied", want)
+		}
+	}
+	for _, d := range CLIHomeRuleDirs {
+		if d == "" || path.IsAbs(d) || path.Clean(d) != d || strings.HasPrefix(d, "..") || strings.Contains(d, ".ssh") {
+			t.Errorf("%q is not a clean rules directory relative to HOME", d)
+		}
+	}
 }

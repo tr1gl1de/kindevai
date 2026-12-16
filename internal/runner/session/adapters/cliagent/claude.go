@@ -15,13 +15,12 @@ import (
 // Safe mode is `--permission-mode acceptEdits --setting-sources user`: edits in the working directory are allowed,
 // anything that would prompt (shell commands, network tools) is denied in print mode, and the repository's own
 // .claude/settings*.json are not loaded, so untrusted repository settings can neither allow tools nor run hooks on
-// the host (CLAUDE.md, skills and agents still apply); `--settings {"disableAllHooks":true}` also stops hooks that
-// a repository skill or agent could declare in its frontmatter. The bypass is `--dangerously-skip-permissions`, only inside
-// the strict-egress sandbox, with the same `--setting-sources user` and hook-free settings (KIN-423: before, the
-// repository's settings loaded unfiltered there). Every mode adds `--strict-mcp-config` without `--mcp-config`: no MCP
-// server starts, so neither the repository's .mcp.json nor mcpServers in a .claude/agents/* frontmatter can run a
-// process on the host (--setting-sources does not cover them; the operator's own servers return in KIN-437). The
-// repository's settings reach every mode only as effective rules in the --settings JSON (KIN-424, safeSettings).
+// the host. The bypass is `--dangerously-skip-permissions`, only inside the strict-egress sandbox, with the same
+// `--setting-sources user` (KIN-423). Every mode adds `--strict-mcp-config`: MCP servers come only from the command
+// line, never from the repository's .mcp.json or an agent's frontmatter. The repository's settings reach every mode only
+// as effective rules in the --settings JSON (KIN-424, safeSettings). The repository's CLAUDE.md, .claude/rules and
+// skills, which `--setting-sources user` leaves out, and the operator's own hooks and MCP servers (an opt-in) come
+// back explicitly (KIN-437, extensions.go).
 // Read-only (a reviewer, KIN-35) is
 // `--permission-mode default --disallowedTools Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task` with the
 // safe mode's settings: no writes, no shell, no network tools (a user-level allow of the operator cannot re-enable them
@@ -34,8 +33,9 @@ import (
 // messages: the answer's text_delta pieces; without ShowThinking the thinking stays unsummarised.
 type Claude struct{}
 
-// safeSettings is the --settings JSON of every mode: no hooks run on the host (KIN-437 merge point: the operator's
-// own hooks), the copies of other repositories in ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool
+// safeSettings is the --settings JSON of every mode: hooks off unless the operator opted in and the floor allows it
+// (KIN-437: only the machine's run then — repository settings are not loaded and its skills are copied without
+// hooks), the copies of other repositories in ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool
 // that writes files), and the repository's effective rules apply (KIN-424): its deny lines after the platform's, its
 // ask lines, and in safe mode the allow lines the machine already grants (read-only and the bypass take none: a
 // reviewer gains nothing from them, the bypass ignores them). Deny rules hold in the bypass too.
@@ -50,7 +50,7 @@ func safeSettings(r domain.AgentRequest, p domain.Permissions) string {
 		ShowThinkingSummaries bool   `json:"showThinkingSummaries,omitempty"`
 		Permissions           *perms `json:"permissions,omitempty"`
 	}
-	s.DisableAllHooks, s.ShowThinkingSummaries = true, r.ShowThinking
+	s.DisableAllHooks, s.ShowThinkingSummaries = !r.Ext.Hooks, r.ShowThinking
 	var ps perms
 	for _, d := range r.ReadDirs {
 		ps.Deny = append(ps.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
@@ -88,15 +88,25 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 		// The repository's .claude/settings*.json are untrusted input: they could allow tools, set env, start MCP
 		// servers or run hooks. They are not loaded here either (KIN-423); their effective rules come in --settings
 		// (KIN-424), so the repository's deny lines hold in the strict sandbox too.
-		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r, p),
-			"--strict-mcp-config")
+		args = append(args, "--dangerously-skip-permissions", "--setting-sources", "user", "--settings", safeSettings(r, p))
 	case domain.PermissionsReadOnly:
 		// Default mode in print mode denies whatever would prompt; the write and shell tools are also disallowed.
 		args = append(args, "--permission-mode", "default", "--disallowedTools", readOnlyDenied, "--setting-sources", "user",
-			"--settings", safeSettings(r, p), "--strict-mcp-config")
+			"--settings", safeSettings(r, p))
 	default:
-		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r, p),
-			"--strict-mcp-config")
+		args = append(args, "--permission-mode", "acceptEdits", "--setting-sources", "user", "--settings", safeSettings(r, p))
+	}
+	// MCP servers only from the command line (KIN-437): the operator's file when they opted in, never the
+	// repository's .mcp.json or an agent's frontmatter.
+	args = append(args, "--strict-mcp-config")
+	if r.MCPConfig != "" {
+		args = append(args, "--mcp-config", r.MCPConfig)
+	}
+	if r.MemoryDir != "" { // a copy of the repository's CLAUDE.md and .claude/rules (with ClaudeMemoryEnv), nothing else
+		args = append(args, "--add-dir", r.MemoryDir)
+	}
+	if r.SkillsPlugin != "" { // the repository's skills, sanitised
+		args = append(args, "--plugin-dir", r.SkillsPlugin)
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree
 		args = append(args, "--add-dir", d)

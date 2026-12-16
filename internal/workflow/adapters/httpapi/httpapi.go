@@ -104,11 +104,40 @@ type AttemptView struct {
 	Model      string     `json:"model,omitempty"`
 	CLIVersion string     `json:"cliVersion,omitempty"`
 	Usage      *UsageView `json:"usage,omitempty"`
+	// Rules are the files the CLI loaded as rules (KIN-437): the repository's and the runner machine's, by path and
+	// hash, never their content; RulesMore counts those left out.
+	Rules     []RuleFileView `json:"rules,omitempty"`
+	RulesMore int            `json:"rulesMore,omitempty"`
+	// MachineRulesHidden counts the runner machine's rule files left out for a viewer who does not manage the project.
+	MachineRulesHidden int `json:"machineRulesHidden,omitempty"`
 	// The review loop (KIN-35): the attempt's role and fix round, and an implementer's test evidence status
 	// (passed, failed, missing, not_configured).
 	Role       string `json:"role,omitempty"`
 	Round      int    `json:"round"`
 	TestStatus string `json:"testStatus,omitempty"`
+}
+
+// RuleFileView is a rule file of an attempt (KIN-437): source repository | machine, kind memory | rule | skill |
+// settings | mcp.
+type RuleFileView struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	Status string `json:"status,omitempty"` // "" applied; not_regular | too_large | over_limit
+}
+
+// ruleFilesView is an attempt's rule files as the viewer may see them: the runner machine's (names and hashes of the
+// operator's own files) only for the Owner and the project's managers (KIN-437 review); hidden counts those left out.
+func ruleFilesView(fs []domain.RuleFile, machine bool) (out []RuleFileView, hidden int) {
+	for _, f := range fs {
+		if f.Source == "machine" && !machine {
+			hidden++
+			continue
+		}
+		out = append(out, RuleFileView(f))
+	}
+	return out, hidden
 }
 
 // ReviewLoopView is a step's implementation and review loop (KIN-35): its phase, fix round, the runner holding its
@@ -709,7 +738,7 @@ func orEmpty(xs []string) []string {
 	return xs
 }
 
-func executionView(e domain.Execution, now time.Time) *ExecutionView {
+func executionView(e domain.Execution, now time.Time, manager bool) *ExecutionView {
 	v := &ExecutionView{ID: e.ID, PlanRevision: e.PlanRevision, PlanHash: e.PlanHash, State: string(e.State),
 		Reason: e.Reason, CreatedAt: e.CreatedAt, FinishedAt: e.FinishedAt, Steps: make([]StepView, 0, len(e.Steps)),
 		AgentTime: agentTimeView(e.AgentTime(now))}
@@ -721,11 +750,13 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 			Report: s.HumanReport()}
 		for _, a := range s.Attempts {
 			st, d := a.Work(now)
+			rules, hidden := ruleFilesView(a.Report.Rules, manager)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
 				State: string(a.State), Error: a.Error, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
 				WorkStartedAt: a.WorkStart, WorkEndedAt: a.WorkEnd, WorkStatus: string(st), WorkMs: d.Milliseconds(),
 				Session: a.Report.Session, Model: a.Report.Model, CLIVersion: a.Report.Version, Usage: usageView(a.Report.Usage),
-				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus()})
+				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus(), Rules: rules,
+				RulesMore: a.Report.RulesMore, MachineRulesHidden: hidden})
 			total.Add(a.Report.Usage)
 		}
 		v.Steps = append(v.Steps, sv)
@@ -777,7 +808,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		v.Planning = planningView(*d.Planning)
 	}
 	if d.Execution != nil {
-		v.Execution = executionView(*d.Execution, h.now())
+		v.Execution = executionView(*d.Execution, h.now(), d.CanManage)
 	}
 	httpx.WriteJSON(w, status, v)
 }

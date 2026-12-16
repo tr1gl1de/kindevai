@@ -360,6 +360,8 @@ type Record struct {
 	Chat         bool   `json:"chat,omitempty"`
 	Resumed      bool   `json:"resumed,omitempty"`
 	ResumeMissed bool   `json:"resumeMissed,omitempty"`
+	// RuleFiles are the files the CLI loaded as rules (KIN-437), for the report.
+	RuleFiles *RuleFiles `json:"ruleFiles,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.

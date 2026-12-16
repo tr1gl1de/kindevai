@@ -356,3 +356,8 @@ td.ws-path {
 .done-steps > li + li {
   margin-top: var(--space-4);
 }
+
+/* The rule files an attempt's CLI loaded (KIN-437, a .plain-list): one per line, long paths wrap. */
+.rule-files li {
+  overflow-wrap: anywhere;
+}

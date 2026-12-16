@@ -49,8 +49,29 @@ func TestLogMachineSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	m := logMachineSettings(slog.New(slog.NewTextHandler(&buf, nil)), home, nil)
+	m := logMachineSettings(slog.New(slog.NewTextHandler(&buf, nil)), home, nil, sessiondomain.AgentExtensions{})
 	if !slices.Equal(m.Claude.Deny, []string{"WebSearch"}) || !strings.Contains(buf.String(), "deny=1") {
 		t.Fatalf("%+v\n%s", m, buf.String())
+	}
+}
+
+// KIN-437 review: with the operator's MCP servers off, the start-up log names every Codex server switched off in tasks
+// and the names Codex would not take; with --agent-mcp nothing is said.
+func TestLogMachineSettingsNamesTheCodexServersSwitchedOff(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	toml := "[mcp_servers.docs]\ncommand = \"x\"\n[mcp_servers.\"odd name\"]\ncommand = \"y\"\n"
+	if err := os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var off, on bytes.Buffer
+	logMachineSettings(slog.New(slog.NewTextHandler(&off, nil)), home, nil, sessiondomain.AgentExtensions{})
+	logMachineSettings(slog.New(slog.NewTextHandler(&on, nil)), home, nil, sessiondomain.AgentExtensions{MCP: true})
+	if !strings.Contains(off.String(), "switched off") || !strings.Contains(off.String(), "server=docs") ||
+		!strings.Contains(off.String(), `server="odd name"`) || strings.Contains(on.String(), "server=") {
+		t.Fatalf("off:\n%s\non:\n%s", off.String(), on.String())
 	}
 }

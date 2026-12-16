@@ -9,6 +9,7 @@ import { useMachineName } from "../runners/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptLog } from "./AttemptLog";
 import { AttemptWorkspace } from "./AttemptWorkspace";
+import { RuleFiles } from "./RuleFiles";
 import { AgentTimeValue, AttemptStateBadge } from "./badges";
 import { VerdictBadge } from "./workBadges";
 import { numberFormat } from "../../ui/intl";
@@ -107,6 +108,12 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
                 </dd>
               </>
             )}
+            {(a.rules?.length || a.rulesMore || a.machineRulesHidden) ? (
+              <>
+                <dt>{t("tasks.ruleFiles")}</dt>
+                <dd><RuleFiles files={a.rules ?? []} more={a.rulesMore ?? 0} hidden={a.machineRulesHidden ?? 0} /></dd>
+              </>
+            ) : null}
           </dl>
         }
       />

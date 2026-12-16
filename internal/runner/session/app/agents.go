@@ -33,6 +33,8 @@ type AgentCommand struct {
 	TestsTimeout time.Duration
 	// ResumeMissed: a chat turn's session to resume was not found, the CLI starts a fresh one (KIN-418).
 	ResumeMissed bool
+	// RuleFiles are the files the CLI loads as rules (KIN-437), for the attempt's report.
+	RuleFiles domain.RuleFiles
 }
 
 // AgentFollow says where a follower sends what the CLI writes.

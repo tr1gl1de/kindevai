@@ -363,6 +363,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	dindRepos := fs.String("dind-image-repos", "",
 		"(with --ci-workloads) comma-separated repositories the privileged dind sidecar image may come from "+
 			"(docker:<version>-dind@sha256 tags only); default docker.io/library/docker")
+	// KIN-437: the operator's own hooks and MCP servers for the AI CLIs, off by default (the repository's never run).
+	var ext sessiondomain.AgentExtensions
+	fs.BoolVar(&ext.Hooks, "agent-hooks", envBool("KINDEV_RUNNER_AGENT_HOOKS"),
+		"let the AI CLIs run this machine's own hooks (~/.claude/settings.json, Codex hooks) in tasks that may edit; never in "+
+			"read-only runs (reviews, chat); the repository's hooks never run (default $KINDEV_RUNNER_AGENT_HOOKS)")
+	fs.BoolVar(&ext.MCP, "agent-mcp", envBool("KINDEV_RUNNER_AGENT_MCP"),
+		"let the AI CLIs start this machine's own MCP servers (Claude's user-scope servers in ~/.claude.json, Codex's "+
+			"config.toml) in tasks that may edit; never in read-only runs; the repository's .mcp.json never starts "+
+			"(default $KINDEV_RUNNER_AGENT_MCP)")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
@@ -471,10 +480,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
 	for _, a := range agents.Adapters {
-		a.Logger = logger // KIN-424: repository rules a mode cannot apply
+		a.Logger = logger         // KIN-424: repository rules a mode cannot apply
+		a.Config.Extensions = ext // KIN-437: the operator's hooks and MCP servers
 	}
+	logger.Info("AI CLI extensions of this machine", "hooks", ext.Hooks, "mcp", ext.MCP)
 	// KIN-423: the operator's own ~/.claude and ~/.codex, trusted
-	logMachineSettings(logger, home, os.Environ())
+	logMachineSettings(logger, home, os.Environ(), ext)
 	clis := cliStatus(exe, home, look)
 	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
@@ -632,6 +643,17 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// envBool is an on/off environment variable: 1, true, yes or on (any case) is on, anything else off.
+func envBool(name string) bool { return boolWord(os.Getenv(name)) }
+
+func boolWord(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func splitList(s string) []string {

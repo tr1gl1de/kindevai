@@ -270,8 +270,12 @@ describe("motion", () => {
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
     expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
     expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
-    expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
-    expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
+    expect(decl(".notice", "animation")).toMatch(/notice-in var\(--motion-base\)/);
+    expect(decl('.notice[data-state="closed"]', "animation")).toMatch(/notice-out var\(--motion-base\)/);
+    // KIN-447: a notice is click-through on a mouse (KIN-268) and takes the pointer on touch, to be swiped away.
+    expect(decl(".notices", "pointer-events")).toBe("none");
+    expect(decl(".notice", "pointer-events")).toBeUndefined();
+    expect(decl(".notice", "pointer-events", "@media (pointer: coarse)")).toBe("auto");
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
     expect(decl('[data-fresh="true"]', "animation")).not.toMatch(/arrive/); // a chat scrolls to it
     expect(decl('.arrivals > [data-fresh="true"]', "animation")).toMatch(/fresh-item.*\barrive var\(--motion-slow\)/s);

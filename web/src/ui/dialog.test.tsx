@@ -1,6 +1,6 @@
 // KIN-270: one modal on the native <dialog>: the browser keeps the focus inside and the page inert (checked in a real
 // browser by e2e/ui-components.e2e.ts); here: what the component itself promises.
-import { act, createEvent, fireEvent, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -107,9 +107,12 @@ describe("Dialog", () => {
     const { user } = await show();
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Copy" }));
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Copied.");
+    await waitFor(() => expect(dialog.querySelector("ol.notices")).toHaveTextContent("Copied."));
+    // KIN-447: the page is inert behind the modal, so the announcement lives in the dialog too (Radix sends it to <body> by default).
+    await waitFor(() => expect(dialog.querySelector("[role=status][aria-live=polite]")).toHaveTextContent("Copied."));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Saved.");
+    await waitFor(() => expect(document.querySelector("ol.notices")).toHaveTextContent("Saved."));
+    expect(document.body.querySelector(":scope > [role=status]")).toBeNull();
   });
 });
 
@@ -173,5 +176,15 @@ describe("a confirmation over a dialog", () => {
     for (const name of ["Change", "Save", "Yes"]) await user.click(screen.getByRole("button", { name }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
+  });
+
+  it("closes on Escape with a notice showing, and the notice stays (KIN-447)", async () => {
+    const { user } = await show();
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(dialog.querySelector("ol.notices")).toHaveTextContent("Copied."));
+    await user.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector("ol.notices")).toHaveTextContent("Copied."));
   });
 });

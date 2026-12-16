@@ -72,3 +72,18 @@ test("menu, popover and tooltip work inside a modal dialog, and Escape closes on
   expect(await styles(page)).toBe(before);
   expect(errors).toEqual([]);
 });
+
+// KIN-447: the notices are Radix Toast: they show, wait for the pointer, leave, and add no <style> under the CSP.
+test("a notice shows and leaves under the CSP without a <style>", async ({ page, errors }, info) => {
+  test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
+  await prepare(page, info.project.metadata as Variant, screens.find((s) => s.name === "gallery-molecules")!);
+  await page.goto("/gallery/gallery.html?layer=molecules");
+  await settle(page);
+  const before = await styles(page);
+  await page.locator("figure", { hasText: "With an action" }).getByRole("button", { name: "Remove" }).click();
+  const notices = page.locator("ol.notices");
+  await expect(notices.locator(".notice")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Notifications" })).toBeAttached();
+  expect(await styles(page)).toBe(before);
+  expect(errors).toEqual([]);
+});

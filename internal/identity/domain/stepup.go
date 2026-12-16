@@ -27,6 +27,9 @@ var (
 	ErrStepUpMethodNotAllowed = errors.New("step-up method not available for this account")
 	ErrStepUpForeignUser      = errors.New("callback from another Telegram user")
 	ErrStepUpChallengeClosed  = errors.New("step-up challenge is no longer pending")
+	// ErrStepUpScopeUnregistered is an ErrStepUpScope whose action is missing from the policy registry: a bug in
+	// the guarded endpoint, not a user error (KIN-440).
+	ErrStepUpScopeUnregistered = fmt.Errorf("%w: action is not in the step-up registry", ErrStepUpScope)
 )
 
 // StepUpMethod is how the user proves presence. The set is open: a new method (e.g. a passkey) is a new constant
@@ -65,12 +68,16 @@ type StepUpScope string
 
 var scopeRe = regexp.MustCompile(`^[a-z][a-z_]{0,31}:[A-Za-z0-9._-]{1,128}$`)
 
-// NewStepUpScope validates a scope.
+// NewStepUpScope validates a scope: well formed and its action registered with a tier (stepup_policy.go).
 func NewStepUpScope(s string) (StepUpScope, error) {
 	if !scopeRe.MatchString(s) {
 		return "", ErrStepUpScope
 	}
-	return StepUpScope(s), nil
+	sc := StepUpScope(s)
+	if _, ok := StepUpActionTier(sc.Action()); !ok {
+		return "", ErrStepUpScopeUnregistered
+	}
+	return sc, nil
 }
 
 // Action is the part before the colon.
@@ -89,7 +96,8 @@ func NewStepUpID(rnd io.Reader) (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// StepUpGrant allows one dangerous action of Scope from the session with token hash SessionHash.
+// StepUpGrant allows an action of Scope from the session with token hash SessionHash: once for a dangerous scope,
+// or any sensitive action for the reuse window for a sensitive one (KIN-440, stepup_policy.go).
 type StepUpGrant struct {
 	ID          string
 	SessionHash []byte

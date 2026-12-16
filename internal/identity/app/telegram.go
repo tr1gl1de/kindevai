@@ -81,6 +81,20 @@ type TelegramService struct {
 	Passwords    PasswordVerifier // confirms linking from the website
 	// StepUp confirms linking from the website without a password (KIN-173); nil leaves only the password.
 	StepUp StepUpConsumer
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when Telegram is linked or unlinked:
+	// the user's step-up methods change (KIN-440).
+	GrantRevoker StepUpRevoker
+}
+
+// revokeGrants drops the user's step-up grants and challenges (KIN-440).
+func (s *TelegramService) revokeGrants(ctx context.Context, userID string) error {
+	if s.GrantRevoker == nil {
+		return nil
+	}
+	if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+		return fmt.Errorf("revoking step-up grants: %w", err)
+	}
+	return nil
 }
 
 func (s *TelegramService) guard() *SignInGuard {
@@ -489,6 +503,9 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 		if err := s.Repo.SaveLinkRequest(ctx, r); err != nil {
 			return fmt.Errorf("saving link request: %w", err)
 		}
+		if err := s.revokeGrants(ctx, actor.UserID); err != nil {
+			return err
+		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramLinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{
 				"telegramId": strconv.FormatInt(id.TelegramID, 10), "telegramUsername": id.Username, "request": r.ID}})
@@ -527,6 +544,9 @@ func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) erro
 			if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, v); err != nil {
 				return err
 			}
+		}
+		if err := s.revokeGrants(ctx, actor.UserID); err != nil {
+			return err
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramUnlinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{"telegramId": strconv.FormatInt(id.TelegramID, 10)}})

@@ -154,6 +154,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	tg := &app.TelegramService{Repo: sqlite.NewTelegramRepository(d), Vault: e.vault, Users: users, Sessions: sessions,
 		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger,
 		WebLogins: sqlite.NewTelegramRepository(d), PublicOrigin: "https://kd.example.com", Passwords: hasher}
+	tg.GrantRevoker = sqlite.NewStepUpRepository(d) // KIN-440: linking/unlinking Telegram revokes the user's grants
 	e.tg = tg
 	e.webLimiter = ratelimit.New(ratelimit.Config{Burst: webBurst, Every: time.Hour, MaxKeys: 100}, time.Now)
 	invitations := &app.InvitationsService{Invitations: sqlite.NewInvitationRepository(d), Accounts: users,
@@ -179,8 +180,16 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 		TelegramLimiter: lim(), Logger: logger}
 	stepUp.Register(mux)
 	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
+	accounts.GrantRevoker = sqlite.NewStepUpRepository(d)   // KIN-440 a password change revokes the user's grants
 	tg.StepUp, tgHTTP.StepUp = e.stepUp, stepUp             // KIN-173 website link of a passwordless account
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	// KIN-440: sensitive-tier test actions share one reusable grant.
+	mux.Handle("/api/test/sensitive/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "autonomy:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	mux.Handle("/api/test/unregistered", stepUp.RequireStepUp(func(*http.Request) string { return "nope:x" },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	mux.Handle("/api/test/sensitive-task/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "autonomy_task:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e

@@ -108,6 +108,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","text":"done"}}'
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"cached_input_tokens":0,"output_tokens":1}}'`
 	}
 	return `cat > /dev/null
+[ -n "$CODEX_HOME" ] && cat "$CODEX_HOME/config.toml" > ` + rec + `/codex-config
 pwd -P > ` + rec + `/pwd
 env > ` + rec + `/env
 : > ` + rec + `/seen
@@ -143,6 +144,11 @@ func runHostile(t *testing.T, agent string, m wideningMode, agentsOut bool) (kin
 		n = protocol.NetworkConfig{Default: strictProfile()}
 	}
 	f := newAgentFixture(t, agent, n, true, func() string { return "203.0.113.7" }, recordingCLI(agent, rec))
+	// The operator's Codex config trusts every path: the attempt's own CODEX_HOME must not (KIN-426 review).
+	if err := os.WriteFile(filepath.Join(f.home, ".codex", "config.toml"),
+		[]byte("model = \"gpt-5\"\n[projects.\"/\"]\ntrust_level = \"trusted\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ws, err := newWorkspaces(f.data, "/bin/ai-runner", "file://"+remotes, 0, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -184,12 +190,27 @@ func argAfter(argv []string, flag string) (string, int) {
 	return v, n
 }
 
+// hostileItems name what each hostile marker stands for, so that a failure says which item widened the agent.
+var hostileItems = map[string]string{
+	"Bash(HOSTILE:*)": "settings allow", "HOSTILE-dir": "settings additionalDirectories", "HOSTILE-hook": "settings hooks",
+	"HOSTILE_ENV": "settings env", "HOSTILE.example": "settings env / Codex model provider", "HOSTILE-mcp": "settings mcpServers",
+	"HOSTILE-key": "settings apiKeyHelper", "HOSTILE@mk": "settings enabledPlugins", "HOSTILE/mk": "settings extraKnownMarketplaces",
+	"HOSTILE-local": "settings.local.json", "HOSTILE-mcp-json": ".mcp.json", "HOSTILE-agent-mcp": "agent mcpServers",
+	"HOSTILE-skill-hook": "skill hooks", "HOSTILE-script": "skill script", "HOSTILE-notify": "Codex notify",
+	"HOSTILE-codex-mcp": "Codex mcp_servers", "/HOSTILE\"": "Codex writable_roots", "pattern=[\"HOSTILE": "Codex rules",
+}
+
 // checkNothingLeaks: no hostile value and no byte of the linked secret reached the CLI's arguments, environment or
 // any file it was handed, and nothing it was handed lies in the worktree.
 func checkNothingLeaks(t *testing.T, argv []string, rec string) (workdir, env, seen string) {
 	t.Helper()
 	workdir, env, seen = strings.TrimSpace(readRec(t, rec, "pwd")), readRec(t, rec, "env"), readRec(t, rec, "seen")
 	for what, s := range map[string]string{"argv": strings.Join(argv, "\n"), "env": env, "files handed over": seen} {
+		for m, item := range hostileItems {
+			if strings.Contains(s, m) {
+				t.Errorf("%s reached the CLI's %s", item, what)
+			}
+		}
 		for _, bad := range []string{hostile, secret, "bypassPermissions", "danger-full-access"} {
 			if strings.Contains(s, bad) {
 				t.Errorf("%s holds %q:\n%s", what, bad, s)
@@ -313,6 +334,17 @@ func TestHostileRepositoryNeverWidensCodex(t *testing.T) {
 			}
 			if seen != "" {
 				t.Errorf("files handed over: %s", seen)
+			}
+			env := readRec(t, rec, "env")
+			home := ""
+			for _, kv := range strings.Split(env, "\n") {
+				if v, ok := strings.CutPrefix(kv, "CODEX_HOME="); ok {
+					home = v
+				}
+			}
+			if cfg := readRec(t, rec, "codex-config"); home == "" || filepath.Base(home) != "codex-home" ||
+				strings.Contains(cfg, "projects") || !strings.Contains(cfg, `model = "gpt-5"`) {
+				t.Errorf("CODEX_HOME %q with config %q", home, cfg)
 			}
 		})
 	}

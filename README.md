@@ -1052,9 +1052,10 @@ that way): regular files only — a symlink is never read — bounded, and an `@
 `.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
 injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). The machine's
 `~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
-repository `AGENTS.md` that links out of the worktree refuses the run); the worktree is always passed as an untrusted
-Codex project, even if the machine's `config.toml` trusts its path, so the repository's `.codex/config.toml`, MCP
-servers and `.codex/rules` stay off. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
+repository `AGENTS.md` that links out of the worktree refuses the run). Codex runs with a `CODEX_HOME` of the attempt's
+own: the machine's `config.toml` without its `projects` table, plus links to the login, sessions and the operator's own
+`AGENTS.md`, skills, rules and prompts. No project is trusted, so Codex does not load the repository's
+`.codex/config.toml`, MCP servers or `.codex/rules`, whichever path, parent or main clone the operator trusted. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
 with the attempt.
 
 **Commits and pull requests** are the agent's: it commits in the repository's own style and proposes the pull
@@ -1626,6 +1627,14 @@ make test-demo-flow   # Playwright: the investor demo path (sign in → create t
 make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
+```
+
+The runner's real-CLI tests check what the installed Claude Code and Codex load and run (repository settings, MCP
+servers, hooks, skills, trusted projects) against a local fake API; CI has neither CLI and skips them. Run them
+locally with `claude` (verified with 2.1.348) or `codex` (0.178.0, the npm package) and `node` on `PATH`:
+
+```bash
+go test -tags=integration -count=1 -run 'TestReal(Codex|Claude)' ./internal/runner/session/adapters/cliagent/
 ```
 
 Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev`. `main` is owner-only.

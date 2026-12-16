@@ -70,6 +70,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 			return app.AgentCommand{}, err
 		}
 	}
+	if req.Agent == domain.AgentCodex { // its own CODEX_HOME, which trusts no project (KIN-426)
+		req.CodexHome = filepath.Join(dir, CodexHomeDir)
+	}
 	c, err := a.Command(req, p)
 	if err != nil {
 		return app.AgentCommand{}, err

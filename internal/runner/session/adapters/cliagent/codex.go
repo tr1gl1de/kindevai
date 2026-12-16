@@ -44,13 +44,13 @@ func (Codex) Args(r domain.AgentRequest, p domain.Permissions) []string {
 			args = append(args, "-c", "sandbox_workspace_write.network_access=false")
 		}
 		if r.Outputs != "" && r.Rules.Codex.SandboxMode != domain.CodexReadOnly {
-			// The outbox (KIN-132) is a writable root of Codex's own sandbox: a TOML array of one basic string (the
-			// path has no quote, backslash or control character: AgentRequest.Check).
-			args = append(args, "-c", `sandbox_workspace_write.writable_roots=["`+r.Outputs+`"]`)
+			// The outbox (KIN-132) is a writable root of Codex's own sandbox: a TOML array of one basic string.
+			args = append(args, "-c", "sandbox_workspace_write.writable_roots=["+tomlString(r.Outputs)+"]")
 		}
 	}
-	// The repository is never a trusted Codex project (KIN-426), whatever the operator's config.toml says: its
-	// .codex/config.toml (MCP servers on the host) and .codex/rules (commands out of the sandbox) stay unloaded.
+	// The repository is never a trusted Codex project (KIN-426): its .codex/config.toml (MCP servers on the host) and
+	// .codex/rules (commands out of the sandbox) stay unloaded. The attempt's own CODEX_HOME trusts nothing (codexhome.go);
+	// this override is the second layer, for a run without one.
 	args = append(args, "-c", untrustedProjects(r.Workdir, r.WorkdirResolved))
 	// The operator's hooks and MCP servers (KIN-437): off unless they opted in and the floor allows, in every mode.
 	if !r.Ext.Hooks {

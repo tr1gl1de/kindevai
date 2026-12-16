@@ -92,6 +92,9 @@ type AgentRequest struct {
 	// WorkdirResolved is Workdir with its symlinks resolved, set by the adapter: Codex is told that both name an
 	// untrusted project (KIN-426).
 	WorkdirResolved string
+	// CodexHome is the attempt's own CODEX_HOME (KIN-426; "" none), outside Workdir: the adapter builds it from the
+	// operator's (a config.toml that trusts no project, links to the login, sessions and the operator's rules).
+	CodexHome string
 }
 
 var (

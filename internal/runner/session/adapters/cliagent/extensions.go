@@ -33,10 +33,10 @@ import (
 //     other source out, the repository's .mcp.json included); Codex gets `-c features.hooks=false` and every machine
 //     server `-c mcp_servers.<name>.enabled=false` when they are off.
 //   - Codex loads a project's .codex/config.toml (its MCP servers, which start on the host, and its execpolicy
-//     .codex/rules, whose allow lets a command out of Codex's sandbox, read-only included) only when the operator's
-//     config.toml trusts that very path (KIN-426, checked with 0.178.0 in safe, read-only and the bypass; notify,
-//     profile(s) and model_provider(s) of a project are ignored even then). Every run therefore names the worktree an
-//     untrusted project (-c projects=…, Codex.Args): no trust the operator gave a path can reach a repository.
+//     .codex/rules, whose allow lets a command out of Codex's sandbox, read-only included) only when the `projects`
+//     table of its config.toml trusts the worktree's path or its main clone (KIN-426, checked with 0.178.0; notify,
+//     profile(s) and model_provider(s) of a project are ignored even then). Every run has a CODEX_HOME of its own whose
+//     config.toml has no such table (codexhome.go), and Codex.Args names the worktree untrusted as a second layer.
 
 // ClaudeMemoryEnv makes Claude Code load CLAUDE.md and .claude/rules of its added directories: the copy of the
 // repository's (MemoryDirName).

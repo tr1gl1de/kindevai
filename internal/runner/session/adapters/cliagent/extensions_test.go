@@ -389,3 +389,21 @@ func TestCodexNeverTrustsTheWorktree(t *testing.T) {
 		t.Errorf("dialect: %s", got)
 	}
 }
+
+// tomlString quotes any path as a TOML basic string: quotes, backslashes and control characters escaped, brackets and
+// other runes kept as they are.
+func TestTomlString(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`/plain/path`:        `"/plain/path"`,
+		`/a"b\c`:             `"/a\"b\\c"`,
+		"/ws/проект/日本]":     `"/ws/проект/日本]"`,
+		"/x]=[y":             `"/x]=[y"`,
+		"/tab\there\nnl\x7f": `"/tab\u0009here\u000Anl\u007F"`,
+		"/\x00null":          `"/\u0000null"`,
+	} {
+		if got := tomlString(in); got != want {
+			t.Errorf("tomlString(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

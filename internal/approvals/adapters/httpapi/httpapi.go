@@ -382,15 +382,31 @@ func (h *Handler) decide(approve bool) http.HandlerFunc {
 		if !httpx.DecodeJSON(w, r, &req) {
 			return
 		}
-		a, err := h.Service.Decide(r.Context(), p, r.PathValue("id"), app.DecideInput{Approve: approve,
-			Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment})
-		if err != nil {
-			h.fail(w, err)
-			return
+		in := app.DecideInput{Approve: approve, Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment}
+		decide := func(w http.ResponseWriter, r *http.Request) {
+			a, err := h.Service.Decide(r.Context(), p, r.PathValue("id"), in)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, approvalView(a, ""))
 		}
-		httpx.WriteJSON(w, http.StatusOK, approvalView(a, ""))
+		// KIN-441: approving at L2/L3 needs a step-up bound to the approval and its plan hash; a refusal comes first.
+		a, needsStepUp, err := h.Service.CheckDecide(r.Context(), p, r.PathValue("id"), in)
+		switch {
+		case err != nil:
+			h.fail(w, err)
+		case needsStepUp:
+			h.confirmed(w, r, ApprovalScope(a.ID, a.PlanHash), decide)
+		default:
+			decide(w, r)
+		}
 	}
 }
+
+// ApprovalScope is the step-up scope of approving an L2/L3 approval: its id and the plan hash it binds (KIN-441). The
+// identity policy makes it sensitive, so one confirmation covers the Owner's approvals for five minutes.
+func ApprovalScope(id, planHash string) string { return "approval:" + id + "." + planHash }
 
 func policyView(v app.PolicyView) PolicyView {
 	out := PolicyView{Custom: v.Custom, Rules: make([]RuleView, 0, len(v.Policy.Rules))}

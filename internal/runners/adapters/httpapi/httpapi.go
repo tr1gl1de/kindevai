@@ -135,8 +135,10 @@ type EnrollResult = protocol.EnrollResult
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+EnrollPath, h.enroll)
 	mux.HandleFunc("GET /api/runners/enrollment-tokens", h.listTokens)
-	mux.HandleFunc("POST /api/runners/enrollment-tokens", h.createToken)
-	mux.HandleFunc("POST /api/runners/enrollment-tokens/{id}/revoke", h.revokeToken)
+	mux.HandleFunc("POST /api/runners/enrollment-tokens", h.guarded(func(*http.Request) string { return EnrollmentTokenScope }, h.createToken))
+	mux.HandleFunc("POST /api/runners/enrollment-tokens/{id}/revoke", h.guarded(func(r *http.Request) string {
+		return EnrollmentTokenRevokeScope(r.PathValue("id"))
+	}, h.revokeToken))
 	mux.HandleFunc("GET /api/runners", h.list)
 	mux.HandleFunc("GET /api/runners/{id}", h.get)
 	mux.HandleFunc("POST /api/runners/{id}/approve", h.withProjects(h.Service.Approve))
@@ -144,7 +146,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/runners/{id}/max-parallel-steps", h.setMaxParallelSteps)
 	mux.HandleFunc("POST /api/runners/{id}/disable", h.action(h.Service.Disable))
 	mux.HandleFunc("POST /api/runners/{id}/enable", h.action(h.Service.Enable))
-	mux.HandleFunc("POST /api/runners/{id}/revoke", h.action(h.Service.Revoke))
+	mux.HandleFunc("POST /api/runners/{id}/revoke", h.guarded(func(r *http.Request) string { return RevokeScope(r.PathValue("id")) },
+		h.action(h.Service.Revoke)))
 	if h.Usage != nil {
 		mux.HandleFunc("GET /api/runners/{id}/usage", h.runnerUsage)
 		mux.HandleFunc("POST /api/runners/{id}/usage/refresh", h.refreshUsage)

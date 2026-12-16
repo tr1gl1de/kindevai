@@ -24,7 +24,9 @@ const (
 // IntakeHandler serves the YouTrack intake (KIN-27): the Owner's settings under /api/integrations/youtrack/...,
 // the members' view and "run by issue ID" under /api/projects/{id}/youtrack and the public webhook.
 type IntakeHandler struct {
-	Intake         *app.Intake
+	Intake *app.Intake
+	// StepUp guards setting and removing the webhook secret (KIN-441); nil: refused.
+	StepUp         StepUpFunc
 	WebhookLimiter *ratelimit.Limiter // webhook calls per client address; nil = unlimited
 	RunLimiter     *ratelimit.Limiter // runs by ID per user; nil = unlimited
 	Logger         *slog.Logger
@@ -130,8 +132,11 @@ type RunRequest struct {
 func (h *IntakeHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/integrations/youtrack/intake", h.settings)
 	mux.HandleFunc("PUT /api/integrations/youtrack/intake", h.putInterval)
-	mux.HandleFunc("PUT /api/integrations/youtrack/webhook", h.putWebhook)
-	mux.HandleFunc("DELETE /api/integrations/youtrack/webhook", h.deleteWebhook)
+	webhookSecret := func(next http.HandlerFunc) http.HandlerFunc { // KIN-441
+		return guarded(func() StepUpFunc { return h.StepUp }, fixedScope(YouTrackWebhookSecretScope), h.fail, next)
+	}
+	mux.HandleFunc("PUT /api/integrations/youtrack/webhook", webhookSecret(h.putWebhook))
+	mux.HandleFunc("DELETE /api/integrations/youtrack/webhook", webhookSecret(h.deleteWebhook))
 	mux.HandleFunc("POST /api/integrations/youtrack/users", h.link)
 	mux.HandleFunc("DELETE /api/integrations/youtrack/users/{user}", h.unlink)
 	mux.HandleFunc("PUT /api/projects/{id}/integrations/youtrack/trigger", h.trigger)

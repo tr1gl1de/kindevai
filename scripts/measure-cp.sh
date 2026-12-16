@@ -79,6 +79,8 @@ echo "enrolling $runners runners…"
 for i in $(seq "$runners"); do
   dir=$out/runners/r$i
   mkdir -p "$dir" && chmod 700 "$dir"
+  # A token needs a fresh, single-use step-up (KIN-441).
+  api POST /api/auth/step-up '{"method":"password","scope":"enrollment_token:create","password":"measure the control plane"}' >/dev/null
   api POST /api/runners/enrollment-tokens '' | jq -r .token >"$dir.token"
   chmod 600 "$dir.token"
   "$out/bin/ai-runner" enroll --server "$base" --data-dir "$dir" --token-file "$dir.token" >/dev/null

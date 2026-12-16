@@ -163,6 +163,7 @@ func (memUsers) ByIDs(_ context.Context, ids []string) (map[string]app.UserRef, 
 }
 
 type intakeEnv struct {
+	intakeHandler *IntakeHandler // KIN-441: to take the step-up service away
 	*env
 	yt     *fakeYouTrack
 	intake *app.Intake
@@ -181,7 +182,8 @@ func newIntakeEnv(t *testing.T) *intakeEnv {
 	e.inbox.Handle(app.TopicYouTrackIssue, e.intake.HandleIssue)
 	e.inbox.Handle(app.TopicYouTrackWebhook, e.intake.HandleWebhook)
 	e.outbox.Handle(app.TopicYouTrackFetch, e.intake.HandleFetch)
-	ih := &IntakeHandler{Intake: e.intake}
+	ih := &IntakeHandler{Intake: e.intake, StepUp: e.stepUp}
+	e.intakeHandler = ih
 	mux := http.NewServeMux()
 	ih.Register(mux)
 	inner := e.h

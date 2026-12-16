@@ -194,8 +194,8 @@ type BranchRequest struct {
 // Register mounts the routes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/integrations", h.get)
-	mux.HandleFunc("PUT /api/integrations/youtrack", h.putYouTrack)
-	mux.HandleFunc("DELETE /api/integrations/youtrack", h.deleteYouTrack)
+	mux.HandleFunc("PUT /api/integrations/youtrack", guarded(h.stepUp, fixedScope(YouTrackSecretScope), h.fail, h.putYouTrack))
+	mux.HandleFunc("DELETE /api/integrations/youtrack", guarded(h.stepUp, fixedScope(RemoveScope("youtrack")), h.fail, h.deleteYouTrack))
 	mux.HandleFunc("POST /api/integrations/youtrack/check", h.checkYouTrack)
 	mux.HandleFunc("GET /api/integrations/youtrack/projects", h.youtrackProjects)
 	mux.HandleFunc("POST /api/integrations/youtrack/projects/refresh", h.refreshYouTrackProjects)
@@ -204,9 +204,11 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/repositories", h.addRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/batch", h.addRepos)
 	mux.HandleFunc("PUT /api/projects/{id}/repositories/{repo}", h.updateRepo)
-	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", h.removeRepo)
-	mux.HandleFunc("PUT /api/integrations/github", h.putGitHub)
-	mux.HandleFunc("DELETE /api/integrations/github", h.deleteGitHub)
+	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", guarded(h.stepUp, func(r *http.Request) string {
+		return RepositoryRemoveScope(r.PathValue("id"), r.PathValue("repo"))
+	}, h.fail, h.removeRepo))
+	mux.HandleFunc("PUT /api/integrations/github", guarded(h.stepUp, fixedScope(GitHubSecretScope), h.fail, h.putGitHub))
+	mux.HandleFunc("DELETE /api/integrations/github", guarded(h.stepUp, fixedScope(RemoveScope("github")), h.fail, h.deleteGitHub))
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)

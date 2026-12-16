@@ -168,6 +168,16 @@ through the same action as on its own page and is recorded in the audit log (`au
 one). API: `GET /api/audit/review?since=<RFC 3339>`, `POST /api/audit/review/revoke`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
 
+**Step-up confirmation.** Dangerous and sensitive actions ask the Owner to confirm with a passkey, the password or
+Telegram first; the server enforces it (`403 step_up_required` with `scope`, `tier` and the available `methods`), so
+no client can skip it. Besides the actions named in their sections, this covers (KIN-441): creating and revoking
+runner enrollment tokens, revoking a runner, removing a repository from a project, the YouTrack token and webhook
+secret, the GitHub App credentials, disconnecting YouTrack or GitHub, a new Telegram bot token, creating, disabling,
+enabling an account and resetting its password, adding, changing or removing a project member, and approving an L2/L3
+plan or merge. All of them are *dangerous* (one confirmation, one action) except L2/L3 approvals, which are
+*sensitive*: one confirmation covers further approvals in the same session for 5 minutes. Rejecting, and approving at
+L0/L1, need none.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner

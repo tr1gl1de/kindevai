@@ -666,6 +666,23 @@ type DecideInput struct {
 // together: execute approves/rejects the plan revision in the workflow (stale -> domain.ErrStaleRevision, nothing
 // is approved); integrate_dev needs the task VERIFYING on that revision; scope_exceeded resumes the held step or,
 // rejected, cancels the task.
+// CheckDecide validates the Owner's decision without saving it, so a handler can refuse a stale or invalid one before
+// asking for a step-up; needsStepUp tells whether the decision needs one (approving at L2/L3, KIN-441).
+func (s *Service) CheckDecide(ctx context.Context, p auth.Principal, id string, in DecideInput) (a domain.Approval, needsStepUp bool, err error) {
+	if !domain.CanDecide(p.Owner) {
+		return domain.Approval{}, false, domain.ErrForbidden
+	}
+	if a, err = s.Repo.Get(ctx, id); err != nil {
+		return domain.Approval{}, false, err
+	}
+	trial := a
+	if err := trial.Decide(domain.Decision{Approver: domain.Approver{ID: p.UserID, Login: p.Login}, Approve: in.Approve,
+		Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
+		return domain.Approval{}, false, err
+	}
+	return a, a.NeedsStepUp(in.Approve), nil
+}
+
 func (s *Service) Decide(ctx context.Context, p auth.Principal, id string, in DecideInput) (domain.Approval, error) {
 	if !domain.CanDecide(p.Owner) {
 		return domain.Approval{}, domain.ErrForbidden

@@ -55,6 +55,7 @@ type env struct {
 	// KIN-168: runners shown online, step-up grants available, the prune's keep set.
 	online  sync.Map
 	stepUps atomic.Int64
+	handler *Handler // KIN-441: to take the step-up service away
 	mirrors *app.Mirrors
 	metrics *app.NodeMetrics
 	clis    *app.CLIStatuses
@@ -124,6 +125,7 @@ func newEnv(t *testing.T, burst int) *env {
 			next.ServeHTTP(w, r)
 		})
 	}
+	e.handler = h
 	mux := http.NewServeMux()
 	h.Register(mux)
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +180,7 @@ func newKey(t *testing.T) string {
 
 func (e *env) token(t *testing.T) string {
 	t.Helper()
+	e.stepUps.Add(1) // KIN-441: creating a token needs a step-up
 	w := e.do(t, "owner", "POST", "/api/runners/enrollment-tokens", nil)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create token = %d %s", w.Code, w.Body)
@@ -249,6 +252,9 @@ func TestEnrollmentFlowOverHTTP(t *testing.T) {
 		t.Fatalf("clear limit = %d %s", w.Code, w.Body)
 	}
 	for _, step := range []struct{ path, status string }{{"disable", "disabled"}, {"enable", "approved"}, {"revoke", "revoked"}} {
+		if step.path == "revoke" {
+			e.stepUps.Add(1) // KIN-441
+		}
 		w := e.do(t, "owner", "POST", "/api/runners/"+res.RunnerID+"/"+step.path, nil)
 		if v := decode[RunnerView](t, w); w.Code != http.StatusOK || v.Status != step.status {
 			t.Fatalf("%s = %d %s", step.path, w.Code, w.Body)
@@ -277,6 +283,7 @@ func TestEnrollRejectsExpiredInvalidAndRevokedTokens(t *testing.T) {
 	if len(tokens) != 2 || tokens[0].State != "pending" || tokens[1].State != "expired" {
 		t.Fatalf("tokens = %+v", tokens)
 	}
+	e.stepUps.Add(1)
 	if w := e.do(t, "owner", "POST", "/api/runners/enrollment-tokens/"+tokens[0].ID+"/revoke", nil); w.Code != http.StatusNoContent {
 		t.Fatalf("revoke token = %d %s", w.Code, w.Body)
 	}
@@ -353,6 +360,7 @@ func TestOnlyTheOwnerManagesRunners(t *testing.T) {
 func TestCreateTokenReturnsInstallInfo(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 100)
+	e.stepUps.Add(1)
 	w := e.do(t, "owner", "POST", "/api/runners/enrollment-tokens", nil)
 	got := decode[CreateTokenResult](t, w).Install
 	if want := (InstallView{Server: "https://kindevai.example.com", Version: "v1.5.0", CIWorkloads: true}); got != want {

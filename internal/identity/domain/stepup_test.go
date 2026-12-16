@@ -239,3 +239,30 @@ func TestNewStepUpPrompt(t *testing.T) {
 		t.Fatalf("fallback prompt = %+v", other)
 	}
 }
+
+// KIN-441: every newly guarded action is named in the Telegram prompt (EN and RU), never the generic "action <scope>".
+func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[domain.StepUpScope][2]string{
+		"approval:a1.0123abcd":                {"approve the L2/L3 plan of approval a1", "одобрить план уровня L2/L3 (одобрение a1)"},
+		"enrollment_token:create":             {"create a runner enrolment token", "создать токен подключения раннера"},
+		"enrollment_token_revoke:k1":          {"revoke runner enrolment token k1", "отозвать токен подключения раннера k1"},
+		"runner_revoke:r1":                    {"revoke runner r1", "отозвать раннер r1"},
+		"repository_remove:p1.r1":             {"remove repository r1 from project p1", "удалить репозиторий r1 из проекта p1"},
+		"integration_remove:youtrack":         {"disconnect the YouTrack integration", "отключить интеграцию YouTrack"},
+		"integration_secret:github":           {"change the GitHub credentials", "изменить учётные данные GitHub"},
+		"integration_secret:youtrack_webhook": {"change the YouTrack webhook credentials", "изменить учётные данные YouTrack webhook"},
+		"integration_secret:telegram":         {"change the Telegram bot credentials", "изменить учётные данные Telegram-бота"},
+		"user_create:new":                     {"create a user account", "создать учётную запись пользователя"},
+		"user_disable:u1":                     {"disable user account u1", "отключить учётную запись u1"},
+		"user_enable:u1":                      {"enable user account u1 again", "снова включить учётную запись u1"},
+		"user_password_reset:u1":              {"reset the password of user account u1", "сбросить пароль учётной записи u1"},
+		"member_role:p1.bob":                  {"change the role of bob in project p1", "изменить роль bob в проекте p1"},
+	} {
+		for i, lang := range []string{"en", "ru"} {
+			if p := domain.NewStepUpPrompt(lang, scope, "owner", "x"); !strings.Contains(p.Text, want[i]) {
+				t.Errorf("%s prompt (%s) = %q, want %q", scope, lang, p.Text, want[i])
+			}
+		}
+	}
+}

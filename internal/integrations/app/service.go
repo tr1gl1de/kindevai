@@ -192,6 +192,10 @@ func (s *Service) logger() *slog.Logger {
 	return s.Logger
 }
 
+// CheckOwner refuses everyone but the Owner, who alone changes integrations, their secrets and repositories. Handlers
+// call it before a step-up (KIN-441), so a member gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
 func ownerOnly(p auth.Principal) error {
 	if !p.Owner {
 		return domain.ErrForbidden

@@ -138,6 +138,7 @@ func TestTelegramWebLoginOnlyForLinkedEnabledAccounts(t *testing.T) {
 	}
 	e.link(t, "alice", 42, "Ann")
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, "user_disable:u-alice")
 	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users/u-alice/disable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}

@@ -158,6 +158,10 @@ func ownerOnly(p auth.Principal) error {
 	return nil
 }
 
+// CheckOwner refuses everyone but the Owner, the only one who manages tokens and runners. Handlers call it before a
+// step-up (KIN-441), so a member gets the plain refusal and never a confirmation prompt.
+func (s *Service) CheckOwner(actor auth.Principal) error { return ownerOnly(actor) }
+
 func tokenSubject(id string) string  { return "runner_enrollment:" + id }
 func runnerSubject(id string) string { return "runner:" + id }
 

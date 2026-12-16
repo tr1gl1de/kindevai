@@ -66,6 +66,19 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"telegram":              {TierDangerous, "telegram"},      // KIN-173 link Telegram to a passwordless account
 	"terminal":              {TierDangerous, "terminal"},      // KIN-137 runner terminal
 
+	// KIN-441: the remaining sensitive endpoints. Tokens, secrets, runner revoke and user/role changes are dangerous.
+	"enrollment_token":        {TierDangerous, "enrollment_token"},        // create a runner enrolment token
+	"enrollment_token_revoke": {TierDangerous, "enrollment_token_revoke"}, // revoke one
+	"runner_revoke":           {TierDangerous, "runner_revoke"},           // revoke a runner
+	"repository_remove":       {TierDangerous, "repository_remove"},       // remove a repository from a project
+	"integration_remove":      {TierDangerous, "integration_remove"},      // disconnect YouTrack or GitHub
+	"integration_secret":      {TierDangerous, "integration_secret"},      // YouTrack token, webhook secret, GitHub App, bot token
+	"user_create":             {TierDangerous, "user_create"},
+	"user_disable":            {TierDangerous, "user_disable"},
+	"user_enable":             {TierDangerous, "user_enable"},
+	"user_password_reset":     {TierDangerous, "user_password_reset"},
+	"member_role":             {TierDangerous, "member_role"}, // add, change or remove a project member
+
 	"approval":      {TierSensitive, "approval"}, // KIN-441: L2/L3 plan approvals (L0/L1 need no step-up)
 	"autonomy":      {TierSensitive, "autonomy"}, // KIN-291 project autonomy
 	"autonomy_task": {TierSensitive, "autonomy"}, // KIN-291 task autonomy

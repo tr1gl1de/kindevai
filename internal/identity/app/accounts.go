@@ -62,6 +62,20 @@ type AccountsService struct {
 	Guard *SignInGuard
 }
 
+// CheckOwner refuses everyone but the Owner. Handlers call it before a step-up (KIN-441), so a user who may not
+// act at all gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
+// CheckAccountChange refuses a change of account userID before a step-up (KIN-441): anyone but the Owner, and an
+// unknown account (domain.ErrNotFound).
+func (s *AccountsService) CheckAccountChange(ctx context.Context, actor auth.Principal, userID string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Accounts.ByID(ctx, userID)
+	return err
+}
+
 func ownerOnly(p auth.Principal) error {
 	if !p.Owner {
 		return domain.ErrForbidden

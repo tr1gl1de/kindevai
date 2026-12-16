@@ -51,6 +51,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	_, body := owner("POST", "/api/projects", `{"name":"Web","slug":"web"}`)
 	var project struct{ ID string }
 	_ = json.Unmarshal([]byte(body), &project)
+	ownerStepUp(t, client, base, "enrollment_token:create") // KIN-441
 	_, body = owner("POST", "/api/runners/enrollment-tokens", "")
 	var created struct{ Token string }
 	_ = json.Unmarshal([]byte(body), &created)

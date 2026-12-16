@@ -370,10 +370,26 @@ func (h *TelegramHandler) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	v, err := h.Service.SaveSettings(r.Context(), p, in.BotUsername, in.AppShortName, in.BotToken)
-	if err != nil {
+	save := func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SaveSettings(r.Context(), p, in.BotUsername, in.AppShortName, in.BotToken)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, settingsView(v))
+	}
+	if in.BotToken == "" { // the stored token is kept: nothing secret changes
+		save(w, r)
+		return
+	}
+	// KIN-441: a new bot token needs a fresh step-up; anyone but the Owner is refused first.
+	if err := app.CheckOwner(p); err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, settingsView(v))
+	if h.StepUp == nil {
+		writeStepUpUnavailable(w)
+		return
+	}
+	h.StepUp.RequireStepUp(func(*http.Request) string { return TelegramBotScope }, http.HandlerFunc(save)).ServeHTTP(w, r)
 }

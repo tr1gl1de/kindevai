@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,6 +64,8 @@ type stack struct {
 	wf  *wfapp.Service
 	apv *app.Service
 	api *httpapi.Handler
+	// refuse: the default fake step-up asks for every scope; while false it confirms L2/L3 approvals (KIN-441).
+	refuse *atomic.Bool
 }
 
 func newStack(t *testing.T) stack {
@@ -87,6 +90,18 @@ func newStack(t *testing.T) stack {
 	apv.Workflow = bridge.Port{Svc: w}
 	mux := http.NewServeMux()
 	api := &httpapi.Handler{Service: apv}
+	refuse := &atomic.Bool{}
+	api.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sc := scope(r); refuse.Load() || !strings.HasPrefix(sc, "approval:") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "step_up_required", "scope": sc})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	api.Register(mux)
 	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if p, ok := people[r.Header.Get("X-Test-User")]; ok {
@@ -94,7 +109,7 @@ func newStack(t *testing.T) stack {
 		}
 		mux.ServeHTTP(rw, r)
 	})
-	return stack{h: h, d: d, wf: w, apv: apv, api: api}
+	return stack{h: h, d: d, wf: w, apv: apv, api: api, refuse: refuse}
 }
 
 func (s stack) do(t *testing.T, user, method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {

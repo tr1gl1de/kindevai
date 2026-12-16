@@ -47,9 +47,25 @@ func accountsStack(t *testing.T, passkeys ...app.PasskeyCounter) http.Handler {
 	}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&AccountsHandler{Service: accounts, Limiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 100}, time.Now)}).Register(mux)
+	// KIN-441: account changes need a step-up; the Owner confirms with the password (stepUpWith).
+	stepUp := &StepUpHandler{Service: &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Passwords: hasher,
+		Tx: db.Transactor{DB: d}, Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}, Now: time.Now, Rand: rand.Reader},
+		IPLimiter: lim(), LoginLimiter: lim()}
+	stepUp.Register(mux)
+	(&AccountsHandler{Service: accounts, Limiter: ratelimit.New(ratelimit.Config{Burst: 5, Every: time.Minute, MaxKeys: 100}, time.Now),
+		StepUp: stepUp}).Register(mux)
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) { httpx.WriteJSON(w, 200, []string{}) })
 	return authn.Middleware(mux)
+}
+
+// stepUpWith confirms scope for the session cookie with the Owner's password (KIN-441 guarded account changes).
+func stepUpWith(t *testing.T, h http.Handler, cookie, scope string) {
+	t.Helper()
+	rec := doCall(t, h, call{method: "POST", target: "/api/auth/step-up", cookie: cookie,
+		body: `{"method":"password","scope":"` + scope + `","password":"correct horse battery"}`})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("step-up %s = %d %s", scope, rec.Code, rec.Body)
+	}
 }
 
 func login(t *testing.T, h http.Handler, l, pw string) (string, map[string]any) {
@@ -75,6 +91,7 @@ func TestAccountLifecycle(t *testing.T) {
 	h := accountsStack(t)
 	owner, _ := login(t, h, "owner", "correct horse battery")
 
+	stepUpWith(t, h, owner, UserCreateScope)
 	rec := doCall(t, h, call{method: "POST", target: "/api/users", body: `{"login":"carol"}`, cookie: owner})
 	if rec.Code != 201 {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
@@ -86,6 +103,7 @@ func TestAccountLifecycle(t *testing.T) {
 		t.Fatalf("created = %v", created)
 	}
 	id, _ := user["id"].(string)
+	stepUpWith(t, h, owner, UserCreateScope)
 	if rec := doCall(t, h, call{method: "POST", target: "/api/users", body: `{"login":"carol"}`, cookie: owner}); rec.Code != 409 {
 		t.Fatalf("duplicate = %d", rec.Code)
 	}
@@ -121,6 +139,7 @@ func TestAccountLifecycle(t *testing.T) {
 	}
 
 	// Disabling ends her sessions immediately; she cannot sign in until re-enabled.
+	stepUpWith(t, h, owner, "user_disable:"+id)
 	if rec := doCall(t, h, call{method: "POST", target: "/api/users/" + id + "/disable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
@@ -130,12 +149,14 @@ func TestAccountLifecycle(t *testing.T) {
 	if rec := doCall(t, h, call{method: "POST", target: "/api/auth/login", body: `{"login":"carol","password":"carol's own phrase"}`}); rec.Code != 401 {
 		t.Fatalf("login while disabled = %d", rec.Code)
 	}
+	stepUpWith(t, h, owner, "user_enable:"+id)
 	if rec := doCall(t, h, call{method: "POST", target: "/api/users/" + id + "/enable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("enable = %d", rec.Code)
 	}
 
 	// Reset gives a new temporary password and ends sessions.
 	carol, _ = login(t, h, "carol", "carol's own phrase")
+	stepUpWith(t, h, owner, "user_password_reset:"+id)
 	rec = doCall(t, h, call{method: "POST", target: "/api/users/" + id + "/reset-password", cookie: owner})
 	if rec.Code != 200 || len(decode(t, rec)["temporaryPassword"].(string)) < 12 {
 		t.Fatalf("reset = %d %s", rec.Code, rec.Body)
@@ -149,6 +170,7 @@ func TestAccountsAPIIsOwnerOnly(t *testing.T) {
 	t.Parallel()
 	h := accountsStack(t)
 	owner, _ := login(t, h, "owner", "correct horse battery")
+	stepUpWith(t, h, owner, UserCreateScope)
 	created := decode(t, doCall(t, h, call{method: "POST", target: "/api/users", body: `{"login":"dave"}`, cookie: owner}))
 	temp := created["temporaryPassword"].(string)
 	dave, _ := login(t, h, "dave", temp)
@@ -164,6 +186,7 @@ func TestAccountsAPIIsOwnerOnly(t *testing.T) {
 			t.Fatalf("%s %s by non-owner = %d", c.method, c.target, rec.Code)
 		}
 	}
+	stepUpWith(t, h, owner, "user_disable:u-owner")
 	if rec := doCall(t, h, call{method: "POST", target: "/api/users/u-owner/disable", cookie: owner}); rec.Code != 422 {
 		t.Fatalf("disable owner = %d", rec.Code)
 	}

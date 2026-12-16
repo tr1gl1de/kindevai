@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/secrets"
 )
@@ -68,6 +70,25 @@ type env struct {
 	gh      *app.GitHubService
 	inbox   *messaging.Inbox
 	logs    *syncBuf
+	// KIN-441: the fake step-up confirms the actions guarded in KIN-441 while refuse is false, and asks for every
+	// other scope (tests of those set their own StepUp).
+	refuse atomic.Bool
+}
+
+// guardedActions are the step-up actions of KIN-441 that the default fake confirms.
+var guardedActions = map[string]bool{"integration_secret": true, "integration_remove": true, "repository_remove": true}
+
+// stepUp is the default fake step-up of the test env.
+func (e *env) stepUp(scope func(*http.Request) string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sc := scope(r)
+		action, _, _ := strings.Cut(sc, ":")
+		if e.refuse.Load() || !guardedActions[action] {
+			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "step_up_required", "scope": sc})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // newEnv serves the integrations API; X-Test-User stands in for the identity middleware.
@@ -107,7 +128,9 @@ func newEnv(t *testing.T) *env {
 		}
 		mux.ServeHTTP(w, r)
 	})
-	return &env{h: wrapped, handler: h, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
+	e := &env{h: wrapped, handler: h, db: d, outbox: ob, svc: svc, gh: gh, inbox: inbox, logs: logs}
+	h.StepUp = e.stepUp
+	return e
 }
 
 func (e *env) do(t *testing.T, user, method, path string, body any) *httptest.ResponseRecorder {

@@ -281,6 +281,8 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "создать приложение GitHub и подключить его к Kindevai (подключённое раньше будет заменено)"
 	case scope.Action() == "github_app":
 		what = "create a GitHub App and connect it to Kindevai (an App connected before is replaced)"
+	case guardedPrompt(scope, ru) != "": // KIN-441
+		what = guardedPrompt(scope, ru)
 	case ru:
 		what = "действие " + string(scope)
 	default:
@@ -298,4 +300,42 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 			"If this was not you, press Deny and change your password.",
 		ConfirmLabel: "Confirm", DenyLabel: "Deny",
 	}
+}
+
+// integrationNames are the display names of integration_* scope targets (KIN-441).
+var integrationNames = map[string][2]string{
+	"youtrack":         {"YouTrack", "YouTrack"},
+	"youtrack_webhook": {"YouTrack webhook", "YouTrack webhook"},
+	"github":           {"GitHub", "GitHub"},
+	"telegram":         {"Telegram bot", "Telegram-бота"},
+}
+
+// guardedPrompt words the actions guarded in KIN-441 (EN, or RU when ru); "" for any other scope. Two-part targets
+// are "<a>.<b>": approval id and plan hash, project and repository, project and login.
+func guardedPrompt(scope StepUpScope, ru bool) string {
+	t := scope.Target()
+	a, b, _ := strings.Cut(t, ".")
+	lang := 0
+	if ru {
+		lang = 1
+	}
+	integration := integrationNames[t][lang]
+	if integration == "" {
+		integration = t
+	}
+	words := map[string][2]string{
+		"approval":                {"approve the L2/L3 plan of approval " + a, "одобрить план уровня L2/L3 (одобрение " + a + ")"},
+		"enrollment_token":        {"create a runner enrolment token", "создать токен подключения раннера"},
+		"enrollment_token_revoke": {"revoke runner enrolment token " + t, "отозвать токен подключения раннера " + t},
+		"runner_revoke":           {"revoke runner " + t, "отозвать раннер " + t},
+		"repository_remove":       {"remove repository " + b + " from project " + a, "удалить репозиторий " + b + " из проекта " + a},
+		"integration_remove":      {"disconnect the " + integration + " integration", "отключить интеграцию " + integration},
+		"integration_secret":      {"change the " + integration + " credentials", "изменить учётные данные " + integration},
+		"user_create":             {"create a user account", "создать учётную запись пользователя"},
+		"user_disable":            {"disable user account " + t, "отключить учётную запись " + t},
+		"user_enable":             {"enable user account " + t + " again", "снова включить учётную запись " + t},
+		"user_password_reset":     {"reset the password of user account " + t, "сбросить пароль учётной записи " + t},
+		"member_role":             {"change the role of " + b + " in project " + a, "изменить роль " + b + " в проекте " + a},
+	}
+	return words[scope.Action()][lang]
 }

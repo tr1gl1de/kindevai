@@ -46,6 +46,12 @@ func TestStepUpRegistryOwnerDefaults(t *testing.T) {
 		"ghrunners_public_dind": domain.TierDangerous, "ghrunner_public_dind": domain.TierDangerous,
 		"passkey": domain.TierDangerous, "github_app": domain.TierDangerous,
 		"autonomy": domain.TierSensitive, "autonomy_task": domain.TierSensitive, "approval": domain.TierSensitive,
+		// KIN-441: tokens, secrets, runner revoke and user/role changes stay single use.
+		"enrollment_token": domain.TierDangerous, "enrollment_token_revoke": domain.TierDangerous,
+		"runner_revoke": domain.TierDangerous, "repository_remove": domain.TierDangerous,
+		"integration_remove": domain.TierDangerous, "integration_secret": domain.TierDangerous,
+		"user_create": domain.TierDangerous, "user_disable": domain.TierDangerous, "user_enable": domain.TierDangerous,
+		"user_password_reset": domain.TierDangerous, "member_role": domain.TierDangerous,
 	} {
 		if got, _ := domain.StepUpActionTier(action); got != want {
 			t.Errorf("%s tier = %q, want %q", action, got, want)

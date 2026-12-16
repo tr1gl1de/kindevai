@@ -337,6 +337,7 @@ func TestDemoApprovedSeededMergeCompletes(t *testing.T) {
 		t.Fatalf("no pending merge approval of the backfill task: %s", body)
 	}
 	a := pending[i]
+	s.stepUpPass = demoPassword // KIN-441: an L2/L3 approval needs a step-up
 	s.must(200, "POST", "/api/approvals/"+a.ID+"/approve",
 		`{"planRevision":`+strconv.Itoa(a.PlanRevision)+`,"planHash":"`+a.PlanHash+`","comment":""}`)
 	deadline := time.Now().Add(e2eWait)

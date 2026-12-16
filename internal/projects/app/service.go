@@ -226,26 +226,9 @@ func (s *Service) Members(ctx context.Context, a domain.Actor, projectID string)
 
 // SetMember grants or changes a user's role in a project (Owner only).
 func (s *Service) SetMember(ctx context.Context, a domain.Actor, projectID, login, role string) (MemberView, error) {
-	_, acc, err := s.access(ctx, a, projectID)
+	r, u, err := s.memberChange(ctx, a, projectID, login, role, true)
 	if err != nil {
 		return MemberView{}, err
-	}
-	if !acc.CanManageMembers() {
-		return MemberView{}, domain.ErrForbidden
-	}
-	r, err := domain.ParseRole(role)
-	if err != nil {
-		return MemberView{}, err
-	}
-	u, err := s.Users.ByLogin(ctx, strings.ToLower(strings.TrimSpace(login)))
-	if err != nil {
-		return MemberView{}, err
-	}
-	if u.Owner {
-		return MemberView{}, &domain.ValidationError{Field: "login", Code: "owner_has_full_access"}
-	}
-	if u.Disabled {
-		return MemberView{}, &domain.ValidationError{Field: "login", Code: "user_disabled"}
 	}
 	m := domain.Membership{ProjectID: projectID, UserID: u.ID, Role: r, CreatedAt: s.Now()}
 	err = s.change(ctx, a, auditapp.Entry{Kind: KindProjectMemberSet, ProjectID: projectID, Subject: "user:" + u.ID,
@@ -257,16 +240,44 @@ func (s *Service) SetMember(ctx context.Context, a domain.Actor, projectID, logi
 	return MemberView{UserID: u.ID, Login: u.Login, Role: string(r)}, nil
 }
 
-// RemoveMember revokes a membership (Owner only), also for disabled users. Removing a non-member is ErrNotMember.
-func (s *Service) RemoveMember(ctx context.Context, a domain.Actor, projectID, login string) error {
+// CheckMemberChange refuses a member change before a step-up (KIN-441) for the same reasons SetMember (set) or
+// RemoveMember would: an unknown project, a caller who may not manage its members, a bad role, an unknown user.
+func (s *Service) CheckMemberChange(ctx context.Context, a domain.Actor, projectID, login, role string, set bool) error {
+	_, _, err := s.memberChange(ctx, a, projectID, login, role, set)
+	return err
+}
+
+// memberChange authorises a change of login's membership in projectID and resolves the user and, when set, the role.
+func (s *Service) memberChange(ctx context.Context, a domain.Actor, projectID, login, role string, set bool) (domain.Role, UserRef, error) {
 	_, acc, err := s.access(ctx, a, projectID)
 	if err != nil {
-		return err
+		return "", UserRef{}, err
 	}
 	if !acc.CanManageMembers() {
-		return domain.ErrForbidden
+		return "", UserRef{}, domain.ErrForbidden
+	}
+	var r domain.Role
+	if set {
+		if r, err = domain.ParseRole(role); err != nil {
+			return "", UserRef{}, err
+		}
 	}
 	u, err := s.Users.ByLogin(ctx, strings.ToLower(strings.TrimSpace(login)))
+	if err != nil {
+		return "", UserRef{}, err
+	}
+	if set && u.Owner {
+		return "", UserRef{}, &domain.ValidationError{Field: "login", Code: "owner_has_full_access"}
+	}
+	if set && u.Disabled {
+		return "", UserRef{}, &domain.ValidationError{Field: "login", Code: "user_disabled"}
+	}
+	return r, u, nil
+}
+
+// RemoveMember revokes a membership (Owner only), also for disabled users. Removing a non-member is ErrNotMember.
+func (s *Service) RemoveMember(ctx context.Context, a domain.Actor, projectID, login string) error {
+	_, u, err := s.memberChange(ctx, a, projectID, login, "", false)
 	if err != nil {
 		return err
 	}

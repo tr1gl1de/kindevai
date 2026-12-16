@@ -57,10 +57,11 @@ func (h *AccountsHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/password", h.changePassword)
 	mux.HandleFunc("DELETE /api/auth/password", h.removePassword)
 	mux.HandleFunc("GET /api/users", h.list)
-	mux.HandleFunc("POST /api/users", h.create)
-	mux.HandleFunc("POST /api/users/{id}/disable", h.setDisabled(true))
-	mux.HandleFunc("POST /api/users/{id}/enable", h.setDisabled(false))
-	mux.HandleFunc("POST /api/users/{id}/reset-password", h.resetPassword)
+	// KIN-441: creating, disabling, enabling an account and resetting its password need a fresh step-up.
+	mux.HandleFunc("POST /api/users", h.guarded(func(*http.Request) string { return UserCreateScope }, h.create))
+	mux.HandleFunc("POST /api/users/{id}/disable", h.guarded(UserDisableScope, h.setDisabled(true)))
+	mux.HandleFunc("POST /api/users/{id}/enable", h.guarded(UserEnableScope, h.setDisabled(false)))
+	mux.HandleFunc("POST /api/users/{id}/reset-password", h.guarded(UserPasswordResetScope, h.resetPassword))
 }
 
 func (h *AccountsHandler) logger() *slog.Logger {

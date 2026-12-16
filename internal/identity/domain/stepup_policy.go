@@ -83,6 +83,8 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"runner_projects":         {TierDangerous, "runner_projects"},   // change a runner's projects
 	"repository_add":          {TierDangerous, "repository_add"},    // add repositories to a project (one or a batch)
 	"repository_update":       {TierDangerous, "repository_update"}, // change a repository's branches and role
+	// KIN-425: approve widening lines of a repository's agent settings file: single use, these lines and hash only.
+	"agent_settings_widen": {TierDangerous, "agent_settings_widen"},
 
 	"risk_policy":      {TierSensitive, "autonomy"}, // KIN-441: a project's risk policy is part of what agents may do alone
 	"merge_without_ci": {TierSensitive, "autonomy"}, // KIN-441: merge a task into dev without CI checks

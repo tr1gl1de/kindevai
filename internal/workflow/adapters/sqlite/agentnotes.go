@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,13 +16,40 @@ import (
 
 // CreateAgentNote inserts a note.
 func (r *Repository) CreateAgentNote(ctx context.Context, n domain.AgentNote) error {
-	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO agent_notes(id, task_id, author, text, created_at)
-		VALUES (?, ?, ?, ?, ?)`, n.ID, n.TaskID, n.Author, n.Text, ts(n.CreatedAt))
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO agent_notes(id, task_id, author, text, created_at, request_key)
+		VALUES (?, ?, ?, ?, ?, ?)`, n.ID, n.TaskID, n.Author, n.Text, ts(n.CreatedAt), nullStr(n.RequestKey))
 	switch {
 	case db.IsForeignKeyViolation(err):
 		return fmt.Errorf("task %s: %w", n.TaskID, domain.ErrNotFound)
 	case err != nil:
 		return fmt.Errorf("creating agent note: %w", err)
+	}
+	return nil
+}
+
+// AgentNoteByRequestKey finds the author's note on the task that came with key (KIN-430); domain.ErrNotFound.
+func (r *Repository) AgentNoteByRequestKey(ctx context.Context, taskID, author, key string) (domain.AgentNote, error) {
+	var n domain.AgentNote
+	var created string
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT id, task_id, author, text, created_at FROM agent_notes
+		WHERE task_id = ? AND author = ? AND request_key = ?`, taskID, author, key).Scan(&n.ID, &n.TaskID, &n.Author, &n.Text, &created)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return n, domain.ErrNotFound
+	case err != nil:
+		return n, fmt.Errorf("reading agent note by request key: %w", err)
+	}
+	if n.CreatedAt, err = parseTS(created); err != nil {
+		return n, fmt.Errorf("reading agent note %s: %w", n.ID, err)
+	}
+	n.RequestKey = key
+	return n, nil
+}
+
+// ForgetAgentNoteRequestKey lets go of a note's request key (past its window).
+func (r *Repository) ForgetAgentNoteRequestKey(ctx context.Context, id string) error {
+	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE agent_notes SET request_key = NULL WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("forgetting a note's request key: %w", err)
 	}
 	return nil
 }

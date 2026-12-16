@@ -22,7 +22,8 @@ async function openTask(page: import("@playwright/test").Page, shell: "ide" | "c
  * (the status line, the phone's tab bar) lies over its bottom, and the Send/Stop button can be pressed.
  */
 async function composerUnclipped(page: import("@playwright/test").Page) {
-  const composer = page.locator("form.composer");
+  // The task chat's own composer: the workbench's talk beside it has one too (KIN-430).
+  const composer = page.getByRole("region", { name: "Chat with the agent" }).locator("form.composer");
   await composer.scrollIntoViewIfNeeded();
   const box = await composer.boundingBox();
   const view = page.viewportSize();
@@ -49,12 +50,13 @@ async function askAndWatch(page: import("@playwright/test").Page, question: stri
   await expect(log.getByText(question)).toBeVisible();
   // While it is written: the answer grows under a folded "Thinking", and Stop stands in place of Send.
   await expect(log.getByText("Thinking")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  const chat = page.getByRole("region", { name: "Chat with the agent" });
+  await expect(chat.getByRole("button", { name: "Stop" })).toBeVisible();
   // Done: the stored answer, its code block, what it took; Send is back.
   await expect(log.getByText("make lint test build")).toBeVisible({ timeout: 60_000 });
   await expect(log.getByText(/claude · claude-opus-4-5 · took/).last()).toBeVisible({ timeout: 30_000 });
   await expect(log.getByText("Thinking")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Send", exact: true })).toBeVisible();
 }
 
 test("ask the agent about a task in the workbench: the answer streams in and is kept", async ({ page }) => {

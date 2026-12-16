@@ -112,6 +112,7 @@ type DiscussionMessage struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Version      int64
+	RequestKey   string // user messages: the draft's idempotency key (KIN-430), "" for none
 }
 
 // NewUserMessage validates a user's message for revision: trimmed, not empty, at most lim.MaxMessageChars

@@ -9,9 +9,18 @@ import { Tooltip } from "./Tooltip";
 /** One message of a chat with the agent. */
 export interface ChatMessage {
   id: string;
-  author: "user" | "agent";
-  /** The person's words as typed; the agent's as Markdown (untrusted: ui/Markdown keeps it safe). */
+  /** `notice`: what happened in the chat, not said by anyone (a new plan revision, a merge conflict) — full width. */
+  author: "user" | "agent" | "notice";
+  /** Who wrote it, when not the reader or the agent ("A colleague"); also what a screen reader names the message. */
+  authorName?: string;
+  /** The person's words as typed; the agent's as Markdown (untrusted: ui/Markdown keeps it safe). Copied and read out. */
   text: string;
+  /** Shown instead of `text`: words a screen made of it (code left out), a notice's card. */
+  body?: ReactNode;
+  /** One quiet line above the words: who exactly, when, about what, its state. */
+  meta?: ReactNode;
+  /** Under the words: the files the message carries, what became of it (read by the agent). */
+  under?: ReactNode;
   /** The answer is still being written: its text grows. */
   streaming?: boolean;
   /** Folded thinking and steps over the answer (ui/ActivityFold). */
@@ -157,18 +166,24 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
 function Message({ message: m, authorId }: { message: ChatMessage; authorId: string }) {
   const { t } = useTranslation();
   const user = m.author === "user";
+  const name = m.authorName ?? (user ? t("chat.you") : m.author === "notice" ? t("chat.notice") : t("chat.agent"));
   return (
-    <article className={user ? "message message-user" : "message message-agent"} aria-labelledby={authorId} aria-busy={m.streaming || undefined}>
-      <span id={authorId} className="visually-hidden">{user ? t("chat.you") : t("chat.agent")}</span>
+    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined}>
+      <span id={authorId} className="visually-hidden">{name}</span>
+      {m.meta && <div className="message-meta muted small">{m.meta}</div>}
       {m.activity}
-      {user ? (
-        <div className="message-bubble">{m.text}</div>
+      {m.author === "notice" ? (
+        m.body ?? <p>{m.text}</p>
+      ) : user ? (
+        // Files sent without words: no empty bubble, the files stand alone.
+        (m.body ?? m.text) ? <div className="message-bubble">{m.body ?? m.text}</div> : null
       ) : (
         <div className="message-answer">
-          <Markdown text={m.text} />
+          {m.body ?? <Markdown text={m.text} />}
           {m.streaming && <span className="message-caret" aria-hidden="true" />}
         </div>
       )}
+      {m.under}
       {m.error && <div className="message-error">{m.error}</div>}
       {m.actions}
     </article>

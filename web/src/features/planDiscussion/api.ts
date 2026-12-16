@@ -51,16 +51,18 @@ function useThreadAction<V>(taskId: string, fn: (v: V) => Promise<DiscussionMess
   });
 }
 
-/** A message: its text and the ids of the sender's drafts it carries. */
+/** A message: its text, the ids of the sender's drafts it carries and the draft's request key (KIN-430). */
 export interface NewMessage {
   text: string;
   attachments: string[];
+  /** Sent with every try of the same draft: a retry after a lost answer gets the first message back (200). */
+  requestKey?: string;
 }
 
 /** Sends a message (202: the AI answers asynchronously). */
 export const usePostMessage = (taskId: string) =>
-  useThreadAction(taskId, (m: NewMessage) =>
-    api<DiscussionMessage>("POST", `${path(taskId)}/messages`, m.attachments.length ? m : { text: m.text }),
+  useThreadAction(taskId, ({ text, attachments, requestKey }: NewMessage) =>
+    api<DiscussionMessage>("POST", `${path(taskId)}/messages`, attachments.length ? { text, attachments, requestKey } : { text, requestKey }),
   );
 
 /** Where an attachment downloads (images also preview from here). */

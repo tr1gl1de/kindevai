@@ -78,6 +78,48 @@
   background: var(--surface);
 }
 
+/* KIN-430: a quiet line over a message (who exactly, when, its state) and a notice of the chat (a new plan revision),
+   which takes the whole width like the agent's words. */
+.message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-4) var(--space-12);
+}
+.message-user .message-meta {
+  justify-content: flex-end;
+}
+/* The files of the person's message stand under its bubble, on the right. */
+.message-user > .message-attachments {
+  width: auto;
+  max-width: min(85%, var(--width-text));
+  justify-items: end;
+}
+.message-notice {
+  align-items: stretch;
+}
+.message-notice > p {
+  margin: 0;
+}
+
+/* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
+   tall as what it holds. The list is at most the view's height less the composer's room, then scrolls inside; never
+   less than a few lines. Nothing is clipped: what stands under the list (the composer, an alert, the files being sent,
+   the room the phone's keyboard takes, --keyboard-inset) only makes the page longer, and the page scrolls to it. */
+.chat-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-width: 0;
+}
+.chat-column > * {
+  flex: none;
+}
+.chat-column > .message-list-frame {
+  min-block-size: 8rem;
+  max-block-size: max(8rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+}
+
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
 .message-user .message-actions {
   justify-content: flex-end;

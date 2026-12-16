@@ -25,6 +25,28 @@ func (m *memNotes) CreateAgentNote(_ context.Context, n domain.AgentNote) error 
 	return nil
 }
 
+func (m *memNotes) AgentNoteByRequestKey(_ context.Context, taskID, author, key string) (domain.AgentNote, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, n := range m.notes {
+		if n.TaskID == taskID && n.Author == author && n.RequestKey == key {
+			return n, nil
+		}
+	}
+	return domain.AgentNote{}, domain.ErrNotFound
+}
+
+func (m *memNotes) ForgetAgentNoteRequestKey(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.notes {
+		if m.notes[i].ID == id {
+			m.notes[i].RequestKey = ""
+		}
+	}
+	return nil
+}
+
 func (m *memNotes) AgentNotes(_ context.Context, taskID string, limit int) ([]domain.AgentNote, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

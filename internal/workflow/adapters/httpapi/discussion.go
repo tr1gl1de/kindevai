@@ -83,6 +83,9 @@ type RunningAttemptView struct {
 type PostMessageRequest struct {
 	Text        string   `json:"text"`
 	Attachments []string `json:"attachments,omitempty"` // ids of the sender's drafts (KIN-123)
+	// RequestKey (8–64 of [A-Za-z0-9_-], optional, KIN-430) makes a retry of the same draft return the first message
+	// (200) instead of storing a second one (202).
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // LimitErrorBody is a 429: code is the limit (message_too_long | answer_in_flight | plan_message_limit |
@@ -178,13 +181,13 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, err := h.Service.PostMessage(r.Context(), p, r.PathValue("id"), req.Text, req.Attachments...)
+	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey, req.Attachments...)
 	if err != nil {
 		h.attachmentFail(w, err)
 		return
 	}
 	v := messageView(m)
-	if len(req.Attachments) > 0 {
+	if len(req.Attachments) > 0 || replayed {
 		list, err := h.Service.MessageAttachments(r.Context(), m.ID)
 		if err != nil {
 			h.fail(w, err)
@@ -192,7 +195,11 @@ func (h *Handler) postMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Attachments = attachmentViews(list, h.now())
 	}
-	httpx.WriteJSON(w, http.StatusAccepted, v)
+	status := http.StatusAccepted
+	if replayed {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, v)
 }
 
 func (h *Handler) retryMessage(w http.ResponseWriter, r *http.Request) {

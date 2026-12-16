@@ -10,13 +10,22 @@ import (
 )
 
 // wireThoughts shows the thinking of running attempts (KIN-371): runners send it live (the grant "thinking"), it is held
-// in memory until the attempt ends, and the task API serves it to whoever may see the attempt's log. Not called
-// (--live-thinking=false): runners are not granted it and do not ask the CLIs for it.
+// in memory until the attempt ends, and the task API serves it to whoever may see the attempt's log. A chat turn's answer
+// while it is written comes the same way (KIN-420) and is served to whoever may read the task. Not called
+// (--live-thinking=false): runners are not granted it and do not ask the CLIs for it; a chat answer then shows when it
+// is complete.
 func wireThoughts(wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel, logger *slog.Logger) {
 	live := &runnersapp.LiveThoughts{Check: runnerExecutions{wf}.CheckAttempt}
 	maps.Copy(gw.Messages, runnersgw.ThoughtsMessages(live, logger))
 	ch.AttemptEnded = live.End
 	wf.Thinking = workflowThinking{live}
+	wf.Answers = workflowThinking{live}
+}
+
+// Answer is the chat turn's answer while it is written (KIN-420).
+func (w workflowThinking) Answer(stepID string, fence, after int64) (workflowapp.ChatAnswerText, bool) {
+	v, ok := w.live.Answer(stepID, fence, after)
+	return workflowapp.ChatAnswerText(v), ok
 }
 
 // workflowThinking is the runners context's live thinking as the task API needs it.

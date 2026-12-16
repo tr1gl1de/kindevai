@@ -243,7 +243,9 @@ type Service struct {
 	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
 	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
 	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
-	Thinking    LiveThinking
+	Thinking LiveThinking
+	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.
+	Answers     LiveAnswers
 	Tx          TxRunner
 	Now         func() time.Time
 	NewID       func() string

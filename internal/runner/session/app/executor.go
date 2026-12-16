@@ -728,7 +728,11 @@ func (x *Executor) mergePrompt(a domain.Assignment, workdir string) string {
 func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout, stderr io.Writer) AgentFollower {
 	k := r.key()
 	var onThought func(thoughts.Piece)
-	if x.Thoughts != nil {
+	switch {
+	case x.Thoughts == nil:
+	case r.record().Chat: // KIN-420: a chat turn's answer is shown while it is written
+		onThought = x.Thoughts.beginChat(k, r.known)
+	default:
 		onThought = x.Thoughts.begin(k, r.known)
 	}
 	var observe func(domain.AgentEvent)

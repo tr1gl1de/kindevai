@@ -13,9 +13,11 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
-// Bounds of the live thinking (KIN-371): at most MaxThoughtWindows × MaxThoughtWindow bytes of memory.
+// Bounds of the live thinking (KIN-371) and of a chat turn's answer while it is written (KIN-420): at most
+// MaxThoughtWindows × (MaxThoughtWindow + MaxAnswerWindow) bytes of memory.
 const (
 	MaxThoughtWindow  = 32 << 10
+	MaxAnswerWindow   = 32 << 10
 	MaxThoughtWindows = 64
 	// thoughtsActive: the agent counts as thinking this long after its last thought.
 	thoughtsActive = 8 * time.Second
@@ -45,8 +47,8 @@ type thoughtKey struct {
 
 type thoughtWindow struct {
 	runnerID string
-	text     []byte
-	end      int64 // the position after text in all the thinking received
+	thinking textWindow
+	answer   textWindow // KIN-420: a chat turn's answer
 	hidden   bool
 	thought  time.Time // the last thought, shown or hidden
 	checked  time.Time
@@ -110,7 +112,8 @@ func (l *LiveThoughts) Add(ctx context.Context, runnerID string, m protocol.Thin
 	if m.Hidden || text != "" {
 		w.hidden, w.thought = w.hidden || m.Hidden, now
 	}
-	w.add(text)
+	w.thinking.add(text, MaxThoughtWindow, protocol.MaxThinkingText)
+	w.answer.add(cleanThought(m.Answer), MaxAnswerWindow, protocol.MaxAnswerText)
 	return nil
 }
 
@@ -176,8 +179,54 @@ func (l *LiveThoughts) View(step string, fence, after int64) (ThoughtView, bool)
 	if w == nil {
 		return ThoughtView{}, false
 	}
+	text, from, next := w.thinking.after(after)
+	return ThoughtView{Text: text, From: from, Next: next, Any: next > 0, Hidden: w.hidden,
+		Active: !w.thought.IsZero() && l.now().Sub(w.thought) < thoughtsActive}, true
+}
+
+// AnswerView is what a window holds of a chat turn's answer after a position (KIN-420): Text starts at From (later than
+// asked when the older part is gone) and Next is where to ask on.
+type AnswerView struct {
+	Text       string
+	From, Next int64
+}
+
+// Answer is the chat turn's answer, as it is written, after the position; ok false when its runner sends nothing.
+func (l *LiveThoughts) Answer(step string, fence, after int64) (AnswerView, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.windows[thoughtKey{step, fence}]
+	if w == nil {
+		return AnswerView{}, false
+	}
+	text, from, next := w.answer.after(after)
+	return AnswerView{Text: text, From: from, Next: next}, true
+}
+
+// textWindow is the last part of a text that arrives in pieces.
+type textWindow struct {
+	text []byte
+	end  int64 // the position after text in all the text received
+}
+
+func (w *textWindow) add(text string, size, piece int) {
+	if w.end == 0 {
+		text = strings.TrimLeft(text, "\n")
+	}
+	w.text = append(w.text, text...)
+	w.end += int64(len(text))
+	if over := len(w.text) - size; over > 0 {
+		for over < len(w.text) && !utf8.RuneStart(w.text[over]) {
+			over++
+		}
+		w.text = append(make([]byte, 0, size+piece), w.text[over:]...)
+	}
+}
+
+// after is the text after the position: from where it starts and where the next one will.
+func (w *textWindow) after(after int64) (text string, from, next int64) {
 	start := w.end - int64(len(w.text))
-	from := after
+	from = after
 	if from < start || from > w.end { // gone by now, or a position of before a restart
 		from = start
 	}
@@ -185,22 +234,7 @@ func (l *LiveThoughts) View(step string, fence, after int64) (ThoughtView, bool)
 	for len(rest) > 0 && !utf8.RuneStart(rest[0]) { // a position the caller made up
 		rest, from = rest[1:], from+1
 	}
-	return ThoughtView{Text: string(rest), From: from, Next: w.end, Any: w.end > 0, Hidden: w.hidden,
-		Active: !w.thought.IsZero() && l.now().Sub(w.thought) < thoughtsActive}, true
-}
-
-func (w *thoughtWindow) add(text string) {
-	if w.end == 0 {
-		text = strings.TrimLeft(text, "\n")
-	}
-	w.text = append(w.text, text...)
-	w.end += int64(len(text))
-	if over := len(w.text) - MaxThoughtWindow; over > 0 {
-		for over < len(w.text) && !utf8.RuneStart(w.text[over]) {
-			over++
-		}
-		w.text = append(make([]byte, 0, MaxThoughtWindow+protocol.MaxThinkingText), w.text[over:]...)
-	}
+	return string(rest), from, w.end
 }
 
 // cleanThought masks secrets like the attempt's output (KIN-77, a second pass after the runner's) and leaves out control

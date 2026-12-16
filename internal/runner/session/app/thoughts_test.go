@@ -120,3 +120,64 @@ func TestThoughtsMaskSecretsThatArriveInPieces(t *testing.T) {
 		t.Errorf("%d bytes of a thought that is too long", len(long))
 	}
 }
+
+// KIN-420: a chat turn's answer goes out beside its thinking, masked like the output (also a secret cut in two by the
+// stream), block by block, bounded; another attempt's answer text, and anything after the end, is not sent.
+func TestChatAnswerIsMaskedBoundedAndOnlyAChatTurns(t *testing.T) {
+	t.Parallel()
+	token := "ghp_" + strings.Repeat("a1B", 12)
+	th := &Thoughts{}
+	chat, step := key{"chat-1", 3}, key{"s1", 1}
+	add, other := th.beginChat(chat, []string{"hunter2secret"}), th.begin(step, nil)
+	th.Take()
+	add(thoughts.Piece{Text: "Thinking " + thoughtMarkerRunner + "\n", Start: true})
+	add(thoughts.Piece{Answer: true, Start: true, Text: "The token " + token[:10]})
+	add(thoughts.Piece{Answer: true, Text: token[10:] + " and hunter2secret.\nSecond"})
+	add(thoughts.Piece{Answer: true, End: true})
+	add(thoughts.Piece{Answer: true, Whole: true, Text: "Whole message"})
+	other(thoughts.Piece{Answer: true, Start: true, Text: "not a chat turn\n"})
+	ms := th.Take()
+	var answer, text string
+	for _, m := range ms {
+		if m.Step == step.step && m.Answer != "" {
+			t.Fatalf("a step's answer text was sent: %+v", m)
+		}
+		if err := m.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		answer, text = answer+m.Answer, text+m.Text
+	}
+	if strings.Contains(answer, token[10:]) || strings.Contains(answer, "hunter2") || strings.Contains(answer, thoughtMarkerRunner) {
+		t.Fatalf("answer %q", answer)
+	}
+	if !strings.Contains(answer, "The token ") || !strings.HasSuffix(answer, "Second\n\nWhole message") {
+		t.Fatalf("answer %q", answer)
+	}
+	if !strings.Contains(text, thoughtMarkerRunner) || strings.Contains(text, "token") {
+		t.Fatalf("thinking %q", text)
+	}
+	for range 10_000 {
+		add(thoughts.Piece{Answer: true, Text: strings.Repeat("ответ ", 50) + "\n"})
+	}
+	var n int
+	for range 20 {
+		for _, m := range th.Take() {
+			if err := m.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			n += len(m.Answer)
+		}
+	}
+	if n > maxPendingThoughts+64 {
+		t.Fatalf("%d bytes of answer waited for the link", n)
+	}
+	th.end(chat)
+	add(thoughts.Piece{Answer: true, Start: true, Text: "late\n"})
+	for _, m := range th.Take() {
+		if m.Step == chat.step {
+			t.Fatalf("after the end: %+v", m)
+		}
+	}
+}
+
+const thoughtMarkerRunner = "MARK-a11c"

@@ -181,3 +181,55 @@ func TestThoughtsOfAnAttemptThatEndsMeanwhileAreNotKept(t *testing.T) {
 		t.Fatal("a window for an attempt that ended")
 	}
 }
+
+// KIN-420: a chat turn's answer is held beside its thinking: masked again, without control characters, bounded, read
+// from a position; a runner that does not hold the turn's fence gets nothing shown and its window goes; the turn's end
+// drops it.
+func TestAnswerWindowIsMaskedBoundedAndFenced(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	l, _ := liveThoughts(&now, "r1")
+	add := func(runner string, m protocol.Thinking) error {
+		m.Step, m.Fence = "chat-1", 2
+		return l.Add(t.Context(), runner, m)
+	}
+	if _, ok := l.Answer("chat-1", 2, 0); ok {
+		t.Fatal("an answer before any message")
+	}
+	if err := add("r1", protocol.Thinking{Text: "hmm\n", Answer: "\n\nThe \x1b[1mplan\x1b[0m: token=ghp_" + strings.Repeat("a1B", 12) + "\n"}); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := l.Answer("chat-1", 2, 0)
+	if !ok || strings.Contains(a.Text, "a1Ba1B") || strings.Contains(a.Text, "\x1b") || !strings.HasPrefix(a.Text, "The [1mplan") ||
+		a.From != 0 || a.Next != int64(len(a.Text)) {
+		t.Fatalf("answer %+v", a)
+	}
+	if th, _ := l.View("chat-1", 2, 0); th.Text != "hmm\n" {
+		t.Fatalf("the thinking is apart: %+v", th)
+	}
+	if again, _ := l.Answer("chat-1", 2, a.Next); again.Text != "" || again.From != a.Next {
+		t.Fatalf("nothing new: %+v", again)
+	}
+	for range 2000 {
+		if err := add("r1", protocol.Thinking{Answer: strings.Repeat("ответ ", 20) + "\n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	late, _ := l.Answer("chat-1", 2, a.Next)
+	if len(late.Text) > MaxAnswerWindow || late.From <= a.Next || late.From+int64(len(late.Text)) != late.Next || !utf8.ValidString(late.Text) {
+		t.Fatalf("window: %d bytes from %d to %d", len(late.Text), late.From, late.Next)
+	}
+	if err := add("r2", protocol.Thinking{Answer: "stale\n"}); !errors.Is(err, ErrNotTheAttempt) {
+		t.Fatalf("a runner without the fence: %v", err)
+	}
+	if v, ok := l.Answer("chat-1", 2, 0); ok && strings.Contains(v.Text, "stale") {
+		t.Fatalf("a stale runner's answer is shown: %+v", v)
+	}
+	if err := add("r1", protocol.Thinking{Answer: "x\n"}); err != nil {
+		t.Fatal(err)
+	}
+	l.End("r1", "chat-1", 2)
+	if _, ok := l.Answer("chat-1", 2, 0); ok {
+		t.Fatal("the answer outlived the turn")
+	}
+}

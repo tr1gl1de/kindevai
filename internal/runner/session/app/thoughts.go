@@ -43,6 +43,8 @@ type thoughtsRun struct {
 	mask  *redact.Stream
 	whole []byte
 	skip  bool // the rest of a whole thought that lost a part or is too long
+	// KIN-420: a chat turn's answer while it is written, masked on its own like the output (nil: not a chat turn).
+	answer *answerOut
 
 	mu     sync.Mutex
 	begun  bool
@@ -50,6 +52,17 @@ type thoughtsRun struct {
 	hidden bool
 	ended  bool
 	sentAt time.Time // zero: to be announced
+}
+
+// answerOut is a chat turn's answer on its way out (KIN-420): masked like the attempt's output (a partial line is
+// passed on after a pause, except a word or a key still being written), bounded like the thinking.
+type answerOut struct {
+	run   *thoughtsRun
+	mask  *redact.Stream
+	whole []byte // the follower's goroutine only
+	skip  bool
+	begun bool // under run.mu
+	buf   []byte
 }
 
 // Want says whether the Control Plane takes thinking: only then the CLIs are asked for it.
@@ -60,8 +73,21 @@ func (t *Thoughts) Wanted() bool { return t != nil && t.on.Load() }
 
 // begin starts holding the attempt's thinking; known are the secret values masked in it.
 func (t *Thoughts) begin(k key, known []string) func(thoughts.Piece) {
+	return t.start(k, known, false)
+}
+
+// beginChat is begin for a chat turn: its answer is held too, while it is written (KIN-420).
+func (t *Thoughts) beginChat(k key, known []string) func(thoughts.Piece) {
+	return t.start(k, known, true)
+}
+
+func (t *Thoughts) start(k key, known []string, answer bool) func(thoughts.Piece) {
 	r := &thoughtsRun{known: known}
 	r.mask = redact.NewStream(r, 0, known...) // 0: a line waits for its end, however long the model pauses
+	if answer {
+		r.answer = &answerOut{run: r}
+		r.answer.mask = redact.NewStream(r.answer, answerIdle, known...)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.runs == nil {
@@ -92,11 +118,23 @@ func (t *Thoughts) end(k key) {
 	if r != nil {
 		r.mu.Lock()
 		r.buf, r.ended = nil, true
+		if r.answer != nil {
+			r.answer.buf = nil
+		}
 		r.mu.Unlock()
+		if r.answer != nil {
+			_ = r.answer.mask.Flush() // stops its timer; the text goes nowhere now
+		}
 	}
 }
 
 func (r *thoughtsRun) add(p thoughts.Piece) {
+	if p.Answer {
+		if r.answer != nil { // another attempt's answer text is not shown
+			r.answer.add(p)
+		}
+		return
+	}
 	if p.Hidden {
 		r.mu.Lock()
 		r.hidden = true
@@ -153,18 +191,80 @@ func (r *thoughtsRun) paragraph() {
 func (r *thoughtsRun) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.ended {
-		return len(p), nil
-	}
-	r.buf = append(r.buf, p...)
-	if over := len(r.buf) - maxPendingThoughts; over > 0 {
-		over += len(thoughtsGap)
-		for over < len(r.buf) && !utf8.RuneStart(r.buf[over]) {
-			over++
-		}
-		r.buf = append([]byte(thoughtsGap), r.buf[min(over, len(r.buf)):]...)
+	if !r.ended {
+		r.buf = bound(append(r.buf, p...))
 	}
 	return len(p), nil
+}
+
+// answerIdle is how long a partial line of the answer waits for its end before it is shown anyway (as the output's).
+const answerIdle = time.Second
+
+func (a *answerOut) add(p thoughts.Piece) {
+	if p.Gap {
+		a.skip, a.whole = len(a.whole) > 0, nil
+		_ = a.mask.Flush()
+		_, _ = a.Write([]byte(thoughtsGap))
+	}
+	if p.Whole {
+		if a.skip = a.skip || len(a.whole)+len(p.Text) > maxWholeThought; !a.skip {
+			a.whole = append(a.whole, p.Text...)
+		}
+		if p.More {
+			return
+		}
+		text := redact.Lines(string(a.whole), a.run.known...)
+		if a.skip {
+			text = thoughtsGap
+		}
+		a.whole, a.skip = nil, false
+		_ = a.mask.Flush()
+		a.paragraph()
+		_, _ = a.Write([]byte(text))
+		return
+	}
+	if p.Start {
+		_ = a.mask.Flush()
+		a.paragraph()
+	}
+	_, _ = a.mask.Write([]byte(p.Text))
+	if p.End {
+		_ = a.mask.Flush()
+	}
+}
+
+// paragraph sets a new block of the answer apart from the one before.
+func (a *answerOut) paragraph() {
+	a.run.mu.Lock()
+	begun := a.begun
+	a.begun = true
+	a.run.mu.Unlock()
+	if begun {
+		_, _ = a.Write([]byte("\n\n"))
+	}
+}
+
+// Write takes the masked answer text.
+func (a *answerOut) Write(p []byte) (int, error) {
+	a.run.mu.Lock()
+	defer a.run.mu.Unlock()
+	if !a.run.ended {
+		a.buf = bound(append(a.buf, p...))
+	}
+	return len(p), nil
+}
+
+// bound keeps the newest maxPendingThoughts bytes of b, marking the gap.
+func bound(b []byte) []byte {
+	over := len(b) - maxPendingThoughts
+	if over <= 0 {
+		return b
+	}
+	over += len(thoughtsGap)
+	for over < len(b) && !utf8.RuneStart(b[over]) {
+		over++
+	}
+	return append([]byte(thoughtsGap), b[min(over, len(b)):]...)
 }
 
 // Announce makes the next Take name every attempt again: a new link's Control Plane may not know them.
@@ -205,29 +305,42 @@ func (r *thoughtsRun) take(now time.Time) (protocol.Thinking, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	quiet := !r.sentAt.IsZero() && now.Sub(r.sentAt) < protocol.ThinkingKeepaliveSeconds*time.Second
-	if len(r.buf) == 0 && !r.hidden && quiet {
+	var answer *[]byte
+	if r.answer != nil {
+		answer = &r.answer.buf
+	}
+	if len(r.buf) == 0 && (answer == nil || len(*answer) == 0) && !r.hidden && quiet {
 		return protocol.Thinking{}, false
 	}
-	n := cutThoughts(r.buf)
-	m := protocol.Thinking{Text: strings.ToValidUTF8(string(r.buf[:n]), "?"), Hidden: r.hidden}
-	r.buf, r.hidden, r.sentAt = append([]byte(nil), r.buf[n:]...), false, now
+	m := protocol.Thinking{Hidden: r.hidden}
+	m.Text, r.buf = takeText(r.buf, protocol.MaxThinkingText)
+	if answer != nil {
+		m.Answer, *answer = takeText(*answer, protocol.MaxAnswerText)
+	}
+	r.hidden, r.sentAt = false, now
 	return m, true
+}
+
+// takeText cuts the next message's text off b.
+func takeText(b []byte, limit int) (string, []byte) {
+	n := cutThoughts(b, limit)
+	return strings.ToValidUTF8(string(b[:n]), "?"), append([]byte(nil), b[n:]...)
 }
 
 // cutThoughts is how much of b one message takes: cut after a line, else after a word, else between characters (the
 // Control Plane masks every message on its own).
-func cutThoughts(b []byte) int {
-	if len(b) <= protocol.MaxThinkingText {
+func cutThoughts(b []byte, limit int) int {
+	if len(b) <= limit {
 		return len(b)
 	}
-	head := string(b[:protocol.MaxThinkingText])
+	head := string(b[:limit])
 	if i := strings.LastIndexByte(head, '\n'); i > 0 {
 		return i + 1
 	}
 	if i := strings.LastIndexAny(head, " \t"); i > 0 {
 		return i + 1
 	}
-	n := protocol.MaxThinkingText
+	n := limit
 	for n > 1 && !utf8.RuneStart(b[n]) {
 		n--
 	}

@@ -36,7 +36,9 @@ export interface ComposerAttachments {
  * height the stylesheet allows, then scrolls. Enter sends, Shift+Enter starts a new line, and a word still being composed
  * by an input method is never sent. While the answer streams, Stop takes Send's place and the draft is kept.
  * `attachments` (off unless given): files by paste, by drop, or by the button that does the same (WCAG 2.5.7).
- * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`.
+ * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`, a
+ * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
+ * the height of the view; the composer is never pinned over the conversation.
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
  * chat; `placeholder` may show an example.
  */

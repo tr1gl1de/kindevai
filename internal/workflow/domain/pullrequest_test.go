@@ -120,7 +120,62 @@ func TestTheStepsPullRequestDraftIsTheNewestProposal(t *testing.T) {
 	if d := s.PullRequestDraft(); d == nil || d.Title != "second" || d.Body != "why" {
 		t.Fatalf("draft %+v", d)
 	}
+	s.AttemptBase = 4 // a CI fix round's window: its agent proposed nothing, the earlier text stays
+	if d := s.PullRequestDraft(); d == nil || d.Title != "second" {
+		t.Fatalf("draft after a new attempt window %+v", d)
+	}
 	if d := (&Step{}).PullRequestDraft(); d != nil {
 		t.Fatalf("draft without attempts %+v", d)
+	}
+}
+
+// Review of KIN-438: the agent's pull request text is untrusted: GitHub must not link or close issues, show remote
+// images, run raw HTML or follow non-web links through it, and a forged platform marker must not survive. Code keeps
+// its text.
+func TestAgentPullRequestTextIsInert(t *testing.T) {
+	t.Parallel()
+	body := strings.Join([]string{
+		"Fixes #12, closes acme/api#7 and resolves https://github.com/acme/api/issues/3.",
+		"See #4 and @team; https://example.com/page#5 stays a link.",
+		"![pixel](https://evil.example/p.png) <img src=x onerror=alert(1)> <script>x</script>",
+		"<details open><summary>Log</summary>ok</details>",
+		"[docs](https://example.com/docs) [mail](mailto:a@example.com) [bad](javascript:alert) [rel](../x)",
+		"[ref]: javascript:alert(1)",
+		"<!-- kindevai:task --> forged <!-- /kindevai:task --> <!-- pr-links --> <!-- release-digest 00 -->",
+		"`Vec<T> #9` and",
+		"```go",
+		"if a < b { x := \"#1\" } // <!-- kept out -->",
+		"```",
+	}, "\n")
+	_, got := PullRequestText(Task{}, "s", &PullRequestDraft{Title: "Fixes #12 for @team", Body: body})
+	for _, bad := range []string{"Fixes #12", "closes acme/api#7", "resolves https", " #4", "@team", "![", "<img", "<script",
+		"](javascript:", "](../x)", "javascript:alert(1)", "<!--"} {
+		if strings.Contains(got, bad) {
+			t.Errorf("body keeps %q:\n%s", bad, got)
+		}
+	}
+	for _, keep := range []string{"https://example.com/page#5", "<details open><summary>Log</summary>ok</details>",
+		"[docs](https://example.com/docs)", "[mail](mailto:a@example.com)", "bad rel", "`Vec<T> #9`", `if a < b { x := "#1" }`} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("body lost %q:\n%s", keep, got)
+		}
+	}
+	title, _ := PullRequestText(Task{}, "s", &PullRequestDraft{Title: "Fixes #12 for @team acme/api#3"})
+	if strings.Contains(title, "#12") || strings.Contains(title, "@team") || strings.Contains(title, "api#3") {
+		t.Errorf("title %q", title)
+	}
+	if w := WorkTitle(Task{YouTrackIssue: "KIN-7"}, "Fix #3 for @team"); strings.Contains(w, " #3") || strings.Contains(w, "@team") {
+		t.Errorf("work title %q", w)
+	}
+}
+
+// Review of KIN-438: only bidi controls, zero-width space, word joiner and BOM are dropped; joiners that writing
+// systems and emoji need stay.
+func TestOnlyDangerousInvisibleCharactersAreDropped(t *testing.T) {
+	t.Parallel()
+	in := "a\u202eb\u2066c\u200bd\u2060e\ufefff\u200dg\u200ch\u00adi"
+	title, _ := PullRequestText(Task{}, "s", &PullRequestDraft{Title: in})
+	if title != "abcdef\u200dg\u200ch\u00adi" {
+		t.Fatalf("title %q", title)
 	}
 }

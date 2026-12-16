@@ -102,6 +102,8 @@ type WorkspaceRequest struct {
 	Merge bool
 	// CommitMessage is the message of the commit of work the CLI leaves uncommitted (KIN-438).
 	CommitMessage string
+	// Identity is the attempt's commit identity (KIN-438; zero: the workspace's neutral one).
+	Identity domain.GitIdentity
 	// Progress gets the preparation's phases (protocol.Preparing*) as it reaches them (KIN-71).
 	Progress func(phase string)
 	// Settings gets the repository's sanitised agent settings read from the base's head (KIN-423), before Prepare
@@ -166,6 +168,9 @@ const DefaultGrace = 5 * time.Second
 
 // Executor runs assignments (session context).
 type Executor struct {
+	// Identity chooses an attempt's commit identity from the GitHub App's bot the assignment names (KIN-438): the
+	// runner's own when it has one. Nil: the bot's.
+	Identity func(bot domain.GitIdentity) domain.GitIdentity
 	Launcher Launcher
 	Journal  Journal
 	Events   Events
@@ -328,6 +333,9 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
 			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
 			CommitMessage: a.CommitMessage}
+		if a.BotIdentity != nil {
+			as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
+		}
 		for _, f := range a.Attachments {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
@@ -610,7 +618,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
-		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules}
+		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
+		Identity: x.identity(a)}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
 		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
@@ -1141,7 +1150,7 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 	if x.Workspaces != nil {
 		dir, prep, err = x.Workspaces.Prepare(ctx, WorkspaceRequest{Step: a.Step, Fence: a.Fence, Task: a.Task,
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
-			Merge: a.Merge, CommitMessage: a.CommitMessage, Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
+			Merge: a.Merge, CommitMessage: a.CommitMessage, Identity: x.identity(a), Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
 	}
 	if err == nil && len(a.Reads) > 0 {
 		progress.set(protocol.PreparingFetching)
@@ -1850,4 +1859,12 @@ func (x *Executor) KillAll() {
 	}
 	x.mu.Unlock()
 	x.wg.Wait()
+}
+
+// identity is the commit identity of an attempt (KIN-438).
+func (x *Executor) identity(a domain.Assignment) domain.GitIdentity {
+	if x.Identity == nil {
+		return a.BotIdentity
+	}
+	return x.Identity(a.BotIdentity)
 }

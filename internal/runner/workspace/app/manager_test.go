@@ -22,6 +22,8 @@ type fakeGit struct {
 	changes  []domain.Change
 	removed  []string
 	messages []string // of the snapshot commits
+	who      []domain.Identity
+	rewrites [][]string // the exclude lists of Rewrite
 	// gate, when set, holds every fetch until it is closed (or the fetch's context ends); started gets the
 	// repository of each fetch as it begins.
 	gate    chan struct{}
@@ -61,10 +63,18 @@ func (g *fakeGit) AddWorktree(_ context.Context, mirror, dir, branch, baseSHA st
 	return baseSHA, dir + ".admin", nil
 }
 
-func (g *fakeGit) Snapshot(_ context.Context, admin, dir, msg string) (string, error) {
+func (g *fakeGit) Snapshot(_ context.Context, admin, dir, msg string, who domain.Identity) (string, error) {
 	g.log("snapshot")
 	g.mu.Lock()
-	g.messages = append(g.messages, msg)
+	g.messages, g.who = append(g.messages, msg), append(g.who, who)
+	g.mu.Unlock()
+	return "head-sha", nil
+}
+
+func (g *fakeGit) Rewrite(_ context.Context, admin, dir string, exclude []string, who domain.Identity) (string, error) {
+	g.log("rewrite")
+	g.mu.Lock()
+	g.rewrites, g.who = append(g.rewrites, exclude), append(g.who, who)
 	g.mu.Unlock()
 	return "head-sha", nil
 }
@@ -216,7 +226,7 @@ func TestPrepareCreatesTheStepBranchFromTheBase(t *testing.T) {
 		len(p.Instructions) != 1 {
 		t.Fatalf("%+v", p)
 	}
-	if strings.Join(g.calls, ";") != "fetch acme/api dev;add feature/KIN-29--st1 base-sha" || g.tokens[0] != "ghs_x" {
+	if strings.Join(g.calls, ";") != "fetch acme/api dev;add feature/KIN-29--st1 base-sha;head" || g.tokens[0] != "ghs_x" {
 		t.Fatalf("%v", g.calls)
 	}
 	if _, ok, _ := st.LoadMeta("st1", 1); !ok {
@@ -234,7 +244,7 @@ func TestPrepareContinuesFromThePublishedBranchHead(t *testing.T) {
 	if _, err := m.Prepare(t.Context(), r); err != nil {
 		t.Fatal(err)
 	}
-	want := "fetch acme/api dev;sync acme/api feature/KIN-29--st1 pub-sha;add feature/KIN-29--st1 base-sha"
+	want := "fetch acme/api dev;sync acme/api feature/KIN-29--st1 pub-sha;add feature/KIN-29--st1 base-sha;head"
 	if strings.Join(g.calls, ";") != want || g.tokens[1] != "ghs_x" {
 		t.Fatalf("%v", g.calls)
 	}
@@ -567,6 +577,8 @@ func TestTheSnapshotCommitHasTheAssignmentsNeutralMessage(t *testing.T) {
 		{"KIN-7: Build\nthe\u202e form\x00 " + strings.Repeat("x", 300), "KIN-7: Build the form x"},
 		{"", domain.DefaultCommitMessage},
 		{" \n\t", domain.DefaultCommitMessage},
+		{"Fixes #3 for @team and acme/api#4", "Fixes\u200b #\u200b3 for @\u200bteam and acme/api#\u200b4"},
+		{"KIN-7: See #\u200b3", "KIN-7: See #\u200b3"}, // an already inert message stays as it is
 	} {
 		m, g, _, _ := newManager()
 		r := req()
@@ -578,8 +590,37 @@ func TestTheSnapshotCommitHasTheAssignmentsNeutralMessage(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(g.messages) != 1 || !strings.HasPrefix(g.messages[0], c.want) || len([]rune(g.messages[0])) > domain.MaxCommitMessage ||
-			strings.ContainsAny(g.messages[0], "\n\u202e\x00") || strings.Contains(strings.ToLower(g.messages[0]), "kindevai") {
+			strings.ContainsAny(g.messages[0], "\n\u202e\x00") || strings.Contains(g.messages[0], " #3") || strings.Contains(strings.ToLower(g.messages[0]), "kindevai") {
 			t.Errorf("%q: snapshot messages %q", c.given, g.messages)
+		}
+	}
+}
+
+// Review of KIN-438: the attempt's commits are by its commit identity: the snapshot commit, and the agent's own
+// commits put in that name after it, never one reachable from where the branch stood or was published. A request
+// without a valid identity gets the neutral one.
+func TestTheAttemptsCommitsAreByItsIdentity(t *testing.T) {
+	t.Parallel()
+	ann := domain.Identity{Name: "Ann", Email: "ann@example.com"}
+	for _, c := range []struct {
+		given domain.Identity
+		want  domain.Identity
+	}{{ann, ann}, {domain.Identity{Name: "bad\n", Email: "x"}, domain.NeutralIdentity}} {
+		m, g, _, _ := newManager()
+		r := req()
+		r.Identity, r.BranchHead = c.given, "pub-sha"
+		if _, err := m.Prepare(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Finish(t.Context(), "st1", 1); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.who) != 2 || g.who[0] != c.want || g.who[1] != c.want || len(g.rewrites) != 1 ||
+			!slices.Contains(g.rewrites[0], "pub-sha") || !slices.Contains(g.rewrites[0], "head-sha") {
+			t.Errorf("%v: identities %v rewrites %v calls %v", c.given, g.who, g.rewrites, g.calls)
+		}
+		if i, j := slices.Index(g.calls, "snapshot"), slices.Index(g.calls, "rewrite"); i < 0 || j < i {
+			t.Errorf("calls %v", g.calls)
 		}
 	}
 }

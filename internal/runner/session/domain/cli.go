@@ -61,6 +61,9 @@ type AgentRequest struct {
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
 	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
 	Outputs string
+	// Identity is the attempt's commit identity (KIN-438): the CLI's git commits are by it (GIT_AUTHOR_*,
+	// GIT_COMMITTER_*); zero: git's own.
+	Identity GitIdentity
 	// ShowThinking asks the CLI for a readable summary of its thinking (KIN-371). It changes neither the model nor its
 	// effort; the thinking goes to AgentFollow.OnThought only.
 	ShowThinking bool
@@ -432,4 +435,23 @@ func (t *Transcript) Result(end End) AgentResult {
 		r.Failure = &AgentFailure{Code: FailureCLI, Message: "no result: the CLI ended without reporting one"}
 	}
 	return r
+}
+
+// GitIdentity is a git author/committer (KIN-438). The runner's workspace context validates it; the session only
+// carries it.
+type GitIdentity struct {
+	Name  string
+	Email string
+}
+
+// IsZero reports no identity.
+func (g GitIdentity) IsZero() bool { return g == GitIdentity{} }
+
+// Env is the identity as git's author and committer environment (none for the zero identity).
+func (g GitIdentity) Env() []string {
+	if g.IsZero() {
+		return nil
+	}
+	return []string{"GIT_AUTHOR_NAME=" + g.Name, "GIT_AUTHOR_EMAIL=" + g.Email, "GIT_COMMITTER_NAME=" + g.Name,
+		"GIT_COMMITTER_EMAIL=" + g.Email}
 }

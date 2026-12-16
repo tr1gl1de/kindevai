@@ -719,12 +719,22 @@ func (s *GitHubService) HandleGitHubEvent(ctx context.Context, in messaging.Inbo
 type CheckoutSource struct {
 	Branch string        // the integration branch: the base of the attempt's work branch
 	Token  domain.Secret // zero when the App is not (known to be) installed on the repository (public repositories)
+	// BotName and BotEmail are the App's bot as a commit identity (KIN-438): the runner's fallback when its operator set
+	// none. Empty while the App's slug is not known.
+	BotName, BotEmail string
 }
 
 // CheckoutSource returns the registered repository's integration branch and, when the App is installed on it, a
 // token for that repository only. A repository not registered for the project is domain.ErrNotFound.
 func (s *GitHubService) CheckoutSource(ctx context.Context, projectID, fullName string) (CheckoutSource, error) {
-	return s.source(ctx, projectID, fullName, s.API.InstallationToken)
+	src, err := s.source(ctx, projectID, fullName, s.API.InstallationToken)
+	if err != nil {
+		return src, err
+	}
+	if a, err := s.Store.GitHubApp(ctx); err == nil {
+		src.BotName, src.BotEmail = domain.AppBotIdentity(a.Slug)
+	}
+	return src, nil
 }
 
 // RepositoryToken returns an installation token that can reach only the given repository, for adapters acting
@@ -781,8 +791,9 @@ func (s *GitHubService) OpenPullRequest(ctx context.Context, in PullRequestInput
 	if err != nil {
 		return domain.PullRequestRef{}, err
 	}
+	// KIN-438: signed, so a later round's text replaces it only while nobody edited it.
 	return s.API.OpenPullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: base, Head: in.Head,
-		Title: in.Title, Body: in.Body})
+		Title: in.Title, Body: domain.SignPullText(in.Title, in.Body)})
 }
 
 // SetPullRequestSection writes the platform's section of a pull request of the project's registered repository (KIN-326).

@@ -23,7 +23,7 @@ var _ app.Merger = (*Git)(nil)
 // mergeConfig: diff3 markers show the merge base too, so the agent sees what each side changed; rerere never
 // replays a resolution recorded elsewhere.
 var mergeConfig = []string{"-c", "merge.conflictStyle=diff3", "-c", "rerere.enabled=false", "-c", "merge.renames=true",
-	"-c", "user.name=" + CommitterName, "-c", "user.email=" + CommitterEmail}
+	"-c", "user.name=" + domain.NeutralIdentity.Name, "-c", "user.email=" + domain.NeutralIdentity.Email} // no commit is made
 
 // Merge implements app.Merger: git merge --no-ff --no-commit of commit into the worktree's branch. A merge without
 // conflicts is left unconcluded as well (the agent checks it and the attempt's end commits it). A commit the branch
@@ -125,15 +125,14 @@ func (g *Git) Unresolved(ctx context.Context, admin, dir string, files []string)
 
 // ConcludeMerge implements app.Merger: a merge still in progress is committed as the merge commit (everything in the
 // worktree staged, the same tree as before allowed).
-func (g *Git) ConcludeMerge(ctx context.Context, admin, dir, message string) error {
+func (g *Git) ConcludeMerge(ctx context.Context, admin, dir, message string, who domain.Identity) error {
 	if !g.Merging(ctx, admin) {
 		return nil
 	}
 	if _, err := g.worktreeRun(ctx, admin, dir, "add", "--all"); err != nil {
 		return err
 	}
-	_, err := g.worktreeRun(ctx, admin, dir, "-c", "user.name="+CommitterName, "-c", "user.email="+CommitterEmail,
-		"commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message)
+	_, err := g.worktreeRunAs(ctx, admin, dir, who, nil, "commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message)
 	return err
 }
 

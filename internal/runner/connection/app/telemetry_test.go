@@ -508,7 +508,7 @@ func TestReporterRecheckRespectsTheGap(t *testing.T) {
 	s := newRecSender()
 	ticks := newFakeTicks()
 	at := time.Unix(1_700_000_000, 0)
-	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick, timer: ticks.tick,
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: ticks.tick, timer: ticks.tick,
 		Now: func() time.Time { return at }, Recheck: recheck, RecheckGap: gap}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

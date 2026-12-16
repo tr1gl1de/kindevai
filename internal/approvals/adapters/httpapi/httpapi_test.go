@@ -64,7 +64,7 @@ type stack struct {
 	wf  *wfapp.Service
 	apv *app.Service
 	api *httpapi.Handler
-	// refuse: the default fake step-up asks for every scope; while false it confirms L2/L3 approvals (KIN-441).
+	// refuse: the default fake step-up asks for every scope; while false it confirms approvals and risk policies (KIN-441).
 	refuse *atomic.Bool
 }
 
@@ -93,7 +93,7 @@ func newStack(t *testing.T) stack {
 	refuse := &atomic.Bool{}
 	api.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if sc := scope(r); refuse.Load() || !strings.HasPrefix(sc, "approval:") {
+			if sc := scope(r); refuse.Load() || !strings.HasPrefix(sc, "approval") && !strings.HasPrefix(sc, "risk_policy:") {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "step_up_required", "scope": sc})

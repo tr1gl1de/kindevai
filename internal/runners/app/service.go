@@ -442,22 +442,57 @@ func projectDetails(r domain.Runner) map[string]string {
 
 // Approve lets a pending runner connect and run tasks of the given projects (Owner only).
 func (s *Service) Approve(ctx context.Context, actor auth.Principal, id string, projectIDs []string) (RunnerView, error) {
-	return s.change(ctx, actor, id, KindApproved, func(ctx context.Context, r *domain.Runner, now time.Time) (map[string]string, error) {
+	return s.change(ctx, actor, id, KindApproved, s.approveOp(actor, projectIDs))
+}
+
+// CheckApprove refuses an approval before a step-up (KIN-441) for the reasons Approve would; it changes nothing.
+func (s *Service) CheckApprove(ctx context.Context, actor auth.Principal, id string, projectIDs []string) error {
+	return s.trial(ctx, actor, id, s.approveOp(actor, projectIDs))
+}
+
+func (s *Service) approveOp(actor auth.Principal, projectIDs []string) runnerChange {
+	return func(ctx context.Context, r *domain.Runner, now time.Time) (map[string]string, error) {
 		if err := r.Approve(projectIDs, actor.UserID, now); err != nil {
 			return nil, err
 		}
 		return projectDetails(*r), s.checkProjects(ctx, r.ProjectIDs)
-	})
+	}
 }
 
 // SetProjects replaces the projects of an approved or disabled runner (Owner only).
 func (s *Service) SetProjects(ctx context.Context, actor auth.Principal, id string, projectIDs []string) (RunnerView, error) {
-	return s.change(ctx, actor, id, KindProjectsChanged, func(ctx context.Context, r *domain.Runner, _ time.Time) (map[string]string, error) {
+	return s.change(ctx, actor, id, KindProjectsChanged, s.setProjectsOp(projectIDs))
+}
+
+// CheckSetProjects refuses a change of projects before a step-up (KIN-441); it changes nothing.
+func (s *Service) CheckSetProjects(ctx context.Context, actor auth.Principal, id string, projectIDs []string) error {
+	return s.trial(ctx, actor, id, s.setProjectsOp(projectIDs))
+}
+
+func (s *Service) setProjectsOp(projectIDs []string) runnerChange {
+	return func(ctx context.Context, r *domain.Runner, _ time.Time) (map[string]string, error) {
 		if err := r.SetProjects(projectIDs); err != nil {
 			return nil, err
 		}
 		return projectDetails(*r), s.checkProjects(ctx, r.ProjectIDs)
-	})
+	}
+}
+
+// runnerChange changes a loaded runner and returns the audit details.
+type runnerChange = func(ctx context.Context, r *domain.Runner, now time.Time) (map[string]string, error)
+
+// trial runs op on a copy of runner id without saving or auditing it: the refusals of a change, so a handler can
+// answer them before a step-up (KIN-441). op must only read besides changing r.
+func (s *Service) trial(ctx context.Context, actor auth.Principal, id string, op runnerChange) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	r, err := s.Repo.Runner(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, err = op(ctx, &r, s.Now())
+	return err
 }
 
 // SetMaxParallelSteps sets (1..64) or clears (0) the Owner's parallel-step limit of a runner (Owner only, KIN-116).
@@ -490,6 +525,30 @@ func (s *Service) Enable(ctx context.Context, actor auth.Principal, id string) (
 	return s.change(ctx, actor, id, KindEnabled, func(_ context.Context, r *domain.Runner, now time.Time) (map[string]string, error) {
 		return nil, r.Enable(now)
 	})
+}
+
+// CheckRevoke refuses revoking runner id before a step-up (KIN-441): not the Owner, an unknown runner, one that
+// cannot be revoked (already revoked). It changes nothing.
+func (s *Service) CheckRevoke(ctx context.Context, actor auth.Principal, id string) error {
+	return s.trial(ctx, actor, id, func(_ context.Context, r *domain.Runner, now time.Time) (map[string]string, error) {
+		return nil, r.Revoke(actor.UserID, now)
+	})
+}
+
+// CheckRevokeToken refuses revoking enrolment token id before a step-up (KIN-441): not the Owner, an unknown token,
+// one that is no longer usable. It changes nothing.
+func (s *Service) CheckRevokeToken(ctx context.Context, actor auth.Principal, id string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	tok, err := s.Repo.TokenByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if tok.Usable(s.Now()) != nil {
+		return errTokenNotRevocable
+	}
+	return nil
 }
 
 // Revoke permanently rejects the runner's key (Owner only). For a pending runner this rejects the enrollment.

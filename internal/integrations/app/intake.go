@@ -976,6 +976,18 @@ func (in *Intake) SetPollInterval(ctx context.Context, actor auth.Principal, sec
 }
 
 // SetWebhookSecret sets the webhook shared secret, or with "" removes it and so disables the webhook (Owner only).
+// CheckWebhookSecret refuses a webhook secret before a step-up (KIN-441): not the Owner, a bad secret ("" removes).
+func (in *Intake) CheckWebhookSecret(actor auth.Principal, secret string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	if secret == "" {
+		return nil
+	}
+	_, err := domain.NewYouTrackWebhookSecret(secret)
+	return err
+}
+
 func (in *Intake) SetWebhookSecret(ctx context.Context, actor auth.Principal, secret string) error {
 	if err := ownerOnly(actor); err != nil {
 		return err

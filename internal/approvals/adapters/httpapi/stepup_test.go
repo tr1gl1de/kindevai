@@ -111,3 +111,67 @@ func TestApprovingL2PlanRefusedWithoutStepUpService(t *testing.T) {
 		t.Fatalf("approve without a step-up service = %d %v", w.Code, body)
 	}
 }
+
+// KIN-441 review: an L3 approval asks for its own single-use scope (approval id and plan hash), never the reusable L2
+// one, so a grant from approving an L2 plan does not open it.
+func TestApprovingL3PlanNeedsItsOwnStepUp(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	ctx := t.Context()
+	task, _ := s.wf.CreateTask(ctx, "p1", "Auth rework", "", "u-bob")
+	_, _ = s.wf.StartAnalysis(ctx, task.ID)
+	rev, err := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL3, "v1", "internal/auth"), "planner")
+	if err != nil || rev.Risk() != wf.RiskL3 {
+		t.Fatalf("revision risk = %v, %v", rev.Risk(), err)
+	}
+	id := pendingExecute(t, s.list(t, "owner", "?state=pending"))["id"].(string)
+	approve := map[string]any{"planRevision": 1, "planHash": rev.Hash(), "comment": ""}
+	s.refuse.Store(true)
+	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve)
+	if w.Code != http.StatusForbidden || body["scope"] != httpapi.ApprovalL3Scope(id, rev.Hash()) || body["scope"] == httpapi.ApprovalScope(id, rev.Hash()) {
+		t.Fatalf("L3 approve without step-up = %d %v", w.Code, body)
+	}
+	s.refuse.Store(false)
+	if w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve); w.Code != http.StatusOK {
+		t.Fatalf("L3 approve with step-up = %d %v", w.Code, body)
+	}
+}
+
+// KIN-441 review: changing a project's risk policy needs a step-up (sensitive, autonomy family); an invalid policy, a
+// non-owner or an unknown project is refused before any prompt, and nothing is stored without the step-up.
+func TestRiskPolicyNeedsStepUp(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	asked := 0
+	inner := s.api.StepUp
+	s.api.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		asked++
+		return inner(scope, next)
+	}
+	good := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	bad := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
+	if w, _ := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad policy = %d", w.Code)
+	}
+	if w, _ := s.do(t, "owner", http.MethodPut, "/api/projects/p9/risk-policy", good); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown project = %d", w.Code)
+	}
+	if w, _ := s.do(t, "alice", http.MethodPut, "/api/projects/p1/risk-policy", good); w.Code != http.StatusForbidden {
+		t.Fatalf("project admin = %d", w.Code)
+	}
+	if asked != 0 {
+		t.Fatalf("refused changes asked for a step-up %d times", asked)
+	}
+	s.refuse.Store(true)
+	w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", good)
+	if w.Code != http.StatusForbidden || body["scope"] != httpapi.RiskPolicyScope("p1") {
+		t.Fatalf("without step-up = %d %v", w.Code, body)
+	}
+	if _, body := s.do(t, "owner", http.MethodGet, "/api/projects/p1/risk-policy", nil); body["custom"] == true {
+		t.Fatal("policy stored without a step-up")
+	}
+	s.refuse.Store(false)
+	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", good); w.Code != http.StatusOK || body["custom"] != true {
+		t.Fatalf("with step-up = %d %v", w.Code, body)
+	}
+}

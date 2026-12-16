@@ -223,24 +223,47 @@ func (s *GitHubService) GitHub(ctx context.Context, actor auth.Principal) (*GitH
 
 // ConfigureGitHub sets the App ID and replaces the credentials that are given (Owner only). The first configuration
 // needs both; a new App ID needs its private key again. A new key re-reads every registered repository.
-func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principal, in GitHubInput) (GitHubView, error) {
-	if err := ownerOnly(actor); err != nil {
-		return GitHubView{}, err
+// CheckConfigureGitHub refuses GitHub App credentials before a step-up (KIN-441): not the Owner, a bad app id, key
+// or webhook secret. Which of them a first configuration requires is checked by ConfigureGitHub.
+func (s *GitHubService) CheckConfigureGitHub(actor auth.Principal, in GitHubInput) error {
+	_, _, _, err := parseGitHub(actor, in)
+	return err
+}
+
+func parseGitHub(actor auth.Principal, in GitHubInput) (appID int64, key, hook domain.Secret, err error) {
+	if err = ownerOnly(actor); err != nil {
+		return 0, key, hook, err
 	}
-	appID, err := domain.NewAppID(in.AppID)
-	if err != nil {
-		return GitHubView{}, err
+	if appID, err = domain.NewAppID(in.AppID); err != nil {
+		return 0, key, hook, err
 	}
-	var key, hook domain.Secret
 	if in.PrivateKey != "" {
 		if key, err = domain.NewPrivateKey(in.PrivateKey); err != nil {
-			return GitHubView{}, err
+			return 0, key, hook, err
 		}
 	}
 	if in.WebhookSecret != "" {
 		if hook, err = domain.NewWebhookSecret(in.WebhookSecret); err != nil {
-			return GitHubView{}, err
+			return 0, key, hook, err
 		}
+	}
+	return appID, key, hook, nil
+}
+
+// CheckDisconnectGitHub refuses disconnecting GitHub before a step-up (KIN-441): not the Owner, or nothing to
+// disconnect (domain.ErrNotConfigured).
+func (s *GitHubService) CheckDisconnectGitHub(ctx context.Context, actor auth.Principal) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Store.GitHubApp(ctx)
+	return err
+}
+
+func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principal, in GitHubInput) (GitHubView, error) {
+	appID, key, hook, err := parseGitHub(actor, in)
+	if err != nil {
+		return GitHubView{}, err
 	}
 	var view *GitHubView
 	err = s.inTx(ctx, func(ctx context.Context) error {

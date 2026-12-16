@@ -26,6 +26,7 @@ import (
 	provhttp "github.com/tr1gl1de/kindevai/internal/provisioning/adapters/httpapi"
 	runnershttp "github.com/tr1gl1de/kindevai/internal/runners/adapters/httpapi"
 	terminalhttp "github.com/tr1gl1de/kindevai/internal/runners/terminal/adapters/httpapi"
+	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
 )
 
 // KIN-440: every step-up scope a guarded endpoint asks for is registered in the identity policy with the tier the
@@ -61,22 +62,29 @@ func TestEveryStepUpScopeIsRegistered(t *testing.T) {
 		approvalshttp.AutonomyScope(id):                    identity.TierSensitive,
 		approvalshttp.TaskAutonomyScope(id):                identity.TierSensitive,
 		// KIN-441: the remaining sensitive endpoints.
-		approvalshttp.ApprovalScope(id, strings.Repeat("a", 64)): identity.TierSensitive,
-		runnershttp.EnrollmentTokenScope:                         identity.TierDangerous,
-		runnershttp.EnrollmentTokenRevokeScope(id):               identity.TierDangerous,
-		runnershttp.RevokeScope(id):                              identity.TierDangerous,
-		integrationshttp.YouTrackSecretScope:                     identity.TierDangerous,
-		integrationshttp.YouTrackWebhookSecretScope:              identity.TierDangerous,
-		integrationshttp.GitHubSecretScope:                       identity.TierDangerous,
-		integrationshttp.RemoveScope("youtrack"):                 identity.TierDangerous,
-		integrationshttp.RemoveScope("github"):                   identity.TierDangerous,
-		integrationshttp.RepositoryRemoveScope(id, id):           identity.TierDangerous,
-		identityhttp.UserCreateScope:                             identity.TierDangerous,
-		identityhttp.UserDisableScope(withID(id)):                identity.TierDangerous,
-		identityhttp.UserEnableScope(withID(id)):                 identity.TierDangerous,
-		identityhttp.UserPasswordResetScope(withID(id)):          identity.TierDangerous,
-		identityhttp.TelegramBotScope:                            identity.TierDangerous,
-		projectshttp.MemberRoleScope(id, "alice"):                identity.TierDangerous,
+		approvalshttp.ApprovalScope(id, strings.Repeat("a", 64)):   identity.TierSensitive,
+		runnershttp.EnrollmentTokenScope:                           identity.TierDangerous,
+		runnershttp.EnrollmentTokenRevokeScope(id):                 identity.TierDangerous,
+		runnershttp.RevokeScope(id):                                identity.TierDangerous,
+		integrationshttp.YouTrackSecretScope:                       identity.TierDangerous,
+		integrationshttp.YouTrackWebhookSecretScope:                identity.TierDangerous,
+		integrationshttp.GitHubSecretScope:                         identity.TierDangerous,
+		integrationshttp.RemoveScope("youtrack"):                   identity.TierDangerous,
+		integrationshttp.RemoveScope("github"):                     identity.TierDangerous,
+		integrationshttp.RepositoryRemoveScope(id, id):             identity.TierDangerous,
+		identityhttp.UserCreateScope:                               identity.TierDangerous,
+		identityhttp.UserDisableScope(withID(id)):                  identity.TierDangerous,
+		identityhttp.UserEnableScope(withID(id)):                   identity.TierDangerous,
+		identityhttp.UserPasswordResetScope(withID(id)):            identity.TierDangerous,
+		identityhttp.TelegramBotScope:                              identity.TierDangerous,
+		projectshttp.MemberRoleScope(id, "alice"):                  identity.TierDangerous,
+		approvalshttp.ApprovalL3Scope(id, strings.Repeat("a", 64)): identity.TierDangerous,
+		approvalshttp.RiskPolicyScope(id):                          identity.TierSensitive,
+		workflowhttp.MergeWithoutCIScope(id):                       identity.TierSensitive,
+		runnershttp.ApproveScope(id):                               identity.TierDangerous,
+		runnershttp.ProjectsScope(id):                              identity.TierDangerous,
+		integrationshttp.RepositoryAddScope(id):                    identity.TierDangerous,
+		integrationshttp.RepositoryUpdateScope(id, id):             identity.TierDangerous,
 	} {
 		sc, err := identity.NewStepUpScope(scope)
 		if err != nil {
@@ -184,7 +192,7 @@ func stepUpScopeActions(t *testing.T, root string) map[string]string {
 func TestEveryStepUpScopeInTheSourcesIsRegistered(t *testing.T) {
 	t.Parallel()
 	found := stepUpScopeActions(t, filepath.Join("..", "..", "internal"))
-	if len(found) < 20 { // guards the walker itself: today there are 36 actions
+	if len(found) < 20 { // guards the walker itself: today there are 43 actions
 		t.Fatalf("found only %d step-up scope actions: %v", len(found), found)
 	}
 	for action, where := range found {

@@ -382,8 +382,8 @@ func (h *TelegramHandler) saveSettings(w http.ResponseWriter, r *http.Request) {
 		save(w, r)
 		return
 	}
-	// KIN-441: a new bot token needs a fresh step-up; anyone but the Owner is refused first.
-	if err := app.CheckOwner(p); err != nil {
+	// KIN-441: a new bot token needs a fresh step-up; a refusal (not the Owner, invalid settings) comes first.
+	if err := h.Service.CheckSaveSettings(p, in.BotUsername, in.AppShortName, in.BotToken); err != nil {
 		h.fail(w, err)
 		return
 	}

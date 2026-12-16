@@ -66,7 +66,10 @@ api POST /api/setup "$(jq -nc --arg t "$(cat "$out/data/secrets/setup-token")" \
   '{token:$t, login:"owner", password:"measure the control plane", platformName:"measure"}')" >/dev/null
 curl --noproxy '*' -m 30 -fsS -c "$jar" -H 'Content-Type: application/json' \
   --data '{"login":"owner","password":"measure the control plane"}' "$base/api/auth/login" >/dev/null
+# Sensitive actions need a fresh step-up of this session first (KIN-441).
+confirm() { api POST /api/auth/step-up "$(jq -nc --arg s "$1" '{method:"password", scope:$s, password:"measure the control plane"}')" >/dev/null; }
 project=$(api POST /api/projects '{"name":"Load","slug":"load"}' | jq -r .id)
+confirm "repository_add:$project"
 api POST "/api/projects/$project/repositories" '{"owner":"acme","name":"load"}' >/dev/null
 
 # The repository the mock tasks run in: a local bare repository with a dev branch, served to the runners as file://.
@@ -79,13 +82,13 @@ echo "enrolling $runners runners…"
 for i in $(seq "$runners"); do
   dir=$out/runners/r$i
   mkdir -p "$dir" && chmod 700 "$dir"
-  # A token needs a fresh, single-use step-up (KIN-441).
-  api POST /api/auth/step-up '{"method":"password","scope":"enrollment_token:create","password":"measure the control plane"}' >/dev/null
+  confirm enrollment_token:create
   api POST /api/runners/enrollment-tokens '' | jq -r .token >"$dir.token"
   chmod 600 "$dir.token"
   "$out/bin/ai-runner" enroll --server "$base" --data-dir "$dir" --token-file "$dir.token" >/dev/null
 done
 for id in $(api GET /api/runners '' | jq -r '.[] | select(.status == "pending") | .id'); do
+  confirm "runner_approve:$id"
   api POST "/api/runners/$id/approve" "$(jq -nc --arg p "$project" '{projectIds:[$p]}')" >/dev/null
 done
 for i in $(seq "$runners"); do

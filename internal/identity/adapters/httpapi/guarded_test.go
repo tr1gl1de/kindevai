@@ -91,3 +91,43 @@ func TestTelegramBotTokenNeedsStepUp(t *testing.T) {
 	e.tgHTTP.StepUp = nil
 	wantError(t, doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: owner, body: body}), http.StatusForbidden, "step_up_required")
 }
+
+// KIN-441 review: a refused request (malformed body, invalid settings, a login already taken, an unknown account) is
+// answered before the step-up and keeps the single-use grant for the request that follows.
+func TestRefusedAccountAndBotRequestsKeepTheGrant(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	owner, _ := login(t, e.h, "owner", "correct horse battery")
+
+	stepUpWith(t, e.h, owner, TelegramBotScope)
+	for _, body := range []string{`{not json`, `{"botUsername":"x","appShortName":"app","botToken":"` + fakeBotToken + `"}`,
+		`{"botUsername":"kindev_bot","appShortName":"app","botToken":"nope"}`} {
+		rec := doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: owner, body: body})
+		if rec.Code/100 != 4 || rec.Code == http.StatusForbidden {
+			t.Fatalf("bad settings %s = %d %s", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: owner,
+		body: `{"botUsername":"kindev_bot","appShortName":"app","botToken":"` + fakeBotToken + `"}`}); rec.Code != http.StatusOK {
+		t.Fatalf("valid settings with the kept grant = %d %s", rec.Code, rec.Body)
+	}
+
+	stepUpWith(t, e.h, owner, UserCreateScope)
+	for _, c := range []struct {
+		body string
+		code int
+	}{{`{not json`, http.StatusBadRequest}, {`{"login":"a"}`, http.StatusUnprocessableEntity}, {`{"login":"alice"}`, http.StatusConflict}} {
+		if rec := doCall(t, e.h, call{method: "POST", target: "/api/users", cookie: owner, body: c.body}); rec.Code != c.code {
+			t.Fatalf("create %s = %d %s, want %d", c.body, rec.Code, rec.Body, c.code)
+		}
+	}
+	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users", cookie: owner, body: `{"login":"carol"}`}); rec.Code != http.StatusCreated {
+		t.Fatalf("create with the kept grant = %d %s", rec.Code, rec.Body)
+	}
+
+	stepUpWith(t, e.h, owner, "user_disable:u-alice")
+	wantError(t, doCall(t, e.h, call{method: "POST", target: "/api/users/nope/disable", cookie: owner}), http.StatusNotFound, "user_not_found")
+	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users/u-alice/disable", cookie: owner}); rec.Code != http.StatusNoContent {
+		t.Fatalf("disable with the kept grant = %d %s", rec.Code, rec.Body)
+	}
+}

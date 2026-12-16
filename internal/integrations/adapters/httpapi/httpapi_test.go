@@ -73,15 +73,18 @@ type env struct {
 	// KIN-441: the fake step-up confirms the actions guarded in KIN-441 while refuse is false, and asks for every
 	// other scope (tests of those set their own StepUp).
 	refuse atomic.Bool
+	asked  atomic.Int64 // step-ups the handlers asked for (a refusal before the step-up asks for none)
 }
 
 // guardedActions are the step-up actions of KIN-441 that the default fake confirms.
-var guardedActions = map[string]bool{"integration_secret": true, "integration_remove": true, "repository_remove": true}
+var guardedActions = map[string]bool{"integration_secret": true, "integration_remove": true, "repository_remove": true,
+	"repository_add": true, "repository_update": true}
 
 // stepUp is the default fake step-up of the test env.
 func (e *env) stepUp(scope func(*http.Request) string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sc := scope(r)
+		e.asked.Add(1)
 		action, _, _ := strings.Cut(sc, ":")
 		if e.refuse.Load() || !guardedActions[action] {
 			httpx.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "step_up_required", "scope": sc})

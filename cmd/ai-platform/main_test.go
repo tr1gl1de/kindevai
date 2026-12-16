@@ -441,6 +441,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if code, _ := call(t, "GET", base+"/api/runners", ""); code != 401 {
 		t.Fatalf("runners list without session = %d", code)
 	}
+	ownerStepUp(t, client, base, "runner_approve:"+reg.RunnerID) // KIN-441
 	if code, body := owner("POST", "/api/runners/"+reg.RunnerID+"/approve", `{"projectIds":["`+project.ID+`"]}`); code != 200 || !strings.Contains(body, `"approved"`) {
 		t.Fatalf("approve = %d %s", code, body)
 	}

@@ -62,6 +62,7 @@ func TestRunnerTerminalEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &reg); code != 201 || err != nil {
 		t.Fatalf("enroll = %d %s", code, body)
 	}
+	ownerStepUp(t, client, base, "runner_approve:"+reg.RunnerID) // KIN-441
 	if code, body := owner("POST", "/api/runners/"+reg.RunnerID+"/approve", `{"projectIds":["`+project.ID+`"]}`); code != 200 {
 		t.Fatalf("approve = %d %s", code, body)
 	}

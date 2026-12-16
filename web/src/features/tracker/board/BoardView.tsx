@@ -31,6 +31,7 @@ import { boardViewKey, useMoveIssue, type MoveVars } from "./api";
 import { BoardCardBody, columnTitle } from "./BoardCard";
 import { useCardMotion, useChangedCards } from "./motion";
 import { AddCard } from "./AddCard";
+import { RequestDialog } from "../../request/RequestDialog";
 import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
 import { dragIcon } from "../../../ui/icons";
@@ -395,6 +396,31 @@ export function BoardView({
     },
     [ownChange, expectMove],
   );
+  // KIN-458: the form of a new card belongs to the board, not to its column: a window that turns narrow shows one column,
+  // and the form for a hidden one must stay open (the column's button comes back with it, a new element). It follows the
+  // board: another project, a poll without its column, a done column or a read-only board close it.
+  const [adding, setAdding] = useState<{ projectId: string; columnId: string } | null>(null);
+  const addingTo =
+    adding && adding.projectId === projectId && editable && !elsewhere
+      ? board.columns.find((c) => c.id === adding.columnId && c.category !== "done")
+      : undefined;
+  const addedTo = useRef<string | null>(null);
+  const add = useCallback(
+    (c: BoardColumn) => {
+      addedTo.current = c.id;
+      setAdding({ projectId, columnId: c.id });
+    },
+    [projectId],
+  );
+  // Gone for good, not hidden: it does not open again if the column comes back (state adjusted while rendering).
+  if (adding && !addingTo) setAdding(null);
+  useEffect(() => {
+    if (adding || addedTo.current === null) return;
+    const id = addedTo.current;
+    addedTo.current = null;
+    const button = [...(boardRef.current?.querySelectorAll<HTMLElement>("[data-add-to]") ?? [])].find((b) => b.dataset.addTo === id);
+    if (button && !button.contains(document.activeElement)) button.focus();
+  }, [adding]);
   const showMore = useCallback((columnId: string) => setPages((p) => ({ ...p, [columnId]: (p[columnId] ?? 1) + 1 })), []);
 
   const shown = oneColumn ? (shownColumn && colById(shownColumn) ? shownColumn : columnIds[0]) : null;
@@ -456,14 +482,13 @@ export function BoardView({
                 elsewhere={!!elsewhere}
                 filtered={filtered}
                 doneTruncated={board.doneTruncated && col.category === "done"}
-                projectId={projectId}
                 pickedId={picked?.cardId ?? null}
                 draggingId={drag?.cardId ?? null}
                 instructionsId={instructionsId}
                 cardHref={cardHref}
                 events={events}
                 onShowMore={showMore}
-                onCreated={created}
+                onAdd={add}
               />
             );
           })}
@@ -476,6 +501,13 @@ export function BoardView({
           ) : null}
         </DragOverlay>
       </DndContext>
+      {addingTo && (
+        <RequestDialog
+          key={`${projectId}/${addingTo.id}`}
+          target={{ kind: "card", projectId, column: { id: addingTo.id, title: columnTitle(t, addingTo) }, onCreated: created }}
+          onClose={() => setAdding(null)}
+        />
+      )}
       {confirm && (
         <ConfirmDialog
           title={t("board.activeTaskTitle", { key: confirm.key })}
@@ -507,14 +539,13 @@ function BoardColumnView({
   elsewhere,
   filtered,
   doneTruncated,
-  projectId,
   pickedId,
   draggingId,
   instructionsId,
   cardHref,
   events,
   onShowMore,
-  onCreated,
+  onAdd,
 }: {
   column: BoardColumn;
   /** The shown ones, the first of total. */
@@ -528,14 +559,14 @@ function BoardColumnView({
   elsewhere: boolean;
   filtered: boolean;
   doneTruncated: boolean;
-  projectId: string;
   pickedId: string | null;
   draggingId: string | null;
   instructionsId: string;
   cardHref?: (card: IssueCard) => string;
   events: CardEvents;
   onShowMore: (columnId: string) => void;
-  onCreated: (card: IssueCard) => void;
+  /** "Add card" at the foot of the column: the board opens the form. */
+  onAdd: (column: BoardColumn) => void;
 }) {
   const { t } = useTranslation();
   const headingId = useId();
@@ -624,7 +655,7 @@ function BoardColumnView({
         <p className="board-column-note muted">{t("youtrackIssues.columnCut", { shown: column.shown, count: column.count })}</p>
       )}
       {doneTruncated && <p className="board-column-note muted">{t("board.doneTruncated")}</p>}
-      {editable && !elsewhere && column.category !== "done" && <AddCard projectId={projectId} column={column} onCreated={onCreated} />}
+      {editable && !elsewhere && column.category !== "done" && <AddCard column={column} onAdd={onAdd} />}
     </section>
   );
 }

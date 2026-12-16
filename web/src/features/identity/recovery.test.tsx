@@ -236,6 +236,14 @@ describe("owner recovery with a passkey", () => {
     expect(screen.queryByText(/This passkey is now your only way to sign in/)).not.toBeInTheDocument();
   });
 
+  it("offers only a password inside the Telegram Mini App, where passkeys do not work (KIN-456)", async () => {
+    passkeyOnlyServer();
+    await renderApp(`/recover#token=${TOKEN}`, "en", { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" });
+    expect(await screen.findByLabelText("New password")).toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("offers only a password where this browser cannot create passkeys", async () => {
     vi.unstubAllGlobals();
     passkeyOnlyServer();

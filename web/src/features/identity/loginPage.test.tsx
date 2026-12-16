@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthMethods } from "../../api/types";
-import { json, server } from "../../test/msw";
+import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 
 const TG_URL = "https://oauth.telegram.org/auth?bot_id=1&origin=https%3A%2F%2Fkd.example.com";
@@ -55,6 +55,58 @@ describe("sign-in page (KIN-151)", () => {
     // One Honey button per view: the password submit stays secondary while a passkey is offered.
     expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveClass("primary");
     await expectAccessible(container);
+  });
+
+  // KIN-456 (spike KIN-444): WebAuthn exists in the Telegram webview, but every passkey ceremony for our RP ID fails there.
+  it("offers no passkey sign-in inside the Telegram Mini App, even where the webview has WebAuthn", async () => {
+    methods({ password: true, telegram: null, passkey: true });
+    server.use(http.post("/api/telegram/login", () => apiError(401, "telegram_not_linked")));
+    const launch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" };
+    const { container } = await renderApp("/", "en", launch);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in with password" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Login")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("primary");
+    await expectAccessible(container);
+  });
+
+  it("inside the Telegram Mini App, when only a passkey works, offers to open Kindevai in the browser", async () => {
+    methods({ password: false, telegram: null, passkey: true });
+    server.use(http.post("/api/telegram/login", () => apiError(401, "telegram_not_linked")));
+    const postEvent = vi.fn<(type: string, data: string) => void>();
+    vi.stubGlobal("TelegramWebviewProxy", { postEvent });
+    const launch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "ru" };
+    const { container } = await renderApp("/", "ru", launch);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Войти по паролю" }));
+    expect(await screen.findByText(/Ключ доступа не работает внутри Telegram/)).toBeInTheDocument();
+    const open = screen.getByRole("button", { name: "Открыть Kindevai в браузере" });
+    expect(open).toHaveClass("primary");
+    expect(screen.queryByRole("button", { name: "Войти с ключом доступа" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+    await userEvent.setup().click(open);
+    expect(postEvent).toHaveBeenCalledWith("web_app_open_link", JSON.stringify({ url: `${window.location.origin}/` }));
+  });
+
+  it("inside the Telegram Mini App keeps the password first and mentions the browser for a passkey", async () => {
+    methods({ password: true, telegram: null, passkey: true });
+    server.use(http.post("/api/telegram/login", () => apiError(401, "telegram_not_linked")));
+    const launch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" };
+    await renderApp("/", "en", launch);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in with password" }));
+    expect(await screen.findByLabelText("Login")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("primary");
+    expect(screen.getByText(/A passkey does not work inside Telegram/)).toBeInTheDocument();
+    const browser = screen.getByRole("button", { name: "Open Kindevai in a browser" });
+    expect(browser).not.toHaveClass("primary");
+    expect(screen.getByRole("button", { name: "Sign in" }).compareDocumentPosition(browser) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("in a browser says nothing about Telegram", async () => {
+    methods({ password: true, telegram: null, passkey: true });
+    await renderApp("/", "en");
+    expect(await screen.findByRole("button", { name: "Sign in with a passkey" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open Kindevai in a browser" })).not.toBeInTheDocument();
   });
 
   it("opens the password form at once when it is the only way, and hides unavailable ways", async () => {

@@ -28,28 +28,30 @@
   border-radius: var(--radius);
   background: var(--text);
   color: var(--bg);
-  /* KIN-161: a notice rises in and fades out with its message still in it. */
-  transition:
-    opacity var(--motion-base) var(--ease-enter),
-    transform var(--motion-base) var(--ease-enter);
-  @starting-style {
-    opacity: 0;
-    transform: translateY(8px);
-  }
+  /* KIN-161: a notice rises in and fades out with its message still in it. Radix keeps it mounted until the animation ends. */
+  animation: notice-in var(--motion-base) var(--ease-enter);
 }
-.notice[data-leaving="true"] {
-  opacity: 0;
-  transform: translateY(8px);
-  transition-timing-function: var(--ease-exit);
+.notice[data-state="closed"] {
+  animation: notice-out var(--motion-base) var(--ease-exit) forwards;
 }
 /* KIN-272: at the top edge they come down from it and go back. */
 .notices[data-edge="top"] .notice {
-  @starting-style {
-    transform: translateY(-8px);
+  --notice-shift: -8px;
+}
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--notice-shift, 8px));
   }
 }
-.notices[data-edge="top"] .notice[data-leaving="true"] {
-  transform: translateY(-8px);
+@keyframes notice-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--notice-shift, 8px));
+  }
+}
+.notices-host {
+  display: contents;
 }
 .notice-text {
   min-width: 0;

@@ -1,0 +1,93 @@
+import * as Toast from "@radix-ui/react-toast";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { DURATION } from "./motion/motion";
+import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./notify";
+
+/**
+ * The notices of one place, on Radix Toast (MIT). Loaded apart from the app's first visit (the bundle budget): the
+ * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
+ * a modal <dialog> is open, so the announcer container is the region itself (KIN-447).
+ */
+export default function NoticeToasts({ shown, announcer, remove }: { shown: Notice[]; announcer: HTMLElement; remove: (id: number) => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLOListElement>(null);
+  const cameFrom = useRef<Element | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const count = shown.length;
+  // Placed before they are painted, and again when the focus or the page moves under them.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!count || !el) return;
+    const update = () => place(el);
+    // Clicks go through a notice (KIN-268), so it gets no pointer events of its own: the pointer is found here.
+    const onMove = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      setHovered(e.pointerType !== "touch" && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+    };
+    update();
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("focusin", update);
+    document.addEventListener("scroll", update, { passive: true, capture: true });
+    window.addEventListener("resize", update); // a phone's keyboard opening
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      window.removeEventListener("resize", update);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("scroll", update, { capture: true });
+      setHovered(false);
+    };
+  }, [count]);
+
+  // Radix pauses on the pointer over its viewport's wrapper (and on focus inside it itself); that never gets one here.
+  useEffect(() => {
+    ref.current?.parentElement?.dispatchEvent(new Event(hovered ? "pointermove" : "pointerleave"));
+  }, [hovered]);
+
+  const onFocus = (e: FocusEvent) => {
+    if (!ref.current?.contains(e.relatedTarget)) cameFrom.current = e.relatedTarget;
+  };
+  const act = (n: Notice) => {
+    const back = cameFrom.current?.isConnected ? cameFrom.current : document.querySelector(".page-heading");
+    if (ref.current?.contains(document.activeElement)) (back as HTMLElement | null)?.focus();
+    remove(n.id);
+    n.action?.run();
+  };
+  return (
+    <Toast.Provider label={t("ui.notices")} swipeDirection="right" duration={VISIBLE_MS} announcerContainer={announcer}>
+      {shown.map((n) => (
+        <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
+      ))}
+      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" />
+    </Toast.Provider>
+  );
+}
+
+function NoticeItem({ notice, onAction, onFocus, onGone }: {
+  notice: Notice;
+  onAction: () => void;
+  onFocus: (e: FocusEvent) => void;
+  onGone: (id: number) => void;
+}) {
+  const { id, message, action } = notice;
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving) return;
+    // It fades out with its message still in it (KIN-161).
+    const timer = setTimeout(() => onGone(id), DURATION.base);
+    return () => clearTimeout(timer);
+  }, [leaving, id, onGone]);
+  return (
+    // Polite ("background"): only the new message is read, without interrupting the user.
+    <Toast.Root className="notice" type="background" duration={action ? ACTION_MS : VISIBLE_MS} open={!leaving} onOpenChange={(open) => !open && setLeaving(true)}>
+      <Toast.Description className="notice-text">{message}</Toast.Description>
+      {action && (
+        <Toast.Action altText={action.label} asChild>
+          <button type="button" className="notice-action" onClick={onAction} onFocus={onFocus}>
+            {action.label}
+          </button>
+        </Toast.Action>
+      )}
+    </Toast.Root>
+  );
+}

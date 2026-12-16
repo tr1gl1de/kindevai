@@ -47,7 +47,7 @@ const show = async (saveAt: number) => {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Notify" }));
   expect(await screen.findByText("Saved.")).toBeInTheDocument();
-  return { user, toast: screen.getByRole("status") };
+  return { user, toast: screen.getByRole("region", { name: /^Notifications/  }).querySelector("ol.notices") as HTMLElement };
 };
 
 describe("toast placement", () => {
@@ -88,7 +88,7 @@ describe("notices (KIN-270)", () => {
       </>
     );
   }
-  const shown = () => [...screen.getByRole("status").querySelectorAll(".notice-text")].map((x) => x.textContent);
+  const shown = () => [...document.querySelectorAll("ol.notices .notice-text")].map((x) => x.textContent);
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   // In steps: a notice that starts to leave sets its next timer once React has drawn that.
   const wait = (ms: number) => {

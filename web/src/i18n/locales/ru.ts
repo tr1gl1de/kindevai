@@ -2,6 +2,7 @@ import type { Messages } from "./en";
 
 export const ru: Messages = {
   ui: {
+    notices: "Уведомления",
     sortable: "сортируется",
     sortBy: "Сортировка",
     sortDefault: "По умолчанию",

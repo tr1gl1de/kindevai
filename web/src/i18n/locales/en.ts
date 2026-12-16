@@ -1,6 +1,7 @@
 // Source of truth for UI strings. Every key added here must also be added to ru.ts (enforced by types and tests).
 export const en = {
   ui: {
+    notices: "Notifications",
     sortable: "sortable",
     sortBy: "Sort by",
     sortDefault: "Default order",

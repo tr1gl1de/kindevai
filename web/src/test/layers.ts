@@ -58,6 +58,7 @@ export const LAYERS = {
     "Wizard",
     "feedback",
     "notify",
+    "NoticeToasts",
   ],
   /** A part of a screen with its own behaviour: a list, a dialog, a chart. */
   organism: [

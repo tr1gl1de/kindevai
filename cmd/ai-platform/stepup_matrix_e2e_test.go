@@ -5,15 +5,19 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"database/sql"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -42,36 +46,50 @@ type stepUpMatrixCase struct {
 	setup        func(t *testing.T)
 }
 
-// stepUpGuardedElsewhere are guarded routes whose guard is proved by another test ("<package dir> <TestName>",
-// relative to the repository root), with the scope actions that test covers.
+// stepUpGuardedElsewhere are guarded routes whose guard is proved by handler tests ("<package dir> <TestName>",
+// relative to the repository root) and the scope actions those tests prove; reason says why the served matrix cannot
+// reach the guard. Each named test sends the request without a grant and passes the answer to stepuptest.Covers, which
+// asserts 403 step_up_required with the exact scope; the matrix checks the call in the test source (see
+// TestStepUpBypassMatrixEndToEnd): the tests live in other packages, which run in other binaries, so only the source
+// is common ground. A route needs a recording for each action.
 var stepUpGuardedElsewhere = map[string]struct {
-	test    string
+	tests   []string
 	actions []string
+	reason  string
 }{
-	"DELETE /api/auth/passkeys/{id}": {"internal/identity/adapters/httpapi TestPasskeyRevokeFromMiniAppNeedsStepUp", []string{"passkey"}},
-	"DELETE /api/auth/sessions/{id}": {"internal/identity/adapters/httpapi TestSessionsRevokeFromMiniAppNeedsStepUp", []string{"sessions"}},
-	"DELETE /api/ghrunners/{id}":     {"internal/ghrunners/adapters/httpapi TestOperationsLockAndStepUp", []string{"ghrunner_remove"}},
-	"DELETE /api/telegram/link":      {"internal/identity/adapters/httpapi TestTelegramUnlinkNeedsStepUp", []string{"telegram"}},
-	"POST /api/approvals/{id}/approve": {"internal/approvals/adapters/httpapi TestApprovingL3PlanNeedsItsOwnStepUp",
-		[]string{"approval", "approval_critical"}},
-	"POST /api/auth/passkeys/register/begin": {"internal/identity/adapters/httpapi TestPasskeyRegistrationAcceptsAStepUpGrant", []string{"passkey"}},
-	"POST /api/auth/password":                {"cmd/ai-platform TestSignInSecurityStepUpAndLastMethodGuard", []string{"account"}},
-	"POST /api/auth/sessions/revoke-others":  {"internal/identity/adapters/httpapi TestSessionsRevokeFromMiniAppNeedsStepUp", []string{"sessions"}},
-	"POST /api/ghrunners": {"internal/ghrunners/adapters/httpapi TestPublicDindAPI",
-		[]string{"ghrunners_host_socket", "ghrunners_public_dind"}},
-	"POST /api/ghrunners/bulk": {"internal/ghrunners/adapters/httpapi TestOperationsLockAndStepUp", []string{"ghrunners_bulk"}},
-	"POST /api/ghrunners/{id}/{op}": {"internal/ghrunners/adapters/httpapi TestPublicDindAPI",
-		[]string{"ghrunner_force_stop", "ghrunner_public_dind"}},
-	"POST /api/projects/{id}/agent-settings/approvals": {"internal/agentsettings/adapters/httpapi TestApproveIsGuardedByAStepUpOfItsScope",
-		[]string{"agent_settings_widen"}},
-	"POST /api/provisioning/jobs/{id}/confirm":  {"cmd/ai-platform TestProvisioningEndToEndKeepsSecretsOut", []string{"provision"}},
-	"POST /api/runners/agent-update":            {"internal/runners/adapters/httpapi TestAgentUpdateBulkAPI", []string{"agent_update"}},
-	"POST /api/runners/{id}/agent-update":       {"internal/runners/adapters/httpapi TestAgentUpdateAPI", []string{"agent_update"}},
-	"POST /api/runners/{id}/clis/{cli}/install": {"internal/runners/adapters/httpapi TestCLIInstallAPI", []string{"cli_install"}},
-	"POST /api/runners/{id}/mirrors/prune": {"internal/runners/adapters/httpapi TestPruneMirrorsAPINeedsOwnerOnlineRunnerAndStepUp",
-		[]string{"mirrors_prune"}},
-	"POST /api/tasks/{id}/merge-without-ci": {"internal/workflow/adapters/httpapi TestMergeWithoutCINeedsStepUp", []string{"merge_without_ci"}},
-	"POST /api/telegram/link/web":           {"internal/identity/adapters/httpapi TestLinkTelegramFromWebsiteWithStepUpGrant", []string{"telegram"}},
+	"DELETE /api/auth/passkeys/{id}": {[]string{"internal/identity/adapters/httpapi TestPasskeyRevokeFromMiniAppNeedsStepUp"}, []string{"passkey"},
+		"asks only a Telegram Mini App session, which the served binary cannot open (it has no Telegram bot)"},
+	"DELETE /api/auth/sessions/{id}": {[]string{"internal/identity/adapters/httpapi TestSessionsRevokeFromMiniAppNeedsStepUp"}, []string{"sessions"},
+		"asks only a Telegram Mini App session, which the served binary cannot open (it has no Telegram bot)"},
+	"DELETE /api/telegram/link": {[]string{"internal/identity/adapters/httpapi TestTelegramUnlinkNeedsStepUp"}, []string{"telegram"},
+		"needs a linked Telegram account (a Telegram bot)"},
+	"POST /api/approvals/{id}/approve": {[]string{"internal/approvals/adapters/httpapi TestApprovingL2PlanNeedsStepUp",
+		"internal/approvals/adapters/httpapi TestApprovingL3PlanNeedsItsOwnStepUp"}, []string{"approval", "approval_critical"},
+		"needs an L2/L3 plan awaiting approval, which an agent run submits"},
+	"POST /api/auth/passkeys/register/begin": {[]string{"internal/identity/adapters/httpapi TestPasskeyRegistrationAcceptsAStepUpGrant"}, []string{"passkey"},
+		"asks only once the sign-in is older than the recent-sign-in window, which needs a controlled clock"},
+	"POST /api/auth/password": {[]string{"cmd/ai-platform TestSignInSecurityStepUpAndLastMethodGuard"}, []string{"account"},
+		"asks only a passwordless account (two passkeys and a WebAuthn authenticator): its own served test builds that"},
+	"POST /api/auth/sessions/revoke-others": {[]string{"internal/identity/adapters/httpapi TestSessionsRevokeFromMiniAppNeedsStepUp"}, []string{"sessions"},
+		"asks only a Telegram Mini App session, which the served binary cannot open (it has no Telegram bot)"},
+	"POST /api/ghrunners": {[]string{"internal/ghrunners/adapters/httpapi TestPublicDindAPI", "internal/ghrunners/adapters/httpapi TestDeployAndOversubscription"},
+		[]string{"ghrunners_host_socket", "ghrunners_public_dind"}, "the public-repository dind scope needs a public GitHub repository and GitHub runner nodes"},
+	"POST /api/ghrunners/{id}/{op}": {[]string{"internal/ghrunners/adapters/httpapi TestPublicDindAPI", "internal/ghrunners/adapters/httpapi TestOperationsLockAndStepUp"},
+		[]string{"ghrunner_force_stop", "ghrunner_public_dind"}, "the public-repository dind scope needs a public GitHub repository and GitHub runner nodes"},
+	"POST /api/projects/{id}/agent-settings/approvals": {[]string{"internal/agentsettings/adapters/httpapi TestApproveIsGuardedByAStepUpOfItsScope"},
+		[]string{"agent_settings_widen"}, "needs the repository's settings file reported by a runner (the hash must match)"},
+	"POST /api/provisioning/jobs/{id}/confirm": {[]string{"cmd/ai-platform TestProvisioningEndToEndKeepsSecretsOut"}, []string{"provision"},
+		"needs a job awaiting confirmation on an SSH host: its own served test runs a fake host"},
+	"POST /api/runners/agent-update": {[]string{"internal/runners/adapters/httpapi TestAgentUpdateBulkAPI"}, []string{"agent_update"},
+		"a development build has no release to update to and refuses first"},
+	"POST /api/runners/{id}/agent-update": {[]string{"internal/runners/adapters/httpapi TestAgentUpdateAPI"}, []string{"agent_update"},
+		"a development build has no release to update to and refuses first"},
+	"POST /api/runners/{id}/clis/{cli}/install": {[]string{"internal/runners/adapters/httpapi TestCLIInstallAPI"}, []string{"cli_install"},
+		"needs a runner that is online and reports the cli-install capability"},
+	"POST /api/runners/{id}/mirrors/prune": {[]string{"internal/runners/adapters/httpapi TestPruneMirrorsAPINeedsOwnerOnlineRunnerAndStepUp"},
+		[]string{"mirrors_prune"}, "needs an online runner"},
+	"POST /api/telegram/link/web": {[]string{"internal/identity/adapters/httpapi TestLinkTelegramFromWebsiteWithStepUpGrant"}, []string{"telegram"},
+		"needs a passwordless account and a Telegram bot"},
 }
 
 // stepUpActionsWithoutRoute are registered actions that guard no state-changing route, with the test of their guard.
@@ -87,6 +105,7 @@ type stepUpMatrixFixture struct {
 	s                                              *secServer
 	project, repo, runner, pending, token, carolID string
 	task, invitation, profile                      string
+	mergeTask                                      string // blocked on CI by the case that needs it
 }
 
 func newStepUpMatrixFixture(t *testing.T) *stepUpMatrixFixture {
@@ -112,7 +131,22 @@ func newStepUpMatrixFixture(t *testing.T) *stepUpMatrixFixture {
 	s.owner.must(200, "PUT", "/api/integrations/github", map[string]string{"appId": "1", "privateKey": testGitHubKey(t), "webhookSecret": strings.Repeat("g", 40)})
 	s.owner.must(200, "PUT", "/api/projects/"+f.project+"/integrations/youtrack", map[string]string{"shortName": "WEB"})
 	f.task = nestedID(t, s.owner.must(201, "POST", "/api/tasks", map[string]string{"projectId": f.project, "title": "Matrix task"}), "task")
+	f.mergeTask = nestedID(t, s.owner.must(201, "POST", "/api/tasks", map[string]string{"projectId": f.project, "title": "Blocked on CI"}), "task")
 	return f
+}
+
+// blockOnCI puts the task into the state merge-without-ci acts on (BLOCKED on CI), which the API reaches only through
+// a real CI run: the served test binary has none, so the row is set directly.
+func (f *stepUpMatrixFixture) blockOnCI(t *testing.T, task string) {
+	t.Helper()
+	d, err := sql.Open("sqlite", "file:"+filepath.Join(f.s.dir, "db", "platform.db")+"?_pragma=busy_timeout(10000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	if _, err := d.ExecContext(t.Context(), "UPDATE tasks SET state = 'BLOCKED', block_reason = 'ci', blocked_from = 'VERIFYING' WHERE id = ?", task); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // enroll registers a runner with a fresh enrolment token; it stays pending until approved.
@@ -151,7 +185,10 @@ func nestedID(t *testing.T, r secResp, key string) string {
 func (f *stepUpMatrixFixture) cases() map[string]stepUpMatrixCase {
 	p, r, run, carol, owner := f.project, f.repo, f.runner, f.carolID, f.s.owner
 	return map[string]stepUpMatrixCase{
-		"DELETE /api/agents/bindings/{role}":               {method: "DELETE", path: "/api/agents/bindings/reviewer", scope: "agent_binding:reviewer"},
+		"DELETE /api/agents/bindings/{role}": {method: "DELETE", path: "/api/agents/bindings/reviewer", scope: "agent_binding:reviewer"},
+		"DELETE /api/ghrunners/{id}":         {method: "DELETE", path: "/api/ghrunners/nope", scope: "ghrunner_remove:nope"},
+		"POST /api/ghrunners/bulk": {method: "POST", path: "/api/ghrunners/bulk",
+			body: map[string]any{"ids": []string{"nope"}, "op": "remove"}, scope: "ghrunners_bulk:remove"},
 		"DELETE /api/integrations/github":                  {method: "DELETE", path: "/api/integrations/github", scope: "integration_remove:github"},
 		"DELETE /api/integrations/youtrack":                {method: "DELETE", path: "/api/integrations/youtrack", scope: "integration_remove:youtrack"},
 		"DELETE /api/integrations/youtrack/users/{user}":   {method: "DELETE", path: "/api/integrations/youtrack/users/" + carol, scope: "youtrack_user_unlink:" + carol},
@@ -172,6 +209,8 @@ func (f *stepUpMatrixFixture) cases() map[string]stepUpMatrixCase {
 			body: map[string]string{"login": "carol", "youtrackLogin": "carol"}, scope: "youtrack_user_link:" + carol},
 		"POST /api/invitations":             {method: "POST", path: "/api/invitations", body: map[string]string{"projectId": p, "role": "member"}, scope: "invitation_create:" + p},
 		"POST /api/invitations/{id}/revoke": {method: "POST", path: "/api/invitations/" + f.invitation + "/revoke", scope: "invitation_revoke:" + f.invitation},
+		"POST /api/tasks/{id}/merge-without-ci": {method: "POST", path: "/api/tasks/" + f.mergeTask + "/merge-without-ci", body: map[string]bool{"confirm": true},
+			scope: "merge_without_ci:" + f.mergeTask, setup: func(t *testing.T) { f.blockOnCI(t, f.mergeTask) }},
 		"POST /api/member-starts/notice": {method: "POST", path: "/api/member-starts/notice",
 			body: map[string]any{"projects": []string{p}, "allow": true}, scope: projectshttp.MemberStartsNoticeScope([]string{p})},
 		"POST /api/network/profiles":           {method: "POST", path: "/api/network/profiles", body: map[string]string{"name": "Other"}, scope: "network_profile:new"},
@@ -260,14 +299,23 @@ func TestStepUpBypassMatrixEndToEnd(t *testing.T) {
 			t.Errorf("matrix case %q is not a guarded route: remove it", route)
 		}
 	}
-	tests := map[string]map[string]bool{}
-	testExists := func(ref string) bool {
+	seen := map[string]bool{}
+	report := func(format string, args ...any) {
+		if msg := fmt.Sprintf(format, args...); !seen[msg] {
+			seen[msg] = true
+			t.Error(msg)
+		}
+	}
+	tests := map[string]map[string]testFn{}
+	testFunc := func(ref string) (testFn, bool) {
 		dir, name, _ := strings.Cut(ref, " ")
 		if tests[dir] == nil {
-			tests[dir] = testNames(t, filepath.Join(repoRoot(t), filepath.FromSlash(dir)))
+			tests[dir] = testFuncs(t, filepath.Join(repoRoot(t), filepath.FromSlash(dir)))
 		}
-		return tests[dir][name]
+		fn, ok := tests[dir][name]
+		return fn, ok
 	}
+	testExists := func(ref string) bool { _, ok := testFunc(ref); return ok }
 	for route, e := range stepUpGuardedElsewhere {
 		if covered[route] {
 			t.Errorf("route %q is in the matrix and guarded elsewhere: keep one", route)
@@ -275,12 +323,43 @@ func TestStepUpBypassMatrixEndToEnd(t *testing.T) {
 		if _, ok := guardedRoutes[route]; !ok {
 			t.Errorf("route %q guarded elsewhere is not a guarded route: remove it", route)
 		}
-		if !testExists(e.test) {
-			t.Errorf("route %q: test %s does not exist", route, e.test)
+		if strings.TrimSpace(e.reason) == "" {
+			report("route %q guarded elsewhere has no reason: say why the matrix cannot reach its guard", route)
+		}
+		recorded := map[string]map[string]bool{} // route -> action -> recorded by one of the tests
+		for _, ref := range e.tests {
+			fn, ok := testFunc(ref)
+			if !ok {
+				t.Errorf("route %q: test %s does not exist", route, ref)
+				continue
+			}
+			for r, calls := range coversCalls(report, fn) {
+				if recorded[r] == nil {
+					recorded[r] = map[string]bool{}
+				}
+				for _, c := range calls {
+					recorded[r][c.action] = true
+					if o, ok := stepUpGuardedElsewhere[r]; !ok || !slices.Contains(o.tests, ref) || !slices.Contains(o.actions, c.action) {
+						report("%s: test %s records %q with action %q, which stepUpGuardedElsewhere does not list for it", c.pos, ref, r, c.action)
+					}
+				}
+			}
+		}
+		// The tests must record what they prove (KIN-462): a stepuptest.Covers call for this route and each action.
+		for _, a := range e.actions {
+			if !recorded[route][a] {
+				report("route %q (%s): none of %v records stepuptest.Covers(t, %q, \"%s:…\", …)", route, e.reason, e.tests, route, a)
+			}
 		}
 		covered[route] = true
 		for _, a := range e.actions {
 			reached[a] = true
+		}
+	}
+	// A Covers call anywhere must name a guarded route that this matrix covers (a typo would otherwise pass unseen).
+	for _, c := range allCoversCalls(t, report) {
+		if _, ok := guardedRoutes[c.route]; !ok {
+			report("%s: stepuptest.Covers names %q, which is not a guarded route", c.pos, c.route)
 		}
 	}
 	for _, route := range slices.Sorted(maps.Keys(guardedRoutes)) {
@@ -354,28 +433,201 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// testNames are the Test functions of the _test.go files in dir.
-func testNames(t *testing.T, dir string) map[string]bool {
+// reporter records a problem found while reading the sources; the same one is reported once.
+type reporter func(format string, args ...any)
+
+// testFn is a Test function with the file set its positions belong to.
+type testFn struct {
+	decl *ast.FuncDecl
+	fset *token.FileSet
+}
+
+// testFuncs are the Test functions of the _test.go files in dir, by name. A name declared twice (the package and its
+// external test package may both declare one) is ambiguous for "<dir> <Name>" and fails.
+func testFuncs(t *testing.T, dir string) map[string]testFn {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no test files in %s: %v", dir, err)
 	}
-	out := map[string]bool{}
-	fset := token.NewFileSet()
+	out := map[string]testFn{}
 	for _, name := range files {
-		src, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, d := range f.Decls {
-			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") {
-				out[fn.Name.Name] = true
+			if fn, ok := d.(*ast.FuncDecl); ok && isTestFunc(fn) {
+				if prev, dup := out[fn.Name.Name]; dup {
+					t.Errorf("%s: test %s is declared twice (also at %s): a hatch reference to it is ambiguous", dir,
+						fn.Name.Name, prev.fset.Position(prev.decl.Pos()))
+				}
+				out[fn.Name.Name] = testFn{fn, fset}
 			}
+		}
+	}
+	return out
+}
+
+func isTestFunc(fn *ast.FuncDecl) bool {
+	return fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test")
+}
+
+// coverCall is one stepuptest.Covers / CoversError call in a test source.
+type coverCall struct{ route, action, pos string }
+
+func isCovers(n ast.Node) (*ast.CallExpr, bool) {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return nil, false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || (sel.Sel.Name != "Covers" && sel.Sel.Name != "CoversError") {
+		return nil, false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return call, ok && pkg.Name == "stepuptest"
+}
+
+// scopeAction is the action of a scope argument: a string literal "<action>:<target>", or a concatenation that starts
+// with the literal "<action>:" (the target is computed). Anything else cannot be read statically.
+func scopeAction(e ast.Expr) (string, bool) {
+	for {
+		b, ok := e.(*ast.BinaryExpr)
+		if !ok || b.Op != token.ADD {
+			break
+		}
+		e = b.X
+		if _, isLit := e.(*ast.BasicLit); isLit {
+			l, _ := strconv.Unquote(e.(*ast.BasicLit).Value)
+			a, ok := strings.CutSuffix(l, ":")
+			return a, ok && a != ""
+		}
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	l, _ := strconv.Unquote(lit.Value)
+	a, target, found := strings.Cut(l, ":")
+	return a, found && a != "" && target != ""
+}
+
+// coversIn lists the Covers calls of one function. In a Test function only calls that are statements of its body or of
+// a t.Run body count, and not when the function skips: a call under an if/for/switch, in a closure that may never run
+// or after a skip would record coverage nothing proved. Every other call is reported once, with its position.
+func coversIn(report reporter, fset *token.FileSet, fn *ast.FuncDecl) []coverCall {
+	valid := map[*ast.CallExpr]bool{}
+	skips := false
+	var scan func(stmts []ast.Stmt)
+	scan = func(stmts []ast.Stmt) {
+		for _, st := range stmts {
+			es, ok := st.(*ast.ExprStmt)
+			if !ok {
+				continue
+			}
+			call, ok := es.X.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			if _, ok := isCovers(call); ok {
+				valid[call] = true
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Run" && len(call.Args) == 2 {
+				if lit, ok := call.Args[1].(*ast.FuncLit); ok {
+					scan(lit.Body.List)
+				}
+			}
+		}
+	}
+	if isTestFunc(fn) && fn.Body != nil {
+		scan(fn.Body.List)
+	}
+	ast.Inspect(fn, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Skip" || sel.Sel.Name == "Skipf" || sel.Sel.Name == "SkipNow") {
+				skips = true
+			}
+		}
+		return true
+	})
+	var out []coverCall
+	ast.Inspect(fn, func(n ast.Node) bool {
+		call, ok := isCovers(n)
+		if !ok {
+			return true
+		}
+		pos := fset.Position(call.Pos()).String()
+		want := 5
+		if call.Fun.(*ast.SelectorExpr).Sel.Name == "CoversError" {
+			want = 6
+		}
+		var route string
+		if len(call.Args) == want {
+			if b, ok := call.Args[1].(*ast.BasicLit); ok && b.Kind == token.STRING {
+				route, _ = strconv.Unquote(b.Value)
+			}
+		}
+		action, okScope := "", false
+		if len(call.Args) == want {
+			action, okScope = scopeAction(call.Args[2])
+		}
+		switch {
+		case !valid[call]:
+			report("%s: stepuptest.Covers must be a statement of the test function or of a t.Run body (not under if/for/switch or in a helper)", pos)
+		case skips:
+			report("%s: stepuptest.Covers in a test that calls Skip: the call may never run", pos)
+		case route == "" || !okScope:
+			report("%s: stepuptest.Covers needs the route as a string literal and the scope as a literal or \"action:\" + expression", pos)
+		default:
+			out = append(out, coverCall{route, action, pos})
+		}
+		return true
+	})
+	return out
+}
+
+// coversCalls are the calls a test function records, by route.
+func coversCalls(report reporter, fn testFn) map[string][]coverCall {
+	out := map[string][]coverCall{}
+	for _, c := range coversIn(report, fn.fset, fn.decl) {
+		out[c.route] = append(out[c.route], c)
+	}
+	return out
+}
+
+// allCoversCalls are the Covers calls of every test file of the module (any function, so a call in a helper is seen).
+func allCoversCalls(t *testing.T, report reporter) []coverCall {
+	t.Helper()
+	root := repoRoot(t)
+	var out []coverCall
+	for _, top := range []string{"cmd", "internal"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			if filepath.Base(filepath.Dir(path)) == "stepuptest" { // the helper's own tests call it with bad answers on purpose
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil || !strings.Contains(string(src), "stepuptest.") {
+				return err
+			}
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			for _, d := range f.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Body != nil {
+					out = append(out, coversIn(report, fset, fn)...)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	}
 	return out

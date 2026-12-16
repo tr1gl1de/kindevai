@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 const (
@@ -171,11 +172,12 @@ func TestSessionsRevokeFromMiniAppNeedsStepUp(t *testing.T) {
 	}
 
 	rec := e.call(t, "DELETE", "/api/auth/sessions/"+webID, mini, nil)
-	wantError(t, rec, 403, "step_up_required")
-	if body := decode(t, rec); body["scope"] != app.ScopeSessionsRevoke || body["methods"] == nil {
-		t.Fatalf("step_up_required body = %s", rec.Body)
+	stepuptest.Covers(t, "DELETE /api/auth/sessions/{id}", "sessions:revoke", rec.Code, rec.Body.Bytes())
+	if decode(t, rec)["methods"] == nil {
+		t.Fatalf("step_up_required lists no methods: %s", rec.Body)
 	}
-	wantError(t, e.call(t, "POST", "/api/auth/sessions/revoke-others", mini, map[string]any{}), 403, "step_up_required")
+	rec = e.call(t, "POST", "/api/auth/sessions/revoke-others", mini, map[string]any{})
+	stepuptest.Covers(t, "POST /api/auth/sessions/revoke-others", "sessions:revoke", rec.Code, rec.Body.Bytes())
 	if rec := e.call(t, "POST", "/api/auth/step-up", mini, map[string]string{"method": "password",
 		"scope": app.ScopeSessionsRevoke, "password": pkPass}); rec.Code != 200 {
 		t.Fatalf("step-up = %d %s", rec.Code, rec.Body)

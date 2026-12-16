@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
-	"github.com/tr1gl1de/kindevai/internal/protocol"
 	connapp "github.com/tr1gl1de/kindevai/internal/runner/connection/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/livethoughts"
@@ -75,7 +74,6 @@ func TestChatAnswerStreamsEndToEnd(t *testing.T) {
 		return []connapp.LinkHandler{&livethoughts.Link{Source: thoughts, Every: 10 * time.Millisecond}}
 	})
 	waitFor(t, "the grant", func() (bool, string) { return thoughts.AnswersWanted() && !thoughts.Wanted(), "not granted" })
-	advertise(t, cp, id, append(protocol.LegacyCommands(), protocol.CapabilityChat)...)
 	pool.mu.Lock()
 	pool.ids = []string{id}
 	pool.mu.Unlock()

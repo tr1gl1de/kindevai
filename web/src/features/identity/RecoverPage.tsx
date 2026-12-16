@@ -16,6 +16,7 @@ import { AuthLayout } from "./AuthLayout";
 import { isPasskeyCancel } from "./passkey";
 import { useRecover, useRecoverWithPasskey, useRecoveryPreview } from "./recoveryApi";
 import { webauthnCreateSupported } from "./webauthnCreate";
+import { useInMiniApp } from "../telegram/TelegramContext";
 
 const fields = ["password", "passwordRepeat"] as const;
 
@@ -45,7 +46,9 @@ export function RecoverPage() {
   const preview = useRecoveryPreview(token);
   const recover = useRecover();
   const recoverPasskey = useRecoverWithPasskey();
-  const canPasskey = !!preview.data?.passkeyEnrolment && webauthnCreateSupported();
+  // KIN-456: not inside the Telegram Mini App, whose webviews refuse to create a passkey for our RP ID.
+  const miniApp = useInMiniApp();
+  const canPasskey = !!preview.data?.passkeyEnrolment && !miniApp && webauthnCreateSupported();
   const [chosen, setChosen] = useState<Method>();
   const method: Method = chosen ?? (canPasskey ? "passkey" : "password");
   const [passkeyName, setPasskeyName] = useState("");

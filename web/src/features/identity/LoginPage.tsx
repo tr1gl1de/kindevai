@@ -9,6 +9,7 @@ import { useLogin } from "./api";
 import { signInError } from "./signInError";
 import { webauthnSupported } from "./webauthn";
 import { useAuthMethods } from "../telegram/queries";
+import { useInMiniApp } from "../telegram/TelegramContext";
 import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
 
@@ -20,14 +21,16 @@ const PasskeySignIn = lazy(() => import("./PasskeySignIn").then((m) => ({ defaul
 /**
  * The sign-in page in the Kindevai brand (KIN-151): a passkey first (Honey primary), then Telegram, then login and
  * password, collapsed while another way exists. GET /api/auth/methods decides what is offered; unavailable ways
- * are hidden, not disabled. In the Telegram Mini App the automatic initData sign-in is used instead (App).
+ * are hidden, not disabled. In the Telegram Mini App the automatic initData sign-in is used instead (App); its password
+ * fallback offers no passkey (KIN-456: the Telegram webviews refuse every passkey ceremony for our RP ID).
  */
 export function LoginPage() {
   const { t, i18n } = useTranslation();
   const login = useLogin();
   const methods = useAuthMethods();
   const telegramUrl = methods.data?.telegram?.authUrl;
-  const passkeyEnabled = !!methods.data?.passkey && webauthnSupported();
+  const miniApp = useInMiniApp();
+  const passkeyEnabled = !!methods.data?.passkey && !miniApp && webauthnSupported();
   // An unreachable methods endpoint still leaves the password form: never lock the page.
   const passwordEnabled = methods.data?.password !== false;
   const others = passkeyEnabled || !!telegramUrl;

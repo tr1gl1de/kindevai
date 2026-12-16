@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthMethods } from "../../api/types";
-import { json, server } from "../../test/msw";
+import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 
 const TG_URL = "https://oauth.telegram.org/auth?bot_id=1&origin=https%3A%2F%2Fkd.example.com";
@@ -54,6 +54,20 @@ describe("sign-in page (KIN-151)", () => {
     expect(login).toHaveAttribute("autocomplete", "username"); // "webauthn" beside it stops Chrome from filling the password (KIN-383)
     // One Honey button per view: the password submit stays secondary while a passkey is offered.
     expect(screen.getByRole("button", { name: "Sign in" })).not.toHaveClass("primary");
+    await expectAccessible(container);
+  });
+
+  // KIN-456 (spike KIN-444): WebAuthn exists in the Telegram webview, but every passkey ceremony for our RP ID fails there.
+  it("offers no passkey sign-in inside the Telegram Mini App, even where the webview has WebAuthn", async () => {
+    methods({ password: true, telegram: null, passkey: true });
+    server.use(http.post("/api/telegram/login", () => apiError(401, "telegram_not_linked")));
+    const launch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" };
+    const { container } = await renderApp("/", "en", launch);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Sign in with password" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Login")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toHaveClass("primary");
     await expectAccessible(container);
   });
 

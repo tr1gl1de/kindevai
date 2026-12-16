@@ -16,6 +16,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useTelegramLink } from "../telegram/api";
 import { TelegramLinkSection } from "../telegram/TelegramLinkSection";
+import { useInMiniApp } from "../telegram/TelegramContext";
 import { keys as identityKeys, useMe } from "./api";
 import { AccountName } from "./accountPassword";
 import { ChangePasswordForm } from "./ChangePasswordForm";
@@ -178,7 +179,9 @@ function PasskeysSection() {
     }
   }
 
-  const canCreate = webauthnCreateSupported();
+  // KIN-456: the Telegram webviews have WebAuthn but refuse to create a passkey for our RP ID (spike KIN-444).
+  const miniApp = useInMiniApp();
+  const canCreate = !miniApp && webauthnCreateSupported();
   const data = list.data;
   const full = !!data && data.passkeys.length >= data.max;
   const addButton =
@@ -195,7 +198,9 @@ function PasskeysSection() {
     const d = list.data;
     body = (
       <>
-        {!canCreate ? (
+        {miniApp ? (
+          <p className="muted">{t("security.passkeys.miniApp")}</p>
+        ) : !canCreate ? (
           <p className="muted">{t("security.passkeys.unsupported")}</p>
         ) : !d.available ? (
           <p className="muted">{unavailableText(t, d.unavailableReason ?? "")}</p>

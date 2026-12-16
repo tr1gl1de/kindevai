@@ -14,6 +14,7 @@ import {
   startTelegramStepUp,
   type StepUpMethod,
 } from "./stepUp";
+import { useInMiniApp } from "../telegram/TelegramContext";
 import { getAssertion, webauthnSupported } from "./webauthn";
 
 interface Props {
@@ -37,8 +38,10 @@ type TelegramState =
 
 /**
  * Step-up confirmation for a dangerous action (KIN-137): a passkey (KIN-152, offered first where the browser has
- * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
- * it is open; focus returns to the opener.
+ * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes).
+ * Inside the Telegram Mini App (KIN-456) the passkey is never offered, whatever the server lists: Telegram comes first,
+ * then the password. Escape and Cancel close it; the rest of the page is inert while it is open; focus returns to the
+ * opener.
  */
 export function StepUpDialog({ scope, action, methods: given, tier, onGranted, onCancel, pollMs = 2000 }: Props) {
   const { t, i18n } = useTranslation();
@@ -50,7 +53,10 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
   const [error, setError] = useState<string>();
   const [tg, setTg] = useState<TelegramState>({ phase: "idle" });
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
-  const [canPasskey] = useState(webauthnSupported);
+  const miniApp = useInMiniApp();
+  const [webauthn] = useState(webauthnSupported);
+  // KIN-456: the Telegram webviews have WebAuthn, but refuse every ceremony for our RP ID (spike KIN-444).
+  const canPasskey = webauthn && !miniApp;
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -168,13 +174,33 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
     }
   }
 
-  // A passkey needs WebAuthn in this browser too; without it (e.g. the Telegram WebView) the other ways remain.
+  // A passkey needs WebAuthn in this browser too, outside the Mini App; without it the other ways remain.
   const hasPasskey = canPasskey && (methods?.includes("passkey") ?? false);
   const hasPassword = methods?.includes("password") ?? false;
   const hasTelegram = methods?.includes("telegram") ?? false;
   const usable = hasPasskey || hasPassword || hasTelegram;
+  // In the Mini App the Telegram confirmation is the way that always works there, so it leads (Honey primary).
+  const telegramFirst = miniApp && hasTelegram;
+  // Only a passkey is set up, and the Mini App cannot use it: say where it works instead of "nothing is set up".
+  const passkeyElsewhere = miniApp && !usable && webauthn && (methods?.includes("passkey") ?? false);
   const left = tg.phase === "waiting" ? Math.max(0, Math.ceil((tg.expiresAt - now) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const telegramSection = hasTelegram && (
+    <section aria-label={t("stepUp.telegramSection")}>
+      {!telegramFirst && (hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
+      {tg.phase === "waiting" ? (
+        <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
+      ) : (
+        <>
+          {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
+          {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
+          <Button variant={telegramFirst ? "primary" : "secondary"} disabled={busy} onClick={() => void startTelegram()}>
+            {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
+          </Button>
+        </>
+      )}
+    </section>
+  );
 
   return (
     <Dialog
@@ -192,7 +218,8 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
     >
       <p id={id}>{t(tier === "sensitive" ? "stepUp.introSensitive" : "stepUp.intro", { action })}</p>
       {error && <p role="alert">{error}</p>}
-      {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
+      {methods !== null && !usable && <p role="alert">{t(passkeyElsewhere ? "stepUp.noMethodMiniApp" : "stepUp.noMethod")}</p>}
+      {telegramFirst && telegramSection}
       {hasPasskey && (
         <section aria-label={t("stepUp.passkeySection")}>
           <Button variant="primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
@@ -204,7 +231,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
       {hasPassword && (
         <form onSubmit={submitPassword} noValidate>
           <AccountName />
-          {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
+          {(hasPasskey || telegramFirst) && <p>{t("stepUp.orPassword")}</p>}
           <PasswordField
             id="step-up-password"
             name="password"
@@ -214,27 +241,12 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
             error={passwordError}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <Button type="submit" variant={hasPasskey ? "secondary" : "primary"} disabled={busy}>
+          <Button type="submit" variant={hasPasskey || telegramFirst ? "secondary" : "primary"} disabled={busy}>
             {t("stepUp.confirmPassword")}
           </Button>
         </form>
       )}
-      {hasTelegram && (
-        <section aria-label={t("stepUp.telegramSection")}>
-          {(hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
-          {tg.phase === "waiting" ? (
-            <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
-          ) : (
-            <>
-              {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
-              {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
-              <Button disabled={busy} onClick={() => void startTelegram()}>
-                {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
-              </Button>
-            </>
-          )}
-        </section>
-      )}
+      {!telegramFirst && telegramSection}
     </Dialog>
   );
 }

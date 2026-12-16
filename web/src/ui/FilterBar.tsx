@@ -134,7 +134,7 @@ export function FilterText({ value, onChange, ...field }: {
 /** A yes/no filter. */
 export function FilterCheck({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <Checkbox checked={checked} onChange={(e) => onChange(e.target.checked)}>
+    <Checkbox checked={checked} onCheckedChange={(on) => onChange(on)}>
       {label}
     </Checkbox>
   );

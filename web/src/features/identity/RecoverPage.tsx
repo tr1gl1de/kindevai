@@ -152,7 +152,7 @@ export function RecoverPage() {
                     </li>
                   ))}
                 </ul>
-                <Checkbox checked={keepPasskeys} onChange={(e) => setKeepPasskeys(e.target.checked)}>
+                <Checkbox checked={keepPasskeys} onCheckedChange={(on) => setKeepPasskeys(on)}>
                   {t("recover.keepPasskeys")}
                 </Checkbox>
               </FieldGroup>
@@ -167,7 +167,7 @@ export function RecoverPage() {
                     <span className="muted">{t("recover.telegramLinked", { date: formatDateTime(telegram.linkedAt, i18n.language) })}</span>
                   </li>
                 </ul>
-                <Checkbox checked={keepTelegram} onChange={(e) => setKeepTelegram(e.target.checked)}>
+                <Checkbox checked={keepTelegram} onCheckedChange={(on) => setKeepTelegram(on)}>
                   {t("recover.keepTelegram")}
                 </Checkbox>
               </FieldGroup>

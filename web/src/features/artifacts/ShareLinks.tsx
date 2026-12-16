@@ -48,7 +48,7 @@ export function ShareLinks({ taskId, a }: { taskId: string; a: Artifact }) {
             </option>
           ))}
         </SelectField>
-        <Checkbox checked={oneTime} onChange={(e) => setOneTime(e.target.checked)}>
+        <Checkbox checked={oneTime} onCheckedChange={(on) => setOneTime(on)}>
           {t("artifacts.shares.oneTime")}
         </Checkbox>
         <Button type="submit" variant="primary" loading={create.isPending} loadingText={t("artifacts.shares.creating")}>

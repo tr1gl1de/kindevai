@@ -20,7 +20,7 @@ test("a double tap on a bulk action asks and confirms nothing", async ({ page },
     for (const pause of [0, 80, 250]) {
       await page.goto("/github-runners");
       await settle(page);
-      await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+      await page.locator(".gh-list :is(.cell-select, .data-list-row) [role=checkbox]").first().check();
       const button = page.locator(".gh-bulk .button:not(.gh-bulk-clear)").nth(action);
       const box = (await button.boundingBox())!;
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -32,7 +32,7 @@ test("a double tap on a bulk action asks and confirms nothing", async ({ page },
       if (pause === 250) {
         await page.goto("/github-runners");
         await settle(page);
-        await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+        await page.locator(".gh-list :is(.cell-select, .data-list-row) [role=checkbox]").first().check();
         await button.click();
         const confirm = (await page.locator('[role="alertdialog"] .button').last().boundingBox())!;
         const apart = confirm.x >= box.x + box.width || box.x >= confirm.x + confirm.width || confirm.y >= box.y + box.height || box.y >= confirm.y + confirm.height;

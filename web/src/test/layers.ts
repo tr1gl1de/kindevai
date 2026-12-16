@@ -30,6 +30,7 @@ export const LAYERS = {
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
+    "Combobox",
     "Command",
     "CopyButton",
     "DescriptionList",

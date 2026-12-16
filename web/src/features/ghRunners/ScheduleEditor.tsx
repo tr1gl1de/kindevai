@@ -93,7 +93,7 @@ function WindowRow({
       <FieldGroup legend={t("ghSchedule.window", { n })}>
         <FieldGroup layout="row" legend={t("ghSchedule.daysLabel", { n })} hideLegend error={issue?.code === "days" ? t("ghSchedule.err_days") : undefined}>
           {WEEKDAYS.map((d) => (
-            <Checkbox key={d} checked={w.days.includes(d)} onChange={() => toggle(d)}>
+            <Checkbox key={d} checked={w.days.includes(d)} onCheckedChange={() => toggle(d)}>
               {t(`ghSchedule.day_${d}`)}
             </Checkbox>
           ))}

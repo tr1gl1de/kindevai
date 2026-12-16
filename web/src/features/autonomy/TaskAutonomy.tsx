@@ -85,7 +85,7 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
           {a.member && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (
-            <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onChange={(e) => void set(e.target.checked)}>
+            <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onCheckedChange={(on) => void set(on)}>
               {t("autonomy.askMe")}
             </Checkbox>
           ) : (

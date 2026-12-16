@@ -6,13 +6,12 @@ import type { GitHubApp, GitHubManifest } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { useFieldErrors } from "../../ui/form";
 import { StepUpDialog } from "../identity/StepUpDialog";
 import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
@@ -113,13 +112,13 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
       <form noValidate onSubmit={onSubmit} aria-label={t("githubConnect.form")} className="card form-card github-connect">
         <p>{t("githubConnect.intro")}</p>
         <FormAlert message={error} />
-        <FieldGroup legend={t("githubConnect.account")}>
+        <RadioGroup legend={t("githubConnect.account")} name="github-account" value={account} onValueChange={setAccount}>
           {(["personal", "organization"] as const).map((a) => (
-            <Radio key={a} name="github-account" value={a} checked={account === a} onChange={() => setAccount(a)}>
+            <Radio key={a} value={a}>
               {t(`githubConnect.account_${a}`)}
             </Radio>
           ))}
-        </FieldGroup>
+        </RadioGroup>
         {account === "organization" && (
           <TextField
             ref={register("organization")}
@@ -136,11 +135,11 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
             }}
           />
         )}
-        <Checkbox checked={administration} hint={t("githubConnect.administrationHint")} onChange={(e) => setAdministration(e.target.checked)}>
+        <Checkbox checked={administration} hint={t("githubConnect.administrationHint")} onCheckedChange={(on) => setAdministration(on)}>
           {t("githubConnect.administration")}
         </Checkbox>
         {manifest.webhook ? (
-          <Checkbox checked={webhook} hint={t("githubConnect.webhookHint")} onChange={(e) => setWebhook(e.target.checked)}>
+          <Checkbox checked={webhook} hint={t("githubConnect.webhookHint")} onCheckedChange={(on) => setWebhook(on)}>
             {t("githubConnect.webhook")}
           </Checkbox>
         ) : (

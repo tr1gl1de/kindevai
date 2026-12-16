@@ -4,6 +4,7 @@ import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
 import { Command } from "../ui/Command";
+import { ComboboxField } from "../ui/Combobox";
 import { CopyButton } from "../ui/CopyButton";
 import { DescriptionList } from "../ui/DescriptionList";
 import { SelectField, TextAreaField, TextField } from "../ui/Field";
@@ -45,6 +46,7 @@ export function Molecules({ s }: { s: Strings }) {
   const gb = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} ${t("ui.units.gigabytes")}`;
   const [view, setView] = useState("list");
   const [when, setWhen] = useState<"always" | "schedule">("always");
+  const [repo, setRepo] = useState<string>();
   const views = [{ value: "list", label: s.list }, { value: "board", label: s.board }];
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
@@ -102,6 +104,17 @@ export function Molecules({ s }: { s: Strings }) {
             <div className="gallery-phone">
               <PlaySlider label={s.timeout} unit={min} min={1} max={60} initial={25} defaultValue={10} marker={{ value: 12, label: s.inUse }} presets={[5, 15, 30].map((v) => ({ value: v, label: `${v} ${min}` }))} />
             </div>
+          </Specimen>
+        </Part>
+        <Part name="ComboboxField">
+          <Specimen wide label={s.play}>
+            <ComboboxField label={s.repository} hint={s.repositoryHint} value={repo} onValueChange={setRepo} placeholder={s.chooseRepository}
+              searchLabel={s.findRepository} emptyText={s.noRepository}
+              options={["acme/shop", "acme/site", "acme/docs", "acme/mobile", "acme/infra", "acme/old"].map((r, i) => ({ value: r, label: r, hint: i === 1 ? s.mainRepository : undefined, disabled: i === 5 }))} />
+          </Specimen>
+          <Specimen wide label={s.invalid}>
+            <ComboboxField label={s.repository} error={s.optionError} value={undefined} onValueChange={nothing} placeholder={s.chooseRepository}
+              searchLabel={s.findRepository} emptyText={s.noRepository} options={[{ value: "acme/shop", label: "acme/shop" }]} />
           </Specimen>
         </Part>
         <Part name="SelectField, TextAreaField">

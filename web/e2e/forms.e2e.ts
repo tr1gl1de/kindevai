@@ -85,3 +85,40 @@ test("a radio group is one Tab stop and the arrows move and choose", async ({ pa
   expect(await styles(page)).toBe(before);
   expect(errors).toEqual([]);
 });
+
+test("a combobox opens by keyboard, finds by typing, takes Enter and gives the focus back", async ({ page, errors }, info) => {
+  test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
+  await gallery(page, info.project.metadata as Variant, "molecules");
+  const before = await styles(page);
+
+  const field = page.getByRole("combobox", { name: "Repository" }).first();
+  await field.focus();
+  await page.keyboard.press("Enter");
+  const search = page.getByRole("combobox", { name: "Find a repository" });
+  await expect(search).toBeFocused();
+  await expect(field).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.type("docs");
+  // cmdk ranks what matches best first, and the first one is the active one.
+  const options = page.getByRole("dialog", { name: "Repository" }).getByRole("option");
+  await expect(options.first()).toHaveText("acme/docs");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(search).toHaveCount(0);
+  await expect(field).toHaveText("acme/docs");
+  await expect(field).toBeFocused();
+
+  // Escape closes the panel and keeps the value; the arrows move through what is shown.
+  await page.keyboard.press("Space");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(options.filter({ hasText: "acme/mobile" })).toHaveAttribute("aria-selected", "true");
+  const open = (await axeViolations(page)).filter((v) => v.targets.some((t) => /combobox|cmdk/.test(t)));
+  expect(open).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveCount(0);
+  await expect(field).toHaveText("acme/docs");
+  await expect(field).toBeFocused();
+
+  expect(await styles(page)).toBe(before);
+  expect(errors).toEqual([]);
+});

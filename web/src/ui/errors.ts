@@ -46,6 +46,10 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("recover.recovery_expired");
     case "last_sign_in_method":
       return t("errors.last_sign_in_method");
+    case "passkey_only_needs_two": // KIN-443
+      return t("errors.passkey_only_needs_two");
+    case "recovery_password_required": // KIN-443
+      return t("recover.recovery_password_required");
     case "invitation_not_found":
       return t("errors.not_found");
     case "not_configured":

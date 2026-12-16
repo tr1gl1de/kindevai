@@ -159,6 +159,11 @@ audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegr
 linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`.
 
+An Owner without a password (passkey-only sign-in) can instead add a new passkey on the recovery page; no password
+is set then. An Owner who has a password always sets a new one. Passkey-only sign-in is opt-in: **Security → Use
+passkeys only** removes the password once the account has at least two passkeys, and the server refuses removing
+a passkey that would leave fewer than two. A password can be set again at any time after a step-up confirmation.
+
 After recovery, open **Review what changed** (Settings → Audit log → *Review recent security changes*, `/audit/review`). It lists
 the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
 (the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and

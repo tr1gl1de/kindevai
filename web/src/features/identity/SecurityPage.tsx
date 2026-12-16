@@ -35,28 +35,39 @@ type SecurityT = TFunction;
 /**
  * Account → Security (KIN-151): every way to sign in, in the order of the sign-in page — passkeys, Telegram, password —
  * then the active sessions (KIN-176).
- * Removing a method the account cannot do without is refused by the server (409 last_sign_in_method, KIN-149).
+ * Removing a method the account cannot do without is refused by the server (409 last_sign_in_method, KIN-149), and so
+ * is leaving passkeys only with fewer than two (409 passkey_only_needs_two, KIN-443).
  */
 export function SecurityPage() {
   const { t } = useTranslation();
   const me = useMe(false).data;
   const passkeys = usePasskeys();
   const telegram = useTelegramLink();
-  // Another way to sign in: known yes/no, or undefined while either list is loading or failed (the server's
-  // 409 last_sign_in_method stays the real guard, so the removal is then offered).
   const pkCount = passkeys.data?.passkeys.length;
   const linked = telegram.data ? !!telegram.data.identity : undefined;
-  const others = !!pkCount || linked === true ? true : pkCount === undefined || linked === undefined ? undefined : false;
   return (
     <div className="narrow security-page">
       <PageHeading>{t("security.title")}</PageHeading>
       <p className="security-intro">{t("security.intro")}</p>
       <PasskeysSection />
       <TelegramLinkSection />
-      <PasswordSection hasPassword={me?.hasPassword !== false} otherMethods={others} />
+      <PasswordSection hasPassword={me?.hasPassword !== false} removal={passwordRemoval(pkCount, linked)} passkeys={pkCount} linked={linked} />
       <SessionsSection />
     </div>
   );
+}
+
+/**
+ * What the password section offers instead of the password (KIN-151, KIN-443): "remove" while Telegram is linked (or
+ * either list is loading or failed: the server's 409 stays the real guard), "passkeyOnly" with two or more passkeys
+ * and no Telegram, "needsTwo" with a single passkey (passkey-only sign-in needs two), "lastMethod" with nothing else.
+ */
+type PasswordRemoval = "remove" | "passkeyOnly" | "needsTwo" | "lastMethod";
+
+function passwordRemoval(passkeys: number | undefined, linked: boolean | undefined): PasswordRemoval {
+  if (linked !== false || passkeys === undefined) return "remove";
+  if (passkeys >= 2) return "passkeyOnly";
+  return passkeys === 1 ? "needsTwo" : "lastMethod";
 }
 
 function passkeyAddError(t: SecurityT, tc: TFunction, err: unknown, max: number): string {
@@ -326,7 +337,12 @@ function PasskeyRow({ passkey: pk, onRename, onRemove }: { passkey: OwnPasskey; 
   );
 }
 
-function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; otherMethods: boolean | undefined }) {
+function PasswordSection({ hasPassword, removal, passkeys, linked }: {
+  hasPassword: boolean;
+  removal: PasswordRemoval;
+  passkeys: number | undefined;
+  linked: boolean | undefined;
+}) {
   const { t: tc } = useTranslation();
   const { t } = useTranslation();
   const notify = useNotify();
@@ -340,6 +356,9 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
   const [error, setError] = useState<string>();
   const currentRef = useRef<HTMLInputElement>(null);
   const removeRef = useRef<HTMLButtonElement>(null);
+  const passkeyOnly = removal === "passkeyOnly";
+  // Without a password and a Telegram link the account signs in with passkeys only (KIN-443).
+  const passkeyOnlyNow = !hasPassword && linked === false && !!passkeys;
 
   const close = useCallback(() => {
     setConfirm(false);
@@ -359,7 +378,7 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
       await remove.mutateAsync({ currentPassword: current });
       close();
       setRound((r) => r + 1);
-      notify(t("security.password.removed"));
+      notify(t(passkeyOnly ? "security.password.passkeyOnlyOn" : "security.password.removed"));
     } catch (err) {
       if (isApiError(err, "invalid_credentials")) {
         setFieldError(t("security.password.wrong"));
@@ -368,9 +387,9 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
         // Removed meanwhile in another session: reload the account so the section offers setting one.
         close();
         void qc.invalidateQueries({ queryKey: identityKeys.me });
-      } else if (isApiError(err, "last_sign_in_method")) {
+      } else if (isApiError(err, "last_sign_in_method") || isApiError(err, "passkey_only_needs_two")) {
         close();
-        setError(tc("errors.last_sign_in_method"));
+        setError(errorMessage(tc, err));
         removeRef.current?.focus();
       } else setDialogError(errorMessage(tc, err));
     }
@@ -378,6 +397,8 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
 
   return (
     <Card title={hasPassword ? tc("account.title") : tc("account.firstTitle")} className="security-section">
+      {passkeyOnlyNow && <p>{t("security.password.passkeyOnlyStatus")}</p>}
+      {passkeyOnlyNow && passkeys === 1 && <p className="warning">{t("security.password.onlyOnePasskey")}</p>}
       {!hasPassword && <p>{tc("account.firstIntro")}</p>}
       <FormAlert message={error} />
       <ChangePasswordForm
@@ -390,21 +411,21 @@ function PasswordSection({ hasPassword, otherMethods }: { hasPassword: boolean; 
         }}
       />
       {hasPassword &&
-        (otherMethods !== false ? (
+        (removal === "remove" || passkeyOnly ? (
           <div className="security-remove">
-            <p className="muted">{t("security.password.removeHint")}</p>
+            <p className="muted">{t(passkeyOnly ? "security.password.passkeyOnlyHint" : "security.password.removeHint")}</p>
             <Button ref={removeRef} variant="danger" onClick={() => setConfirm(true)}>
-              {t("security.password.remove")}
+              {t(passkeyOnly ? "security.password.passkeyOnly" : "security.password.remove")}
             </Button>
           </div>
         ) : (
-          <p className="security-remove muted">{t("security.password.lastMethod")}</p>
+          <p className="security-remove muted">{t(removal === "needsTwo" ? "security.password.needsTwo" : "security.password.lastMethod")}</p>
         ))}
       {confirm && (
         <ConfirmDialog
-          title={t("security.password.removeTitle")}
-          text={t("security.password.removeText")}
-          confirmLabel={t("security.password.remove")}
+          title={t(passkeyOnly ? "security.password.passkeyOnlyTitle" : "security.password.removeTitle")}
+          text={t(passkeyOnly ? "security.password.passkeyOnlyText" : "security.password.removeText")}
+          confirmLabel={t(passkeyOnly ? "security.password.passkeyOnly" : "security.password.remove")}
           cancelLabel={t("security.password.keep")}
           busy={remove.isPending}
           initialFocus={currentRef}

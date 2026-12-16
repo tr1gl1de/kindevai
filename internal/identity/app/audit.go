@@ -21,15 +21,13 @@ const (
 	KindUserPasswordReset   = "user.password_reset"
 	KindUserPasswordChanged = "user.password_changed"
 	KindUserPasswordRemoved = "user.password_removed" // KIN-151: the account signs in with a passkey or Telegram only
-	// KindPasskeyOnlyEnabled: removing the password left the account with passkeys only (KIN-443).
-	KindPasskeyOnlyEnabled = "auth.passkey_only_enabled"
-	KindInvitationCreated  = "invitation.created"
-	KindInvitationRevoked  = "invitation.revoked"
-	KindInvitationAccepted = "invitation.accepted"
-	KindLoginSucceeded     = "auth.login_succeeded"
-	KindLoginFailed        = "auth.login_failed"
-	KindLogout             = "auth.logout"
-	KindSetupCompleted     = "setup.completed"
+	KindInvitationCreated   = "invitation.created"
+	KindInvitationRevoked   = "invitation.revoked"
+	KindInvitationAccepted  = "invitation.accepted"
+	KindLoginSucceeded      = "auth.login_succeeded"
+	KindLoginFailed         = "auth.login_failed"
+	KindLogout              = "auth.logout"
+	KindSetupCompleted      = "setup.completed"
 )
 
 var errNoAuditLog = errors.New("identity: audit log not configured")

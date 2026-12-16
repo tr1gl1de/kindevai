@@ -22,6 +22,8 @@ const (
 	KindPasskeyRevoked    = "auth.passkey_revoked"
 	// KindPasskeyCloneSuspected: sign-in saw a signature counter that did not advance (KIN-150).
 	KindPasskeyCloneSuspected = "auth.passkey_clone_suspected"
+	// KindPasskeyOnlyEnabled: removing the password left the account with passkeys only (KIN-443).
+	KindPasskeyOnlyEnabled = "auth.passkey_only_enabled"
 )
 
 // PasskeyRepository stores user handles, credentials and challenges.

@@ -21,3 +21,5 @@ Rules:
 - Compact means rows over tiles and fewer nested cards: that is a layout choice of the page, not a token.
 - Atoms read `--control-h`, `--control-pad`, `--card-pad` and `--stack-gap`, never a bare step, for these.
 - The gallery has a Density switch (Comfortable / Compact).
+- The signed-in frames (`.shell`, `.workbench`) carry `data-density="compact"` (KIN-433); sign-in, setup and the Mini App stay comfortable.
+- Opt-in: a card inside a card marked `card-section` becomes, in compact only (same media gate), a section of its parent: a divider, no frame, no lift; a tone like `warn` keeps its surface (`cards.css`).

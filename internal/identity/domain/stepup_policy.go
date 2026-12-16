@@ -12,9 +12,10 @@ import (
 // a valid scope (NewStepUpScope refuses it), so a new guarded endpoint cannot silently skip the policy.
 //
 //   - Dangerous: the grant allows one action of exactly its scope, once (used_at is set), as before KIN-440.
-//   - Sensitive: the grant is reusable for StepUpReuseWindow from the moment it was granted, by any sensitive scope
-//     of the same session (used_at is never set), so a run of related decisions prompts Touch ID once. It never
-//     opens a dangerous scope, and a dangerous grant never opens a sensitive one.
+//   - Sensitive: the grant is reusable for StepUpReuseWindow from the moment it was granted, by any scope of the
+//     same family in the same session (used_at is never set), so a run of related decisions (e.g. autonomy of
+//     several projects, or several L2/L3 approvals) prompts Touch ID once. It never opens another family or a
+//     dangerous scope, and a dangerous grant never opens a sensitive one.
 //
 // The tier is not stored in its own column: it is derived from the grant's stored scope through this registry
 // (grants live 5 minutes, so a registry change between versions affects at most one window).
@@ -30,36 +31,44 @@ const (
 // StepUpReuseWindow is how long a sensitive grant can be reused; it equals the grant TTL and does not slide.
 const StepUpReuseWindow = StepUpGrantTTL
 
+// stepUpPolicy is the registry entry of one scope action: its tier and, for sensitive reuse, its family — a
+// sensitive grant covers only scopes of the same family (KIN-440 review: autonomy and autonomy_task are one family,
+// approval its own). A dangerous action is its own family.
+type stepUpPolicy struct {
+	tier   StepUpTier
+	family string
+}
+
 // stepUpRegistry maps each scope action ("<action>:<target>") to its tier. Owner defaults (2026-12-16): terminal,
 // agent update, runner revoke, tokens/secrets and role changes are dangerous; L2/L3 approvals and autonomy changes
 // are sensitive; everything that is not explicitly sensitive is dangerous.
-var stepUpRegistry = map[string]StepUpTier{
-	"account":               TierDangerous, // KIN-170 first password of a passwordless account
-	"agent_update":          TierDangerous, // runner agent update (one runner or "all")
-	"cli_install":           TierDangerous, // install an AI CLI on a runner
-	"egress_skip":           TierDangerous, // KIN-289 skip the public IPv4 check
-	"egress_unskip":         TierDangerous,
-	"ghrunner_force_stop":   TierDangerous,
-	"ghrunner_public_dind":  TierDangerous,
-	"ghrunner_remove":       TierDangerous,
-	"ghrunners_bulk":        TierDangerous,
-	"ghrunners_host_socket": TierDangerous,
-	"ghrunners_public_dind": TierDangerous,
-	"github_app":            TierDangerous, // KIN-280 connect a GitHub App (secrets)
-	"member_starts":         TierDangerous, // KIN-384 members may start agents
-	"member_starts_notice":  TierDangerous,
-	"mirrors_prune":         TierDangerous, // KIN-168
-	"passkey":               TierDangerous, // KIN-171/177 register, revoke
-	"provision":             TierDangerous, // KIN-210 SSH install
-	"read_access":           TierDangerous, // KIN-329 repository read access for agents
-	"review":                TierDangerous, // KIN-199 revoke everything selected
-	"sessions":              TierDangerous, // KIN-176 end other sessions
-	"telegram":              TierDangerous, // KIN-173 link Telegram to a passwordless account
-	"terminal":              TierDangerous, // KIN-137 runner terminal
+var stepUpRegistry = map[string]stepUpPolicy{
+	"account":               {TierDangerous, "account"},      // KIN-170 first password of a passwordless account
+	"agent_update":          {TierDangerous, "agent_update"}, // runner agent update (one runner or "all")
+	"cli_install":           {TierDangerous, "cli_install"},  // install an AI CLI on a runner
+	"egress_skip":           {TierDangerous, "egress_skip"},  // KIN-289 skip the public IPv4 check
+	"egress_unskip":         {TierDangerous, "egress_unskip"},
+	"ghrunner_force_stop":   {TierDangerous, "ghrunner_force_stop"},
+	"ghrunner_public_dind":  {TierDangerous, "ghrunner_public_dind"},
+	"ghrunner_remove":       {TierDangerous, "ghrunner_remove"},
+	"ghrunners_bulk":        {TierDangerous, "ghrunners_bulk"},
+	"ghrunners_host_socket": {TierDangerous, "ghrunners_host_socket"},
+	"ghrunners_public_dind": {TierDangerous, "ghrunners_public_dind"},
+	"github_app":            {TierDangerous, "github_app"},    // KIN-280 connect a GitHub App (secrets)
+	"member_starts":         {TierDangerous, "member_starts"}, // KIN-384 members may start agents
+	"member_starts_notice":  {TierDangerous, "member_starts_notice"},
+	"mirrors_prune":         {TierDangerous, "mirrors_prune"}, // KIN-168
+	"passkey":               {TierDangerous, "passkey"},       // KIN-171/177 register, revoke
+	"provision":             {TierDangerous, "provision"},     // KIN-210 SSH install
+	"read_access":           {TierDangerous, "read_access"},   // KIN-329 repository read access for agents
+	"review":                {TierDangerous, "review"},        // KIN-199 revoke everything selected
+	"sessions":              {TierDangerous, "sessions"},      // KIN-176 end other sessions
+	"telegram":              {TierDangerous, "telegram"},      // KIN-173 link Telegram to a passwordless account
+	"terminal":              {TierDangerous, "terminal"},      // KIN-137 runner terminal
 
-	"approval":      TierSensitive, // KIN-441: L2/L3 plan approvals (L0/L1 need no step-up)
-	"autonomy":      TierSensitive, // KIN-291 project autonomy
-	"autonomy_task": TierSensitive, // KIN-291 task autonomy
+	"approval":      {TierSensitive, "approval"}, // KIN-441: L2/L3 plan approvals (L0/L1 need no step-up)
+	"autonomy":      {TierSensitive, "autonomy"}, // KIN-291 project autonomy
+	"autonomy_task": {TierSensitive, "autonomy"}, // KIN-291 task autonomy
 }
 
 // StepUpActions lists every registered scope action, sorted.
@@ -67,16 +76,24 @@ func StepUpActions() []string { return slices.Sorted(maps.Keys(stepUpRegistry)) 
 
 // StepUpActionTier returns the tier of a scope action; ok is false for an unregistered one.
 func StepUpActionTier(action string) (StepUpTier, bool) {
-	t, ok := stepUpRegistry[action]
-	return t, ok
+	p, ok := stepUpRegistry[action]
+	return p.tier, ok
 }
 
 // Tier is the scope's tier; an unregistered scope (only possible without NewStepUpScope) counts as dangerous.
 func (s StepUpScope) Tier() StepUpTier {
-	if t, ok := stepUpRegistry[s.Action()]; ok {
-		return t
+	if p, ok := stepUpRegistry[s.Action()]; ok {
+		return p.tier
 	}
 	return TierDangerous
+}
+
+// Family is the reuse family of the scope's action; an unregistered action is its own family.
+func (s StepUpScope) Family() string {
+	if p, ok := stepUpRegistry[s.Action()]; ok {
+		return p.family
+	}
+	return s.Action()
 }
 
 // Tier is the tier of the grant, that of the scope it was granted for.
@@ -86,13 +103,13 @@ func (g StepUpGrant) Tier() StepUpTier { return g.Scope.Tier() }
 func (g StepUpGrant) SingleUse() bool { return g.Tier() != TierSensitive }
 
 // Covers reports whether the grant allows an action of scope from the session sessionHash at now: same session,
-// not expired, and either the exact scope, unused (dangerous), or any sensitive scope when the grant is sensitive.
+// not expired, and either the exact scope, unused (dangerous), or a sensitive scope of the grant's own family.
 func (g StepUpGrant) Covers(sessionHash []byte, scope StepUpScope, now time.Time) bool {
 	if len(sessionHash) == 0 || !bytes.Equal(g.SessionHash, sessionHash) || !g.Usable(now) {
 		return false
 	}
 	if scope.Tier() == TierSensitive {
-		return g.Tier() == TierSensitive
+		return g.Tier() == TierSensitive && g.Scope.Family() == scope.Family()
 	}
 	return g.Scope == scope
 }

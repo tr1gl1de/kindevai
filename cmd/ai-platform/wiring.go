@@ -185,6 +185,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		// KIN-148 Telegram Login on the website; PublicOrigin is set from --public-url in main.
 		WebLogins: sqlite.NewTelegramRepository(inst.DB),
 		Passwords: hasher,
+		// KIN-440: linking or unlinking Telegram revokes the user's step-up grants.
+		GrantRevoker: sqlite.NewStepUpRepository(inst.DB),
 	}
 	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
 	telegramHTTP := &httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),

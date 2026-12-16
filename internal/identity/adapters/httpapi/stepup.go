@@ -298,6 +298,8 @@ func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next htt
 		switch {
 		case err == nil:
 			next.ServeHTTP(w, r)
+		case errors.Is(err, domain.ErrStepUpScopeUnregistered): // a wiring bug: fail loudly, never a silent lockout
+			h.internal(w, "unregistered step-up scope "+sc, err)
 		case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
 			h.WriteRequired(w, r, p, sc)
 		default:

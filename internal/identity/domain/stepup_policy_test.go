@@ -59,6 +59,7 @@ func TestStepUpGrantCovers(t *testing.T) {
 	sess, other := []byte("session-a"), []byte("session-b")
 	used := now.Add(time.Minute)
 	sensitive := domain.NewStepUpGrant("g1", sess, "u1", "autonomy:p1", domain.StepUpPasskey, now)
+	approval := domain.NewStepUpGrant("g3", sess, "u1", "approval:a1", domain.StepUpPasskey, now)
 	dangerous := domain.NewStepUpGrant("g2", sess, "u1", "terminal:r1", domain.StepUpPasskey, now)
 	usedDangerous := dangerous
 	usedDangerous.UsedAt = &used
@@ -71,8 +72,12 @@ func TestStepUpGrantCovers(t *testing.T) {
 		want  bool
 	}{
 		{"sensitive reused for same scope inside window", sensitive, sess, "autonomy:p1", 4 * time.Minute, true},
-		{"sensitive reused for another sensitive scope", sensitive, sess, "autonomy_task:t9", time.Minute, true},
-		{"sensitive reused for an approval", sensitive, sess, "approval:a1", time.Minute, true},
+		{"autonomy:A opens autonomy:B", sensitive, sess, "autonomy:p2", time.Minute, true},
+		{"autonomy opens task autonomy (same family)", sensitive, sess, "autonomy_task:t9", time.Minute, true},
+		{"autonomy grant does not open an approval (other family)", sensitive, sess, "approval:a1", time.Minute, false},
+		{"approval grant opens another approval", approval, sess, "approval:a2", 4 * time.Minute, true},
+		{"approval grant does not open autonomy", approval, sess, "autonomy:p1", time.Minute, false},
+		{"approval grant expires at 5 min", approval, sess, "approval:a2", domain.StepUpReuseWindow, false},
 		{"sensitive just before the window ends", sensitive, sess, "autonomy:p1", domain.StepUpReuseWindow - time.Nanosecond, true},
 		{"sensitive expires at 5 min", sensitive, sess, "autonomy:p1", domain.StepUpReuseWindow, false},
 		{"sensitive from another session", sensitive, other, "autonomy:p1", time.Minute, false},
@@ -108,5 +113,23 @@ func TestGrantsCoveringOrdersByExpiry(t *testing.T) {
 	got := domain.GrantsCovering([]domain.StepUpGrant{late, other, early}, sess, "terminal:r1", now.Add(2*time.Minute))
 	if len(got) != 2 || got[0].ID != "early" || got[1].ID != "late" {
 		t.Fatalf("GrantsCovering = %v", got)
+	}
+}
+
+// Sensitive reuse is bound to the action family: autonomy and autonomy_task share one, approval is its own.
+func TestStepUpRegistryFamilies(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[domain.StepUpScope]string{
+		"autonomy:p1": "autonomy", "autonomy_task:t1": "autonomy", "approval:a1": "approval", "terminal:r1": "terminal",
+	} {
+		if got := scope.Family(); got != want {
+			t.Errorf("%s family = %q, want %q", scope, got, want)
+		}
+	}
+	for _, a := range domain.StepUpActions() {
+		sc := domain.StepUpScope(a + ":x")
+		if sc.Family() == "" {
+			t.Errorf("action %q has no family", a)
+		}
 	}
 }

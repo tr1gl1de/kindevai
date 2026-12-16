@@ -27,6 +27,9 @@ var (
 	ErrStepUpMethodNotAllowed = errors.New("step-up method not available for this account")
 	ErrStepUpForeignUser      = errors.New("callback from another Telegram user")
 	ErrStepUpChallengeClosed  = errors.New("step-up challenge is no longer pending")
+	// ErrStepUpScopeUnregistered is an ErrStepUpScope whose action is missing from the policy registry: a bug in
+	// the guarded endpoint, not a user error (KIN-440).
+	ErrStepUpScopeUnregistered = fmt.Errorf("%w: action is not in the step-up registry", ErrStepUpScope)
 )
 
 // StepUpMethod is how the user proves presence. The set is open: a new method (e.g. a passkey) is a new constant
@@ -72,7 +75,7 @@ func NewStepUpScope(s string) (StepUpScope, error) {
 	}
 	sc := StepUpScope(s)
 	if _, ok := StepUpActionTier(sc.Action()); !ok {
-		return "", ErrStepUpScope
+		return "", ErrStepUpScopeUnregistered
 	}
 	return sc, nil
 }

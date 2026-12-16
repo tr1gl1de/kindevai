@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -141,5 +143,109 @@ func TestStepUpSensitiveGrantRevokedOnPasswordChange(t *testing.T) {
 	}
 	if c := e.sensitive(t, owner, "sensitive/p1"); c != http.StatusForbidden {
 		t.Fatalf("grant survived the password change: %d", c)
+	}
+}
+
+// Logout is session-only on purpose: grants are bound to the session that earned them, so ending one session
+// leaves another session's grant alone (it would be refused there anyway).
+func TestStepUpLogoutRevokesOnlyThatSessionsGrants(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	first, _ := login(t, e.h, "owner", "correct horse battery")
+	second, _ := login(t, e.h, "owner", "correct horse battery")
+	e.grantSensitive(t, first)
+	e.grantSensitive(t, second)
+	if rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/logout", cookie: first}); rec.Code != http.StatusNoContent {
+		t.Fatalf("logout = %d", rec.Code)
+	}
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants"); n != 1 {
+		t.Fatalf("grants after logout = %d, want the other session's one", n)
+	}
+	if c := e.sensitive(t, second, "sensitive/p1"); c != http.StatusNoContent {
+		t.Fatalf("other session's grant = %d, want 204 (unaffected)", c)
+	}
+}
+
+func userGrants(t *testing.T, e *tgEnv, userID string) int {
+	t.Helper()
+	return countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants WHERE user_id = ?", userID)
+}
+
+// Linking (Mini App code, Telegram Login on the website) and unlinking Telegram change the user's step-up
+// methods, so they revoke the user's grants.
+func TestStepUpTelegramLinkAndUnlinkRevokeGrants(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	e.configure(t)
+	alice, _ := login(t, e.h, "alice", "correct horse battery")
+	e.grantSensitive(t, alice)
+	start := e.startLink(t, alice)
+	if rec := e.complete(t, alice, e.confirm(t, 42, "Ann", start)); rec.Code != 200 {
+		t.Fatalf("complete = %d %s", rec.Code, rec.Body)
+	}
+	if n := userGrants(t, e, "u-alice"); n != 0 {
+		t.Fatalf("%d grants survived the Telegram link", n)
+	}
+	e.grantSensitive(t, alice)
+	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: alice}); rec.Code != 204 {
+		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
+	}
+	if n := userGrants(t, e, "u-alice"); n != 0 {
+		t.Fatalf("%d grants survived the Telegram unlink", n)
+	}
+	bob, _ := login(t, e.h, "bob", "correct horse battery")
+	e.grantSensitive(t, bob)
+	if rec := e.linkWeb(t, bob, webAuth(t, fakeBotToken, 43, e.clock.Now()), "correct horse battery"); rec.Code != 200 {
+		t.Fatalf("web link = %d %s", rec.Code, rec.Body)
+	}
+	if n := userGrants(t, e, "u-bob"); n != 0 {
+		t.Fatalf("%d grants survived the website Telegram link", n)
+	}
+}
+
+// One dangerous grant, many concurrent requests: exactly one runs, the rest get 403 step_up_required.
+func TestStepUpConcurrentDangerousRequestsOneWins(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	if code, _ := e.stepUpPassword(t, owner, "terminal:r1", "correct horse battery"); code != http.StatusOK {
+		t.Fatal("step-up failed")
+	}
+	const n = 16
+	codes := make(chan int, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() { codes <- e.danger(t, owner, "r1").StatusCode })
+	}
+	wg.Wait()
+	close(codes)
+	ok, refused := 0, 0
+	for c := range codes {
+		switch c {
+		case http.StatusNoContent:
+			ok++
+		case http.StatusForbidden:
+			refused++
+		default:
+			t.Errorf("unexpected status %d", c)
+		}
+	}
+	if ok != 1 || refused != n-1 {
+		t.Fatalf("2xx = %d, 403 = %d; want 1 and %d", ok, refused, n-1)
+	}
+}
+
+// A guarded endpoint whose scope action is not registered fails loudly (500 + error log), never as a silent
+// step_up_required the user could not satisfy.
+func TestRequireStepUpUnregisteredScopeFailsLoudly(t *testing.T) {
+	t.Parallel()
+	e := telegramStack(t)
+	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	rec := doCall(t, e.h, call{method: "GET", target: "/api/test/unregistered", cookie: owner})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("unregistered scope = %d %s, want 500", rec.Code, rec.Body)
+	}
+	if !strings.Contains(e.logs.String(), "unregistered step-up scope") {
+		t.Fatalf("no error logged: %s", e.logs.String())
 	}
 }

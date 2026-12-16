@@ -15,6 +15,8 @@ func TestDiscussionCancelledMigrationKeepsRowsAndIndexes(t *testing.T) {
 			VALUES ('m1', 't1', 'user', 'u1', 1, 'hello', 'FAILED', 'x', 'x', 'x', 3, '{"a":"b"}', 'k1')`,
 		`INSERT INTO plan_discussion_attachments(id, task_id, message_id, uploaded_by, name, size, content_type, kind, sha256, created_at)
 			VALUES ('a1', 't1', 'm1', 'u1', 'a.txt', 1, 'text/plain', 'text', 'ab', 'x')`,
+		`INSERT INTO agent_artifacts(id, task_id, step_id, fence, runner_id, message_id, name, size, sha256, kind, content_type, created_at)
+			VALUES ('f1', 't1', 's1', 1, 'r1', 'm1', 'o.txt', 1, 'ab', 'text', 'text/plain', 'x')`,
 	)
 	indexes := func() string {
 		return pairs(t, d, `SELECT name, 'x' FROM sqlite_master WHERE type = 'index' AND tbl_name = 'plan_discussion_messages' AND sql IS NOT NULL ORDER BY name`)["plan_discussion_one_answer"] +
@@ -49,7 +51,13 @@ func TestDiscussionCancelledMigrationKeepsRowsAndIndexes(t *testing.T) {
 	if _, err := d.ExecContext(t.Context(), "UPDATE plan_discussion_messages SET status = 'BOGUS' WHERE id = 'm1'"); err == nil {
 		t.Error("an unknown status is accepted")
 	}
+	if n := pairs(t, d, "SELECT id, message_id FROM agent_artifacts")["f1"]; n != "m1" {
+		t.Errorf("artifact message = %q", n)
+	}
 	execAll(t, d, "DELETE FROM plan_discussion_messages WHERE id = 'm1'")
+	if n := pairs(t, d, "SELECT 'n', count(*) FROM agent_artifacts WHERE message_id IS NULL")["n"]; n != "1" {
+		t.Errorf("artifact SET NULL lost: %s rows detached", n)
+	}
 	if n := pairs(t, d, "SELECT 'n', count(*) FROM plan_discussion_attachments")["n"]; n != "0" {
 		t.Errorf("attachment cascade lost: %s rows", n)
 	}

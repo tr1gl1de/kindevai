@@ -7,7 +7,7 @@ import { Molecules } from "./Molecules";
 import { Navigation } from "./Navigation";
 import { Organisms } from "./Organisms";
 import { strings } from "./strings";
-import { showTheme, THEMES, type GalleryTheme } from "./theme";
+import { DENSITIES, showDensity, showTheme, THEMES, type GalleryDensity, type GalleryTheme } from "./theme";
 import "./gallery.css";
 
 /** The map of the sections, the icons, then one page per layer of the interface (test/layers.ts); the address keeps it: gallery.html?layer=molecules. */
@@ -24,6 +24,7 @@ export function Gallery() {
   const lang = i18n.resolvedLanguage === "ru" ? "ru" : "en";
   const s = strings[lang];
   const [theme, setTheme] = useState<GalleryTheme>("system");
+  const [density, setDensity] = useState<GalleryDensity>("comfortable");
   const [layer, setLayer] = useState(fromAddress);
   const Page = PAGES[layer];
   return (
@@ -40,6 +41,11 @@ export function Gallery() {
           onChange={(x) => {
             showTheme(x);
             setTheme(x);
+          }} />
+        <Segmented label={s.density} value={density} options={DENSITIES.map((x) => ({ value: x, label: s.densities[x] }))}
+          onChange={(x) => {
+            showDensity(x);
+            setDensity(x);
           }} />
         <Segmented label={s.language} value={lang} options={[{ value: "en", label: "English" }, { value: "ru", label: "Русский" }]} onChange={(x) => void i18n.changeLanguage(x)} />
       </div>

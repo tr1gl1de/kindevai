@@ -13,6 +13,7 @@ afterEach(() => {
   history.replaceState(null, "", "/");
   document.documentElement.removeAttribute("style");
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.density;
 });
 
 describe("gallery", () => {
@@ -87,5 +88,23 @@ describe("gallery", () => {
     } finally {
       style.remove();
     }
+  });
+
+  // KIN-431
+  it("switches the density to compact and back", async () => {
+    const root = document.documentElement;
+    const user = userEvent.setup();
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
+    expect(root.dataset.density).toBeUndefined();
+    await user.click(screen.getByRole("radio", { name: "Compact" }));
+    expect(root.dataset.density).toBe("compact");
+    await user.click(screen.getByRole("radio", { name: "Comfortable" }));
+    expect(root.dataset.density).toBeUndefined();
+  });
+
+  it("defines compact density as tokens that keep touch targets", () => {
+    const css = readFileSync("src/styles/tokens.css", "utf8");
+    expect(css).toMatch(/@media \(pointer: fine\)\s*{\s*\[data-density="compact"\]/);
+    expect(css).toContain("--control-h: 32px");
   });
 });

@@ -1,14 +1,14 @@
 /* Cards and lists */
 .cards {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--stack-gap);
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-16);
+  padding: var(--card-pad);
 }
 /* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
 @media (hover: hover) {

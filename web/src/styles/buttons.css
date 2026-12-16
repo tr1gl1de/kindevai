@@ -6,9 +6,9 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-8);
-  min-height: var(--tap);
-  min-width: var(--tap);
-  padding: var(--space-8) var(--space-16);
+  min-height: var(--control-h);
+  min-width: var(--control-h);
+  padding: var(--space-8) var(--control-pad);
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--bg);

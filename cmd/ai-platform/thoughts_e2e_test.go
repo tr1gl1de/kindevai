@@ -122,7 +122,7 @@ func thinkingStoredNowhere(t *testing.T, agent, script string, cancel bool) {
 		func(inst *bootstrap.Installation, wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel) {
 			wf.Runners, wf.Agents = pool, plannerRouter{agent: agent}
 			wf.Planning, wf.Discussion = workflowdb.New(inst.DB), workflowdb.New(inst.DB)
-			wireThoughts(wf, gw, ch, logger)
+			wireThoughts(wf, gw, ch, logger, true, false)
 		})
 	id, key := cp.seed(t, "p1")
 	thoughts := &sessionapp.Thoughts{}

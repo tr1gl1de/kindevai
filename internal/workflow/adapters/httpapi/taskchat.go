@@ -74,6 +74,53 @@ func (h *Handler) registerTaskChat(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tasks/{id}/chat/messages", h.askTaskChat)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/messages/{msg}/retry", h.retryTaskChat)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/messages/{msg}/cancel", h.cancelTaskChat)
+	mux.HandleFunc("GET /api/tasks/{id}/chat/turns/{turn}/live", h.taskChatLive)
+}
+
+// ChatLiveAnswerView is the part of a running turn's answer written so far (KIN-420): state text | waiting | none |
+// ended | off. Text is the model's untrusted text, masked: render it as text or sanitised Markdown, never as HTML. It
+// starts at from (later than after= when the older part is gone); ask on with after=next.
+type ChatLiveAnswerView struct {
+	State string `json:"state"`
+	Text  string `json:"text,omitempty"`
+	From  int64  `json:"from"`
+	Next  int64  `json:"next"`
+}
+
+// ChatLiveView is GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the turn, the answer as
+// it is written and the thinking apart (fold it), live only. Once the turn is not RUNNING both are "ended" and the
+// stored answer in GET /api/tasks/{id}/chat is the one that counts. Clients poll at most once a second (the runner
+// sends about once a second); faster polling per user is refused with 429 rate_limited.
+type ChatLiveView struct {
+	Turn     ChatTurnView       `json:"turn"`
+	Answer   ChatLiveAnswerView `json:"answer"`
+	Thinking ThinkingView       `json:"thinking"`
+}
+
+func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if h.LiveLimiter != nil && !h.LiveLimiter.Allow(p.UserID) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "poll the live answer at most once a second")
+		return
+	}
+	after, ok := nonNegative(w, "after", r.URL.Query().Get("after"))
+	if !ok {
+		return
+	}
+	thinkingAfter, ok := nonNegative(w, "thinkingAfter", r.URL.Query().Get("thinkingAfter"))
+	if !ok {
+		return
+	}
+	l, err := h.Service.TaskChatLive(r.Context(), p, r.PathValue("id"), r.PathValue("turn"), after, thinkingAfter)
+	if err != nil {
+		h.chatFail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, ChatLiveView{Turn: *chatTurnView(l.Turn), Answer: ChatLiveAnswerView(l.Answer),
+		Thinking: ThinkingView(l.Thinking)}) // Cache-Control: no-store
 }
 
 // chatFail words the chat's own refusals; limits as the plan chat's; the rest as the task API's.

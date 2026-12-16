@@ -26,6 +26,8 @@ type Handler struct {
 	Logger  *slog.Logger
 	// ShareLimiter bounds the requests to /s/ per client address (KIN-133); nil: no limit.
 	ShareLimiter *ratelimit.Limiter
+	// LiveLimiter bounds the polls of a chat turn's live answer per user (KIN-420); nil: no limit.
+	LiveLimiter *ratelimit.Limiter
 }
 
 // TaskView is a task in the list and the details.

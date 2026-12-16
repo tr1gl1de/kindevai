@@ -114,6 +114,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	liveThinking := fset.String("live-thinking", envOr("KINDEV_LIVE_THINKING", "true"),
 		"show what the agent of a running attempt thinks (KIN-371): live only, kept in memory until the attempt ends; false: "+
 			"runners neither send it nor ask the AI CLIs for it")
+	liveAnswer := fset.String("live-answer", envOr("KINDEV_LIVE_ANSWER", "true"),
+		"show a task chat answer while the AI CLI writes it (KIN-420), apart from the thinking: live only, kept in memory "+
+			"while the turn runs; false: the answer shows when it is complete")
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
@@ -128,6 +131,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	showThinking, err := strconv.ParseBool(*liveThinking)
 	if err != nil {
 		return errors.New("--live-thinking (KINDEV_LIVE_THINKING): must be true or false")
+	}
+	showAnswers, err := strconv.ParseBool(*liveAnswer)
+	if err != nil {
+		return errors.New("--live-answer (KINDEV_LIVE_ANSWER): must be true or false")
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
@@ -246,9 +253,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	reportOutputStorage(inst, msg, tel, channel, retention)
 	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger) // KIN-23 scheduler, leases, reconciliation
 	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
-	if showThinking {
-		wireThoughts(apv.Workflow, gateway, channel, logger) // KIN-371 what the agents think, live only
-	}
+	// KIN-371/420: what the agents think and the chat answers while they are written, live only, each with its flag.
+	wireThoughts(apv.Workflow, gateway, channel, logger, showThinking, showAnswers)
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts

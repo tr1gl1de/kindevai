@@ -254,6 +254,38 @@ describe("Security page (KIN-151)", () => {
   });
 });
 
+// KIN-456 (spike KIN-444): every Telegram webview refuses to create a passkey for our RP ID, although WebAuthn is there.
+describe("passkeys inside the Telegram Mini App (KIN-456)", () => {
+  const launch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" };
+
+  it("does not offer to add a passkey and says it works in a browser; existing ones stay manageable", async () => {
+    passkeysServer([laptop]);
+    const { container } = await renderApp("/account/security", "en", launch);
+    const list = await screen.findByRole("list", { name: "Your passkeys" });
+    expect(within(list).getByText("Work laptop")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a passkey" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Passkeys cannot be added inside Telegram/)).toBeInTheDocument();
+    expect(screen.queryByText(/This browser cannot create passkeys/)).not.toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /Rename/ })).toBeInTheDocument();
+    await expectAccessible(container);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("speaks Russian", async () => {
+    passkeysServer([]);
+    await renderApp("/account/security", "ru", launch);
+    expect(await screen.findByText(/Ключ доступа нельзя добавить внутри Telegram/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Добавить ключ доступа" })).not.toBeInTheDocument();
+  });
+
+  it("in a browser still offers to add one", async () => {
+    passkeysServer([]);
+    await renderApp("/account/security", "en");
+    expect(await screen.findByRole("button", { name: "Add a passkey" })).toBeInTheDocument();
+    expect(screen.queryByText(/Passkeys cannot be added inside Telegram/)).not.toBeInTheDocument();
+  });
+});
+
 describe("removing the password (KIN-151)", () => {
   it("is offered only while another way to sign in exists", async () => {
     passkeysServer([]);

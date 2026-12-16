@@ -212,7 +212,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
               {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
             </span>
             {/* Polite, and only when the state flips (the text changes then), not on every keystroke. */}
-            <span role="status" className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</span>
+            <output className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</output>
           </>
         )}
         {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}

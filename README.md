@@ -168,7 +168,9 @@ After recovery, open **Review what changed** (Settings → Audit log → *Review
 the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
 (the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and
 whether it still grants access, plus other security changes (password resets, sign-in methods, roles, policies,
-integrations) to check by hand. Revoke items one by one, or all at once after a step-up; every revocation goes
+integrations) to check by hand. Revoke items one by one, or all at once after a step-up (`review:revoke_all`);
+revoking one item asks for that item's own step-up, the same as on its own page (`user_disable`, `invitation_revoke`,
+`enrollment_token_revoke` or `runner_revoke`; a share link needs none), so the review is no way around it. Every revocation goes
 through the same action as on its own page and is recorded in the audit log (`audit.review_revoked` for the bulk
 one). API: `GET /api/audit/review?since=<RFC 3339>`, `POST /api/audit/review/revoke`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
@@ -212,6 +214,18 @@ tests until it is classified.
 In the web panel (KIN-442) every such answer opens one confirmation window: a passkey first, then the password, then
 Telegram, whichever the account has. After the confirmation the panel sends the original request again, once. Cancel
 changes nothing and says so; it is not shown as an error.
+
+**Passkeys, Telegram and the Telegram Mini App.** A confirmation is tied to the session that asked for it, works once
+(*dangerous*) or for 5 minutes without sliding (*sensitive*), and a passkey assertion made for sign-in is never
+accepted as a step-up. Passkeys do not work inside Telegram's built-in browser (the RP ID of your panel address is
+refused there), so the Mini App never offers one: it confirms with Telegram first, then the password, and the sign-in
+page offers **Open Kindevai in a browser**. Passkeys are added from a normal browser. The Mini App's own sign-in (its
+signed launch data) is not a step-up, and removing a passkey from a Mini App session asks for one (`passkey:revoke`).
+
+**Behind a proxy or Cloudflare.** `--public-url https://panel.example.com` is the only source of the passkey RP ID;
+`Host` and `X-Forwarded-*` headers never change it. The proxy must pass the `Origin` header through untouched (and the
+`Host` the browser used, or an origin listed in `--public-url`), otherwise sign-in and step-up are refused as
+cross-origin. Set `--trusted-proxies` so rate limits see the real client address.
 
 ### Projects and access
 

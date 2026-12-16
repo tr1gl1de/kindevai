@@ -226,6 +226,7 @@ func TestEnrollmentFlowOverHTTP(t *testing.T) {
 	if w := e.do(t, "owner", "POST", "/api/runners/"+res.RunnerID+"/approve", ProjectsRequest{ProjectIDs: []string{"nope"}}); w.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("approve with unknown project = %d %s", w.Code, w.Body)
 	}
+	e.stepUps.Add(1) // KIN-441: approving a runner needs a step-up; the refusals above asked for none
 	w = e.do(t, "owner", "POST", "/api/runners/"+res.RunnerID+"/approve", ProjectsRequest{ProjectIDs: []string{"p1"}})
 	if v := decode[RunnerView](t, w); w.Code != http.StatusOK || v.Status != "approved" || len(v.Projects) != 1 || v.Projects[0].Name != "Alpha" {
 		t.Fatalf("approve = %d %s", w.Code, w.Body)

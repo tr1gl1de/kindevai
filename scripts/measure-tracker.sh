@@ -66,12 +66,16 @@ api POST /api/setup "$(jq -nc --arg t "$(cat "$out/data/secrets/setup-token")" \
   '{token:$t, login:"owner", password:"measure the control plane", platformName:"measure"}')" >/dev/null
 curl --noproxy '*' -m 30 -fsS -c "$jar" -H 'Content-Type: application/json' \
   --data '{"login":"owner","password":"measure the control plane"}' "$base/api/auth/login" >/dev/null
+# Sensitive actions need a fresh step-up of this session first (KIN-441).
+confirm() { api POST /api/auth/step-up "$(jq -nc --arg s "$1" '{method:"password", scope:$s, password:"measure the control plane"}')" >/dev/null; }
+confirm integration_secret:youtrack
 api PUT /api/integrations/youtrack "$(jq -nc --arg u "http://$yt" '{baseUrl:$u, token:"perm:measure"}')" >/dev/null
 
 # fill KEY: a project on the built-in board with the issues of the YouTrack project KEY; prints its id and the seconds.
 fill() {
   local p t start id state n=0
   p=$(api POST /api/projects "$(jq -nc --arg n "$1" '{name:$n, slug:($n|ascii_downcase)}')" | jq -r .id)
+  confirm "repository_add:$p"
   api POST "/api/projects/$p/repositories" "$(jq -nc --arg n "$1" '{owner:"acme", name:($n|ascii_downcase)}')" >/dev/null
   api PUT "/api/projects/$p/integrations/youtrack" "$(jq -nc --arg n "$1" '{shortName:$n}')" >/dev/null
   t=$(api GET "/api/projects/$p/tracker")

@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -28,6 +29,17 @@ type Handler struct {
 	ShareLimiter *ratelimit.Limiter
 	// LiveLimiter bounds the polls of a chat turn's live answer per user (KIN-420); nil: no limit.
 	LiveLimiter *ratelimit.Limiter
+	// StepUp guards merging without CI (KIN-441); nil: refused.
+	StepUp StepUpFunc
+}
+
+// StepUpFunc guards a handler with a fresh step-up for the request's scope (identity's RequireStepUp, KIN-137).
+type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.Handler
+
+// MergeWithoutCIScope is the step-up scope of merging task taskID without CI checks (KIN-441): sensitive, in the
+// autonomy family.
+func MergeWithoutCIScope(taskID string) string {
+	return "merge_without_ci:" + stepupscope.Target(taskID)
 }
 
 // TaskView is a task in the list and the details.
@@ -956,7 +968,19 @@ func (h *Handler) mergeWithoutCI(w http.ResponseWriter, r *http.Request) {
 			Message: "confirm the merge without CI", Field: "confirm"})
 		return
 	}
-	h.taskAction(w, r, h.Service.MergeWithoutCIAs)
+	p, _ := principal(w, r)
+	id := r.PathValue("id")
+	if err := h.Service.CheckMergeWithoutCIAs(r.Context(), p, id); err != nil { // before the step-up
+		h.fail(w, err)
+		return
+	}
+	if h.StepUp == nil { // fail closed
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+		return
+	}
+	h.StepUp(func(*http.Request) string { return MergeWithoutCIScope(id) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.taskAction(w, r, h.Service.MergeWithoutCIAs)
+	})).ServeHTTP(w, r)
 }
 
 func (h *Handler) taskAction(w http.ResponseWriter, r *http.Request,

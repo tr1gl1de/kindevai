@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // Step-up confirmation (KIN-137): a dangerous Owner action (e.g. opening a runner terminal) needs a fresh proof of
@@ -311,10 +313,11 @@ var integrationNames = map[string][2]string{
 }
 
 // guardedPrompt words the actions guarded in KIN-441 (EN, or RU when ru); "" for any other scope. Two-part targets
-// are "<a>.<b>": approval id and plan hash, project and repository, project and login.
+// come from stepupscope.Target ("<id>.<rest>": approval and plan hash, project and repository, project and login); a
+// digest target names nothing, so its wording leaves the names out.
 func guardedPrompt(scope StepUpScope, ru bool) string {
 	t := scope.Target()
-	a, b, _ := strings.Cut(t, ".")
+	a, b, hashed := stepupscope.Split(t)
 	lang := 0
 	if ru {
 		lang = 1
@@ -323,12 +326,22 @@ func guardedPrompt(scope StepUpScope, ru bool) string {
 	if integration == "" {
 		integration = t
 	}
+	if hashed {
+		t, a, b = "…", "…", "…"
+	}
 	words := map[string][2]string{
-		"approval":                {"approve the L2/L3 plan of approval " + a, "одобрить план уровня L2/L3 (одобрение " + a + ")"},
+		"approval":                {"approve the L2 plan of approval " + a, "одобрить план уровня L2 (одобрение " + a + ")"},
+		"approval_critical":       {"approve the L3 plan of approval " + a, "одобрить план уровня L3 (одобрение " + a + ")"},
 		"enrollment_token":        {"create a runner enrolment token", "создать токен подключения раннера"},
 		"enrollment_token_revoke": {"revoke runner enrolment token " + t, "отозвать токен подключения раннера " + t},
 		"runner_revoke":           {"revoke runner " + t, "отозвать раннер " + t},
+		"runner_approve":          {"approve runner " + t + " and let it work for the chosen projects", "одобрить раннер " + t + " для выбранных проектов"},
+		"runner_projects":         {"change which projects runner " + t + " works for", "изменить проекты, для которых работает раннер " + t},
+		"repository_add":          {"add repositories to project " + t, "добавить репозитории в проект " + t},
+		"repository_update":       {"change the settings of repository " + b + " in project " + a, "изменить настройки репозитория " + b + " в проекте " + a},
 		"repository_remove":       {"remove repository " + b + " from project " + a, "удалить репозиторий " + b + " из проекта " + a},
+		"risk_policy":             {"change the risk policy of project " + t, "изменить политику рисков проекта " + t},
+		"merge_without_ci":        {"merge task " + t + " into dev without CI checks", "слить задачу " + t + " в dev без проверок CI"},
 		"integration_remove":      {"disconnect the " + integration + " integration", "отключить интеграцию " + integration},
 		"integration_secret":      {"change the " + integration + " credentials", "изменить учётные данные " + integration},
 		"user_create":             {"create a user account", "создать учётную запись пользователя"},

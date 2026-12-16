@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/projects/app"
 	"github.com/tr1gl1de/kindevai/internal/projects/domain"
 )
@@ -195,7 +196,7 @@ func (h *Handler) setMember(w http.ResponseWriter, r *http.Request) {
 // MemberRoleScope is the step-up scope of adding, changing or removing login's membership in project projectID
 // (KIN-441): a dangerous, single-use grant for this very member.
 func MemberRoleScope(projectID, login string) string {
-	return "member_role:" + projectID + "." + strings.ToLower(strings.TrimSpace(login))
+	return "member_role:" + stepupscope.Target(projectID, strings.ToLower(strings.TrimSpace(login)))
 }
 
 // memberChange runs next after a fresh step-up for the member change, if the use case would accept it at all (a

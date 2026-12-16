@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
@@ -132,11 +133,8 @@ type RunRequest struct {
 func (h *IntakeHandler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/integrations/youtrack/intake", h.settings)
 	mux.HandleFunc("PUT /api/integrations/youtrack/intake", h.putInterval)
-	webhookSecret := func(next http.HandlerFunc) http.HandlerFunc { // KIN-441
-		return guarded(func() StepUpFunc { return h.StepUp }, fixedScope(YouTrackWebhookSecretScope), h.fail, next)
-	}
-	mux.HandleFunc("PUT /api/integrations/youtrack/webhook", webhookSecret(h.putWebhook))
-	mux.HandleFunc("DELETE /api/integrations/youtrack/webhook", webhookSecret(h.deleteWebhook))
+	mux.HandleFunc("PUT /api/integrations/youtrack/webhook", h.putWebhook)
+	mux.HandleFunc("DELETE /api/integrations/youtrack/webhook", h.deleteWebhook)
 	mux.HandleFunc("POST /api/integrations/youtrack/users", h.link)
 	mux.HandleFunc("DELETE /api/integrations/youtrack/users/{user}", h.unlink)
 	mux.HandleFunc("PUT /api/projects/{id}/integrations/youtrack/trigger", h.trigger)
@@ -223,11 +221,23 @@ func (h *IntakeHandler) putWebhook(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, &domain.ValidationError{Field: "webhookSecret", Code: "webhook_secret_range"})
 		return
 	}
-	if err := h.Intake.SetWebhookSecret(r.Context(), p, req.Secret); err != nil {
+	h.setWebhookSecret(w, r, p, req.Secret, h.settings)
+}
+
+// setWebhookSecret sets (or with "" removes) the webhook secret after a fresh step-up (KIN-441); a refusal comes
+// before it, so it never uses up a grant.
+func (h *IntakeHandler) setWebhookSecret(w http.ResponseWriter, r *http.Request, p auth.Principal, secret string, done http.HandlerFunc) {
+	if err := h.Intake.CheckWebhookSecret(p, secret); err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.settings(w, r)
+	confirm(w, r, h.StepUp, YouTrackWebhookSecretScope, func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Intake.SetWebhookSecret(r.Context(), p, secret); err != nil {
+			h.fail(w, err)
+			return
+		}
+		done(w, r)
+	})
 }
 
 func (h *IntakeHandler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
@@ -235,11 +245,7 @@ func (h *IntakeHandler) deleteWebhook(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Intake.SetWebhookSecret(r.Context(), p, ""); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	h.setWebhookSecret(w, r, p, "", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 }
 
 func (h *IntakeHandler) link(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,7 @@ func TestGuardedEndpointsAskForStepUpEndToEnd(t *testing.T) {
 	repo := s.owner.must(201, "POST", "/api/projects/"+project+"/repositories", map[string]string{"owner": "acme", "name": "web"}).body["id"].(string)
 	carolID, _ := s.user(t, "carol")
 	tok := s.owner.must(201, "POST", "/api/runners/enrollment-tokens", nil)
-	tokenID := tok.body["enrollmentToken"].(map[string]any)["id"].(string)
+	tokenID := s.owner.must(201, "POST", "/api/runners/enrollment-tokens", nil).body["enrollmentToken"].(map[string]any)["id"].(string)
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	runner := s.client(t).must(201, "POST", "/api/runners/enroll", map[string]string{"token": tok.body["token"].(string),
 		"publicKey": base64.StdEncoding.EncodeToString(pub), "hostname": "box", "os": "linux", "arch": "amd64", "version": "0.1.0"}).body["runnerId"].(string)
@@ -34,9 +34,10 @@ func TestGuardedEndpointsAskForStepUpEndToEnd(t *testing.T) {
 		{"POST", "/api/runners/" + runner + "/revoke", nil, "runner_revoke:" + runner},
 		{"DELETE", "/api/projects/" + project + "/repositories/" + repo, nil, "repository_remove:" + project + "." + repo},
 		{"PUT", "/api/integrations/youtrack", map[string]string{"baseUrl": "https://acme.youtrack.cloud", "token": "perm:x.y.z"}, "integration_secret:youtrack"},
-		{"DELETE", "/api/integrations/youtrack", nil, "integration_remove:youtrack"},
-		{"PUT", "/api/integrations/github", map[string]string{"appId": "42", "privateKey": "x", "webhookSecret": strings.Repeat("w", 32)}, "integration_secret:github"},
-		{"DELETE", "/api/integrations/github", nil, "integration_remove:github"},
+		{"POST", "/api/runners/" + runner + "/approve", map[string]any{"projectIds": []string{project}}, "runner_approve:" + runner},
+		{"POST", "/api/projects/" + project + "/repositories", map[string]string{"owner": "acme", "name": "api"}, "repository_add:" + project},
+		{"POST", "/api/projects/" + project + "/repositories/batch", map[string]any{"repositories": []map[string]string{{"owner": "acme", "name": "api"}}}, "repository_add:" + project},
+		{"PUT", "/api/projects/" + project + "/repositories/" + repo, map[string]string{"integrationBranch": "next"}, "repository_update:" + project + "." + repo},
 		{"PUT", "/api/integrations/youtrack/webhook", map[string]string{"secret": strings.Repeat("w", 40)}, "integration_secret:youtrack_webhook"},
 		{"DELETE", "/api/integrations/youtrack/webhook", nil, "integration_secret:youtrack_webhook"},
 		{"PUT", "/api/telegram/settings", map[string]string{"botUsername": "kindev_bot", "appShortName": "app", "botToken": secBotToken}, "integration_secret:telegram"},
@@ -53,6 +54,12 @@ func TestGuardedEndpointsAskForStepUpEndToEnd(t *testing.T) {
 			len(methods) == 0 {
 			t.Errorf("%s %s without step-up = %d %s, want 403 step_up_required %s (dangerous)", c.method, c.path, r.code, r.raw, c.scope)
 		}
+	}
+	// Sensitive: the risk policy (autonomy family).
+	if r := s.owner.call("PUT", "/api/projects/"+project+"/risk-policy", map[string]any{"rules": []map[string]any{
+		{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}); r.code != 403 || r.body["scope"] != "risk_policy:"+project ||
+		r.body["tier"] != "sensitive" {
+		t.Errorf("risk policy without step-up = %d %s", r.code, r.raw)
 	}
 	if r := s.owner.must(200, "GET", "/api/runners/"+runner, nil); r.body["status"] == "revoked" {
 		t.Fatal("runner revoked without a step-up")

@@ -123,8 +123,8 @@ func (c approvalProjects) Visible(ctx context.Context, p auth.Principal) ([]appr
 	return out, nil
 }
 
-// wireProjectStepUp guards letting members start agents (KIN-384), member changes and the YouTrack webhook secret
-// (KIN-441).
+// wireProjectStepUp guards letting members start agents (KIN-384), member changes, the YouTrack webhook secret and
+// merging without CI (KIN-441).
 func wireProjectStepUp(modules []server.Module, stepUp projectshttp.StepUpFunc) {
 	for _, m := range modules {
 		switch h := m.(type) {
@@ -132,6 +132,8 @@ func wireProjectStepUp(modules []server.Module, stepUp projectshttp.StepUpFunc) 
 			h.StepUp = stepUp
 		case *integrationshttp.IntakeHandler:
 			h.StepUp = integrationshttp.StepUpFunc(stepUp)
+		case *workflowhttp.Handler: // KIN-441 merge without CI
+			h.StepUp = workflowhttp.StepUpFunc(stepUp)
 		}
 	}
 }

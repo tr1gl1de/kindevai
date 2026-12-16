@@ -3,8 +3,8 @@ package httpapi
 import (
 	"net/http"
 
-	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // KIN-441: integration secrets (the YouTrack token and webhook secret, the GitHub App credentials), disconnecting an
@@ -24,34 +24,25 @@ func RemoveScope(kind string) string { return "integration_remove:" + kind }
 
 // RepositoryRemoveScope is the step-up scope of removing repository id from project projectID.
 func RepositoryRemoveScope(projectID, id string) string {
-	return "repository_remove:" + projectID + "." + id
+	return "repository_remove:" + stepupscope.Target(projectID, id)
 }
 
-// stepUp returns the handler's step-up service (read per request: the wiring attaches it after Register).
-func (h *Handler) stepUp() StepUpFunc { return h.StepUp }
-
-func fixedScope(scope string) func(*http.Request) string {
-	return func(*http.Request) string { return scope }
+// RepositoryAddScope is the step-up scope of adding repositories (one or a batch) to project projectID.
+func RepositoryAddScope(projectID string) string {
+	return "repository_add:" + stepupscope.Target(projectID)
 }
 
-// guarded runs next after a fresh step-up for scope. Anyone but the Owner is refused first, without a step-up, and
-// without a step-up service every call is refused (fail closed).
-func guarded(stepUp func() StepUpFunc, scope func(*http.Request) string, fail func(http.ResponseWriter, error),
-	next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		p, ok := principal(w, r)
-		if !ok {
-			return
-		}
-		if err := app.CheckOwner(p); err != nil {
-			fail(w, err)
-			return
-		}
-		su := stepUp()
-		if su == nil {
-			httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
-			return
-		}
-		su(scope, next).ServeHTTP(w, r)
+// RepositoryUpdateScope is the step-up scope of changing repository id of project projectID.
+func RepositoryUpdateScope(projectID, id string) string {
+	return "repository_update:" + stepupscope.Target(projectID, id)
+}
+
+// confirm runs next after a fresh step-up for scope. Callers answer every refusal of the use case first, so a
+// refused request never uses up a grant; without a step-up service it refuses (fail closed).
+func confirm(w http.ResponseWriter, r *http.Request, stepUp StepUpFunc, scope string, next http.HandlerFunc) {
+	if stepUp == nil {
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+		return
 	}
+	stepUp(func(*http.Request) string { return scope }, next).ServeHTTP(w, r)
 }

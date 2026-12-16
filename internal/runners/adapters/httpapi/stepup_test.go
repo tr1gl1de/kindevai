@@ -68,10 +68,81 @@ func TestTokensAndRunnerRevokeRefusedWithoutStepUpService(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 100)
 	runner := e.approvedRunner(t)
+	e.token(t)
+	var tok string
+	for _, v := range decode[[]TokenView](t, e.do(t, "owner", "GET", "/api/runners/enrollment-tokens", nil)) {
+		if v.State == "pending" {
+			tok = v.ID
+		}
+	}
 	e.handler.StepUp = nil
-	for _, path := range []string{"/api/runners/enrollment-tokens", "/api/runners/enrollment-tokens/x/revoke", "/api/runners/" + runner + "/revoke"} {
+	for _, path := range []string{"/api/runners/enrollment-tokens", "/api/runners/enrollment-tokens/" + tok + "/revoke", "/api/runners/" + runner + "/revoke"} {
 		if w := e.do(t, "owner", "POST", path, nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "step_up_required") {
 			t.Errorf("%s without a step-up service = %d %s", path, w.Code, w.Body)
 		}
+	}
+}
+
+// KIN-441 review: a refused action (unknown runner or token, a revoked runner, an unknown project) is answered before
+// the step-up and keeps the grant; approving a runner and changing its projects need a step-up too.
+func TestRefusedRunnerActionsKeepTheGrant(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	e.stepUps.Add(1) // one grant, kept through every refusal below
+	for _, c := range []struct {
+		method, path string
+		body         any
+		code         int
+	}{
+		{"POST", "/api/runners/nope/revoke", nil, http.StatusNotFound},
+		{"POST", "/api/runners/enrollment-tokens/nope/revoke", nil, http.StatusNotFound},
+		{"POST", "/api/runners/nope/approve", ProjectsRequest{ProjectIDs: []string{"p1"}}, http.StatusNotFound},
+		{"PUT", "/api/runners/nope/projects", ProjectsRequest{ProjectIDs: []string{"p1"}}, http.StatusNotFound},
+	} {
+		if w := e.do(t, "owner", c.method, c.path, c.body); w.Code != c.code {
+			t.Fatalf("%s %s = %d %s, want %d", c.method, c.path, w.Code, w.Body, c.code)
+		}
+	}
+	if n := e.stepUps.Load(); n != 1 {
+		t.Fatalf("grants left = %d, want 1 (a refusal used one up)", n)
+	}
+	e.stepUps.Add(-1)
+	w := e.do(t, "", "POST", "/api/runners/enroll", enrollBody(e.token(t), newKey(t)))
+	id := decode[EnrollResult](t, w).RunnerID
+
+	approve := "/api/runners/" + id + "/approve"
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", approve, ProjectsRequest{ProjectIDs: []string{"nope"}}); w.Code != http.StatusUnprocessableEntity || e.stepUps.Load() != 1 {
+		t.Fatalf("approve for an unknown project = %d %s, grants %d", w.Code, w.Body, e.stepUps.Load())
+	}
+	e.stepUps.Add(-1)
+	if w := e.do(t, "owner", "POST", approve, ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), `"scope":"`+ApproveScope(id)+`"`) {
+		t.Fatalf("approve without step-up = %d %s", w.Code, w.Body)
+	}
+	if v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+id, nil)); v.Status != "pending" {
+		t.Fatalf("runner %s after a refused approve", v.Status)
+	}
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", approve, ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusOK {
+		t.Fatalf("approve with step-up = %d %s", w.Code, w.Body)
+	}
+	projects := "/api/runners/" + id + "/projects"
+	if w := e.do(t, "owner", "PUT", projects, ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusForbidden ||
+		!strings.Contains(w.Body.String(), `"scope":"`+ProjectsScope(id)+`"`) {
+		t.Fatalf("projects without step-up = %d %s", w.Code, w.Body)
+	}
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "PUT", projects, ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusOK {
+		t.Fatalf("projects with step-up = %d %s", w.Code, w.Body)
+	}
+	// Revoked once, revoking again is refused before the step-up.
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", "/api/runners/"+id+"/revoke", nil); w.Code != http.StatusOK {
+		t.Fatalf("revoke = %d %s", w.Code, w.Body)
+	}
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", "/api/runners/"+id+"/revoke", nil); w.Code == http.StatusOK || e.stepUps.Load() != 1 {
+		t.Fatalf("second revoke = %d %s, grants %d", w.Code, w.Body, e.stepUps.Load())
 	}
 }

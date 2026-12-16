@@ -15,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // Handler serves the approvals API.
@@ -397,16 +398,30 @@ func (h *Handler) decide(approve bool) http.HandlerFunc {
 		case err != nil:
 			h.fail(w, err)
 		case needsStepUp:
-			h.confirmed(w, r, ApprovalScope(a.ID, a.PlanHash), decide)
+			h.confirmed(w, r, approvalScope(a), decide)
 		default:
 			decide(w, r)
 		}
 	}
 }
 
-// ApprovalScope is the step-up scope of approving an L2/L3 approval: its id and the plan hash it binds (KIN-441). The
-// identity policy makes it sensitive, so one confirmation covers the Owner's approvals for five minutes.
-func ApprovalScope(id, planHash string) string { return "approval:" + id + "." + planHash }
+// ApprovalScope is the step-up scope of approving an L2 approval: its id and the plan hash it binds (KIN-441). The
+// identity policy makes it sensitive, so one confirmation covers the Owner's L2 approvals for five minutes.
+func ApprovalScope(id, planHash string) string { return "approval:" + stepupscope.Target(id, planHash) }
+
+// ApprovalL3Scope is the step-up scope of approving an L3 approval. The identity policy makes it dangerous: single
+// use and bound to exactly this approval and plan hash, so a replanned or another L3 plan always asks again.
+func ApprovalL3Scope(id, planHash string) string {
+	return "approval_critical:" + stepupscope.Target(id, planHash)
+}
+
+// approvalScope is the step-up scope of approving a, by its risk.
+func approvalScope(a domain.Approval) string {
+	if a.Risk == domain.RiskL3 {
+		return ApprovalL3Scope(a.ID, a.PlanHash)
+	}
+	return ApprovalScope(a.ID, a.PlanHash)
+}
 
 func policyView(v app.PolicyView) PolicyView {
 	out := PolicyView{Custom: v.Custom, Rules: make([]RuleView, 0, len(v.Policy.Rules))}
@@ -442,10 +457,21 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 	for _, x := range req.Rules {
 		rules = append(rules, domain.Rule{Category: domain.Category(x.Category), Risk: domain.Risk(x.Risk), Patterns: x.Patterns})
 	}
-	v, err := h.Service.SetPolicy(r.Context(), p, r.PathValue("id"), rules)
-	if err != nil {
+	id := r.PathValue("id")
+	if err := h.Service.CheckSetPolicy(r.Context(), p, id, rules); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SetPolicy(r.Context(), p, id, rules)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	})
 }
+
+// RiskPolicyScope is the step-up scope of changing project projectID's risk policy (KIN-441): sensitive, in the
+// autonomy family, since the policy decides what agents do without asking.
+func RiskPolicyScope(projectID string) string { return "risk_policy:" + stepupscope.Target(projectID) }

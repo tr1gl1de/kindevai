@@ -77,9 +77,17 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"user_disable":            {TierDangerous, "user_disable"},
 	"user_enable":             {TierDangerous, "user_enable"},
 	"user_password_reset":     {TierDangerous, "user_password_reset"},
-	"member_role":             {TierDangerous, "member_role"}, // add, change or remove a project member
+	"member_role":             {TierDangerous, "member_role"},       // add, change or remove a project member
+	"approval_critical":       {TierDangerous, "approval_critical"}, // an L3 approval: single use, this approval and plan hash only
+	"runner_approve":          {TierDangerous, "runner_approve"},    // approve an enrolled runner for projects
+	"runner_projects":         {TierDangerous, "runner_projects"},   // change a runner's projects
+	"repository_add":          {TierDangerous, "repository_add"},    // add repositories to a project (one or a batch)
+	"repository_update":       {TierDangerous, "repository_update"}, // change a repository's branches and role
 
-	"approval":      {TierSensitive, "approval"}, // KIN-441: L2/L3 plan approvals (L0/L1 need no step-up)
+	"risk_policy":      {TierSensitive, "autonomy"}, // KIN-441: a project's risk policy is part of what agents may do alone
+	"merge_without_ci": {TierSensitive, "autonomy"}, // KIN-441: merge a task into dev without CI checks
+
+	"approval":      {TierSensitive, "approval"}, // KIN-441: L2 plan approvals (L0/L1 need no step-up)
 	"autonomy":      {TierSensitive, "autonomy"}, // KIN-291 project autonomy
 	"autonomy_task": {TierSensitive, "autonomy"}, // KIN-291 task autonomy
 }

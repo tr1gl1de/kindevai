@@ -796,14 +796,25 @@ func (s *Service) Policy(ctx context.Context, p auth.Principal, projectID string
 }
 
 // SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
-func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
+// CheckSetPolicy refuses a risk policy change before a step-up (KIN-441) for the same reasons SetPolicy would: not
+// the Owner, an unknown project, invalid rules.
+func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) error {
+	_, err := s.checkPolicy(ctx, p, projectID, rules)
+	return err
+}
+
+func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (domain.Policy, error) {
 	if !p.Owner {
-		return PolicyView{}, domain.ErrForbidden
+		return domain.Policy{}, domain.ErrForbidden
 	}
 	if _, err := s.project(ctx, p, projectID); err != nil {
-		return PolicyView{}, err
+		return domain.Policy{}, err
 	}
-	pol, err := domain.NewPolicy(rules)
+	return domain.NewPolicy(rules)
+}
+
+func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
+	pol, err := s.checkPolicy(ctx, p, projectID, rules)
 	if err != nil {
 		return PolicyView{}, err
 	}

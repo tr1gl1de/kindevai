@@ -194,8 +194,8 @@ type BranchRequest struct {
 // Register mounts the routes.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/integrations", h.get)
-	mux.HandleFunc("PUT /api/integrations/youtrack", guarded(h.stepUp, fixedScope(YouTrackSecretScope), h.fail, h.putYouTrack))
-	mux.HandleFunc("DELETE /api/integrations/youtrack", guarded(h.stepUp, fixedScope(RemoveScope("youtrack")), h.fail, h.deleteYouTrack))
+	mux.HandleFunc("PUT /api/integrations/youtrack", h.putYouTrack)
+	mux.HandleFunc("DELETE /api/integrations/youtrack", h.deleteYouTrack)
 	mux.HandleFunc("POST /api/integrations/youtrack/check", h.checkYouTrack)
 	mux.HandleFunc("GET /api/integrations/youtrack/projects", h.youtrackProjects)
 	mux.HandleFunc("POST /api/integrations/youtrack/projects/refresh", h.refreshYouTrackProjects)
@@ -204,11 +204,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/projects/{id}/repositories", h.addRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/batch", h.addRepos)
 	mux.HandleFunc("PUT /api/projects/{id}/repositories/{repo}", h.updateRepo)
-	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", guarded(h.stepUp, func(r *http.Request) string {
-		return RepositoryRemoveScope(r.PathValue("id"), r.PathValue("repo"))
-	}, h.fail, h.removeRepo))
-	mux.HandleFunc("PUT /api/integrations/github", guarded(h.stepUp, fixedScope(GitHubSecretScope), h.fail, h.putGitHub))
-	mux.HandleFunc("DELETE /api/integrations/github", guarded(h.stepUp, fixedScope(RemoveScope("github")), h.fail, h.deleteGitHub))
+	mux.HandleFunc("DELETE /api/projects/{id}/repositories/{repo}", h.removeRepo)
+	mux.HandleFunc("PUT /api/integrations/github", h.putGitHub)
+	mux.HandleFunc("DELETE /api/integrations/github", h.deleteGitHub)
 	mux.HandleFunc("POST /api/integrations/github/check", h.checkGitHub)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/sync", h.syncRepo)
 	mux.HandleFunc("POST /api/projects/{id}/repositories/{repo}/branch", h.createBranch)
@@ -374,12 +372,18 @@ func (h *Handler) putYouTrack(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := h.Service.ConfigureYouTrack(r.Context(), p, req.BaseURL, req.Token)
-	if err != nil {
+	if err := h.Service.CheckConfigureYouTrack(p, req.BaseURL, req.Token); err != nil { // KIN-441: before the step-up
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, youtrackView(v))
+	confirm(w, r, h.StepUp, YouTrackSecretScope, func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.ConfigureYouTrack(r.Context(), p, req.BaseURL, req.Token)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, youtrackView(v))
+	})
 }
 
 func (h *Handler) deleteYouTrack(w http.ResponseWriter, r *http.Request) {
@@ -387,15 +391,23 @@ func (h *Handler) deleteYouTrack(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := h.Service.DisconnectYouTrack(r.Context(), p)
-	if errors.Is(err, domain.ErrNotConfigured) {
-		err = domain.ErrNotFound
+	notFound := func(err error) error {
+		if errors.Is(err, domain.ErrNotConfigured) {
+			return domain.ErrNotFound
+		}
+		return err
 	}
-	if err != nil {
-		h.fail(w, err)
+	if err := h.Service.CheckDisconnectYouTrack(r.Context(), p); err != nil { // KIN-441: before the step-up
+		h.fail(w, notFound(err))
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	confirm(w, r, h.StepUp, RemoveScope("youtrack"), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.DisconnectYouTrack(r.Context(), p); err != nil {
+			h.fail(w, notFound(err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *Handler) checkYouTrack(w http.ResponseWriter, r *http.Request) {
@@ -450,13 +462,24 @@ func (h *Handler) addRepo(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	repo, err := h.Service.AddRepository(r.Context(), p, r.PathValue("id"),
-		app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch, Role: req.Role})
-	if err != nil {
+	id := r.PathValue("id")
+	in := app.RepositoryInput{Owner: req.Owner, Name: req.Name, IntegrationBranch: req.IntegrationBranch, Role: req.Role}
+	if err := h.Service.CheckAddRepositories(r.Context(), p, id, []app.RepositoryInput{in}); err != nil { // KIN-441
+		var be *domain.BatchError
+		if errors.As(err, &be) {
+			err = be.Err
+		}
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, repoView(repo))
+	confirm(w, r, h.StepUp, RepositoryAddScope(id), func(w http.ResponseWriter, r *http.Request) {
+		repo, err := h.Service.AddRepository(r.Context(), p, id, in)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, repoView(repo))
+	})
 }
 
 // addRepos registers several repositories at once; an error names the repository it is about.
@@ -473,22 +496,39 @@ func (h *Handler) addRepos(w http.ResponseWriter, r *http.Request) {
 	for _, x := range req.Repositories {
 		in = append(in, app.RepositoryInput{Owner: x.Owner, Name: x.Name, IntegrationBranch: x.IntegrationBranch, Role: x.Role})
 	}
-	repos, err := h.Service.AddRepositories(r.Context(), p, r.PathValue("id"), in)
+	id := r.PathValue("id")
+	if h.failBatch(w, h.Service.CheckAddRepositories(r.Context(), p, id, in)) { // KIN-441: before the step-up
+		return
+	}
+	confirm(w, r, h.StepUp, RepositoryAddScope(id), func(w http.ResponseWriter, r *http.Request) {
+		repos, err := h.Service.AddRepositories(r.Context(), p, id, in)
+		if h.failBatch(w, err) {
+			return
+		}
+		h.writeBatch(w, repos)
+	})
+}
+
+// failBatch answers the error of a batch of repositories, naming the repository it is about; false: no error.
+func (h *Handler) failBatch(w http.ResponseWriter, err error) bool {
 	var be *domain.BatchError
 	var ve *domain.ValidationError
 	switch {
 	case errors.As(err, &be) && errors.Is(err, domain.ErrRepositoryExists):
 		httpx.WriteJSON(w, http.StatusConflict, repositoryError{httpx.ErrorBody{Error: "repository_exists",
 			Message: "repository already registered", Field: "repositories"}, be.Repository})
-		return
 	case errors.As(err, &be) && errors.As(err, &ve):
 		httpx.WriteJSON(w, http.StatusUnprocessableEntity, repositoryError{httpx.ErrorBody{Error: "validation", Message: ve.Code,
 			Field: ve.Field}, be.Repository})
-		return
 	case err != nil:
 		h.fail(w, err)
-		return
+	default:
+		return false
 	}
+	return true
+}
+
+func (h *Handler) writeBatch(w http.ResponseWriter, repos []domain.Repository) {
 	out := RepositoryBatch{Repositories: make([]Repository, 0, len(repos))}
 	for _, repo := range repos {
 		out.Repositories = append(out.Repositories, repoView(repo))
@@ -505,13 +545,20 @@ func (h *Handler) updateRepo(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	repo, err := h.Service.UpdateRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo"),
-		app.RepositoryChange{IntegrationBranch: req.IntegrationBranch, TestCommand: req.TestCommand, Role: req.Role, Description: req.Description, Main: req.Main})
-	if err != nil {
+	id, repoID := r.PathValue("id"), r.PathValue("repo")
+	if err := h.Service.CheckRepository(r.Context(), p, id, repoID); err != nil { // KIN-441: before the step-up
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, repoView(repo))
+	confirm(w, r, h.StepUp, RepositoryUpdateScope(id, repoID), func(w http.ResponseWriter, r *http.Request) {
+		repo, err := h.Service.UpdateRepository(r.Context(), p, id, repoID,
+			app.RepositoryChange{IntegrationBranch: req.IntegrationBranch, TestCommand: req.TestCommand, Role: req.Role, Description: req.Description, Main: req.Main})
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, repoView(repo))
+	})
 }
 
 func (h *Handler) removeRepo(w http.ResponseWriter, r *http.Request) {
@@ -519,11 +566,18 @@ func (h *Handler) removeRepo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.RemoveRepository(r.Context(), p, r.PathValue("id"), r.PathValue("repo")); err != nil {
+	id, repoID := r.PathValue("id"), r.PathValue("repo")
+	if err := h.Service.CheckRepository(r.Context(), p, id, repoID); err != nil { // KIN-441: before the step-up
 		h.fail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	confirm(w, r, h.StepUp, RepositoryRemoveScope(id, repoID), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.RemoveRepository(r.Context(), p, id, repoID); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 // github returns the GitHub service, or answers 404 when it is not wired.
@@ -548,12 +602,19 @@ func (h *Handler) putGitHub(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := gh.ConfigureGitHub(r.Context(), p, app.GitHubInput{AppID: req.AppID, PrivateKey: req.PrivateKey, WebhookSecret: req.WebhookSecret})
-	if err != nil {
+	in := app.GitHubInput{AppID: req.AppID, PrivateKey: req.PrivateKey, WebhookSecret: req.WebhookSecret}
+	if err := gh.CheckConfigureGitHub(p, in); err != nil { // KIN-441: before the step-up
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, githubView(v))
+	confirm(w, r, h.StepUp, GitHubSecretScope, func(w http.ResponseWriter, r *http.Request) {
+		v, err := gh.ConfigureGitHub(r.Context(), p, in)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, githubView(v))
+	})
 }
 
 func (h *Handler) deleteGitHub(w http.ResponseWriter, r *http.Request) {
@@ -565,15 +626,23 @@ func (h *Handler) deleteGitHub(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := gh.DisconnectGitHub(r.Context(), p)
-	if errors.Is(err, domain.ErrNotConfigured) {
-		err = domain.ErrNotFound
+	notFound := func(err error) error {
+		if errors.Is(err, domain.ErrNotConfigured) {
+			return domain.ErrNotFound
+		}
+		return err
 	}
-	if err != nil {
-		h.fail(w, err)
+	if err := gh.CheckDisconnectGitHub(r.Context(), p); err != nil { // KIN-441: before the step-up
+		h.fail(w, notFound(err))
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	confirm(w, r, h.StepUp, RemoveScope("github"), func(w http.ResponseWriter, r *http.Request) {
+		if err := gh.DisconnectGitHub(r.Context(), p); err != nil {
+			h.fail(w, notFound(err))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *Handler) checkGitHub(w http.ResponseWriter, r *http.Request) {

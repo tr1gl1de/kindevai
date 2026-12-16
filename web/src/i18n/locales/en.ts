@@ -5789,6 +5789,25 @@ export const en = {
       upload_busy: "Too many uploads at once. Try again shortly.",
     },
   },
+  // KIN-429: the shared chat parts (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold)
+  chat: {
+    code: "Code",
+    copyCode: "Copy code",
+    copyMessage: "Copy message",
+    copyFailed: "The browser did not allow copying. Select the text and copy it.",
+    edit: "Edit and resend",
+    retry: "Retry answer",
+    actions: "Message actions",
+    send: "Send",
+    stop: "Stop",
+    attach: "Attach files",
+    you: "You",
+    agent: "Agent",
+    jumpToLatest: "Jump to latest",
+    answering: "The agent is answering…",
+    answered: "Answer ready: {{text}}",
+    inProgress: "in progress",
+  },
 } as const;
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };

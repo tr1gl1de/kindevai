@@ -20,7 +20,6 @@ export const LAYERS = {
     "Icon",
     "Input",
     "Kibi",
-    "Markdown",
     "Progress",
     "RelativeTime",
     "Skeleton",
@@ -30,8 +29,11 @@ export const LAYERS = {
   ],
   /** A few atoms that do one job together: a labelled field, a meter with its figure. */
   molecule: [
+    "ActivityFold",
+    "CodeBlock",
     "Combobox",
     "Command",
+    "Composer",
     "CopyButton",
     "DescriptionList",
     "Field",
@@ -40,7 +42,9 @@ export const LAYERS = {
     "Intro",
     "ItemAbout",
     "LimitGauge",
+    "Markdown", // KIN-429: draws its code blocks with CodeBlock
     "Menu",
+    "MessageActions",
     "Meter",
     "PathChips",
     "Popover",
@@ -66,6 +70,7 @@ export const LAYERS = {
     "FilterBar",
     "FormDialog",
     "FormFooter",
+    "MessageList",
     "PageHeader",
     "unsaved",
     "chart/ChartFrame",

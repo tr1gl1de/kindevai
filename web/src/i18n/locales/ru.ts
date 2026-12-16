@@ -5786,4 +5786,23 @@ export const ru: Messages = {
       upload_busy: "Слишком много загрузок одновременно. Попробуйте чуть позже.",
     },
   },
+  // KIN-429: общие части чата (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold)
+  chat: {
+    code: "Код",
+    copyCode: "Копировать код",
+    copyMessage: "Копировать сообщение",
+    copyFailed: "Браузер не разрешил копирование. Выделите текст и скопируйте его.",
+    edit: "Изменить и отправить",
+    retry: "Ответить заново",
+    actions: "Действия с сообщением",
+    send: "Отправить",
+    stop: "Остановить",
+    attach: "Прикрепить файлы",
+    you: "Вы",
+    agent: "Агент",
+    jumpToLatest: "К последнему сообщению",
+    answering: "Агент отвечает…",
+    answered: "Ответ готов: {{text}}",
+    inProgress: "идёт",
+  },
 };

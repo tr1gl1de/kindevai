@@ -1,0 +1,210 @@
+/* KIN-429: the shared chat parts (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold), as in
+   Claude and Cursor: the person's words in a bubble on the right, the agent's as plain full-width text, the composer at
+   the bottom of the column.
+   Radius by size: a small control --radius-sm, a control --radius, a surface that holds text (a message, the composer)
+   --radius-lg; a corner inside another is the outer radius less the gap between them, so both stay concentric.
+   KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
+
+/* The list fills its column and scrolls inside it; the screen gives the column its height. */
+.message-list-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.message-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  /* Takes the column's width: a long line of code scrolls in its block, never widens the list (WCAG 1.4.10). */
+  contain: inline-size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-sm); /* only the focus ring shows it */
+}
+.message-list:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(-1 * var(--hairline));
+}
+.message-list-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-24); /* KIN-431 */
+  padding: var(--space-16) var(--space-4);
+}
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+.message-user {
+  align-items: flex-end;
+}
+.message-bubble {
+  max-width: min(85%, var(--width-text));
+  padding: var(--space-8) var(--space-16);
+  border-radius: var(--radius-lg); /* KIN-431: the message surface */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.message-answer {
+  min-width: 0;
+}
+/* The cursor of an answer still being written: a still block, nothing blinks beside the reading. */
+.message-caret {
+  display: inline-block;
+  width: var(--space-8);
+  height: 1em;
+  margin-left: var(--space-4);
+  vertical-align: text-bottom;
+  background: var(--muted);
+}
+.message-error {
+  color: var(--danger);
+}
+.message-list-jump {
+  position: absolute;
+  bottom: var(--space-16);
+  left: 50%;
+  translate: -50% 0;
+  z-index: var(--z-raised);
+}
+.message-list-jump .icon-button {
+  border-radius: var(--radius-full);
+  background: var(--surface);
+}
+
+/* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
+.message-user .message-actions {
+  justify-content: flex-end;
+}
+
+/* Folded activity: one line until opened. */
+.activity-fold {
+  min-width: 0;
+  color: var(--muted);
+}
+.activity-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  cursor: pointer;
+  list-style: none;
+  border-radius: var(--radius-sm);
+}
+.activity-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.activity-fold-chevron {
+  flex: none;
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.activity-fold[open] .activity-fold-chevron {
+  transform: rotate(90deg);
+}
+.activity-fold-title {
+  flex: none;
+  font-weight: 600;
+}
+/* No width of its own: the cut line never widens the column (a phone would scroll sideways). */
+.activity-fold-summary {
+  flex: 1 1 auto;
+  width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-fold-body {
+  padding: var(--space-4) 0 var(--space-8) var(--space-24);
+  border-left: 2px solid var(--border);
+  margin-left: var(--space-8);
+}
+
+/* A code block of the agent's Markdown: the language and Copy over the code, one frame. */
+.code-block {
+  margin: 0 0 var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius); /* KIN-431 */
+  background: var(--bg);
+  min-width: 0;
+}
+.code-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+.code-block-language {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+}
+.md .code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0 0 var(--radius) var(--radius); /* KIN-431: concentric with the frame */
+}
+
+/* The composer: one surface at the bottom of the column, above the phone's keyboard (ui/Composer sets the inset). */
+.composer {
+  --keyboard-inset: 0px;
+  position: sticky;
+  bottom: var(--keyboard-inset);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-8);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg); /* KIN-431: the message surface */
+  background: var(--surface);
+  z-index: var(--z-raised);
+}
+.composer:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--hairline);
+}
+.composer.drag-over {
+  border-style: dashed;
+  border-color: var(--focus);
+}
+.composer-text {
+  resize: none;
+  max-height: 40dvh;
+  overflow-y: auto;
+  border: 0;
+  background: transparent;
+  line-height: 1.5;
+  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
+}
+/* The composer's own frame shows the focus. */
+.composer-text:focus-visible {
+  outline: none;
+}
+.composer-hint {
+  flex: 1 1 12rem;
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+}
+.composer-send {
+  margin-left: auto;
+  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
+}
+.composer-attach {
+  cursor: pointer;
+}
+.composer-files:focus-visible + .composer-attach {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--hairline);
+}

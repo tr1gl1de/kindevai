@@ -3,6 +3,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "r
 import { useTranslation } from "react-i18next";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
 
+/** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
+function closeTopDialog() {
+  const top = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  if (!top) return;
+  if (typeof top.requestClose === "function") top.requestClose();
+  else if (top.dispatchEvent(new Event("cancel", { cancelable: true }))) top.close();
+}
+
 /**
  * The notices of one place, on Radix Toast (MIT). Loaded apart from the app's first visit (the bundle budget): the
  * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
@@ -105,7 +113,9 @@ function NoticeItem({ notice, onAction, onFocus, onGone }: {
       open={!leaving}
       onOpenChange={(open) => !open && setLeaving(true)}
       onEscapeKeyDown={(e) => {
-        if (!ref.current?.parentElement?.contains(document.activeElement)) e.preventDefault();
+        if (ref.current?.parentElement?.contains(document.activeElement)) return;
+        e.preventDefault(); // Radix then leaves the notice alone ...
+        closeTopDialog(); // ... and, as a handled Escape no longer reaches the browser, the dialog is closed here
       }}
     >
       <Toast.Description className="notice-text">{message}</Toast.Description>

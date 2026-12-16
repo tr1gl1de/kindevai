@@ -178,12 +178,13 @@ describe("a confirmation over a dialog", () => {
     expect(screen.getByRole("button", { name: "Change" })).toHaveFocus();
   });
 
-  it("keeps a notice announced inside it when Escape closes the dialog (KIN-447)", async () => {
+  it("closes on Escape with a notice showing, and the notice stays (KIN-447)", async () => {
     const { user } = await show();
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(dialog.querySelector("ol.notices")).toHaveTextContent("Copied."));
     await user.keyboard("{Escape}");
-    expect(dialog.querySelector("ol.notices")).toHaveTextContent("Copied.");
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector("ol.notices")).toHaveTextContent("Copied."));
   });
 });

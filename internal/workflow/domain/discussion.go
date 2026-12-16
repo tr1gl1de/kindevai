@@ -57,6 +57,8 @@ const (
 	MessageDelivered MessageStatus = "DELIVERED"
 	MessageAnswered  MessageStatus = "ANSWERED"
 	MessageFailed    MessageStatus = "FAILED"
+	// MessageCancelled: the author or a manager stopped the waiting or running answer (KIN-459).
+	MessageCancelled MessageStatus = "CANCELLED"
 )
 
 // Notice codes of system messages (the UI words them in its language).
@@ -212,9 +214,18 @@ func (m *DiscussionMessage) Fail(reason string, now time.Time) error {
 	return nil
 }
 
-// Resend queues a FAILED message again with the new turn runID.
+// Cancel takes the message back: PENDING or DELIVERED -> CANCELLED (KIN-459). A late answer to its turn is stale.
+func (m *DiscussionMessage) Cancel(now time.Time) error {
+	if err := m.need(MessagePending, MessageDelivered); err != nil {
+		return err
+	}
+	m.Status, m.Reason, m.UpdatedAt = MessageCancelled, "", now
+	return nil
+}
+
+// Resend queues a FAILED or CANCELLED message again with the new turn runID.
 func (m *DiscussionMessage) Resend(runID string, now time.Time) error {
-	if err := m.need(MessageFailed); err != nil {
+	if err := m.need(MessageFailed, MessageCancelled); err != nil {
 		return err
 	}
 	m.Status, m.Reason, m.RunID, m.DeliveredAt, m.SentAt, m.UpdatedAt = MessagePending, "", runID, nil, now, now

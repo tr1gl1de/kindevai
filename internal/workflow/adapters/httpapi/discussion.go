@@ -22,7 +22,7 @@ type MessageView struct {
 	Author       string `json:"author"`
 	PlanRevision int    `json:"planRevision"`
 	Text         string `json:"text"`
-	Status       string `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED
+	Status       string `json:"status"` // PENDING | DELIVERED | ANSWERED | FAILED | CANCELLED
 	Reason       string `json:"reason,omitempty"`
 	Notice       string `json:"notice,omitempty"`   // system: revision_created | plan_rejected | plan_outdated | plan_not_applied
 	Revision     int    `json:"revision,omitempty"` // revision_created: the new revision
@@ -116,6 +116,7 @@ func (h *Handler) registerDiscussion(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/discussion", h.thread)
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/messages", h.postMessage)
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/messages/{msg}/retry", h.retryMessage)
+	mux.HandleFunc("POST /api/tasks/{id}/discussion/messages/{msg}/cancel", h.cancelMessage)
 	mux.HandleFunc("GET /api/plan-discussion/limits", h.limits)
 	mux.HandleFunc("PUT /api/plan-discussion/limits", h.setLimits)
 }
@@ -213,6 +214,19 @@ func (h *Handler) retryMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, messageView(m))
+}
+
+func (h *Handler) cancelMessage(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	m, err := h.Service.CancelMessage(r.Context(), p, r.PathValue("id"), r.PathValue("msg"))
+	if err != nil {
+		h.discussionFail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, messageView(m))
 }
 
 func (h *Handler) limits(w http.ResponseWriter, r *http.Request) {

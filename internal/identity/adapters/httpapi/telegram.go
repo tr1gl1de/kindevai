@@ -335,11 +335,21 @@ func (h *TelegramHandler) unlink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.Unlink(r.Context(), p); err != nil {
+	if err := h.Service.CheckUnlink(r.Context(), p); err != nil { // KIN-452: refusals before the step-up
 		h.fail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if h.StepUp == nil {
+		writeStepUpUnavailable(w)
+		return
+	}
+	h.StepUp.RequireStepUp(func(*http.Request) string { return TelegramUnlinkScope }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.Unlink(r.Context(), p); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(w, r)
 }
 
 func settingsView(v app.TelegramSettingsView) TelegramSettingsView {

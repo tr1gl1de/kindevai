@@ -46,12 +46,23 @@ func server(t *testing.T) *http.ServeMux {
 
 func serverWith(t *testing.T) (*http.ServeMux, *app.Service) {
 	t.Helper()
+	mux, svc, _ := serverGate(t, &gate{})
+	return mux, svc
+}
+
+// serverGate serves the API with g as its step-up (nil: no step-up service).
+func serverGate(t *testing.T, g *gate) (*http.ServeMux, *app.Service, *httpapi.Handler) {
+	t.Helper()
 	d := dbtest.Open(t)
 	svc := &app.Service{Repo: sqlite.New(d), Tx: db.Transactor{DB: d}, Audit: noAudit{}, Access: access{},
 		Workflow: stopper{}, Now: func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}
 	mux := http.NewServeMux()
-	(&httpapi.Handler{Service: svc}).Register(mux)
-	return mux, svc
+	h := &httpapi.Handler{Service: svc}
+	if g != nil {
+		h.StepUp = g.stepUp
+	}
+	h.Register(mux)
+	return mux, svc, h
 }
 
 func do(t *testing.T, mux *http.ServeMux, who, method, path, body string) (int, map[string]any) {

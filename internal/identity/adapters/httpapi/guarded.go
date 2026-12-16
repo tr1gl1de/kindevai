@@ -15,7 +15,19 @@ const (
 	UserCreateScope = "user_create:new"
 	// TelegramBotScope is the step-up scope of storing a new Telegram bot token.
 	TelegramBotScope = "integration_secret:telegram"
+	// TelegramUnlinkScope is the step-up scope of unlinking Telegram from one's own account (KIN-452): it removes a
+	// sign-in method, the Telegram confirmations and the alerts sent there.
+	TelegramUnlinkScope = "telegram:unlink"
 )
+
+// InvitationCreateScope is the step-up scope of creating an invitation to project projectID (KIN-451/452): an
+// invitation hands out a new account with a project role.
+func InvitationCreateScope(projectID string) string {
+	return "invitation_create:" + stepupscope.Target(projectID)
+}
+
+// InvitationRevokeScope is the step-up scope of revoking invitation id.
+func InvitationRevokeScope(id string) string { return "invitation_revoke:" + stepupscope.Target(id) }
 
 // UserDisableScope is the step-up scope of disabling the account in the request path.
 func UserDisableScope(r *http.Request) string {

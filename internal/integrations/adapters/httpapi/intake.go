@@ -26,7 +26,7 @@ const (
 // the members' view and "run by issue ID" under /api/projects/{id}/youtrack and the public webhook.
 type IntakeHandler struct {
 	Intake *app.Intake
-	// StepUp guards setting and removing the webhook secret (KIN-441); nil: refused.
+	// StepUp guards setting and removing the webhook secret (KIN-441) and the settings of KIN-452; nil: refused.
 	StepUp         StepUpFunc
 	WebhookLimiter *ratelimit.Limiter // webhook calls per client address; nil = unlimited
 	RunLimiter     *ratelimit.Limiter // runs by ID per user; nil = unlimited
@@ -257,12 +257,19 @@ func (h *IntakeHandler) link(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	l, err := h.Intake.LinkUser(r.Context(), p, req.Login, req.YouTrackLogin)
+	userID, err := h.Intake.CheckLinkUser(r.Context(), p, req.Login, req.YouTrackLogin)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, UserLink{UserID: l.UserID, Login: l.Login, YouTrackLogin: l.YouTrackLogin, UpdatedAt: l.UpdatedAt})
+	confirm(w, r, h.StepUp, UserLinkScope(userID), func(w http.ResponseWriter, r *http.Request) {
+		l, err := h.Intake.LinkUser(r.Context(), p, req.Login, req.YouTrackLogin)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, UserLink{UserID: l.UserID, Login: l.Login, YouTrackLogin: l.YouTrackLogin, UpdatedAt: l.UpdatedAt})
+	})
 }
 
 func (h *IntakeHandler) unlink(w http.ResponseWriter, r *http.Request) {
@@ -270,11 +277,18 @@ func (h *IntakeHandler) unlink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Intake.UnlinkUser(r.Context(), p, r.PathValue("user")); err != nil {
+	if err := h.Intake.CheckUnlinkUser(r.Context(), p); err != nil {
 		h.fail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	user := r.PathValue("user")
+	confirm(w, r, h.StepUp, UserUnlinkScope(user), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Intake.UnlinkUser(r.Context(), p, user); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *IntakeHandler) trigger(w http.ResponseWriter, r *http.Request) {
@@ -286,12 +300,20 @@ func (h *IntakeHandler) trigger(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	b, err := h.Intake.SetTriggerTag(r.Context(), p, r.PathValue("id"), req.TriggerTag)
+	id := r.PathValue("id")
+	changes, err := h.Intake.CheckSetTriggerTag(r.Context(), p, id, req.TriggerTag)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, bindingView(b))
+	confirmIf(w, r, h.StepUp, changes, TriggerScope(id), func(w http.ResponseWriter, r *http.Request) {
+		b, err := h.Intake.SetTriggerTag(r.Context(), p, id, req.TriggerTag)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, bindingView(b))
+	})
 }
 
 func (h *IntakeHandler) autoPlan(w http.ResponseWriter, r *http.Request) {
@@ -303,12 +325,20 @@ func (h *IntakeHandler) autoPlan(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	b, err := h.Intake.SetAutoPlan(r.Context(), p, r.PathValue("id"), req.AutoPlan)
+	id := r.PathValue("id")
+	turnsOn, err := h.Intake.CheckSetAutoPlan(r.Context(), p, id, req.AutoPlan)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, bindingView(b))
+	confirmIf(w, r, h.StepUp, turnsOn, AutoPlanScope(id), func(w http.ResponseWriter, r *http.Request) {
+		b, err := h.Intake.SetAutoPlan(r.Context(), p, id, req.AutoPlan)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, bindingView(b))
+	})
 }
 
 func (h *IntakeHandler) states(w http.ResponseWriter, r *http.Request) {
@@ -320,14 +350,21 @@ func (h *IntakeHandler) states(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, err := h.Intake.SetStateMap(r.Context(), p, r.PathValue("id"), req.States)
-	if err != nil {
+	id := r.PathValue("id")
+	if err := h.Intake.CheckSetStateMap(r.Context(), p, id, req.States); err != nil {
 		h.fail(w, err)
 		return
 	}
-	out := StatesRequest{States: map[string]string{}}
-	maps.Copy(out.States, m)
-	httpx.WriteJSON(w, http.StatusOK, out)
+	confirm(w, r, h.StepUp, StatesScope(id), func(w http.ResponseWriter, r *http.Request) {
+		m, err := h.Intake.SetStateMap(r.Context(), p, id, req.States)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		out := StatesRequest{States: map[string]string{}}
+		maps.Copy(out.States, m)
+		httpx.WriteJSON(w, http.StatusOK, out)
+	})
 }
 
 func entryView(e app.IntakeEntry) IntakeEntry {

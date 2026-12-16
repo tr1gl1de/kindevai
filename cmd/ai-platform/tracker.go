@@ -128,3 +128,11 @@ func (t integrationTrackers) UseYouTrack(ctx context.Context, p auth.Principal, 
 	}
 	return err
 }
+
+func (t integrationTrackers) CheckUseYouTrack(ctx context.Context, p auth.Principal, projectID string) error {
+	err := t.svc.CheckUseYouTrack(ctx, projects.Actor{UserID: p.UserID, Login: p.Login, Owner: p.Owner}, projectID)
+	if errors.Is(err, tracker.ErrActiveTasks) {
+		return integrations.ErrActiveTasks
+	}
+	return err
+}

@@ -270,12 +270,14 @@ func (h *Handler) createProfile(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	v, err := h.Service.CreateProfile(r.Context(), p, in.toApp())
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusCreated, profileJSON(v))
+	h.confirm(w, r, h.Service.CheckProfile(r.Context(), p, "", in.toApp()), NewProfileScope, func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.CreateProfile(r.Context(), p, in.toApp())
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, profileJSON(v))
+	})
 }
 
 func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
@@ -287,12 +289,15 @@ func (h *Handler) updateProfile(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	v, err := h.Service.UpdateProfile(r.Context(), p, r.PathValue("id"), in.toApp())
-	if err != nil {
-		h.fail(w, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, profileJSON(v))
+	id := r.PathValue("id")
+	h.confirm(w, r, h.Service.CheckProfile(r.Context(), p, id, in.toApp()), ProfileScope(id), func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.UpdateProfile(r.Context(), p, id, in.toApp())
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, profileJSON(v))
+	})
 }
 
 func (h *Handler) deleteProfile(w http.ResponseWriter, r *http.Request) {
@@ -300,11 +305,14 @@ func (h *Handler) deleteProfile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.DeleteProfile(r.Context(), p, r.PathValue("id")); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	id := r.PathValue("id")
+	h.confirm(w, r, h.Service.CheckDeleteProfile(r.Context(), p, id), ProfileDeleteScope(id), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.DeleteProfile(r.Context(), p, id); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *Handler) listAssignments(w http.ResponseWriter, r *http.Request) {
@@ -334,11 +342,14 @@ func (h *Handler) assign(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	if err := h.Service.Assign(r.Context(), p, in.Level, in.Target, in.ProfileID); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	sc, err := h.Service.CheckAssign(r.Context(), p, in.Level, in.Target, in.ProfileID)
+	h.confirm(w, r, err, AssignmentScope(string(sc.Level), sc.Target), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.Assign(r.Context(), p, in.Level, in.Target, in.ProfileID); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *Handler) effective(w http.ResponseWriter, r *http.Request) {

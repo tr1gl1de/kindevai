@@ -152,6 +152,7 @@ func TestUnlinkRevokesTelegramWebSessions(t *testing.T) {
 	e.configure(t)
 	web := e.link(t, "alice", 42, "Ann")
 	tw := sessionCookie(t, e.webLogin(t, webAuth(t, fakeBotToken, 42, e.clock.Now()))).Value
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code != 204 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}

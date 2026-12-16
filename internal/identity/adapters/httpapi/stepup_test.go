@@ -405,6 +405,7 @@ func TestStepUpTelegramCallbackAfterUnlinkIsRefused(t *testing.T) {
 	t.Parallel()
 	e := telegramStack(t)
 	web, id := e.startTelegram(t)
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code >= 300 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}

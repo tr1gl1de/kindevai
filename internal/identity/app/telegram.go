@@ -535,6 +535,17 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 	return id, nil
 }
 
+// CheckUnlink answers Unlink's own refusals (nothing linked, the last sign-in method) without changing anything, so
+// they come before the step-up that unlinking needs (KIN-452).
+func (s *TelegramService) CheckUnlink(ctx context.Context, actor auth.Principal) error {
+	if _, err := s.Repo.IdentityByUser(ctx, actor.UserID); errors.Is(err, domain.ErrNotFound) {
+		return domain.ErrTelegramNotLinked
+	} else if err != nil {
+		return fmt.Errorf("loading Telegram identity: %w", err)
+	}
+	return s.guard().CheckRemoval(ctx, actor.UserID, domain.MethodTelegram)
+}
+
 // Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one,
 // domain.ErrLastSignInMethod if it is their only way to sign in.
 func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) error {

@@ -29,7 +29,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
   const projects = useProjects();
   const [chosen, setChosen] = useState<Set<string>>(() => new Set([...runner.projects.map((p) => p.id), ...(preselect ? [preselect] : [])]));
   const [error, setError] = useState<string>();
-  const first = useRef<HTMLInputElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
   const pending = runner.status === "pending";
   const dirty = chosen.size !== runner.projects.length || runner.projects.some((p) => !chosen.has(p.id));
 
@@ -76,7 +76,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
       <Heading id="projects-legend">{t("runners.projectsLegend")}</Heading>
       <FieldGroup legend={t("runners.projectsLegend")} hideLegend hint={t("runners.projectsHint")} error={error}>
         {projects.data.map((p, i) => (
-          <Checkbox key={p.id} ref={i === 0 ? first : undefined} checked={chosen.has(p.id)} onChange={() => toggle(p.id)}>
+          <Checkbox key={p.id} ref={i === 0 ? first : undefined} checked={chosen.has(p.id)} onCheckedChange={() => toggle(p.id)}>
             {p.name}
           </Checkbox>
         ))}

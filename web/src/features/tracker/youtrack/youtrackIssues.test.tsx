@@ -295,7 +295,11 @@ describe("the page of a YouTrack issue", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(await within(dialog).findByRole("radio", { name: "Claude Code" }));
     await user.click(within(dialog).getByRole("button", { name: "Run the agent" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This tool has become unavailable");
+    // The count in the form's alert, the reason on the group, and the focus on its option (ux.md: WAI forms).
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Please fix 1 field.");
+    const group = within(dialog).getByRole("radiogroup", { name: "Tool" });
+    expect(group).toHaveAccessibleDescription(/This tool has become unavailable/);
+    expect(group).toContainElement(document.activeElement as HTMLElement);
   });
 });
 

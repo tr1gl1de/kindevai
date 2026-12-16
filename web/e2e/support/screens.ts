@@ -373,7 +373,7 @@ export const screens: Screen[] = [
     write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
     open: async (page) => {
       await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
-      await page.locator("dialog .choice-list-items input").first().check();
+      await page.locator("dialog .choice-list-items [role=radio], dialog .choice-list-items [role=checkbox]").first().check();
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
@@ -539,7 +539,7 @@ export const screens: Screen[] = [
     name: "github-runners-selected",
     path: () => "/github-runners",
     open: async (page) => {
-      await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+      await page.locator(".gh-list :is(.cell-select, .data-list-row) [role=checkbox]").first().check();
       await page.locator(".details-toggle, .data-list-toggle").nth(3).click();
       await page.locator(".gh-bulkbar").waitFor();
     },

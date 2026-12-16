@@ -17,6 +17,8 @@ export function Popover({
   align = "start",
   open,
   onOpenChange,
+  className,
+  id,
 }: {
   label: string;
   trigger: ReactElement;
@@ -26,6 +28,10 @@ export function Popover({
   /** Controlled: the owner keeps the state, e.g. to close the panel after a choice. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** A panel of its own kind (ui/Combobox), next to the class "popover". */
+  className?: string;
+  /** The panel's id, for a trigger that names it in aria-controls itself (ui/Combobox). */
+  id?: string;
 }) {
   const [host, hostRef] = useOverlayHost();
   return (
@@ -34,7 +40,7 @@ export function Popover({
         {trigger}
       </RadixPopover.Trigger>
       <RadixPopover.Portal container={host}>
-        <RadixPopover.Content aria-label={label} className="popover" side={side} align={align} sideOffset={4} collisionPadding={8}>
+        <RadixPopover.Content id={id} aria-label={label} className={className ? `popover ${className}` : "popover"} side={side} align={align} sideOffset={4} collisionPadding={8}>
           {children}
         </RadixPopover.Content>
       </RadixPopover.Portal>

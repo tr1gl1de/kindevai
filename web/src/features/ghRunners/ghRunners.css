@@ -257,7 +257,7 @@
   align-items: center;
   gap: var(--space-8);
 }
-.gh-repo:has(input:checked) {
+.gh-repo:has([role="radio"][data-state="checked"]) {
   border: 2px solid var(--accent);
 }
 .gh-mode .badge {

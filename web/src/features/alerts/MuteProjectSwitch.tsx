@@ -44,7 +44,7 @@ export function MuteProjectSwitch({ projectId, projectName }: { projectId: strin
   return (
     <div className="mute-project">
       <FormAlert message={error} />
-      <Switch busy={busy} checked={muted} onChange={(e) => void onChange(e.target.checked)} hint={t("notifications.muteProjectHint")}>
+      <Switch busy={busy} checked={muted} onCheckedChange={(on) => void onChange(on)} hint={t("notifications.muteProjectHint")}>
         {t("notifications.muteProject")}
       </Switch>
     </div>

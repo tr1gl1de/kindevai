@@ -68,3 +68,72 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm); /* a small control: the small radius; KIN-431 swaps in the size tiers */
 }
+
+/* One of many, found by typing (KIN-434, web/src/ui/Combobox.tsx). The field looks like the other fields; the panel is
+   as wide as the field and concentric with its options (owner 16.12, KIN-432); KIN-431 swaps in the size tiers. */
+.combobox-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-12);
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+/* A long name is cut at the end, the chevron stays. */
+.combobox-trigger > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.combobox-trigger[aria-invalid="true"] {
+  border: 2px solid var(--danger);
+}
+.combobox-placeholder {
+  color: var(--muted);
+}
+.popover.combobox-panel {
+  width: var(--radix-popover-trigger-width, auto); /* set by Radix */
+  max-width: calc(100vw - 2 * var(--space-8));
+  padding: var(--space-4);
+  border-radius: calc(var(--radius-sm) + var(--space-4));
+}
+.combobox-search {
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-sm);
+}
+.combobox-list {
+  max-height: min(40vh, 20rem);
+  overflow-y: auto;
+}
+.combobox-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: var(--tap);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.combobox-option[data-selected="true"] {
+  background: var(--bg);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.combobox-option[data-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.combobox-empty {
+  padding: var(--space-8) var(--space-12);
+  color: var(--muted);
+}

@@ -78,7 +78,7 @@ export function GHRunnersPage() {
       hideHeader: true,
       className: "cell-select",
       render: (r) => (
-        <Checkbox className="gh-check-target" checked={selected.has(r.id)} onChange={() => toggle(r.id)}>
+        <Checkbox className="gh-check-target" checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)}>
           <span className="visually-hidden">{t("ghRunners.select", { name: r.name })}</span>
         </Checkbox>
       ),
@@ -184,7 +184,7 @@ export function GHRunnersPage() {
                 id="gh-select-all"
                 checked={allShownPicked}
                 disabled={!shown?.length}
-                onChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
+                onCheckedChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
               >
                 {t("ghRunners.selectAll")}
               </Checkbox>

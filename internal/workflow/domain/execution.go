@@ -113,6 +113,8 @@ type AgentReport struct {
 	// Rules are the files the CLI loaded as rules (KIN-437): at most MaxRuleFiles, RulesMore counts the rest.
 	Rules     []RuleFile
 	RulesMore int
+	// ResumeMissed: a chat turn's session to resume was gone, the CLI answered in a fresh one (KIN-418, shown KIN-421).
+	ResumeMissed bool
 }
 
 // RuleFile is a file an attempt's CLI loaded as rules (KIN-437): Source repository | machine, Kind memory | rule |

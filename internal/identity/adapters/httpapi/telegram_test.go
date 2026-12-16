@@ -552,6 +552,35 @@ func TestUnlinkKeepsTheLastSignInMethod(t *testing.T) {
 	}
 }
 
+// KIN-443: unlinking Telegram from a passwordless account that would then sign in with passkeys only needs two
+// passkeys (409 passkey_only_needs_two with one).
+func TestUnlinkLeavingPasskeysOnlyNeedsTwo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		passkeys int
+		code     int
+	}{{1, 409}, {2, 204}} {
+		e := telegramStack(t)
+		e.configure(t)
+		e.link(t, "alice", 42, "Ann")
+		e.tg.Guard = &app.SignInGuard{Users: sqlite.NewUserRepository(e.db), Telegram: sqlite.NewTelegramRepository(e.db),
+			Passkeys: fixedPasskeys(tc.passkeys)}
+		if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+			t.Fatal(err)
+		}
+		tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+		r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
+		r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		if tc.code == 409 {
+			wantError(t, rec, 409, "passkey_only_needs_two")
+		} else if rec.Code != tc.code {
+			t.Fatalf("unlink with %d passkeys = %d %s", tc.passkeys, rec.Code, rec.Body)
+		}
+	}
+}
+
 // AC: disabling the user revokes Telegram sessions and blocks Mini App sign-in.
 func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	t.Parallel()

@@ -59,6 +59,17 @@ func TestDiscussionLimitsContract(t *testing.T) {
 		return l
 	},
 		int(d.AnswerTimeout/time.Minute), 600)
+	// KIN-421: the task chat's per-answer cap (minutes, thousands of tokens) and queue timeout (minutes).
+	put("chatAnswerTimeoutMin", func(l DiscussionLimits, n int) DiscussionLimits {
+		l.ChatAnswerTimeout = time.Duration(n) * time.Minute
+		return l
+	}, int(d.ChatAnswerTimeout/time.Minute), 600)
+	put("chatAnswerKTokens", func(l DiscussionLimits, n int) DiscussionLimits { l.ChatAnswerTokens = n * 1000; return l },
+		d.ChatAnswerTokens/1000, 20000)
+	put("chatQueueTimeoutMin", func(l DiscussionLimits, n int) DiscussionLimits {
+		l.ChatQueueTimeout = time.Duration(n) * time.Minute
+		return l
+	}, int(d.ChatQueueTimeout/time.Minute), 20000)
 	checkGolden(t, "discussion_limits.golden.json", r)
 }
 

@@ -45,3 +45,34 @@ func TestRecoveryTokenStates(t *testing.T) {
 		t.Fatalf("revoked token: %v", err)
 	}
 }
+
+// KIN-443: a passkey enrolled on the recovery page answers a challenge bound to the recovery link, never to a
+// session: the binding differs from the token's stored hash and between links.
+func TestRecoveryChallengeBinding(t *testing.T) {
+	t.Parallel()
+	a, b := RecoveryChallengeBinding("token-a"), RecoveryChallengeBinding("token-b")
+	if len(a) != 32 || bytes.Equal(a, b) || bytes.Equal(a, HashRecoveryToken("token-a")) {
+		t.Fatalf("binding %x / %x is not a distinct 32-byte value", a, b)
+	}
+	if !bytes.Equal(a, RecoveryChallengeBinding("token-a")) {
+		t.Fatal("binding is not stable for one link")
+	}
+}
+
+// KIN-443 review: the keep-passkeys choice made at begin is bound into the challenge and checked at finish.
+func TestRecoveryPasskeyChoice(t *testing.T) {
+	t.Parallel()
+	keep, revoke := RecoveryChoiceTag(true), RecoveryChoiceTag(false)
+	if keep == revoke || keep == "" || revoke == "" {
+		t.Fatalf("scopes %q / %q must differ and be non-empty", keep, revoke)
+	}
+	if err := CheckRecoveryChoice(keep, true); err != nil {
+		t.Fatalf("same choice = %v", err)
+	}
+	if err := CheckRecoveryChoice(keep, false); !errors.Is(err, ErrRecoveryChoiceChanged) {
+		t.Fatalf("changed choice = %v, want ErrRecoveryChoiceChanged", err)
+	}
+	if err := CheckRecoveryChoice("", false); !errors.Is(err, ErrRecoveryChoiceChanged) {
+		t.Fatalf("challenge without a recovery choice = %v, want ErrRecoveryChoiceChanged", err)
+	}
+}

@@ -538,3 +538,19 @@ func TestQueuedChatTurnExpires(t *testing.T) {
 		t.Fatalf("a new question after the expiry: %v", err)
 	}
 }
+
+// KIN-421: when the runner could not resume the session it was given, the answer says it came from a fresh session.
+func TestChatAnswerFromAFreshSessionIsMarked(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	rep := domain.AgentReport{Result: "Starting over.", ResumeMissed: true}
+	if err := e.svc.CompleteChatAttempt(t.Context(), domain.ChatStepPrefix+turn.ID, "r1", 1, rep); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.answers(task.ID); len(got) != 1 || !got[0].FreshSession {
+		t.Fatalf("answers %+v", got)
+	}
+}

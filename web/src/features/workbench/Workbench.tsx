@@ -1,4 +1,4 @@
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useMatch } from "react-router";
 import type { Me } from "../../api/types";
@@ -69,6 +69,9 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
   const showRight = rightOn && !narrow;
+  const frame = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
+  useMainHeight(frame, main);
   const showLeft = leftOn && !narrow && (roomy || !showRight);
 
   // A panel that folds while the focus is in it hands the focus to its toggle (WCAG 2.4.3).
@@ -102,7 +105,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   });
 
   return (
-    <div className="workbench" data-narrow={narrow || undefined} data-left={showLeft || undefined} data-right={showRight || undefined}>
+    <div ref={frame} className="workbench" data-narrow={narrow || undefined} data-left={showLeft || undefined} data-right={showRight || undefined}>
       <a className="skip-link" href="#main">
         {t("app.skipToContent")}
       </a>
@@ -159,7 +162,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
       )}
       <div className="wb-centre">
         <OpenTabs userId={me.id} />
-        <main id="main" className="wb-main" tabIndex={-1}>
+        <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
             <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
@@ -187,4 +190,26 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
       <StatusBar />
     </div>
   );
+}
+
+/**
+ * KIN-421: the height of the centre's scrolling area inside its padding, as --wb-main-block on the workbench, so a part
+ * that wants the view's height (the task chat's column) takes exactly what is visible: no fixed sizes of the tabs or the
+ * status line in CSS.
+ */
+function useMainHeight(frame: RefObject<HTMLDivElement | null>, main: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = main.current;
+    const root = frame.current;
+    if (!el || !root || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const style = getComputedStyle(el);
+      const inner = el.clientHeight - parseFloat(style.paddingTop || "0") - parseFloat(style.paddingBottom || "0");
+      if (inner > 0) root.style.setProperty("--wb-main-block", `${Math.floor(inner)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [frame, main]);
 }

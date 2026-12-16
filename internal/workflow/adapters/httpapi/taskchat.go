@@ -39,6 +39,8 @@ type ChatMessageView struct {
 	WorkMs    int64         `json:"workMs,omitempty"`
 	CreatedAt time.Time     `json:"createdAt"`
 	Turn      *ChatTurnView `json:"turn,omitempty"`
+	// FreshSession: an answer the CLI wrote in a fresh session, the one to resume being gone (KIN-421).
+	FreshSession bool `json:"freshSession,omitempty"`
 }
 
 // ChatWaitView says why the active turn is QUEUED: no_runner | no_agent | cli_limit | busy.
@@ -144,7 +146,7 @@ func chatTurnView(c domain.ChatTurn) *ChatTurnView {
 
 func chatMessageView(m domain.ChatMessage, turn *domain.ChatTurn) ChatMessageView {
 	v := ChatMessageView{ID: m.ID, Role: string(m.Role), Author: m.Author, Text: m.Text, ReplyTo: m.ReplyTo, Agent: m.Agent,
-		Model: m.Model, WorkMs: m.Work.Milliseconds(), CreatedAt: m.CreatedAt}
+		Model: m.Model, WorkMs: m.Work.Milliseconds(), CreatedAt: m.CreatedAt, FreshSession: m.FreshSession}
 	if m.Role == domain.RoleAssistant {
 		v.Usage = usageView(m.Usage)
 	}

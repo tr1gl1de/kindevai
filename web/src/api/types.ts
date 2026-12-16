@@ -159,6 +159,9 @@ export interface RecoveryPreview {
   passkeys: { id: string; name: string; createdAt: string }[];
   /** KIN-196: the linked Telegram account, unlinked on recovery unless kept. */
   telegram?: { id: number; username?: string; linkedAt: string } | null;
+  /** KIN-443: the Owner has a password (recovery sets a new one); a passwordless Owner may enrol a passkey instead. */
+  hasPassword?: boolean;
+  passkeyEnrolment?: boolean;
 }
 
 export interface RecoverRequest {
@@ -1888,6 +1891,10 @@ export interface DiscussionLimits {
   maxMessagesPerPlan: number;
   maxMessagesPerHour: number;
   answerTimeoutSec: number;
+  /** The task chat's per-answer cap (KIN-417) and queue timeout (KIN-419); 0 or absent in a PUT keeps the stored value. */
+  chatAnswerTimeoutSec?: number;
+  chatAnswerTokens?: number;
+  chatQueueTimeoutSec?: number;
 }
 
 export interface DiscussionThread {
@@ -3207,3 +3214,71 @@ export type CardAttachmentErrorCode =
   | "empty_file"
   | "quota_exceeded"
   | "upload_busy";
+
+/** KIN-417: a task chat question's current turn (one send of it). */
+export type TaskChatTurnState = "QUEUED" | "RUNNING" | "ANSWERED" | "FAILED" | "CANCELLED";
+
+export interface TaskChatTurn {
+  id: string;
+  state: TaskChatTurnState;
+  /** Counts the question's sends: 2 after one retry. */
+  number: number;
+  /** FAILED: why, in the server's words. */
+  reason?: string;
+  agent?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  endedAt?: string;
+}
+
+/** A question (role user, with its turn) or an answer (role assistant). `text` is untrusted. */
+export interface TaskChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  author: string;
+  text: string;
+  replyTo?: string;
+  agent?: string;
+  model?: string;
+  usage?: AgentUsage;
+  workMs?: number;
+  createdAt: string;
+  turn?: TaskChatTurn;
+  /** KIN-421: the CLI could not resume its session and answered in a fresh one. */
+  freshSession?: boolean;
+}
+
+/** Why the active turn is QUEUED; `detail` only for the Owner and the project's managers. */
+export type TaskChatWaitCode = "no_runner" | "no_agent" | "cli_limit" | "busy";
+
+export interface TaskChatWait {
+  code: TaskChatWaitCode;
+  detail?: string;
+}
+
+/** GET /api/tasks/{id}/chat. */
+export interface TaskChat {
+  messages: TaskChatMessage[];
+  /** The task's QUEUED or RUNNING turn (one at a time). */
+  active: TaskChatTurn | null;
+  wait: TaskChatWait | null;
+  canAsk: boolean;
+  maxMessageChars: number;
+}
+
+/** POST …/chat/messages and …/retry. */
+export interface TaskChatPosted {
+  message: TaskChatMessage;
+  wait: TaskChatWait | null;
+}
+
+/**
+ * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the answer as it is written and the
+ * thinking apart, live only. Both are "ended" once the turn is not RUNNING: the stored answer counts then.
+ */
+export interface TaskChatLive {
+  turn: TaskChatTurn;
+  answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
+  thinking: AttemptThinking;
+}

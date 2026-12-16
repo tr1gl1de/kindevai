@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"time"
 
@@ -93,8 +94,9 @@ type RecoveryService struct {
 	Hasher     PasswordHashVerifier
 	Passkeys   RecoveryPasskeys // optional until KIN-147
 	StepUp     StepUpRevoker
-	Telegram   RecoveryTelegram // KIN-196: the link an attacker may have added is shown and removed
-	Outbox     Outbox           // optional: no Telegram alert without it
+	Telegram   RecoveryTelegram  // KIN-196: the link an attacker may have added is shown and removed
+	Outbox     Outbox            // optional: no Telegram alert without it
+	Enrolment  RecoveryEnrolment // KIN-443: a passwordless Owner may enrol a passkey instead; nil: password only
 	Tx         TxRunner
 	Audit      AuditLog
 	Rand       io.Reader
@@ -175,6 +177,9 @@ type RecoveryPreview struct {
 	ExpiresAt time.Time
 	Passkeys  []PasskeyInfo
 	Telegram  *domain.TelegramIdentity // the linked Telegram account, removed on completion unless kept
+	// HasPassword: the Owner has a password; recovery replaces it, or clears it when a passkey is enrolled instead
+	// (KIN-443).
+	HasPassword bool
 }
 
 // RecoveryOptions are the link holder's choices on completion. By default recovery removes every sign-in method
@@ -216,7 +221,7 @@ func (s *RecoveryService) Preview(ctx context.Context, token string) (RecoveryPr
 	if err != nil {
 		return RecoveryPreview{}, err
 	}
-	p := RecoveryPreview{Login: u.Login, ExpiresAt: t.ExpiresAt, Passkeys: []PasskeyInfo{}}
+	p := RecoveryPreview{Login: u.Login, ExpiresAt: t.ExpiresAt, Passkeys: []PasskeyInfo{}, HasPassword: u.HasPassword()}
 	if s.Passkeys != nil {
 		if p.Passkeys, err = s.Passkeys.ListByUser(ctx, u.ID); err != nil {
 			return RecoveryPreview{}, fmt.Errorf("listing passkeys: %w", err)
@@ -255,6 +260,12 @@ func (s *RecoveryService) unlinkTelegram(ctx context.Context, u domain.User, kee
 		Subject: userSubject(u.ID), Details: map[string]string{"telegramId": tgID, "reason": "owner_recovery"}})
 }
 
+// How the Owner proved themselves on recovery, recorded in auth.owner_recovered (KIN-443).
+const (
+	recoveryByPassword = "password"
+	recoveryByPasskey  = "passkey"
+)
+
 // Complete spends the token: sets the Owner's new password, ends all their sessions and step-up grants, removes
 // their Telegram link and passkeys unless kept, records auth.owner_recovered, queues the alert
 // and opens a new session, whose plaintext token is returned. From there the Owner can add any sign-in method. The
@@ -271,12 +282,29 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 	if err != nil {
 		return "", domain.User{}, fmt.Errorf("hashing password: %w", err)
 	}
+	return s.finish(ctx, token, opts, client, recoveryByPassword, func(ctx context.Context, u domain.User) (map[string]string, error) {
+		if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
+			return nil, fmt.Errorf("updating password: %w", err)
+		}
+		return nil, nil
+	})
+}
+
+// finish spends the token in one transaction: setCredential gives the Owner their new way in (after the old
+// passkeys are removed unless kept), then every session and step-up grant ends, a new session opens, the alert
+// is queued and auth.owner_recovered records method and the details setCredential returns.
+func (s *RecoveryService) finish(ctx context.Context, token string, opts RecoveryOptions, client, method string,
+	setCredential func(ctx context.Context, u domain.User) (map[string]string, error)) (string, domain.User, error) {
+	var u domain.User
 	now := s.Now()
-	plain, sess, err := domain.NewSession(s.Rand, u.ID, now)
+	plain, sess, err := domain.NewSession(s.Rand, "", now)
 	if err != nil {
 		return "", domain.User{}, err
 	}
 	sess.Client = sessionClient(ctx) // KIN-176: shown in the sessions list
+	if method == recoveryByPasskey {
+		sess.Via = domain.ViaPasskey
+	}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, u2, err := s.load(ctx, token) // re-checked in the transaction: the token or the role may have changed
 		if err != nil {
@@ -288,9 +316,7 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 			return domain.ErrRecoveryUsed
 		}
 		u = u2
-		if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
-			return fmt.Errorf("updating password: %w", err)
-		}
+		sess.UserID = u.ID
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, nil); err != nil {
 			return fmt.Errorf("revoking sessions: %w", err)
 		}
@@ -307,6 +333,10 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 				return fmt.Errorf("revoking passkeys: %w", err)
 			}
 		}
+		extra, err := setCredential(ctx, u)
+		if err != nil {
+			return err
+		}
 		if err := s.Sessions.Create(ctx, sess); err != nil {
 			return fmt.Errorf("creating session: %w", err)
 		}
@@ -322,10 +352,11 @@ func (s *RecoveryService) Complete(ctx context.Context, token, newPassword strin
 			}
 		}
 		details := map[string]string{"ip": client, "passkeysRevoked": strconv.Itoa(revoked),
-			"telegramUnlinked": strconv.FormatBool(tgID != "")}
+			"telegramUnlinked": strconv.FormatBool(tgID != ""), "method": method}
 		if tgID != "" {
 			details["telegramId"] = tgID
 		}
+		maps.Copy(details, extra)
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.User(u.ID, string(u.Login)), Kind: KindOwnerRecovered,
 			Subject: userSubject(u.ID), Details: details})
 	})

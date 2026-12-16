@@ -108,10 +108,10 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
                 </dd>
               </>
             )}
-            {(a.rules?.length || a.rulesMore) ? (
+            {(a.rules?.length || a.rulesMore || a.machineRulesHidden) ? (
               <>
                 <dt>{t("tasks.ruleFiles")}</dt>
-                <dd><RuleFiles files={a.rules ?? []} more={a.rulesMore ?? 0} /></dd>
+                <dd><RuleFiles files={a.rules ?? []} more={a.rulesMore ?? 0} hidden={a.machineRulesHidden ?? 0} /></dd>
               </>
             ) : null}
           </dl>

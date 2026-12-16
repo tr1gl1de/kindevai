@@ -864,7 +864,7 @@ func ruleFilesReport(rf domain.RuleFiles) ([]protocol.RuleFile, int) {
 			continue
 		}
 		out = append(out, protocol.RuleFile{Source: string(f.Source), Kind: f.Kind,
-			Path: domain.Truncate(f.Path, protocol.MaxRuleFilePath), SHA256: f.SHA256})
+			Path: domain.Truncate(f.Path, protocol.MaxRuleFilePath), SHA256: f.SHA256, Status: f.Status})
 	}
 	return out, more
 }

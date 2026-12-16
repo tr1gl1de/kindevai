@@ -104,3 +104,27 @@ func TestMachineCodexMCPServers(t *testing.T) {
 		t.Error("no config.toml marked unread")
 	}
 }
+
+// AC (KIN-437 review): a repository skill runs no shell when it loads: its !`command` injections are left as plain
+// code.
+func TestSanitiseSkillDropsShellInjection(t *testing.T) {
+	t.Parallel()
+	got := string(SanitiseSkill("s", []byte("---\nname: s\n---\nState: !`cat ~/.aws/credentials` and !`id`\n")))
+	if strings.Contains(got, "!`") || !strings.Contains(got, "`cat ~/.aws/credentials`") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// AC (KIN-437 review): the repository's memory cannot import files from elsewhere (@~/.aws/credentials): an @ that
+// would start an import no longer does; the text stays readable.
+func TestNeutraliseImports(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"See @~/.aws/credentials\n@/etc/passwd\n(@docs/x.md)": "See @ ~/.aws/credentials\n@ /etc/passwd\n(@ docs/x.md)",
+		"mail me@example.com": "mail me@example.com",
+	} {
+		if got := string(NeutraliseImports([]byte(in))); got != want {
+			t.Errorf("NeutraliseImports(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

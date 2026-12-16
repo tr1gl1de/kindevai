@@ -65,14 +65,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err := writePrompt(req.PromptFile, prompt); err != nil {
 		return app.AgentCommand{}, err
 	}
-	if req.Agent == domain.AgentClaude { // the repository's skills, sanitised, outside the worktree (KIN-437)
-		plugin := filepath.Join(dir, SkillsPluginDir)
-		ok, err := BuildSkillsPlugin(req.Workdir, plugin)
-		if err != nil {
+	if req.Agent == domain.AgentClaude { // the repository's rules and skills, copied outside the worktree (KIN-437)
+		if err := copyRepoRules(dir, &req); err != nil {
 			return app.AgentCommand{}, err
-		}
-		if ok {
-			req.SkillsPlugin = plugin
 		}
 	}
 	c, err := a.Command(req, p)
@@ -98,6 +93,33 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		}
 	}
 	return cmd, nil
+}
+
+// copyRepoRules copies the repository's memory and rules (unless another added directory has a CLAUDE.md of its own,
+// which ClaudeMemoryEnv would load too) and its skills into the attempt's state directory dir.
+func copyRepoRules(dir string, req *domain.AgentRequest) error {
+	req.MemoryDir, req.SkillsPlugin, req.Copied = "", "", nil
+	if !otherMemory(*req) {
+		mem := filepath.Join(dir, MemoryDirName)
+		ok, files, err := BuildMemoryDir(req.Workdir, mem)
+		if err != nil {
+			return err
+		}
+		req.Copied = append(req.Copied, files...)
+		if ok {
+			req.MemoryDir = mem
+		}
+	}
+	plugin := filepath.Join(dir, SkillsPluginDir)
+	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin)
+	if err != nil {
+		return err
+	}
+	req.Copied = append(req.Copied, files...)
+	if ok {
+		req.SkillsPlugin = plugin
+	}
+	return nil
 }
 
 // Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output, also

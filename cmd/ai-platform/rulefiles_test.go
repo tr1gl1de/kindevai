@@ -12,8 +12,8 @@ import (
 func TestAgentReportKeepsTheRuleFiles(t *testing.T) {
 	t.Parallel()
 	got := agentReport(protocol.AgentReport{Session: "s", RulesMore: 2, Rules: []protocol.RuleFile{
-		{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: "ab"}}})
-	want := []workflow.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: "ab"}}
+		{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: "ab", Status: "too_large"}}})
+	want := []workflow.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: "ab", Status: "too_large"}}
 	if !slices.Equal(got.Rules, want) || got.RulesMore != 2 {
 		t.Fatalf("report %+v", got)
 	}

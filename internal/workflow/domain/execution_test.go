@@ -723,7 +723,8 @@ func TestRecordAgentReportKeepsTheRuleFiles(t *testing.T) {
 	r := AgentReport{Session: "s", RulesMore: 2}
 	r.Rules = append(r.Rules, RuleFile{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
 		RuleFile{Source: "machine", Kind: "skill", Path: strings.Repeat("p", 400), SHA256: "nothex"},
-		RuleFile{Source: "elsewhere", Kind: "memory", Path: "x"}, RuleFile{Source: "machine", Kind: "secret", Path: "y"})
+		RuleFile{Source: "elsewhere", Kind: "memory", Path: "x"}, RuleFile{Source: "machine", Kind: "secret", Path: "y"},
+		RuleFile{Source: "machine", Kind: "rule", Path: "z", Status: "odd"})
 	for i := range MaxRuleFiles {
 		r.Rules = append(r.Rules, RuleFile{Source: "repository", Kind: "rule", Path: fmt.Sprintf(".claude/rules/%d.md", i)})
 	}
@@ -731,7 +732,7 @@ func TestRecordAgentReportKeepsTheRuleFiles(t *testing.T) {
 		t.Fatal("not recorded")
 	}
 	got := e.StepByKey("backend").Attempts[0].Report
-	if len(got.Rules) != MaxRuleFiles || got.RulesMore != 2+2+2 {
+	if len(got.Rules) != MaxRuleFiles || got.RulesMore != 2+3+2 {
 		t.Fatalf("rules %d more %d", len(got.Rules), got.RulesMore)
 	}
 	if got.Rules[0] != (RuleFile{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h}) ||

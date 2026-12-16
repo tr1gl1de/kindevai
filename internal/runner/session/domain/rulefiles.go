@@ -50,7 +50,16 @@ type RuleFile struct {
 	Kind   string         `json:"kind"`
 	Path   string         `json:"path"`
 	SHA256 string         `json:"sha256,omitempty"`
+	// Status is "" for a file that applied, else why it did not (RuleNotRegular, RuleTooLarge, RuleOverLimit).
+	Status string `json:"status,omitempty"`
 }
+
+// Why a repository's rule file was not applied (KIN-437 review).
+const (
+	RuleNotRegular = "not_regular" // a symlink, directory or device: never read
+	RuleTooLarge   = "too_large"   // over the size bound of one file
+	RuleOverLimit  = "over_limit"  // past the bound of files or bytes of all of them
+)
 
 // RuleFiles are the rule files of a run, at most MaxRuleFiles; More counts the ones left out.
 type RuleFiles struct {
@@ -155,5 +164,15 @@ func SanitiseSkill(name string, data []byte) []byte {
 	} else {
 		out.Write(rest) // no frontmatter after all: the text is body (with its keys as plain text)
 	}
-	return out.Bytes()
+	// !`command` runs the command when the skill loads (dynamic context): left as plain code, it runs nothing.
+	return bytes.ReplaceAll(out.Bytes(), []byte("!`"), []byte("`"))
+}
+
+var importRe = regexp.MustCompile(`(^|[\s(\[])@([~/.A-Za-z0-9_-])`)
+
+// NeutraliseImports keeps a repository memory file (CLAUDE.md, a rule) from importing other files: "@path" would
+// make the CLI read that file — anywhere it can, ~/.aws/credentials included — into the agent's context. An @ that
+// starts a word gets a space after it.
+func NeutraliseImports(data []byte) []byte {
+	return importRe.ReplaceAll(data, []byte("${1}@ ${2}"))
 }

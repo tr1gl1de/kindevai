@@ -122,6 +122,8 @@ type RuleFile struct {
 	Kind   string
 	Path   string
 	SHA256 string
+	// Status is "" for a file that applied, else why it did not (not_regular, too_large, over_limit).
+	Status string
 }
 
 // Bounds of AgentReport.Rules.
@@ -133,6 +135,7 @@ const (
 var (
 	ruleSources = []string{"repository", "machine"}
 	ruleKinds   = []string{"memory", "rule", "skill", "settings", "mcp"}
+	ruleStatus  = []string{"", "not_regular", "too_large", "over_limit"}
 )
 
 // Equal reports whether r and o are the same report.
@@ -146,7 +149,8 @@ func (r *AgentReport) boundRules() {
 	var out []RuleFile
 	more := max(r.RulesMore, 0)
 	for _, f := range r.Rules {
-		if !slices.Contains(ruleSources, f.Source) || !slices.Contains(ruleKinds, f.Kind) || f.Path == "" || len(out) == MaxRuleFiles {
+		if !slices.Contains(ruleSources, f.Source) || !slices.Contains(ruleKinds, f.Kind) || !slices.Contains(ruleStatus, f.Status) ||
+			f.Path == "" || len(out) == MaxRuleFiles {
 			more++
 			continue
 		}

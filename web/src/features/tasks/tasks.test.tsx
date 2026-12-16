@@ -366,7 +366,8 @@ describe("task detail", () => {
           session: "sess-1", rules: [
             { source: "repository", kind: "memory", path: "CLAUDE.md", sha256: sha },
             { source: "machine", kind: "skill", path: "~/.claude/skills/review/SKILL.md" },
-          ], rulesMore: 2 }] })] },
+            { source: "repository", kind: "rule", path: ".claude/rules/aws.md", status: "not_regular" },
+          ], rulesMore: 2, machineRulesHidden: 1 }] })] },
     });
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -384,7 +385,9 @@ describe("task detail", () => {
     expect(items[0]).toHaveTextContent("Repository · memory · CLAUDE.md");
     expect(within(items[0]!).getByText("CLAUDE.md")).toHaveAttribute("title", `SHA-256 ${sha}`);
     expect(items[1]).toHaveTextContent("Runner machine · skill · ~/.claude/skills/review/SKILL.md");
+    expect(items[2]).toHaveTextContent("Repository · rule · .claude/rules/aws.md · not applied: a link or not a plain file, never read");
     expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
+    expect(within(attempts).getByText("and 1 of the runner machine, shown to the project's managers")).toBeInTheDocument();
     await expectAccessible(container);
   });
 

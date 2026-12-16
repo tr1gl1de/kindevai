@@ -1335,6 +1335,8 @@ export interface Attempt {
   /** The files the CLI loaded as rules (KIN-437): paths and hashes, never their content; rulesMore counts the rest. */
   rules?: RuleFile[];
   rulesMore?: number;
+  /** The runner machine's rule files, left out for a viewer who does not manage the project. */
+  machineRulesHidden?: number;
 }
 
 /** A file an attempt's AI CLI loaded as rules (KIN-437). */
@@ -1344,6 +1346,8 @@ export interface RuleFile {
   /** Repository-relative, or under "~/" on the runner. */
   path: string;
   sha256?: string;
+  /** Why the file did not apply: a symlink or other non-regular file (never read), too large, past the bounds. */
+  status?: "not_regular" | "too_large" | "over_limit";
 }
 
 /** Test evidence of an implementation, measured by the runner (KIN-35). */

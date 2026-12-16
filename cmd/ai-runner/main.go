@@ -485,7 +485,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	}
 	logger.Info("AI CLI extensions of this machine", "hooks", ext.Hooks, "mcp", ext.MCP)
 	// KIN-423: the operator's own ~/.claude and ~/.codex, trusted
-	logMachineSettings(logger, home, os.Environ())
+	logMachineSettings(logger, home, os.Environ(), ext)
 	clis := cliStatus(exe, home, look)
 	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)

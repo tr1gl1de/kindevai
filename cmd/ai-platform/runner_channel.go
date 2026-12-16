@@ -286,7 +286,8 @@ func agentReport(r protocol.AgentReport) workflow.AgentReport {
 	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result,
 		RulesMore: r.RulesMore}
 	for _, f := range r.Rules { // KIN-437: bounded and checked by the workflow domain
-		out.Rules = append(out.Rules, workflow.RuleFile{Source: f.Source, Kind: f.Kind, Path: f.Path, SHA256: f.SHA256})
+		out.Rules = append(out.Rules, workflow.RuleFile{Source: f.Source, Kind: f.Kind, Path: f.Path, SHA256: f.SHA256,
+			Status: f.Status})
 	}
 	if u := r.Usage; u != nil {
 		out.Usage = workflow.AgentUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,

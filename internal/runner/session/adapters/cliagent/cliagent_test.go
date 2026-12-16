@@ -177,7 +177,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--add-dir", f.workdir}
+		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -204,9 +204,9 @@ func TestResumeArgs(t *testing.T) {
 		d    Dialect
 		want func(workdir string) []string
 	}{
-		{Claude{}, func(wd string) []string {
+		{Claude{}, func(string) []string {
 			return []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-				"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--add-dir", wd,
+				"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config",
 				"--model", "sonnet", "--resume", "sess-1"}
 		}},
 		{Codex{}, func(string) []string {

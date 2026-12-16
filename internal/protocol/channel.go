@@ -403,6 +403,9 @@ type RuleFile struct {
 	Kind   string `json:"kind"`
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256,omitempty"`
+	// Status is "" for a file that applied, else why it did not: not_regular (a symlink is never read), too_large,
+	// over_limit.
+	Status string `json:"status,omitempty"`
 }
 
 // Bounds of AgentReport.Rules.

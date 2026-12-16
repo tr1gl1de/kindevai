@@ -101,8 +101,8 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	if r.MCPConfig != "" {
 		args = append(args, "--mcp-config", r.MCPConfig)
 	}
-	if r.RepoMemory { // the repository's CLAUDE.md and .claude/rules (with ClaudeMemoryEnv); its settings stay unread
-		args = append(args, "--add-dir", r.Workdir)
+	if r.MemoryDir != "" { // a copy of the repository's CLAUDE.md and .claude/rules (with ClaudeMemoryEnv), nothing else
+		args = append(args, "--add-dir", r.MemoryDir)
 	}
 	if r.SkillsPlugin != "" { // the repository's skills, sanitised
 		args = append(args, "--plugin-dir", r.SkillsPlugin)

@@ -123,7 +123,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err := a.extensions(&req, p, home, machine); err != nil {
 		return Command{}, err
 	}
-	if req.RepoMemory {
+	if req.MemoryDir != "" {
 		env = append(env, ClaudeMemoryEnv)
 	}
 	if p == domain.PermissionsBypass && a.Dialect.Name() == domain.AgentCodex && !req.Rules.Codex.Empty() && a.Logger != nil {

@@ -801,7 +801,8 @@ func TestAgentReportAndCLILimitWaitAreStored(t *testing.T) {
 		InputTokens: 1200, OutputTokens: 300, CacheReadTokens: 50, CacheWriteTokens: 7, CostUSD: 0.125, Turns: 4},
 		// KIN-437: the rule files the CLI loaded are kept with the attempt.
 		Rules: []domain.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: strings.Repeat("c", 64)},
-			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"}}, RulesMore: 1}
+			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: "repository", Kind: "rule", Path: ".claude/rules/l.md", Status: "not_regular"}}, RulesMore: 1}
 	if err := svc.RecordAgentReport(ctx, back, "r1", 1, r); err != nil {
 		t.Fatal(err)
 	}

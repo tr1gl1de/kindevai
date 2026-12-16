@@ -599,6 +599,7 @@ func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
 		ag.rules = domain.RuleFiles{Files: []domain.RuleFile{
 			{Source: domain.SourceRepository, Kind: domain.RuleMemory, Path: "CLAUDE.md", SHA256: h},
 			{Source: domain.SourceMachine, Kind: domain.RuleSkill, Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: domain.SourceRepository, Kind: domain.RuleRule, Path: ".claude/rules/l.md", Status: domain.RuleNotRegular},
 		}, More: 3}
 		if fail {
 			ag.result.Failure = &domain.AgentFailure{Code: domain.FailureCLI, Message: "boom"}
@@ -617,7 +618,8 @@ func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []protocol.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
-			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"}}
+			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: "repository", Kind: "rule", Path: ".claude/rules/l.md", Status: "not_regular"}}
 		if body.Agent == nil || !slices.Equal(body.Agent.Rules, want) || body.Agent.RulesMore != 3 {
 			t.Fatalf("fail=%v: report %+v", fail, body.Agent)
 		}

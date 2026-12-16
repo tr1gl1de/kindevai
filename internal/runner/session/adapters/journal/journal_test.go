@@ -133,3 +133,35 @@ func TestAttemptEndRemovesItsAttachments(t *testing.T) {
 		}
 	}
 }
+
+// KIN-437 review: the copies of the repository's rules and skills (repo-memory, repo-skills in the state directory) go
+// with the attempt, finished or deleted.
+func TestAttemptEndRemovesTheRuleCopies(t *testing.T) {
+	t.Parallel()
+	j := Dir{Path: filepath.Join(t.TempDir(), "attempts")}
+	for i, end := range []func(string, int64) error{j.Finish, j.Delete} {
+		fence := int64(i + 1)
+		dir, err := j.Prepare("STEP_1", fence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"repo-memory/CLAUDE.md", "repo-skills/skills/x/SKILL.md", "repo-skills/.claude-plugin/plugin.json"} {
+			p := filepath.Join(dir, f)
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := j.Save(domain.Record{Step: "STEP_1", Fence: fence}); err != nil {
+			t.Fatal(err)
+		}
+		if err := end("STEP_1", fence); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+			t.Fatalf("attempt %d: rule copies left: %v", fence, err)
+		}
+	}
+}

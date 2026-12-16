@@ -5,8 +5,6 @@ package cliagent
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -15,7 +13,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -25,9 +22,9 @@ import (
 //
 //   - Claude with `--setting-sources user` loads the machine's ~/.claude/CLAUDE.md, ~/.claude/rules and
 //     ~/.claude/skills but none of the repository's CLAUDE.md, .claude/rules, skills or agents. The repository's
-//     CLAUDE.md and rules come in through an added directory (the worktree itself) with
-//     CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 — its settings stay unread — and its skills as a plugin of
-//     sanitised copies (SkillsPluginDir, domain.SanitiseSkill). The repository's agents stay unloaded.
+//     CLAUDE.md and rules come in as copies in the attempt's state directory, added with
+//     CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 (never the worktree itself), and its skills as a plugin of
+//     sanitised copies (repocopy.go). The repository's agents stay unloaded (KIN-449).
 //   - Codex loads AGENTS.md and skills (.codex/skills, .agents/skills) of the repository and of CODEX_HOME by itself;
 //     an untrusted project's .codex/config.toml and its MCP servers are ignored, the machine's MCP servers start.
 //   - Hooks and MCP servers: the machine's only, when the runner's operator opted in (Config.Extensions) and the floor
@@ -36,7 +33,8 @@ import (
 //     other source out, the repository's .mcp.json included); Codex gets `-c features.hooks=false` and every machine
 //     server `-c mcp_servers.<name>.enabled=false` when they are off.
 
-// ClaudeMemoryEnv makes Claude Code load CLAUDE.md and .claude/rules of its added directories: the worktree's.
+// ClaudeMemoryEnv makes Claude Code load CLAUDE.md and .claude/rules of its added directories: the copy of the
+// repository's (MemoryDirName).
 const ClaudeMemoryEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
 
 // ClaudeMCPConfig is the operator's Claude MCP configuration relative to HOME: its top-level mcpServers are the
@@ -52,7 +50,6 @@ const skillsPluginName = "repo"
 // Bounds of the repository's skills copied into the plugin and of a rule file hashed.
 const (
 	maxRepoSkills     = 64
-	maxSkillFiles     = 64
 	maxSkillBytes     = 8 << 20 // all skills together
 	maxSkillDepth     = 4
 	maxRuleFileHashed = 1 << 20
@@ -62,7 +59,6 @@ const (
 var (
 	skillNameRe     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	codexServerRe   = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-	claudeMemories  = []string{"CLAUDE.md", ".claude/CLAUDE.md"}
 	codexMemories   = []string{"AGENTS.md", "AGENTS.override.md"}
 	codexSkillsDirs = []string{".codex/skills", ".agents/skills"}
 )
@@ -70,29 +66,55 @@ var (
 // extensions sets what the CLI loads besides its user settings (see above) on req for permission mode p.
 func (a *Adapter) extensions(req *domain.AgentRequest, p domain.Permissions, home string, machine domain.MachineRules) error {
 	req.Ext = a.Config.Extensions.For(p)
-	req.MCPConfig, req.CodexMCPServers, req.RepoMemory = "", nil, false
+	req.MCPConfig, req.CodexMCPServers = "", nil
 	switch a.Dialect.Name() {
 	case domain.AgentClaude:
 		if req.Ext.MCP && isRegular(filepath.Join(home, ClaudeMCPConfig)) {
 			req.MCPConfig = filepath.Join(home, ClaudeMCPConfig)
 		}
-		// An added directory's CLAUDE.md loads too: only when no other added directory has one at its top (an
-		// attachment named CLAUDE.md must not become the agent's memory).
-		req.RepoMemory = !slices.ContainsFunc(append(append(slices.Clone(req.AddDirs), req.ReadDirs...), req.Outputs), hasMemory)
 	case domain.AgentCodex:
+		// Codex reads AGENTS.md itself and follows a symlink: one that leaves the worktree (~/.aws/credentials) would
+		// put a file of the host into the agent's context, so the run is refused.
+		for _, m := range codexMemories {
+			if escapes(req.Workdir, m) {
+				return fmt.Errorf("%w: the repository's %s is a symbolic link out of the worktree", domain.ErrInvalidAgentRequest, m)
+			}
+		}
 		if !req.Ext.MCP {
 			if machine.CodexConfigUnread {
 				return fmt.Errorf("%w: the machine's Codex config.toml could not be read, so its MCP servers cannot be "+
 					"switched off (fix it, or start the runner with --agent-mcp)", domain.ErrInvalidAgentRequest)
 			}
 			for _, s := range machine.CodexMCPServers {
-				if codexServerRe.MatchString(s) { // Codex takes no other name (checked: it does not start such a server)
+				if CodexServerName(s) {
 					req.CodexMCPServers = append(req.CodexMCPServers, s)
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// CodexServerName reports whether Codex can have an MCP server of that name (0.178.0 does not start one with other
+// characters), so that the runner can switch it off with -c mcp_servers.<name>.enabled=false.
+func CodexServerName(s string) bool { return codexServerRe.MatchString(s) }
+
+// escapes reports whether workdir/rel is a symlink that does not resolve inside workdir (a dangling one included).
+func escapes(workdir, rel string) bool {
+	p := filepath.Join(workdir, rel)
+	fi, err := os.Lstat(p)
+	if err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	r, err := filepath.EvalSymlinks(p)
+	wd, werr := filepath.EvalSymlinks(workdir)
+	return err != nil || werr != nil || !domain.Within(r, wd)
+}
+
+// otherMemory reports whether a directory the CLI gets besides the repository's memory (attachments, copies of
+// other repositories, the outbox) has a CLAUDE.md of its own at its top: ClaudeMemoryEnv would load it too.
+func otherMemory(req domain.AgentRequest) bool {
+	return slices.ContainsFunc(append(append(slices.Clone(req.AddDirs), req.ReadDirs...), req.Outputs), hasMemory)
 }
 
 func hasMemory(dir string) bool {
@@ -133,18 +155,8 @@ func ruleFiles(agent string, req domain.AgentRequest, home, codexHome string) do
 		}
 	}
 	if agent == domain.AgentClaude {
-		if req.RepoMemory {
-			for _, m := range claudeMemories {
-				repo(domain.RuleMemory, m)
-			}
-			for _, r := range listTree(req.Workdir, ".claude/rules", false, ".md") {
-				repo(domain.RuleRule, r)
-			}
-		}
-		if req.SkillsPlugin != "" {
-			for _, s := range repoSkills(req.Workdir, ".claude/skills") {
-				repo(domain.RuleSkill, ".claude/skills/"+s+"/SKILL.md")
-			}
+		for _, f := range req.Copied { // what was copied for the CLI (memory, rules, skills), or why not
+			out.Add(f)
 		}
 		mach(domain.RuleMemory, home, "~", ".claude/CLAUDE.md")
 		for _, r := range listTree(home, ".claude/rules", true, ".md") {
@@ -208,7 +220,7 @@ func hashFile(p string, follow bool) (string, bool) {
 }
 
 // listTree lists the files with suffix below root/rel (relative to root, slash-separated, sorted), bounded; symlinks
-// are followed only when follow.
+// are followed only when follow (otherwise a symlink with the suffix is listed, never entered).
 func listTree(root, rel string, follow bool, suffix string) []string {
 	var out []string
 	var walk func(rel string, depth int)
@@ -231,7 +243,8 @@ func listTree(root, rel string, follow bool, suffix string) []string {
 			switch {
 			case t.IsDir() && depth < maxSkillDepth:
 				walk(p, depth+1)
-			case t.IsRegular() && strings.HasSuffix(e.Name(), suffix):
+			case (t.IsRegular() || t&fs.ModeSymlink != 0) && strings.HasSuffix(e.Name(), suffix):
+				// a symlink not followed is listed too: the reader refuses it and says so
 				out = append(out, filepath.ToSlash(p))
 			}
 		}
@@ -271,75 +284,4 @@ func machineSkills(dir string) []string {
 		}
 	}
 	return out
-}
-
-// BuildSkillsPlugin makes dst a Claude Code plugin of the repository's skills under workdir/.claude/skills (KIN-437):
-// copies of their regular files (no symlink is followed, bounded), each SKILL.md sanitised (domain.SanitiseSkill:
-// no hooks, no allowed-tools). The plugin has nothing else — no hooks, MCP servers, agents or commands. It reports
-// whether there was a skill (dst is then removed when there was none).
-func BuildSkillsPlugin(workdir, dst string) (bool, error) {
-	if err := os.RemoveAll(dst); err != nil {
-		return false, fmt.Errorf("clearing the skills plugin: %w", err)
-	}
-	names := repoSkills(workdir, ".claude/skills")
-	if len(names) == 0 {
-		return false, nil
-	}
-	if err := os.MkdirAll(filepath.Join(dst, ".claude-plugin"), 0o700); err != nil {
-		return false, fmt.Errorf("creating the skills plugin: %w", err)
-	}
-	manifest, _ := json.Marshal(map[string]string{"name": skillsPluginName,
-		"description": "The repository's skills, copied by the kindevai runner without hooks or tool grants"})
-	if err := os.WriteFile(filepath.Join(dst, ".claude-plugin", "plugin.json"), manifest, 0o600); err != nil {
-		return false, fmt.Errorf("creating the skills plugin: %w", err)
-	}
-	budget := maxSkillBytes
-	for _, n := range names {
-		src, out := filepath.Join(workdir, ".claude/skills", n), filepath.Join(dst, "skills", n)
-		files := listTree(src, ".", false, "")
-		if len(files) > maxSkillFiles {
-			files = files[:maxSkillFiles]
-		}
-		if !slices.Contains(files, "SKILL.md") {
-			files = append([]string{"SKILL.md"}, files...)
-		}
-		for _, rel := range files {
-			b, err := readRegular(filepath.Join(src, rel), budget)
-			if err != nil { // too large, not a regular file, gone: not copied
-				continue
-			}
-			if rel == "SKILL.md" {
-				b = domain.SanitiseSkill(n, b)
-			}
-			budget -= len(b)
-			p := filepath.Join(out, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-				return false, fmt.Errorf("copying skill %s: %w", n, err)
-			}
-			if err := os.WriteFile(p, b, 0o600); err != nil {
-				return false, fmt.Errorf("copying skill %s: %w", n, err)
-			}
-		}
-	}
-	return true, nil
-}
-
-// readRegular reads p, a regular file that is not a symlink, of at most max bytes.
-func readRegular(p string, max int) ([]byte, error) {
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0) //nolint:gosec // G304: the repository's own file, no symlink
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return nil, errors.New("not a regular file")
-	}
-	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > max {
-		return nil, errors.New("too large")
-	}
-	return b, nil
 }

@@ -892,6 +892,7 @@ type storedRuleFile struct {
 	Kind   string `json:"kind"`
 	Path   string `json:"path"`
 	SHA256 string `json:"sha256,omitempty"`
+	Status string `json:"status,omitempty"`
 }
 
 func rulesJSON(r domain.AgentReport) (string, error) {

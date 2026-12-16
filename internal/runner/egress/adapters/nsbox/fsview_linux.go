@@ -30,6 +30,8 @@ var devNodes = []string{"null", "zero", "full", "random", "urandom", "tty"}
 type view struct {
 	home, data []string // host paths that must not exist in the view
 	readonly   []string // paths a write below must fail
+	// rulesSkipped counts the machine's rule files not copied into the agent's HOME (KIN-437): past the bounds.
+	rulesSkipped int
 }
 
 // source is a host path to bind into the view, opened before the view covers anything; at its own path unless
@@ -107,10 +109,10 @@ type homeFile struct {
 
 // readHomeFiles reads the CLI's login files (domain.CLIHomeFiles) from home; a file that resolves outside home
 // (a symlink elsewhere) or into the runner's data directory, or is not a regular file, is skipped.
-func readHomeFiles(home string, dataDirs []string) []homeFile {
+func readHomeFiles(home string, dataDirs []string) ([]homeFile, int) {
 	realHome, err := filepath.EvalSymlinks(home)
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	var out []homeFile
 	for _, rel := range domain.CLIHomeFiles {
@@ -128,28 +130,36 @@ func readHomeFiles(home string, dataDirs []string) []homeFile {
 		}
 		out = append(out, homeFile{rel: rel, data: b, mode: fi.Mode().Perm() | 0o600})
 	}
-	budget := homeRules{files: domain.MaxHomeRuleFiles, bytes: domain.MaxHomeRuleBytes}
+	budget := homeRules{files: domain.MaxHomeRuleFiles, bytes: domain.MaxHomeRuleBytes,
+		allowed: []string{filepath.Join(realHome, ".claude"), filepath.Join(realHome, ".codex")}}
 	for _, rel := range domain.CLIHomeRuleDirs {
 		out = budget.walk(out, home, realHome, rel, dataDirs, 0)
 	}
-	return out
+	return out, budget.skipped
 }
 
-// homeRules is what is left of the bounds of the machine's rules copied into the sandbox (KIN-437).
-type homeRules struct{ files, bytes int }
+// homeRules is what is left of the bounds of the machine's rules copied into the sandbox (KIN-437), the directories a
+// rules file may resolve into, and how many files the bounds left out.
+type homeRules struct {
+	files, bytes int
+	allowed      []string
+	skipped      int
+}
 
-// keyDirs are directories of keys a rules directory's symlink must never bring into the sandbox.
-var keyDirs = []string{".ssh", ".gnupg", ".aws", ".kube", ".docker"}
+// refusedDirs are directories of keys and tokens no rules file may come from, even where allowed would let it (a
+// second line of defence: ~/.claude/.. tricks resolve out of the allowed directories anyway).
+var refusedDirs = []string{".ssh", ".gnupg", ".aws", ".kube", ".docker", ".azure", ".config/gcloud", ".config/gh",
+	".git-credentials", ".npmrc", ".pypirc", ".netrc"}
 
 // walk adds the regular files below home/rel (a rules or skills directory), depth first in name order. A symlink is
-// followed (dotfile managers link skills) when it resolves inside HOME, outside the runner's data directory and any
-// directory of keys; anything else, or what exceeds the bounds, is skipped.
+// followed only when it resolves inside ~/.claude or ~/.codex (an allowlist), outside the runner's data directory
+// and the refused directories; anything else is skipped, and what exceeds the bounds is skipped and counted.
 func (b *homeRules) walk(out []homeFile, home, realHome, rel string, dataDirs []string, depth int) []homeFile {
 	r, err := filepath.EvalSymlinks(filepath.Join(home, rel))
-	if err != nil || !within(r, realHome) || withinAny(r, dataDirs) {
+	if err != nil || !withinAny(r, b.allowed) || withinAny(r, dataDirs) {
 		return out
 	}
-	for _, k := range keyDirs {
+	for _, k := range refusedDirs {
 		if within(r, filepath.Join(realHome, k)) {
 			return out
 		}
@@ -159,10 +169,12 @@ func (b *homeRules) walk(out []homeFile, home, realHome, rel string, dataDirs []
 	case err != nil:
 	case fi.Mode().IsRegular():
 		if b.files <= 0 || fi.Size() > domain.MaxHomeRuleFile || fi.Size() > int64(b.bytes) {
+			b.skipped++
 			return out
 		}
 		data, err := os.ReadFile(r) //nolint:gosec // G304: the operator's own rules file
 		if err != nil || len(data) > b.bytes {
+			b.skipped++
 			return out
 		}
 		b.files--
@@ -325,14 +337,15 @@ func buildView(s Spec) (*view, error) {
 		points = append(points, src.target)
 	}
 	var files []homeFile
+	skipped := 0
 	if home != "" {
 		points = append(points, home)
-		files = readHomeFiles(home, datas)
+		files, skipped = readHomeFiles(home, datas)
 		for _, f := range files {
 			points = append(points, filepath.Join(home, f.rel))
 		}
 	}
-	v := &view{}
+	v := &view{rulesSkipped: skipped}
 	all := append(append([]string{}, units...), system...)
 	for _, h := range homes {
 		v.home = append(v.home, rootProbes(h, all, points)...)

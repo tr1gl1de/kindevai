@@ -113,3 +113,15 @@ func TestChatAnswerCapAPI(t *testing.T) {
 		t.Fatalf("queue timeout out of range: %d", code)
 	}
 }
+
+// KIN-421: an answer from a fresh session says so (freshSession), so the chat can tell the reader.
+func TestChatMessageViewFreshSession(t *testing.T) {
+	t.Parallel()
+	v := chatMessageView(domain.ChatMessage{ID: "a1", Role: domain.RoleAssistant, Text: "x", FreshSession: true}, nil)
+	if !v.FreshSession {
+		t.Fatalf("view %+v", v)
+	}
+	if v := chatMessageView(domain.ChatMessage{ID: "a2", Role: domain.RoleAssistant, Text: "x"}, nil); v.FreshSession {
+		t.Fatalf("view %+v", v)
+	}
+}

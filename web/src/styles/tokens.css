@@ -61,6 +61,8 @@
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
+  /* KIN-421: the workbench centre's visible height inside its padding, measured by Workbench.tsx; this until then. */
+  --wb-main-block: calc(100dvh - 2 * var(--header));
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
   --context-panel: 360px;
   --bottom-bar: 0px; /* KIN-271: the height of the tab bar where there is one (tab-bar.css) */

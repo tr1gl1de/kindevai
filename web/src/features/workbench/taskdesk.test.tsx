@@ -97,6 +97,28 @@ describe("task desk (KIN-393)", () => {
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
   });
 
+  it("KIN-421: the chat with the agent is a tab of the task in any state, ?tab=chat opens it", async () => {
+    restore = stubViewport(1440);
+    serve(task("COMPLETED"));
+    server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
+    const { container } = await renderApp("/tasks/t1?tab=chat");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("KIN-421: the classic task page has the chat tab too", async () => {
+    restore = stubViewport(1440);
+    serve({ ...task("VERIFYING"), pullRequests: [] });
+    localStorage.removeItem("kindevai.shell");
+    server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
+    await renderApp("/tasks/t1?tab=chat");
+    expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+  });
+
   it("keeps the classic task page without the flag", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });

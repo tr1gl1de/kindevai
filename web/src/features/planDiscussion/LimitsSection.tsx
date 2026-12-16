@@ -10,26 +10,40 @@ import { numberFormat } from "../../ui/intl";
 import { Slider } from "../../ui/Slider";
 import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useDiscussionLimits, useSaveDiscussionLimits } from "./api";
-import { LIMIT_KEYS, LIMIT_RANGES, type LimitKey } from "./limits";
+import { CHAT_LIMIT_KEYS, LIMIT_KEYS, LIMIT_RANGES, PLAN_LIMIT_KEYS, type LimitKey } from "./limits";
 import "./planDiscussion.css";
 
-/** The server names the timeout field answerTimeout. */
+/** The server names the fields in its own units (answerTimeout, chatAnswerTokens, …). */
+const SERVER_FIELD: Record<string, LimitKey> = {
+  answerTimeout: "answerTimeoutMin",
+  chatAnswerTimeout: "chatAnswerTimeoutMin",
+  chatAnswerTokens: "chatAnswerKTokens",
+  chatQueueTimeout: "chatQueueTimeoutMin",
+};
 const serverField = (f: string | undefined): LimitKey | undefined =>
-  f === "answerTimeout" ? "answerTimeoutMin" : LIMIT_KEYS.find((k) => k === f);
+  f === undefined ? undefined : Object.hasOwn(SERVER_FIELD, f) ? SERVER_FIELD[f] : LIMIT_KEYS.find((k) => k === f);
 
 const UNIT = {
   maxMessageChars: "ui.units.characters",
   maxMessagesPerPlan: "ui.units.messages",
   maxMessagesPerHour: "ui.units.messages",
   answerTimeoutMin: "ui.units.minutes",
+  chatAnswerTimeoutMin: "ui.units.minutes",
+  chatAnswerKTokens: "ui.units.kTokens",
+  chatQueueTimeoutMin: "ui.units.minutes",
 } as const satisfies Record<LimitKey, string>;
 
-const minutes = (l: DiscussionLimits) => Math.max(1, Math.round(l.answerTimeoutSec / 60));
+/** Whole units of a stored value, at least 1; a server without the field (before KIN-417) shows the default. */
+const whole = (n: number | undefined, unit: number, k: LimitKey) =>
+  n === undefined ? LIMIT_RANGES[k].default : Math.max(1, Math.round(n / unit));
 const fromLimits = (l: DiscussionLimits): Record<LimitKey, number> => ({
   maxMessageChars: l.maxMessageChars,
   maxMessagesPerPlan: l.maxMessagesPerPlan,
   maxMessagesPerHour: l.maxMessagesPerHour,
-  answerTimeoutMin: minutes(l),
+  answerTimeoutMin: whole(l.answerTimeoutSec, 60, "answerTimeoutMin"),
+  chatAnswerTimeoutMin: whole(l.chatAnswerTimeoutSec, 60, "chatAnswerTimeoutMin"),
+  chatAnswerKTokens: whole(l.chatAnswerTokens, 1000, "chatAnswerKTokens"),
+  chatQueueTimeoutMin: whole(l.chatQueueTimeoutSec, 60, "chatQueueTimeoutMin"),
 });
 
 /**
@@ -53,9 +67,20 @@ export function LimitsSection() {
   );
 }
 
-/** The changes of a save as the PUT takes them: the timeout in seconds. */
+/** How a slider's value goes into the PUT: the server's field and the factor of its unit. */
+const WIRE: Partial<Record<LimitKey, [keyof DiscussionLimits, number]>> = {
+  answerTimeoutMin: ["answerTimeoutSec", 60],
+  chatAnswerTimeoutMin: ["chatAnswerTimeoutSec", 60],
+  chatAnswerKTokens: ["chatAnswerTokens", 1000],
+  chatQueueTimeoutMin: ["chatQueueTimeoutSec", 60],
+};
+
+/** The changes of a save as the PUT takes them: timeouts in seconds, tokens one by one. */
 const toWire = (changes: Partial<Record<LimitKey, number>>): Partial<DiscussionLimits> =>
-  Object.fromEntries(Object.entries(changes).map(([k, n]) => (k === "answerTimeoutMin" ? ["answerTimeoutSec", n * 60] : [k, n])));
+  Object.fromEntries(Object.entries(changes).map(([k, n]) => {
+    const w = WIRE[k as LimitKey];
+    return w ? [w[0], n * w[1]] : [k, n];
+  }));
 
 function LimitSliders({ limits }: { limits: DiscussionLimits }) {
   const { t, i18n } = useTranslation();
@@ -119,39 +144,47 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
     enqueue(job);
   };
 
+  // The queue wait spans minutes to a week: the usual choices one press away.
+  const queuePresets = ([15, 60, 1440, 10080] as const).map((value) => ({ value, label: t(`planDiscussion.queuePreset_${value}`) }));
+  const summary = (keys: readonly LimitKey[]) =>
+    keys.map((k) => `${t(`planDiscussion.limit_${k}`)}: ${numberFormat(i18n.language).format(values[k])} ${t(UNIT[k])}`).join(" · ");
+  const sliders = (keys: readonly LimitKey[]) =>
+    keys.map((k) => {
+      const r = LIMIT_RANGES[k];
+      return (
+        <Slider
+          key={k}
+          label={t(`planDiscussion.limit_${k}`)}
+          unit={t(UNIT[k])}
+          min={r.min}
+          max={r.max}
+          step={r.step}
+          value={values[k]}
+          defaultValue={r.default}
+          hint={t(`planDiscussion.limitHint_${k}`)}
+          error={errors[k]}
+          pending={saving.includes(k)}
+          presets={k === "chatQueueTimeoutMin" ? queuePresets : undefined}
+          onChange={(n) => {
+            setMoving((old) => new Set(old).add(k));
+            setValues((old) => ({ ...old, [k]: n }));
+          }}
+          onCommit={(n) => commit(k, n)}
+        />
+      );
+    });
+
   return (
     <>
-      <p className="limit-values">
-        {LIMIT_KEYS.map((k) => `${t(`planDiscussion.limit_${k}`)}: ${numberFormat(i18n.language).format(values[k])} ${t(UNIT[k])}`).join(" · ")}
-      </p>
+      <p className="limit-values">{summary(PLAN_LIMIT_KEYS)}</p>
+      {/* KIN-421: the task chat's answers and queue, with the same limits per person and message length. */}
+      <p className="limit-values">{summary(CHAT_LIMIT_KEYS)}</p>
       {/* KIN-279: the values on the page, the controls on demand, so the Agents page stays short (visual.e2e.ts). */}
       <details className="fold">
         <summary>{t("planDiscussion.limitsChange")}</summary>
-        <div className="limit-sliders">
-          {LIMIT_KEYS.map((k) => {
-            const r = LIMIT_RANGES[k];
-            return (
-              <Slider
-                key={k}
-                label={t(`planDiscussion.limit_${k}`)}
-                unit={t(UNIT[k])}
-                min={r.min}
-                max={r.max}
-                step={r.step}
-                value={values[k]}
-                defaultValue={r.default}
-                hint={t(`planDiscussion.limitHint_${k}`)}
-                error={errors[k]}
-                pending={saving.includes(k)}
-                onChange={(n) => {
-                  setMoving((old) => new Set(old).add(k));
-                  setValues((old) => ({ ...old, [k]: n }));
-                }}
-                onCommit={(n) => commit(k, n)}
-              />
-            );
-          })}
-        </div>
+        <div className="limit-sliders">{sliders(PLAN_LIMIT_KEYS)}</div>
+        <h3 className="limit-group">{t("planDiscussion.limitsChat")}</h3>
+        <div className="limit-sliders">{sliders(CHAT_LIMIT_KEYS)}</div>
       </details>
     </>
   );

@@ -526,6 +526,48 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     expect(saved[2]).toEqual({ ...limits, maxMessagesPerHour: 1000, answerTimeoutSec: 3600 });
   });
 
+  it("KIN-421: the task chat's answer cap and queue timeout are sliders too, saved in the server's units", async () => {
+    const saved: DiscussionLimits[] = [];
+    const chat = { ...limits, chatAnswerTimeoutSec: 300, chatAnswerTokens: 200_000, chatQueueTimeoutSec: 3600 };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(chat)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        return json(body);
+      }),
+    );
+    const { container } = await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    expect(within(section).getByText("Task chat answer time: 5 min · Task chat answer size: 200 thousand tokens · Task chat queue wait: 60 min")).toBeInTheDocument();
+    await user.click(within(section).getByText("Change the limits"));
+    const tokens = within(section).getByRole("slider", { name: "Task chat answer size" });
+    expect(tokens).toHaveAttribute("min", "1");
+    expect(tokens).toHaveAttribute("max", "5000");
+    const queue = within(section).getByRole("slider", { name: "Task chat queue wait" });
+    expect(queue).toHaveAttribute("min", "5");
+    expect(queue).toHaveAttribute("max", "10080");
+    await expectAccessible(container);
+    const exact = within(section).getByRole("spinbutton", { name: "Task chat answer size: exact value" });
+    await user.clear(exact);
+    await fill(user, exact, "50");
+    await user.tab();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ ...chat, chatAnswerTokens: 50_000 });
+    const time = within(section).getByRole("slider", { name: "Task chat answer time" });
+    time.focus();
+    await user.keyboard("{End}");
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ ...chat, chatAnswerTokens: 50_000, chatAnswerTimeoutSec: 3600 });
+    queue.focus();
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]?.chatQueueTimeoutSec).toBe(300);
+  });
+
   it("criterion 2+3: shows a 422 on the slider of the refused field, in Russian", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

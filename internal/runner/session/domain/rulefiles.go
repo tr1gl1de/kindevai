@@ -33,6 +33,7 @@ const (
 	RuleMemory   = "memory"   // CLAUDE.md, AGENTS.md
 	RuleRule     = "rule"     // .claude/rules/*.md
 	RuleSkill    = "skill"    // a skill's SKILL.md
+	RuleAgent    = "agent"    // a subagent, .claude/agents/*.md (KIN-449)
 	RuleSettings = "settings" // .claude/settings.json, config.toml (permissions)
 	RuleMCP      = "mcp"      // the operator's MCP server configuration
 )
@@ -117,14 +118,55 @@ var frontmatterKeyRe = regexp.MustCompile(`^([A-Za-z0-9_-]+)[ \t]*:`)
 // continuation lines); the body is kept. A frontmatter that is not closed is dropped whole. name is the skill's
 // directory name, set when the frontmatter has none.
 func SanitiseSkill(name string, data []byte) []byte {
+	out := sanitiseFrontmatter(name, data, func(key, _ string) (bool, bool) { return skillKeys[key], true })
+	// !`command` runs the command when the skill loads (dynamic context): left as plain code, it runs nothing.
+	return bytes.ReplaceAll(out, []byte("!`"), []byte("`"))
+}
+
+// agentKeys are the frontmatter keys a repository agent (.claude/agents/*.md) keeps (KIN-449), each with the check of
+// its value: what names and describes it, which model it uses and its colour. Everything else is dropped — tools,
+// disallowedTools, permissionMode, mcpServers, hooks, skills, memory, isolation, background, initialPrompt, effort, …:
+// a subagent inherits the session's effective rules (floor ∩ machine ∩ repository narrowing) and never widens them.
+var agentKeys = map[string]*regexp.Regexp{
+	"name":        AgentNameRe,
+	"description": nil, // free text, also on continuation lines
+	"model":       regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$`),
+	"color":       regexp.MustCompile(`^[a-z]{1,16}$`),
+}
+
+// AgentNameRe is what a repository agent's name (its file name without .md, or the name in its frontmatter) may be.
+var AgentNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// SanitiseAgent returns a repository agent's file with only the frontmatter keys in agentKeys whose value is a plain
+// one (name, model and color on one line, unquoted or quoted); the body is kept, but it cannot import files (@path) or
+// run commands (!`command`). name is the agent's file name, set when the frontmatter has no valid name.
+func SanitiseAgent(name string, data []byte) []byte {
+	out := sanitiseFrontmatter(name, data, func(key, value string) (bool, bool) {
+		re, ok := agentKeys[key]
+		if !ok || re == nil {
+			return ok, ok
+		}
+		v := strings.TrimSpace(value)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		return re.MatchString(v), false // a plain value: no continuation line (which could turn it into a mapping)
+	})
+	return NeutraliseImports(bytes.ReplaceAll(out, []byte("!`"), []byte("`")))
+}
+
+// sanitiseFrontmatter keeps the frontmatter keys keep accepts (given the key and the rest of its line), with their
+// indented continuation lines when keep says so too; the body is kept. A frontmatter that is not closed is dropped whole (its text becomes
+// body). name is set when no name key is kept.
+func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) (keepKey, keepContinuation bool)) []byte {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // a BOM
 	first, rest, _ := bytes.Cut(data, []byte("\n"))
 	if strings.TrimRight(string(first), " \t\r") != "---" {
 		return append([]byte("---\nname: "+name+"\n---\n"), data...)
 	}
-	var keep []string
+	var kept []string
 	hasName := false
-	closed, keeping, consumed := false, false, 0
+	closed, continuing, consumed := false, false, 0
 	for consumed < len(rest) {
 		line, _, _ := bytes.Cut(rest[consumed:], []byte("\n"))
 		consumed += len(line) + 1
@@ -135,15 +177,18 @@ func SanitiseSkill(name string, data []byte) []byte {
 		}
 		switch m := frontmatterKeyRe.FindStringSubmatch(t); {
 		case m != nil:
-			keeping = skillKeys[m[1]]
+			keeping, cont := keep(m[1], t[len(m[0]):])
+			continuing = keeping && cont
 			hasName = hasName || keeping && m[1] == "name"
+			if keeping {
+				kept = append(kept, t)
+			}
 		case t == "" || t[0] == ' ' || t[0] == '\t':
-			// a continuation of the key before (or a blank line): kept with it
+			if continuing { // a continuation of the key before (or a blank line): kept with it
+				kept = append(kept, t)
+			}
 		default:
-			keeping = false // a top-level line that is not a plain key (anchors, complex keys, …)
-		}
-		if keeping {
-			keep = append(keep, t)
+			continuing = false // a top-level line that is not a plain key (anchors, complex keys, …)
 		}
 	}
 	var out bytes.Buffer
@@ -152,7 +197,7 @@ func SanitiseSkill(name string, data []byte) []byte {
 		out.WriteString("name: " + name + "\n")
 	}
 	if closed {
-		for _, l := range keep {
+		for _, l := range kept {
 			out.WriteString(l + "\n")
 		}
 	}
@@ -164,8 +209,7 @@ func SanitiseSkill(name string, data []byte) []byte {
 	} else {
 		out.Write(rest) // no frontmatter after all: the text is body (with its keys as plain text)
 	}
-	// !`command` runs the command when the skill loads (dynamic context): left as plain code, it runs nothing.
-	return bytes.ReplaceAll(out.Bytes(), []byte("!`"), []byte("`"))
+	return out.Bytes()
 }
 
 var importRe = regexp.MustCompile(`(^|[\s(\[])@([~/.A-Za-z0-9_-])`)

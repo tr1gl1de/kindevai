@@ -1278,6 +1278,7 @@ export const en = {
     ruleKind_memory: "memory",
     ruleKind_rule: "rule",
     ruleKind_skill: "skill",
+    ruleKind_agent: "subagent",
     ruleKind_settings: "settings",
     ruleKind_mcp: "MCP servers",
     ruleHash: "SHA-256 {{sha}}",

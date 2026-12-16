@@ -136,7 +136,7 @@ const (
 
 var (
 	ruleSources = []string{"repository", "machine"}
-	ruleKinds   = []string{"memory", "rule", "skill", "settings", "mcp"}
+	ruleKinds   = []string{"memory", "rule", "skill", "agent", "settings", "mcp"}
 	ruleStatus  = []string{"", "not_regular", "too_large", "over_limit"}
 )
 

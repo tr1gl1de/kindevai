@@ -1090,7 +1090,11 @@ Claude gets copies of the repository's `CLAUDE.md`, `.claude/CLAUDE.md` and `.cl
 directory (an added directory; the worktree itself never is, so its settings, plugins and skills are not picked up
 that way): regular files only — a symlink is never read — bounded, and an `@path` import no longer imports. Its
 `.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
-injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). The machine's
+injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). Its `.claude/agents/*.md` come
+in the same plugin as subagents `repo:<name>` (KIN-449): only `name`, `description`, `model` and `color` are kept —
+`tools`, `permissionMode`, `mcpServers`, `hooks` and every other key are dropped, so a subagent works under the
+session's rules and never more; regular files only, at most 32, each bounded; not in read-only runs (reviewer, chat),
+where subagents are off anyway. The attempt lists each agent file with its hash among the rule files. The machine's
 `~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
 repository `AGENTS.md` that links out of the worktree refuses the run). Codex runs with a `CODEX_HOME` of the attempt's
 own: the machine's `config.toml` without its `projects` table, plus links to the login and the operator's own
@@ -1101,7 +1105,7 @@ in the runner's data directory, with or without the strict sandbox; agents never
 cannot `codex resume` an agent's session from your own CLI. A session the runner does not keep for the task (for
 example one from before this version) is not continued: the run starts a fresh session with the task's context. The
 `config.toml` is still yours, so paths it names (`model_instructions_file`, `notify`, …) lead to your files. No project is trusted, so Codex does not load the repository's
-`.codex/config.toml`, MCP servers or `.codex/rules`, whichever path, parent or main clone the operator trusted. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
+`.codex/config.toml`, MCP servers or `.codex/rules`, whichever path, parent or main clone the operator trusted. The repository's hooks, MCP servers (`.mcp.json`) and plugins never run, nor do its agents' own settings. The copies go
 with the attempt.
 
 **Commits and pull requests** are the agent's: it commits in the repository's own style and proposes the pull

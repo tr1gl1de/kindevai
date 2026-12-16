@@ -1275,6 +1275,7 @@ export const ru: Messages = {
     ruleKind_memory: "память",
     ruleKind_rule: "правило",
     ruleKind_skill: "навык",
+    ruleKind_agent: "субагент",
     ruleKind_settings: "настройки",
     ruleKind_mcp: "серверы инструментов",
     ruleHash: "SHA-256 {{sha}}",

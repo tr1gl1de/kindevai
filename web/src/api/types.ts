@@ -1345,7 +1345,7 @@ export interface Attempt {
 /** A file an attempt's AI CLI loaded as rules (KIN-437). */
 export interface RuleFile {
   source: "repository" | "machine";
-  kind: "memory" | "rule" | "skill" | "settings" | "mcp";
+  kind: "memory" | "rule" | "skill" | "agent" | "settings" | "mcp";
   /** Repository-relative, or under "~/" on the runner. */
   path: string;
   sha256?: string;

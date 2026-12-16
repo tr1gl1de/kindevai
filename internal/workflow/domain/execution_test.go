@@ -744,6 +744,24 @@ func TestRecordAgentReportKeepsTheRuleFiles(t *testing.T) {
 	}
 }
 
+// AC (KIN-449): a repository agent the CLI loaded is kept with the attempt's rule files like the other kinds.
+func TestRecordAgentReportKeepsRepositoryAgents(t *testing.T) {
+	t.Parallel()
+	e := newExecution(t, 2)
+	id := e.StepByKey("backend").ID
+	l, _ := e.Claim(id, "r1", t0, ttl)
+	if err := e.Start(id, "r1", l.Fence, t0, ttl); err != nil {
+		t.Fatal(err)
+	}
+	f := RuleFile{Source: "repository", Kind: "agent", Path: ".claude/agents/helper.md", SHA256: strings.Repeat("c", 64)}
+	if !e.RecordAgentReport(id, "r1", l.Fence, AgentReport{Session: "s", Rules: []RuleFile{f}}) {
+		t.Fatal("not recorded")
+	}
+	if got := e.StepByKey("backend").Attempts[0].Report; len(got.Rules) != 1 || got.Rules[0] != f || got.RulesMore != 0 {
+		t.Fatalf("rules %+v more %d", got.Rules, got.RulesMore)
+	}
+}
+
 // KIN-81: repeated network holds back off exponentially up to MaxNetworkRetryDelay.
 func TestNetworkRetryDelayBacksOff(t *testing.T) {
 	t.Parallel()

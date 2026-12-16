@@ -76,7 +76,7 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	if req.Agent == domain.AgentClaude { // the repository's rules and skills, copied outside the worktree (KIN-437)
-		if err := copyRepoRules(dir, &req); err != nil {
+		if err := copyRepoRules(dir, &req, p); err != nil {
 			return app.AgentCommand{}, err
 		}
 	}
@@ -126,8 +126,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 }
 
 // copyRepoRules copies the repository's memory and rules (unless another added directory has a CLAUDE.md of its own,
-// which ClaudeMemoryEnv would load too) and its skills into the attempt's state directory dir.
-func copyRepoRules(dir string, req *domain.AgentRequest) error {
+// which ClaudeMemoryEnv would load too), its skills and — except in read-only, where the Task tool is denied and no
+// subagent runs — its agents into the attempt's state directory dir.
+func copyRepoRules(dir string, req *domain.AgentRequest, p domain.Permissions) error {
 	req.MemoryDir, req.SkillsPlugin, req.Copied = "", "", nil
 	if !otherMemory(*req) {
 		mem := filepath.Join(dir, MemoryDirName)
@@ -141,7 +142,7 @@ func copyRepoRules(dir string, req *domain.AgentRequest) error {
 		}
 	}
 	plugin := filepath.Join(dir, SkillsPluginDir)
-	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin)
+	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin, p != domain.PermissionsReadOnly)
 	if err != nil {
 		return err
 	}

@@ -34,6 +34,8 @@ const (
 	maxMemoryFiles  = 64
 	maxMemoryBytes  = 2 << 20
 	maxSkillSibling = 32 // text files besides SKILL.md per skill
+	maxRepoAgents   = 32 // .claude/agents/*.md (KIN-449)
+	maxAgentBytes   = 2 << 20
 )
 
 // skillTextExts are the siblings of a SKILL.md that are copied: text the skill refers to, nothing that runs.
@@ -168,9 +170,11 @@ func BuildMemoryDir(workdir, dst string) (ok bool, files []domain.RuleFile, err 
 
 // BuildSkillsPlugin makes dst a Claude Code plugin of the repository's skills under workdir/.claude/skills: each
 // SKILL.md sanitised (domain.SanitiseSkill: no hooks, no tool grants, no shell injection) and its text siblings
-// (.md, .markdown, .txt; no scripts/ directory, nothing executable, no symlink). The plugin has nothing else — no hooks,
-// MCP servers, agents or commands. dst is removed when there is no skill (ok false).
-func BuildSkillsPlugin(workdir, dst string) (ok bool, files []domain.RuleFile, err error) {
+// (.md, .markdown, .txt; no scripts/ directory, nothing executable, no symlink). With agents, the repository's
+// .claude/agents/*.md come along too (KIN-449), sanitised (domain.SanitiseAgent: name, description, model and color
+// only). The plugin has nothing else — no hooks, MCP servers or commands. dst is removed when there is no skill and no
+// agent (ok false).
+func BuildSkillsPlugin(workdir, dst string, agents bool) (ok bool, files []domain.RuleFile, err error) {
 	if err := os.RemoveAll(dst); err != nil {
 		return false, nil, fmt.Errorf("clearing the skills plugin: %w", err)
 	}
@@ -201,19 +205,60 @@ func BuildSkillsPlugin(workdir, dst string) (ok bool, files []domain.RuleFile, e
 			siblings++
 		}
 	}
+	out := c.out
+	if agents {
+		a := &copier{workdir: workdir, dst: filepath.Join(dst, "agents"), files: maxRepoAgents, bytes: maxAgentBytes}
+		for _, name := range repoAgents(workdir) {
+			copied, err := a.copyFile(domain.RuleAgent, repoAgentsDir+"/"+name+".md", name+".md",
+				func(b []byte) []byte { return domain.SanitiseAgent(name, b) })
+			if err != nil {
+				return false, append(out, a.out...), err
+			}
+			if copied {
+				n++
+			}
+		}
+		out = append(out, a.out...)
+	}
 	if n == 0 {
 		_ = os.RemoveAll(dst)
-		return false, c.out, nil
+		return false, out, nil
 	}
 	if err := os.MkdirAll(filepath.Join(dst, ".claude-plugin"), 0o700); err != nil {
-		return false, c.out, fmt.Errorf("creating the skills plugin: %w", err)
+		return false, out, fmt.Errorf("creating the skills plugin: %w", err)
 	}
 	manifest, _ := json.Marshal(map[string]string{"name": skillsPluginName,
-		"description": "The repository's skills, copied by the kindevai runner without hooks, tool grants or scripts"})
+		"description": "The repository's skills and agents, copied by the kindevai runner without hooks, tool grants, " +
+			"MCP servers or scripts"})
 	if err := os.WriteFile(filepath.Join(dst, ".claude-plugin", "plugin.json"), manifest, 0o600); err != nil {
-		return false, c.out, fmt.Errorf("creating the skills plugin: %w", err)
+		return false, out, fmt.Errorf("creating the skills plugin: %w", err)
 	}
-	return true, c.out, nil
+	return true, out, nil
+}
+
+// repoAgentsDir holds the repository's agents.
+const repoAgentsDir = ".claude/agents"
+
+// repoAgents are the names (without .md, sorted) of the entries of workdir/.claude/agents that may be agents: a name
+// domain.AgentNameRe accepts, a regular file or a symlink (which the copier refuses and reports); subdirectories are
+// not looked into. Bounded: twice maxRepoAgents names are listed, so that the ones past the bound are reported.
+func repoAgents(workdir string) []string {
+	entries, err := os.ReadDir(filepath.Join(workdir, repoAgentsDir))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if len(out) == 2*maxRepoAgents {
+			break
+		}
+		base, ok := strings.CutSuffix(e.Name(), ".md")
+		if !ok || !domain.AgentNameRe.MatchString(base) || e.IsDir() {
+			continue
+		}
+		out = append(out, base)
+	}
+	return out
 }
 
 // skillTexts are a skill's text files besides SKILL.md (relative to the skill, sorted): regular, not executable, not

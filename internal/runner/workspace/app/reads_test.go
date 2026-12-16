@@ -97,17 +97,15 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 			return Exported{}, r.Reserve(1, domain.MaxReadTotalFiles+1)
 		case "acme/fat":
 			return Exported{}, r.Check(domain.MaxReadBytes + 1)
-		case "acme/slow":
-			<-ctx.Done()
-			return Exported{}, ctx.Err()
 		}
 		return Exported{SHA: "abc"}, nil
 	})
-	m.ReadsTimeout = 100 * time.Millisecond
-	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "acme/slow", "../evil", "acme/.git"),
+	// No wall-clock deadline here: a loaded machine must not expire it before every repository is handled (KIN-448).
+	// The timeout itself is covered by TestPrepareReadsReportsATimedOutRepository.
+	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "../evil", "acme/.git"),
 		Read{Repository: "acme/nobase"}, Read{Repository: "acme/option", Base: "--upload-pack=x"})
 	dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: rs})
-	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, context.DeadlineExceeded, domain.ErrInvalidRepository,
+	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrInvalidRepository,
 		domain.ErrInvalidRepository, domain.ErrInvalidRef, domain.ErrInvalidRef}
 	if dir == "" || len(got) != len(want) {
 		t.Fatalf("%q %+v", dir, got)
@@ -116,6 +114,21 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 		if !errors.Is(got[i].Err, w) || (w == nil) != (got[i].Dir != "") {
 			t.Errorf("%s: %v in %q, want %v", got[i].Repository, got[i].Err, got[i].Dir, w)
 		}
+	}
+}
+
+// KIN-448: a repository that never answers is reported as timed out; it is the only one, so the deadline is the only thing
+// the test waits for, however slow the machine is.
+func TestPrepareReadsReportsATimedOutRepository(t *testing.T) {
+	t.Parallel()
+	m, _, _ := readManager(func(ctx context.Context, _ ExportRequest) (Exported, error) {
+		<-ctx.Done()
+		return Exported{}, ctx.Err()
+	})
+	m.ReadsTimeout = 50 * time.Millisecond
+	_, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/slow")})
+	if len(got) != 1 || !errors.Is(got[0].Err, context.DeadlineExceeded) || got[0].Dir != "" {
+		t.Fatalf("%+v", got)
 	}
 }
 

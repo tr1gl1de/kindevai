@@ -205,3 +205,25 @@ func TestDiscussionPrompt(t *testing.T) {
 		t.Fatalf("bounded prompt: %d bytes, message kept %v", len(big), strings.Contains(big, "я"))
 	}
 }
+
+// KIN-459: Cancel takes back a PENDING or DELIVERED message only; a cancelled one may be sent again.
+func TestMessageCancelStateMachine(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, from := range []MessageStatus{MessagePending, MessageDelivered} {
+		m := DiscussionMessage{ID: "m", Status: from}
+		if err := m.Cancel(now); err != nil || m.Status != MessageCancelled {
+			t.Fatalf("%s: %v %s", from, err, m.Status)
+		}
+	}
+	for _, from := range []MessageStatus{MessageAnswered, MessageFailed, MessageCancelled} {
+		m := DiscussionMessage{ID: "m", Status: from}
+		if err := m.Cancel(now); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("%s: %v", from, err)
+		}
+	}
+	m := DiscussionMessage{ID: "m", Status: MessageCancelled}
+	if err := m.Resend("r2", now); err != nil || m.Status != MessagePending {
+		t.Fatalf("resend: %v %s", err, m.Status)
+	}
+}

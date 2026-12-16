@@ -58,8 +58,11 @@ func reviewSetup(t *testing.T) (http.Handler, *accounts) {
 		}
 	}
 	acc := &accounts{active: map[string]bool{"u2": true, "u3": true}}
-	rs := &app.ReviewService{Audit: svc, Targets: map[domain.ReviewType]app.ReviewTarget{domain.ReviewAccount: acc},
-		Now: func() time.Time { return t0.Add(24 * time.Hour) }}
+	targets := map[domain.ReviewType]app.ReviewTarget{}
+	for _, typ := range domain.ReviewTypes { // one fake serves every type (KIN-445: the step-up of each type)
+		targets[typ] = acc
+	}
+	rs := &app.ReviewService{Audit: svc, Targets: targets, Now: func() time.Time { return t0.Add(24 * time.Hour) }}
 	stepUp := func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Test-StepUp") != scope(r) {
@@ -127,14 +130,14 @@ func TestReviewAPIListsItemsWithCreatorAndChanges(t *testing.T) {
 	}
 }
 
-func TestReviewAPIRevokeOneWithoutStepUpAndAllWithIt(t *testing.T) {
+func TestReviewAPIRevokeOneAndAllWithStepUp(t *testing.T) {
 	t.Parallel()
 	h, acc := reviewSetup(t)
 	one := map[string]any{"items": []map[string]string{{"type": "account", "id": "u2"}}}
 	if w := post(t, h, "alice", "", "/api/audit/review/revoke", one); w.Code != http.StatusForbidden {
 		t.Fatalf("non-Owner revoke = %d", w.Code)
 	}
-	w := post(t, h, "owner", "", "/api/audit/review/revoke", one)
+	w := post(t, h, "owner", "user_disable:u2", "/api/audit/review/revoke", one) // KIN-445: its own step-up
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"status":"revoked"`)) || acc.active["u2"] {
 		t.Fatalf("revoke one = %d %s", w.Code, w.Body)
 	}

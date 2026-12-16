@@ -19,7 +19,7 @@ import { useMe } from "../identity/api";
 import { newRequestKey } from "../request/requestKey";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { revisionPath } from "../tasks/api";
-import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { isOpen, limitHit, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { DraftFiles, filesHint, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { plainText } from "./plainText";
@@ -105,7 +105,7 @@ function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
 export function useRefreshOnNews(taskId: string, th: DiscussionThread | undefined) {
   const qc = useQueryClient();
   // Only an answer, a notice or a message that ended can change the plan; PENDING → DELIVERED cannot.
-  const settled = th?.messages.filter((m) => m.role !== "user" || m.status === "ANSWERED" || m.status === "FAILED") ?? [];
+  const settled = th?.messages.filter((m) => m.role !== "user" || m.status === "ANSWERED" || m.status === "FAILED" || m.status === "CANCELLED") ?? [];
   const last = settled.at(-1);
   const mark = last ? `${last.id}|${last.status}|${settled.length}` : "";
   const seen = useRef<string>(undefined);
@@ -230,7 +230,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
     meta: <MessageMeta author={author} m={m} />,
     body: o.plain ? words : undefined,
     under: files,
-    error: m.status === "FAILED" && (m.reason || o.retryable) ? (
+    error: m.status === "CANCELLED" ? <p className="muted small">{t("planDiscussion.cancelled")}</p> : m.status === "FAILED" && (m.reason || o.retryable) ? (
       <>
         {m.reason && <p className="field-error">{m.reason}</p>}
         {o.retryable && <RetryButton taskId={o.taskId} id={m.id} />}
@@ -282,7 +282,7 @@ export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: 
       )}
       {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
-        <PlanComposer taskId={taskId} th={th} draft={draft} />
+        <PlanComposer taskId={taskId} th={th} draft={draft} canManage={canManage} />
       ) : (
         <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
@@ -517,8 +517,13 @@ interface Draft {
  * The plan chat's composer: ui/Composer (Enter sends, Shift+Enter starts a line) with the files of the message, the
  * characters counted against the limit, and why a message could not go — the limit it hit, with when to continue.
  */
-function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThread; draft?: Draft }) {
+function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: DiscussionThread; draft?: Draft; canManage?: boolean }) {
   const { t, i18n } = useTranslation();
+  const me = useMe(true);
+  const cancel = useCancelMessage(taskId);
+  // Stop (KIN-459): while a question waits or is answered, for its author and the project's managers.
+  const waiting = th.messages.find(isOpen);
+  const mayStop = !!waiting && (waiting.author === me.data?.id || !!canManage);
   const notify = useNotify();
   const post = usePostMessage(taskId);
   const [own, setOwn] = useState("");
@@ -581,6 +586,11 @@ function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThr
         onChange={setText}
         onSend={send}
         sending={post.isPending}
+        streaming={th.inFlight}
+        onStop={mayStop && waiting ? () => {
+          setError(undefined);
+          cancel.mutate(waiting.id, { onError: (err) => setError(errorMessage(t, err)) });
+        } : undefined}
         sendEmpty
         quiet // KIN-277: the page's one main button is its next step (or the decision)
         hint={

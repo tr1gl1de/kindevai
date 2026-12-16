@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { notice } from "./support/flow";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
 // (playwright.demo.config.ts): the deploy wizard (main path, the oversubscription confirmation, the Docker mode risks,
@@ -245,7 +246,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   await range(recovery, "CPU use below").fill("50");
   await page.getByRole("button", { name: "Save changes" }).click();
   await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
-  await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
+  await expect(notice(page, "Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
   expect(view.policy.suspend.cpuAbovePercent).toBe(90);
@@ -278,7 +279,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. The machine applies it within seconds.").last()).toBeVisible();
+  await expect(notice(page, "Saved. The machine applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 
@@ -311,7 +312,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const stop = page.getByRole("alertdialog", { name: "Stop 2 runners?" });
   for (const r of seeded) await expect(stop.getByText(r.name)).toBeVisible();
   await stop.getByRole("button", { name: "Stop selected", exact: true }).click();
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => seeded.some((s) => s.id === r.id) && r.manualOff).length).toBe(2);
   await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Operation running: Stopping");
 
@@ -329,7 +330,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const off = all.find((r) => r.id === "demoghbuild2aaaf")!;
   await pick([off]);
   await bulk("Start selected", "Start 1 runner?");
-  await expect(page.getByText("1 runner: request sent.")).toBeVisible();
+  await expect(notice(page, "1 runner: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).find((r) => r.id === off.id)?.manualOff).toBe(false);
 
   // Force-stop needs a step-up: two of the runners the deploy tests created.
@@ -338,7 +339,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(forced);
   await bulk("Force-stop selected", "Force-stop 2 runners?");
   await confirmStepUp(page);
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => forced.some((f) => f.id === r.id) && r.manualOff).length).toBe(2);
 
   // Remove the others: a step-up, then they are being removed.
@@ -346,6 +347,6 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(removed);
   await bulk("Remove selected", `Remove ${removed.length} runners?`);
   await confirmStepUp(page);
-  await expect(page.getByText(`${removed.length} runners: request sent.`)).toBeVisible();
+  await expect(notice(page, `${removed.length} runners: request sent.`)).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => removed.some((d) => d.id === r.id) && r.desired !== "removed").length).toBe(0);
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine, type Pull } from "./support/firstRun";
 import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-328: one task in two private repositories of a free plan, backend and frontend, where the frontend needs the backend
 // first. Panel and runner are the real binaries with real git; GitHub and Claude Code are fakes (support/firstRun.ts). On the
@@ -125,7 +126,7 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
     return async () => {
       await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
       await button.click();
-      await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+      await expect(notice(page, t("approvals.approved"))).toBeVisible();
     };
   };
   const run = await approve(t("approvals.scope_execute"));

@@ -5,6 +5,7 @@ import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
 import { confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-282, the epic's main scenario: from an empty panel to the pull request of the first task, only with what the guide
 // shows. Panel and runner are the real binaries; GitHub and Claude Code are fakes (support/firstRun.ts). EN confirms the
@@ -150,7 +151,7 @@ for (const lang of ["en", "ru"] as const) {
     await approve.waitFor();
     await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
     await approve.click();
-    await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+    await expect(notice(page, t("approvals.approved"))).toBeVisible();
     await page.goto(`${panel.url}/setup`);
     await expect(page.getByRole("heading", { level: 1, name: t("setupGuide.allSetTitle") })).toBeVisible({ timeout: 120_000 });
     await expect(main.getByRole("link", { name: t("setupGuide.openPullRequest") })).toHaveAttribute("href", "https://github.com/acme/online-shop/pull/1");

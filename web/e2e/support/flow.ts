@@ -25,3 +25,11 @@ export async function signIn(page: Page) {
     session = await page.context().cookies();
   }
 }
+
+/**
+ * A notice by its text. Radix keeps a visually hidden copy of each one for screen readers beside the list (KIN-447), so
+ * a page-wide getByText finds it twice (strict mode violation, KIN-464); this stays inside the list on screen.
+ */
+export function notice(page: Page, text: string | RegExp) {
+  return page.locator("ol.notices").getByText(text);
+}

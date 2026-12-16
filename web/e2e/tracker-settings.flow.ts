@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_PASSWORD } from "./support/demo";
-import { signIn } from "./support/flow";
+import { notice, signIn } from "./support/flow";
 import { confirmStepUps } from "./support/stepUp";
 
 // KIN-248: the Tracker tab on a real server (playwright.demo.config.ts): a new project starts on the built-in board;
@@ -47,7 +47,7 @@ test("a project's tracker: default board, columns, switching the source of tasks
   await row("QA").getByLabel("WIP limit").fill("2");
   await expect(page.getByRole("button", { name: "Switch to YouTrack" })).toBeDisabled();
   await page.getByRole("button", { name: "Save board settings" }).click();
-  await expect(page.getByText("Board settings saved.")).toBeVisible();
+  await expect(notice(page, "Board settings saved.")).toBeVisible();
   const saved = await tracker(page, id);
   expect(saved.columns.map((c) => c.name)).toEqual(["To do", "Review", "In progress", "Blocked", "Done", "QA"]);
   expect(saved.columns.at(-1)).toMatchObject({ category: "review", wipLimit: 2 });

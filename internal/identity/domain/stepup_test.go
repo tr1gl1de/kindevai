@@ -12,13 +12,13 @@ import (
 
 func TestNewStepUpScope(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []string{"terminal:r1", "terminal:Runner_01.a-b", "secrets:all"} {
+	for _, ok := range []string{"terminal:r1", "terminal:Runner_01.a-b", "autonomy:p1"} {
 		if _, err := domain.NewStepUpScope(ok); err != nil {
 			t.Errorf("NewStepUpScope(%q) = %v, want ok", ok, err)
 		}
 	}
 	for _, bad := range []string{"", "terminal", "terminal:", ":r1", "Terminal:r1", "terminal:r 1", "terminal:r1\n",
-		"terminal:" + strings.Repeat("a", 129), "a:b:c"} {
+		"terminal:" + strings.Repeat("a", 129), "a:b:c", "secrets:all"} {
 		if _, err := domain.NewStepUpScope(bad); !errors.Is(err, domain.ErrStepUpScope) {
 			t.Errorf("NewStepUpScope(%q) = %v, want ErrStepUpScope", bad, err)
 		}

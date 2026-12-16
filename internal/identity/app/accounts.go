@@ -54,6 +54,9 @@ type AccountsService struct {
 	NewID    func() string
 	// StepUp confirms a first password on a passwordless account (KIN-170); nil refuses it (fail closed).
 	StepUp StepUpConsumer
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when the password changes or is
+	// removed (KIN-440: a reusable grant must not outlive the credentials that earned it).
+	GrantRevoker StepUpRevoker
 	// Guard keeps a sign-in method when the password is removed (KIN-151); nil counts the password alone, so
 	// removal fails closed.
 	Guard *SignInGuard
@@ -251,6 +254,17 @@ func (s *AccountsService) setFirstPassword(ctx context.Context, actor auth.Princ
 	})
 }
 
+// revokeGrants drops the user's step-up grants and challenges, the kept session's included (KIN-440).
+func (s *AccountsService) revokeGrants(ctx context.Context, userID string) error {
+	if s.GrantRevoker == nil {
+		return nil
+	}
+	if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+		return fmt.Errorf("revoking step-up grants: %w", err)
+	}
+	return nil
+}
+
 // storePassword saves hash, ends the user's other sessions and audits the change with how it was authorised.
 func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principal, u domain.User, hash string, keepSession []byte, method string) error {
 	if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
@@ -258,6 +272,9 @@ func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principa
 	}
 	if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
 		return fmt.Errorf("revoking other sessions: %w", err)
+	}
+	if err := s.revokeGrants(ctx, u.ID); err != nil {
+		return err
 	}
 	return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
 		Subject: userSubject(u.ID), Details: map[string]string{"method": method}})
@@ -302,6 +319,9 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		}
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
 			return fmt.Errorf("revoking other sessions: %w", err)
+		}
+		if err := s.revokeGrants(ctx, u.ID); err != nil {
+			return err
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
 			Subject: userSubject(u.ID)})

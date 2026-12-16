@@ -71,6 +71,7 @@ func newPasskeys(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		LoginLimiter: id.Auth.IPLimiter,
 		Logger:       logger,
 	}
+	h.Service.GrantRevoker = sqlite.NewStepUpRepository(inst.DB) // KIN-440: removing a passkey revokes step-up grants
 	id.Methods.Passkeys = h
 	return h
 }

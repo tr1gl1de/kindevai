@@ -219,8 +219,9 @@ func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 			Assertions: passkeys.Ceremony{}, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader},
 		RP: rp, IPLimiter: lim(), LoginLimiter: lim(), TelegramLimiter: lim(), PasskeyLimiter: lim(),
 	}
-	svc.StepUp = stepUp.Service // KIN-171: a step-up grant re-authenticates a passkey registration
-	pk.StepUp = stepUp          // KIN-177: answers step_up_required for a Mini App passkey removal
+	svc.StepUp = stepUp.Service                      // KIN-171: a step-up grant re-authenticates a passkey registration
+	svc.GrantRevoker = sqlite.NewStepUpRepository(d) // KIN-440: a passkey removal revokes the user's grants
+	pk.StepUp = stepUp                               // KIN-177: answers step_up_required for a Mini App passkey removal
 	stepUp.Register(mux)
 	// KIN-176: the sessions list shares this stack (Mini App sessions, step-up).
 	(&SessionsHandler{Service: &app.SessionsService{Sessions: sessions, Users: users, StepUp: stepUp.Service, Tx: tx,
@@ -577,11 +578,20 @@ func TestPasskeyLimitDoesNotUseUpTheStepUpGrant(t *testing.T) {
 		t.Fatalf("step-up = %d", rec.Code)
 	}
 	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 409, "passkey_limit")
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants WHERE used_at IS NULL"); n != 1 {
+		t.Fatalf("unused grants = %d: the grant must still be usable after the refused attempt", n)
+	}
+	// Removing a passkey revokes the user's grants (KIN-440), so the next registration asks for a fresh step-up.
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+e.list(t, alice).Passkeys[0].ID, alice, nil); rec.Code != 204 {
 		t.Fatalf("revoke = %d", rec.Code)
 	}
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
+	if rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password", "scope": app.ScopePasskeyRegister,
+		"password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d", rec.Code)
+	}
 	if id, _ := e.begin(t, alice, map[string]string{}); id == "" {
-		t.Fatal("the grant must still be usable after the refused attempt")
+		t.Fatal("a fresh grant must allow the registration")
 	}
 }
 
@@ -752,5 +762,23 @@ func TestPasskeyRevokeFromMiniAppKeepsGrantWhenGuardRefuses(t *testing.T) {
 	e.guard.refuse = false
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+pk, mini, nil); rec.Code != 204 {
 		t.Fatalf("revoke after refusal = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// KIN-440: removing a passkey revokes the user's step-up grants, including a reusable sensitive one.
+func TestPasskeyRevokeRevokesStepUpGrants(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	pk := e.register(t, alice, "laptop")
+	if rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password",
+		"scope": "autonomy:p1", "password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+pk, alice, nil); rec.Code != 204 {
+		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
+	}
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants WHERE user_id = 'u-alice'"); n != 0 {
+		t.Fatalf("%d grants survived the passkey removal", n)
 	}
 }

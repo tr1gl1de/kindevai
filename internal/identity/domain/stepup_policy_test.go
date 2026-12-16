@@ -1,0 +1,112 @@
+package domain_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/identity/domain"
+)
+
+// Every registered scope action has a known tier and makes a valid scope; an unregistered action does not.
+func TestStepUpRegistryEveryScopeHasTier(t *testing.T) {
+	t.Parallel()
+	actions := domain.StepUpActions()
+	if len(actions) == 0 {
+		t.Fatal("empty registry")
+	}
+	for _, a := range actions {
+		tier, ok := domain.StepUpActionTier(a)
+		if !ok || (tier != domain.TierDangerous && tier != domain.TierSensitive) {
+			t.Errorf("action %q: tier %q, ok %v", a, tier, ok)
+		}
+		sc, err := domain.NewStepUpScope(a + ":x")
+		if err != nil {
+			t.Errorf("action %q does not make a valid scope: %v", a, err)
+			continue
+		}
+		if sc.Tier() != tier {
+			t.Errorf("scope %q tier = %q, want %q", sc, sc.Tier(), tier)
+		}
+	}
+	if _, ok := domain.StepUpActionTier("nope"); ok {
+		t.Error("unregistered action has a tier")
+	}
+	if _, err := domain.NewStepUpScope("nope:x"); !errors.Is(err, domain.ErrStepUpScope) {
+		t.Errorf("unregistered action: %v, want ErrStepUpScope", err)
+	}
+}
+
+// Owner defaults (2026-12-16): the named dangerous actions stay single use, autonomy and approvals are sensitive.
+func TestStepUpRegistryOwnerDefaults(t *testing.T) {
+	t.Parallel()
+	for action, want := range map[string]domain.StepUpTier{
+		"terminal": domain.TierDangerous, "mirrors_prune": domain.TierDangerous, "agent_update": domain.TierDangerous,
+		"review": domain.TierDangerous, "ghrunners_host_socket": domain.TierDangerous,
+		"ghrunners_public_dind": domain.TierDangerous, "ghrunner_public_dind": domain.TierDangerous,
+		"passkey": domain.TierDangerous, "github_app": domain.TierDangerous,
+		"autonomy": domain.TierSensitive, "autonomy_task": domain.TierSensitive, "approval": domain.TierSensitive,
+	} {
+		if got, _ := domain.StepUpActionTier(action); got != want {
+			t.Errorf("%s tier = %q, want %q", action, got, want)
+		}
+	}
+}
+
+func TestStepUpGrantCovers(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	sess, other := []byte("session-a"), []byte("session-b")
+	used := now.Add(time.Minute)
+	sensitive := domain.NewStepUpGrant("g1", sess, "u1", "autonomy:p1", domain.StepUpPasskey, now)
+	dangerous := domain.NewStepUpGrant("g2", sess, "u1", "terminal:r1", domain.StepUpPasskey, now)
+	usedDangerous := dangerous
+	usedDangerous.UsedAt = &used
+	tests := []struct {
+		name  string
+		g     domain.StepUpGrant
+		sess  []byte
+		scope domain.StepUpScope
+		at    time.Duration
+		want  bool
+	}{
+		{"sensitive reused for same scope inside window", sensitive, sess, "autonomy:p1", 4 * time.Minute, true},
+		{"sensitive reused for another sensitive scope", sensitive, sess, "autonomy_task:t9", time.Minute, true},
+		{"sensitive reused for an approval", sensitive, sess, "approval:a1", time.Minute, true},
+		{"sensitive just before the window ends", sensitive, sess, "autonomy:p1", domain.StepUpReuseWindow - time.Nanosecond, true},
+		{"sensitive expires at 5 min", sensitive, sess, "autonomy:p1", domain.StepUpReuseWindow, false},
+		{"sensitive from another session", sensitive, other, "autonomy:p1", time.Minute, false},
+		{"sensitive without a session", sensitive, nil, "autonomy:p1", time.Minute, false},
+		{"sensitive never opens a dangerous scope", sensitive, sess, "terminal:r1", time.Minute, false},
+		{"dangerous never opens a sensitive scope", dangerous, sess, "autonomy:p1", time.Minute, false},
+		{"dangerous exact scope", dangerous, sess, "terminal:r1", time.Minute, true},
+		{"dangerous other target", dangerous, sess, "terminal:r2", time.Minute, false},
+		{"dangerous other action", dangerous, sess, "mirrors_prune:r1", time.Minute, false},
+		{"dangerous used", usedDangerous, sess, "terminal:r1", 2 * time.Minute, false},
+		{"dangerous from another session", dangerous, other, "terminal:r1", time.Minute, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.g.Covers(tc.sess, tc.scope, now.Add(tc.at)); got != tc.want {
+				t.Fatalf("Covers = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if sensitive.SingleUse() || !dangerous.SingleUse() {
+		t.Fatal("sensitive grants are reusable, dangerous ones single use")
+	}
+}
+
+func TestGrantsCoveringOrdersByExpiry(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	sess := []byte("s")
+	late := domain.NewStepUpGrant("late", sess, "u1", "terminal:r1", domain.StepUpPassword, now.Add(time.Minute))
+	early := domain.NewStepUpGrant("early", sess, "u1", "terminal:r1", domain.StepUpPassword, now)
+	other := domain.NewStepUpGrant("other", sess, "u1", "terminal:r2", domain.StepUpPassword, now)
+	got := domain.GrantsCovering([]domain.StepUpGrant{late, other, early}, sess, "terminal:r1", now.Add(2*time.Minute))
+	if len(got) != 2 || got[0].ID != "early" || got[1].ID != "late" {
+		t.Fatalf("GrantsCovering = %v", got)
+	}
+}

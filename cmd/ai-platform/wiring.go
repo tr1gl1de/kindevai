@@ -164,6 +164,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			Now:      time.Now,
 			NewID:    rand.Text,
 			Guard:    signInGuard(inst.DB), // KIN-151: the password is removed only while another method remains
+			// KIN-440: a password change or removal revokes the user's step-up grants.
+			GrantRevoker: sqlite.NewStepUpRepository(inst.DB),
 		},
 		Limiter: perMinute(10),
 		Logger:  logger,

@@ -35,6 +35,8 @@ type StepUpRepository interface {
 	CreateGrant(ctx context.Context, g domain.StepUpGrant) error
 	// ConsumeGrant atomically marks one usable grant of (session, scope) used; false when there is none.
 	ConsumeGrant(ctx context.Context, sessionHash []byte, scope domain.StepUpScope, now time.Time) (bool, error)
+	// SessionGrants lists the session's grants that have not expired at now (KIN-440 sensitive reuse).
+	SessionGrants(ctx context.Context, sessionHash []byte, now time.Time) ([]domain.StepUpGrant, error)
 	CreateChallenge(ctx context.Context, c domain.StepUpChallenge) error
 	Challenge(ctx context.Context, id string) (domain.StepUpChallenge, error) // domain.ErrNotFound
 	// SaveDecision stores a decided challenge; domain.ErrStepUpChallengeClosed if it was decided already.
@@ -54,8 +56,9 @@ type StepUpNotifier interface {
 	AskConfirmation(ctx context.Context, key string, chatID int64, p domain.StepUpPrompt, confirmData, denyData string) error
 }
 
-// StepUpService implements step-up confirmation of dangerous actions: a passkey assertion (stepup_passkey.go),
-// password re-entry or a Telegram button, each one turning into a single-use grant bound to the session and an action scope.
+// StepUpService implements step-up confirmation of dangerous and sensitive actions: a passkey assertion
+// (stepup_passkey.go), password re-entry or a Telegram button, each one turning into a grant bound to the session and
+// an action scope — single use for a dangerous scope, reusable for 5 minutes for a sensitive one (KIN-440).
 type StepUpService struct {
 	Repo      StepUpRepository
 	Users     UserRepository
@@ -333,7 +336,9 @@ func (s *StepUpService) HandleTelegramCallback(ctx context.Context, from int64, 
 	})
 }
 
-// Consume uses the session's grant for scope (single use); domain.ErrStepUpRequired when there is none.
+// Consume uses the session's grant for scope; domain.ErrStepUpRequired when there is none (KIN-440 policy):
+//   - dangerous scope: a grant for exactly that scope, used up atomically (single use, concurrent requests race for it);
+//   - sensitive scope: any unexpired sensitive grant of the session, left reusable until it expires (5 min).
 func (s *StepUpService) Consume(ctx context.Context, sessionHash []byte, scope string) error {
 	sc, err := domain.NewStepUpScope(scope)
 	if err != nil {
@@ -342,7 +347,18 @@ func (s *StepUpService) Consume(ctx context.Context, sessionHash []byte, scope s
 	if len(sessionHash) == 0 {
 		return domain.ErrStepUpRequired
 	}
-	ok, err := s.Repo.ConsumeGrant(ctx, sessionHash, sc, s.Now())
+	now := s.Now()
+	if sc.Tier() == domain.TierSensitive {
+		grants, err := s.Repo.SessionGrants(ctx, sessionHash, now)
+		if err != nil {
+			return err
+		}
+		if len(domain.GrantsCovering(grants, sessionHash, sc, now)) == 0 {
+			return domain.ErrStepUpRequired
+		}
+		return nil
+	}
+	ok, err := s.Repo.ConsumeGrant(ctx, sessionHash, sc, now)
 	if err != nil {
 		return err
 	}

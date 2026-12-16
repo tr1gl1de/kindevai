@@ -44,6 +44,46 @@ func (r *StepUpRepository) ConsumeGrant(ctx context.Context, sessionHash []byte,
 	return n == 1, nil
 }
 
+// SessionGrants returns the grants of the session sessionHash that have not expired at now, used or not; the
+// domain decides which of them cover an action (KIN-440 sensitive reuse window).
+func (r *StepUpRepository) SessionGrants(ctx context.Context, sessionHash []byte, now time.Time) ([]domain.StepUpGrant, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT id, session_hash, user_id, scope, method, created_at,
+		expires_at, used_at FROM step_up_grants WHERE session_hash = ? AND expires_at > ? ORDER BY expires_at, id`,
+		sessionHash, ts(now))
+	if err != nil {
+		return nil, fmt.Errorf("listing step-up grants: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []domain.StepUpGrant
+	for rows.Next() {
+		var g domain.StepUpGrant
+		var scope, method, created, expires string
+		var used sql.NullString
+		if err := rows.Scan(&g.ID, &g.SessionHash, &g.UserID, &scope, &method, &created, &expires, &used); err != nil {
+			return nil, fmt.Errorf("reading step-up grant: %w", err)
+		}
+		g.Scope, g.Method = domain.StepUpScope(scope), domain.StepUpMethod(method)
+		if g.CreatedAt, err = parseTS(created); err != nil {
+			return nil, fmt.Errorf("reading step-up grant: %w", err)
+		}
+		if g.ExpiresAt, err = parseTS(expires); err != nil {
+			return nil, fmt.Errorf("reading step-up grant: %w", err)
+		}
+		if used.Valid {
+			t, err := parseTS(used.String)
+			if err != nil {
+				return nil, fmt.Errorf("reading step-up grant: %w", err)
+			}
+			g.UsedAt = &t
+		}
+		out = append(out, g)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing step-up grants: %w", err)
+	}
+	return out, nil
+}
+
 // CreateChallenge stores a pending Telegram challenge.
 func (r *StepUpRepository) CreateChallenge(ctx context.Context, c domain.StepUpChallenge) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO step_up_challenges(id, session_hash, user_id, scope,

@@ -97,6 +97,9 @@ type PasskeyService struct {
 	Rand   io.Reader
 	NewID  func() string
 	Logger *slog.Logger // optional
+
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when a passkey is removed (KIN-440).
+	GrantRevoker StepUpRevoker
 }
 
 // Registration is what BeginRegistration hands the browser: the opaque challenge id and creation options.
@@ -284,6 +287,11 @@ func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash 
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {
 			return err
+		}
+		if s.GrantRevoker != nil {
+			if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+				return fmt.Errorf("revoking step-up grants: %w", err)
+			}
 		}
 		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRevoked, p, nil))
 	})

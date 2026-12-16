@@ -14,10 +14,10 @@ import (
 func TestAssignBodyCarriesTheCLIRun(t *testing.T) {
 	t.Parallel()
 	a := workflowapp.Assignment{StepID: "s1", StepKey: "api", Fence: 2, Agent: "claude", Model: "sonnet", Role: "implementer",
-		Prompt: "# Task", BranchHead: "abc123"}
+		Prompt: "# Task", BranchHead: "abc123", CommitMessage: "KIN-7: Build the form"}
 	got := assignBody(a)
 	if got.Adapter != protocol.AdapterClaude || got.Scenario != "" || got.Model != "sonnet" || got.Role != "implementer" ||
-		got.Prompt != "# Task" || got.BranchHead != "abc123" { // KIN-106: a CI fix round continues the published branch
+		got.Prompt != "# Task" || got.BranchHead != "abc123" || got.CommitMessage != "KIN-7: Build the form" { // KIN-438 // KIN-106: a CI fix round continues the published branch
 		t.Fatalf("assign %+v", got)
 	}
 	for _, agent := range []string{"", "mock"} {

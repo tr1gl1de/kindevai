@@ -18,8 +18,17 @@ import (
 // Handler serves the maintenance API.
 type Handler struct {
 	Service *app.Service
-	Logger  *slog.Logger
+	// StepUp guards lifting maintenance mode (KIN-452); nil: lifting is refused, switching it on still works.
+	StepUp StepUpFunc
+	Logger *slog.Logger
 }
+
+// StepUpFunc guards a handler with a fresh step-up for the request's scope (identity's RequireStepUp).
+type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.Handler
+
+// LiftScope is the step-up scope of switching maintenance mode off (KIN-452). Switching it on is a brake and never
+// asks: during an incident the Owner must be able to pause changes at once, while lifting the pause is a loosening.
+const LiftScope = "maintenance:off"
 
 // StatusView is the response of GET/PUT /api/maintenance.
 type StatusView struct {
@@ -37,7 +46,7 @@ type SetRequest struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/maintenance", h.get)
 	mux.HandleFunc("PUT /api/maintenance", h.put)
 }
@@ -81,12 +90,24 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	st, err := h.Service.Set(r.Context(), p, req.Enabled, req.Reason)
-	if err != nil {
-		h.fail(w, err)
-		return
+	set := func(w http.ResponseWriter, r *http.Request) {
+		st, err := h.Service.Set(r.Context(), p, req.Enabled, req.Reason)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, view(st))
 	}
-	httpx.WriteJSON(w, http.StatusOK, view(st))
+	switch {
+	case req.Enabled || !h.Service.Mode().Enabled: // switching on, or off while already off: nothing loosens
+		set(w, r)
+	case !p.Owner: // refused before any prompt
+		h.fail(w, domain.ErrForbidden)
+	case h.StepUp == nil:
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+	default:
+		h.StepUp(func(*http.Request) string { return LiftScope }, http.HandlerFunc(set)).ServeHTTP(w, r)
+	}
 }
 
 func (h *Handler) fail(w http.ResponseWriter, err error) {

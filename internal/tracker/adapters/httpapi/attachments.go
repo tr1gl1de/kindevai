@@ -12,7 +12,7 @@ import (
 // Card attachments (KIN-250): list, upload (multipart, one part "file", streamed), download (attachment, inline
 // only for raster images, nosniff, sandbox CSP), delete.
 
-func (h *Handler) registerAttachments(mux *http.ServeMux) {
+func (h *Handler) registerAttachments(mux httpx.Router) {
 	mux.HandleFunc("GET /api/issues/{key}/attachments", h.attachments)
 	mux.HandleFunc("POST /api/issues/{key}/attachments", h.write(h.uploadAttachment))
 	mux.HandleFunc("GET /api/issues/{key}/attachments/{id}", h.downloadAttachment)

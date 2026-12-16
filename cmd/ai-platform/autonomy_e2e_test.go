@@ -171,7 +171,7 @@ func TestAcceptanceMainPresetOpensThePullRequestIntoMain(t *testing.T) {
 func TestAcceptanceAutonomyDoesNotLiftTheIPv4Check(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
-	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, MergeWithoutCI: true})
+	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true})
 	confirmed := func(v bool) {
 		e.pool.mu.Lock()
 		defer e.pool.mu.Unlock()

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -54,9 +55,26 @@ type AccountsService struct {
 	NewID    func() string
 	// StepUp confirms a first password on a passwordless account (KIN-170); nil refuses it (fail closed).
 	StepUp StepUpConsumer
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when the password changes or is
+	// removed (KIN-440: a reusable grant must not outlive the credentials that earned it).
+	GrantRevoker StepUpRevoker
 	// Guard keeps a sign-in method when the password is removed (KIN-151); nil counts the password alone, so
 	// removal fails closed.
 	Guard *SignInGuard
+}
+
+// CheckOwner refuses everyone but the Owner. Handlers call it before a step-up (KIN-441), so a user who may not
+// act at all gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
+// CheckAccountChange refuses a change of account userID before a step-up (KIN-441): anyone but the Owner, and an
+// unknown account (domain.ErrNotFound).
+func (s *AccountsService) CheckAccountChange(ctx context.Context, actor auth.Principal, userID string) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Accounts.ByID(ctx, userID)
+	return err
 }
 
 func ownerOnly(p auth.Principal) error {
@@ -66,19 +84,34 @@ func ownerOnly(p auth.Principal) error {
 	return nil
 }
 
-// CreateUser adds an account with a server-generated temporary password, returned once for the Owner to hand over.
-func (s *AccountsService) CreateUser(ctx context.Context, actor auth.Principal, login string) (domain.User, string, error) {
+// CheckCreateUser refuses creating an account before a step-up (KIN-441): not the Owner, an invalid login, a login
+// already taken (domain.ErrLoginTaken). It creates nothing.
+func (s *AccountsService) CheckCreateUser(ctx context.Context, actor auth.Principal, login string) error {
+	_, err := s.newLogin(ctx, actor, login)
+	return err
+}
+
+func (s *AccountsService) newLogin(ctx context.Context, actor auth.Principal, login string) (domain.Login, error) {
 	if err := ownerOnly(actor); err != nil {
-		return domain.User{}, "", err
+		return "", err
 	}
 	l, err := domain.NewLogin(login)
 	if err != nil {
-		return domain.User{}, "", err
+		return "", err
 	}
 	if _, err := s.Accounts.ByLogin(ctx, l); err == nil {
-		return domain.User{}, "", domain.ErrLoginTaken
+		return "", domain.ErrLoginTaken
 	} else if !errors.Is(err, domain.ErrNotFound) {
-		return domain.User{}, "", fmt.Errorf("checking login: %w", err)
+		return "", fmt.Errorf("checking login: %w", err)
+	}
+	return l, nil
+}
+
+// CreateUser adds an account with a server-generated temporary password, returned once for the Owner to hand over.
+func (s *AccountsService) CreateUser(ctx context.Context, actor auth.Principal, login string) (domain.User, string, error) {
+	l, err := s.newLogin(ctx, actor, login)
+	if err != nil {
+		return domain.User{}, "", err
 	}
 	temp, hash, err := s.temporary(ctx)
 	if err != nil {
@@ -251,6 +284,17 @@ func (s *AccountsService) setFirstPassword(ctx context.Context, actor auth.Princ
 	})
 }
 
+// revokeGrants drops the user's step-up grants and challenges, the kept session's included (KIN-440).
+func (s *AccountsService) revokeGrants(ctx context.Context, userID string) error {
+	if s.GrantRevoker == nil {
+		return nil
+	}
+	if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+		return fmt.Errorf("revoking step-up grants: %w", err)
+	}
+	return nil
+}
+
 // storePassword saves hash, ends the user's other sessions and audits the change with how it was authorised.
 func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principal, u domain.User, hash string, keepSession []byte, method string) error {
 	if err := s.Accounts.SetPassword(ctx, u.ID, hash, false); err != nil {
@@ -259,12 +303,16 @@ func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principa
 	if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
 		return fmt.Errorf("revoking other sessions: %w", err)
 	}
+	if err := s.revokeGrants(ctx, u.ID); err != nil {
+		return err
+	}
 	return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordChanged,
 		Subject: userSubject(u.ID), Details: map[string]string{"method": method}})
 }
 
 // RemovePassword makes the actor's account passwordless after they prove the current password (KIN-151). It is
-// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains. Other sessions
+// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains, and with
+// domain.ErrPasskeyOnlyNeedsTwo when only passkeys would remain and there are fewer than two (KIN-443). Other sessions
 // end; the caller's (keepSession) stays signed in.
 func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Principal, current string, keepSession []byte) error {
 	u, err := s.Accounts.ByID(ctx, actor.UserID)
@@ -294,7 +342,11 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		if cur.PasswordHash != u.PasswordHash {
 			return domain.ErrInvalidCredentials
 		}
-		if err := guard.CheckRemoval(ctx, u.ID, domain.MethodPassword); err != nil {
+		m, err := guard.Methods(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if err := m.CanRemove(domain.MethodPassword); err != nil {
 			return err
 		}
 		if err := s.Accounts.SetPassword(ctx, u.ID, "", false); err != nil {
@@ -303,7 +355,18 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		if err := s.Sessions.DeleteByUser(ctx, u.ID, keepSession); err != nil {
 			return fmt.Errorf("revoking other sessions: %w", err)
 		}
-		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
-			Subject: userSubject(u.ID)})
+		if err := s.revokeGrants(ctx, u.ID); err != nil {
+			return err
+		}
+		if err := record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
+			Subject: userSubject(u.ID)}); err != nil {
+			return err
+		}
+		if m.Password = false; !m.PasskeyOnly() {
+			return nil
+		}
+		// KIN-443: the user opted into passkey-only sign-in (the guard made sure they keep two or more).
+		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindPasskeyOnlyEnabled,
+			Subject: userSubject(u.ID), Details: map[string]string{"passkeys": strconv.Itoa(m.Passkeys)}})
 	})
 }

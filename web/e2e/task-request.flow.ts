@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-368: what a person writes and attaches is what the planner and the implementer get, for a task without a card (a project
 // with tasks from YouTrack), for one with a card and for a card of the board. Panel and runner are the real binaries; GitHub
@@ -65,9 +66,10 @@ interface Detail {
 }
 
 test("the planner and the implementer get what the person wrote and attached", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(300_000);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
-    const res = await page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+    const res = await fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
     return (res.status() === 204 ? undefined : await res.json()) as T;
   };
@@ -92,8 +94,12 @@ test("the planner and the implementer get what the person wrote and attached", a
   machine.install(panel.url, token);
   const [runner] = await until("the machine asks to be approved", () => call<{ id: string }[]>("GET", "/api/runners"), (rs) => rs.length === 1);
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   /** The task's planner and implementer saw the text and the file, as untrusted data outside the repository. */

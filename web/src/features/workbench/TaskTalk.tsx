@@ -1,19 +1,18 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TaskDetail } from "../../api/types";
-import { Button } from "../../ui/Button";
-import { TextAreaField } from "../../ui/Field";
+import { Composer } from "../../ui/Composer";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { Icon } from "../../ui/Icon";
-import { agentIcon } from "../../ui/icons";
+import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
+import { newRequestKey } from "../request/requestKey";
 import { useAgentNotes, usePostAgentNote } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
@@ -62,11 +61,11 @@ interface Said {
   foot?: string;
 }
 
-
 /**
  * Everything said about the task once the plan is fixed (KIN-399), oldest first: the plan chat, the messages to the agent
  * with when it read them, and each step's report as the agent's own line; what the agent thinks now while it works; the
- * field to write to it. People's and agents' words are text only.
+ * field to write to it. KIN-430: on the shared chat parts (KIN-429), as the task chat and the plan chat — the list
+ * scrolls inside the column, the composer at its bottom (Enter sends). People's and agents' words are text only.
  */
 function History({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
@@ -95,72 +94,79 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
     if (s.report && done) said.push({ key: `report-${s.id}`, at: done.finishedAt ?? done.startedAt, who: "agent", label: t("workbench.talkStepDone", { step: s.title }), text: s.report });
   }
   // Every line without code (owner, 15.12.2026), in time order; a line without a time goes first, ties keep their order.
-  const shown = said
+  const shown: ChatMessage[] = said
     .map((x, i) => ({ ...x, text: plainText(x.text, hidden), i, ms: Date.parse(x.at) || 0 }))
     .filter((x) => x.text !== "")
-    .sort((x, y) => x.ms - y.ms || x.i - y.i);
+    .sort((x, y) => x.ms - y.ms || x.i - y.i)
+    .map((x) => {
+      const name = x.who === "agent" ? undefined : x.who === "you" ? t("workbench.noteYou") : t("workbench.noteSomeone");
+      return {
+        id: x.key,
+        author: x.who === "agent" ? "agent" : "user",
+        authorName: name,
+        text: x.text,
+        meta: <>{x.label ?? name} · <RelativeTime iso={x.at} /></>,
+        // Words without code are text, never Markdown.
+        body: x.who === "agent" ? <p className="wb-note-text">{x.text}</p> : undefined,
+        under: x.foot && <p className="small muted">{x.foot}</p>,
+      } satisfies ChatMessage;
+    });
+  const nothingSaid = shown.length === 0;
+  // The agent's current turn: what it works on and what it thinks, together, as the last line of the talk.
+  for (const { s, a } of running) {
+    shown.push({
+      id: `turn-${s.id}/${a.fence}`,
+      author: "agent",
+      text: t("workbench.talkWorkingOn", { step: s.title }),
+      body: <p>{t("workbench.talkWorkingOn", { step: s.title })}</p>,
+      streaming: true,
+      activity: <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />,
+    });
+  }
   const loading = (!!d.revision && chat.isPending) || notes.isPending;
   const failed = [chat, notes].find((q) => q.isError && !q.data);
   return (
-    <>
-      {loading && shown.length === 0 ? (
+    <div className="chat-column wb-talk-chat">
+      {loading && nothingSaid ? (
         <Skeleton />
-      ) : shown.length === 0 ? (
-        <p className="muted">{t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")}</p>
-      ) : (
-        <ol className="plain-list stack wb-history" aria-label={t("workbench.talkHistory")}>
-          {shown.map((x) => (
-            <li key={x.key} className="card wb-said" data-who={x.who}>
-              <p className="muted small">
-                {x.who === "agent" ? x.label : x.who === "you" ? t("workbench.noteYou") : t("workbench.noteSomeone")} · <RelativeTime iso={x.at} />
-              </p>
-              <p className="wb-note-text">{x.text}</p>
-              {x.foot && <p className="small">{x.foot}</p>}
-            </li>
-          ))}
-        </ol>
-      )}
+      ) : nothingSaid && <p className="muted">{t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")}</p>}
+      {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
-      {/* The agent's current turn: what it works on and what it thinks, together, as the last line of the talk. */}
-      {running.map(({ s, a }) => (
-        <div key={`${s.id}/${a.fence}`} className="card wb-said wb-turn" data-who="agent">
-          <p className="line">
-            <Icon of={agentIcon} size={16} />
-            <span>{t("workbench.talkWorkingOn", { step: s.title })}</span>
-          </p>
-          <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
-        </div>
-      ))}
-      {notes.data?.canWrite && <NoteForm taskId={d.task.id} max={notes.data.maxMessageChars} />}
-    </>
+      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} max={notes.data.maxMessageChars} />}
+    </div>
   );
 }
 
-function NoteForm({ taskId, max }: { taskId: string; max: number }) {
+/** The field to write to the agent while it works: it reads the message at the start of its next attempt (KIN-398). */
+function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
   const { t } = useTranslation();
   const post = usePostAgentNote(taskId);
   const [text, setText] = useState("");
-  const [wrong, setWrong] = useState<string | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
-  const id = useId();
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const value = text.trim();
-    if (!value) {
-      setWrong(t("workbench.noteEmpty"));
-      document.getElementById(id)?.focus();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Set at once, before React shows the request as pending: a second Enter sends nothing more.
+  const busy = useRef(false);
+  // One request key per draft (KIN-397): the same while the same text is tried again, new after a success or a change.
+  const draftKey = useRef<{ text: string; key: string } | null>(null);
+  const send = (value: string) => {
+    if (busy.current || post.isPending) return;
+    const wrong = !value ? t("workbench.noteEmpty") : [...value].length > max ? t("workbench.noteTooLong", { max }) : undefined; // characters, as the server counts
+    setFailed(wrong);
+    if (wrong) {
+      box.current?.focus();
       return;
     }
-    if ([...value].length > max) { // characters, as the server counts
-      setWrong(t("workbench.noteTooLong", { max }));
-      document.getElementById(id)?.focus();
-      return;
-    }
-    setWrong(undefined);
-    setFailed(undefined);
-    post.mutate(value, {
-      onSuccess: () => setText(""),
+    if (draftKey.current?.text !== value) draftKey.current = { text: value, key: newRequestKey() };
+    busy.current = true;
+    post.mutate({ text: value, requestKey: draftKey.current.key }, {
+      onSuccess: () => {
+        busy.current = false;
+        draftKey.current = null;
+        // Only the text that went is cleared: words typed while it was on its way stay.
+        setText((now) => (now.trim() === value ? "" : now));
+      },
       onError: (err) => {
+        busy.current = false;
         const limit = limitHit(err);
         setFailed(limit ? t(`planDiscussion.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
           : errorMessage(t, err));
@@ -168,18 +174,10 @@ function NoteForm({ taskId, max }: { taskId: string; max: number }) {
     });
   };
   return (
-    <form className="stack" onSubmit={submit} noValidate>
-      <TextAreaField id={id} label={t("workbench.noteLabel")} hint={t("workbench.noteHint", { max })} error={wrong} value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          if (wrong) setWrong(undefined);
-        }} rows={3} />
+    <>
       <FormAlert message={failed} />
-      <div className="actions">
-        <Button type="submit" loading={post.isPending} loadingText={t("workbench.noteSending")}>
-          {t("workbench.noteSend")}
-        </Button>
-      </div>
-    </form>
+      <Composer ref={box} label={t("workbench.noteLabel")} placeholder={t("workbench.notePlaceholder")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
+        onSend={send} sending={post.isPending} sendEmpty quiet />
+    </>
   );
 }

@@ -1,14 +1,14 @@
 /* Cards and lists */
 .cards {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--stack-gap);
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-16);
+  padding: var(--card-pad);
 }
 /* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
 @media (hover: hover) {
@@ -116,7 +116,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0 var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
@@ -147,8 +147,22 @@
 }
 .project-link {
   font-weight: 600;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   display: inline-flex;
   align-items: center;
   flex: 1;
+}
+
+/* KIN-433: opt-in. A card inside a card (level 3 discussion: an earlier revision) says so with `card-section` and, in compact density only (the same gate as the
+   KIN-431 tokens: mouse and keyboard, never the Mini App), becomes a section of its parent: a divider, no second frame, no
+   lift. A tone (warn) keeps its own surface. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .card .card.card-section:not(.warn) {
+    background: transparent;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    padding: var(--stack-gap) 0 0;
+    transform: none;
+    box-shadow: none;
+  }
 }

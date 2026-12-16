@@ -17,6 +17,19 @@
     "input": "{\"file_path\":\"/work/a.go\",\"old_string\":\"a\",\"new_string\":\"b\"}"
   },
   {
+    "kind": "usage",
+    "session": "6e7f0a1b-2c3d-4e5f-8a9b-0c1d2e3f4a5b",
+    "usage": {
+      "inputTokens": 10,
+      "outputTokens": 20,
+      "cacheReadTokens": 100,
+      "cacheWriteTokens": 5,
+      "costUsd": 0,
+      "turns": 0,
+      "durationMs": 0
+    }
+  },
+  {
     "kind": "retrying",
     "session": "6e7f0a1b-2c3d-4e5f-8a9b-0c1d2e3f4a5b",
     "text": "overloaded"

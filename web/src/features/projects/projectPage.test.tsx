@@ -62,6 +62,7 @@ function setup(me: Me = owner, project: Project = web) {
         columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),
     ),
     http.get("/api/projects/p1/agents", () => json({ agents: [], bindings: [] })),
+    http.get("/api/projects/p1/agent-settings", () => json({ canApprove: true, repositories: [], runners: [] })), // KIN-425
   );
   return { queried: () => queried };
 }
@@ -111,7 +112,7 @@ describe("project page (KIN-160)", () => {
       ),
       http.get("/api/projects/p1/autonomy", () =>
         json({
-          project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
+          project: { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
           repositories: [], pause: { by: "owner", at: "2026-12-12T10:00:00Z" }, exposures: [], canEdit: true,
         }),
       ),

@@ -496,6 +496,26 @@ func (b *Boards) issue(ctx context.Context, actor auth.Principal, projectID, iss
 	return o, i, err
 }
 
+// CheckSetAccess answers SetAccess's refusals without changing anything and reports whether it would open the board
+// to the project's members (KIN-452: only a loosening asks for a step-up).
+func (b *Boards) CheckSetAccess(ctx context.Context, actor auth.Principal, projectID, access string) (bool, error) {
+	if err := ownerOnly(actor); err != nil {
+		return false, err
+	}
+	if access == "" {
+		return false, &domain.ValidationError{Field: "boardAccess", Code: "required"}
+	}
+	link, err := b.Store.Binding(ctx, projectID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, domain.ErrNotBound
+	}
+	if err != nil {
+		return false, err
+	}
+	l, err := b.Integrations.CheckBindYouTrackProject(ctx, actor, projectID, link.ShortName, access)
+	return l != BindNothing, err
+}
+
 // SetAccess says who sees the project's YouTrack issues (Owner only).
 func (b *Boards) SetAccess(ctx context.Context, actor auth.Principal, projectID, access string) (domain.BoardAccess, error) {
 	if err := ownerOnly(actor); err != nil {

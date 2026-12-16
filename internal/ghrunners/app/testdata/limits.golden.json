@@ -1,0 +1,60 @@
+{
+  "policy": {
+    "percentMin": 0,
+    "percentMax": 100,
+    "secondsMin": 0,
+    "secondsMax": 86400,
+    "checkIntervalMinWhenEnabled": 1,
+    "bytesMin": 0,
+    "bytesMax": 1125899906842624,
+    "budgetCpuMillisMax": 1024000,
+    "budgetMemoryBytesMinWhenSet": 536870912,
+    "budgetMemoryBytesMax": 1125899906842624
+  },
+  "runner": {
+    "cpuMillisMin": 1,
+    "cpuMillisMax": 1024000,
+    "memoryBytesMin": 536870912,
+    "memoryBytesMax": 1125899906842624,
+    "swapBytesMin": 0,
+    "swapBytesMax": 1125899906842624,
+    "priorityMin": 0,
+    "priorityMax": 100,
+    "drainTimeoutSecMin": 0,
+    "drainTimeoutSecMax": 86400,
+    "deployCountMin": 1,
+    "deployCountMax": 16,
+    "defaultCpuMillis": 2000,
+    "defaultMemoryBytes": 4294967296,
+    "defaultPriority": 50
+  },
+  "defaultPolicy": {
+    "enabled": true,
+    "checkIntervalSec": 15,
+    "suspend": {
+      "cpuAbovePercent": 85,
+      "memoryAvailableBelowPercent": 20,
+      "minAvailableMemoryBytes": 1073741824,
+      "psiMemorySomeAvg60": 20,
+      "psiIoFullAvg60": 30,
+      "sustainedSec": 120
+    },
+    "critical": {
+      "memoryAvailableBelowPercent": 5,
+      "minAvailableMemoryBytes": 268435456,
+      "forceStop": false
+    },
+    "recovery": {
+      "cpuBelowPercent": 50,
+      "memoryAvailableAbovePercent": 30,
+      "sustainedSec": 300,
+      "startupIntervalSec": 60
+    },
+    "disk": {
+      "minFreeBytes": 10737418240
+    },
+    "cooldownSec": 60,
+    "autoSuspend": true,
+    "autoResume": true
+  }
+}

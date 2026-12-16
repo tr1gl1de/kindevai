@@ -243,12 +243,17 @@ type Service struct {
 	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
 	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
 	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
-	Thinking    LiveThinking
-	Tx          TxRunner
-	Now         func() time.Time
-	NewID       func() string
-	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
-	MaxAttempts int           // DefaultMaxAttempts when zero
+	Thinking LiveThinking
+	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.
+	Answers LiveAnswers
+	// AgentSettingsSeen receives the agent settings an attempt's runner reported, with the step's project and
+	// repository (KIN-425, the agent settings context; called from the runner channel's adapter); nil: not kept.
+	AgentSettingsSeen func(ctx context.Context, projectID, repository, runnerID string, s protocol.AgentSettings)
+	Tx                TxRunner
+	Now               func() time.Time
+	NewID             func() string
+	LeaseTTL          time.Duration // DefaultLeaseTTL when zero
+	MaxAttempts       int           // DefaultMaxAttempts when zero
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
@@ -277,7 +282,9 @@ type Service struct {
 	Discussion DiscussionRepository
 	// AgentNotes stores the person's messages to the agent while a task works (KIN-398); nil turns them off.
 	AgentNotes AgentNoteRepository
-	Audit      AuditLog
+	// Chats stores the task chat (KIN-417; with Discussion for its limits); nil turns it off.
+	Chats TaskChatRepository
+	Audit AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.
@@ -626,7 +633,7 @@ func attemptsEqual(a, b domain.Execution) bool {
 			return false
 		}
 		for j := range x.Attempts {
-			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || a.Report != b.Report ||
+			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
@@ -1165,6 +1172,16 @@ func (s *Service) FinishedSteps(ctx context.Context, stepIDs []string) (map[stri
 	}
 	for _, id := range stepIDs {
 		if known[id] {
+			continue
+		}
+		if _, ok := domain.ChatTurnID(id); ok { // KIN-419
+			at, done, err := s.finishedChatStep(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if known[id] = true; done {
+				out[id] = at
+			}
 			continue
 		}
 		if _, ok := domain.PlanningRunID(id); ok {

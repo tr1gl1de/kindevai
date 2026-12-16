@@ -82,7 +82,7 @@ describe("repository mirrors on the runner page (KIN-168)", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Prune unused mirrors on wsl-box?" });
     await user.click(within(confirm).getByRole("button", { name: "Prune" }));
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Delete unused repository mirrors on machine wsl-box/);
+    expect(stepUp).toHaveAccessibleDescription(/Deleting unused repository mirrors/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(posts).toBe(2));

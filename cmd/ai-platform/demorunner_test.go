@@ -298,6 +298,7 @@ func pendingApproval(t *testing.T, s *httpSession, title, scope string) (demoApp
 }
 
 func approveDemo(s *httpSession, a demoApproval) {
+	s.stepUpPass = demoPassword // KIN-441: an L2/L3 approval needs a step-up
 	s.must(200, "POST", "/api/approvals/"+a.ID+"/approve",
 		`{"planRevision":`+strconv.Itoa(a.PlanRevision)+`,"planHash":"`+a.PlanHash+`","comment":""}`)
 }
@@ -400,5 +401,51 @@ func TestDemoChangedFileStaysInAPlainScopeDirectory(t *testing.T) {
 	}
 	if got := demoChangedFile(workflowapp.Assignment{}); got != "demo/change-notes.md" {
 		t.Errorf("no scope: %s", got)
+	}
+}
+
+// KIN-421: in demo mode the demo runner answers a task chat question like a CLI: it streams a fake answer through the
+// live answer window and completes the turn, so the chat can be shown (and tested end to end) without a real runner.
+func TestDemoRunnerAnswersTheTaskChat(t *testing.T) {
+	t.Parallel()
+	dir := seededDemo(t)
+	marker, err := readDemo(dir)
+	if err != nil || marker == nil || len(marker.Tasks) == 0 {
+		t.Fatalf("marker %+v, %v", marker, err)
+	}
+	base, stop := startServe(t, dir, "--demo-pace", "5ms")
+	defer stop()
+	s := newHTTPSession(t, base)
+	s.must(200, "POST", "/api/auth/login", `{"login":"`+demoLogin+`","password":"`+demoPassword+`"}`)
+	task := marker.Tasks[0]
+	s.must(202, "POST", "/api/tasks/"+task+"/chat/messages", `{"text":"What is left?"}`)
+	deadline := time.Now().Add(e2eWait)
+	for {
+		_, body := s.do("GET", "/api/tasks/"+task+"/chat", "")
+		var c struct {
+			Messages []struct {
+				Role  string `json:"role"`
+				Text  string `json:"text"`
+				Agent string `json:"agent"`
+				Turn  *struct {
+					State string `json:"state"`
+				} `json:"turn"`
+			} `json:"messages"`
+			Active *struct{} `json:"active"`
+		}
+		if err := json.Unmarshal([]byte(body), &c); err != nil {
+			t.Fatalf("chat %s: %v", body, err)
+		}
+		if len(c.Messages) == 2 && c.Active == nil {
+			q, a := c.Messages[0], c.Messages[1]
+			if q.Turn == nil || q.Turn.State != "ANSWERED" || a.Role != "assistant" || a.Text == "" || a.Agent == "" {
+				t.Fatalf("chat %s", body)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no answer: %.800s", body)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

@@ -225,6 +225,9 @@ func (s *TelegramService) LinkWeb(ctx context.Context, actor auth.Principal, ses
 		if err := s.Repo.CancelOpenLinkRequests(ctx, actor.UserID, id.LinkedAt); err != nil {
 			return err
 		}
+		if err := s.revokeGrants(ctx, actor.UserID); err != nil {
+			return err
+		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramLinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{
 				"telegramId": strconv.FormatInt(id.TelegramID, 10), "telegramUsername": id.Username, "via": methodTelegramWeb,

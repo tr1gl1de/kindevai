@@ -169,9 +169,10 @@ describe.each(Object.keys(sheets))("%s", (file) => {
   });
 
   it("refers only to declared tokens", () => {
+    // Set at run time: by Telegram, and by Radix on the layer it places (the room it has, KIN-432).
     const unknown = sheetRules.flatMap(({ selector, body }) =>
       varsIn(body)
-        .filter((name) => !declared.has(name) && !name.startsWith("--tg-theme-"))
+        .filter((name) => !declared.has(name) && !name.startsWith("--tg-theme-") && !name.startsWith("--radix-"))
         .map((name) => `${selector}: ${name}`),
     );
     expect(unknown).toEqual([]);
@@ -318,5 +319,16 @@ describe("form control accent", () => {
     expect(rawThemes.dark["--control"]).toMatch(/^var\(--tg-theme-button-color,/);
     expect(resolve("var(--control)", [rawThemes.light], TELEGRAM_PALETTES["Telegram light"]!.params)).toBe("#3390ec");
     expect(resolve("var(--control)", [rawThemes.dark], TELEGRAM_PALETTES["Telegram dark"]!.params)).toBe("#5288c1");
+  });
+});
+
+// KIN-463: a placeholder is a visible cue, so it takes the --muted token (checked above against every surface) at full opacity.
+describe("composer placeholder", () => {
+  it("uses --muted, not the browser default", () => {
+    const rule = rules(css).find((r) => r.selector === ".composer-text::placeholder");
+    expect(rule, "chat.css has no .composer-text::placeholder rule").toBeDefined();
+    const decl = Object.fromEntries(declarations(rule!.body));
+    expect(decl.color).toBe("var(--muted)");
+    expect(decl.opacity).toBe("1");
   });
 });

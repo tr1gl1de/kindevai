@@ -110,7 +110,7 @@ Open **Machines** and click the machine's name.
 | Give it other projects | **Access and details**: tick them and click **Save projects** |
 | Stop it for a while | **Access and details** → **Disable**. **Enable** brings it back |
 | Remove it for good | **Access and details** → **Revoke**. Its key never works again |
-| Limit how much it does at once | **Limits and policy** → **Owner's limit**, from 1 to 64 steps. Empty means the machine's own setting |
+| Limit how much it does at once | **Limits and policy** → **Owner's limit**: a slider from 1 to 64 steps, saved when you let go; **Use the runner's flag** goes back to the machine's own setting |
 
 ??? info "Other ways and exact details"
     Prepare a server over SSH without signing in to it, install by hand, all the flags, the network sandbox:

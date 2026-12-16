@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,7 +79,7 @@ type Git interface {
 	// branch's fork point from the base (baseSHA for a new branch) and the worktree's administrative directory.
 	AddWorktree(ctx context.Context, mirror, dir, branch, baseSHA string) (fork, admin string, err error)
 	// Snapshot commits uncommitted work in the worktree (hooks disabled) and returns HEAD.
-	Snapshot(ctx context.Context, admin, dir, message string) (string, error)
+	Snapshot(ctx context.Context, admin, dir, message string, who domain.Identity) (string, error)
 	// Head returns the worktree's HEAD commit without committing anything.
 	Head(ctx context.Context, admin string) (string, error)
 	// Diff lists the paths changed between two commits.
@@ -93,6 +94,13 @@ type Git interface {
 	Push(ctx context.Context, mirror, repository, branch, sha string, tok Token) error
 }
 
+// Rewriter is implemented by a Git that puts the attempt's commits in the commit identity's name (KIN-438).
+type Rewriter interface {
+	// Rewrite recreates, by who, the commits of HEAD not reachable from exclude whose author or committer is someone
+	// else or whose message credits someone else (domain.CleanMessage), and moves the branch to the new head (KIN-438).
+	Rewrite(ctx context.Context, admin, dir string, exclude []string, who domain.Identity) (string, error)
+}
+
 // Merger is implemented by a Git that merges the integration branch into a work branch (KIN-389). Every method works
 // on the attempt's worktree through its administrative directory.
 type Merger interface {
@@ -103,7 +111,7 @@ type Merger interface {
 	// Unresolved returns those of files that are not resolved yet.
 	Unresolved(ctx context.Context, admin, dir string, files []string) ([]string, error)
 	// ConcludeMerge commits a merge in progress as the merge commit.
-	ConcludeMerge(ctx context.Context, admin, dir, message string) error
+	ConcludeMerge(ctx context.Context, admin, dir, message string, who domain.Identity) error
 	// AbortMerge drops a merge in progress and sets the worktree's branch back to head.
 	AbortMerge(ctx context.Context, admin, dir, head string) error
 	// Contains reports whether head contains commit.
@@ -117,6 +125,12 @@ type LeakScanner interface {
 	// Leaks returns the paths of files head added or changed since its merge base with base (a branch of the
 	// repository) whose content is one of files.
 	Leaks(ctx context.Context, mirror, base, head string, files []domain.FileDigest) ([]string, error)
+}
+
+// SettingsReader is implemented by a Git that reads files of a commit of the cache (KIN-423).
+type SettingsReader interface {
+	// ReadSettings reads paths from commit: regular files of at most limit bytes, one entry per path, in order.
+	ReadSettings(ctx context.Context, mirror, commit string, paths []string, limit int) ([]domain.SettingsFile, error)
 }
 
 // Scanner discovers instruction files below a worktree without following symlinks out of it.
@@ -145,6 +159,27 @@ type Meta struct {
 	MergeInto string   `json:"mergeInto,omitempty"`
 	PreMerge  string   `json:"preMerge,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
+	// CommitMessage is the message of the commit of work the agent left uncommitted (KIN-438, domain.CommitMessage).
+	CommitMessage string `json:"commitMessage,omitempty"`
+	// Identity is who the attempt's commits are by (KIN-438); StartSHA the branch's head when the attempt began and
+	// Published its published head: commits reachable from either are never rewritten.
+	Identity  *IdentityMeta `json:"identity,omitempty"`
+	StartSHA  string        `json:"startSha,omitempty"`
+	Published string        `json:"published,omitempty"`
+}
+
+// IdentityMeta is the stored domain.Identity.
+type IdentityMeta struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// who is the attempt's commit identity (NeutralIdentity for a workspace recorded without one).
+func (m Meta) who() domain.Identity {
+	if m.Identity == nil {
+		return domain.NeutralIdentity
+	}
+	return domain.Effective(domain.Identity{Name: m.Identity.Name, Email: m.Identity.Email}, domain.Identity{})
 }
 
 // Store is the workspace layout under the runner data dir (adapters/fsstore).
@@ -176,6 +211,11 @@ type Request struct {
 	// Merge: merge the base's head into the branch after checking it out (a conflict resolution's implementer,
 	// KIN-389); the conflicts are left in the worktree and the base's head becomes the attempt's base.
 	Merge bool
+	// CommitMessage is the neutral message of the commit of work the agent leaves uncommitted (KIN-438): untrusted,
+	// bounded by domain.CommitMessage.
+	CommitMessage string
+	// Identity is who the attempt's commits are by (KIN-438, domain.Effective); an invalid one is NeutralIdentity.
+	Identity domain.Identity
 	// Progress, when set, gets the preparation's phases (Phase*) as it reaches them.
 	Progress func(phase string)
 }
@@ -197,6 +237,9 @@ type Prepared struct {
 	InstructionsTruncated bool
 	// Merge is the merge of the base's head into the branch (Request.Merge), nil otherwise.
 	Merge *MergeReport
+	// Settings are the repository's agent settings files at the base's head (domain.SettingsPaths, KIN-423): untrusted,
+	// sanitised by the session context. Nil when the Git cannot read them.
+	Settings []domain.SettingsFile
 }
 
 // MergeReport is what the merge of the integration branch left (KIN-389): Into the merged commit, Conflicts the
@@ -373,7 +416,16 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, err
 	}
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
-		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly}
+		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly,
+		CommitMessage: domain.CommitMessage(r.CommitMessage), Published: r.BranchHead}
+	who := domain.Effective(r.Identity, domain.Identity{})
+	meta.Identity = &IdentityMeta{Name: who.Name, Email: who.Email}
+	if !r.ReadOnly {
+		if meta.StartSHA, err = m.Git.Head(ctx, admin); err != nil {
+			_ = m.removeWorktree(mirror, dir)
+			return Prepared{}, fmt.Errorf("reading the branch: %w", err)
+		}
+	}
 	var merged *MergeReport
 	if r.Merge && r.ReadOnly {
 		_ = m.removeWorktree(mirror, dir)
@@ -386,6 +438,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		}
 		fork = tip // the changes are the work against the integration branch's head it now contains
 	}
+	settings := m.readSettings(ctx, mirror, tip)
 	files, truncated, err := m.Scanner.Scan(dir)
 	if err == nil {
 		meta.BaseSHA, meta.Instructions = fork, files
@@ -397,7 +450,24 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)
 	return Prepared{Dir: dir, Repository: r.Repository, Branch: branch, Base: r.Base, BaseSHA: fork,
-		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged}, nil
+		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged, Settings: settings}, nil
+}
+
+// readSettings reads the repository's settings files from the base's head tip, never from the worktree (KIN-423). A
+// failure reports every file unreadable: the attempt runs without the repository's narrowing, never with more.
+func (m *Manager) readSettings(ctx context.Context, mirror, tip string) []domain.SettingsFile {
+	sr, ok := m.Git.(SettingsReader)
+	if !ok {
+		return nil
+	}
+	files, err := sr.ReadSettings(ctx, mirror, tip, domain.SettingsPaths, domain.MaxSettingsFile)
+	if err != nil {
+		files = files[:0]
+		for _, p := range domain.SettingsPaths {
+			files = append(files, domain.SettingsFile{Path: p, Present: true, Problem: domain.SettingsUnreadable})
+		}
+	}
+	return files
 }
 
 // ErrCannotMerge: the runner's git cannot merge the integration branch (KIN-389).
@@ -467,7 +537,7 @@ func (m *Manager) finishMerge(ctx context.Context, meta Meta) (*MergeOutcome, er
 		}
 		return &MergeOutcome{Unresolved: unresolved[:min(len(unresolved), domain.MaxConflicts)]}, nil
 	}
-	if err := mg.ConcludeMerge(ctx, meta.Admin, meta.Dir, fmt.Sprintf(MergeMessage, meta.Base, meta.Branch)); err != nil {
+	if err := mg.ConcludeMerge(ctx, meta.Admin, meta.Dir, fmt.Sprintf(MergeMessage, meta.Base, meta.Branch), meta.who()); err != nil {
 		return nil, fmt.Errorf("committing the merge: %w", err)
 	}
 	head, err := m.Git.Head(ctx, meta.Admin)
@@ -553,8 +623,28 @@ func (m *Manager) Diff(ctx context.Context, step string, fence int64, from, to s
 	return m.Git.Patch(ctx, meta.Admin, from, to, limit)
 }
 
-// SnapshotMessage is the commit message of work an attempt left uncommitted.
-const SnapshotMessage = "kindevai: uncommitted changes at the end of attempt %s/%d"
+// attribute puts the attempt's own commits in its commit identity's name (KIN-438): never one reachable from the
+// branch's head at the attempt's start, its published head, the base or the merged integration branch.
+func (m *Manager) attribute(ctx context.Context, meta Meta, head string) (string, error) {
+	rw, ok := m.Git.(Rewriter)
+	if !ok {
+		return head, nil
+	}
+	var exclude []string
+	for _, x := range []string{meta.StartSHA, meta.Published, meta.BaseSHA, meta.MergeInto} {
+		if x != "" && !slices.Contains(exclude, x) {
+			exclude = append(exclude, x)
+		}
+	}
+	if len(exclude) == 0 {
+		return head, nil // nothing tells the attempt's own commits apart
+	}
+	next, err := rw.Rewrite(ctx, meta.Admin, meta.Dir, exclude, meta.who())
+	if err != nil {
+		return "", fmt.Errorf("putting the attempt's commits in the commit identity's name: %w", err)
+	}
+	return next, nil
+}
 
 // Finish reports what the attempt changed and removes its worktree (the branch keeps the work). It returns nil
 // for an attempt without a workspace or one already finished. On an error the worktree is kept (never delete
@@ -590,7 +680,10 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	if meta.ReadOnly {
 		head, err = m.Git.Head(ctx, meta.Admin)
 	} else {
-		head, err = m.Git.Snapshot(ctx, meta.Admin, meta.Dir, fmt.Sprintf(SnapshotMessage, step, fence))
+		head, err = m.Git.Snapshot(ctx, meta.Admin, meta.Dir, domain.CommitMessage(meta.CommitMessage), meta.who())
+		if err == nil {
+			head, err = m.attribute(ctx, meta, head)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("saving the attempt's work to %s: %w", meta.Branch, err)

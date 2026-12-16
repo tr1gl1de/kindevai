@@ -276,3 +276,7 @@ func TestOnlyARefusedReportRecordsALateEnd(t *testing.T) {
 		t.Fatalf("an unrelated error recorded an end: %+v", a)
 	}
 }
+
+func (fakeLog) AttemptTail(context.Context, string, int64, int) ([]AttemptEvent, error) {
+	return nil, nil
+}

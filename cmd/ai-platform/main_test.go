@@ -290,6 +290,7 @@ func TestLoginAfterSetupEndToEnd(t *testing.T) {
 		t.Fatalf("integrations status = %d (messaging module not wired)", code)
 	}
 	// KIN-39: the bot token round-trips through the encrypted vault of the integrations context.
+	ownerStepUp(t, client, base, "integration_secret:telegram") // KIN-441
 	putReq, _ := http.NewRequestWithContext(t.Context(), "PUT", base+"/api/telegram/settings",
 		strings.NewReader(`{"botUsername":"kindev_bot","appShortName":"app","botToken":"123456789:TEST_token-for-unit-tests_only_000"}`))
 	putReq.Header.Set("Content-Type", "application/json")
@@ -305,6 +306,7 @@ func TestLoginAfterSetupEndToEnd(t *testing.T) {
 	if code := post("/api/telegram/login", `{"initData":"auth_date=1&hash=00"}`); code != 401 {
 		t.Fatalf("telegram login with forged initData = %d, want 401", code)
 	}
+	ownerStepUp(t, client, base, "user_create:new")
 	if code := post("/api/users", `{"login":"carol"}`); code != 201 {
 		t.Fatalf("create user = %d", code)
 	}
@@ -420,6 +422,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &project); code != 201 || err != nil {
 		t.Fatalf("create project = %d %s", code, body)
 	}
+	ownerStepUp(t, client, base, "enrollment_token:create") // KIN-441
 	code, body = owner("POST", "/api/runners/enrollment-tokens", "")
 	var created struct{ Token string }
 	if err := json.Unmarshal([]byte(body), &created); code != 201 || err != nil || created.Token == "" {
@@ -438,6 +441,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if code, _ := call(t, "GET", base+"/api/runners", ""); code != 401 {
 		t.Fatalf("runners list without session = %d", code)
 	}
+	ownerStepUp(t, client, base, "runner_approve:"+reg.RunnerID) // KIN-441
 	if code, body := owner("POST", "/api/runners/"+reg.RunnerID+"/approve", `{"projectIds":["`+project.ID+`"]}`); code != 200 || !strings.Contains(body, `"approved"`) {
 		t.Fatalf("approve = %d %s", code, body)
 	}
@@ -483,6 +487,7 @@ func TestRunnerEnrollmentEndToEnd(t *testing.T) {
 	if err != nil || m.Type != protocol.TypeCommand || json.Unmarshal(m.Payload, &cmd) != nil || cmd.Kind != protocol.CommandConfigUpdate {
 		t.Fatalf("network configuration: %+v %v", m, err)
 	}
+	ownerStepUp(t, client, base, "runner_revoke:"+reg.RunnerID) // KIN-441
 	if code, body := owner("POST", "/api/runners/"+reg.RunnerID+"/revoke", ""); code != 200 {
 		t.Fatalf("revoke = %d %s", code, body)
 	}

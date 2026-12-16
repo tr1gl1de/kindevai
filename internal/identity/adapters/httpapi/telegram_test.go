@@ -81,6 +81,7 @@ type tgEnv struct {
 	authn  *AuthHandler
 	// accounts is the password-change handler (KIN-170 first password)
 	accounts *AccountsHandler
+	tgHTTP   *TelegramHandler // KIN-441: to take the step-up handler away
 	// Telegram Login on the website (KIN-148)
 	tg         *app.TelegramService
 	webLimiter *ratelimit.Limiter // per address
@@ -154,6 +155,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	tg := &app.TelegramService{Repo: sqlite.NewTelegramRepository(d), Vault: e.vault, Users: users, Sessions: sessions,
 		Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader, NewID: rand.Text, Logger: logger,
 		WebLogins: sqlite.NewTelegramRepository(d), PublicOrigin: "https://kd.example.com", Passwords: hasher}
+	tg.GrantRevoker = sqlite.NewStepUpRepository(d) // KIN-440: linking/unlinking Telegram revokes the user's grants
 	e.tg = tg
 	e.webLimiter = ratelimit.New(ratelimit.Config{Burst: webBurst, Every: time.Hour, MaxKeys: 100}, time.Now)
 	invitations := &app.InvitationsService{Invitations: sqlite.NewInvitationRepository(d), Accounts: users,
@@ -165,8 +167,10 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	authn.Register(mux)
 	tgHTTP := &TelegramHandler{Service: tg, Limiter: lim(), WebLimiter: e.webLimiter, AccountLimiter: lim(), Logger: logger}
 	tgHTTP.Register(mux)
+	e.tgHTTP = tgHTTP
 	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
-	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
+	invitationsHTTP := &InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}
+	invitationsHTTP.Register(mux)
 	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
 	accountsHTTP.Register(mux)
 	e.accounts = accountsHTTP
@@ -179,8 +183,17 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 		TelegramLimiter: lim(), Logger: logger}
 	stepUp.Register(mux)
 	accounts.StepUp, accountsHTTP.StepUp = e.stepUp, stepUp // KIN-170 first password of a passwordless account
+	accounts.GrantRevoker = sqlite.NewStepUpRepository(d)   // KIN-440 a password change revokes the user's grants
 	tg.StepUp, tgHTTP.StepUp = e.stepUp, stepUp             // KIN-173 website link of a passwordless account
+	invitationsHTTP.StepUp = stepUp                         // KIN-452 creating and revoking invitations
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	// KIN-440: sensitive-tier test actions share one reusable grant.
+	mux.Handle("/api/test/sensitive/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "autonomy:" + r.PathValue("id") },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	mux.Handle("/api/test/unregistered", stepUp.RequireStepUp(func(*http.Request) string { return "nope:x" },
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	mux.Handle("/api/test/sensitive-task/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "autonomy_task:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
 	e.h = authn.Middleware(mux)
 	return e
@@ -189,6 +202,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 func (e *tgEnv) configure(t *testing.T) {
 	t.Helper()
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, TelegramBotScope) // KIN-441: a new bot token needs a step-up
 	rec := doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: owner,
 		body: `{"botUsername":"@kindev_bot","appShortName":"app","botToken":"` + fakeBotToken + `"}`})
 	if rec.Code != 200 {
@@ -291,6 +305,9 @@ func TestTelegramSettingsAreOwnerOnlyAndTheTokenWriteOnly(t *testing.T) {
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
 	alice, _ := login(t, e.h, "alice", "correct horse battery")
 	put := func(cookie, body string) *httptest.ResponseRecorder {
+		if cookie == owner && strings.Contains(body, "botToken") { // KIN-441: a new bot token needs a step-up
+			stepUpWith(t, e.h, owner, TelegramBotScope)
+		}
 		return doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: cookie, body: body})
 	}
 	wantError(t, put(alice, `{"botUsername":"kindev_bot","appShortName":"app","botToken":"`+fakeBotToken+`"}`), 403, "forbidden")
@@ -498,6 +515,7 @@ func TestUnlinkRevokesTelegramSessions(t *testing.T) {
 	e.configure(t)
 	web := e.link(t, "alice", 42, "Ann")
 	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code != 204 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}
@@ -537,6 +555,38 @@ func TestUnlinkKeepsTheLastSignInMethod(t *testing.T) {
 	}
 }
 
+// KIN-443: unlinking Telegram from a passwordless account that would then sign in with passkeys only needs two
+// passkeys (409 passkey_only_needs_two with one).
+func TestUnlinkLeavingPasskeysOnlyNeedsTwo(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		passkeys int
+		code     int
+	}{{1, 409}, {2, 204}} {
+		e := telegramStack(t)
+		e.configure(t)
+		e.link(t, "alice", 42, "Ann")
+		e.tg.Guard = &app.SignInGuard{Users: sqlite.NewUserRepository(e.db), Telegram: sqlite.NewTelegramRepository(e.db),
+			Passkeys: fixedPasskeys(tc.passkeys)}
+		if _, err := e.db.ExecContext(t.Context(), "UPDATE users SET password_hash = '' WHERE id = 'u-alice'"); err != nil {
+			t.Fatal(err)
+		}
+		tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
+		if tc.code != 409 { // KIN-452: unlinking asks for a step-up, confirmed in Telegram by a passwordless account
+			e.telegramGrant(t, tg, 42, TelegramUnlinkScope)
+		}
+		r := httptest.NewRequestWithContext(t.Context(), "DELETE", "/api/telegram/link", nil)
+		r.AddCookie(&http.Cookie{Name: TelegramSessionCookie, Value: tg})
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		if tc.code == 409 {
+			wantError(t, rec, 409, "passkey_only_needs_two")
+		} else if rec.Code != tc.code {
+			t.Fatalf("unlink with %d passkeys = %d %s", tc.passkeys, rec.Code, rec.Body)
+		}
+	}
+}
+
 // AC: disabling the user revokes Telegram sessions and blocks Mini App sign-in.
 func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	t.Parallel()
@@ -545,6 +595,7 @@ func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	e.link(t, "alice", 42, "Ann")
 	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, "user_disable:u-alice")
 	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users/u-alice/disable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
@@ -583,6 +634,7 @@ func TestInvitationAcceptedInMiniAppLinksTelegram(t *testing.T) {
 	e.configure(t)
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
 	invite := func() string {
+		stepUpWith(t, e.h, owner, InvitationCreateScope("p1"))
 		rec := doCall(t, e.h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: owner})
 		if rec.Code != 201 {
 			t.Fatalf("invite = %d %s", rec.Code, rec.Body)
@@ -640,5 +692,19 @@ func TestTelegramSignInRacingUnlinkOpensNoSession(t *testing.T) {
 	wantError(t, e.miniAppLogin(t, 777, "Alice"), 401, "telegram_not_linked")
 	if n := countRows(t, e.db, "SELECT count(*) FROM user_sessions WHERE user_id = 'u-alice' AND via = 'telegram'"); n != 0 {
 		t.Fatalf("%d Telegram sessions opened after the link was removed", n)
+	}
+}
+
+// telegramGrant confirms scope in Telegram (account tgID) for the Mini App session tg.
+func (e *tgEnv) telegramGrant(t *testing.T, tg string, tgID int64, scope string) {
+	t.Helper()
+	rec := doCall(t, e.h, call{method: "POST", target: "/api/auth/step-up", headers: map[string]string{"Cookie": TelegramSessionCookie + "=" + tg},
+		body: `{"method":"telegram","scope":"` + scope + `"}`})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("telegram step-up %s = %d %s", scope, rec.Code, rec.Body)
+	}
+	id, _ := decode(t, rec)["id"].(string)
+	if err := e.stepUp.HandleTelegramCallback(t.Context(), tgID, domain.StepUpCallbackData(id, true)); err != nil {
+		t.Fatal(err)
 	}
 }

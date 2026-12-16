@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,13 @@ func (nopDispatch) Cancel(context.Context, string, string, int64, string) error 
 
 func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 	t.Helper()
+	srv, svc, _ := newServerWith(t, func(scope func(*http.Request) string, next http.Handler) http.Handler { return next })
+	return srv, svc
+}
+
+// newServerWith serves the API with the step-up stepUp (KIN-441) and returns its database too.
+func newServerWith(t *testing.T, stepUp StepUpFunc) (*httptest.Server, *app.Service, *sql.DB) {
+	t.Helper()
 	d := dbtest.Open(t)
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('owner', 'owner', 'h', 'owner', 'x')",
@@ -69,7 +77,7 @@ func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 		Runners: pool{}, Dispatcher: nopDispatch{},
 		Access: access{"owner": {"p1": app.RoleOwner}, "member": {"p1": "member"}}}
 	mux := http.NewServeMux()
-	(&Handler{Service: svc}).Register(mux)
+	(&Handler{Service: svc, StepUp: stepUp}).Register(mux)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if u := r.Header.Get("X-User"); u != "" {
 			r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: u, Owner: u == "owner"}))
@@ -77,7 +85,7 @@ func newServer(t *testing.T) (*httptest.Server, *app.Service) {
 		mux.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
-	return srv, svc
+	return srv, svc, d
 }
 
 func call(t *testing.T, srv *httptest.Server, user, method, path, body string, out any) int {
@@ -215,7 +223,8 @@ func TestTaskTimeEventsAndRetryAPI(t *testing.T) {
 			}
 		}
 		if err := svc.RecordAgentReport(ctx, s.ID, "r1", s.Fence, domain.AgentReport{Session: "sess-" + strconv.Itoa(i),
-			Version: "2.1.0", Usage: domain.AgentUsage{InputTokens: 100, OutputTokens: 10, CostUSD: 0.25, Turns: 2}}); err != nil {
+			Version: "2.1.0", Usage: domain.AgentUsage{InputTokens: 100, OutputTokens: 10, CostUSD: 0.25, Turns: 2},
+			Rules: []domain.RuleFile{{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md"}}, RulesMore: 1}); err != nil {
 			t.Fatal(err)
 		}
 		if err := svc.FailStepAt(ctx, s.ID, "r1", s.Fence, "exit 1", at.Add(1500*time.Millisecond)); err != nil {
@@ -231,6 +240,16 @@ func TestTaskTimeEventsAndRetryAPI(t *testing.T) {
 	}
 	if a.Session != "sess-1" || a.CLIVersion != "2.1.0" || a.Usage == nil || a.Usage.InputTokens != 100 || a.Usage.Turns != 2 {
 		t.Fatalf("attempt usage %+v %+v", a, a.Usage)
+	}
+	// KIN-437: the rule files the CLI loaded, by path and hash; the runner machine's only for the Owner and managers.
+	if len(a.Rules) != 0 || a.MachineRulesHidden != 1 || a.RulesMore != 1 {
+		t.Fatalf("member sees attempt rules %+v hidden %d more %d", a.Rules, a.MachineRulesHidden, a.RulesMore)
+	}
+	var od DetailView
+	call(t, srv, "owner", "GET", "/api/tasks/"+id, "", &od)
+	if oa := od.Execution.Steps[0].Attempts[1]; len(oa.Rules) != 1 || oa.MachineRulesHidden != 0 ||
+		oa.Rules[0] != (RuleFileView{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md"}) {
+		t.Fatalf("owner sees attempt rules %+v hidden %d", oa.Rules, oa.MachineRulesHidden)
 	}
 	if u := d.Execution.Usage; u == nil || u.InputTokens != 200 || u.OutputTokens != 20 || u.CostUSD != 0.5 || u.Turns != 4 {
 		t.Fatalf("execution usage %+v", u)
@@ -548,4 +567,8 @@ func TestAttemptThinkingAPI(t *testing.T) {
 	if c, v := get("member", path); c != http.StatusOK || v.State != "ended" || v.Text != "" || live.forgotten != 1 {
 		t.Fatalf("ended: %d %+v, forgotten %d", c, v, live.forgotten)
 	}
+}
+
+func (logOf) AttemptTail(context.Context, string, int64, int) ([]app.AttemptEvent, error) {
+	return nil, nil
 }

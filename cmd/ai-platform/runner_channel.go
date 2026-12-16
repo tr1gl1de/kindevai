@@ -134,7 +134,16 @@ func planning(step string) bool {
 	return ok
 }
 
+// chat reports a task chat turn (KIN-419): the runner runs it read-only, the workflow's chat turns own it.
+func chat(step string) bool {
+	_, ok := workflow.ChatTurnID(step)
+	return ok
+}
+
 func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if chat(step) {
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -142,6 +151,9 @@ func (r runnerExecutions) CheckAttempt(ctx context.Context, runnerID, step strin
 }
 
 func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time, agent string) error {
+	if chat(step) { // the turn is RUNNING since its assignment
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.StartPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -151,6 +163,9 @@ func (r runnerExecutions) StartAttempt(ctx context.Context, runnerID, step strin
 // RenewAttempt extends the claim of a step whose workspace the runner is preparing (KIN-71, workspace.preparing):
 // a lease already run out is stale (the attempt is cancelled), as for a late start.
 func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if chat(step) { // a turn has no lease: its answer cap bounds it
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.RenewPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -159,6 +174,9 @@ func (r runnerExecutions) RenewAttempt(ctx context.Context, runnerID, step strin
 }
 
 func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time) error {
+	if chat(step) { // the channel ends chat attempts with their report (CompleteAttemptWithReport); none came
+		return attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, workflow.AgentReport{}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CompletePlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -166,18 +184,53 @@ func (r runnerExecutions) CompleteAttempt(ctx context.Context, runnerID, step st
 }
 
 func (r runnerExecutions) FailAttempt(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Reason: reason}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.FailPlanningAttempt(ctx, step, runnerID, fence, reason))
 	}
 	return attemptError(r.wf.FailStepAt(ctx, step, runnerID, fence, reason, at))
 }
 
-var _ runnersapp.NetworkHolder = runnerExecutions{}
+var (
+	_ runnersapp.NetworkHolder     = runnerExecutions{}
+	_ runnersapp.CodedFailer       = runnerExecutions{}
+	_ runnersapp.ReportedCompleter = runnerExecutions{}
+)
+
+// CompleteAttemptWithReport ends a chat turn with its CLI's report in the event's transaction (KIN-419): the answer is
+// stored only while the turn is RUNNING under this fence. Other attempts take the ordinary path.
+func (r runnerExecutions) CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, _ time.Time,
+	rep *protocol.AgentReport) (bool, error) {
+	if !chat(step) {
+		return false, nil
+	}
+	var ar workflow.AgentReport
+	if rep != nil {
+		ar = agentReport(*rep)
+	}
+	return true, attemptError(r.wf.CompleteChatAttempt(ctx, step, runnerID, fence, ar))
+}
+
+// FailAttemptWithCode ends a failed attempt: a chat turn FAILS with what the code says (timeout, budget), any other
+// attempt as FailAttempt.
+func (r runnerExecutions) FailAttemptWithCode(ctx context.Context, runnerID, step string, fence int64, code, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: code, Reason: reason}))
+	}
+	return r.FailAttempt(ctx, runnerID, step, fence, reason, at)
+}
+
 var _ runnersapp.AttemptRenewer = runnerExecutions{}
 
 // HoldAttemptForNetwork parks the step WAITING(network): the runner refused to run it without a verified strict
 // egress sandbox (KIN-31).
 func (r runnerExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureNetwork,
+			Reason: reason}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.HoldPlanningForNetwork(ctx, step, runnerID, fence, reason))
 	}
@@ -193,6 +246,10 @@ var (
 // resets (KIN-79).
 func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, step string, fence int64, cause, reason string,
 	resetsAt, at time.Time) error {
+	if chat(step) {
+		return attemptError(r.wf.FailChatAttempt(ctx, step, runnerID, fence, workflowapp.ChatFailure{Code: workflowapp.ChatFailureCLILimit,
+			Cause: cause, Reason: reason, ResetsAt: resetsAt}))
+	}
 	if planning(step) {
 		return attemptError(r.wf.HoldPlanningForCLILimit(ctx, step, runnerID, fence, cause, reason, resetsAt))
 	}
@@ -202,16 +259,40 @@ func (r runnerExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, 
 // RecordAgentReport stores the CLI's usage, session, model and version with the attempt (KIN-79).
 // A planner attempt's report also carries its final answer: the plan (KIN-34).
 func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step string, fence int64, rep protocol.AgentReport) error {
+	if chat(step) { // the answer comes with the turn's end (CompleteAttemptWithReport); a failed turn's usage is not kept
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.RecordPlanningReport(ctx, step, runnerID, fence, agentReport(rep), rep.Result))
 	}
-	return attemptError(r.wf.RecordAgentReport(ctx, step, runnerID, fence, agentReport(rep)))
+	if err := r.wf.RecordAgentReport(ctx, step, runnerID, fence, agentReport(rep)); err != nil {
+		return attemptError(err)
+	}
+	r.settingsSeen(ctx, runnerID, step, rep.Settings)
+	return nil
+}
+
+// settingsSeen hands the agent settings the runner reported (KIN-425) to the agent settings context with the step's
+// project and repository, as the Control Plane knows them (never as the runner says). Best effort: the attempt's report
+// does not fail over it.
+func (r runnerExecutions) settingsSeen(ctx context.Context, runnerID, step string, s *protocol.AgentSettings) {
+	if s == nil || r.wf.AgentSettingsSeen == nil {
+		return
+	}
+	info, err := r.wf.StepInfo(ctx, step)
+	if err != nil || info.Step.Repository == "" {
+		return
+	}
+	r.wf.AgentSettingsSeen(ctx, info.Task.ProjectID, info.Step.Repository, runnerID, *s)
 }
 
 var _ runnersapp.TestReporter = runnerExecutions{}
 
 // RecordTests stores the runner's test evidence with the attempt (KIN-35); a planner attempt has none (checked only).
 func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string, fence int64, t protocol.TestResult) error {
+	if chat(step) {
+		return attemptError(r.wf.CheckChatAttempt(ctx, step, runnerID, fence))
+	}
 	if planning(step) {
 		return attemptError(r.wf.CheckPlanningAttempt(ctx, step, runnerID, fence))
 	}
@@ -220,7 +301,12 @@ func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string
 }
 
 func agentReport(r protocol.AgentReport) workflow.AgentReport {
-	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result}
+	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result,
+		RulesMore: r.RulesMore, ResumeMissed: r.ResumeMissed}
+	for _, f := range r.Rules { // KIN-437: bounded and checked by the workflow domain
+		out.Rules = append(out.Rules, workflow.RuleFile{Source: f.Source, Kind: f.Kind, Path: f.Path, SHA256: f.SHA256,
+			Status: f.Status})
+	}
 	if u := r.Usage; u != nil {
 		out.Usage = workflow.AgentUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 			CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, CostUSD: u.CostUSD, Turns: u.Turns}

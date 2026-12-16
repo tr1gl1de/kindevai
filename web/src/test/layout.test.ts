@@ -133,7 +133,7 @@ describe("tab bar", () => {
   it("sits on the safe area, with tabs of at least 44 px, and the page, the toast and the focus keep clear of it", () => {
     expect(decl(".tab-bar", "position")).toBe("fixed");
     expect(decl(".tab-bar", "padding")).toBe("0 var(--safe-right) var(--safe-bottom) var(--safe-left)");
-    expect(decl(".tab-link", "min-height")).toBe("var(--tap)");
+    expect(decl(".tab-link", "min-height")).toBe("var(--control-h)");
     expect(parseInt(decl(":root:has(.tab-bar)", "--bottom-bar") ?? "", 10)).toBeGreaterThan(44);
     expect(decl(":root", "--bottom-bar")).toBe("0px");
     expect(decl(".shell", "padding-bottom")).toBe("var(--bottom-bar)");
@@ -265,13 +265,29 @@ describe("motion", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("flattens a nested card only on opt-in, behind the compact gate, and keeps a tone (KIN-433)", () => {
+    const rulesOf = all.filter((r) => r.selector.includes("card-section"));
+    expect(rulesOf.length).toBeGreaterThan(0);
+    for (const r of rulesOf) {
+      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
+      expect(r.selector).toContain(":not(.warn)");
+      expect(r.decls.transform).toBe("none");
+    }
+    expect(all.some((r) => /\.card \.card(,|$)/.test(r.selector))).toBe(false);
+  });
+
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
     expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
     expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
     expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
-    expect(decl(".notice", "transition")).toMatch(/opacity var\(--motion-base\)/);
-    expect(decl('.notice[data-leaving="true"]', "opacity")).toBe("0");
+    expect(decl(".notice", "animation")).toMatch(/notice-in var\(--motion-base\)/);
+    expect(decl('.notice[data-state="closed"]', "animation")).toMatch(/notice-out var\(--motion-base\)/);
+    // KIN-447: a notice is click-through on a mouse (KIN-268) and takes the pointer on touch, to be swiped away.
+    expect(decl(".notices", "pointer-events")).toBe("none");
+    expect(decl(".notice", "pointer-events")).toBeUndefined();
+    expect(decl(".notice", "pointer-events", "@media (pointer: coarse)")).toBe("auto");
     expect(decl(".skeleton-block", "animation")).toMatch(/skeleton-pulse/);
     expect(decl('[data-fresh="true"]', "animation")).not.toMatch(/arrive/); // a chat scrolls to it
     expect(decl('.arrivals > [data-fresh="true"]', "animation")).toMatch(/fresh-item.*\barrive var\(--motion-slow\)/s);

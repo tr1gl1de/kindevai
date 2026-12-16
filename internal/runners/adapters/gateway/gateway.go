@@ -98,7 +98,7 @@ type Handler struct {
 }
 
 // Register mounts the endpoint.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET "+protocol.ConnectPath, h.connect)
 }
 

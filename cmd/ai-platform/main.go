@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	agentsettingshttp "github.com/tr1gl1de/kindevai/internal/agentsettings/adapters/httpapi"
 	identitydomain "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -32,6 +33,10 @@ import (
 
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
+
+// routesServed is nil in production; tests set it to learn the routes each served Control Plane registers, by data
+// directory (KIN-461).
+var routesServed func(dataDir string, patterns []string)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -114,6 +119,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	liveThinking := fset.String("live-thinking", envOr("KINDEV_LIVE_THINKING", "true"),
 		"show what the agent of a running attempt thinks (KIN-371): live only, kept in memory until the attempt ends; false: "+
 			"runners neither send it nor ask the AI CLIs for it")
+	liveAnswer := fset.String("live-answer", envOr("KINDEV_LIVE_ANSWER", "true"),
+		"show a task chat answer while the AI CLI writes it (KIN-420), apart from the thinking: live only, kept in memory "+
+			"while the turn runs; false: the answer shows when it is complete")
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
@@ -128,6 +136,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	showThinking, err := strconv.ParseBool(*liveThinking)
 	if err != nil {
 		return errors.New("--live-thinking (KINDEV_LIVE_THINKING): must be true or false")
+	}
+	showAnswers, err := strconv.ParseBool(*liveAnswer)
+	if err != nil {
+		return errors.New("--live-answer (KINDEV_LIVE_ANSWER): must be true or false")
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
@@ -246,17 +258,18 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	reportOutputStorage(inst, msg, tel, channel, retention)
 	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger) // KIN-23 scheduler, leases, reconciliation
 	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
-	if showThinking {
-		wireThoughts(apv.Workflow, gateway, channel, logger) // KIN-371 what the agents think, live only
-	}
+	// KIN-371/420: what the agents think and the chat answers while they are written, live only, each with its flag.
+	wireThoughts(apv.Workflow, gateway, channel, logger, showThinking, showAnswers)
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
 	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                    // KIN-329 reading a project's other repositories
 	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
-	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package
-	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                 // KIN-123/124 plan chat attachments
+	// KIN-425: effective agent settings per project and repository, the Owner's approval of widening lines.
+	modules = append(modules, wireAgentSettings(inst, audit, apv.Workflow, channel, agentsettingshttp.StepUpFunc(stepUp.HTTP.RequireStepUp), logger))
+	wirePlanner(apv.Workflow, inst, msg, integ)                                   // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger) // KIN-123/124 plan chat attachments
 	if err != nil {
 		return err
 	}
@@ -313,6 +326,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	ghr := wireGHRunners(inst, msg, audit, integ, hub, channel, gateway, stepUp.HTTP.RequireStepUp, logger) // KIN-214
 	modules = append(modules, term.HTTP, gateway, prov, ghr.HTTP)
+	wireSettingsStepUp(modules, stepUp.HTTP) // KIN-452 the remaining security settings
+
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
@@ -344,7 +359,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules,
+			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules, Routes: routeRecorder(inst.Dir.Path()),
 			Middleware: func(h http.Handler) http.Handler {
 				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
 			},
@@ -459,4 +474,12 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// routeRecorder is the server.Options.Routes hook for the data directory dir, nil unless a test asked for it.
+func routeRecorder(dir string) func([]string) {
+	if routesServed == nil {
+		return nil
+	}
+	return func(patterns []string) { routesServed(dir, patterns) }
 }

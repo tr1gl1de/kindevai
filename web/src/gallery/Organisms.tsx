@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { ActivityFold } from "../ui/ActivityFold";
 import { AuthHero } from "../ui/AuthHero";
 import { Badge } from "../ui/Badge";
-import { Button } from "../ui/Button";
+import { Composer } from "../ui/Composer";
+import { Button, IconButton } from "../ui/Button";
 import { ChartFrame } from "../ui/chart/ChartFrame";
 import { ColumnChart } from "../ui/chart/ColumnChart";
 import { LineChart } from "../ui/chart/LineChart";
@@ -16,9 +18,14 @@ import { SelectField, TextField } from "../ui/Field";
 import { FilterBar, FilterCheck, FilterText } from "../ui/FilterBar";
 import { FormDialog } from "../ui/FormDialog";
 import { FormFooter } from "../ui/FormFooter";
+import { Menu } from "../ui/Menu";
+import { MessageActions } from "../ui/MessageActions";
+import { MessageList, type ChatMessage } from "../ui/MessageList";
 import { PageHeader } from "../ui/PageHeader";
+import { Popover } from "../ui/Popover";
+import { Tooltip } from "../ui/Tooltip";
 import { UnsavedChangesGuard } from "../ui/unsaved";
-import { Group, nothing, Part, Specimen } from "./parts";
+import { Group, nothing, Part, Refresh, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
 interface Row {
@@ -37,6 +44,86 @@ const VALUES = [2, 5, 3, 8, 6, 0, 4];
 const LINE = [40, 44, 47, 55, 61, 70, 78];
 /** Nothing is open: the same set on every render. */
 const CLOSED: ReadonlySet<string> = new Set();
+
+/** Words a second of the gallery's pretend agent. */
+const WORD_MS = 60;
+
+/** The talk the chat opens with: long enough to scroll. */
+function opening(s: Strings): ChatMessage[] {
+  const c = s.chat;
+  const thinking = <ActivityFold title={c.thinking} summary={c.thinkingSummary}><p>{c.thinkingText}</p></ActivityFold>;
+  const tools = <ActivityFold title={c.tools} summary={c.toolsSummary}><p>{c.toolsText}</p></ActivityFold>;
+  return [
+    { id: "q1", author: "user", text: c.question },
+    { id: "a1", author: "agent", text: c.answer, activity: thinking },
+    { id: "q2", author: "user", text: c.followUp },
+    { id: "a2", author: "agent", text: c.left, activity: tools },
+    { id: "q3", author: "user", text: c.another },
+    { id: "a3", author: "agent", text: c.longer },
+  ];
+}
+
+/**
+ * KIN-429: the chat parts together, as a screen will place them (KIN-421): send with Enter, watch the pretend answer
+ * stream, stop it, edit and resend the last question, retry the last answer. e2e/chat.e2e.ts drives it.
+ */
+function ChatDemo({ s }: { s: Strings }) {
+  const [messages, setMessages] = useState<ChatMessage[]>(() => opening(s));
+  const [draft, setDraft] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const timer = useRef<number>(undefined);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const next = useRef(0);
+  const newId = (kind: string) => `${kind}${(next.current += 1)}`;
+  useEffect(() => () => window.clearInterval(timer.current), []);
+
+  const stop = () => {
+    window.clearInterval(timer.current);
+    setStreaming(false);
+    setMessages((all) => all.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+  };
+  const answer = (base: ChatMessage[]) => {
+    const words = s.chat.reply.split(" ");
+    const id = newId("answer");
+    let shown = 0;
+    setStreaming(true);
+    setMessages([...base, { id, author: "agent", text: "", streaming: true }]);
+    timer.current = window.setInterval(() => {
+      shown += 1;
+      const done = shown >= words.length;
+      setMessages((all) => all.map((m) => (m.id === id ? { ...m, text: words.slice(0, shown).join(" "), streaming: !done } : m)));
+      if (done) {
+        window.clearInterval(timer.current);
+        setStreaming(false);
+      }
+    }, WORD_MS);
+  };
+  const lastQuestion = [...messages].reverse().find((m) => m.author === "user");
+  const lastAnswer = messages.at(-1)?.author === "agent" ? messages.at(-1) : undefined;
+  const shown = messages.map((m): ChatMessage => {
+    if (m.streaming) return m;
+    if (m === lastQuestion) {
+      return { ...m, actions: <MessageActions text={m.text} onEdit={streaming ? undefined : () => {
+        setDraft(m.text);
+        setMessages(messages.slice(0, messages.indexOf(m)));
+        box.current?.focus();
+      }} /> };
+    }
+    if (m === lastAnswer) return { ...m, actions: <MessageActions text={m.text} onRetry={streaming ? undefined : () => answer(messages.slice(0, -1))} /> };
+    return m;
+  });
+  return (
+    <div className="gallery-chat">
+      <MessageList label={s.chat.label} messages={shown} />
+      <Composer ref={box} label={s.chat.composer} placeholder={s.chat.placeholder} hint={s.chat.hint} value={draft} onChange={setDraft}
+        streaming={streaming} onStop={stop}
+        onSend={(text) => {
+          setDraft("");
+          answer([...messages, { id: newId("question"), author: "user", text }]);
+        }} />
+    </div>
+  );
+}
 
 /** Every organism of web/src/ui (KIN-340): a part of a screen with its own behaviour. Dialogs open on a press. */
 export function Organisms({ s }: { s: Strings }) {
@@ -58,6 +145,24 @@ export function Organisms({ s }: { s: Strings }) {
   const close = () => setOpen(null);
   return (
     <>
+      <Group title={s.chat.group}>
+        <Part name="MessageList, Composer">
+          <Specimen wide label={s.chat.live}>
+            <ChatDemo s={s} />
+          </Specimen>
+        </Part>
+        <Part name="MessageList">
+          <Specimen wide label={s.chat.streamingState}>
+            <div className="gallery-chat">
+              <MessageList label={s.chat.conversation} messages={[
+                { id: "q", author: "user", text: s.chat.followUp },
+                { id: "a", author: "agent", text: s.chat.streaming, streaming: true,
+                  activity: <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold> },
+              ]} />
+            </div>
+          </Specimen>
+        </Part>
+      </Group>
       <Group title={s.groups.content}>
         <Part name="PageHeader">
           <Specimen wide label={s.filled}>
@@ -171,6 +276,16 @@ export function Organisms({ s }: { s: Strings }) {
       {open === "dialog" && (
         <Dialog title={s.details} onClose={close} footer={<div className="dialog-actions"><Button onClick={close}>{s.cancel}</Button></div>}>
           <p>{s.body}</p>
+          {/* KIN-432: the floating layers open inside the dialog and Escape closes only them (e2e/overlays.e2e.ts). */}
+          <div className="row">
+            <Menu label={s.more} items={[{ id: "r", label: s.refresh, onSelect: nothing }, { id: "d", label: s.remove, onSelect: nothing, danger: true }]} />
+            <Popover label={s.columns} trigger={<Button>{s.columns}</Button>}>
+              <Button>{s.showAll}</Button>
+            </Popover>
+            <Tooltip text={s.tipText}>
+              <IconButton label={s.refresh} icon={<Refresh />} />
+            </Tooltip>
+          </div>
         </Dialog>
       )}
       {open === "confirm" && <ConfirmDialog title={s.removeAsk} text={s.body} confirmLabel={s.remove} cancelLabel={s.cancel} onConfirm={close} onCancel={close} />}

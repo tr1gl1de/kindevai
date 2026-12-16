@@ -28,6 +28,9 @@ type fakeAgents struct {
 	result    domain.AgentResult
 	err       error // Prepare fails
 	followErr error // Follow fails
+	rules     domain.RuleFiles
+	settings  domain.SettingsReport
+	missed    bool // the adapter found no session to resume (KIN-455: Codex) and runs a fresh one
 }
 
 func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error) {
@@ -42,7 +45,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
 	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
-		Timeout: req.Timeout}, nil
+		Timeout: req.Timeout, RuleFiles: f.rules, Settings: f.settings, ResumeMissed: f.missed && req.Resume != ""}, nil
 }
 
 type fakeFollower struct {
@@ -561,5 +564,116 @@ func TestImplementerTestResultIsReportedBeforeTheEnd(t *testing.T) {
 	if tr.ExitCode != 2 || tr.Command != "make test" || tr.DurationMS != 1500 || len(tr.Output) > protocol.MaxTestOutput ||
 		strings.Contains(tr.Output, "hunter2-proxy-pass") {
 		t.Fatalf("test result %+v (%d bytes)", tr.ExitCode, len(tr.Output))
+	}
+}
+
+// AC (KIN-424): the repository's sanitised agent settings the workspace read from the base's head reach the CLI's
+// request (the adapter intersects them with the machine's settings); an attempt without a workspace has none.
+func TestRepositoryRulesReachTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	repo := domain.RepoRules{Claude: domain.ClaudeRules{Deny: []string{"Bash(rm:*)"}, Allow: []string{"Bash(npm:*)"}},
+		Codex: domain.CodexRules{SandboxMode: domain.CodexReadOnly}}
+	x.Workspaces = &fakeWorkspaces{repo: repo}
+	a := cliAssignment(domain.AgentClaude)
+	a.Base = "dev"
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	got := ag.prepared[0]
+	ag.mu.Unlock()
+	if !slices.Equal(got.Repo.Claude.Deny, repo.Claude.Deny) || !slices.Equal(got.Repo.Claude.Allow, repo.Claude.Allow) ||
+		got.Repo.Codex.SandboxMode != domain.CodexReadOnly || !got.Rules.Empty() {
+		t.Fatalf("request repo %+v rules %+v", got.Repo, got.Rules)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// AC (KIN-437): the attempt's report names the rule files the CLI loaded (source, kind, path, hash; no content),
+// whether the run succeeded or failed.
+func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
+	t.Parallel()
+	for _, fail := range []bool{false, true} {
+		x, l, _, ev, ag := newCLIExecutor()
+		h := strings.Repeat("a", 64)
+		ag.rules = domain.RuleFiles{Files: []domain.RuleFile{
+			{Source: domain.SourceRepository, Kind: domain.RuleMemory, Path: "CLAUDE.md", SHA256: h},
+			{Source: domain.SourceMachine, Kind: domain.RuleSkill, Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: domain.SourceRepository, Kind: domain.RuleRule, Path: ".claude/rules/l.md", Status: domain.RuleNotRegular},
+		}, More: 3}
+		if fail {
+			ag.result.Failure = &domain.AgentFailure{Code: domain.FailureCLI, Message: "boom"}
+		}
+		if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+			t.Fatal(err)
+		}
+		l.proc(0).end(domain.Exit{})
+		kind := protocol.EventCompleted
+		if fail {
+			kind = protocol.EventFailed
+		}
+		waitFor(t, kind, func() bool { return len(ev.ofKind(kind)) == 1 })
+		var body struct{ Agent *protocol.AgentReport }
+		if err := json.Unmarshal([]byte(ev.ofKind(kind)[0].body), &body); err != nil {
+			t.Fatal(err)
+		}
+		want := []protocol.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
+			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: "repository", Kind: "rule", Path: ".claude/rules/l.md", Status: "not_regular"}}
+		if body.Agent == nil || !slices.Equal(body.Agent.Rules, want) || body.Agent.RulesMore != 3 {
+			t.Fatalf("fail=%v: report %+v", fail, body.Agent)
+		}
+	}
+}
+
+// AC (KIN-425): the Owner's approvals reach the CLI's request from the assignment (bounded: at most
+// MaxSettingsApprovals of at most MaxApprovedLines lines), and the attempt's report says what was made of the settings.
+func TestSettingsApprovalsReachTheRequestAndTheReportSaysWhatApplied(t *testing.T) {
+	t.Parallel()
+	h := strings.Repeat("a", 64)
+	var many []protocol.SettingsApproval
+	for range protocol.MaxSettingsApprovals + 2 {
+		many = append(many, protocol.SettingsApproval{Path: domain.RepoClaudeSettings, SHA256: h,
+			Allow: make([]string, protocol.MaxApprovedLines+5)})
+	}
+	got := settingsApprovals(many)
+	if len(got) != protocol.MaxSettingsApprovals || len(got[0].Allow) != protocol.MaxApprovedLines {
+		t.Fatalf("approvals not bounded: %d, %d lines", len(got), len(got[0].Allow))
+	}
+
+	x, l, _, ev, ag := newCLIExecutor()
+	secret := "Bash(curl -H 'Authorization: Bearer abcdef0123456789abcdef0123456789':*)"
+	ag.settings = domain.SettingsReport{RepoFiles: []domain.SettingsDigest{{Path: domain.RepoClaudeSettings, SHA256: h}},
+		Repo:    domain.SettingsLayer{Allow: []string{"Bash(make lint)", secret}, Deny: []string{"Bash(rm:*)"}},
+		Machine: domain.SettingsLayer{Allow: []string{"Read"}, Deny: []string{secret}}, Approved: []string{"Bash(make lint)"},
+		Dropped: []string{secret}, Mode: domain.PermissionsSafe}
+	a := cliAssignment(domain.AgentClaude)
+	a.SettingsApprovals = []domain.SettingsApproval{{Path: domain.RepoClaudeSettings, SHA256: h, Allow: []string{"Bash(make lint)"}}}
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	req := ag.prepared[0]
+	ag.mu.Unlock()
+	if len(req.Approvals) != 1 || req.Approvals[0].SHA256 != h {
+		t.Fatalf("request approvals %+v", req.Approvals)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	var body struct{ Agent *protocol.AgentReport }
+	if err := json.Unmarshal([]byte(ev.ofKind(protocol.EventCompleted)[0].body), &body); err != nil {
+		t.Fatal(err)
+	}
+	s := body.Agent.Settings
+	if s == nil || !slices.Equal(s.Approved, []string{"Bash(make lint)"}) || s.RepoFiles[0].SHA256 != h ||
+		!slices.Equal(s.Repo.Deny, []string{"Bash(rm:*)"}) || !slices.Equal(s.Machine.Allow, []string{"Read"}) || s.Mode != "safe" {
+		t.Fatalf("settings report %+v", s)
+	}
+	// Review: a line with a secret never leaves the runner as it is (repository and machine lines alike).
+	if b, _ := json.Marshal(s); strings.Contains(string(b), "abcdef0123456789") {
+		t.Errorf("a secret in the settings report: %s", b)
 	}
 }

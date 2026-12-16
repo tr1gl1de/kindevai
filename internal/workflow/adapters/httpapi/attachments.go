@@ -109,7 +109,7 @@ func attachmentViews(list []domain.Attachment, now time.Time) []AttachmentView {
 	return out
 }
 
-func (h *Handler) registerAttachments(mux *http.ServeMux) {
+func (h *Handler) registerAttachments(mux httpx.Router) {
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/attachments", h.uploadAttachment)
 	mux.HandleFunc("GET /api/tasks/{id}/discussion/attachments/{att}", h.downloadAttachment)
 	mux.HandleFunc("DELETE /api/tasks/{id}/discussion/attachments/{att}", h.removeAttachment)

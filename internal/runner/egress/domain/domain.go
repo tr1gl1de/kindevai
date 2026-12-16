@@ -268,4 +268,16 @@ func HostPort(authority string) (string, int, error) {
 // projects, history) enters the sandbox, and nothing the agent changes is copied back: an agent must never be able
 // to change the login or settings later host runs use.
 var CLIHomeFiles = []string{".claude/.credentials.json", ".claude.json", ".claude/settings.json", ".codex/auth.json",
-	".codex/config.toml"}
+	".codex/config.toml", ".claude/CLAUDE.md", ".codex/AGENTS.md", ".codex/AGENTS.override.md"}
+
+// CLIHomeRuleDirs are the directories of the operator's own rules and skills (relative to the CLI's HOME) copied into
+// the agent's private HOME with CLIHomeFiles (KIN-437), so that a sandboxed run follows the machine's rules too: regular
+// files only, at most MaxHomeRuleFiles of at most MaxHomeRuleFile bytes each and MaxHomeRuleBytes in all.
+var CLIHomeRuleDirs = []string{".claude/rules", ".claude/skills", ".codex/skills"}
+
+// Bounds of the copies of CLIHomeRuleDirs.
+const (
+	MaxHomeRuleFiles = 512
+	MaxHomeRuleFile  = 1 << 20
+	MaxHomeRuleBytes = 16 << 20
+)

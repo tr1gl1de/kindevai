@@ -100,7 +100,7 @@ func server(t *testing.T) (*httptest.Server, *commands) {
 	mux := http.NewServeMux()
 	stepUp := func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if sc := scope(r); r.Header.Get("X-Test-Grant") != sc {
+			if sc, g := scope(r), r.Header.Get("X-Test-Grant"); g != sc && g != "*" { // "*": granted whatever the scope
 				http.Error(w, "step_up_required "+sc, http.StatusForbidden)
 				return
 			}
@@ -149,7 +149,7 @@ func callGranted(t *testing.T, srv *httptest.Server, user, grant, method, path s
 func TestProfileAPINeverReturnsThePassword(t *testing.T) {
 	t.Parallel()
 	srv, _ := server(t)
-	code, body := call(t, srv, "owner", "POST", "/api/network/profiles", map[string]any{"name": "Corp",
+	code, body := callGranted(t, srv, "owner", httpapi.NewProfileScope, "POST", "/api/network/profiles", map[string]any{"name": "Corp",
 		"proxyUrl": "http://alice:t0p-s3cret@proxy.example:3128", "enforcement": "strict", "expectedIpv4": "203.0.113.7"})
 	if code != http.StatusCreated || strings.Contains(body, "t0p-s3cret") || !strings.Contains(body, `"passwordSet":true`) ||
 		!strings.Contains(body, `"url":"http://alice@proxy.example:3128"`) {
@@ -189,12 +189,12 @@ func TestProfileAPIErrors(t *testing.T) {
 func TestAssignmentAndTestNetworkAPI(t *testing.T) {
 	t.Parallel()
 	srv, cmds := server(t)
-	_, body := call(t, srv, "owner", "POST", "/api/network/profiles", map[string]any{"name": "Sys",
+	_, body := callGranted(t, srv, "owner", "*", "POST", "/api/network/profiles", map[string]any{"name": "Sys",
 		"proxy": map[string]any{"scheme": "socks5", "host": "proxy.example", "port": 1080}, "password": "pa55word",
 		"enforcement": "strict"})
 	var p httpapi.ProfileJSON
 	_ = json.Unmarshal([]byte(body), &p)
-	if code, body := call(t, srv, "owner", "PUT", "/api/network/assignments", map[string]any{"level": "system", "profileId": p.ID}); code != http.StatusNoContent {
+	if code, body := callGranted(t, srv, "owner", httpapi.AssignmentScope("system", ""), "PUT", "/api/network/assignments", map[string]any{"level": "system", "profileId": p.ID}); code != http.StatusNoContent {
 		t.Fatalf("assign = %d %s", code, body)
 	}
 	if code, body := call(t, srv, "owner", "DELETE", "/api/network/profiles/"+p.ID, nil); code != http.StatusConflict || !strings.Contains(body, "in_use") {

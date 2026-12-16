@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -46,8 +47,18 @@ func TestMain(m *testing.M) {
 		os.Exit(cliagent.ExecMain(os.Args[1:], os.Stderr))
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "sessions":
 		os.Exit(sessionsAgent())
+	case os.Getenv("KINDEV_NSBOX_AGENT") == "codexsessions":
+		os.Exit(codexSessionsAgent())
 	case os.Getenv("KINDEV_NSBOX_AGENT") == "poll":
 		pollMain()
+	case os.Getenv("KINDEV_NSBOX_AGENT") == "cwd": // the working directory as a CLI in the sandbox sees it (KIN-418)
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Println("FAIL getwd", err)
+			os.Exit(1)
+		}
+		fmt.Printf("cwd=%s\n", wd)
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
 }
@@ -858,6 +869,83 @@ func TestSessionStoreSurvivesAttempts(t *testing.T) {
 	}
 }
 
+// codexSessionsAgent lists every rollout it can find in the places a Codex run keeps or looks for sessions: the
+// attempt's own CODEX_HOME (CODEX_HOME) and the CLI's default one below HOME (where the task's store is bound when
+// there is one). It prints "rollout <name>" for each.
+func codexSessionsAgent() int {
+	for _, dir := range []string{filepath.Join(os.Getenv("CODEX_HOME"), "sessions"),
+		filepath.Join(os.Getenv("HOME"), ".codex", "sessions")} {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				fmt.Println("rollout", d.Name())
+			}
+			return nil
+		})
+	}
+	return 0
+}
+
+// TestCodexSeesOnlyTheTasksSessionsInSandbox (KIN-455): in the strict sandbox a Codex run sees the rollout its own
+// CODEX_HOME was given and, below HOME, the task's store when one is bound — never the host's sessions (another task's,
+// the operator's), with or without a store.
+func TestCodexSeesOnlyTheTasksSessionsInSandbox(t *testing.T) {
+	t.Parallel()
+	for _, bound := range []bool{true, false} {
+		f := newFixture(t)
+		store := filepath.Join(f.m.DataDir, "cli-sessions", "p", "t", "codex")
+		codexHome := filepath.Join(f.dir, "codex-home")
+		for p, c := range map[string]string{
+			filepath.Join(store, "2026", "12", "15", "rollout-a-task.jsonl"):                       "the task's",
+			filepath.Join(codexHome, "sessions", "2026", "12", "15", "rollout-a-task.jsonl"):       "the copy",
+			filepath.Join(f.home, ".codex", "sessions", "2026", "12", "14", "rollout-other.jsonl"): "another task's",
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(c), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := egress.BoxRequest{Dir: f.dir, Workdir: f.workdir, Profile: f.profile("203.0.113.7")}
+		if bound {
+			req.HomeBinds = []egress.HomeBind{{Source: store, Rel: ".codex/sessions"}}
+		}
+		box, err := f.m.Open(t.Context(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := box.(*Box)
+		t.Cleanup(b.Release)
+		cmd, err := b.Command([]string{f.agentCopy(t)}, []string{"KINDEV_NSBOX_AGENT=codexsessions", "HOME=" + f.home,
+			"CODEX_HOME=" + codexHome}, f.workdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		if err := b.Await(ctx); err != nil {
+			cancel()
+			t.Fatalf("verdict: %v\n%s", err, out.String())
+		}
+		cancel()
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("agent: %v\n%s", err, out.String())
+		}
+		want := "rollout rollout-a-task.jsonl\n"
+		if bound {
+			want += want
+		}
+		if out.String() != want {
+			t.Errorf("bound=%v: the run sees\n%s\nwant\n%s", bound, out.String(), want)
+		}
+	}
+}
+
 // TestOtherRepositoriesAreReadOnlyInSandbox (KIN-329): the copies can be read; nothing writes, runs or remounts them, also
 // when the agent owns the files and makes its own namespace; the copies of another attempt do not exist, nor does what the
 // runner keeps for later attempts (KIN-345).
@@ -933,4 +1021,62 @@ exit 0`
 		}
 	}
 	t.Logf("in the sandbox:\n%s", got)
+}
+
+// TestChatResumeFindsTheSandboxCwd (KIN-418): a chat turn's Claude transcript is copied under the names
+// cliagent.ClaudeProjectDirs gives its working directory; one of them must be the name of the cwd the CLI sees in the
+// sandbox (bind mounts at the worktree's path, a data directory reached through a symlink), or resume silently misses.
+func TestChatResumeFindsTheSandboxCwd(t *testing.T) {
+	t.Parallel()
+	for _, linked := range []bool{false, true} {
+		f := newFixture(t)
+		if linked {
+			link := filepath.Join(t.TempDir(), "data-link")
+			if err := os.Symlink(f.m.DataDir, link); err != nil {
+				t.Fatal(err)
+			}
+			real := f.m.DataDir
+			f.m.DataDir = link
+			f.dir = strings.Replace(f.dir, real, link, 1)
+			f.workdir = strings.Replace(f.workdir, real, link, 1)
+		}
+		box, err := f.m.Open(t.Context(), egress.BoxRequest{Dir: f.dir, Workdir: f.workdir, Profile: f.profile("203.0.113.7")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := box.(*Box)
+		t.Cleanup(b.Release)
+		cmd, err := b.Command([]string{f.agentCopy(t)}, []string{"KINDEV_NSBOX_AGENT=cwd"}, f.workdir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+		ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+		if err := b.Await(ctx); err != nil {
+			cancel()
+			t.Fatalf("verdict: %v\n%s", err, out.String())
+		}
+		cancel()
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("agent: %v\n%s", err, out.String())
+		}
+		_, cwd, ok := strings.Cut(strings.TrimSpace(out.String()), "cwd=")
+		if !ok {
+			t.Fatalf("no cwd in %q", out.String())
+		}
+		// The turn's working directory is f.workdir as the executor names it; ClaudeProjectDirs covers it.
+		names := cliagent.ClaudeProjectDirs(f.workdir)
+		found := false
+		for _, n := range names {
+			found = found || n == cliagent.ClaudeProjectDir(cwd)
+		}
+		if !found {
+			t.Fatalf("linked=%v: the sandbox cwd %q is not among %v", linked, cwd, names)
+		}
+	}
 }

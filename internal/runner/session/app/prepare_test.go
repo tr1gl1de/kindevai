@@ -72,7 +72,8 @@ func TestAssignIsAcknowledgedWhileTheWorkspaceIsPrepared(t *testing.T) {
 func assignCommand(t *testing.T, a domain.Assignment) protocol.Command {
 	t.Helper()
 	b, err := json.Marshal(protocol.Assign{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
-		Project: a.Project, Repository: a.Repository, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base})
+		Project: a.Project, Repository: a.Repository, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
+		CommitMessage: a.CommitMessage, BotIdentity: botIdentity(a.BotIdentity)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,4 +269,58 @@ func TestKillAllStopsPreparingAttempts(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("KillAll waited for the preparation")
 	}
+}
+
+// KIN-438: the assignment's neutral commit message reaches the workspace, which commits the work the agent leaves
+// uncommitted with it.
+func TestTheAssignmentsCommitMessageReachesTheWorkspace(t *testing.T) {
+	t.Parallel()
+	x, l, _, _ := newExecutor(domain.Policy{})
+	ws := &fakeWorkspaces{}
+	x.Workspaces = ws
+	a := repoAssignment()
+	a.CommitMessage = "KIN-7: Build the form"
+	if err := x.Command(t.Context(), assignCommand(t, a)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ws.mu.Lock()
+	got := ws.reqs[0].CommitMessage
+	ws.mu.Unlock()
+	if got != "KIN-7: Build the form" {
+		t.Fatalf("workspace request commit message %q", got)
+	}
+	x.KillAll()
+}
+
+// Review of KIN-438: the attempt's commit identity (chosen by the runner from the assignment's bot) reaches the
+// workspace.
+func TestTheCommitIdentityReachesTheWorkspace(t *testing.T) {
+	t.Parallel()
+	x, l, _, _ := newExecutor(domain.Policy{})
+	ws := &fakeWorkspaces{}
+	x.Workspaces = ws
+	x.Identity = func(bot domain.GitIdentity) domain.GitIdentity {
+		return domain.GitIdentity{Name: "runner of " + bot.Name, Email: "r@example.com"}
+	}
+	a := repoAssignment()
+	a.BotIdentity = domain.GitIdentity{Name: "app[bot]", Email: "app[bot]@users.noreply.github.com"}
+	if err := x.Command(t.Context(), assignCommand(t, a)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ws.mu.Lock()
+	got := ws.reqs[0].Identity
+	ws.mu.Unlock()
+	if got.Name != "runner of app[bot]" {
+		t.Fatalf("workspace identity %+v", got)
+	}
+	x.KillAll()
+}
+
+func botIdentity(g domain.GitIdentity) *protocol.GitIdentity {
+	if g.IsZero() {
+		return nil
+	}
+	return &protocol.GitIdentity{Name: g.Name, Email: g.Email}
 }

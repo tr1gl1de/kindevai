@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
@@ -235,6 +236,29 @@ func (r *Repository) LatestAttemptEvent(ctx context.Context, step string, fence 
 	}
 	e.RunnerAt, e.ReceivedAt = time.UnixMilli(runnerAt).UTC(), time.UnixMilli(receivedAt).UTC()
 	return e, true, nil
+}
+
+// LastAttemptEvents returns the attempt's newest limit applied events, in order (KIN-419).
+func (r *Repository) LastAttemptEvents(ctx context.Context, step string, fence int64, limit int) ([]domain.AttemptEvent, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT runner_id, attempt_seq, kind, body, reason, runner_at,
+		received_at FROM runner_attempt_events WHERE step_id = ? AND fence = ? AND outcome = 'applied'
+		ORDER BY attempt_seq DESC LIMIT ?`, step, fence, limit)
+	if err != nil {
+		return nil, fmt.Errorf("reading the last attempt events: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.AttemptEvent
+	for rows.Next() {
+		e := domain.AttemptEvent{Step: step, Fence: fence, Outcome: domain.OutcomeApplied}
+		var runnerAt, receivedAt int64
+		if err := rows.Scan(&e.RunnerID, &e.AttemptSeq, &e.Kind, &e.Body, &e.Reason, &runnerAt, &receivedAt); err != nil {
+			return nil, fmt.Errorf("reading attempt event: %w", err)
+		}
+		e.RunnerAt, e.ReceivedAt = time.UnixMilli(runnerAt).UTC(), time.UnixMilli(receivedAt).UTC()
+		out = append(out, e)
+	}
+	slices.Reverse(out)
+	return out, rows.Err()
 }
 
 // AttemptEvents returns the applied events of the attempt (step, fence) after the attempt_seq cursor, in order.

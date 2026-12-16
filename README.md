@@ -159,14 +159,73 @@ audit log (`auth.owner_recovered`) and raises a critical alert, sent over Telegr
 linked after the recovery — if you did not do it, treat the host as compromised. With several
 Owners, add `--login <owner>`.
 
+Instead of a new password you can add a new passkey on the recovery page; any current password is then removed in
+the same step, so a leaked password never survives recovery. Passkey-only sign-in is opt-in: **Security → Use
+passkeys only** removes the password once the account has at least two passkeys, and the server refuses removing
+a passkey that would leave fewer than two. A password can be set again at any time after a step-up confirmation.
+
 After recovery, open **Review what changed** (Settings → Audit log → *Review recent security changes*, `/audit/review`). It lists
 the accounts, invitations, runner enrollment tokens, runners and artifact share links created since a time you choose
 (the last 7 days by default; pick the last moment you are sure the account was yours), each with who created it and
 whether it still grants access, plus other security changes (password resets, sign-in methods, roles, policies,
-integrations) to check by hand. Revoke items one by one, or all at once after a step-up; every revocation goes
+integrations) to check by hand. Revoke items one by one, or all at once after a step-up (`review:revoke_all`);
+revoking one item asks for that item's own step-up, the same as on its own page (`user_disable`, `invitation_revoke`,
+`enrollment_token_revoke` or `runner_revoke`; a share link needs none), so the review is no way around it. Every revocation goes
 through the same action as on its own page and is recorded in the audit log (`audit.review_revoked` for the bulk
 one). API: `GET /api/audit/review?since=<RFC 3339>`, `POST /api/audit/review/revoke`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
+
+**Step-up confirmation.** Dangerous and sensitive actions ask the Owner to confirm first, with a passkey, the
+password or Telegram. The server enforces this (`403 step_up_required` with `scope`, `tier` and the available
+`methods`), so no client can skip it. The request is checked before the prompt: a malformed or invalid request, an
+unknown target or a caller without the right is refused without one, and the confirmation is kept for the next try.
+
+Besides the actions named in their own sections, KIN-441 covers these:
+- Runners: creating and revoking enrolment tokens, approving a runner, changing its projects and revoking it.
+- Repositories: adding repositories to a project (one or a batch), changing one and removing one.
+- Integrations: the YouTrack token and webhook secret, the GitHub App credentials, disconnecting YouTrack or GitHub, a
+  new Telegram bot token.
+- Accounts and members: creating, disabling and enabling an account, resetting its password, and adding, changing or
+  removing a project member.
+- Plans and merges: changing a project's risk policy, merging a task without CI, and approving an L2/L3 plan or merge.
+
+These actions are *dangerous* (one confirmation allows one action), with three exceptions. L2 approvals, risk
+policies and merging without CI are *sensitive*: one confirmation covers further actions of the same kind in that
+session for 5 minutes. An L3 approval is dangerous and bound to that approval and plan hash, so a replanned or another
+L3 plan always asks again. Rejecting a plan, and approving one at L0/L1, needs no confirmation.
+
+KIN-452 adds the remaining security settings, asking only when a change loosens something:
+- *Dangerous:* creating, changing or deleting a network profile and changing which profile applies; creating and
+  revoking an invitation; linking a project to a YouTrack project, linking or unlinking a YouTrack login, showing a
+  YouTrack board to all project members; clearing a machine's "critical applications" mark; switching maintenance
+  mode off; unlinking Telegram from your account; turning an AI CLI on again for all projects (this is how an
+  emergency stop is lifted).
+- *Sensitive* (the autonomy family, so one confirmation also covers the risk policy and autonomy): turning an AI CLI
+  on in a project, changing or resetting a role's CLI binding, a machine's resource policy that weakens its
+  protection (a suspend or critical threshold raised or turned off), and a project's YouTrack trigger tag, automatic
+  planning (when turned on) and state map.
+- *Never asked:* the emergency stop (a safety brake), turning a CLI off, switching maintenance mode on, closing a
+  board, turning automatic planning off, unlinking a project from YouTrack, a stricter resource policy, and capacity
+  settings (the YouTrack poll interval, a runner's parallel steps).
+
+`cmd/ai-platform/stepup_routes_test.go` lists every state-changing route as guarded or not. A new route fails the
+tests until it is classified.
+
+In the web panel (KIN-442) every such answer opens one confirmation window: a passkey first, then the password, then
+Telegram, whichever the account has. After the confirmation the panel sends the original request again, once. Cancel
+changes nothing and says so; it is not shown as an error.
+
+**Passkeys, Telegram and the Telegram Mini App.** A confirmation is tied to the session that asked for it, works once
+(*dangerous*) or for 5 minutes without sliding (*sensitive*), and a passkey assertion made for sign-in is never
+accepted as a step-up. Passkeys do not work inside Telegram's built-in browser (the RP ID of your panel address is
+refused there), so the Mini App never offers one: it confirms with Telegram first, then the password, and the sign-in
+page offers **Open Kindevai in a browser**. Passkeys are added from a normal browser. The Mini App's own sign-in (its
+signed launch data) is not a step-up, and removing a passkey from a Mini App session asks for one (`passkey:revoke`).
+
+**Behind a proxy or Cloudflare.** `--public-url https://panel.example.com` is the only source of the passkey RP ID;
+`Host` and `X-Forwarded-*` headers never change it. The proxy must pass the `Origin` header through untouched (and the
+`Host` the browser used, or an origin listed in `--public-url`), otherwise sign-in and step-up are refused as
+cross-origin. Set `--trusted-proxies` so rate limits see the real client address.
 
 ### Projects and access
 
@@ -690,20 +749,23 @@ ai-runner fingerprint                                    # compare with the runn
   merge commit with the expected head SHA (a moved head, a conflict or a protected base is never merged: the task is
   BLOCKED with the reason); a multi-repository change set merges in order and stops at the first failure. When every
   PR is merged the task is COMPLETED. `main`/`master` are never a merge target.
-- CI-blocked tasks and repositories without CI (KIN-105): a repository without CI is never merged automatically — a
-  head with no check run at all shows "No CI checks", and after 30 minutes without one the task is BLOCKED (reason
-  `ci`). On a task blocked on CI the Owner or a project admin can **Resume** (`POST /api/tasks/{id}/resume`: CI is
+- CI-blocked tasks and repositories without CI (KIN-105, KIN-436): a head with no check run at all shows "No CI
+  checks". A repository without any CI is merged like after green CI once the merge is allowed (see agent autonomy
+  below); with **Require CI** on, after 30 minutes without a check the task is BLOCKED (reason `ci`). On a task blocked on CI the Owner or a project admin can **Resume** (`POST /api/tasks/{id}/resume`: CI is
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
-  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. Legacy commit statuses
-  are not read: CI must report check runs (GitHub Actions does).
+  (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. A head without check
+  runs is judged by its commit statuses (KIN-436, with the App's *Commit statuses: read*): any status means CI is there.
 - Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
   step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
-  approval, merge into dev without approval, pull request into main, merge although the repository has no CI); a repository may differ and the strictest one decides for a task
+  approval, merge into dev without approval, pull request into main, **Require CI**); a repository may differ and the strictest one decides for a task
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
-  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review;
-  "no CI" needs its own switch, 10 minutes without a check run, no check runs or workflow files on the base branch and a
-  pull request GitHub calls clean. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
+  the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review.
+  A repository with no CI checks configured (KIN-436) is merged without CI by default, as an allowed merge would be after
+  green CI: 3 minutes after the push without a check run or commit status, no check runs or workflow files on the base
+  branch, no required check on GitHub and a pull request GitHub calls clean; a check that appears first is waited for, a
+  new push starts the 3 minutes again. The merge is audited with the reason "no CI checks configured". **Require CI**
+  (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
@@ -927,6 +989,7 @@ go into the encrypted vault and are write-only. Minimal App permissions — gran
 | Contents | read and write |
 | Pull requests | read and write |
 | Checks | read |
+| Commit statuses | read — tells a CI that reports commit statuses only from no CI (KIN-436); an App without it still works |
 | Metadata | read |
 | Administration | read and write — **only** if the platform deploys GitHub Actions runners ([Operating GitHub runners](#operating-github-runners)) |
 
@@ -1019,8 +1082,9 @@ sandbox's own loopback; nftables rejects everything else (IPv4, IPv6, DNS, UDP).
 (KIN-80): system directories (`/usr`, `/etc`, `/lib`, …) read-only, the attempt's worktree and state directory
 writable, the repository mirror read-only (only the worktree's own index/HEAD writable), a private `/tmp`, and a
 private per-attempt `HOME` holding copies of the CLI's login files only (`~/.claude/.credentials.json`,
-`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/auth.json`, `~/.codex/config.toml`; nothing is copied back,
-so an agent cannot change the login or settings of later runs). Of `/etc` only what programs need (users, name
+`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/auth.json`, `~/.codex/config.toml`) and of the operator's own
+rules (`~/.claude/CLAUDE.md`, `~/.claude/rules`, `~/.claude/skills`, `~/.codex/AGENTS.md`, `~/.codex/skills`; bounded);
+nothing is copied back, so an agent cannot change the login or settings of later runs. Of `/etc` only what programs need (users, name
 resolution, TLS roots, time zone, linker) is shown. The runner's real `HOME` (SSH keys, other repositories), its data
 directory (Ed25519 key, other attempts), `/opt`, `/run` (Docker, D-Bus, WSL interop), `/mnt` (Windows drives) and
 everything else are absent; a CLI installed outside the system directories is exposed read-only. The only way out is the
@@ -1037,7 +1101,63 @@ allowlist denied are counted and reported at the end of the attempt's output. Af
 strict attempt gets its proxy adapter back on the same socket, or is stopped and waits for the network. The runner reports
 `strictEgress` only after a self-test sandbox verified, and the scheduler gives strict steps only to such runners
 (macOS: unsupported). CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed only inside this
-sandbox. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
+sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings).
+A repository's settings are read from the base branch and may only narrow permissions.
+
+**Agent settings in the panel** (KIN-425): a project's **AI agents** tab (Owner and project admins) shows, per
+repository, what its `.claude/settings.json` and `.codex/config.toml` narrow, the allow lines that were dropped because
+the runner's own settings do not grant them, and each runner's settings, as the runners reported them on the last run.
+The Owner can approve chosen dropped lines of `.claude/settings.json` for exactly its current content (its SHA-256),
+after a password or passkey confirmation; the approval is audited and travels with each assignment of that repository.
+The runner applies it only in the normal (safe) mode and only to the file it read itself with that very hash: once the
+file changes, the approval no longer applies and the panel marks it out of date. Codex widening (a wider sandbox,
+network on) cannot be approved.
+
+**Rules the agent follows** (KIN-437, every mode, Claude Code and Codex): the repository's and the runner machine's.
+Claude gets copies of the repository's `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/*.md` in the attempt's state
+directory (an added directory; the worktree itself never is, so its settings, plugins and skills are not picked up
+that way): regular files only — a symlink is never read — bounded, and an `@path` import no longer imports. Its
+`.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
+injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). Its `.claude/agents/*.md` come
+in the same plugin as subagents `repo:<name>` (KIN-449): only `name`, `description` (at most 1 KiB, a longer one is
+cut and reported) and `color` are kept, and `model` is always `inherit` (the run's model, never one the repository picks) —
+`tools`, `permissionMode`, `mcpServers`, `hooks` and every other key are dropped, so a subagent works under the
+session's rules and never more; regular files only, at most 32, each bounded; not in read-only runs (reviewer, chat),
+where subagents are off anyway. The attempt lists each agent file with its hash among the rule files. The machine's
+`~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
+repository `AGENTS.md` that links out of the worktree refuses the run). Codex runs with a `CODEX_HOME` of the attempt's
+own: the machine's `config.toml` without its `projects` table, plus links to the login and the operator's own
+`AGENTS.md`, skills, rules and prompts. Its `sessions` folder is its own too: it holds only the session the run
+continues, copied in when an earlier attempt of the same task ran it on this runner, so other tasks' and the
+operator's own Codex sessions are not in it. When an attempt ends, its session is copied into the task's session store
+in the runner's data directory, with or without the strict sandbox; agents never write to `~/.codex/sessions`, so you
+cannot `codex resume` an agent's session from your own CLI. A session the runner does not keep for the task (for
+example one from before this version) is not continued: the run starts a fresh session with the task's context. The
+`config.toml` is still yours, so paths it names (`model_instructions_file`, `notify`, …) lead to your files. No project is trusted, so Codex does not load the repository's
+`.codex/config.toml`, MCP servers or `.codex/rules`, whichever path, parent or main clone the operator trusted. The repository's hooks, MCP servers (`.mcp.json`) and plugins never run, nor do its agents' own settings. The copies go
+with the attempt.
+
+**Commits and pull requests** are the agent's: it commits in the repository's own style and proposes the pull
+request's title and description from the repository's template; the platform adds no branding, trailer or co-author.
+Work it leaves uncommitted is committed as `<issue key>: <step title>`. Every commit of a task is by the runner's
+**commit identity**: `--commit-identity "Name <email>"` (`KINDEV_RUNNER_COMMIT_IDENTITY`), else your global git
+identity (`user.name`, `user.email` in the CLI home), else the GitHub App's bot (`<app>[bot]`, named after the App you
+created; rename the App on GitHub to change it), else `Agent <agent@noreply.invalid>`. The agent's commits are put in
+that name at the end of each attempt (only its own, never a published one), and attribution trailers that name anyone
+else (`Co-authored-by`, `Signed-off-by`, `Reviewed-by`, `Acked-by`) are dropped; the AI vendor's own no-reply credit
+stays.
+
+The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.
+To turn them on for one runner, add the flags to its `ai-runner run` command line (the `ExecStart=` of its systemd
+unit, then `systemctl daemon-reload` and a restart) or set the variables in its environment:
+`--agent-hooks` (`KINDEV_RUNNER_AGENT_HOOKS=1`) runs the hooks of `~/.claude/settings.json` and Codex's hooks;
+`--agent-mcp` (`KINDEV_RUNNER_AGENT_MCP=1`) starts Claude's user-scope servers (`~/.claude.json`, passed with
+`--mcp-config`) and those of Codex's `config.toml`. They apply to tasks that may edit, **the permission bypass inside the
+strict sandbox included** (a hook then runs in the sandbox with the agent), never to reviews or chat (read-only). Without
+`--agent-mcp` every Codex server is switched off with `-c mcp_servers.<name>.enabled=false` (the start-up log names
+each), and a Codex `config.toml` the runner cannot parse fails Codex tasks. Each attempt lists the rule files under
+**Rule files** when it is opened: repository files with their path and SHA-256 (or why one did not apply: a link, too
+large, past the bounds), never the content; the runner machine's only for the Owner and the project's managers. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`). Known limits: inside the sandbox `git add`/`git commit` by the agent fail (the mirror's
 objects are read-only; the runner commits after the run); a CLI login refreshed inside the sandbox is not kept;
 Linux 5.12+ is required. **Without the sandbox** (macOS, no user namespaces, or a profile
@@ -1270,7 +1390,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 2. Webhook: **Active**, URL `https://ai.example.com/api/webhooks/github` and a random webhook secret of 16+ characters.
    Keep the secret: you enter it again in step 9.
 3. Repository permissions: only those listed in [GitHub App](#github-app) (Contents and Pull requests read and write,
-   Checks and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
+   Checks, Commit statuses and Metadata read; Administration read and write only for GitHub Actions runners; **no** Workflows).
 4. Subscribe to the events **Push**, **Pull request**, **Check suite** and **Check run**.
 5. Leave **Only on this account** selected and click **Create GitHub App**.
 6. Create the **private key**: in the App's settings ([github.com/settings/apps](https://github.com/settings/apps) →
@@ -1283,9 +1403,9 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
 9. Dashboard → **Settings → Integrations**: enter the App ID, the private key and the webhook secret and click **Save GitHub
    App**. The connection is tested at once: it must answer "Authenticated as …" (**Test App** tests it again). Both secrets go to the encrypted vault and are write-only.
 10. Per project: register each repository as `owner/name`. The integration branch is `dev` and must exist, never
-    `main`/`master`. Add the test command (e.g. `make test`). The repository needs CI that reports **check runs**
-    on pull requests (GitHub Actions does; legacy commit statuses are not read). Without CI nothing is merged: the
-    task is BLOCKED (reason `ci`) after 30 minutes.
+    `main`/`master`. Add the test command (e.g. `make test`). CI reports **check runs** on pull requests
+    (GitHub Actions does) or commit statuses (read only where there is no check run, KIN-436). A repository without any CI is
+    merged after 3 minutes unless the project's autonomy requires CI; then the task is BLOCKED (reason `ci`) after 30 minutes.
     Click **Refresh**: the App must show as installed.
 
 ### 5. Connect YouTrack
@@ -1586,6 +1706,14 @@ make test-demo-flow   # Playwright: the investor demo path (sign in → create t
 make demo-capture     # presentation kit: framed screenshots + core-flow recording into docs/demo/
 make lint             # go vet + TypeScript typecheck
 make clean            # remove build and test leftovers
+```
+
+The runner's real-CLI tests check what the installed Claude Code and Codex load and run (repository settings, MCP
+servers, hooks, skills, trusted projects) against a local fake API; CI has neither CLI and skips them. Run them
+locally with `claude` (verified with 2.1.348) or `codex` (0.178.0, the npm package) and `node` on `PATH`:
+
+```bash
+go test -tags=integration -count=1 -run 'TestReal(Codex|Claude)' ./internal/runner/session/adapters/cliagent/
 ```
 
 Branches start from `dev` as `feature/KIN-<n>-<slug>`; pull requests target `dev`. `main` is owner-only.

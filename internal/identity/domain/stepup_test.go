@@ -12,13 +12,13 @@ import (
 
 func TestNewStepUpScope(t *testing.T) {
 	t.Parallel()
-	for _, ok := range []string{"terminal:r1", "terminal:Runner_01.a-b", "secrets:all"} {
+	for _, ok := range []string{"terminal:r1", "terminal:Runner_01.a-b", "autonomy:p1"} {
 		if _, err := domain.NewStepUpScope(ok); err != nil {
 			t.Errorf("NewStepUpScope(%q) = %v, want ok", ok, err)
 		}
 	}
 	for _, bad := range []string{"", "terminal", "terminal:", ":r1", "Terminal:r1", "terminal:r 1", "terminal:r1\n",
-		"terminal:" + strings.Repeat("a", 129), "a:b:c"} {
+		"terminal:" + strings.Repeat("a", 129), "a:b:c", "secrets:all"} {
 		if _, err := domain.NewStepUpScope(bad); !errors.Is(err, domain.ErrStepUpScope) {
 			t.Errorf("NewStepUpScope(%q) = %v, want ErrStepUpScope", bad, err)
 		}
@@ -237,5 +237,76 @@ func TestNewStepUpPrompt(t *testing.T) {
 	}
 	if other := domain.NewStepUpPrompt("de", "secrets:all", "owner", "x"); !strings.Contains(other.Text, "action secrets:all") {
 		t.Fatalf("fallback prompt = %+v", other)
+	}
+}
+
+// KIN-441: every newly guarded action is named in the Telegram prompt (EN and RU), never the generic "action <scope>".
+func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
+	t.Parallel()
+	for scope, want := range map[domain.StepUpScope][2]string{
+		"approval:a1.0123abcd":                {"approve the L2 plan of approval a1", "одобрить план уровня L2 (одобрение a1)"},
+		"enrollment_token:create":             {"create a runner enrolment token", "создать токен подключения раннера"},
+		"enrollment_token_revoke:k1":          {"revoke runner enrolment token k1", "отозвать токен подключения раннера k1"},
+		"runner_revoke:r1":                    {"revoke runner r1", "отозвать раннер r1"},
+		"repository_remove:p1.r1":             {"remove repository r1 from project p1", "удалить репозиторий r1 из проекта p1"},
+		"integration_remove:youtrack":         {"disconnect the YouTrack integration", "отключить интеграцию YouTrack"},
+		"integration_secret:github":           {"change the GitHub credentials", "изменить учётные данные GitHub"},
+		"integration_secret:youtrack_webhook": {"change the YouTrack webhook credentials", "изменить учётные данные YouTrack webhook"},
+		"integration_secret:telegram":         {"change the Telegram bot credentials", "изменить учётные данные Telegram-бота"},
+		"user_create:new":                     {"create a user account", "создать учётную запись пользователя"},
+		"user_disable:u1":                     {"disable user account u1", "отключить учётную запись u1"},
+		"user_enable:u1":                      {"enable user account u1 again", "снова включить учётную запись u1"},
+		"user_password_reset:u1":              {"reset the password of user account u1", "сбросить пароль учётной записи u1"},
+		"member_role:p1.bob":                  {"change the role of bob in project p1", "изменить роль bob в проекте p1"},
+		// A login with dots stays whole; a digest target names nothing.
+		"member_role:p1.bob.smith":                            {"change the role of bob.smith in project p1", "изменить роль bob.smith в проекте p1"},
+		"member_role:sha256-0123456789abcdef0123456789abcdef": {"change the role of … in project …", "изменить роль … в проекте …"},
+		"approval_critical:a1.0123abcd":                       {"approve the L3 plan of approval a1", "одобрить план уровня L3 (одобрение a1)"},
+		"runner_approve:r1":                                   {"approve runner r1 and let it work for the chosen projects", "одобрить раннер r1 для выбранных проектов"},
+		"runner_projects:r1":                                  {"change which projects runner r1 works for", "изменить проекты, для которых работает раннер r1"},
+		"repository_add:p1":                                   {"add repositories to project p1", "добавить репозитории в проект p1"},
+		"repository_update:p1.r1":                             {"change the settings of repository r1 in project p1", "изменить настройки репозитория r1 в проекте p1"},
+		"risk_policy:p1":                                      {"change the risk policy of project p1", "изменить политику рисков проекта p1"},
+		"merge_without_ci:t1":                                 {"merge task t1 into dev without CI checks", "слить задачу t1 в dev без проверок CI"},
+		// KIN-452: the remaining security settings.
+		"network_profile:new":           {"create a network profile", "создать сетевой профиль"},
+		"network_profile:np1":           {"change network profile np1", "изменить сетевой профиль np1"},
+		"network_profile_delete:np1":    {"delete network profile np1", "удалить сетевой профиль np1"},
+		"network_assignment:system":     {"change which network profile applies to everything", "изменить сетевой профиль для всей установки"},
+		"network_assignment:runner.r1":  {"change which network profile applies to runner r1", "изменить сетевой профиль для раннера r1"},
+		"network_assignment:project.p1": {"change which network profile applies to project p1", "изменить сетевой профиль для проекта p1"},
+		"network_assignment:role.codex": {"change which network profile applies to the codex CLI", "изменить сетевой профиль для CLI codex"},
+		"agent_resume:claude":           {"turn the claude CLI on again for all projects (this lifts an emergency stop)", "снова включить CLI claude для всех проектов (это снимает экстренную остановку)"},
+		"ghrunners_policy:n1":           {"weaken the resource protection of machine n1", "ослабить защиту ресурсов машины n1"},
+		"telegram:link":                 {"link Telegram to account owner", "привязать Telegram к учётной записи owner"},
+		"agent_switch:p1.codex":         {"turn on the codex CLI in project p1", "включить CLI codex в проекте p1"},
+		"agent_binding:coder":           {"change which CLI and model the coder role uses in all projects", "изменить CLI и модель роли coder во всех проектах"},
+		"agent_binding:p1.reviewer":     {"change which CLI and model the reviewer role uses in project p1", "изменить CLI и модель роли reviewer в проекте p1"},
+		"youtrack_bind:p1":              {"link project p1 to a YouTrack project", "связать проект p1 с проектом YouTrack"},
+		"youtrack_trigger:p1":           {"change the YouTrack tag that starts agents in project p1", "изменить тег YouTrack, который запускает агентов в проекте p1"},
+		"youtrack_autoplan:p1":          {"let YouTrack issues of project p1 go to the AI planner at once", "сразу отправлять задачи YouTrack проекта p1 ИИ-планировщику"},
+		"youtrack_states:p1":            {"change which YouTrack states project p1 sets", "изменить, какие состояния YouTrack ставит проект p1"},
+		"youtrack_user_link:u1":         {"link a YouTrack login to account u1: its issues run with that account's permissions", "связать логин YouTrack с учётной записью u1: её задачи будут выполняться с правами этой записи"},
+		"youtrack_user_unlink:u1":       {"unlink the YouTrack login of account u1", "отвязать логин YouTrack от учётной записи u1"},
+		"board_access:p1":               {"show the YouTrack board of project p1 to all its members", "показать доску YouTrack проекта p1 всем его участникам"},
+		"ghrunners_critical_apps:n1":    {"mark machine n1 as having no critical applications", "отметить, что на машине n1 нет критичных приложений"},
+		"maintenance:off":               {"turn maintenance mode off", "выключить режим обслуживания"},
+		"telegram:unlink":               {"unlink Telegram from account owner", "отвязать Telegram от учётной записи owner"},
+		"invitation_create:p1":          {"create an invitation to project p1", "создать приглашение в проект p1"},
+		"invitation_revoke:i1":          {"revoke invitation i1", "отозвать приглашение i1"},
+	} {
+		for i, lang := range []string{"en", "ru"} {
+			if p := domain.NewStepUpPrompt(lang, scope, "owner", "x"); !strings.Contains(p.Text, want[i]) {
+				t.Errorf("%s prompt (%s) = %q, want %q", scope, lang, p.Text, want[i])
+			}
+		}
+	}
+}
+
+// KIN-452 review: the telegram action names link and unlink explicitly; any other target gets the generic wording.
+func TestTelegramPromptIsExplicit(t *testing.T) {
+	t.Parallel()
+	if p := domain.NewStepUpPrompt("en", "telegram:other", "owner", "x"); !strings.Contains(p.Text, "action telegram:other") {
+		t.Fatalf("telegram:other prompt = %q", p.Text)
 	}
 }

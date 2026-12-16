@@ -405,22 +405,22 @@ func TestStepUpTelegramCallbackAfterUnlinkIsRefused(t *testing.T) {
 	t.Parallel()
 	e := telegramStack(t)
 	web, id := e.startTelegram(t)
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code >= 300 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}
 	if err := e.stepUp.HandleTelegramCallback(t.Context(), 501, domain.StepUpCallbackData(id, true)); err != nil {
 		t.Fatal(err)
 	}
-	if s := e.challengeStatus(t, web, id); s != "pending" {
-		t.Fatalf("status after unlink = %s, want pending (undecidable)", s)
+	// KIN-440: unlinking revokes the user's step-up challenges, so the late press finds nothing to decide.
+	if rec := doCall(t, e.h, call{method: "GET", target: "/api/auth/step-up/" + id, cookie: web}); rec.Code != http.StatusNotFound {
+		t.Fatalf("challenge after unlink = %d, want 404 (revoked)", rec.Code)
 	}
 	if r := e.danger(t, web, "r1"); r.StatusCode != http.StatusForbidden {
 		t.Fatal("callback after unlink granted the action")
 	}
-	var details string
-	_ = e.db.QueryRowContext(t.Context(), "SELECT details FROM audit_events WHERE kind = 'auth.step_up_denied'").Scan(&details)
-	if !strings.Contains(details, "501") {
-		t.Fatalf("denied audit details = %q, want the real presser id", details)
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants"); n != 0 {
+		t.Fatalf("%d grants after a callback on a revoked challenge", n)
 	}
 }
 

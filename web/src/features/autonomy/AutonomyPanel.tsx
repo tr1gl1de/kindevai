@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ExternalLink } from "../../ui/ExternalLink";
@@ -15,8 +15,6 @@ import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
@@ -102,8 +100,8 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
       <Steps title={t("autonomy.alone")} steps={alone.map((k) => t(`autonomy.${k}`))} />
       {asks.length > 0 && <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />}
       <Steps title={t("autonomy.never")} steps={[t("autonomy.never_main")]} />
-      {/* True of every merge, the ones the Owner approves included. */}
-      {s.mergeWithoutCi && <p>{t("autonomy.resultWithoutCi")}</p>}
+      {/* True of every merge, the ones the Owner approves included (KIN-436). */}
+      <p>{t(s.requireCi ? "autonomy.resultRequireCi" : "autonomy.resultWithoutCi")}</p>
     </div>
   );
 }
@@ -198,14 +196,14 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 interface Draft extends AutonomySwitches {
   mode: AutonomyPreset;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi, releasePr: s.releasePr });
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr });
 
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return ASK;
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.releasePr };
-  return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.mode === "main" };
+  if (d.mode === "ask") return { ...ASK, requireCi: d.requireCi };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, requireCi: d.requireCi, releasePr: d.releasePr };
+  return { start: true, merge: true, requireCi: d.requireCi, releasePr: d.mode === "main" };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -225,7 +223,6 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   const [initial] = useState<Draft | null>(() => (repository === null ? toDraft(a.project) : own ? toDraft(own) : null));
   const [d, setD] = useState(initial);
   const [warning, setWarning] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   const next = {
@@ -247,9 +244,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       notify(t("autonomy.saved"));
       onDone();
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setWarning(false);
     }
@@ -260,9 +255,9 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
     else void put();
   }
 
-  const choice = (mode: AutonomyPreset | "", label: string, hint: string) => (
-    <Radio key={mode} className="autonomy-choice" name={`${id}-mode`} checked={(d?.mode ?? "") === mode} note={hint}
-      onChange={() => setD(mode ? { ...(d ?? toDraft(a.project)), mode } : null)}>
+  // "project": the repository follows the project's preset (no draft of its own).
+  const choice = (mode: AutonomyPreset | "project", label: string, hint: string) => (
+    <Radio key={mode} className="autonomy-choice" value={mode} note={hint}>
       <strong>{label}</strong>
     </Radio>
   );
@@ -279,10 +274,11 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onSubmit={submit}
         onClose={onDone}
       >
-        <FieldGroup layout="spaced" legend={t("autonomy.title")} hideLegend>
-          {repository !== null && choice("", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
+        <RadioGroup layout="spaced" legend={t("autonomy.title")} hideLegend name={`${id}-mode`} value={d?.mode ?? "project"}
+          onValueChange={(mode) => setD(mode === "project" ? null : { ...(d ?? toDraft(a.project)), mode })}>
+          {repository !== null && choice("project", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
-        </FieldGroup>
+        </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
@@ -302,18 +298,6 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         >
           <Exposures a={a} />
         </ConfirmDialog>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpSave")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void put();
-          }}
-        />
       )}
     </>
   );
@@ -335,16 +319,15 @@ function SetBy({ s }: { s: AutonomySetting }) {
   return <p className="muted small">{t("autonomy.setBy", { by: s.setBy, at: formatDateTime(s.setAt ?? "", i18n.language) })}</p>;
 }
 
-/** The steps of a custom setting, and the separate "no CI" switch of anything that does not ask at every step. */
+/** The steps of a custom setting, and the separate "require CI" switch of every mode (KIN-436). */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
-  if (d.mode === "ask") return null;
-  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
+  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "requireCi"] as const) : (["requireCi"] as const);
   return (
     <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
       {keys.map((k) => (
-        <Checkbox key={k} checked={d[k]} note={k === "mergeWithoutCi" && t("autonomy.switchHint_mergeWithoutCi")}
-          onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
+        <Checkbox key={k} checked={d[k]} note={k === "requireCi" && t("autonomy.switchHint_requireCi")}
+          onCheckedChange={(on) => onChange({ ...d, [k]: on })}>
           {t(`autonomy.switch_${k}`)}
         </Checkbox>
       ))}
@@ -357,7 +340,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
   const notify = useNotify();
   const pause = useSetPause(projectId);
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   async function set(paused: boolean) {
@@ -366,9 +348,7 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
       await pause.mutateAsync(paused);
       notify(t(paused ? "autonomy.paused" : "autonomy.resumed"));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(false);
     }
@@ -406,18 +386,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
           busy={pause.isPending}
           onConfirm={() => void set(false)}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpResume")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void set(false);
-          }}
         />
       )}
     </>

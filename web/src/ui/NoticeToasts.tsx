@@ -1,0 +1,131 @@
+import * as Toast from "@radix-ui/react-toast";
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
+
+/** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
+function closeTopDialog() {
+  const top = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  if (!top) return;
+  if (typeof top.requestClose === "function") top.requestClose();
+  else if (top.dispatchEvent(new Event("cancel", { cancelable: true }))) top.close();
+}
+
+/**
+ * The notices of one place, on Radix Toast (MIT). Loaded apart from the app's first visit (the bundle budget): the
+ * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
+ * a modal <dialog> is open, so the announcer container is the region itself (KIN-447).
+ */
+export default function NoticeToasts({ shown, announcer, remove }: { shown: Notice[]; announcer: HTMLElement; remove: (id: number) => void }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLOListElement>(null);
+  const cameFrom = useRef<Element | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const count = shown.length;
+  // Placed before they are painted, and again when the focus or the page moves under them.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!count || !el) return;
+    const update = () => place(el);
+    // Clicks go through a notice (KIN-268), so it gets no pointer events of its own: the pointer is found here.
+    const onMove = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      setHovered(e.pointerType !== "touch" && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
+    };
+    update();
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("focusin", update);
+    document.addEventListener("scroll", update, { passive: true, capture: true });
+    window.addEventListener("resize", update); // a phone's keyboard opening
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      window.removeEventListener("resize", update);
+      document.removeEventListener("focusin", update);
+      document.removeEventListener("scroll", update, { capture: true });
+      setHovered(false);
+    };
+  }, [count]);
+
+  // Radix pauses on the pointer over its viewport's wrapper (and on focus inside it itself); that never gets one here.
+  // Not on mount: nothing was hovered yet, and a leave without an enter is noise.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    ref.current?.parentElement?.dispatchEvent(new Event(hovered ? "pointermove" : "pointerleave"));
+  }, [hovered]);
+
+  const onFocus = (e: FocusEvent) => {
+    if (!ref.current?.contains(e.relatedTarget)) cameFrom.current = e.relatedTarget;
+  };
+  const act = (n: Notice) => {
+    const back = cameFrom.current?.isConnected ? cameFrom.current : document.querySelector(".page-heading");
+    if (ref.current?.contains(document.activeElement)) (back as HTMLElement | null)?.focus();
+    remove(n.id);
+    n.action?.run();
+  };
+  return (
+    <Toast.Provider label={t("ui.notices")} swipeDirection="right" duration={VISIBLE_MS} announcerContainer={announcer}>
+      {shown.map((n) => (
+        <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
+      ))}
+      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")} />
+    </Toast.Provider>
+  );
+}
+
+function NoticeItem({ notice, onAction, onFocus, onGone }: {
+  notice: Notice;
+  onAction: () => void;
+  onFocus: (e: FocusEvent) => void;
+  onGone: (id: number) => void;
+}) {
+  const { id, message, action } = notice;
+  const [leaving, setLeaving] = useState(false);
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (!leaving) return;
+    // It fades out with its message still in it (KIN-161) and goes when that animation ends: one clock, the browser's.
+    // With reduced motion (or no animation API) there is none, so it goes at once.
+    const running = ref.current?.getAnimations?.() ?? [];
+    let gone = false;
+    const done = () => {
+      if (!gone) onGone(id);
+    };
+    if (!running.length) done();
+    else void Promise.allSettled(running.map((a) => a.finished)).then(done);
+    return () => {
+      gone = true;
+    };
+  }, [leaving, id, onGone]);
+  return (
+    // Polite ("background"): only the new message is read, without interrupting the user. Without an action there is
+    // nothing to do in it, so it is no Tab stop (and the focus in it would hold it on screen). Escape closes it only
+    // from inside the viewport: elsewhere it closes a dialog or a popover, and the notice announced there stays.
+    <Toast.Root
+      ref={ref}
+      className="notice"
+      type="background"
+      tabIndex={action ? 0 : -1}
+      duration={action ? ACTION_MS : VISIBLE_MS}
+      open={!leaving}
+      onOpenChange={(open) => !open && setLeaving(true)}
+      onEscapeKeyDown={(e) => {
+        if (ref.current?.parentElement?.contains(document.activeElement)) return;
+        e.preventDefault(); // Radix then leaves the notice alone ...
+        closeTopDialog(); // ... and, as a handled Escape no longer reaches the browser, the dialog is closed here
+      }}
+    >
+      <Toast.Description className="notice-text">{message}</Toast.Description>
+      {action && (
+        <Toast.Action altText={action.label} asChild>
+          <button type="button" className="notice-action" onClick={onAction} onFocus={onFocus}>
+            {action.label}
+          </button>
+        </Toast.Action>
+      )}
+    </Toast.Root>
+  );
+}

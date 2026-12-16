@@ -22,6 +22,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -54,11 +55,21 @@ func (s *stepUp) guard(scope func(*http.Request) string, next http.Handler) http
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.granted[scope(r)] {
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"error":"step_up_required"}`))
+			_, _ = w.Write([]byte(`{"error":"step_up_required","scope":"` + scope(r) + `"}`))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// raw is the JSON body a decoded answer came from, for stepuptest.Covers.
+func raw(t *testing.T, out map[string]any) []byte {
+	t.Helper()
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func setup(t *testing.T) (*httptest.Server, *stepUp) {
@@ -151,9 +162,7 @@ func TestDeployAndOversubscription(t *testing.T) {
 		t.Fatalf("bad image: %d %v", code, out)
 	}
 	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"dockerMode":"host-socket","trustedHostSocket":true}`, false)
-	if code != http.StatusForbidden || out["error"] != "step_up_required" {
-		t.Fatalf("host socket without step-up: %d %v", code, out)
-	}
+	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_host_socket:deploy", code, raw(t, out))
 }
 
 func TestOperationsLockAndStepUp(t *testing.T) {
@@ -171,12 +180,12 @@ func TestOperationsLockAndStepUp(t *testing.T) {
 	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/explode", "", false); code != http.StatusNotFound {
 		t.Fatalf("unknown op: %d", code)
 	}
-	if code, _ := do(t, srv, "DELETE", "/api/ghrunners/"+id, "", false); code != http.StatusForbidden {
-		t.Fatalf("remove without step-up: %d", code)
+	code, out = do(t, srv, "DELETE", "/api/ghrunners/"+id, "", false)
+	if code != http.StatusForbidden || out["scope"] != httpapi.RemoveScope(id) {
+		t.Fatalf("remove without step-up: %d %v", code, out)
 	}
-	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false); code != http.StatusForbidden {
-		t.Fatalf("force stop without step-up: %d", code)
-	}
+	code, out = do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false)
+	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_force_stop:"+id, code, raw(t, out))
 	su.granted[httpapi.ForceStopScope(id)] = true
 	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false); code != http.StatusConflict || out["error"] != "operation_in_progress" {
 		t.Fatalf("force stop while locked: %d %v", code, out)
@@ -186,8 +195,9 @@ func TestOperationsLockAndStepUp(t *testing.T) {
 	if code != http.StatusOK || res[0].(map[string]any)["error"] != "operation_in_progress" || res[1].(map[string]any)["error"] != "not_found" {
 		t.Fatalf("bulk: %d %v", code, out)
 	}
-	if code, _ := do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`"],"op":"remove"}`, false); code != http.StatusForbidden {
-		t.Fatalf("bulk remove without step-up: %d", code)
+	code, out = do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`"],"op":"remove"}`, false)
+	if code != http.StatusForbidden || out["scope"] != httpapi.BulkScope("remove") {
+		t.Fatalf("bulk remove without step-up: %d %v", code, out)
 	}
 	if code, out := do(t, srv, "PATCH", "/api/ghrunners/"+id, `{"priority":10}`, false); code != http.StatusConflict {
 		t.Fatalf("patch while locked: %d %v", code, out)
@@ -328,11 +338,10 @@ func TestPublicDindAPI(t *testing.T) {
 	if code, out := do(t, srv, "POST", "/api/ghrunners", pub+`}`, false); code != http.StatusConflict || out["error"] != "public_repository_dind" {
 		t.Fatalf("unconfirmed deploy: %d %v", code, out)
 	}
-	if code, out := do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false); code != http.StatusForbidden || out["error"] != "step_up_required" {
-		t.Fatalf("confirmed deploy without step-up: %d %v", code, out)
-	}
-	su.granted[httpapi.PublicDindScope] = true
 	code, out := do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false)
+	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_public_dind:deploy", code, raw(t, out))
+	su.granted[httpapi.PublicDindScope] = true
+	code, out = do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false)
 	if code != http.StatusCreated {
 		t.Fatalf("confirmed deploy: %d %v", code, out)
 	}
@@ -344,9 +353,8 @@ func TestPublicDindAPI(t *testing.T) {
 	if code != http.StatusOK || out["results"].([]any)[0].(map[string]any)["error"] != "public_repository_dind" {
 		t.Fatalf("bulk start: %d %v", code, out)
 	}
-	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false); code != http.StatusForbidden || out["error"] != "step_up_required" {
-		t.Fatalf("confirmed start without step-up: %d %v", code, out)
-	}
+	code, out = do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false)
+	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_public_dind:"+id, code, raw(t, out))
 	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, true); code != http.StatusForbidden {
 		t.Fatalf("member confirmed start: %d", code)
 	}

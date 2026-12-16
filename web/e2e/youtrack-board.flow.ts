@@ -5,6 +5,8 @@ import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
 import { FakeYouTrack } from "./support/youtrack";
+import { confirmStepUps, fetchConfirmed } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-382: an issue of YouTrack goes the whole way from the panel's board: run, plan, approval, pull request, merge, and its
 // state and comments in YouTrack. Panel and runner are the real binaries with real git; YouTrack, GitHub and Claude Code are
@@ -71,10 +73,11 @@ interface Detail {
 }
 
 test("an issue of YouTrack from the board to the merge and back", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(300_000);
   const t = words("en");
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
-    const res = await page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+    const res = await fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD); // KIN-441 guards
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
     return (res.status() === 204 ? undefined : await res.json()) as T;
   };
@@ -96,8 +99,12 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
   machine.install(panel.url, token);
   const [runner] = await until("the machine asks to be approved", () => call<{ id: string }[]>("GET", "/api/runners"), (rs) => rs.length === 1);
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   await until("the runner says what it can do", () => call<{ runners: { supported: boolean }[] }>("GET", `/api/projects/${project}/read-access`), (a) => !!a.runners[0]?.supported);
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
@@ -150,7 +157,7 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
     await button.waitFor();
     await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
     await button.click();
-    await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+    await expect(notice(page, t("approvals.approved"))).toBeVisible();
   };
   const detail = () => call<Detail>("GET", `/api/tasks/${planned.issue.task!.id}`);
   await approve(t("approvals.scope_execute"));
@@ -167,7 +174,7 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
   await expect.poll(async () => (await youtrack.issue("SHOP-7")).State, { timeout: 60_000 }).toBe("Done");
   const done = await youtrack.issue("SHOP-7");
   const said = done.Comments!.map((c) => c.Text).join("\n");
-  expect(said).toContain("task COMPLETED");
+  expect(said).toContain("**Task COMPLETED**"); // KIN-438: the comment carries no brand
   expect(said).toContain(`https://github.com/${REPOSITORY}/pull/1`);
   expect(done.Tags).toEqual(["checkout"]); // no trigger tag was ever needed
   await page.goto(`${panel.url}/projects/${project}/board`);

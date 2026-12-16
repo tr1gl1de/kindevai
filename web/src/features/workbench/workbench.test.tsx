@@ -42,6 +42,15 @@ describe("workbench (KIN-391)", () => {
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
 
+  it("KIN-433: the workbench frame opts in to compact density by itself", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/?shell=ide");
+    await waitFor(() => expect(document.querySelector(".workbench")).not.toBeNull());
+    expect(document.querySelector(".workbench")).toHaveAttribute("data-density", "compact");
+    expect(document.querySelector(".shell")).toBeNull();
+  });
+
   it("turns on with ?shell=ide in a development build and stays on, with rail, panels, tabs and status line", async () => {
     restore = stubViewport(1440);
     signedIn();

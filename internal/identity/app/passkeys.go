@@ -22,6 +22,8 @@ const (
 	KindPasskeyRevoked    = "auth.passkey_revoked"
 	// KindPasskeyCloneSuspected: sign-in saw a signature counter that did not advance (KIN-150).
 	KindPasskeyCloneSuspected = "auth.passkey_clone_suspected"
+	// KindPasskeyOnlyEnabled: removing the password left the account with passkeys only (KIN-443).
+	KindPasskeyOnlyEnabled = "auth.passkey_only_enabled"
 )
 
 // PasskeyRepository stores user handles, credentials and challenges.
@@ -97,6 +99,9 @@ type PasskeyService struct {
 	Rand   io.Reader
 	NewID  func() string
 	Logger *slog.Logger // optional
+
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when a passkey is removed (KIN-440).
+	GrantRevoker StepUpRevoker
 }
 
 // Registration is what BeginRegistration hands the browser: the opaque challenge id and creation options.
@@ -130,6 +135,15 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.Relyin
 	if err := s.reauthenticate(ctx, u, sessionHash, password); err != nil {
 		return Registration{}, err
 	}
+	return s.issueRegistration(ctx, rp, u, sessionHash, "", existing)
+}
+
+// issueRegistration stores a register challenge for u bound to binding (a session hash, or the recovery link's
+// binding in KIN-443) and scope (the recovery choice; "" otherwise), and returns the creation options that exclude
+// the passkeys in exclude.
+func (s *PasskeyService) issueRegistration(ctx context.Context, rp domain.RelyingParty, u domain.User, binding []byte, scope string,
+	exclude []domain.Passkey) (Registration, error) {
+	userID := u.ID
 	now := s.Now()
 	if err := s.Repo.DeleteExpiredChallenges(ctx, now); err != nil { // housekeeping must not block registration
 		s.logger().Warn("purging passkey challenges", "err", err)
@@ -142,11 +156,11 @@ func (s *PasskeyService) BeginRegistration(ctx context.Context, rp domain.Relyin
 	if err != nil {
 		return Registration{}, err
 	}
-	id, ch, err := domain.NewChallenge(s.Rand, domain.PurposeRegister, userID, sessionHash, "", now)
+	id, ch, err := domain.NewChallenge(s.Rand, domain.PurposeRegister, userID, binding, scope, now)
 	if err != nil {
 		return Registration{}, err
 	}
-	opts, err := s.Ceremony.CreationOptions(rp, PasskeyUser{Handle: handle, Name: string(u.Login)}, ch.Value, existing)
+	opts, err := s.Ceremony.CreationOptions(rp, PasskeyUser{Handle: handle, Name: string(u.Login)}, ch.Value, exclude)
 	if err != nil {
 		return Registration{}, fmt.Errorf("creation options: %w", err)
 	}
@@ -200,48 +214,64 @@ func (s *PasskeyService) reauthenticate(ctx context.Context, u domain.User, sess
 // authenticator's response and stores the passkey with its audit event in one transaction.
 func (s *PasskeyService) FinishRegistration(ctx context.Context, rp domain.RelyingParty, userID string, sessionHash []byte,
 	challengeID, name string, response []byte) (domain.Passkey, error) {
+	u, p, _, err := s.verifyRegistration(ctx, rp, userID, sessionHash, challengeID, name, response)
+	if err != nil {
+		return domain.Passkey{}, err
+	}
+	if err := s.inTx(ctx, func(ctx context.Context) error { return s.storePasskey(ctx, u, p, nil) }); err != nil {
+		return domain.Passkey{}, err
+	}
+	return p, nil
+}
+
+// verifyRegistration consumes the register challenge bound to userID and binding, verifies the authenticator's
+// response and returns the user, the passkey to store (not stored yet) and the challenge's scope.
+func (s *PasskeyService) verifyRegistration(ctx context.Context, rp domain.RelyingParty, userID string, binding []byte,
+	challengeID, name string, response []byte) (domain.User, domain.Passkey, string, error) {
+	fail := func(err error) (domain.User, domain.Passkey, string, error) {
+		return domain.User{}, domain.Passkey{}, "", err
+	}
 	if name == "" {
 		name = "Passkey"
 	}
 	pn, err := domain.NewPasskeyName(name)
 	if err != nil {
-		return domain.Passkey{}, err
+		return fail(err)
 	}
 	now := s.Now()
-	ch, err := s.Repo.ConsumeChallenge(ctx, domain.HashChallengeID(challengeID), userID, sessionHash, domain.PurposeRegister, now)
+	ch, err := s.Repo.ConsumeChallenge(ctx, domain.HashChallengeID(challengeID), userID, binding, domain.PurposeRegister, now)
 	if err != nil {
-		return domain.Passkey{}, err
+		return fail(err)
 	}
 	u, err := s.Users.ByID(ctx, userID)
 	if err != nil {
-		return domain.Passkey{}, fmt.Errorf("loading user: %w", err)
+		return fail(fmt.Errorf("loading user: %w", err))
 	}
 	handle, err := s.Repo.UserHandle(ctx, userID)
 	if err != nil {
-		return domain.Passkey{}, fmt.Errorf("loading user handle: %w", err)
+		return fail(fmt.Errorf("loading user handle: %w", err))
 	}
 	p, err := s.Ceremony.VerifyCreation(rp, PasskeyUser{Handle: handle, Name: string(u.Login)}, ch.Value, response)
 	if err != nil {
-		return domain.Passkey{}, err
+		return fail(err)
 	}
 	p.ID, p.UserID, p.Name, p.CreatedAt = s.NewID(), userID, pn, now
-	err = s.inTx(ctx, func(ctx context.Context) error {
-		n, err := s.Repo.CountByUser(ctx, userID)
-		if err != nil {
-			return err
-		}
-		if err := domain.CheckPasskeyLimit(n); err != nil {
-			return err
-		}
-		if err := s.Repo.Create(ctx, p); err != nil {
-			return err
-		}
-		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRegistered, p, nil))
-	})
+	return u, p, ch.Scope, nil
+}
+
+// storePasskey saves p for u within the caller's transaction, re-checking the per-account limit, and audits it.
+func (s *PasskeyService) storePasskey(ctx context.Context, u domain.User, p domain.Passkey, details map[string]string) error {
+	n, err := s.Repo.CountByUser(ctx, u.ID)
 	if err != nil {
-		return domain.Passkey{}, err
+		return err
 	}
-	return p, nil
+	if err := domain.CheckPasskeyLimit(n); err != nil {
+		return err
+	}
+	if err := s.Repo.Create(ctx, p); err != nil {
+		return err
+	}
+	return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRegistered, p, details))
 }
 
 // Rename renames one of the user's own passkeys; another user's id is domain.ErrNotFound.
@@ -284,6 +314,11 @@ func (s *PasskeyService) Revoke(ctx context.Context, userID string, sessionHash 
 		}
 		if err := s.Repo.Delete(ctx, userID, id); err != nil {
 			return err
+		}
+		if s.GrantRevoker != nil {
+			if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+				return fmt.Errorf("revoking step-up grants: %w", err)
+			}
 		}
 		return record(ctx, s.Audit, passkeyEntry(u, KindPasskeyRevoked, p, nil))
 	})

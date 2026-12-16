@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ResourcePolicy } from "../../api/types";
-import { blocking, defaultPolicy, policyIssues, recoveryMargins } from "./policy";
+import { blocking, defaultPolicy, memoryBands, policyIssues, recoveryMargins } from "./policy";
 
 const GiB = 2 ** 30;
 const MiB = 2 ** 20;
@@ -14,6 +14,11 @@ const codes = (pol: ResourcePolicy, budget = { cpuMillis: 0, memoryBytes: 0 }) =
 describe("policy issues (KIN-220 AC: conflicting thresholds warn)", () => {
   it("has none for the defaults of KIN-A-30 §9.3", () => {
     expect(policyIssues(defaultPolicy(), { cpuMillis: 0, memoryBytes: 0 })).toEqual([]);
+  });
+
+  it("refuses a memory budget below one runner's minimum, as app.SetPolicy does (KIN-409 AC 1)", () => {
+    expect(codes(defaultPolicy(), { cpuMillis: 0, memoryBytes: 256 * MiB })).toContain("error:budgetRange");
+    expect(codes(defaultPolicy(), { cpuMillis: 0, memoryBytes: 512 * MiB })).toEqual([]);
   });
 
   it("refuses a memory recovery threshold below the suspend threshold (the server answers 422)", () => {
@@ -79,3 +84,34 @@ describe("recovery margins (KIN-215 hysteresis)", () => {
     expect(recoveryMargins(withPolicy((x) => (x.recovery.cpuBelowPercent = 0))).cpu).toBe(85);
   });
 });
+
+describe("memory bands as the governor uses them (KIN-409 review)", () => {
+  it("puts percent and bytes rules and the recovery margin in percent of the machine", () => {
+    expect(memoryBands(defaultPolicy(), 16 * GiB)).toEqual({ kind: "percent", critical: expect.closeTo(5, 6), suspend: expect.closeTo(20, 6), resume: expect.closeTo(30, 6) });
+    // On a small machine the absolute minimums and the margin win: 1 GiB of 2 suspends, resume at 1.25 GiB.
+    expect(memoryBands(defaultPolicy(), 2 * GiB)).toEqual({ kind: "percent", critical: expect.closeTo(12.5, 6), suspend: expect.closeTo(50, 6), resume: expect.closeTo(62.5, 6) });
+  });
+
+  it("draws a bytes-only rule and is off only when no memory rule is set", () => {
+    const bytesOnly = withPolicy((x) => {
+      x.suspend.memoryAvailableBelowPercent = 0;
+      x.critical.memoryAvailableBelowPercent = 0;
+      x.recovery.memoryAvailableAbovePercent = 0;
+    });
+    expect(memoryBands(bytesOnly, 16 * GiB)).toEqual({ kind: "percent", critical: expect.closeTo((256 / 16384) * 100, 6), suspend: expect.closeTo(6.25, 6), resume: expect.closeTo((1.25 / 16) * 100, 6) });
+    expect(memoryBands(bytesOnly)).toEqual({ kind: "bytes", critical: 256 * MiB, suspend: GiB, resume: GiB + 256 * MiB });
+    const off = withPolicy((x) => {
+      x.suspend.memoryAvailableBelowPercent = 0;
+      x.suspend.minAvailableMemoryBytes = 0;
+      x.critical.memoryAvailableBelowPercent = 0;
+      x.critical.minAvailableMemoryBytes = 0;
+    });
+    expect(memoryBands(off, 16 * GiB)).toEqual({ kind: "off" });
+    const criticalOnly = withPolicy((x) => {
+      x.suspend.memoryAvailableBelowPercent = 0;
+      x.suspend.minAvailableMemoryBytes = 0;
+    });
+    expect(memoryBands(criticalOnly, 16 * GiB).kind).toBe("percent");
+  });
+});
+

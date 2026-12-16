@@ -15,6 +15,9 @@ func read(t *testing.T, lines ...string) (kept string, text string, hidden int) 
 		b, ps := r.Read([]byte(l + "\n"))
 		k.Write(b)
 		for _, p := range ps {
+			if p.Answer {
+				continue
+			}
 			if p.Start || p.Whole {
 				x.WriteString("|")
 			}
@@ -148,5 +151,69 @@ func TestOtherShapesOfThinkingAreCutOut(t *testing.T) {
 	got := string(Strip([]byte(`{"type":"user","message":{"content":"before {\"thinking\":\"MARK\"} after"}}`)))
 	if !strings.Contains(got, "before ") || !strings.Contains(got, NotStored) || !strings.Contains(got, " after") {
 		t.Errorf("the rest of a tool's output: %s", got)
+	}
+}
+
+// answer reads the answer pieces: "|" where a block starts, "$" where it ends.
+func answer(t *testing.T, lines ...string) (kept, text string) {
+	t.Helper()
+	var r Reader
+	var k, x strings.Builder
+	for _, l := range lines {
+		b, ps := r.Read([]byte(l + "\n"))
+		k.Write(b)
+		for _, p := range ps {
+			if !p.Answer {
+				continue
+			}
+			if p.Start || p.Whole {
+				x.WriteString("|")
+			}
+			x.WriteString(p.Text)
+			if p.End || p.Whole {
+				x.WriteString("$")
+			}
+		}
+	}
+	return k.String(), x.String()
+}
+
+// KIN-420: a chat turn's answer is read while Claude writes it (text_delta), block by block, never a subagent's, and
+// the stream events stay out of what is kept; thinking stays apart from it.
+func TestClaudeAnswerIsReadWhileItIsWritten(t *testing.T) {
+	t.Parallel()
+	const tail = `"parent_tool_use_id":null,"session_id":"s"}`
+	ev := func(e string) string { return `{"type":"stream_event","event":` + e + `,` + tail }
+	kept, text := answer(t,
+		ev(`{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}`),
+		ev(`{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"`+marker+`"}}`),
+		ev(`{"type":"content_block_stop","index":0}`),
+		ev(`{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}`),
+		ev(`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"The plan "}}`),
+		ev(`{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"has <b>2</b> steps."}}`),
+		ev(`{"type":"content_block_stop","index":1}`),
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"The plan has <b>2</b> steps."}]},`+tail,
+		`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sub"}},"parent_tool_use_id":"t1"}`,
+		ev(`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`),
+		ev(`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Next."}}`),
+		ev(`{"type":"content_block_start","index":1,"content_block":{"type":"tool_use"}}`),
+	)
+	if text != "|The plan has <b>2</b> steps.$|Next.$" {
+		t.Fatalf("answer %q", text)
+	}
+	if strings.Contains(kept, "stream_event") || strings.Contains(kept, marker) || !strings.Contains(kept, "The plan has") {
+		t.Fatalf("kept %s", kept)
+	}
+}
+
+// KIN-420: Codex prints a message whole; the reasoning is not part of the answer.
+func TestCodexAnswerIsReadWhole(t *testing.T) {
+	t.Parallel()
+	kept, text := answer(t,
+		`{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"`+marker+`"}}`,
+		`{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Two steps."}}`,
+		`{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":""}}`)
+	if text != "|Two steps.$" || strings.Contains(kept, marker) || !strings.Contains(kept, "Two steps.") {
+		t.Fatalf("answer %q kept %s", text, kept)
 	}
 }

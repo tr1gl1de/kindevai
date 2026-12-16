@@ -51,9 +51,11 @@ type AgentNotesView struct {
 // PostAgentNoteRequest is POST /api/tasks/{id}/notes.
 type PostAgentNoteRequest struct {
 	Text string `json:"text"`
+	// RequestKey (optional, KIN-430): a retry of the same draft returns the first note (200) instead of a second (201).
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
-func (h *Handler) registerAgentNotes(mux *http.ServeMux) {
+func (h *Handler) registerAgentNotes(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/notes", h.agentNotes)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", h.postAgentNote)
 }
@@ -88,10 +90,14 @@ func (h *Handler) postAgentNote(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	n, err := h.Service.PostAgentNote(r.Context(), p, r.PathValue("id"), req.Text)
+	n, replayed, err := h.Service.PostAgentNoteKeyed(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey)
 	if err != nil {
 		h.notesFail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, AgentNoteView{ID: n.ID, Author: n.Author, Text: n.Text, CreatedAt: n.CreatedAt})
+	status := http.StatusCreated
+	if replayed {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, AgentNoteView{ID: n.ID, Author: n.Author, Text: n.Text, CreatedAt: n.CreatedAt})
 }

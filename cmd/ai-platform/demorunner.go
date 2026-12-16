@@ -78,7 +78,8 @@ func wireDemoMode(ctx context.Context, demo *demoInfo, wf *workflowapp.Service) 
 type demoLiveRunners struct{ id string }
 
 func (r demoLiveRunners) Candidates(context.Context, string) ([]workflowapp.Candidate, error) {
-	return []workflowapp.Candidate{{ID: r.id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true}}, nil
+	// Chats: it answers task chat questions too (KIN-421, playChat).
+	return []workflowapp.Candidate{{ID: r.id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true, Chats: true}}, nil
 }
 
 // demoLiveDispatcher keeps the demo runner's assignments for it to play; other runners' commands go on as usual.
@@ -131,6 +132,8 @@ type demoPlayer struct {
 	recovered map[string]bool
 	// lastRecheck is when the pull requests with passed CI were last checked again (recheckPassedCI).
 	lastRecheck time.Time
+	// chats are the chat answers being played (playChat), waited for on stop.
+	chats *sync.WaitGroup
 	// seeded are the seeded tasks (demoInfo.Tasks); still those whose seeded plans stay as seeded (demoInfo.Still).
 	seeded, still map[string]bool
 }
@@ -148,6 +151,7 @@ func startDemoRunner(ctx context.Context, demo *demoInfo, wf *workflowapp.Servic
 	poll := min(max(pace/4, 10*time.Millisecond), time.Second)
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
+	r.chats = &wg
 	wg.Go(func() {
 		t := time.NewTicker(poll)
 		defer t.Stop()
@@ -171,7 +175,7 @@ func (r *demoPlayer) pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	errs := []error{r.recheckPassedCI(ctx)}
+	errs := []error{r.recheckPassedCI(ctx), r.answerChats(ctx)}
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return nil
@@ -461,4 +465,84 @@ func (r *demoPlayer) passCI(ctx context.Context, taskID string) error {
 		r.ciDone[a.HeadSHA] = true
 	}
 	return nil
+}
+
+// demoChatAnswer is what the demo runner answers every task chat question with (KIN-421): Markdown with a list and a
+// code block, as a CLI would write it. Untrusted text to the UI like any answer.
+const demoChatAnswer = "This is the demo agent: in a real installation an AI CLI on one of your machines reads the task, " +
+	"its plan, steps, logs and pull requests, and answers here. It never changes code while it answers.\n\n" +
+	"What it can tell you:\n\n- **Why** a step was done the way it was\n- **How** a part of the change works\n" +
+	"- **What is left** before the task is done\n\nFor example, the command that checks the change:\n\n" +
+	"```sh\nmake lint test build\n```\n"
+
+// demoChatThinking is the thinking shown folded over the demo answer while it is written.
+const demoChatThinking = "Reading the task, its plan and the latest step's report.\nPutting the answer together."
+
+// answerChats hands the task chat's QUEUED turns to the demo runner (the scheduler is off in demo mode) and plays each
+// one it is given: the answer is written a few words at a time through the live answer window, then the turn completes.
+func (r *demoPlayer) answerChats(ctx context.Context) error {
+	if err := r.wf.ScheduleChats(ctx); err != nil {
+		return err
+	}
+	var errs []error
+	for _, a := range r.disp.take() {
+		if a.Role != workflowapp.RoleChat {
+			if err := r.play(ctx, a); err != nil && ctx.Err() == nil && !errors.Is(err, runners.ErrStaleAttempt) &&
+				!errors.Is(err, runners.ErrEventRejected) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if r.chats == nil {
+			r.playChat(ctx, a)
+			continue
+		}
+		r.chats.Go(func() { r.playChat(ctx, a) })
+	}
+	return errors.Join(errs...)
+}
+
+// playChat streams demoChatAnswer for one turn and completes it; a turn cancelled meanwhile refuses the next piece
+// and the rest is dropped.
+func (r *demoPlayer) playChat(ctx context.Context, a workflowapp.Assignment) {
+	runner := r.disp.runner
+	live, _ := r.wf.Answers.(workflowThinking)
+	step := min(max(r.pace/10, 20*time.Millisecond), 400*time.Millisecond)
+	pause := func() bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(step):
+			return true
+		}
+	}
+	if live.live != nil {
+		for _, line := range strings.SplitAfter(demoChatThinking, "\n") {
+			if err := live.live.Add(ctx, runner, protocol.Thinking{Step: a.StepID, Fence: a.Fence, Text: line}); err != nil {
+				return // no longer this runner's turn
+			}
+			if !pause() {
+				return
+			}
+		}
+		words := strings.SplitAfter(demoChatAnswer, " ")
+		for i := 0; i < len(words); i += 4 {
+			piece := strings.Join(words[i:min(i+4, len(words))], "")
+			if err := live.live.AddAnswer(ctx, runner, protocol.Answer{Step: a.StepID, Fence: a.Fence, Text: piece}); err != nil {
+				return
+			}
+			if !pause() {
+				return
+			}
+		}
+		defer live.live.End(runner, a.StepID, a.Fence)
+	} else if !pause() {
+		return
+	}
+	rep := workflow.AgentReport{Model: "claude-opus-4-5", Result: demoChatAnswer,
+		Usage: workflow.AgentUsage{InputTokens: 4200, OutputTokens: 180, CostUSD: 0.0213, Turns: 1}}
+	if err := r.wf.CompleteChatAttempt(ctx, a.StepID, runner, a.Fence, rep); err != nil && ctx.Err() == nil &&
+		!errors.Is(err, workflow.ErrStaleFence) {
+		r.logger.Warn("demo runner chat answer", "step", a.StepID, "err", err)
+	}
 }

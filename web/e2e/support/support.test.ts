@@ -1,6 +1,7 @@
 import { knownIssues, unknownViolations, type KnownIssue, type Violation } from "./axe";
 import { CP_DISK, DEMO_NOW, findIds, pinLiveValues } from "./demo";
 import { matrix } from "./matrix";
+import { isClosingError } from "./closing";
 
 // KIN-155: the visual suite's own helpers (run by `make test`, not by Playwright).
 
@@ -150,5 +151,21 @@ describe("unknownViolations", () => {
     const v: Violation = { id: "scrollable-region-focusable", impact: "serious", help: "", targets: [".table-wrap", ".log"] };
     expect(unknownViolations([v], "task-chat", desktop, issues)).toEqual([{ ...v, targets: [".log"] }]);
     expect(unknownViolations([v], "tasks", desktop, issues)).toEqual([v]);
+  });
+});
+
+describe("isClosingError", () => {
+  it("knows what a route handler gets when its test ends while it still reads a body (KIN-412)", () => {
+    expect(isClosingError(new Error("apiResponse.json: Response has been disposed"))).toBe(true);
+    expect(isClosingError(new Error("apiResponse.text: Response has been disposed"))).toBe(true);
+    expect(isClosingError(new Error("route.fetch: Target page, context or browser has been closed"))).toBe(true);
+    expect(isClosingError(new Error("apiRequestContext.get: Test ended."))).toBe(true);
+  });
+
+  it("leaves every other error alone", () => {
+    expect(isClosingError(new Error("Unexpected token < in JSON at position 0"))).toBe(false);
+    expect(isClosingError(new Error("route.fulfill: Route is already handled!"))).toBe(false);
+    expect(isClosingError(new TypeError("Cannot read properties of undefined"))).toBe(false);
+    expect(isClosingError(undefined)).toBe(false);
   });
 });

@@ -22,6 +22,10 @@ export interface Screen {
   gallery?: boolean;
   /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
   write?: { method: string; path: string; status: number; json: unknown };
+  /** KIN-456: the write's answer is a refusal on purpose (4xx/5xx); its one response is not a console error. */
+  expectRefusal?: boolean;
+  /** KIN-456: a fixed WebAuthn API (PublicKeyCredential, navigator.credentials), whatever the test browser has. */
+  webauthn?: boolean;
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
@@ -327,15 +331,15 @@ export const screens: Screen[] = [
     },
   },
   { name: "issue-archive", path: () => "/issues/PAY-5", answer: archive },
-  // KIN-291: how far the project's agents go without asking; one repository differs and has no CI.
+  // KIN-291: how far the project's agents go without asking; one repository differs and requires CI (KIN-436).
   {
     name: "project-autonomy",
     path: (ids) => `/projects/${ids.project}/autonomy`,
     answer: {
       path: /^\/api\/projects\/[^/]+\/autonomy$/,
       json: async () => {
-        const dev = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "demo", setAt: at };
-        const lab = { ...dev, start: false, mergeWithoutCi: true, preset: "custom" };
+        const dev = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "demo", setAt: at };
+        const lab = { ...dev, start: false, requireCi: true, preset: "custom" };
         return { project: dev, pause: null, exposures: [], canEdit: true,
           repositories: [{ repository: "acme/payments", own: null, inForce: dev }, { repository: "acme/payments-lab", own: lab, inForce: lab }] };
       },
@@ -373,7 +377,7 @@ export const screens: Screen[] = [
     write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
     open: async (page) => {
       await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
-      await page.locator("dialog .choice-list-items input").first().check();
+      await page.locator("dialog .choice-list-items [role=radio], dialog .choice-list-items [role=checkbox]").first().check();
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
@@ -539,7 +543,7 @@ export const screens: Screen[] = [
     name: "github-runners-selected",
     path: () => "/github-runners",
     open: async (page) => {
-      await page.locator(".gh-list :is(.cell-select, .data-list-row) input[type=checkbox]").first().check();
+      await page.locator(".gh-list :is(.cell-select, .data-list-row) [role=checkbox]").first().check();
       await page.locator(".details-toggle, .data-list-toggle").nth(3).click();
       await page.locator(".gh-bulkbar").waitFor();
     },
@@ -585,6 +589,33 @@ export const screens: Screen[] = [
           { id: "s2", via: "telegram", browser: "Safari", os: "iOS", network: "198.51.100.0/24", createdAt: "2026-11-30T18:05:00Z", lastSeenAt: "2026-11-30T19:40:00Z", current: false },
         ],
       },
+    },
+  },
+  // KIN-442/KIN-456: the shell's step-up prompt for signing out another session. A browser offers the passkey first; the
+  // Mini App never offers it (its webviews refuse our RP ID) and leads with the Telegram confirmation, then the password.
+  {
+    name: "step-up-prompt",
+    path: () => "/account/security",
+    answers: {
+      "/api/auth/sessions": {
+        sessions: [
+          { id: "s1", via: "password", browser: "Firefox", os: "Linux", network: "203.0.113.0/24", createdAt: "2026-12-01T07:30:00Z", lastSeenAt: "2026-12-01T09:00:00Z", current: true },
+          { id: "s2", via: "telegram", browser: "Safari", os: "iOS", network: "198.51.100.0/24", createdAt: "2026-11-30T18:05:00Z", lastSeenAt: "2026-11-30T19:40:00Z", current: false },
+        ],
+      },
+    },
+    write: {
+      method: "DELETE",
+      path: "/api/auth/sessions/s2",
+      status: 403,
+      json: { error: "step_up_required", message: "confirm this action first", scope: "sessions:revoke", tier: "dangerous", family: "sessions", methods: ["passkey", "password", "telegram"] },
+    },
+    expectRefusal: true,
+    webauthn: true,
+    open: async (page) => {
+      await openDialog(page, ".session-actions .button.danger");
+      await page.locator("dialog[open] .button.danger").click();
+      await page.locator("dialog[open] #step-up-password").waitFor();
     },
   },
   { name: "account-notifications", path: () => "/account/notifications" },

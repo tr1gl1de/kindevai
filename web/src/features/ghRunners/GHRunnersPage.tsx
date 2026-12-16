@@ -18,8 +18,6 @@ import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
 import { useUrlParams } from "../../ui/useUrlParams";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
@@ -78,7 +76,7 @@ export function GHRunnersPage() {
       hideHeader: true,
       className: "cell-select",
       render: (r) => (
-        <Checkbox className="gh-check-target" checked={selected.has(r.id)} onChange={() => toggle(r.id)}>
+        <Checkbox className="gh-check-target" checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)}>
           <span className="visually-hidden">{t("ghRunners.select", { name: r.name })}</span>
         </Checkbox>
       ),
@@ -184,7 +182,7 @@ export function GHRunnersPage() {
                 id="gh-select-all"
                 checked={allShownPicked}
                 disabled={!shown?.length}
-                onChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
+                onCheckedChange={() => setSelected(allShownPicked ? new Set() : new Set((shown ?? []).map((r) => r.id)))}
               >
                 {t("ghRunners.selectAll")}
               </Checkbox>
@@ -327,7 +325,6 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
   const bulk = useGHRunnersBulk();
   const [confirm, setConfirm] = useState<BulkOp | null>(null);
   // The step-up keeps the runners it was asked for: the list may change while its dialog is open.
-  const [stepUp, setStepUp] = useState<{ op: BulkOp; targets: GHRunner[]; scope: string; methods: StepUpMethod[] } | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string }[]>([]);
   const [error, setError] = useState<string>();
   // The pressed button goes away with the bar: the focus goes to "Select all", where the next selection starts.
@@ -362,9 +359,7 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
       leaving.current = bad.length === 0;
       onKeep(bad.map((x) => x.id));
     } catch (e) {
-      const su = stepUpRequired(e);
-      if (su) setStepUp({ op, targets, ...su });
-      else setError(opErrorMessage(t, e));
+      setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
     }
@@ -432,19 +427,6 @@ function BulkBar({ picked, onClear, onKeep }: { picked: GHRunner[]; onClear: () 
             ))}
           </ul>
         </ConfirmDialog>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("ghRunners.bulkStepUpAction", { action: t(`ghRunners.bulk${keyOf(stepUp.op)}`), count: stepUp.targets.length })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(null)}
-          onGranted={() => {
-            const { op, targets } = stepUp;
-            setStepUp(null);
-            void run(op, targets);
-          }}
-        />
       )}
     </>
   );

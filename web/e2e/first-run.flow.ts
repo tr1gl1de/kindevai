@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-282, the epic's main scenario: from an empty panel to the pull request of the first task, only with what the guide
 // shows. Panel and runner are the real binaries; GitHub and Claude Code are fakes (support/firstRun.ts). EN confirms the
@@ -56,6 +58,7 @@ async function githubPages(page: Page) {
 
 for (const lang of ["en", "ru"] as const) {
   test(`from an empty panel to the first pull request: ${lang}`, async ({ page }) => {
+    await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
     test.setTimeout(240_000);
     const text = translate(lang);
     const t = (key: string, values: Record<string, string | number> = {}) => text(key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name]));
@@ -68,11 +71,6 @@ for (const lang of ["en", "ru"] as const) {
       await expect(main.getByRole("heading", { level: 2, name: t(`setupGuide.done_${done}`) })).toBeVisible({ timeout: 60_000 });
       await expect(main.getByText(t("setupGuide.stepDone"))).toBeVisible();
       await button("setupGuide.continue").click();
-    };
-    const stepUp = async () => {
-      const dialog = page.getByRole("alertdialog");
-      await dialog.locator('input[type="password"]').fill(PASSWORD);
-      await page.keyboard.press("Enter");
     };
     /** A link of the guide opens GitHub in a new tab; the Owner does what it says there and comes back. */
     const onGitHub = async (name: string) => {
@@ -96,8 +94,7 @@ for (const lang of ["en", "ru"] as const) {
     await expect(reminder).toBeVisible();
 
     // 2. GitHub in one click, then the App on the repository.
-    await button("githubConnect.connect").click();
-    await stepUp();
+    await button("githubConnect.connect").click(); // the step-up is answered by confirmStepUps
     await page.getByRole("link", { name: "Create GitHub App" }).click();
     await expect(main.getByText(t("githubConnect.notInstalledTitle"))).toBeVisible({ timeout: 30_000 });
     await onGitHub(t("githubConnect.install"));
@@ -136,7 +133,6 @@ for (const lang of ["en", "ru"] as const) {
     } else {
       await main.getByRole("checkbox", { name: t("egressCheck.skip") }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: t("egressCheck.skipConfirm") }).click();
-      await stepUp();
     }
     await next("machine");
 
@@ -155,7 +151,7 @@ for (const lang of ["en", "ru"] as const) {
     await approve.waitFor();
     await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
     await approve.click();
-    await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+    await expect(notice(page, t("approvals.approved"))).toBeVisible();
     await page.goto(`${panel.url}/setup`);
     await expect(page.getByRole("heading", { level: 1, name: t("setupGuide.allSetTitle") })).toBeVisible({ timeout: 120_000 });
     await expect(main.getByRole("link", { name: t("setupGuide.openPullRequest") })).toHaveAttribute("href", "https://github.com/acme/online-shop/pull/1");

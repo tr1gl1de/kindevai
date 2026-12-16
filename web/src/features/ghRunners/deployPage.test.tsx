@@ -16,17 +16,18 @@ const node = (id: string, hostname: string): Runner => ({
 const repo = (id: number, fullName: string, over: Partial<GHRepository> = {}): GHRepository => ({
   id, fullName, private: true, archived: false, syncedAt: "2026-12-01T08:57:00Z", ...over,
 });
+const GiB = 2 ** 30;
 const budget: NodeBudget = {
   source: "budget",
-  capacity: { cpuMillis: 8000, memoryBytes: 16e9 },
-  allocated: { cpuMillis: 4000, memoryBytes: 8e9 },
-  available: { cpuMillis: 4000, memoryBytes: 8e9 },
+  capacity: { cpuMillis: 8000, memoryBytes: 16 * GiB },
+  allocated: { cpuMillis: 4000, memoryBytes: 8 * GiB },
+  available: { cpuMillis: 4000, memoryBytes: 8 * GiB },
   runners: 2,
 };
-const policy: NodePolicy = { policy: defaultPolicy(), default: false, budget: { cpuMillis: 8000, memoryBytes: 16e9 }, updatedAt: null };
+const policy: NodePolicy = { policy: defaultPolicy(), default: false, budget: { cpuMillis: 8000, memoryBytes: 16 * GiB }, updatedAt: null };
 const metrics: NodeMetrics = {
   sampledAt: "2026-12-01T08:59:30Z", receivedAt: "2026-12-01T08:59:31Z", stale: false,
-  hardware: { cores: 8, threads: 16, memoryBytes: 32e9, cgroupV2: true },
+  hardware: { cores: 8, threads: 16, memoryBytes: 32 * GiB, cgroupV2: true },
   metrics: {
     intervalSec: 15, ageSeconds: 1, cpu: { usagePercent: 22, cores: 16 },
     memory: { totalBytes: 32e9, availableBytes: 20e9, swapTotalBytes: 0, swapUsedBytes: 0 },
@@ -60,10 +61,12 @@ function serve(opts: { repos?: GHRepository[]; runners?: () => GHRunner[] } = {}
   );
 }
 
-/** Replaces a prefilled value. */
-async function refill(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
+/** Replaces a slider's value through its number twin (ui/Slider) and leaves it. */
+async function refill(user: ReturnType<typeof userEvent.setup>, name: string, text: string) {
+  const field = await screen.findByRole("spinbutton", { name: `${name}: exact value` });
   await user.clear(field);
   await fill(user, field, text);
+  await user.tab();
 }
 
 async function toReview(user: ReturnType<typeof userEvent.setup>, count = "2") {
@@ -71,9 +74,9 @@ async function toReview(user: ReturnType<typeof userEvent.setup>, count = "2") {
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  await refill(user, await screen.findByLabelText("Number of runners"), count);
-  await refill(user, screen.getByLabelText("CPU per runner"), "1,5");
-  await refill(user, screen.getByLabelText("Memory per runner, GB"), "3");
+  await refill(user, "Number of runners", count);
+  await refill(user, "CPU per runner", "1.5");
+  await refill(user, "Memory per runner", "3");
   await user.click(screen.getByRole("button", { name: "Continue" }));
 }
 
@@ -99,17 +102,17 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     expect(await screen.findByText("Choose a machine.")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox", { name: "Machine" }), "n1");
     // KIN-276: what is free in one line; step 2 of the spec (size, live load, allocation, budget) opens on demand.
-    expect(await screen.findByText("Free: 4 CPU · 8 GB")).toBeVisible();
+    expect(await screen.findByText("Free: 4 CPU · 8 GiB")).toBeVisible();
     expect(screen.getByRole("link", { name: "Change budget and policy" })).toHaveAttribute("href", "/machines/n1/policy");
     const more = screen.getByText("Capacity, load and budget in detail");
     expect(more.closest("details")).not.toHaveAttribute("open");
     await user.click(more);
     const facts = await screen.findByRole("region", { name: "Capacity and budget" });
-    expect(within(facts).getByText("16 CPU · 32 GB")).toBeInTheDocument();
-    // CI budget 8 CPU · 16 GB; protected = server − budget = 8 CPU · 16 GB too.
-    expect(within(facts).getAllByText("8 CPU · 16 GB")).toHaveLength(2);
+    expect(within(facts).getByText("16 CPU · 32 GiB")).toBeInTheDocument();
+    // CI budget 8 CPU · 16 GiB; protected = server − budget = 8 CPU · 16 GiB too.
+    expect(within(facts).getAllByText("8 CPU · 16 GiB")).toHaveLength(2);
     expect(within(facts).getByText("Protected for the machine's applications")).toBeInTheDocument();
-    expect(within(facts).getByText("4 CPU · 8 GB")).toBeInTheDocument();
+    expect(within(facts).getByText("4 CPU · 8 GiB")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Actual usage" })).toBeInTheDocument();
     await expectAccessible(container);
 
@@ -122,15 +125,24 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
     // The main path: count, CPU, memory; everything else is folded under Advanced settings.
-    expect(await screen.findByLabelText("Number of runners")).toBeVisible();
+    expect(await screen.findByRole("slider", { name: "Number of runners" })).toBeVisible();
     expect(screen.getByText("Advanced settings").closest("details")).not.toHaveAttribute("open");
-    await refill(user, screen.getByLabelText("Number of runners"), "2");
-    await refill(user, screen.getByLabelText("CPU per runner"), "1,5");
-    await refill(user, screen.getByLabelText("Memory per runner, GB"), "3");
+    // KIN-409: sliders with the server's ranges, and the machine's CI capacity used by the plan, live.
+    const count = screen.getByRole("slider", { name: "Number of runners" });
+    expect(count).toHaveAttribute("min", "1");
+    expect(count).toHaveAttribute("max", "16");
+    expect(screen.getByText("2 runners are already on this machine.")).toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "Memory per runner" })).toHaveAttribute("min", "0.5");
+    expect(screen.getByRole("progressbar", { name: "CPU of the machine's CI capacity" })).toHaveAttribute("aria-valuetext", "6 CPU of 8 CPU (75%)");
+    await refill(user, "Number of runners", "2");
+    await refill(user, "CPU per runner", "1.5");
+    await refill(user, "Memory per runner", "3");
+    expect(screen.getByRole("progressbar", { name: "CPU of the machine's CI capacity" })).toHaveAttribute("aria-valuetext", "7 CPU of 8 CPU (88%)");
+    expect(screen.getByRole("progressbar", { name: "Memory of the machine's CI capacity" })).toHaveAttribute("aria-valuetext", "14 GiB of 16 GiB (88%)");
     await expectAccessible(container);
     await user.click(screen.getByRole("button", { name: "Continue" }));
 
-    expect(await screen.findByText("2 runners × 1.5 CPU, 3 GB each")).toBeInTheDocument();
+    expect(await screen.findByText("2 runners × 1.5 CPU, 3 GiB each")).toBeInTheDocument();
     expect(screen.getByText("runs-on: [self-hosted, kindevai]")).toBeInTheDocument();
     await expectAccessible(container);
     await user.click(screen.getByRole("button", { name: "Deploy 2 runners" }));
@@ -138,7 +150,7 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
       expect(bodies).toEqual([
         {
           nodeIds: ["n1"], count: 2, repositoryId: 7, labels: ["self-hosted", "kindevai"], dockerMode: "dind", trustedHostSocket: false,
-          cpuMillis: 1500, memoryBytes: 3e9, swapBytes: 0, priority: 50, drainTimeoutSec: 3600,
+          cpuMillis: 1500, memoryBytes: 3 * GiB, swapBytes: 0, priority: 50, drainTimeoutSec: 3600,
           confirmOversubscription: false, confirmCriticalApps: false,
         },
       ]),

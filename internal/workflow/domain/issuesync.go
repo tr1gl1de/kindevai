@@ -142,7 +142,7 @@ const maxCommentSummary = 600
 // to approve it. The plan's hash stays on the platform (KB KIN-A-19).
 func PlanComment(n PlanNote) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**kindevai:** plan revision %d (risk %s, %d steps)", n.Revision, n.Risk, n.Steps)
+	fmt.Fprintf(&b, "**Plan revision %d** (risk %s, %d steps)", n.Revision, n.Risk, n.Steps) // KIN-438: no branding
 	if n.NeedsApproval {
 		b.WriteString(" is waiting for approval")
 	} else {
@@ -172,7 +172,7 @@ type FinalNote struct {
 // FinalComment is the comment posted when the task ends.
 func FinalComment(n FinalNote) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**kindevai:** task %s", n.State)
+	fmt.Fprintf(&b, "**Task %s**", n.State) // KIN-438: no branding
 	if r := noMentions(boundText(n.Reason, maxHandoffItem)); r != "" {
 		b.WriteString(": " + r)
 	}

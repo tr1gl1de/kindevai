@@ -54,3 +54,46 @@ func TestThoughtsMessages(t *testing.T) {
 		t.Fatalf("got %d, logs %s", len(k.got), logs.String())
 	}
 }
+
+type answers struct {
+	got []protocol.Answer
+	err error
+}
+
+func (a *answers) AddAnswer(_ context.Context, _ string, m protocol.Answer) error {
+	a.got = append(a.got, m)
+	return a.err
+}
+
+// KIN-420: answers have their own grant, granted only when they are handled; what is malformed or refused is dropped
+// without closing the link and without its content in the log.
+func TestAnswerMessages(t *testing.T) {
+	t.Parallel()
+	var logs bytes.Buffer
+	k := &answers{}
+	ms := AnswerMessages(k, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	if g := grants(ms); !slices.Contains(g, protocol.GrantAnswer) || slices.Contains(g, protocol.GrantThinking) {
+		t.Fatalf("grants %v", g)
+	}
+	if slices.Contains(grants(ThoughtsMessages(&keeper{}, nil)), protocol.GrantAnswer) {
+		t.Fatal("thinking alone grants answers")
+	}
+	send := func(body string) {
+		t.Helper()
+		if err := ms[protocol.TypeAnswer](t.Context(), app.Session{RunnerID: "r1"},
+			protocol.Envelope{Type: protocol.TypeAnswer, Payload: json.RawMessage(body)}); err != nil {
+			t.Fatalf("the link would close: %v", err)
+		}
+	}
+	send(`{"step":"chat-1","fence":1,"text":"SECRET-ANSWER"}`)
+	if len(k.got) != 1 || k.got[0].Text != "SECRET-ANSWER" {
+		t.Fatalf("got %+v", k.got)
+	}
+	k.err = errors.New("SECRET-ANSWER")
+	send(`{"step":"chat-1","fence":1,"text":"SECRET-ANSWER"}`)
+	send(`{"step":"chat-1","fence":0,"text":"SECRET-ANSWER"}`)
+	send(`{"step":"chat-1","fence":1,"text":"SECRET-ANSWER` + strings.Repeat("x", protocol.MaxAnswerText) + `"}`)
+	if len(k.got) != 2 || strings.Contains(logs.String(), "SECRET-ANSWER") {
+		t.Fatalf("got %d, logs %s", len(k.got), logs.String())
+	}
+}

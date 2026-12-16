@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-384: a member starts the agent in a project that otherwise works alone. By default the Owner decides twice, before work
 // begins and before the merge; with the Owner's separate permit the same task goes to dev unasked. Panel and runner are the
@@ -57,9 +58,10 @@ interface Approval {
 }
 
 test("a member starts, the Owner decides; with the Owner's permit nobody is asked", async ({ page, browser }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(420_000);
   const as = (request: APIRequestContext) => async <T>(method: string, at: string, data?: unknown, status?: number): Promise<T> => {
-    const res = await request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+    const res = await fetchConfirmed(request, panel.url, at, { method, data }, PASSWORD);
     if (status) expect(res.status(), `${method} ${at}: ${await res.text()}`).toBe(status);
     else expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
     return (res.status() === 204 ? undefined : await res.json()) as T;
@@ -82,17 +84,20 @@ test("a member starts, the Owner decides; with the Owner's permit nobody is aske
   machine.install(panel.url, token);
   const [runner] = await until("the machine asks to be approved", () => owner<{ id: string }[]>("GET", "/api/runners"), (rs) => rs.length === 1);
   await owner("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => owner<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
-  // The runner connects again once approved; until then the panel does not know what it supports.
-  const confirmAddress = () => page.request.put(`${panel.url}/api/network/runner-checks/${runner!.id}`, { data: { mode: "check", ipv4: MACHINE_IP }, headers: { Origin: panel.url } });
-  await until("the machine's address is confirmed", confirmAddress, (r) => r.ok());
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // The runner connects again once approved; until then the panel does not know what it supports (KIN-454:
+  // wait for the reported capability instead of retrying the PUT, which would also hide any other refusal).
+  await until("the machine's address is measured and the runner can check it", () => owner<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
+  await owner("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   // The project works alone up to dev.
   const autonomy = async (memberTasks: boolean) => {
     const { exposures } = await owner<{ exposures: { code: string }[] }>("GET", `/api/projects/${project}/autonomy`);
     await owner("POST", "/api/auth/step-up", { method: "password", scope: `autonomy:${project}`, password: PASSWORD });
-    await owner("PUT", `/api/projects/${project}/autonomy`, { project: { start: true, merge: true, mergeWithoutCi: false, releasePr: false }, repositories: {}, memberTasks,
+    await owner("PUT", `/api/projects/${project}/autonomy`, { project: { start: true, merge: true, requireCi: false, releasePr: false }, repositories: {}, memberTasks,
       acknowledged: exposures.map((e) => e.code) });
   };
   await autonomy(false);

@@ -39,7 +39,8 @@ var (
 // CodexRollout reads the Codex CLI's last rate limits from its newest session rollout
 // ($CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl, CODEX_HOME ~/.codex unless the operator's env sets it). Only
 // the runner's own CLI home is read: sandboxed attempts keep their sessions in the agent-writable session store,
-// which is never trusted for this. No CLI runs and no tokens are spent.
+// which is never trusted for this. Attempts on the host write no rollout here either (KIN-455: their rollouts are kept
+// in the task's store), so what is read is the operator's own Codex use. No CLI runs and no tokens are spent.
 type CodexRollout struct {
 	Home string
 	Env  []string
@@ -182,7 +183,7 @@ type ClaudeProbe struct {
 // claudeUsageArgs is the probe's fixed command line.
 func claudeUsageArgs() []string {
 	return []string{"-p", "/usage", "--output-format", "stream-json", "--verbose", "--setting-sources", "user",
-		"--settings", safeSettings(domain.AgentRequest{}), "--no-session-persistence"}
+		"--settings", safeSettings(domain.AgentRequest{}, domain.PermissionsSafe), "--no-session-persistence"}
 }
 
 // Refresh runs the probe.

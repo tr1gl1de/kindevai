@@ -628,3 +628,54 @@ describe("project risk policy", () => {
     await expectAccessible(container);
   });
 });
+
+describe("approval with step-up (KIN-442)", () => {
+  it("an L2 approval asks who you are once, then sends the approval again", async () => {
+    let posts = 0;
+    let prompts = 0;
+    let decided = false;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json(detail(decided ? { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : exec, !decided))),
+      http.post("/api/approvals/a2/approve", () => {
+        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "sensitive", methods: ["password"] }, 403);
+        decided = true;
+        return json({ ...exec, state: "approved", approver: "owner" });
+      }),
+      http.post("/api/auth/step-up", () => (prompts++, json({ status: "granted", scope: `approval:a2.${H2}`, method: "password", expiresAt: "2026-11-24T10:05:00Z" }))),
+    );
+    const { container } = await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await user.click(approve);
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(stepUp).toHaveAccessibleDescription(/Approving a plan needs one more confirmation/);
+    await expectAccessible(container);
+    await fill(user, within(stepUp).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
+    await expectStatus("Approved.");
+    expect(posts).toBe(2);
+    expect(prompts).toBe(1);
+  });
+
+  it("cancelling the step-up leaves the request undecided and says so without an error", async () => {
+    let posts = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json(detail(exec, true))),
+      http.post("/api/approvals/a2/approve", () => (posts++, json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "dangerous", methods: ["password"] }, 403))),
+    );
+    await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await user.click(approve);
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    await user.click(within(stepUp).getByRole("button", { name: "Cancel" }));
+    await expectStatus("Not confirmed, so nothing was changed.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(posts).toBe(1);
+  });
+});

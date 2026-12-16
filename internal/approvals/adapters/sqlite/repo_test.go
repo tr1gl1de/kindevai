@@ -281,7 +281,7 @@ func TestAutonomyRoundTrip(t *testing.T) {
 		t.Fatalf("a project without a setting: %+v %v", a, err)
 	}
 	set := domain.AutonomySetting{Autonomy: domain.Autonomy{Start: true, Merge: true, ReleasePR: true}, ByID: "u1", By: "owner", At: t0}
-	own := domain.AutonomySetting{Autonomy: domain.Autonomy{MergeWithoutCI: true}, ByID: "u1", By: "owner", At: t0}
+	own := domain.AutonomySetting{Autonomy: domain.Autonomy{RequireCI: true}, ByID: "u1", By: "owner", At: t0}
 	want := domain.ProjectAutonomy{Project: set, Repositories: map[string]domain.AutonomySetting{"acme/app": own}}
 	for range 2 { // saving replaces
 		if err := repo.SaveAutonomy(ctx, "p1", domain.ProjectAutonomy{Project: set,
@@ -321,7 +321,13 @@ func TestAutonomyRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := repo.AutoActions(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []domain.AutoActionRecord{rec}) {
+	// KIN-436: a merge without CI by the default (nobody required CI) has no author and no date.
+	byDefault := domain.AutoActionRecord{ID: "x3", ProjectID: "p1", TaskID: "t1", Revision: 1, Action: domain.AutoMergeWithoutCI,
+		Repository: "acme/app", Head: "h1", At: t0}
+	if err := repo.AddAutoAction(ctx, byDefault); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.AutoActions(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []domain.AutoActionRecord{rec, byDefault}) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

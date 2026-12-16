@@ -8,8 +8,6 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useSetAskMe, useTaskAutonomy } from "./api";
 import { resultKeys } from "./result";
 import "./autonomy.css";
@@ -27,7 +25,6 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
   const q = useTaskAutonomy(taskId, state);
   const a = q.data;
   const ask = useSetAskMe(taskId);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   async function set(on: boolean) {
@@ -36,9 +33,7 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
       await ask.mutateAsync(on);
       notify(t(on ? "autonomy.askMeOn" : "autonomy.askMeOff"));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     }
   }
 
@@ -69,7 +64,9 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
                 )}{" "}
                 <span className="muted small">
                   {formatDateTime(x.at, i18n.language)} ·{" "}
-                  {t("autonomy.allowedBy", { by: x.enabledBy, at: formatDateTime(x.enabledAt, i18n.language) })}
+                  {x.enabledBy === "" || x.enabledBy === "default"
+                    ? t("autonomy.allowedByDefault")
+                    : t("autonomy.allowedBy", { by: x.enabledBy, at: formatDateTime(x.enabledAt, i18n.language) })}
                 </span>
               </li>
             ))}
@@ -83,25 +80,13 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
           {a.member && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (
-            <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onChange={(e) => void set(e.target.checked)}>
+            <Checkbox checked={!!a.askMe} busy={ask.isPending} note={t("autonomy.askMeHint")} onCheckedChange={(on) => void set(on)}>
               {t("autonomy.askMe")}
             </Checkbox>
           ) : (
             a.askMe && <p className="muted">{t("autonomy.askMeOn")}</p>
           )}
         </section>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpTask")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void set(false);
-          }}
-        />
       )}
     </div>
   );

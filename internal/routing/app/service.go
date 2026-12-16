@@ -331,6 +331,63 @@ func (s *Service) SetGlobalSwitch(ctx context.Context, p auth.Principal, agent s
 	})
 }
 
+// CheckGlobalSwitch answers SetGlobalSwitch's own refusals without changing anything and reports whether the CLI is
+// off for every project now (stopped or switched off), so turning it on would lift that (KIN-452: the refusals come
+// before the step-up, so a refusal never uses up a grant).
+func (s *Service) CheckGlobalSwitch(ctx context.Context, p auth.Principal, agent string) (bool, error) {
+	if err := s.owner(p); err != nil {
+		return false, err
+	}
+	if !domain.KnownAgent(agent) {
+		return false, &domain.ValidationError{Field: "agent", Code: "agent_unknown"}
+	}
+	gs, err := s.Repo.Switches(ctx, GlobalScope)
+	if err != nil {
+		return false, err
+	}
+	return !switches(gs).Enabled(agent), nil
+}
+
+// CheckProjectSwitch answers SetProjectSwitch's own refusals without changing anything (KIN-452).
+func (s *Service) CheckProjectSwitch(ctx context.Context, p auth.Principal, projectID, agent string, enabled bool) error {
+	if err := s.mayManage(ctx, p, projectID); err != nil {
+		return err
+	}
+	gs, err := s.Repo.Switches(ctx, GlobalScope)
+	if err != nil {
+		return err
+	}
+	return domain.CheckProjectSwitch(switches(gs), agent, enabled)
+}
+
+// CheckBinding answers SetGlobalBinding's (projectID GlobalScope) or SetProjectBinding's own refusals without
+// changing anything (KIN-452).
+func (s *Service) CheckBinding(ctx context.Context, p auth.Principal, projectID string, b domain.Binding) error {
+	if err := s.mayChangeBinding(ctx, p, projectID); err != nil {
+		return err
+	}
+	return b.Normalize().Check()
+}
+
+// CheckResetBinding answers ResetGlobalBinding's or ResetProjectBinding's own refusals without changing anything.
+func (s *Service) CheckResetBinding(ctx context.Context, p auth.Principal, projectID string, role domain.Role) error {
+	if err := s.mayChangeBinding(ctx, p, projectID); err != nil {
+		return err
+	}
+	if !role.Valid() {
+		return &domain.ValidationError{Field: "role", Code: "role_unknown"}
+	}
+	return nil
+}
+
+// mayChangeBinding: the Owner for the System level, the Owner or the project's admin for a project.
+func (s *Service) mayChangeBinding(ctx context.Context, p auth.Principal, projectID string) error {
+	if projectID == GlobalScope {
+		return s.owner(p)
+	}
+	return s.mayManage(ctx, p, projectID)
+}
+
 // EmergencyStop disables a CLI globally and stops every attempt running with it at once, in one transaction.
 // Owner only. It returns the number of attempts stopped.
 func (s *Service) EmergencyStop(ctx context.Context, p auth.Principal, agent string) (int, error) {

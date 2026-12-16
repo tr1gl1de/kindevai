@@ -44,6 +44,12 @@
   --space-48: 48px;
   --hairline: 2px; /* optical gap inside one control (a badge's padding, stacked nav rows), not layout spacing */
   --tap: 44px;
+  /* KIN-431: density. Comfortable (default) keeps the touch size; [data-density="compact"] (below) tightens a desktop
+     view. Atoms read these, never --tap or a bare step, for a control's height, a card's padding and a stack's gap. */
+  --control-h: var(--tap);
+  --control-pad: var(--space-16);
+  --card-pad: var(--space-16);
+  --stack-gap: var(--space-16);
   /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
      under Telegram's controls in full screen (webapp.ts followSafeArea). */
   --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
@@ -61,6 +67,8 @@
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
+  /* KIN-421: the workbench centre's visible height inside its padding, measured by Workbench.tsx; this until then. */
+  --wb-main-block: calc(100dvh - 2 * var(--header));
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
   --context-panel: 360px;
   --bottom-bar: 0px; /* KIN-271: the height of the tab bar where there is one (tab-bar.css) */
@@ -193,5 +201,25 @@
   :root {
     --size-h1: 28px;
     --leading-h1: 36px;
+  }
+}
+
+/* KIN-431: compact density, set as data-density="compact" on the root or on one section. Only where the device is a
+   mouse-and-keyboard one: hover, a fine pointer and no coarse pointer at all (a touch laptop is excluded), and never in
+   the Telegram Mini App (webapp.ts sets data-tg on the root), so 44 px touch targets stay where a finger may land. 32 px
+   is above the WCAG 2.5.8 minimum of 24 px. Smaller headings, tighter padding and gaps. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"],
+  :root:not([data-tg])[data-density="compact"] {
+    --control-h: 32px;
+    --control-pad: var(--space-12);
+    --card-pad: var(--space-12);
+    --stack-gap: var(--space-8);
+    --size-h1: 24px;
+    --leading-h1: 32px;
+    --size-h2: 20px;
+    --leading-h2: 28px;
+    --size-h3: 16px;
+    --leading-h3: 24px;
   }
 }

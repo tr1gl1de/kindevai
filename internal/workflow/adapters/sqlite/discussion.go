@@ -68,11 +68,11 @@ func (r *Repository) CreateMessage(ctx context.Context, m *domain.DiscussionMess
 			return fmt.Errorf("encoding the message details: %w", err)
 		}
 	}
-	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_messages(`+messageCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_messages(`+messageCols+`, request_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		m.ID, m.TaskID, m.Role, m.Author, m.PlanRevision, m.Text, m.Status, m.Reason, m.Notice, m.Revision, m.ReplyTo,
 		m.RunID, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), nullTS(m.DeliveredAt), sentTS(m), ts(m.CreatedAt), ts(m.UpdatedAt),
-		string(details))
+		string(details), nullStr(m.RequestKey))
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -96,6 +96,20 @@ func sentTS(m *domain.DiscussionMessage) any {
 		return nil
 	}
 	return ts(m.SentAt)
+}
+
+// MessageByRequestKey finds the author's message on the task that came with key (KIN-430); domain.ErrNotFound.
+func (r *Repository) MessageByRequestKey(ctx context.Context, taskID, author, key string) (domain.DiscussionMessage, error) {
+	return scanMessage(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+messageCols+` FROM plan_discussion_messages
+		WHERE task_id = ? AND author = ? AND request_key = ?`, taskID, author, key))
+}
+
+// ForgetMessageRequestKey lets go of a message's request key (past its window).
+func (r *Repository) ForgetMessageRequestKey(ctx context.Context, messageID string) error {
+	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE plan_discussion_messages SET request_key = NULL WHERE id = ?`, messageID); err != nil {
+		return fmt.Errorf("forgetting a message's request key: %w", err)
+	}
+	return nil
 }
 
 // Message loads a message.
@@ -173,10 +187,11 @@ func (r *Repository) UserTurnTimes(ctx context.Context, userID string, since tim
 // DiscussionLimits returns the limits the Owner set, or the defaults.
 func (r *Repository) DiscussionLimits(ctx context.Context) (domain.DiscussionLimits, error) {
 	var l domain.DiscussionLimits
-	var secs int64
+	var secs, chatSecs, queueSecs int64
 	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT max_message_chars, max_messages_per_plan, max_messages_per_hour,
-		answer_timeout_seconds FROM plan_discussion_settings WHERE id = 1`).Scan(&l.MaxMessageChars, &l.MaxMessagesPerPlan,
-		&l.MaxMessagesPerHour, &secs)
+		answer_timeout_seconds, chat_answer_timeout_seconds, chat_answer_tokens, chat_queue_timeout_seconds
+		FROM plan_discussion_settings WHERE id = 1`).Scan(
+		&l.MaxMessageChars, &l.MaxMessagesPerPlan, &l.MaxMessagesPerHour, &secs, &chatSecs, &l.ChatAnswerTokens, &queueSecs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.DefaultDiscussionLimits(), nil
 	}
@@ -184,17 +199,23 @@ func (r *Repository) DiscussionLimits(ctx context.Context) (domain.DiscussionLim
 		return l, fmt.Errorf("reading discussion limits: %w", err)
 	}
 	l.AnswerTimeout = time.Duration(secs) * time.Second
+	l.ChatAnswerTimeout = time.Duration(chatSecs) * time.Second
+	l.ChatQueueTimeout = time.Duration(queueSecs) * time.Second
 	return l, nil
 }
 
 // SetDiscussionLimits stores the limits.
 func (r *Repository) SetDiscussionLimits(ctx context.Context, l domain.DiscussionLimits, by string, now time.Time) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_settings(id, max_message_chars,
-		max_messages_per_plan, max_messages_per_hour, answer_timeout_seconds, updated_by, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?)
+		max_messages_per_plan, max_messages_per_hour, answer_timeout_seconds, chat_answer_timeout_seconds, chat_answer_tokens,
+		chat_queue_timeout_seconds, updated_by, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET max_message_chars = excluded.max_message_chars,
 		max_messages_per_plan = excluded.max_messages_per_plan, max_messages_per_hour = excluded.max_messages_per_hour,
-		answer_timeout_seconds = excluded.answer_timeout_seconds, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
-		l.MaxMessageChars, l.MaxMessagesPerPlan, l.MaxMessagesPerHour, int64(l.AnswerTimeout/time.Second), by, ts(now))
+		answer_timeout_seconds = excluded.answer_timeout_seconds,
+		chat_answer_timeout_seconds = excluded.chat_answer_timeout_seconds, chat_answer_tokens = excluded.chat_answer_tokens,
+		chat_queue_timeout_seconds = excluded.chat_queue_timeout_seconds, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+		l.MaxMessageChars, l.MaxMessagesPerPlan, l.MaxMessagesPerHour, int64(l.AnswerTimeout/time.Second),
+		int64(l.ChatAnswerTimeout/time.Second), l.ChatAnswerTokens, int64(l.ChatQueueTimeout/time.Second), by, ts(now))
 	if err != nil {
 		return fmt.Errorf("saving discussion limits: %w", err)
 	}

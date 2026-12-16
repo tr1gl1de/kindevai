@@ -33,7 +33,8 @@ export function useAgentNotes(taskId: string, live: boolean) {
 export function usePostAgentNote(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => api<AgentNote>("POST", path(taskId), { text }),
+    // requestKey (KIN-430): the same for every try of one draft, so a retry after a lost answer stores the note once.
+    mutationFn: ({ text, requestKey }: { text: string; requestKey: string }) => api<AgentNote>("POST", path(taskId), { text, requestKey }),
     onSettled: () => qc.invalidateQueries({ queryKey: key(taskId) }),
   });
 }

@@ -7,8 +7,6 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { usePruneMirrors, useRunnerMirrors } from "./api";
 import { Name } from "../../ui/CliText";
 
@@ -104,7 +102,6 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
   const prune = usePruneMirrors(runner.id);
   const hintId = useId();
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const online = runner.status === "approved" && runner.availability === "online";
   const pending = q.data?.prune?.status === "pending";
@@ -114,9 +111,7 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
     try {
       await prune.mutateAsync();
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err)); // a step-up is asked for by the shell (KIN-442)
     } finally {
       setConfirm(false);
     }
@@ -176,18 +171,6 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
           busy={prune.isPending}
           onConfirm={() => void run()}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("mirrors.stepUpAction", { name: runner.hostname })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void run();
-          }}
         />
       )}
     </Card>

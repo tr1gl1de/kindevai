@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -179,5 +180,122 @@ func TestThoughtsOfAnAttemptThatEndsMeanwhileAreNotKept(t *testing.T) {
 	}
 	if _, ok := l.View("s", 1, 0); ok {
 		t.Fatal("a window for an attempt that ended")
+	}
+}
+
+// KIN-420: a chat turn's answer is held beside its thinking: masked again, without control characters, bounded, read
+// from a position; a runner that does not hold the turn's fence gets nothing shown and its window goes; the turn's end
+// drops it.
+func TestAnswerWindowIsMaskedBoundedAndFenced(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	l, _ := liveThoughts(&now, "r1")
+	add := func(runner, text string) error {
+		return l.AddAnswer(t.Context(), runner, protocol.Answer{Step: "chat-1", Fence: 2, Text: text})
+	}
+	if _, ok := l.Answer("chat-1", 2, 0); ok {
+		t.Fatal("an answer before any message")
+	}
+	if err := l.Add(t.Context(), "r1", protocol.Thinking{Step: "chat-1", Fence: 2, Text: "hmm\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := add("r1", "\n\nThe \x1b[1mplan\x1b[0m: token=ghp_"+strings.Repeat("a1B", 12)+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	a, ok := l.Answer("chat-1", 2, 0)
+	if !ok || strings.Contains(a.Text, "a1Ba1B") || strings.Contains(a.Text, "\x1b") || !strings.HasPrefix(a.Text, "The [1mplan") ||
+		a.From != 0 || a.Next != int64(len(a.Text)) {
+		t.Fatalf("answer %+v", a)
+	}
+	if th, _ := l.View("chat-1", 2, 0); th.Text != "hmm\n" {
+		t.Fatalf("the thinking is apart: %+v", th)
+	}
+	if again, _ := l.Answer("chat-1", 2, a.Next); again.Text != "" || again.From != a.Next {
+		t.Fatalf("nothing new: %+v", again)
+	}
+	for range 2000 {
+		if err := add("r1", strings.Repeat("ответ ", 20)+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	late, _ := l.Answer("chat-1", 2, a.Next)
+	if len(late.Text) > MaxAnswerWindow || late.From <= a.Next || late.From+int64(len(late.Text)) != late.Next || !utf8.ValidString(late.Text) {
+		t.Fatalf("window: %d bytes from %d to %d", len(late.Text), late.From, late.Next)
+	}
+	if err := add("r2", "stale\n"); !errors.Is(err, ErrNotTheAttempt) {
+		t.Fatalf("a runner without the fence: %v", err)
+	}
+	if v, ok := l.Answer("chat-1", 2, 0); ok && strings.Contains(v.Text, "stale") {
+		t.Fatalf("a stale runner's answer is shown: %+v", v)
+	}
+	if err := add("r1", "x\n"); err != nil {
+		t.Fatal(err)
+	}
+	l.End("r1", "chat-1", 2)
+	if _, ok := l.Answer("chat-1", 2, 0); ok {
+		t.Fatal("the answer outlived the turn")
+	}
+}
+
+// KIN-420: the end of one attempt (a reader polling an ended turn forgets it) while another attempt's first message is
+// checked does not drop that message; the end of the attempt itself does.
+func TestAnEndOnlyHoldsUpItsOwnAttempt(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	l, _ := liveThoughts(&now, "r1")
+	check := l.Check
+	l.Check = func(ctx context.Context, runnerID, step string, fence int64) error {
+		l.Forget("chat-old", 1) // meanwhile: another turn ended
+		if step == "chat-ends" {
+			l.Forget(step, fence)
+		}
+		return check(ctx, runnerID, step, fence)
+	}
+	if err := l.AddAnswer(t.Context(), "r1", protocol.Answer{Step: "chat-new", Fence: 1, Text: "Hi\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := l.Answer("chat-new", 1, 0); !ok || a.Text != "Hi\n" {
+		t.Fatalf("the new turn's stream: %+v %v", a, ok)
+	}
+	if err := l.AddAnswer(t.Context(), "r1", protocol.Answer{Step: "chat-ends", Fence: 1, Text: "x"}); !errors.Is(err, ErrNotTheAttempt) {
+		t.Fatalf("an attempt that ended while it was checked: %v", err)
+	}
+	if _, ok := l.Answer("chat-ends", 1, 0); ok {
+		t.Fatal("a window for an ended attempt")
+	}
+}
+
+// KIN-420: a burst of chat turns gives way to itself (MaxChatWindows) and never evicts a running attempt's thinking.
+func TestChatTurnsNeverEvictAnAttemptsThinking(t *testing.T) {
+	t.Parallel()
+	now := time.Unix(1000, 0)
+	l, _ := liveThoughts(&now, "r1")
+	l.Chat = func(step string) bool { return strings.HasPrefix(step, "chat-") }
+	for i := range MaxThoughtWindows - 1 {
+		now = now.Add(time.Millisecond)
+		if err := l.Add(t.Context(), "r1", protocol.Thinking{Step: "step-" + strconv.Itoa(i), Fence: 1, Text: "t\n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 3 * MaxThoughtWindows {
+		now = now.Add(time.Millisecond)
+		if err := l.AddAnswer(t.Context(), "r1", protocol.Answer{Step: "chat-" + strconv.Itoa(i), Fence: 1, Text: "a\n"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range MaxThoughtWindows - 1 {
+		if _, ok := l.View("step-"+strconv.Itoa(i), 1, 0); !ok {
+			t.Fatalf("step-%d's thinking was evicted", i)
+		}
+	}
+	if _, ok := l.Answer("chat-"+strconv.Itoa(3*MaxThoughtWindows-1), 1, 0); !ok {
+		t.Fatal("the newest chat turn has no window")
+	}
+	l.Chat = nil // without the classifier the oldest window goes, as before
+	if err := l.Add(t.Context(), "r1", protocol.Thinking{Step: "step-x", Fence: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.windows) > MaxThoughtWindows {
+		t.Fatalf("%d windows", len(l.windows))
 	}
 }

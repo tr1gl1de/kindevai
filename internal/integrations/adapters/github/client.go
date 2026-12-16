@@ -64,6 +64,10 @@ const (
 // least-privilege even if the App is later granted more (GitHub refuses the mint if the App has less).
 var TokenPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
 
+// StatusTokenPermissions read a head's commit statuses (KIN-436). Apart from TokenPermissions: an App installed before
+// it asked for them would otherwise get no token at all.
+var StatusTokenPermissions = map[string]string{"statuses": "read", "metadata": "read"}
+
 // ReadTokenPermissions are requested for a repository an agent may only read (KIN-329).
 var ReadTokenPermissions = map[string]string{"contents": "read", "metadata": "read"}
 
@@ -557,6 +561,12 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 func (c *Client) ReadToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
 	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "read"},
 		map[string]any{"repositories": []string{repo}, "permissions": ReadTokenPermissions})
+}
+
+// StatusToken returns a token of the installation that can read the one repository's commit statuses only (KIN-436).
+func (c *Client) StatusToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
+	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "statuses"},
+		map[string]any{"repositories": []string{repo}, "permissions": StatusTokenPermissions})
 }
 
 // RunnerToken returns an installation token for self-hosted runner calls on one repository (by its stable id) with

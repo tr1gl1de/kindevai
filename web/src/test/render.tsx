@@ -58,12 +58,12 @@ export async function fill(user: UserEvent, field: HTMLElement, text: string) {
 
 /** Waits until the polite status region announces text (messages are set asynchronously to re-announce repeats). */
 export async function expectStatus(text: string | RegExp) {
-  const { screen, waitFor } = await import("@testing-library/react");
+  const { waitFor } = await import("@testing-library/react");
   const { expect } = await import("vitest");
   // The app's notices (ui/notify.tsx); a page may have status regions of its own (the task's state line, KIN-164).
   await waitFor(() => {
-    const notices = screen.getAllByRole("status").filter((el) => el.matches("output.notices"));
-    if (!notices.length) throw new Error("no region for notices (output.notices) on the page");
+    const notices = [...document.querySelectorAll("ol.notices > .notice")];
+    if (!notices.length) throw new Error("no region for notices (ol.notices) on the page");
     const shown = notices.map((n) => n.textContent).join(" ");
     if (typeof text === "string") expect(shown).toContain(text);
     else expect(shown).toMatch(text);

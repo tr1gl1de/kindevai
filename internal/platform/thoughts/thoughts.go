@@ -24,6 +24,10 @@ import (
 // Piece is a part of the thinking. Start: a new thought begins with it; End: the thought is complete. Whole: it is a
 // thought by itself, not a piece of the one that is being written (More: its next part follows). Gap: something before
 // it was lost. Hidden: the model thought, but the CLI gave no text for it.
+//
+// Answer (KIN-420): the piece is not thinking but the text the CLI answers with, read while it is written so that a chat
+// turn's answer is shown live; Start, End and Whole mean the same for its blocks. It is never cut out of the output: the
+// complete text stays there, only the stream events that repeat it in pieces go.
 type Piece struct {
 	Text   string `json:"x,omitempty"`
 	Start  bool   `json:"s,omitempty"`
@@ -32,6 +36,7 @@ type Piece struct {
 	More   bool   `json:"m,omitempty"`
 	Gap    bool   `json:"g,omitempty"`
 	Hidden bool   `json:"h,omitempty"`
+	Answer bool   `json:"a,omitempty"`
 }
 
 type block struct {
@@ -39,6 +44,10 @@ type block struct {
 	Thinking string `json:"thinking"`
 	Text     string `json:"text"`
 }
+
+// answers marks a line that may hold answer text Read takes beside the thinking: Codex's agent messages (Claude's text
+// comes in stream events, which are marked anyway).
+var answers = []byte(`"agent_message"`)
 
 func (b block) isThinking() bool { return b.Type == "thinking" || b.Type == "redacted_thinking" }
 
@@ -212,25 +221,50 @@ func cutThinking(b []byte) bool {
 
 // Reader reads one run's thinking. The zero value is ready.
 type Reader struct {
-	streamed bool // the current block's text came in pieces: its complete form repeats it
+	streamed  bool // the current block's text came in pieces: its complete form repeats it
+	answering bool // a text block of the answer is being written
 }
 
 // Read returns the line without its thinking (see Strip) and the thinking in it.
 func (r *Reader) Read(b []byte) (kept []byte, ps []Piece) {
 	kept = Strip(b)
 	var l line
-	if !marked(b) || json.Unmarshal(b, &l) != nil {
+	if !marked(b) && !bytes.Contains(b, answers) || json.Unmarshal(b, &l) != nil {
 		return kept, nil
 	}
 	switch {
 	case l.Type == "stream_event" && l.Event != nil:
+		if l.Parent == nil {
+			if ps := r.answer(l.Event.Type, l.Event.Delta); ps != nil {
+				return kept, ps
+			}
+		}
 		return kept, r.event(l.Event.Type, l.Event.Delta)
 	case l.Type == "assistant" && l.Message != nil:
 		return kept, r.message(l)
 	case l.Type == "item.completed" && l.Item != nil && l.Item.Type == "reasoning":
 		return kept, whole(l.Item.Text)
+	case l.Type == "item.completed" && l.Item != nil && l.Item.Type == "agent_message" && strings.TrimSpace(l.Item.Text) != "":
+		return kept, []Piece{{Text: l.Item.Text, Whole: true, Answer: true}}
 	}
 	return kept, nil
+}
+
+// answer reads the main agent's text as it is written (KIN-420): a block ends at its stop or when the next one starts.
+func (r *Reader) answer(kind string, delta block) []Piece {
+	switch {
+	case kind == "content_block_delta" && delta.Type == "text_delta" && delta.Text != "":
+		p := Piece{Text: delta.Text, Start: !r.answering, Answer: true}
+		r.answering = true
+		return []Piece{p}
+	case (kind == "content_block_stop" || kind == "content_block_start" || kind == "message_stop") && r.answering:
+		r.answering = false
+		if kind == "content_block_start" {
+			r.streamed = false
+		}
+		return []Piece{{End: true, Answer: true}}
+	}
+	return nil
 }
 
 func (r *Reader) event(kind string, delta block) []Piece {

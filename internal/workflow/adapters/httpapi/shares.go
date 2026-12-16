@@ -65,7 +65,7 @@ func shareView(s domain.ArtifactShare, canRevoke bool) ShareView {
 	return v
 }
 
-func (h *Handler) registerShares(mux *http.ServeMux) {
+func (h *Handler) registerShares(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{art}/shares", h.listShares)
 	mux.HandleFunc("POST /api/tasks/{id}/artifacts/{art}/shares", h.createShare)
 	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{art}/shares/{share}", h.revokeShare)

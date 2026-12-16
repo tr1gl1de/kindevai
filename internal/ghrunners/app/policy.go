@@ -101,6 +101,62 @@ func policyView(n domain.Node) (PolicyView, error) {
 	return v, nil
 }
 
+// checkBudget checks a CI budget's ranges (0: no limit; memory, when set, at least what one runner needs).
+func checkBudget(b Budget) error {
+	if b.CPUMillis < 0 || b.CPUMillis > protocol.MaxCPUMillis || b.MemoryBytes < 0 || b.MemoryBytes > protocol.MaxResourceBytes ||
+		b.MemoryBytes > 0 && b.MemoryBytes < protocol.MinRunnerMemoryBytes {
+		return &domain.ValidationError{Field: "budget", Code: "out_of_range"}
+	}
+	return nil
+}
+
+// CheckPolicy answers SetPolicy's own refusals (not the Owner, an invalid policy or budget, an unknown node) without
+// changing anything and reports whether the policy would weaken the node's protection (PolicyWeakens): only that asks
+// for a step-up (KIN-452).
+func (s *Service) CheckPolicy(ctx context.Context, actor auth.Principal, nodeID string, p protocol.ResourcePolicy, b Budget) (bool, error) {
+	if err := ownerOnly(actor); err != nil {
+		return false, err
+	}
+	if err := p.Validate(); err != nil {
+		return false, wireError("policy", err)
+	}
+	if err := checkBudget(b); err != nil {
+		return false, err
+	}
+	if _, err := s.node(ctx, nodeID); err != nil {
+		return false, err
+	}
+	n, err := s.Repo.Node(ctx, nodeID)
+	if err != nil {
+		return false, err
+	}
+	cur := DefaultPolicy()
+	if n.PolicyJSON != "" {
+		if cur, err = decodePolicy(n.PolicyJSON); err != nil {
+			return false, err
+		}
+	}
+	return PolicyWeakens(cur, p), nil
+}
+
+// PolicyWeakens reports whether next lets more load through than cur before runners are suspended or stopped: the
+// governor, automatic suspension or force stop switched off, an "above" threshold (CPU, PSI, how long it must hold)
+// raised or turned off (0), a "below"/minimum threshold (available memory, free disk) lowered or turned off. The
+// recovery settings and the check interval only decide when runners come back or how often it looks.
+func PolicyWeakens(cur, next protocol.ResourcePolicy) bool {
+	above := func(c, n float64) bool { return c > 0 && (n == 0 || n > c) }
+	below := func(c, n float64) bool { return n < c }
+	cs, ns, cc, nc := cur.Suspend, next.Suspend, cur.Critical, next.Critical
+	return cur.Enabled && !next.Enabled || cur.AutoSuspend && !next.AutoSuspend || cc.ForceStop && !nc.ForceStop ||
+		above(cs.CPUAbovePercent, ns.CPUAbovePercent) || above(cs.PSIMemorySomeAvg60, ns.PSIMemorySomeAvg60) ||
+		above(cs.PSIIOFullAvg60, ns.PSIIOFullAvg60) || above(float64(cs.SustainedSec), float64(ns.SustainedSec)) ||
+		below(cs.MemoryAvailableBelowPercent, ns.MemoryAvailableBelowPercent) ||
+		below(float64(cs.MinAvailableMemoryBytes), float64(ns.MinAvailableMemoryBytes)) ||
+		below(cc.MemoryAvailableBelowPercent, nc.MemoryAvailableBelowPercent) ||
+		below(float64(cc.MinAvailableMemoryBytes), float64(nc.MinAvailableMemoryBytes)) ||
+		below(float64(cur.Disk.MinFreeBytes), float64(next.Disk.MinFreeBytes))
+}
+
 // SetPolicy replaces a node's resource policy and CI budget (Owner only, audited); a node running CI workloads gets
 // the change as a new generation at once.
 func (s *Service) SetPolicy(ctx context.Context, actor auth.Principal, nodeID string, p protocol.ResourcePolicy, b Budget) (PolicyView, error) {
@@ -110,9 +166,8 @@ func (s *Service) SetPolicy(ctx context.Context, actor auth.Principal, nodeID st
 	if err := p.Validate(); err != nil {
 		return PolicyView{}, wireError("policy", err)
 	}
-	if b.CPUMillis < 0 || b.CPUMillis > protocol.MaxCPUMillis || b.MemoryBytes < 0 || b.MemoryBytes > protocol.MaxResourceBytes ||
-		b.MemoryBytes > 0 && b.MemoryBytes < protocol.MinRunnerMemoryBytes {
-		return PolicyView{}, &domain.ValidationError{Field: "budget", Code: "out_of_range"}
+	if err := checkBudget(b); err != nil {
+		return PolicyView{}, err
 	}
 	info, err := s.node(ctx, nodeID)
 	if err != nil {

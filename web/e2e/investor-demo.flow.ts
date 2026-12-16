@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-183/KIN-184: the investor demo path, as a presenter clicks it on `make demo` (playwright.demo.config.ts).
 // In order, one after the other: the last test checks what the whole run left behind (KIN-195).
@@ -11,10 +13,11 @@ async function approve(page: Page) {
   await expect(button).toBeVisible();
   await page.waitForTimeout(700);
   await button.click();
-  await expect(page.getByText("Approved.")).toBeVisible();
+  await expect(notice(page, "Approved.")).toBeVisible();
 }
 
 test("the investor demo runs from sign-in to a merged change with a downloadable artifact", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   // A virtual platform authenticator stands in for the presenter's (Chromium DevTools WebAuthn domain).
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
@@ -41,7 +44,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
   const add = page.getByRole("dialog").or(page.getByRole("alertdialog"));
   await add.getByLabel("Passkey name").fill("Presenter laptop");
   await add.getByRole("button", { name: "Create passkey" }).click();
-  await expect(page.getByText("Passkey “Presenter laptop” added. You can sign in with it now.")).toBeVisible();
+  await expect(notice(page, "Passkey “Presenter laptop” added. You can sign in with it now.")).toBeVisible();
 
   // Create a task: it opens.
   const title = "Show a receipt link after payment";
@@ -96,6 +99,7 @@ test("the investor demo runs from sign-in to a merged change with a downloadable
 // KIN-191: approving a seeded plan in the Approval Center plays it in the demo: the run, the pull request's CI, then
 // the merge approval the L2 policy asks for, to a merged change. No dead end at Ready.
 test("an approved seeded plan runs to a merged change", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   const title = "Drop the legacy CSV exporter";
   await page.goto("/");
   await page.getByRole("button", { name: "Use login and password" }).click();
@@ -123,6 +127,7 @@ test("an approved seeded plan runs to a merged change", async ({ page }) => {
 // KIN-195: the demo's integrations are demo fakes: the write-backs the run sends to YouTrack (a seeded task linked to an
 // issue completes) succeed without a call, so nothing goes dead and no write-back alert is raised.
 test("the demo run leaves no dead outbox message and no write-back alert", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await page.goto("/");
   await page.getByRole("button", { name: "Use login and password" }).click();
   await page.getByLabel("Login").fill(DEMO_LOGIN);

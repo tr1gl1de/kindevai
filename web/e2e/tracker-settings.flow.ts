@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./support/flow";
+import { DEMO_PASSWORD } from "./support/demo";
+import { notice, signIn } from "./support/flow";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-248: the Tracker tab on a real server (playwright.demo.config.ts): a new project starts on the built-in board;
 // its columns are added, reordered and deleted; the source of tasks is switched and switched back; a project with
@@ -19,6 +21,7 @@ async function tracker(page: Page, projectId: string): Promise<Tracker> {
 }
 
 test("a project's tracker: default board, columns, switching the source of tasks", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   const created = await page.request.post("/api/projects", {
     data: { name: "Tracker flow", slug: "tracker-flow" },
@@ -44,7 +47,7 @@ test("a project's tracker: default board, columns, switching the source of tasks
   await row("QA").getByLabel("WIP limit").fill("2");
   await expect(page.getByRole("button", { name: "Switch to YouTrack" })).toBeDisabled();
   await page.getByRole("button", { name: "Save board settings" }).click();
-  await expect(page.getByText("Board settings saved.")).toBeVisible();
+  await expect(notice(page, "Board settings saved.")).toBeVisible();
   const saved = await tracker(page, id);
   expect(saved.columns.map((c) => c.name)).toEqual(["To do", "Review", "In progress", "Blocked", "Done", "QA"]);
   expect(saved.columns.at(-1)).toMatchObject({ category: "review", wipLimit: 2 });
@@ -79,6 +82,7 @@ test("a project's tracker: default board, columns, switching the source of tasks
 });
 
 test("active agent tasks prevent the switch and are listed", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   const projects = (await (await page.request.get("/api/projects")).json()) as { id: string; name: string }[];
   const acme = projects.find((p) => p.name === "Acme Payments");

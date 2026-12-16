@@ -1,6 +1,6 @@
 // KIN-245: the kanban board page — columns and cards from the board API, keyboard and menu moves with the right
 // neighbours, optimistic moves that go back on 409, filters in the URL, WIP warnings, quick create, ETag polling.
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -366,6 +366,50 @@ describe("board page", () => {
       expect(columnNames()).toEqual(["To do"]);
     } finally {
       restore();
+    }
+  });
+
+  it("keeps the form of a new card open while the board turns to one column and back (KIN-458)", async () => {
+    // A window narrowed (a tablet turned, Chrome's full-page screenshot) hides every column but one: the form for a
+    // hidden column used to go with it.
+    const viewport = stubViewport(1440);
+    try {
+      setup();
+      // The server makes the card in the column it is asked for, and the board read again shows it.
+      const creates: unknown[] = [];
+      const made = card({ id: "c5", key: "DEMO-5", columnId: "doing", rank: "b", title: "Kept" });
+      let withCard = false;
+      server.use(
+        http.post("/api/projects/p1/issues", async ({ request }) => {
+          creates.push(await request.json());
+          withCard = true;
+          return json({ ...made, projectId: "p1", description: "", createdAt: "2026-12-01T09:00:00Z", links: [], canRun: true, canManage: true }, 201);
+        }),
+        http.get("/api/projects/p1/board", () => {
+          const b = boardFixture();
+          return json(withCard ? { ...b, issues: [...b.issues, made] } : b);
+        }),
+      );
+      const user = userEvent.setup();
+      await renderApp("/projects/p1/board");
+      await user.click(await screen.findByRole("button", { name: "Add card to In progress" }));
+      const title = await screen.findByLabelText("Title");
+      await fill(user, title, "Kept");
+      act(() => viewport.resize(390));
+      expect(columnNames()).toEqual(["Backlog"]);
+      expect(screen.getByRole("dialog", { name: "New card in “In progress”" })).toBeInTheDocument();
+      act(() => viewport.resize(1440));
+      expect(screen.getByRole("dialog", { name: "New card in “In progress”" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Title")).toHaveValue("Kept");
+      // It still makes the card in its own column, says so, and gives the focus back to the column's new button.
+      await user.click(screen.getByRole("button", { name: "Create card" }));
+      await waitFor(() => expect(creates).toEqual([{ title: "Kept", columnId: "doing", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) }]));
+      await expectStatus("DEMO-5 created in In progress.");
+      expect(await within(column("In progress")).findByText("Kept")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add card to In progress" })).toHaveFocus();
+    } finally {
+      viewport();
     }
   });
 

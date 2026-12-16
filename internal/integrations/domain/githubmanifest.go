@@ -171,7 +171,9 @@ func NewManifestCode(s string) (Secret, error) {
 
 // AppPermissions are the repository permissions the platform needs; AdministrationPermission is needed only for GitHub
 // Actions runners, so the Owner may leave it out. Workflows is never asked for: agents must not change CI.
-var AppPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
+// Statuses (KIN-436) tell a CI that reports commit statuses only from no CI; an App without it still works.
+var AppPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "statuses": "read",
+	"metadata": "read"}
 
 // AdministrationPermission lets the Control Plane register GitHub Actions runners on a repository (KIN-211).
 const AdministrationPermission = "administration"
@@ -240,6 +242,15 @@ var appSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,99}$`)
 
 // ValidAppSlug reports a slug that is safe in a github.com/apps/<slug> link.
 func ValidAppSlug(s string) bool { return appSlugRE.MatchString(s) }
+
+// AppBotIdentity is the App's bot as a git author (KIN-438): "<slug>[bot]" at GitHub's no-reply domain; empty for an
+// invalid slug. The Owner names the App when creating it.
+func AppBotIdentity(slug string) (name, email string) {
+	if !ValidAppSlug(slug) {
+		return "", ""
+	}
+	return slug + "[bot]", slug + "[bot]@users.noreply.github.com"
+}
 
 // WebhookReachable reports whether GitHub can deliver webhooks to origin: HTTPS on a public host name or address.
 // GitHub refuses a manifest whose webhook it cannot reach.

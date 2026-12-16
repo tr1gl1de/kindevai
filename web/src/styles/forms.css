@@ -1,7 +1,7 @@
 /* Forms */
 form {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--stack-gap);
 }
 /* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
 .tap-link {
@@ -25,7 +25,7 @@ textarea {
   font: inherit;
   color: var(--text);
   background: var(--bg);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: var(--space-8) var(--space-12);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);

@@ -38,9 +38,13 @@ type githubAPI struct {
 	check  domain.CheckResult
 	read   domain.SyncResult
 	calls  []string
+	prBody string // of the last OpenPullRequest
 	tokens int
-	runs   []domain.CheckRun       // KIN-37: check runs of any commit
-	pr     domain.PullRequestState // KIN-37: the pull request read before a merge
+	runs   []domain.CheckRun   // KIN-37: check runs of any commit
+	status domain.CommitStatus // KIN-436: the combined commit status of any commit
+	// KIN-436: an App installed before it asked for "statuses: read" gets no token for them.
+	statusTokenErr error
+	pr             domain.PullRequestState // KIN-37: the pull request read before a merge
 	// KIN-301: the answer to a merge, and what the pull request looks like after it.
 	mergeErr     error
 	prAfterMerge domain.PullRequestState
@@ -107,6 +111,16 @@ func (g *githubAPI) InstallationToken(_ context.Context, c app.AppCredentials, i
 	g.tokens++
 	g.calls = append(g.calls, "token "+repo)
 	return domain.NewSecret("ghs_token-for-" + repo)
+}
+
+func (g *githubAPI) StatusToken(_ context.Context, _ app.AppCredentials, _ int64, repo string) (domain.Secret, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls = append(g.calls, "status token "+repo)
+	if g.statusTokenErr != nil {
+		return domain.Secret{}, g.statusTokenErr
+	}
+	return domain.NewSecret("ghs_statuses-for-" + repo)
 }
 
 func (g *githubAPI) ReadToken(_ context.Context, _ app.AppCredentials, _ int64, repo string) (domain.Secret, error) {
@@ -517,5 +531,25 @@ func TestCheckoutSource(t *testing.T) {
 	src, err = e.gh.CheckoutSource(ctx, "p1", "acme/api")
 	if err != nil || src.Branch != "dev" || src.Token.Reveal() != "ghs_token-for-api" {
 		t.Fatalf("installed: %+v %v", src, err)
+	}
+}
+
+// Review of KIN-438: the checkout source names the GitHub App's bot as a commit identity (the runner's fallback when
+// its operator has none); without a known slug there is none.
+func TestCheckoutSourceNamesTheAppsBot(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	src, err := e.gh.CheckoutSource(t.Context(), "p1", "acme/api")
+	if err != nil || src.BotName != "" || src.BotEmail != "" {
+		t.Fatalf("without a slug: %+v %v", src, err)
+	}
+	e.store.mu.Lock()
+	e.store.gh.Slug = "acme-dev"
+	e.store.mu.Unlock()
+	src, err = e.gh.CheckoutSource(t.Context(), "p1", "acme/api")
+	if err != nil || src.BotName != "acme-dev[bot]" || src.BotEmail != "acme-dev[bot]@users.noreply.github.com" {
+		t.Fatalf("with a slug: %+v %v", src, err)
 	}
 }

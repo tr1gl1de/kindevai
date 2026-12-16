@@ -86,6 +86,12 @@ func TestMaintenanceExportImportEndToEnd(t *testing.T) {
 	if code, body := s.do("GET", "/api/maintenance", ""); code != 200 || !strings.Contains(body, `"enabled":true`) {
 		t.Fatalf("maintenance after import = %d %s", code, body)
 	}
+	if code, _ := s.do("PUT", "/api/maintenance", `{"enabled":false}`); code != 403 { // KIN-452: lifting asks for a step-up
+		t.Fatalf("maintenance off without a step-up = %d", code)
+	}
+	if code, body := s.do("POST", "/api/auth/step-up", `{"method":"password","scope":"maintenance:off","password":"correct horse battery"}`); code != 200 {
+		t.Fatalf("step-up = %d %s", code, body)
+	}
 	if code, _ := s.do("PUT", "/api/maintenance", `{"enabled":false}`); code != 200 {
 		t.Fatalf("maintenance off = %d", code)
 	}

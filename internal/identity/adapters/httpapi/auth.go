@@ -27,6 +27,9 @@ var publicAPI = map[string]bool{
 	// Owner recovery (KIN-149): the holder of the link printed on the host shell; rate limited per address.
 	"/api/auth/recover/preview": true,
 	"/api/auth/recover":         true,
+	// KIN-443: a passwordless Owner enrols a passkey with the same link (rate limited with the endpoints above).
+	"/api/auth/recover/passkey/begin":  true,
+	"/api/auth/recover/passkey/finish": true,
 	// Invitation holders have no account yet; both endpoints are rate limited per client address.
 	"/api/invitations/preview": true,
 	"/api/invitations/accept":  true,
@@ -106,7 +109,7 @@ func view(u domain.User) UserView {
 }
 
 // Register mounts the routes.
-func (h *AuthHandler) Register(mux *http.ServeMux) {
+func (h *AuthHandler) Register(mux httpx.Router) {
 	mux.Handle("/api/auth/login", httpx.Allow([]string{http.MethodPost}, h.login))
 	mux.Handle("/api/auth/logout", httpx.Allow([]string{http.MethodPost}, h.logout))
 	mux.Handle("/api/auth/me", httpx.Allow([]string{http.MethodGet}, h.me))

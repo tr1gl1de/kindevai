@@ -1,12 +1,12 @@
 // KIN-332: the atoms of the interface (RFC KIN-A-35, section 28): their names, states and what they never do.
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { createRef, useRef, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Avatar, initials } from "./Avatar";
 import { BareButton, Button, IconButton } from "./Button";
-import { Checkbox, Radio, Switch } from "./Choice";
+import { Checkbox, Radio, RadioGroup, Switch } from "./Choice";
 import { CopyButton } from "./CopyButton";
 import { ExternalLink } from "./ExternalLink";
 import { Input, Select, TextArea } from "./Input";
@@ -36,21 +36,54 @@ describe("BareButton", () => {
 });
 
 describe("Checkbox, Radio and Switch", () => {
+  const one = (Control: typeof Checkbox | typeof Switch | typeof Radio, props: { onChange?: (on: boolean) => void; checked?: boolean; note?: string; busy?: boolean; disabled?: boolean }, name: ReactNode) =>
+    Control === Radio ? (
+      <RadioGroup legend="Mode" value={props.checked ? "a" : undefined} onValueChange={() => props.onChange?.(true)}>
+        <Radio value="a" note={props.note} busy={props.busy} disabled={props.disabled}>
+          {name}
+        </Radio>
+      </RadioGroup>
+    ) : (
+      <Toggle Control={Control as typeof Checkbox} checked={props.checked} onCheckedChange={props.onChange} note={props.note} busy={props.busy} disabled={props.disabled}>
+        {name}
+      </Toggle>
+    );
+  const Toggle = ({ Control, ...p }: Parameters<typeof Checkbox>[0] & { Control: typeof Checkbox }) => <Control {...p} />;
+
   it.each([
     ["checkbox", Checkbox],
     ["radio", Radio],
     ["switch", Switch],
   ] as const)("a %s is named by its text and toggles by a press on it", async (role, Control) => {
     const onChange = vi.fn<(on: boolean) => void>();
-    const { container } = await renderWithI18n(
-      <Control checked={false} onChange={(e) => onChange(e.target.checked)}>
-        Ask me first
-      </Control>,
-    );
+    const { container } = await renderWithI18n(one(Control, { checked: false, onChange }, "Ask me first"));
     await userEvent.setup().click(screen.getByText("Ask me first"));
     expect(screen.getByRole(role, { name: "Ask me first" })).toBeInTheDocument();
     expect(onChange).toHaveBeenCalledExactlyOnceWith(true);
     await expectAccessible(container);
+  });
+
+  it.each([
+    ["checkbox", Checkbox],
+    ["switch", Switch],
+  ] as const)("a %s toggles by Space (APG)", async (role, Control) => {
+    await renderWithI18n(<Control>Ask me first</Control>);
+    const user = userEvent.setup();
+    await user.tab();
+    const box = screen.getByRole(role, { name: "Ask me first" });
+    expect(box).toHaveFocus();
+    await user.keyboard(" ");
+    expect(box).toBeChecked();
+    await user.keyboard(" ");
+    expect(box).not.toBeChecked();
+  });
+
+  it("a checkbox ignores Enter, which submits a form instead (APG)", async () => {
+    await renderWithI18n(<Checkbox>Ask me first</Checkbox>);
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("checkbox", { name: "Ask me first" })).not.toBeChecked();
   });
 
   it("keeps the hint out of the name and reads it as the description", async () => {
@@ -68,11 +101,7 @@ describe("Checkbox, Radio and Switch", () => {
 
   it("takes a press on its note, which is the description and not a part of the name", async () => {
     const onChange = vi.fn<(on: boolean) => void>();
-    const { container } = await renderWithI18n(
-      <Radio checked={false} onChange={(e) => onChange(e.target.checked)} note="You confirm every step.">
-        <strong>Ask me</strong>
-      </Radio>,
-    );
+    const { container } = await renderWithI18n(one(Radio, { checked: false, onChange, note: "You confirm every step." }, <strong>Ask me</strong>));
     const radio = screen.getByRole("radio", { name: "Ask me" });
     expect(radio).toHaveAccessibleDescription("You confirm every step.");
     await userEvent.setup().click(screen.getByText("You confirm every step."));
@@ -94,7 +123,7 @@ describe("Checkbox, Radio and Switch", () => {
   it("is the same box when its error appears, so the focus a form gives it stays", async () => {
     function Form() {
       const [asked, setAsked] = useState(false);
-      const box = useRef<HTMLInputElement>(null);
+      const box = useRef<HTMLButtonElement>(null);
       return (
         <>
           <Checkbox ref={box} defaultChecked={false} error={asked ? "Confirm to go on." : undefined}>
@@ -126,7 +155,7 @@ describe("Checkbox, Radio and Switch", () => {
   it("keeps the focus and ignores presses while its change is being saved", async () => {
     const onChange = vi.fn<() => void>();
     await renderWithI18n(
-      <Switch busy checked onChange={onChange}>
+      <Switch busy checked onCheckedChange={onChange}>
         Mute
       </Switch>,
     );
@@ -151,13 +180,98 @@ describe("Checkbox, Radio and Switch", () => {
 
   it("does nothing when disabled", async () => {
     const onChange = vi.fn<() => void>();
-    await renderWithI18n(
-      <Radio disabled checked={false} onChange={onChange}>
-        System service
-      </Radio>,
-    );
+    await renderWithI18n(one(Radio, { checked: false, onChange, disabled: true }, "System service"));
     await userEvent.setup().click(screen.getByText("System service"));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("submits with the form it is in, as a native box would", async () => {
+    let sent: [string, FormDataEntryValue][] = [];
+    await renderWithI18n(
+      <form onSubmit={(e) => { e.preventDefault(); sent = [...new FormData(e.currentTarget)]; }}>
+        <Checkbox name="trusted" value="yes" defaultChecked>Trusted</Checkbox>
+        <Switch name="muted" defaultChecked={false}>Muted</Switch>
+        <RadioGroup legend="Mode" name="mode" value="b" onValueChange={() => {}}>
+          <Radio value="a">A</Radio>
+          <Radio value="b">B</Radio>
+        </RadioGroup>
+        <Button type="submit">Save</Button>
+      </form>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
+    expect(sent).toEqual([["trusted", "yes"], ["mode", "b"]]);
+  });
+});
+
+describe("RadioGroup", () => {
+  function Mode({ onChange }: { onChange?: (v: string) => void }) {
+    const [v, setV] = useState<"ask" | "auto" | "off">("auto");
+    return (
+      <RadioGroup legend="When to ask" hint="You can change it later." value={v} onValueChange={(x) => { setV(x); onChange?.(x); }}>
+        <Radio value="ask">Always</Radio>
+        <Radio value="auto">Only for risky steps</Radio>
+        <Radio value="off" disabled>Never</Radio>
+      </RadioGroup>
+    );
+  }
+
+  it("is a named group whose hint describes it", async () => {
+    const { container } = await renderWithI18n(<Mode />);
+    const group = screen.getByRole("radiogroup", { name: "When to ask" });
+    expect(group).toHaveAccessibleDescription("You can change it later.");
+    expect(screen.getByRole("radio", { name: "Only for risky steps" })).toBeChecked();
+    await expectAccessible(container);
+  });
+
+  it("is one Tab stop on the chosen option; the arrows move and choose, past a disabled one (APG)", async () => {
+    const onChange = vi.fn<(v: string) => void>();
+    await renderWithI18n(
+      <>
+        <Mode onChange={onChange} />
+        <Button>After</Button>
+      </>,
+    );
+    const user = userEvent.setup();
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Only for risky steps" })).toHaveFocus();
+    // Held as a person holds it: Radix moves the focus a tick later and chooses only while the arrow is down.
+    await user.keyboard("{ArrowDown>}");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Always" })).toHaveFocus());
+    await user.keyboard("{/ArrowDown}");
+    expect(screen.getByRole("radio", { name: "Always" })).toBeChecked();
+    expect(onChange).toHaveBeenLastCalledWith("ask");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
+  });
+
+  it("says a Radio outside a RadioGroup is a mistake, by name", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(renderWithI18n(<Radio value="a">A</Radio>)).rejects.toThrow("ui/Radio must be inside a ui/RadioGroup");
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("reads its error once: as the description, not as an alert too", async () => {
+    await renderWithI18n(
+      <RadioGroup legend="Mode" error="Choose a mode." value={undefined} onValueChange={() => {}}>
+        <Radio value="a">A</Radio>
+      </RadioGroup>,
+    );
+    expect(screen.getByRole("radiogroup", { name: "Mode" })).toHaveAccessibleDescription("Choose a mode.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says what is wrong with the answer; focusing it after a failed save puts the focus on its option", async () => {
+    const ref = createRef<HTMLFieldSetElement>();
+    await renderWithI18n(
+      <RadioGroup legend="Mode" error="Choose a mode." ref={ref} value={undefined} onValueChange={() => {}}>
+        <Radio value="a">A</Radio>
+      </RadioGroup>,
+    );
+    const group = screen.getByRole("radiogroup", { name: "Mode" });
+    expect(group).toHaveAccessibleDescription("Choose a mode.");
+    expect(group).toBeInvalid();
+    act(() => ref.current?.focus());
+    expect(screen.getByRole("radio", { name: "A" })).toHaveFocus();
   });
 });
 

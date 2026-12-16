@@ -98,7 +98,7 @@ type unavailableBody struct {
 }
 
 // Register mounts the routes.
-func (h *PasskeysHandler) Register(mux *http.ServeMux) {
+func (h *PasskeysHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/passkeys", h.list)
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", h.begin)
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", h.finish)
@@ -317,7 +317,8 @@ func (h *PasskeysHandler) revoke(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, domain.ErrStepUpRequired): // a Mini App session confirms the removal first (KIN-177)
 		if h.StepUp == nil {
 			httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{ErrorBody: httpx.ErrorBody{Error: "step_up_required",
-				Message: "confirm this action first"}, Scope: app.ScopePasskeyRevoke})
+				Message: "confirm this action first"}, Scope: app.ScopePasskeyRevoke,
+				Tier: tierOf(app.ScopePasskeyRevoke), Family: familyOf(app.ScopePasskeyRevoke)})
 			return
 		}
 		h.StepUp.WriteRequired(w, r, p, app.ScopePasskeyRevoke)
@@ -356,6 +357,8 @@ func (h *PasskeysHandler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusForbidden, httpx.ErrorBody{Error: "reauth_failed", Message: "password is wrong", Field: "password"})
 	case errors.Is(err, domain.ErrLastSignInMethod):
 		httpx.WriteError(w, http.StatusConflict, "last_sign_in_method", "this is the account's last way to sign in")
+	case errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo): // KIN-443
+		httpx.WriteError(w, http.StatusConflict, "passkey_only_needs_two", "passkey-only sign-in needs at least two passkeys: add another passkey or keep the password")
 	default:
 		h.logger().Error("passkeys", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")

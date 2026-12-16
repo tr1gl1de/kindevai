@@ -2,7 +2,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/render";
 import { NotifyProvider, useNotify } from "./notify";
 
@@ -47,7 +47,7 @@ const show = async (saveAt: number) => {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Notify" }));
   expect(await screen.findByText("Saved.")).toBeInTheDocument();
-  return { user, toast: screen.getByRole("status") };
+  return { user, toast: screen.getByRole("region", { name: /^Notifications/  }).querySelector("ol.notices") as HTMLElement };
 };
 
 describe("toast placement", () => {
@@ -88,7 +88,7 @@ describe("notices (KIN-270)", () => {
       </>
     );
   }
-  const shown = () => [...screen.getByRole("status").querySelectorAll(".notice-text")].map((x) => x.textContent);
+  const shown = () => [...document.querySelectorAll("ol.notices .notice-text")].map((x) => x.textContent);
   const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
   // In steps: a notice that starts to leave sets its next timer once React has drawn that.
   const wait = (ms: number) => {
@@ -171,5 +171,50 @@ describe("notices (KIN-270)", () => {
     expect(shown()).toEqual(["Message 1."]);
     wait(1000);
     expect(shown()).toEqual([]);
+  });
+});
+
+describe("notices, KIN-447", () => {
+  // The chunk is fetched on the first notice; a loaded machine must not make the first test pay for it.
+  beforeAll(async () => {
+    await import("./NoticeToasts");
+  });
+  function One() {
+    const notify = useNotify();
+    return (
+      <>
+        <button type="button" onClick={() => notify("Saved.")}>
+          Plain
+        </button>
+        <button type="button" onClick={() => notify("Archived.", { action: { label: "Undo", run: () => {} } })}>
+          Archive
+        </button>
+      </>
+    );
+  }
+
+  it("mounts no region while there is nothing to show, and one landmark when there is", async () => {
+    await renderWithI18n(
+      <NotifyProvider>
+        <One />
+      </NotifyProvider>,
+    );
+    expect(screen.queryByRole("region", { name: /^Notifications/ })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Plain" }));
+    await screen.findByText("Saved.");
+    expect(screen.getAllByRole("region", { name: /^Notifications/ })).toHaveLength(1);
+  });
+
+  it("makes a notice a Tab stop only when it has an action", async () => {
+    await renderWithI18n(
+      <NotifyProvider>
+        <One />
+      </NotifyProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Plain" }));
+    expect((await screen.findByText("Saved.")).closest(".notice")).toHaveAttribute("tabindex", "-1");
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect((await screen.findByText("Archived.")).closest(".notice")).toHaveAttribute("tabindex", "0");
   });
 });

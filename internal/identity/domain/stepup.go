@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // Step-up confirmation (KIN-137): a dangerous Owner action (e.g. opening a runner terminal) needs a fresh proof of
@@ -27,6 +29,9 @@ var (
 	ErrStepUpMethodNotAllowed = errors.New("step-up method not available for this account")
 	ErrStepUpForeignUser      = errors.New("callback from another Telegram user")
 	ErrStepUpChallengeClosed  = errors.New("step-up challenge is no longer pending")
+	// ErrStepUpScopeUnregistered is an ErrStepUpScope whose action is missing from the policy registry: a bug in
+	// the guarded endpoint, not a user error (KIN-440).
+	ErrStepUpScopeUnregistered = fmt.Errorf("%w: action is not in the step-up registry", ErrStepUpScope)
 )
 
 // StepUpMethod is how the user proves presence. The set is open: a new method (e.g. a passkey) is a new constant
@@ -65,12 +70,16 @@ type StepUpScope string
 
 var scopeRe = regexp.MustCompile(`^[a-z][a-z_]{0,31}:[A-Za-z0-9._-]{1,128}$`)
 
-// NewStepUpScope validates a scope.
+// NewStepUpScope validates a scope: well formed and its action registered with a tier (stepup_policy.go).
 func NewStepUpScope(s string) (StepUpScope, error) {
 	if !scopeRe.MatchString(s) {
 		return "", ErrStepUpScope
 	}
-	return StepUpScope(s), nil
+	sc := StepUpScope(s)
+	if _, ok := StepUpActionTier(sc.Action()); !ok {
+		return "", ErrStepUpScopeUnregistered
+	}
+	return sc, nil
 }
 
 // Action is the part before the colon.
@@ -89,7 +98,8 @@ func NewStepUpID(rnd io.Reader) (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// StepUpGrant allows one dangerous action of Scope from the session with token hash SessionHash.
+// StepUpGrant allows an action of Scope from the session with token hash SessionHash: once for a dangerous scope,
+// or any sensitive action for the reuse window for a sensitive one (KIN-440, stepup_policy.go).
 type StepUpGrant struct {
 	ID          string
 	SessionHash []byte
@@ -273,6 +283,8 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 		what = "создать приложение GitHub и подключить его к Kindevai (подключённое раньше будет заменено)"
 	case scope.Action() == "github_app":
 		what = "create a GitHub App and connect it to Kindevai (an App connected before is replaced)"
+	case guardedPrompt(scope, login, ru) != "": // KIN-441, KIN-452
+		what = guardedPrompt(scope, login, ru)
 	case ru:
 		what = "действие " + string(scope)
 	default:
@@ -290,4 +302,126 @@ func NewStepUpPrompt(lang string, scope StepUpScope, login, client string) StepU
 			"If this was not you, press Deny and change your password.",
 		ConfirmLabel: "Confirm", DenyLabel: "Deny",
 	}
+}
+
+// integrationNames are the display names of integration_* scope targets (KIN-441).
+var integrationNames = map[string][2]string{
+	"youtrack":         {"YouTrack", "YouTrack"},
+	"youtrack_webhook": {"YouTrack webhook", "YouTrack webhook"},
+	"github":           {"GitHub", "GitHub"},
+	"telegram":         {"Telegram bot", "Telegram-бота"},
+}
+
+// guardedPrompt words the actions guarded in KIN-441 (EN, or RU when ru); "" for any other scope. Two-part targets
+// come from stepupscope.Target ("<id>.<rest>": approval and plan hash, project and repository, project and login); a
+// digest target names nothing, so its wording leaves the names out.
+func guardedPrompt(scope StepUpScope, login string, ru bool) string {
+	t := scope.Target()
+	a, b, hashed := stepupscope.Split(t)
+	lang := 0
+	if ru {
+		lang = 1
+	}
+	integration := integrationNames[t][lang]
+	if integration == "" {
+		integration = t
+	}
+	if hashed {
+		t, a, b = "…", "…", "…"
+	}
+	words := map[string][2]string{
+		"approval":                {"approve the L2 plan of approval " + a, "одобрить план уровня L2 (одобрение " + a + ")"},
+		"approval_critical":       {"approve the L3 plan of approval " + a, "одобрить план уровня L3 (одобрение " + a + ")"},
+		"enrollment_token":        {"create a runner enrolment token", "создать токен подключения раннера"},
+		"enrollment_token_revoke": {"revoke runner enrolment token " + t, "отозвать токен подключения раннера " + t},
+		"runner_revoke":           {"revoke runner " + t, "отозвать раннер " + t},
+		"runner_approve":          {"approve runner " + t + " and let it work for the chosen projects", "одобрить раннер " + t + " для выбранных проектов"},
+		"runner_projects":         {"change which projects runner " + t + " works for", "изменить проекты, для которых работает раннер " + t},
+		"repository_add":          {"add repositories to project " + t, "добавить репозитории в проект " + t},
+		"repository_update":       {"change the settings of repository " + b + " in project " + a, "изменить настройки репозитория " + b + " в проекте " + a},
+		"repository_remove":       {"remove repository " + b + " from project " + a, "удалить репозиторий " + b + " из проекта " + a},
+		"risk_policy":             {"change the risk policy of project " + t, "изменить политику рисков проекта " + t},
+		"merge_without_ci":        {"merge task " + t + " into dev without CI checks", "слить задачу " + t + " в dev без проверок CI"},
+		"integration_remove":      {"disconnect the " + integration + " integration", "отключить интеграцию " + integration},
+		"integration_secret":      {"change the " + integration + " credentials", "изменить учётные данные " + integration},
+		"user_create":             {"create a user account", "создать учётную запись пользователя"},
+		"user_disable":            {"disable user account " + t, "отключить учётную запись " + t},
+		"user_enable":             {"enable user account " + t + " again", "снова включить учётную запись " + t},
+		"user_password_reset":     {"reset the password of user account " + t, "сбросить пароль учётной записи " + t},
+		"member_role":             {"change the role of " + b + " in project " + a, "изменить роль " + b + " в проекте " + a},
+	}
+	if w, ok := words[scope.Action()]; ok {
+		return w[lang]
+	}
+	return settingsPrompt(scope.Action(), t, a, b, login, lang)
+}
+
+// settingsPrompt words the security settings guarded in KIN-452 (lang 0 EN, 1 RU); "" for any other action. t is
+// the whole target, a and b its two parts ("…" for a digest).
+func settingsPrompt(action, t, a, b, login string, lang int) string {
+	pick := func(en, ru string) string { return [2]string{en, ru}[lang] }
+	switch action {
+	case "network_profile":
+		if t == "new" {
+			return pick("create a network profile", "создать сетевой профиль")
+		}
+		return pick("change network profile "+t, "изменить сетевой профиль "+t)
+	case "network_profile_delete":
+		return pick("delete network profile "+t, "удалить сетевой профиль "+t)
+	case "network_assignment":
+		switch a {
+		case "system":
+			return pick("change which network profile applies to everything", "изменить сетевой профиль для всей установки")
+		case "runner":
+			return pick("change which network profile applies to runner "+b, "изменить сетевой профиль для раннера "+b)
+		case "project":
+			return pick("change which network profile applies to project "+b, "изменить сетевой профиль для проекта "+b)
+		case "role":
+			return pick("change which network profile applies to the "+b+" CLI", "изменить сетевой профиль для CLI "+b)
+		}
+		return pick("change a network profile assignment", "изменить назначение сетевого профиля")
+	case "agent_resume":
+		return pick("turn the "+t+" CLI on again for all projects (this lifts an emergency stop)",
+			"снова включить CLI "+t+" для всех проектов (это снимает экстренную остановку)")
+	case "agent_switch":
+		return pick("turn on the "+b+" CLI in project "+a, "включить CLI "+b+" в проекте "+a)
+	case "ghrunners_policy":
+		return pick("weaken the resource protection of machine "+t, "ослабить защиту ресурсов машины "+t)
+	case "agent_binding":
+		if b == "" {
+			return pick("change which CLI and model the "+a+" role uses in all projects", "изменить CLI и модель роли "+a+" во всех проектах")
+		}
+		return pick("change which CLI and model the "+b+" role uses in project "+a, "изменить CLI и модель роли "+b+" в проекте "+a)
+	case "youtrack_bind":
+		return pick("link project "+t+" to a YouTrack project", "связать проект "+t+" с проектом YouTrack")
+	case "youtrack_trigger":
+		return pick("change the YouTrack tag that starts agents in project "+t, "изменить тег YouTrack, который запускает агентов в проекте "+t)
+	case "youtrack_autoplan":
+		return pick("let YouTrack issues of project "+t+" go to the AI planner at once", "сразу отправлять задачи YouTrack проекта "+t+" ИИ-планировщику")
+	case "youtrack_states":
+		return pick("change which YouTrack states project "+t+" sets", "изменить, какие состояния YouTrack ставит проект "+t)
+	case "youtrack_user_link":
+		return pick("link a YouTrack login to account "+t+": its issues run with that account's permissions",
+			"связать логин YouTrack с учётной записью "+t+": её задачи будут выполняться с правами этой записи")
+	case "youtrack_user_unlink":
+		return pick("unlink the YouTrack login of account "+t, "отвязать логин YouTrack от учётной записи "+t)
+	case "board_access":
+		return pick("show the YouTrack board of project "+t+" to all its members", "показать доску YouTrack проекта "+t+" всем его участникам")
+	case "ghrunners_critical_apps":
+		return pick("mark machine "+t+" as having no critical applications", "отметить, что на машине "+t+" нет критичных приложений")
+	case "maintenance":
+		return pick("turn maintenance mode off", "выключить режим обслуживания")
+	case "telegram":
+		switch t {
+		case "unlink":
+			return pick("unlink Telegram from account "+login, "отвязать Telegram от учётной записи "+login)
+		case "link":
+			return pick("link Telegram to account "+login, "привязать Telegram к учётной записи "+login)
+		}
+	case "invitation_create":
+		return pick("create an invitation to project "+t, "создать приглашение в проект "+t)
+	case "invitation_revoke":
+		return pick("revoke invitation "+t, "отозвать приглашение "+t)
+	}
+	return ""
 }

@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine, type Pull } from "./support/firstRun";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
+import { notice } from "./support/flow";
 
 // KIN-328: one task in two private repositories of a free plan, backend and frontend, where the frontend needs the backend
 // first. Panel and runner are the real binaries with real git; GitHub and Claude Code are fakes (support/firstRun.ts). On the
@@ -66,9 +68,10 @@ interface Detail {
 }
 
 test("one task in two repositories: red CI merges nothing, a refused second merge is told plainly", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(300_000);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
-    const res = await page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+    const res = await fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
     return (res.status() === 204 ? undefined : await res.json()) as T;
   };
@@ -94,8 +97,12 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   machine.install(panel.url, token);
   const [runner] = await until("the machine asks to be approved", () => call<{ id: string }[]>("GET", "/api/runners"), (rs) => rs.length === 1);
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   // The address may be measured before the runner has said what it can do, and the check needs both.
   await until("the runner says what it can do", () => call<{ runners: { supported: boolean }[] }>("GET", `/api/projects/${project}/read-access`), (a) => !!a.runners[0]?.supported);
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
@@ -119,7 +126,7 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
     return async () => {
       await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
       await button.click();
-      await expect(page.getByText(t("approvals.approved"))).toBeVisible();
+      await expect(notice(page, t("approvals.approved"))).toBeVisible();
     };
   };
   const run = await approve(t("approvals.scope_execute"));

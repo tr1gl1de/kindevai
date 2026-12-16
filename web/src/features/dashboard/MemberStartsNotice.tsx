@@ -7,8 +7,6 @@ import { FormAlert } from "../../ui/feedback";
 import { coreErrorMessage } from "../../ui/coreErrors";
 import { useNotify } from "../../ui/notify";
 import { useAnswerMemberStartsNotice, useMemberStartsNotice } from "../autonomy/memberStarts";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useSettled } from "./api";
 
 /**
@@ -27,7 +25,6 @@ export function MemberStartsNotice({ onSettled }: { onSettled?: () => void }) {
     if (some) void loadFullCatalogue(i18n).then(() => setWords(true), () => undefined);
   }, [some, i18n]);
   useSettled(q.isPending || (some && !words), onSettled);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   async function send(allow: boolean) {
     setError(undefined);
@@ -35,9 +32,7 @@ export function MemberStartsNotice({ onSettled }: { onSettled?: () => void }) {
       await answer.mutateAsync({ projects: projects.map((p) => p.id), allow });
       if (allow) notify(t("memberStarts.start_saved_on"));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(coreErrorMessage(t, err));
+      setError(coreErrorMessage(t, err));
     }
   }
   if (!some || !words) return null;
@@ -50,18 +45,6 @@ export function MemberStartsNotice({ onSettled }: { onSettled?: () => void }) {
         <Button loading={answer.isPending} onClick={() => void send(true)}>{t("memberStarts.start_on")}</Button>
         <Button variant="ghost" disabled={answer.isPending} onClick={() => void send(false)}>{t("memberStarts.noticeClose")}</Button>
       </div>
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("memberStarts.start_on")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void send(true);
-          }}
-        />
-      )}
     </Card>
   );
 }

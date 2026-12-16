@@ -1,12 +1,15 @@
 import type { DockerMode, GHDeployRequest, NodeBudget } from "../../api/types";
+import { GIB, LIMITS } from "./limits";
 
 // KIN-220: the deploy wizard's form rules (KIN-A-30 §14.4), mirroring the server's checks (KIN-214 app.Deploy,
-// protocol.WorkloadRunner.Validate). Memory is in GB (10^9), like every size the UI shows.
+// protocol.WorkloadRunner.Validate; the ranges in limits.ts). Memory and swap are in GiB, like the sliders (KIN-409).
 
-export const MAX_COUNT = 16; // a server runs at most 16 runners
-const MAX_CPU_MILLIS = 1024 * 1000;
-export const MIN_MEMORY_BYTES = 512 * 2 ** 20;
-const MAX_RESOURCE_BYTES = 2 ** 50;
+export const MAX_COUNT = LIMITS.runner.deployCountMax; // a server runs at most 16 runners
+/** The drain timeout a new runner gets, in minutes (the form's default). */
+export const DEFAULT_DRAIN_MINUTES = 60;
+const MAX_CPU_MILLIS = LIMITS.runner.cpuMillisMax;
+export const MIN_MEMORY_BYTES = LIMITS.runner.memoryBytesMin;
+const MAX_RESOURCE_BYTES = LIMITS.runner.memoryBytesMax;
 const MAX_LABELS = 10;
 const MAX_LABEL_LEN = 48;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -38,8 +41,8 @@ export const initialDeploy = (): DeployForm => ({
   dockerMode: "dind",
   trusted: false,
   swap: "0",
-  priority: "50",
-  drainMinutes: "60",
+  priority: String(LIMITS.runner.defaultPriority),
+  drainMinutes: String(DEFAULT_DRAIN_MINUTES),
 });
 
 const num = (s: string) => {
@@ -53,15 +56,15 @@ export function parseCores(s: string): number | null {
   return Number.isFinite(v) && v >= 1 && v <= MAX_CPU_MILLIS ? v : null;
 }
 
-/** GB → bytes, at least the runner minimum (512 MiB); null otherwise. */
-export function parseGB(s: string): number | null {
-  const v = Math.round(num(s) * 1e9);
+/** GiB → bytes, at least the runner minimum (512 MiB); null otherwise. */
+export function parseGiB(s: string): number | null {
+  const v = Math.round(num(s) * GIB);
   return Number.isFinite(v) && v >= MIN_MEMORY_BYTES && v <= MAX_RESOURCE_BYTES ? v : null;
 }
 
-/** GB → bytes, 0 allowed (swap). */
-function parseGBOrZero(s: string): number | null {
-  const v = Math.round(num(s) * 1e9);
+/** GiB → bytes, 0 allowed (swap). */
+function parseGiBOrZero(s: string): number | null {
+  const v = Math.round(num(s) * GIB);
   return Number.isFinite(v) && v >= 0 && v <= MAX_RESOURCE_BYTES ? v : null;
 }
 
@@ -95,12 +98,12 @@ export function deployIssues(f: DeployForm): Partial<Record<DeployField, DeployI
   if (f.repositoryId === null) out.repository = "required";
   if (int(f.count, 1, MAX_COUNT) === null) out.count = "range";
   if (parseCores(f.cpu) === null) out.cpu = "invalid";
-  if (parseGB(f.memory) === null) out.memory = "invalid";
+  if (parseGiB(f.memory) === null) out.memory = "invalid";
   const l = parseLabels(f.labels);
   if (l.error) out.labels = l.error;
-  if (parseGBOrZero(f.swap) === null) out.swap = "invalid";
-  if (int(f.priority, 0, 100) === null) out.priority = "range";
-  if (int(f.drainMinutes, 0, 1440) === null) out.drain = "range";
+  if (parseGiBOrZero(f.swap) === null) out.swap = "invalid";
+  if (int(f.priority, LIMITS.runner.priorityMin, LIMITS.runner.priorityMax) === null) out.priority = "range";
+  if (int(f.drainMinutes, 0, LIMITS.runner.drainTimeoutSecMax / 60) === null) out.drain = "range";
   if (f.dockerMode === "host-socket" && !f.trusted) out.trusted = "required";
   return out;
 }
@@ -115,10 +118,10 @@ export function toDeployRequest(f: DeployForm, confirm: { oversubscription?: boo
     dockerMode: f.dockerMode,
     trustedHostSocket: f.dockerMode === "host-socket" && f.trusted,
     cpuMillis: parseCores(f.cpu) ?? 0,
-    memoryBytes: parseGB(f.memory) ?? 0,
-    swapBytes: parseGBOrZero(f.swap) ?? 0,
+    memoryBytes: parseGiB(f.memory) ?? 0,
+    swapBytes: parseGiBOrZero(f.swap) ?? 0,
     priority: int(f.priority, 0, 100) ?? 50,
-    drainTimeoutSec: (int(f.drainMinutes, 0, 1440) ?? 60) * 60,
+    drainTimeoutSec: (int(f.drainMinutes, 0, LIMITS.runner.drainTimeoutSecMax / 60) ?? DEFAULT_DRAIN_MINUTES) * 60,
     confirmOversubscription: !!confirm.oversubscription,
     confirmCriticalApps: !!confirm.criticalApps,
   };

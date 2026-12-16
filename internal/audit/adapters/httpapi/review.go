@@ -18,11 +18,11 @@ type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.H
 //	GET  /api/audit/review?since=<RFC 3339>  objects created since then (default: 7 days) and other changes
 //	POST /api/audit/review/revoke            {items:[{type,id}]} → {results:[{type,id,status}]}
 //
-// A revocation of more than one item ("revoke all") needs a step-up of scope review:revoke_all; one item goes
-// through like the same action on its own page.
+// A revocation of more than one item ("revoke all") needs a step-up of scope review:revoke_all; one item needs the
+// step-up its own page asks for (app.RevokeOneScope, KIN-445), none for a share link.
 type ReviewHandler struct {
 	Service *app.ReviewService
-	StepUp  StepUpFunc // nil: bulk revocation is refused (fail closed)
+	StepUp  StepUpFunc // nil: every guarded revocation is refused (fail closed)
 	Handler *Handler   // shares fail() and the logger
 }
 
@@ -65,7 +65,7 @@ type RevokeResultView struct {
 }
 
 // Register mounts the routes.
-func (h *ReviewHandler) Register(mux *http.ServeMux) {
+func (h *ReviewHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/audit/review", h.review)
 	mux.HandleFunc("POST /api/audit/review/revoke", h.revoke)
 }
@@ -159,13 +159,16 @@ func (h *ReviewHandler) revoke(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
 	})
+	scope := app.ScopeReviewRevokeAll
 	if len(refs) == 1 {
-		do(w, r)
-		return
+		if scope = app.RevokeOneScope(refs[0]); scope == "" {
+			do(w, r)
+			return
+		}
 	}
 	if h.StepUp == nil {
-		httpx.WriteError(w, http.StatusForbidden, "step_up_unavailable", "revoking several items needs a step-up")
+		httpx.WriteError(w, http.StatusForbidden, "step_up_unavailable", "this revocation needs a step-up")
 		return
 	}
-	h.StepUp(func(*http.Request) string { return app.ScopeReviewRevokeAll }, do).ServeHTTP(w, r)
+	h.StepUp(func(*http.Request) string { return scope }, do).ServeHTTP(w, r)
 }

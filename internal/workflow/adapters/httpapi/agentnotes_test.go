@@ -43,8 +43,19 @@ func TestAgentNotesAPI(t *testing.T) {
 	if code := call(t, srv, "viewer", http.MethodPost, path, `{"text":"x"}`, nil); code != http.StatusForbidden && code != http.StatusNotFound {
 		t.Fatalf("viewer writes: %d", code)
 	}
+	// KIN-430: the same note sent again with its request key (a lost answer) is stored once.
+	var keyed, again AgentNoteView
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"Use cents","requestKey":"note-0001"}`, &keyed); code != http.StatusCreated {
+		t.Fatalf("keyed note: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"Use cents","requestKey":"note-0001"}`, &again); code != http.StatusOK || again.ID != keyed.ID {
+		t.Fatalf("same key: %d %+v", code, again)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"x","requestKey":"bad key"}`, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed key: %d", code)
+	}
 	var seen AgentNotesView
-	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 1 || seen.CanWrite || seen.Notes[0].Read != nil ||
+	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 2 || seen.CanWrite || seen.Notes[0].Read != nil ||
 		seen.MaxMessageChars != domain.MaxAgentNoteChars {
 		t.Fatalf("viewer reads: %d %+v", code, seen)
 	}

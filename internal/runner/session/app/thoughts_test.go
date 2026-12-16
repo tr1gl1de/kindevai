@@ -120,3 +120,117 @@ func TestThoughtsMaskSecretsThatArriveInPieces(t *testing.T) {
 		t.Errorf("%d bytes of a thought that is too long", len(long))
 	}
 }
+
+// KIN-420: a chat turn's answer goes out apart from its thinking, masked like the output (also a secret cut in two by
+// the stream), block by block, bounded; another attempt's answer text, and anything after the end, is not sent.
+func TestChatAnswerIsMaskedBoundedAndOnlyAChatTurns(t *testing.T) {
+	t.Parallel()
+	token := "ghp_" + strings.Repeat("a1B", 12)
+	th := &Thoughts{}
+	chat, step := key{"chat-1", 3}, key{"s1", 1}
+	add, other := th.beginChat(chat, []string{"hunter2secret"}), th.begin(step, nil)
+	if as := th.TakeAnswers(); len(as) != 1 || as[0] != (protocol.Answer{Step: "chat-1", Fence: 3}) {
+		t.Fatalf("a chat turn is announced, a step is not: %+v", as)
+	}
+	th.Take()
+	add(thoughts.Piece{Text: "Thinking " + thoughtMarkerRunner + "\n", Start: true})
+	add(thoughts.Piece{Answer: true, Start: true, Text: "The token " + token[:10]})
+	add(thoughts.Piece{Answer: true, Text: token[10:] + " and hunter2secret.\nSecond"})
+	add(thoughts.Piece{Answer: true, End: true})
+	add(thoughts.Piece{Answer: true, Whole: true, Text: "Whole message"})
+	other(thoughts.Piece{Answer: true, Start: true, Text: "not a chat turn\n"})
+	var answer, text string
+	for _, m := range th.TakeAnswers() {
+		if m.Step != chat.step {
+			t.Fatalf("a step's answer text was sent: %+v", m)
+		}
+		if err := m.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		answer += m.Text
+	}
+	for _, m := range th.Take() {
+		text += m.Text
+	}
+	if strings.Contains(answer, token[10:]) || strings.Contains(answer, "hunter2") || strings.Contains(answer, thoughtMarkerRunner) {
+		t.Fatalf("answer %q", answer)
+	}
+	if !strings.Contains(answer, "The token ") || !strings.HasSuffix(answer, "Second\n\nWhole message") {
+		t.Fatalf("answer %q", answer)
+	}
+	if !strings.Contains(text, thoughtMarkerRunner) || strings.Contains(text, "token") {
+		t.Fatalf("thinking %q", text)
+	}
+	for range 10_000 {
+		add(thoughts.Piece{Answer: true, Text: strings.Repeat("ответ ", 50) + "\n"})
+	}
+	var n int
+	for range 20 {
+		for _, m := range th.TakeAnswers() {
+			if err := m.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			n += len(m.Text)
+		}
+	}
+	if n > maxPendingThoughts+64 {
+		t.Fatalf("%d bytes of answer waited for the link", n)
+	}
+	th.end(chat)
+	add(thoughts.Piece{Answer: true, Start: true, Text: "late\n"})
+	if as := th.TakeAnswers(); len(as) != 0 {
+		t.Fatalf("after the end: %+v", as)
+	}
+}
+
+const thoughtMarkerRunner = "MARK-a11c"
+
+// KIN-420: no message carries a secret or a piece of one: a 5 KiB answer that ends in a known secret, written in pieces
+// with a pause long enough for the idle flush, and a line of more than 4 KiB without a blank.
+func TestChatAnswerNeverCarriesAPieceOfASecret(t *testing.T) {
+	t.Parallel()
+	const known = "Zq8vK2mW9xR4tL7pN3sB"
+	for name, answer := range map[string]string{
+		"ends in a secret": strings.Repeat("word ", 1024) + "the password is " + known,
+		"long line":        strings.Repeat("x", 4200) + known + strings.Repeat("y", 300),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			th := &Thoughts{}
+			add := th.beginChat(key{"chat-1", 1}, []string{known})
+			var sent []string
+			takeAll := func() {
+				for range 10 {
+					for _, m := range th.TakeAnswers() {
+						if err := m.Validate(); err != nil {
+							t.Fatal(err)
+						}
+						if m.Text != "" {
+							sent = append(sent, m.Text)
+						}
+					}
+				}
+			}
+			cut := len(answer) - len(known)/2 // the secret's first half, then a pause, then the rest
+			for i := 0; i < cut; i += 700 {
+				add(thoughts.Piece{Answer: true, Start: i == 0, Text: answer[i:min(i+700, cut)]})
+			}
+			time.Sleep(answerIdle + 500*time.Millisecond)
+			takeAll()
+			add(thoughts.Piece{Answer: true, Text: answer[cut:]})
+			add(thoughts.Piece{Answer: true, End: true})
+			takeAll()
+			all := strings.Join(sent, "")
+			if !strings.Contains(all, "[") || len(all) < 4000 {
+				t.Fatalf("the answer was not sent masked: %d bytes", len(all))
+			}
+			for _, m := range sent {
+				for i := 0; i+6 <= len(known); i++ {
+					if strings.Contains(m, known[i:i+6]) {
+						t.Fatalf("a message carries %q of the secret: …%q", known[i:i+6], m[max(0, len(m)-80):])
+					}
+				}
+			}
+		})
+	}
+}

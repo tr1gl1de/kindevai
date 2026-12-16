@@ -49,7 +49,7 @@ type SampleTaskResponse struct {
 }
 
 // Register mounts the routes.
-func (h *SetupGuideHandler) Register(mux *http.ServeMux) {
+func (h *SetupGuideHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/setup/guide", h.guide)
 	mux.HandleFunc("POST /api/setup/guide/dismiss", h.dismiss)
 	mux.HandleFunc("POST /api/setup/sample-task", h.sample)

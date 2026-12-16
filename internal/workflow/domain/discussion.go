@@ -57,6 +57,8 @@ const (
 	MessageDelivered MessageStatus = "DELIVERED"
 	MessageAnswered  MessageStatus = "ANSWERED"
 	MessageFailed    MessageStatus = "FAILED"
+	// MessageCancelled: the author or a manager stopped the waiting or running answer (KIN-459).
+	MessageCancelled MessageStatus = "CANCELLED"
 )
 
 // Notice codes of system messages (the UI words them in its language).
@@ -112,6 +114,7 @@ type DiscussionMessage struct {
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Version      int64
+	RequestKey   string // user messages: the draft's idempotency key (KIN-430), "" for none
 }
 
 // NewUserMessage validates a user's message for revision: trimmed, not empty, at most lim.MaxMessageChars
@@ -211,9 +214,18 @@ func (m *DiscussionMessage) Fail(reason string, now time.Time) error {
 	return nil
 }
 
-// Resend queues a FAILED message again with the new turn runID.
+// Cancel takes the message back: PENDING or DELIVERED -> CANCELLED (KIN-459). A late answer to its turn is stale.
+func (m *DiscussionMessage) Cancel(now time.Time) error {
+	if err := m.need(MessagePending, MessageDelivered); err != nil {
+		return err
+	}
+	m.Status, m.Reason, m.UpdatedAt = MessageCancelled, "", now
+	return nil
+}
+
+// Resend queues a FAILED or CANCELLED message again with the new turn runID.
 func (m *DiscussionMessage) Resend(runID string, now time.Time) error {
-	if err := m.need(MessageFailed); err != nil {
+	if err := m.need(MessageFailed, MessageCancelled); err != nil {
 		return err
 	}
 	m.Status, m.Reason, m.RunID, m.DeliveredAt, m.SentAt, m.UpdatedAt = MessagePending, "", runID, nil, now, now
@@ -258,11 +270,17 @@ type DiscussionLimits struct {
 	MaxMessagesPerPlan int           // user messages of one task's discussion
 	MaxMessagesPerHour int           // user messages of one user per hour, over all tasks
 	AnswerTimeout      time.Duration // a turn without an answer after this FAILS (it may be sent again)
+	// The per-answer cap of the task chat (KIN-417): its CLI's wall time and tokens; past either the turn FAILS.
+	ChatAnswerTimeout time.Duration
+	ChatAnswerTokens  int
+	// ChatQueueTimeout: a task chat turn still QUEUED this long after it was sent FAILS with why it waited (KIN-419).
+	ChatQueueTimeout time.Duration
 }
 
 // DefaultDiscussionLimits are the KIN-43 defaults.
 func DefaultDiscussionLimits() DiscussionLimits {
-	return DiscussionLimits{MaxMessageChars: 4000, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 30, AnswerTimeout: 10 * time.Minute}
+	return DiscussionLimits{MaxMessageChars: 4000, MaxMessagesPerPlan: 20, MaxMessagesPerHour: 30, AnswerTimeout: 10 * time.Minute,
+		ChatAnswerTimeout: DefaultChatAnswerTimeout, ChatAnswerTokens: DefaultChatAnswerTokens, ChatQueueTimeout: DefaultChatQueueTimeout}
 }
 
 // Validate checks the limits' ranges.
@@ -276,6 +294,12 @@ func (l DiscussionLimits) Validate() error {
 		return invalid("maxMessagesPerHour", "out_of_range")
 	case l.AnswerTimeout < minAnswerTimeout || l.AnswerTimeout > maxAnswerTimeout:
 		return invalid("answerTimeout", "out_of_range")
+	case l.ChatAnswerTimeout < minAnswerTimeout || l.ChatAnswerTimeout > maxAnswerTimeout:
+		return invalid("chatAnswerTimeout", "out_of_range")
+	case l.ChatAnswerTokens < MinChatAnswerTokens || l.ChatAnswerTokens > MaxChatAnswerTokens:
+		return invalid("chatAnswerTokens", "out_of_range")
+	case l.ChatQueueTimeout < MinChatQueueTimeout || l.ChatQueueTimeout > MaxChatQueueTimeout:
+		return invalid("chatQueueTimeout", "out_of_range")
 	}
 	return nil
 }

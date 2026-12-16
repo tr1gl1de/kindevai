@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -196,13 +196,23 @@ describe("runner parallel-step limit (KIN-116)", () => {
     effectiveMaxParallelSteps: 4,
   };
 
-  it("sets, validates and clears the Owner's limit next to the runner's flag", async () => {
+  /** `busy` steps on r1 (as the scheduler counts them) plus a planning run, which does not count against the limit. */
+  const queues = (busy: number, truncated = false) => {
+    const item = (kind: string, i: number) => ({ id: `${kind}${i}`, kind, taskId: "t1", taskTitle: "T", projectId: "p1", phase: "implement",
+      agent: "codex", status: "running", position: 0, runnerId: "r1", eligibleRunners: [], since: "2026-11-24T11:00:00Z" });
+    const running = [...Array.from({ length: busy }, (_, i) => item("step", i)), item("planning", 0)];
+    return { generatedAt: "2026-11-24T11:00:00Z", paused: false, truncated, runners: [{ id: "r1", name: "wsl-box", availability: "online",
+      maxParallel: 4, busy: running.length, running, queued: [] }], agents: [], running, queue: [] };
+  };
+
+  it("criterion 1+2: a slider 1–64 with presets, saved once per move; running steps against the effective limit; clears to the flag", async () => {
     let current: Runner = approved;
     const bodies: unknown[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
       http.get("/api/runners/r1", () => json(current)),
+      http.get("/api/agent-queues", () => json(queues(3))),
       http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
         const b = (await request.json()) as { maxParallelSteps: number | null };
         bodies.push(b);
@@ -215,38 +225,132 @@ describe("runner parallel-step limit (KIN-116)", () => {
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Parallel steps" });
     expect(within(section).getByText("--max-parallel-steps 4")).toBeInTheDocument();
-    expect(within(section).getByText("4 steps")).toBeInTheDocument();
-    const input = within(section).getByRole("spinbutton", { name: "Owner's limit" });
-    await user.type(input, "70");
-    await user.click(within(section).getByRole("button", { name: "Save limit" }));
-    expect(await within(section).findByText("Enter a whole number from 1 to 64, or leave it empty.")).toBeInTheDocument();
-    expect(bodies).toEqual([]);
-    await user.clear(input);
-    await user.type(input, "2");
-    await user.click(within(section).getByRole("button", { name: "Save limit" }));
-    await expectStatus("Parallel-step limit saved.");
-    const saved = screen.getByRole("region", { name: "Parallel steps" });
-    expect(within(saved).getByText("2 steps")).toBeInTheDocument();
-    const field = within(saved).getByRole("spinbutton", { name: "Owner's limit" });
-    expect(field).toHaveValue(2);
-    await user.clear(field);
-    await user.click(within(saved).getByRole("button", { name: "Save limit" }));
-    await expectStatus("Parallel-step limit saved.");
-    expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: null }]);
+    const gauge = await within(section).findByRole("progressbar", { name: "Steps running now" });
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "3 steps of 4 steps (75%)"));
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    expect(slider).toHaveAttribute("min", "1");
+    expect(slider).toHaveAttribute("max", "64");
+    expect(slider).toHaveAttribute("aria-valuetext", "4 steps");
+    expect(slider).toHaveAccessibleDescription(/Not set: the runner's flag applies/);
+    expect(within(section).queryByRole("button", { name: "Use the runner's flag" })).toBeNull();
     await expectAccessible(container);
+
+    await user.click(within(section).getByRole("radio", { name: "2" }));
+    await expectStatus("Parallel-step limit saved.");
+    expect(bodies).toEqual([{ maxParallelSteps: 2 }]);
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "3 steps of 2 steps (150%)"));
+    expect(within(section).getByText("Over the limit")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Use the runner's flag" }));
+    await expectStatus("Parallel-step limit cleared: the runner's flag applies.");
+    expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: null }]);
+  });
+
+  it("criterion 2: a refused value is shown on the slider", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(approved)),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.put("/api/runners/r1/max-parallel-steps", () => apiError(422, "validation", "maxParallelSteps")),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    slider.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(await within(section).findByText("Choose a whole number from 1 to 64.")).toBeInTheDocument();
+    expect(slider).toHaveAccessibleDescription(/^Choose a whole number from 1 to 64\./);
+  });
+
+  it("review: the running steps are the steps the limit counts, unknown when the queue is cut", async () => {
+    let cut = false;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(approved)),
+      http.get("/api/agent-queues", () => json(queues(2, cut))),
+    );
+    const { client } = await renderApp("/machines/r1?tab=limits");
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    const gauge = await within(section).findByRole("progressbar", { name: "Steps running now" });
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "2 steps of 4 steps (50%)"));
+    cut = true;
+    await client.invalidateQueries({ queryKey: ["agent-queues"] });
+    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "Use unknown, limit 4 steps"));
+  });
+
+  it("review: sets the shown value as the Owner's limit when none is set", async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(approved)),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
+        const b = (await request.json()) as { maxParallelSteps: number | null };
+        bodies.push(b);
+        return json({ ...approved, maxParallelSteps: b.maxParallelSteps });
+      }),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    await user.click(within(section).getByRole("button", { name: "Set the limit to 4 steps" }));
+    await expectStatus("Parallel-step limit saved.");
+    expect(bodies).toEqual([{ maxParallelSteps: 4 }]);
+    expect(within(section).queryByRole("button", { name: /Set the limit/ })).toBeNull();
+  });
+
+  it("review: saves one at a time and keeps a move in progress when an answer arrives", async () => {
+    const bodies: unknown[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    let current: Runner = approved;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/runners/r1", () => json(current)),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
+        const b = (await request.json()) as { maxParallelSteps: number | null };
+        bodies.push(b);
+        if (bodies.length === 1) await first;
+        current = { ...current, maxParallelSteps: b.maxParallelSteps, effectiveMaxParallelSteps: Math.min(b.maxParallelSteps ?? 4, 4) };
+        return json(current);
+      }),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    await user.click(within(section).getByRole("radio", { name: "2" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await user.click(within(section).getByRole("radio", { name: "8" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bodies).toHaveLength(1); // the second waits for the first
+    // A move in progress (not let go yet) is not undone by the answer.
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    fireEvent.change(slider, { target: { value: "12" } });
+    release();
+    await waitFor(() => expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: 8 }]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(slider).toHaveAttribute("aria-valuetext", "12 steps");
   });
 
   it("names a runner without any limit, in Russian", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
+      http.get("/api/agent-queues", () => json(queues(1))),
       http.get("/api/runners/r1", () => json({ ...approved, capabilities: { ...approved.capabilities!, maxParallelSteps: 0 },
         effectiveMaxParallelSteps: 0 })),
     );
     await renderApp("/machines/r1?tab=limits", "ru");
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
-    expect(within(section).getByRole("spinbutton", { name: "Лимит владельца" })).toBeInTheDocument();
+    expect(within(section).getByRole("slider", { name: "Лимит владельца" })).toHaveAttribute("aria-valuetext", "64 шага");
+    expect(await within(section).findByRole("progressbar", { name: "Шагов идёт сейчас" })).toHaveAttribute("aria-valuetext", expect.stringContaining("без лимита"));
   });
 });
 
@@ -436,5 +540,33 @@ describe("runner page layout (KIN-181)", () => {
     expect(access).toHaveClass("card");
     expect(within(access).getByRole("button", { name: "Disable" })).toBeInTheDocument();
     expect(within(access).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+  });
+});
+
+describe("adding a machine with step-up (KIN-442)", () => {
+  it("creates the enrolment token after the step-up", async () => {
+    let posts = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/runners", () => json([])),
+      http.get("/api/runners/enrollment-tokens", () => json([])),
+      http.post("/api/runners/enrollment-tokens", () => {
+        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "enrollment_token:create", tier: "dangerous", methods: ["password"] }, 403);
+        const tok: EnrollmentToken = { id: "t1", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-24T10:10:00Z" };
+        return json({ enrollmentToken: tok, token: TOKEN, install: { server: "", version: "", ciWorkloads: false } }, 201);
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "enrollment_token:create", method: "password", expiresAt: "2026-11-24T10:05:00Z" })),
+    );
+    const { container } = await renderApp("/machines");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add machine" }));
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(stepUp).toHaveAccessibleDescription(/Creating a runner enrolment token/);
+    await expectAccessible(container);
+    await user.type(within(stepUp).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add machine" });
+    expect(await within(dialog).findByText(TOKEN)).toBeInTheDocument();
+    expect(posts).toBe(2);
   });
 });

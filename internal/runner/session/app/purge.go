@@ -72,6 +72,9 @@ func (x *Executor) activeOf(p protocol.SessionsPurge) []*run {
 // purge detaches the task's sessions. Called with x.mu held, so that no attempt of the task starts meanwhile; the
 // removal itself runs without it.
 func (x *Executor) purge(p protocol.SessionsPurge) {
+	if x.Resumable != nil { // KIN-418: the task's sessions are no longer there to resume
+		x.Resumable.ForgetTask(p.Project, p.Task)
+	}
 	found, err := x.Sessions.Detach(p.Project, p.Task)
 	if err != nil {
 		x.logger().Warn("the finished task's CLI sessions were not removed", "task", p.Task, "err", err)

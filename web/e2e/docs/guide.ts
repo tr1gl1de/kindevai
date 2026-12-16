@@ -116,9 +116,10 @@ async function wizard(page: Page, t: T, n: number) {
   if (n > 2) {
     await page.getByRole("radio", { name: "acme-payments/checkout-web" }).check();
     await next.click();
-    await page.getByLabel(t("ghDeploy.count")).fill("1");
-    await page.getByLabel(t("ghDeploy.cpu")).fill("2");
-    await page.getByLabel(t("ghDeploy.memory")).fill("4");
+    // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
+    for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
+      await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
+    }
   }
   if (n > 3) await next.click();
 }
@@ -146,7 +147,7 @@ export const shots: Shot[] = [
     screen: visual("integrations-github-new"),
     act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
-    marks: [at("githubConnect.account", (s, t) => s.getByRole("group", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
+    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
   },
   {
     key: "github-install",

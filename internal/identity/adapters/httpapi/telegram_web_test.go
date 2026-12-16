@@ -16,6 +16,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // webAuth builds a tgAuthResult like oauth.telegram.org does (URL-safe base64 of JSON, HMAC-SHA256 keyed with
@@ -138,6 +139,7 @@ func TestTelegramWebLoginOnlyForLinkedEnabledAccounts(t *testing.T) {
 	}
 	e.link(t, "alice", 42, "Ann")
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, "user_disable:u-alice")
 	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users/u-alice/disable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}
@@ -151,6 +153,7 @@ func TestUnlinkRevokesTelegramWebSessions(t *testing.T) {
 	e.configure(t)
 	web := e.link(t, "alice", 42, "Ann")
 	tw := sessionCookie(t, e.webLogin(t, webAuth(t, fakeBotToken, 42, e.clock.Now()))).Value
+	stepUpWith(t, e.h, web, TelegramUnlinkScope)
 	if rec := doCall(t, e.h, call{method: "DELETE", target: "/api/telegram/link", cookie: web}); rec.Code != 204 {
 		t.Fatalf("unlink = %d %s", rec.Code, rec.Body)
 	}
@@ -270,10 +273,7 @@ func TestLinkTelegramFromWebsiteWithStepUpGrant(t *testing.T) {
 	}
 	e.clock.add(time.Second)
 	rec = e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now()), "")
-	wantError(t, rec, 403, "step_up_required")
-	if decode(t, rec)["scope"] != "telegram:link" {
-		t.Fatalf("scope = %v", decode(t, rec)["scope"])
-	}
+	stepuptest.Covers(t, "POST /api/telegram/link/web", "telegram:link", rec.Code, rec.Body.Bytes())
 }
 
 // KIN-173 AC: a grant for another scope or an expired grant does not link, and a refused attempt (here: Telegram

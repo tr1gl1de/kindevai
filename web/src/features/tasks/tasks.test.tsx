@@ -356,6 +356,45 @@ describe("task detail", () => {
     await expectAccessible(container);
   });
 
+  it("lists the rule files the attempt's CLI loaded, by source, kind and path, without their content (KIN-437)", async () => {
+    const base = detail();
+    const sha = "ab".repeat(32);
+    const ruled = detail({
+      execution: { ...base.execution!,
+        steps: [step({ attempts: [{ number: 1, runnerId: "r1", fence: 1, state: "SUCCEEDED", startedAt: "2026-11-24T10:00:00Z",
+          finishedAt: "2026-11-24T10:00:30Z", agent: "claude", workStartedAt: null, workEndedAt: null, workStatus: "none", workMs: 0,
+          session: "sess-1", rules: [
+            { source: "repository", kind: "memory", path: "CLAUDE.md", sha256: sha },
+            { source: "machine", kind: "skill", path: "~/.claude/skills/review/SKILL.md" },
+            { source: "repository", kind: "rule", path: ".claude/rules/aws.md", status: "not_regular" },
+            { source: "repository", kind: "agent", path: ".claude/agents/reviewer.md", sha256: sha },
+            { source: "repository", kind: "agent", path: ".claude/agents/long.md", sha256: sha, status: "truncated" },
+          ], rulesMore: 2, machineRulesHidden: 1 }] })] },
+    });
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks/t1", () => json(ruled)),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [], next: 0, more: false })),
+    );
+    const { container } = await renderApp("/tasks/t1?tab=steps");
+    const user = userEvent.setup();
+    const attempts = await screen.findByRole("list", { name: "Attempts of step backend" });
+    await user.click(within(attempts).getByText("Attempt 1"));
+    const list = within(attempts).getByRole("list", { name: "Rule files" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Repository · memory · CLAUDE.md");
+    expect(within(items[0]!).getByText("CLAUDE.md")).toHaveAttribute("title", `SHA-256 ${sha}`);
+    expect(items[1]).toHaveTextContent("Runner machine · skill · ~/.claude/skills/review/SKILL.md");
+    expect(items[2]).toHaveTextContent("Repository · rule · .claude/rules/aws.md · not applied: a link or not a plain file, never read");
+    expect(items[3]).toHaveTextContent("Repository · subagent · .claude/agents/reviewer.md"); // KIN-449
+    expect(items[4]).toHaveTextContent("Repository · subagent · .claude/agents/long.md · applied, its description cut to 1 KiB");
+    expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
+    expect(within(attempts).getByText("and 1 of the runner machine, shown to the project's managers")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
   it("shows a step's implementation and review loop: phase, handoff, test evidence and the verdict's findings (KIN-35)", async () => {
     const base = detail();
     const reviewed = detail({
@@ -587,7 +626,8 @@ describe("task detail", () => {
   it("shows a head without CI check runs, in English and Russian (KIN-105)", async () => {
     const noCI = detail({ pullRequests: [{ repository: "acme/app", branch: "feature/t1--s1", headSha: "bbbbbbbbbbbb",
       state: "open", number: 7, url: "https://github.com/acme/app/pull/7", base: "dev", ci: "pending", ciRound: 0,
-      ciMaxRounds: 3, ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, updatedAt: "2026-11-24T10:06:00Z" }] });
+      ciMaxRounds: 3, ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, ciNoChecksMergeMinutes: 3,
+      updatedAt: "2026-11-24T10:06:00Z" }] });
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/projects", () => json([alpha])),
@@ -597,12 +637,32 @@ describe("task detail", () => {
     const { unmount } = await renderApp("/tasks/t1?tab=steps");
     let prs = await screen.findByRole("region", { name: "Pull requests" });
     expect(within(prs).getByText("No CI checks")).toBeInTheDocument();
-    expect(within(prs).getByText(/No check run on this commit yet\. Without CI nothing is merged: the task waits for you after 30 minutes\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/No check run on this commit yet\. If none appears within 3 minutes, it is merged like after a green CI once the merge is allowed\. If the project requires CI, the task waits for you after 30 minutes\./)).toBeInTheDocument();
     unmount();
     await renderApp("/tasks/t1?tab=steps", "ru");
     prs = await screen.findByRole("region", { name: "Пул-реквесты" });
     expect(within(prs).getByText("Нет проверок CI")).toBeInTheDocument();
-    expect(within(prs).getByText(/Без CI ничего не сливается: через 30 мин задача ждёт вас\./)).toBeInTheDocument();
+    expect(within(prs).getByText(/Если за 3 мин ни одна не появится.*через 30 мин задача ждёт вас\./)).toBeInTheDocument();
+  });
+
+  it("says why a head is merged without CI: no CI checks configured (KIN-436)", async () => {
+    const pr = { repository: "acme/app", branch: "feature/t1--s1", headSha: "bbbbbbbbbbbb", state: "open", number: 7,
+      url: "https://github.com/acme/app/pull/7", base: "dev", ci: "pending", ciRound: 0, ciMaxRounds: 3,
+      ciNoChecksSince: "2026-11-24T10:06:00Z", ciNoChecksBlockMinutes: 30, ciNoChecksMergeMinutes: 3, ciWaived: true,
+      ciWaivedReason: "no_ci_checks", updatedAt: "2026-11-24T10:06:00Z" } as const;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks/t1", () => json(detail({ pullRequests: [pr] }))),
+      http.get("/api/approvals", () => json([])),
+    );
+    const { unmount } = await renderApp("/tasks/t1?tab=steps");
+    let prs = await screen.findByRole("region", { name: "Pull requests" });
+    expect(within(prs).getByText(/^No CI checks configured: this commit is merged like after a green CI\./)).toBeInTheDocument();
+    unmount();
+    await renderApp("/tasks/t1?tab=steps", "ru");
+    prs = await screen.findByRole("region", { name: "Пул-реквесты" });
+    expect(within(prs).getByText(/^Проверки CI не настроены: коммит сливается, как после зелёного CI\./)).toBeInTheDocument();
   });
 
   it("names the pull requests in Russian", async () => {

@@ -120,6 +120,11 @@ function RepositoryCard({ projectId, r, canApprove }: { projectId: string; r: Re
           )}
         </>
       )}
+      {r.mode && r.mode !== "safe" && (
+        <p className="muted small">
+          {t("agentSettings.modeNote", { mode: t(r.mode === "bypass" ? "agentSettings.mode_bypass" : "agentSettings.mode_read-only") })}
+        </p>
+      )}
       {a && (
         <p className={a.stale ? "agent-settings-stale" : "muted small"}>
           {a.stale && <Badge tone="warning">{t("agentSettings.staleBadge")}</Badge>}{" "}
@@ -160,23 +165,37 @@ function Dropped({ projectId, r, hash, canApprove }: { projectId: string; r: Rep
     }
   }
 
-  if (!canApprove) {
+  const open = r.dropped.filter((d) => !d.secret);
+  const secrets = r.dropped.filter((d) => d.secret);
+  const secretList = secrets.length > 0 && (
+    <ul className="agent-settings-dropped">
+      {secrets.map((d) => (
+        <li key={d.line}>
+          <code>{d.line}</code> <Badge tone="warning">{t("agentSettings.lineSecret")}</Badge> <span className="muted small">{where(d)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  if (!canApprove || open.length === 0) {
     return (
-      <ul className="agent-settings-dropped">
-        {r.dropped.map((d) => (
-          <li key={d.line}>
-            <code>{d.line}</code>{" "}
-            <Badge tone={d.approved ? "success" : "neutral"}>{t(d.approved ? "agentSettings.lineApproved" : "agentSettings.lineDropped")}</Badge>{" "}
-            <span className="muted small">{where(d)}</span>
-          </li>
-        ))}
-      </ul>
+      <>
+        <ul className="agent-settings-dropped">
+          {open.map((d) => (
+            <li key={d.line}>
+              <code>{d.line}</code>{" "}
+              <Badge tone={d.approved ? "success" : "neutral"}>{t(d.approved ? "agentSettings.lineApproved" : "agentSettings.lineDropped")}</Badge>{" "}
+              <span className="muted small">{where(d)}</span>
+            </li>
+          ))}
+        </ul>
+        {secretList}
+      </>
     );
   }
   return (
     <div className="agent-settings-dropped">
       <FieldGroup legend={t("agentSettings.chooseLegend", { repository: r.repository })} hideLegend layout="spaced" error={asking ? undefined : error}>
-        {r.dropped.map((d) => (
+        {open.map((d) => (
           <Checkbox
             key={d.line}
             checked={chosen.includes(d.line)}
@@ -187,6 +206,7 @@ function Dropped({ projectId, r, hash, canApprove }: { projectId: string; r: Rep
           </Checkbox>
         ))}
       </FieldGroup>
+      {secretList}
       <div className="form-actions">
         <Button
           onClick={() => {

@@ -644,9 +644,11 @@ func TestSettingsApprovalsReachTheRequestAndTheReportSaysWhatApplied(t *testing.
 	}
 
 	x, l, _, ev, ag := newCLIExecutor()
+	secret := "Bash(curl -H 'Authorization: Bearer abcdef0123456789abcdef0123456789':*)"
 	ag.settings = domain.SettingsReport{RepoFiles: []domain.SettingsDigest{{Path: domain.RepoClaudeSettings, SHA256: h}},
-		Repo:    domain.SettingsLayer{Allow: []string{"Bash(make lint)"}, Deny: []string{"Bash(rm:*)"}},
-		Machine: domain.SettingsLayer{Allow: []string{"Read"}}, Approved: []string{"Bash(make lint)"}}
+		Repo:    domain.SettingsLayer{Allow: []string{"Bash(make lint)", secret}, Deny: []string{"Bash(rm:*)"}},
+		Machine: domain.SettingsLayer{Allow: []string{"Read"}, Deny: []string{secret}}, Approved: []string{"Bash(make lint)"},
+		Dropped: []string{secret}, Mode: domain.PermissionsSafe}
 	a := cliAssignment(domain.AgentClaude)
 	a.SettingsApprovals = []domain.SettingsApproval{{Path: domain.RepoClaudeSettings, SHA256: h, Allow: []string{"Bash(make lint)"}}}
 	if err := x.Assign(t.Context(), a); err != nil {
@@ -667,7 +669,11 @@ func TestSettingsApprovalsReachTheRequestAndTheReportSaysWhatApplied(t *testing.
 	}
 	s := body.Agent.Settings
 	if s == nil || !slices.Equal(s.Approved, []string{"Bash(make lint)"}) || s.RepoFiles[0].SHA256 != h ||
-		!slices.Equal(s.Repo.Deny, []string{"Bash(rm:*)"}) || !slices.Equal(s.Machine.Allow, []string{"Read"}) {
+		!slices.Equal(s.Repo.Deny, []string{"Bash(rm:*)"}) || !slices.Equal(s.Machine.Allow, []string{"Read"}) || s.Mode != "safe" {
 		t.Fatalf("settings report %+v", s)
+	}
+	// Review: a line with a secret never leaves the runner as it is (repository and machine lines alike).
+	if b, _ := json.Marshal(s); strings.Contains(string(b), "abcdef0123456789") {
+		t.Errorf("a secret in the settings report: %s", b)
 	}
 }

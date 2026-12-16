@@ -52,11 +52,28 @@ var (
 	ruleRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,127}(\([^\x00-\x1f\x7f]*\))?$`)
 	repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	codex  = []string{"read-only", "workspace-write", "danger-full-access"}
+	modes  = []string{"safe", "read-only", "bypass"}
 )
 
-// ValidLine reports whether l is a permission line this context keeps.
+// ValidLine reports whether l is a permission line that can be approved: a rule, not masked.
 func ValidLine(l string) bool {
-	return len(l) <= MaxLineLen && utf8.ValidString(l) && ruleRe.MatchString(l)
+	return len(l) <= MaxLineLen && utf8.ValidString(l) && ruleRe.MatchString(l) && !Masked(l)
+}
+
+// Redacted is the mark the redaction leaves where it masked a secret (platform redact.Placeholder).
+const Redacted = "[redacted]"
+
+// Masked reports a line in which a secret was masked (by the runner or the Control Plane): shown as it is, never
+// approved, since it no longer names the line of the file.
+func Masked(l string) bool { return strings.Contains(l, Redacted) }
+
+// keptLine reports whether a reported line is kept: a valid rule, or a masked one (printable, bounded).
+func keptLine(l string) bool {
+	if ValidLine(l) {
+		return true
+	}
+	return Masked(l) && len(l) <= MaxLineLen && utf8.ValidString(l) &&
+		!strings.ContainsFunc(l, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }
 
 // ValidHash reports whether h is a lower-case hex SHA-256.
@@ -92,7 +109,7 @@ func lines(in []string, more *int) []string {
 	for _, l := range in {
 		switch {
 		case slices.Contains(out, l):
-		case !ValidLine(l) || len(out) == MaxLines:
+		case !keptLine(l) || len(out) == MaxLines:
 			*more++
 		default:
 			out = append(out, l)
@@ -120,7 +137,10 @@ type Observation struct {
 	Dropped    []string
 	Approved   []string
 	More       int
-	SeenAt     time.Time
+	// Mode is the CLI's permission mode on that run: approvals apply only in safe mode (else the runner reported the
+	// approved lines as dropped).
+	Mode   string
+	SeenAt time.Time
 }
 
 // Clean bounds and checks a reported observation: invalid lines and files are left out (counted in More), a Codex
@@ -131,6 +151,9 @@ func (o Observation) Clean() (Observation, bool) {
 	}
 	out := Observation{ProjectID: o.ProjectID, Repository: o.Repository, RunnerID: o.RunnerID, SeenAt: o.SeenAt.UTC(),
 		More: max(o.More, 0)}
+	if slices.Contains(modes, o.Mode) {
+		out.Mode = o.Mode
+	}
 	for _, f := range o.Files {
 		if len(out.Files) == MaxFiles || !ValidHash(f.SHA256) || (f.Path != ClaudeSettings && f.Path != ".codex/config.toml") {
 			continue
@@ -184,6 +207,9 @@ func NewApproval(projectID, repository, path, sha string, allow []string) (Appro
 		return Approval{}, &ValidationError{"allow", "too_many"}
 	}
 	for _, l := range ls {
+		if Masked(l) {
+			return Approval{}, &ValidationError{"allow", "secret"}
+		}
 		if !ValidLine(l) {
 			return Approval{}, &ValidationError{"allow", "invalid"}
 		}
@@ -191,32 +217,25 @@ func NewApproval(projectID, repository, path, sha string, allow []string) (Appro
 	return Approval{ProjectID: projectID, Repository: repository, Path: path, SHA256: sha, Allow: ls}, nil
 }
 
-// Offered checks the approval against what the runners reported: some observation of the repository has the file with
-// exactly this hash (else ErrStaleHash), and every line is one of those observations' dropped or approved lines (else
-// ErrNotDropped) — the Owner can only approve what the file asks for and a machine did not grant.
+// Offered checks the approval against what the runners reported: the repository's newest observation has the file with
+// exactly this hash (else ErrStaleHash), and every line is one of that observation's dropped or approved lines and not
+// masked (else ErrNotDropped) — the Owner can only approve what the file asks for now and the machine did not grant.
+// Older observations, of other runners on other bases, offer nothing.
 func (a Approval) Offered(obs []Observation) error {
-	var offered []string
-	seen := false
-	for _, o := range obs {
-		if o.Repository != a.Repository || o.Hash(a.Path) != a.SHA256 {
-			continue
-		}
-		seen = true
-		offered = append(append(offered, o.Dropped...), o.Approved...)
-	}
-	if !seen {
+	n, ok := newestOf(obs, a.Repository)
+	if !ok || n.Hash(a.Path) != a.SHA256 {
 		return ErrStaleHash
 	}
 	for _, l := range a.Allow {
-		if !slices.Contains(offered, l) {
+		if Masked(l) || !slices.Contains(n.Dropped, l) && !slices.Contains(n.Approved, l) {
 			return ErrNotDropped
 		}
 	}
 	return nil
 }
 
-// Current is the hash of the file at path in the repository's newest observation ("" when none has it).
-func Current(obs []Observation, repository, path string) string {
+// newestOf is the repository's newest observation.
+func newestOf(obs []Observation, repository string) (Observation, bool) {
 	var newest *Observation
 	for i := range obs {
 		o := &obs[i]
@@ -225,9 +244,17 @@ func Current(obs []Observation, repository, path string) string {
 		}
 	}
 	if newest == nil {
-		return ""
+		return Observation{}, false
 	}
-	return newest.Hash(path)
+	return *newest, true
+}
+
+// Current is the hash of the file at path in the repository's newest observation ("" when none has it). The newest
+// observation decides, whichever runner made it: runners on different bases can make it flap, and an approval is then
+// not sent until the newest observation has its hash again (fail closed).
+func Current(obs []Observation, repository, path string) string {
+	n, _ := newestOf(obs, repository)
+	return n.Hash(path)
 }
 
 // Stale reports whether the approval's file has changed: the repository's newest observation has another hash (or no
@@ -251,10 +278,11 @@ func Sendable(approvals []Approval, obs []Observation, repository string) []Appr
 	return out
 }
 
-// DroppedLine is a repository allow line some runner dropped (or kept by an approval) for the current file content.
+// DroppedLine is a repository allow line the newest observation dropped (or kept by an approval).
 type DroppedLine struct {
 	Line     string
 	Approved bool     // the current approval names it
+	Secret   bool     // masked for a secret: shown, never approved
 	Runners  []string // the runners that reported it dropped or approved
 }
 
@@ -266,7 +294,8 @@ type RepositoryView struct {
 	Repo       Layer
 	Dropped    []DroppedLine
 	Approval   *Approval
-	Stale      bool // the approval is for another content of the file
+	Stale      bool   // the approval is for another content of the file
+	Mode       string // of the newest run: approvals apply only in safe mode
 	More       int
 	SeenAt     time.Time
 }
@@ -292,28 +321,29 @@ func View(obs []Observation, approvals []Approval) ([]RepositoryView, []RunnerVi
 	}
 	var repos []RepositoryView
 	for name, n := range newest {
-		v := RepositoryView{Repository: name, Files: n.Files, Repo: n.Repo, More: n.More, SeenAt: n.SeenAt}
+		v := RepositoryView{Repository: name, Files: n.Files, Repo: n.Repo, Mode: n.Mode, More: n.More, SeenAt: n.SeenAt}
 		for i := range approvals {
 			if a := approvals[i]; a.Repository == name && a.Path == ClaudeSettings {
 				v.Approval, v.Stale = &a, a.Stale(obs)
 			}
 		}
+		// The lines offered are the newest observation's; the runners named are those that reported the line for the
+		// same content of the file.
 		hash := n.Hash(ClaudeSettings)
-		for _, o := range obs {
-			if o.Repository != name || hash == "" || o.Hash(ClaudeSettings) != hash {
+		for _, l := range append(slices.Clone(n.Dropped), n.Approved...) {
+			if slices.ContainsFunc(v.Dropped, func(d DroppedLine) bool { return d.Line == l }) {
 				continue
 			}
-			for _, l := range append(slices.Clone(o.Dropped), o.Approved...) {
-				i := slices.IndexFunc(v.Dropped, func(d DroppedLine) bool { return d.Line == l })
-				if i < 0 {
-					approved := v.Approval != nil && !v.Stale && slices.Contains(v.Approval.Allow, l)
-					v.Dropped = append(v.Dropped, DroppedLine{Line: l, Approved: approved})
-					i = len(v.Dropped) - 1
-				}
-				if !slices.Contains(v.Dropped[i].Runners, o.RunnerID) {
-					v.Dropped[i].Runners = append(v.Dropped[i].Runners, o.RunnerID)
+			d := DroppedLine{Line: l, Secret: Masked(l)}
+			d.Approved = !d.Secret && v.Approval != nil && !v.Stale && slices.Contains(v.Approval.Allow, l)
+			for _, o := range obs {
+				if o.Repository == name && hash != "" && o.Hash(ClaudeSettings) == hash &&
+					(slices.Contains(o.Dropped, l) || slices.Contains(o.Approved, l)) && !slices.Contains(d.Runners, o.RunnerID) {
+					d.Runners = append(d.Runners, o.RunnerID)
 				}
 			}
+			slices.Sort(d.Runners)
+			v.Dropped = append(v.Dropped, d)
 		}
 		slices.SortFunc(v.Dropped, func(a, b DroppedLine) int { return strings.Compare(a.Line, b.Line) })
 		repos = append(repos, v)

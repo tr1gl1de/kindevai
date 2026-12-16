@@ -438,6 +438,9 @@ type AgentSettings struct {
 	Dropped   []string       `json:"dropped,omitempty"`
 	Approved  []string       `json:"approved,omitempty"`
 	More      int            `json:"more,omitempty"`
+	// Mode is the CLI's permission mode (safe, read-only, bypass): approved lines apply only in safe mode (Claude), so
+	// elsewhere the runner reports them in Dropped.
+	Mode string `json:"mode,omitempty"`
 }
 
 // SettingsFile is a settings file by repository-relative path and hex SHA-256.

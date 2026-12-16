@@ -18,11 +18,12 @@ const seen: EffectiveAgentSettings = {
       files: [{ path: ".claude/settings.json", sha256: hashA }],
       repo: { allow: ["Bash(make lint)", "Bash(curl:*)"], deny: ["Bash(rm:*)"], ask: ["Bash(git push:*)"], codexSandbox: "danger-full-access" },
       dropped: [
-        { line: "Bash(curl:*)", approved: false, runners: [{ id: "r1", name: "laptop" }] },
-        { line: "Bash(make lint)", approved: false, runners: [{ id: "r1", name: "laptop" }, { id: "r2", name: "box" }] },
+        { line: "Bash(curl:*)", approved: false, secret: false, runners: [{ id: "r1", name: "laptop" }] },
+        { line: "Bash(make lint)", approved: false, secret: false, runners: [{ id: "r1", name: "laptop" }, { id: "r2", name: "box" }] },
       ],
       approval: null,
       more: 0,
+      mode: "safe",
       seenAt: at,
     },
   ],
@@ -105,6 +106,24 @@ describe("agent settings from the repositories (KIN-425)", () => {
     expect(repo).toHaveTextContent("The file has changed since max approved 1 line");
     expect(within(repo).queryByRole("checkbox")).toBeNull();
     expect(within(repo).queryByRole("button", { name: "Revoke approval" })).toBeNull();
+  });
+
+  it("shows a line with a secret masked and does not offer it, and says when the last run's mode takes no allow lines", async () => {
+    const r = seen.repositories[0]!; // the one repository of the fixture
+    const masked = "Bash(curl -H 'Authorization: Bearer [redacted]";
+    project({
+      ...seen,
+      repositories: [{ ...r, mode: "read-only", dropped: [...r.dropped, { line: masked, approved: false, secret: true, runners: [{ id: "r1", name: "laptop" }] }] }],
+      runners: [{ id: "r1", name: "laptop", machine: { ...empty, deny: ["Bash(export TOKEN=[redacted])"] }, seenAt: at }],
+    });
+    await renderApp("/projects/p1/agents");
+    const s = await section();
+    const repo = within(s).getByRole("region", { name: "acme/app" });
+    expect(repo).toHaveTextContent(masked + " Contains a secret, cannot be approved");
+    expect(within(repo).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(repo).queryByRole("checkbox", { name: masked })).toBeNull();
+    expect(repo).toHaveTextContent("The last run was read-only: allow lines, approved ones included, do not apply in that mode.");
+    expect(within(s).getByRole("region", { name: "Runner settings" })).toHaveTextContent("Bash(export TOKEN=[redacted])");
   });
 
   it("is in Russian too", async () => {

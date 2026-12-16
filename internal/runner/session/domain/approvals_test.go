@@ -98,7 +98,10 @@ func TestSettingsReportIsBounded(t *testing.T) {
 	machine := MachineRules{Claude: ClaudeRules{Allow: []string{"Read"}, Deny: []string{"Bash(sudo:*)"}},
 		Codex: CodexRules{SandboxMode: "workspace-write"}}
 	rules := EffectiveRules(repo, machine, SettingsApproval{Path: RepoClaudeSettings, SHA256: hashA, Allow: []string{"Bash(make lint)"}})
-	r := NewSettingsReport(repo, machine, rules)
+	r := NewSettingsReport(repo, machine, rules, AgentClaude, PermissionsSafe)
+	if r.Mode != PermissionsSafe {
+		t.Errorf("mode = %q", r.Mode)
+	}
 	if !slices.Equal(r.RepoFiles, repo.Files) || r.Repo.CodexSandbox != "danger-full-access" || r.Machine.CodexSandbox != "workspace-write" {
 		t.Errorf("report = %+v", r)
 	}
@@ -115,7 +118,24 @@ func TestSettingsReportIsBounded(t *testing.T) {
 	if n := r.Size(); n > MaxReportBytes {
 		t.Errorf("size = %d, want at most %d", n, MaxReportBytes)
 	}
-	if NewSettingsReport(RepoRules{}, MachineRules{}, AgentRules{}).Empty() != true {
+	if NewSettingsReport(RepoRules{}, MachineRules{}, AgentRules{}, AgentClaude, PermissionsSafe).Empty() != true {
 		t.Error("nothing to report is empty")
+	}
+}
+
+// Review (KIN-425): the panel never claims an approval applied when it did not: outside safe mode, and for Codex (which
+// takes no allow lines), the approved lines are reported as dropped, with the mode.
+func TestReportKeepsApprovedLinesDroppedWhereAllowLinesDoNotApply(t *testing.T) {
+	t.Parallel()
+	repo := repoWithHash(hashA)
+	rules := EffectiveRules(repo, MachineRules{}, SettingsApproval{Path: RepoClaudeSettings, SHA256: hashA, Allow: []string{"Bash(make lint)"}})
+	for _, c := range []struct {
+		agent string
+		p     Permissions
+	}{{AgentClaude, PermissionsReadOnly}, {AgentClaude, PermissionsBypass}, {AgentCodex, PermissionsSafe}} {
+		r := NewSettingsReport(repo, MachineRules{}, rules, c.agent, c.p)
+		if len(r.Approved) != 0 || !slices.Contains(r.Dropped, "Bash(make lint)") || len(r.Dropped) != 3 || r.Mode != c.p {
+			t.Errorf("%s %s: approved %q dropped %q mode %q", c.agent, c.p, r.Approved, r.Dropped, r.Mode)
+		}
 	}
 }

@@ -149,7 +149,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		}
 	}
 	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir,
-		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex), Settings: domain.NewSettingsReport(req.Repo, machine, req.Rules)}, nil
+		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex), Settings: domain.NewSettingsReport(req.Repo, machine, req.Rules, a.Dialect.Name(), p)}, nil
 }
 
 // envValue is the value of key in env, the last one when it is set more than once (as exec passes it).

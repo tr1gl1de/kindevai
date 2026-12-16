@@ -10,6 +10,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/agentsettings/domain"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 // Audit event kinds.
@@ -73,11 +74,29 @@ func (s *Service) now() time.Time {
 // observation that cannot be kept is ignored.
 func (s *Service) Observe(ctx context.Context, o domain.Observation) error {
 	o.SeenAt = s.now()
-	c, ok := o.Clean()
+	c, ok := masked(o).Clean()
 	if !ok {
 		return nil
 	}
 	return s.Store.SaveObservation(ctx, c)
+}
+
+// masked is o with every line passed through the Control Plane's own redaction (the runner masks first; this holds for
+// any runner): a changed line keeps the redaction's mark (domain.Masked) and is shown, never approved.
+func masked(o domain.Observation) domain.Observation {
+	m := func(ls []string) []string {
+		out := make([]string, 0, len(ls))
+		for _, l := range ls {
+			out = append(out, redact.Text(l))
+		}
+		return out
+	}
+	layer := func(l domain.Layer) domain.Layer {
+		l.Allow, l.Deny, l.Ask = m(l.Allow), m(l.Deny), m(l.Ask)
+		return l
+	}
+	o.Repo, o.Machine, o.Dropped, o.Approved = layer(o.Repo), layer(o.Machine), m(o.Dropped), m(o.Approved)
+	return o
 }
 
 // View is the panel's view of a project.

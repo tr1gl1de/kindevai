@@ -60,7 +60,7 @@ func observation(projectID, repository, runnerID string, s protocol.AgentSetting
 		return agentsettings.Layer{Allow: l.Allow, Deny: l.Deny, Ask: l.Ask, CodexSandbox: l.CodexSandbox, CodexNetwork: l.CodexNetwork}
 	}
 	o := agentsettings.Observation{ProjectID: projectID, Repository: repository, RunnerID: runnerID, Repo: layer(s.Repo),
-		Machine: layer(s.Machine), Dropped: s.Dropped, Approved: s.Approved, More: s.More}
+		Machine: layer(s.Machine), Dropped: s.Dropped, Approved: s.Approved, More: s.More, Mode: s.Mode}
 	for _, f := range s.RepoFiles {
 		o.Files = append(o.Files, agentsettings.File{Path: f.Path, SHA256: f.SHA256})
 	}

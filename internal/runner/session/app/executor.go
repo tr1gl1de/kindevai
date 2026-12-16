@@ -863,7 +863,7 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 		rep.Rules, rep.RulesMore = ruleFilesReport(*rf)
 	}
 	if st := r.record().Settings; st != nil {
-		rep.Settings = settingsReport(*st)
+		rep.Settings = settingsReport(*st, r.mask)
 	}
 	if res.Failure == nil {
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
@@ -895,11 +895,22 @@ func settingsApprovals(in []protocol.SettingsApproval) []domain.SettingsApproval
 }
 
 // settingsReport is the report's agent settings (KIN-425); the domain bounded it already (MaxReportLines, MaxReportLine).
-func settingsReport(s domain.SettingsReport) *protocol.AgentSettings {
-	layer := func(l domain.SettingsLayer) protocol.SettingsLayer {
-		return protocol.SettingsLayer{Allow: l.Allow, Deny: l.Deny, Ask: l.Ask, CodexSandbox: l.CodexSandbox, CodexNetwork: l.CodexNetwork}
+// Every line is masked like the attempt's output (a rule may hold a token: a curl header, an env assignment); a masked
+// line no longer matches the file, so the Control Plane never offers it for approval.
+func settingsReport(s domain.SettingsReport, mask func(string) string) *protocol.AgentSettings {
+	lines := func(ls []string) []string {
+		var out []string
+		for _, l := range ls {
+			out = append(out, mask(l))
+		}
+		return out
 	}
-	out := &protocol.AgentSettings{Repo: layer(s.Repo), Machine: layer(s.Machine), Dropped: s.Dropped, Approved: s.Approved, More: s.More}
+	layer := func(l domain.SettingsLayer) protocol.SettingsLayer {
+		return protocol.SettingsLayer{Allow: lines(l.Allow), Deny: lines(l.Deny), Ask: lines(l.Ask), CodexSandbox: l.CodexSandbox,
+			CodexNetwork: l.CodexNetwork}
+	}
+	out := &protocol.AgentSettings{Repo: layer(s.Repo), Machine: layer(s.Machine), Dropped: lines(s.Dropped),
+		Approved: lines(s.Approved), More: s.More, Mode: string(s.Mode)}
 	for _, f := range s.RepoFiles {
 		out.RepoFiles = append(out.RepoFiles, protocol.SettingsFile{Path: f.Path, SHA256: f.SHA256})
 	}

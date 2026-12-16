@@ -3301,9 +3301,12 @@ export interface EffectiveAgentSettings {
     /** The repository's own lines (untrusted text): deny and ask narrow, allow lines need the machine or an approval. */
     repo: AgentSettingsLayer;
     /** Allow lines a runner dropped (or an approval kept) for the file's current content. */
-    dropped: { line: string; approved: boolean; runners: { id: string; name: string }[] }[];
+    /** Masked for a secret (secret): shown, cannot be approved. */
+    dropped: { line: string; approved: boolean; secret: boolean; runners: { id: string; name: string }[] }[];
     approval: { path: string; sha256: string; allow: string[]; by: string; at: string; stale: boolean } | null;
     more: number;
+    /** The permission mode of the newest run: approvals apply only in "safe" ("" unknown). */
+    mode: string;
     seenAt: string;
   }[];
   runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];

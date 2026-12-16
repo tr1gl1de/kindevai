@@ -52,7 +52,7 @@ func TestNewApprovalChecksTheRequest(t *testing.T) {
 // AC (KIN-425): only lines a runner reported dropped for exactly this content can be approved.
 func TestApprovalMustBeOfferedForTheExactHash(t *testing.T) {
 	t.Parallel()
-	seen := []Observation{obs("r1", hashA, t0, "Bash(make lint)"), obs("r2", hashA, t0, "Bash(curl:*)")}
+	seen := []Observation{obs("r1", hashA, t0, "Bash(make lint)"), obs("r2", hashA, t0.Add(time.Second), "Bash(curl:*)", "Bash(make lint)")}
 	a, _ := NewApproval("p1", "acme/app", ClaudeSettings, hashA, []string{"Bash(make lint)", "Bash(curl:*)"})
 	if err := a.Offered(seen); err != nil {
 		t.Errorf("offered: %v", err)
@@ -95,14 +95,14 @@ func TestViewMergesRunnersAndShowsTheMachineLayerPerRunner(t *testing.T) {
 	t.Parallel()
 	r1 := obs("r1", hashA, t0, "Bash(make lint)", "Bash(curl:*)")
 	r1.Machine = Layer{Allow: []string{"Read"}}
-	r2 := obs("r2", hashA, t0.Add(time.Minute), "Bash(make lint)")
+	r2 := obs("r2", hashA, t0.Add(time.Minute), "Bash(make lint)", "Bash(curl:*)")
 	r2.Approved, r2.Machine = []string{"Bash(npm test)"}, Layer{Allow: []string{"Bash(curl:*)"}}
 	a, _ := NewApproval("p1", "acme/app", ClaudeSettings, hashA, []string{"Bash(npm test)"})
 	repos, runners := View([]Observation{r1, r2}, []Approval{a})
 	if len(repos) != 1 || repos[0].Stale || repos[0].Approval == nil {
 		t.Fatalf("repos = %+v", repos)
 	}
-	want := []DroppedLine{{Line: "Bash(curl:*)", Runners: []string{"r1"}}, {Line: "Bash(make lint)", Runners: []string{"r1", "r2"}},
+	want := []DroppedLine{{Line: "Bash(curl:*)", Runners: []string{"r1", "r2"}}, {Line: "Bash(make lint)", Runners: []string{"r1", "r2"}},
 		{Line: "Bash(npm test)", Approved: true, Runners: []string{"r2"}}}
 	if !slices.EqualFunc(repos[0].Dropped, want, func(x, y DroppedLine) bool {
 		return x.Line == y.Line && x.Approved == y.Approved && slices.Equal(x.Runners, y.Runners)
@@ -130,5 +130,52 @@ func TestObservationCleanBoundsTheReport(t *testing.T) {
 	}
 	if _, ok := (Observation{ProjectID: "p1", RunnerID: "r1", Repository: "not a repo"}).Clean(); ok {
 		t.Error("an observation without a repository is kept")
+	}
+}
+
+const bearer = "Bash(curl -H 'Authorization: Bearer [redacted]"
+
+// Review (KIN-425): a line masked for a secret (runner or Control Plane redaction) is kept as masked text, shown, and
+// never offered for approval: it no longer names the file's line.
+func TestSecretLinesAreShownButNeverOffered(t *testing.T) {
+	t.Parallel()
+	o := obs("r1", hashA, t0, "Bash(make lint)", bearer)
+	o.Machine = Layer{Deny: []string{bearer}}
+	c, ok := o.Clean()
+	if !ok || !slices.Equal(c.Dropped, []string{"Bash(make lint)", bearer}) || !slices.Equal(c.Machine.Deny, []string{bearer}) {
+		t.Fatalf("clean = %+v", c)
+	}
+	if _, err := NewApproval("p1", "acme/app", ClaudeSettings, hashA, []string{bearer}); err == nil {
+		t.Error("a masked line can be approved")
+	}
+	a := Approval{ProjectID: "p1", Repository: "acme/app", Path: ClaudeSettings, SHA256: hashA, Allow: []string{bearer}}
+	if err := a.Offered([]Observation{c}); !errors.Is(err, ErrNotDropped) {
+		t.Errorf("masked line offered: %v", err)
+	}
+	repos, _ := View([]Observation{c}, nil)
+	if d := repos[0].Dropped; len(d) != 2 || !d[0].Secret || d[1].Secret { // sorted: "Bash(cu…" first
+		t.Errorf("dropped = %+v", d)
+	}
+}
+
+// Review (KIN-425): only the newest observation of the repository offers lines, not the union over runners.
+func TestOnlyTheNewestObservationOffersLines(t *testing.T) {
+	t.Parallel()
+	seen := []Observation{obs("r1", hashA, t0, "Bash(curl:*)"), obs("r2", hashA, t0.Add(time.Minute), "Bash(make lint)")}
+	a, _ := NewApproval("p1", "acme/app", ClaudeSettings, hashA, []string{"Bash(curl:*)"})
+	if err := a.Offered(seen); !errors.Is(err, ErrNotDropped) {
+		t.Errorf("a line only an older observation reported: %v", err)
+	}
+	b, _ := NewApproval("p1", "acme/app", ClaudeSettings, hashA, []string{"Bash(make lint)"})
+	if err := b.Offered(seen); err != nil {
+		t.Errorf("newest line: %v", err)
+	}
+	older := append(seen, obs("r3", hashB, t0.Add(2*time.Minute), "Bash(make lint)"))
+	if err := b.Offered(older); !errors.Is(err, ErrStaleHash) {
+		t.Errorf("hash of an older observation: %v", err)
+	}
+	repos, _ := View(seen, nil)
+	if d := repos[0].Dropped; len(d) != 1 || d[0].Line != "Bash(make lint)" {
+		t.Errorf("view offers %+v", d)
 	}
 }

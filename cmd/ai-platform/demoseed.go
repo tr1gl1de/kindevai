@@ -1331,7 +1331,7 @@ func demoAgentSettings() *protocol.AgentSettings {
 		Repo: protocol.SettingsLayer{Allow: []string{"Bash(go test:*)", "Bash(make lint)", "WebFetch(domain:pkg.go.dev)"},
 			Deny: []string{"Bash(rm -rf:*)", "Read(./secrets/**)"}, Ask: []string{"Bash(git push:*)"}, CodexNetwork: &off},
 		Machine: protocol.SettingsLayer{Allow: []string{"Bash(go test:*)", "Read"}, Deny: []string{"Bash(sudo:*)"}},
-		Dropped: []string{"Bash(make lint)", "WebFetch(domain:pkg.go.dev)"},
+		Dropped: []string{"Bash(make lint)", "WebFetch(domain:pkg.go.dev)"}, Mode: "safe",
 	}
 }
 

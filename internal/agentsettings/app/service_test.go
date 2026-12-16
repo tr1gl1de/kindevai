@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/agentsettings/domain"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 )
 
 type fakeStore struct {
@@ -184,5 +186,39 @@ func TestStaleApprovalIsIgnored(t *testing.T) {
 	if err := s.Approve(ctx, owner, "p1", ApproveRequest{Repository: "acme/app", Path: domain.ClaudeSettings,
 		SHA256: strings.Repeat("c", 64), Allow: req.Allow}); !errors.Is(err, domain.ErrStaleHash) {
 		t.Errorf("unknown hash: %v", err)
+	}
+}
+
+// Review (KIN-425): the Control Plane masks secrets in every reported line itself (whatever runner sent it), so neither
+// the stored observation nor the view holds one; a masked repository line is shown but cannot be approved.
+func TestObserveMasksSecretsInEveryLine(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, st, _, _ := newService()
+	raw := "Bash(curl -H 'Authorization: Bearer abcdef0123456789abcdef0123456789':*)"
+	o := report("r1", hashA, raw, "Bash(make lint)")
+	o.Repo = domain.Layer{Allow: []string{raw}, Deny: []string{"Bash(export TOKEN=fake-test-value-not-a-credential-0001)"}}
+	o.Machine = domain.Layer{Allow: []string{raw}, Ask: []string{raw}}
+	if err := s.Observe(ctx, o); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(st.obs); strings.Contains(string(b), "abcdef0123456789") || strings.Contains(string(b), "fake-test-value") {
+		t.Fatalf("a secret was kept: %s", b)
+	}
+	v, err := s.View(ctx, owner, "p1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := v.Repositories[0]
+	if len(r.Dropped) != 2 || !r.Dropped[0].Secret || len(v.Runners[0].Machine.Allow) != 1 || !domain.Masked(v.Runners[0].Machine.Allow[0]) ||
+		len(r.Repo.Deny) != 1 || !domain.Masked(r.Repo.Deny[0]) {
+		t.Fatalf("view %+v %+v", r, v.Runners)
+	}
+	if err := s.Approve(ctx, owner, "p1", ApproveRequest{Repository: "acme/app", Path: domain.ClaudeSettings, SHA256: hashA,
+		Allow: []string{r.Dropped[0].Line}}); err == nil {
+		t.Error("a masked line was approved")
+	}
+	if redact.Placeholder != domain.Redacted {
+		t.Errorf("the domain's mark %q is not the redaction's %q", domain.Redacted, redact.Placeholder)
 	}
 }

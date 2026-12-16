@@ -24,7 +24,7 @@ func TestObservationsAndApprovalsRoundTrip(t *testing.T) {
 	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
 	o := domain.Observation{ProjectID: "p1", Repository: "acme/app", RunnerID: "r1", SeenAt: at,
 		Files: []domain.File{{Path: domain.ClaudeSettings, SHA256: h}}, Repo: domain.Layer{Deny: []string{"Bash(rm:*)"}, CodexNetwork: &off},
-		Machine: domain.Layer{Allow: []string{"Read"}}, Dropped: []string{"Bash(make lint)"}, More: 2}
+		Machine: domain.Layer{Allow: []string{"Read"}}, Dropped: []string{"Bash(make lint)"}, More: 2, Mode: "read-only"}
 	if err := r.SaveObservation(ctx, o); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestObservationsAndApprovalsRoundTrip(t *testing.T) {
 	}
 	got, err := r.Observations(ctx, "p1", 10)
 	if err != nil || len(got) != 2 || got[0].RunnerID != "r2" || !slices.Equal(got[1].Dropped, []string{"Bash(x)"}) ||
-		got[1].Files[0].SHA256 != h || *got[1].Repo.CodexNetwork || got[1].More != 2 || !got[1].SeenAt.Equal(at) {
+		got[1].Files[0].SHA256 != h || *got[1].Repo.CodexNetwork || got[1].More != 2 || got[1].Mode != "read-only" || !got[1].SeenAt.Equal(at) {
 		t.Fatalf("observations %+v, %v", got, err)
 	}
 

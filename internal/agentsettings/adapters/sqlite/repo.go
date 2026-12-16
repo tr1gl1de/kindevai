@@ -40,6 +40,7 @@ type report struct {
 	Dropped  []string `json:"dropped,omitempty"`
 	Approved []string `json:"approved,omitempty"`
 	More     int      `json:"more,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
 }
 
 func toLayer(l domain.Layer) layer   { return layer(l) }
@@ -51,7 +52,8 @@ const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
 // SaveObservation replaces the newest observation of the project, repository and runner; a project that is gone is
 // ignored (its attempts may still report).
 func (r *Repository) SaveObservation(ctx context.Context, o domain.Observation) error {
-	rep := report{Repo: toLayer(o.Repo), Machine: toLayer(o.Machine), Dropped: o.Dropped, Approved: o.Approved, More: o.More}
+	rep := report{Repo: toLayer(o.Repo), Machine: toLayer(o.Machine), Dropped: o.Dropped, Approved: o.Approved, More: o.More,
+		Mode: o.Mode}
 	for _, f := range o.Files {
 		rep.Files = append(rep.Files, file(f))
 	}
@@ -94,6 +96,7 @@ func (r *Repository) Observations(ctx context.Context, projectID string, limit i
 			return nil, fmt.Errorf("decoding agent settings seen: %w", err)
 		}
 		o.Repo, o.Machine, o.Dropped, o.Approved, o.More = fromLayer(rep.Repo), fromLayer(rep.Machine), rep.Dropped, rep.Approved, rep.More
+		o.Mode = rep.Mode
 		for _, f := range rep.Files {
 			o.Files = append(o.Files, domain.File(f))
 		}

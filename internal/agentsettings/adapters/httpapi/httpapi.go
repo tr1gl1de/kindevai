@@ -69,6 +69,7 @@ type RunnerRef struct {
 type DroppedLine struct {
 	Line     string      `json:"line"`
 	Approved bool        `json:"approved"`
+	Secret   bool        `json:"secret"` // masked for a secret: shown, cannot be approved
 	Runners  []RunnerRef `json:"runners"`
 }
 
@@ -90,7 +91,9 @@ type Repository struct {
 	Dropped    []DroppedLine `json:"dropped"`
 	Approval   *ApprovalView `json:"approval"`
 	More       int           `json:"more"`
-	SeenAt     time.Time     `json:"seenAt"`
+	// Mode is the permission mode of the newest run (safe, read-only, bypass; "" unknown): approvals apply only in safe.
+	Mode   string    `json:"mode"`
+	SeenAt time.Time `json:"seenAt"`
 }
 
 // Runner is a runner's machine layer.
@@ -143,12 +146,12 @@ func view(v app.View) View {
 	out := View{CanApprove: v.CanApprove, Repositories: []Repository{}, Runners: []Runner{}}
 	for _, r := range v.Repositories {
 		x := Repository{Repository: r.Repository, Files: []File{}, Repo: layer(r.Repo), Dropped: []DroppedLine{}, More: r.More,
-			SeenAt: r.SeenAt}
+			Mode: r.Mode, SeenAt: r.SeenAt}
 		for _, f := range r.Files {
 			x.Files = append(x.Files, File(f))
 		}
 		for _, d := range r.Dropped {
-			l := DroppedLine{Line: d.Line, Approved: d.Approved, Runners: []RunnerRef{}}
+			l := DroppedLine{Line: d.Line, Approved: d.Approved, Secret: d.Secret, Runners: []RunnerRef{}}
 			for _, id := range d.Runners {
 				l.Runners = append(l.Runners, ref(id))
 			}

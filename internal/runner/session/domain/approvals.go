@@ -78,11 +78,17 @@ type SettingsReport struct {
 	Dropped   []string         `json:"dropped,omitempty"`
 	Approved  []string         `json:"approved,omitempty"`
 	More      int              `json:"more,omitempty"`
+	// Mode is the permission mode the CLI ran in: allow lines (and so approvals) apply only in safe mode, and only to
+	// Claude; elsewhere an approved line is reported as dropped.
+	Mode Permissions `json:"mode,omitempty"`
 }
 
-// NewSettingsReport builds the report of rules (EffectiveRules of repo and machine).
-func NewSettingsReport(repo RepoRules, machine MachineRules, rules AgentRules) SettingsReport {
-	r := SettingsReport{RepoFiles: slices.Clone(repo.Files)}
+// NewSettingsReport builds the report of rules (EffectiveRules of repo and machine) for a run of agent in mode p.
+func NewSettingsReport(repo RepoRules, machine MachineRules, rules AgentRules, agent string, p Permissions) SettingsReport {
+	r := SettingsReport{RepoFiles: slices.Clone(repo.Files), Mode: p}
+	if agent != AgentClaude || p != PermissionsSafe { // no allow line reaches the CLI (Claude.Args, Codex): none applied
+		rules.Dropped, rules.Approved = append(slices.Clone(rules.Dropped), rules.Approved...), nil
+	}
 	budget := MaxReportBytes
 	take := func(lines []string) []string {
 		var out []string
@@ -107,7 +113,9 @@ func NewSettingsReport(repo RepoRules, machine MachineRules, rules AgentRules) S
 
 // Empty reports whether there is nothing to report.
 func (r SettingsReport) Empty() bool {
-	b, _ := json.Marshal(r)
+	x := r
+	x.Mode = ""
+	b, _ := json.Marshal(x)
 	e, _ := json.Marshal(SettingsReport{})
 	return string(b) == string(e)
 }

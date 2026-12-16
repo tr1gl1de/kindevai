@@ -182,3 +182,41 @@ func TestDiscussionAPIRequestKey(t *testing.T) {
 		t.Fatalf("a key past its window still replays: %+v", again)
 	}
 }
+
+// KIN-459 AC1: the author or a manager stops a waiting answer: the message ends CANCELLED, the turn is no longer in
+// flight and a new message may follow; others are refused, a settled message cannot be stopped.
+func TestDiscussionAPICancel(t *testing.T) {
+	t.Parallel()
+	do, id, _, _ := discussionServer(t)
+	base := "/api/tasks/" + id + "/discussion"
+	var m, got MessageView
+	if c := do("admin", "POST", base+"/messages", `{"text":"Why L2?"}`, &m); c != http.StatusAccepted {
+		t.Fatalf("post %d", c)
+	}
+	cancel := base + "/messages/" + m.ID + "/cancel"
+	for user, want := range map[string]int{"member": http.StatusForbidden, "viewer": http.StatusForbidden, "outsider": http.StatusNotFound} {
+		if c := do(user, "POST", cancel, "", nil); c != want {
+			t.Fatalf("%s cancel %d, want %d", user, c, want)
+		}
+	}
+	if c := do("owner", "POST", base+"/messages/nope/cancel", "", nil); c != http.StatusNotFound {
+		t.Fatalf("unknown message %d", c)
+	}
+	if c := do("owner", "POST", cancel, "", &got); c != http.StatusOK || got.Status != "CANCELLED" { // a manager
+		t.Fatalf("manager cancel %d %+v", c, got)
+	}
+	if c := do("admin", "POST", cancel, "", nil); c != http.StatusConflict {
+		t.Fatalf("cancelled twice %d", c)
+	}
+	var th ThreadView
+	if c := do("owner", "GET", base, "", &th); c != http.StatusOK || th.InFlight || th.Messages[0].Status != "CANCELLED" {
+		t.Fatalf("thread %d %+v", c, th)
+	}
+	// The author stops their own next message.
+	if c := do("admin", "POST", base+"/messages", `{"text":"again"}`, &m); c != http.StatusAccepted {
+		t.Fatalf("post again %d", c)
+	}
+	if c := do("admin", "POST", base+"/messages/"+m.ID+"/cancel", "", &got); c != http.StatusOK || got.Status != "CANCELLED" {
+		t.Fatalf("author cancel %d %+v", c, got)
+	}
+}

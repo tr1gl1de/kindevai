@@ -108,6 +108,12 @@ export const useRetryMessage = (taskId: string) =>
     api<DiscussionMessage>("POST", `${path(taskId)}/messages/${encodeURIComponent(id)}/retry`, {}),
   );
 
+/** Stops a waiting or running answer (KIN-459): the message ends CANCELLED. */
+export const useCancelMessage = (taskId: string) =>
+  useThreadAction(taskId, (id: string) =>
+    api<DiscussionMessage>("POST", `${path(taskId)}/messages/${encodeURIComponent(id)}/cancel`, {}),
+  );
+
 export function useDiscussionLimits() {
   return useQuery({
     queryKey: keys.limits,

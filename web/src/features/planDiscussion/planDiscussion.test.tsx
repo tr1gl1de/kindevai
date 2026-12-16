@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AgentSettings,
   Approval,
@@ -297,6 +297,23 @@ describe("plan discussion on the task page", () => {
     await renderApp("/tasks/t1");
     expect(await screen.findByText("thinking now")).toBeInTheDocument();
     expect(asked[0]).toBe("planner_r1/3");
+  });
+
+  it("offers Stop instead of Send while a question waits and cancels it (KIN-459)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    let cancelled = "";
+    const busy = thread({ inFlight: true, used: 1, messages: [msg({ id: "m9", status: "PENDING" })] });
+    taskPage(busy);
+    server.use(http.post("/api/tasks/t1/discussion/messages/:id/cancel", ({ params }) => {
+      cancelled = params.id as string;
+      return json({ ...busy.messages[0], status: "CANCELLED" });
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    await user.click(stop);
+    await vi.waitFor(() => expect(cancelled).toBe("m9"));
   });
 
   it("keeps the thread and the draft when a background poll fails", async () => {

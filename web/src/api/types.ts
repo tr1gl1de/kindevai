@@ -1783,7 +1783,7 @@ export interface ProjectAgentSettings {
 
 /* Plan discussion with the AI (KIN-43 API, KIN-44 UI). Message texts are untrusted: render them as text. */
 export type DiscussionRole = "user" | "assistant" | "system";
-export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED";
+export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED" | "CANCELLED";
 export type DiscussionNotice =
   | "revision_created"
   | "plan_rejected"

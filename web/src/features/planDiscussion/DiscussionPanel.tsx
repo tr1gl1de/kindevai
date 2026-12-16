@@ -593,12 +593,10 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
         } : undefined}
         sendEmpty
         quiet // KIN-277: the page's one main button is its next step (or the decision)
-        hint={
-          <>
-            <span className={`discussion-counter${count > max ? " over" : ""}`}>{t("planDiscussion.counter", { n: count, max })}</span>{" "}
-            {t("planDiscussion.composerHint")}
-          </>
-        }
+        placeholder={t("planDiscussion.composerPlaceholder")}
+        counter={t("planDiscussion.counter", { n: count, max })}
+        over={count > max}
+        hint={t("planDiscussion.composerHint")}
         attachments={th.attachmentLimits ? {
           onFiles: att.add,
           hint: filesHint(t, th.attachmentLimits, i18n.language),

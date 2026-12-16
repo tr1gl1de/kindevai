@@ -176,7 +176,7 @@ function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
   return (
     <>
       <FormAlert message={failed} />
-      <Composer ref={box} label={t("workbench.noteLabel")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
+      <Composer ref={box} label={t("workbench.noteLabel")} placeholder={t("workbench.notePlaceholder")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
         onSend={send} sending={post.isPending} sendEmpty quiet />
     </>
   );

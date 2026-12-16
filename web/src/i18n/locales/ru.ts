@@ -1120,6 +1120,7 @@ export const ru: Messages = {
     noteReading: "Передано агенту вместе с шагом «{{step}}»: он прочтёт его, как только начнёт.",
     noteRead: "Агент прочёл: шаг «{{step}}», попытка {{n}}.",
     noteLabel: "Сообщение агенту",
+    notePlaceholder: "Напишите заметку для агента",
     noteHint: "Не больше {{max}} знаков. Агент прочтёт его в начале следующей попытки; сразу он не ответит.",
     noteEmpty: "Напишите сообщение.",
     noteTooLong: "Сообщение длиннее {{max}} знаков.",
@@ -4615,6 +4616,7 @@ export const ru: Messages = {
     diffLink: "Изменения с ревизии {{n}}",
     planLink: "Открыть ревизию {{n}}",
     composerLabel: "Сообщение для ИИ",
+    composerPlaceholder: "Напишите сообщение для ИИ",
     composerHint: "Enter — отправить, Shift+Enter — новая строка. ИИ видит текущую ревизию плана и это обсуждение.",
     counter: "{{n}} / {{max}}",
     required: "Сначала напишите сообщение или прикрепите файл.",
@@ -5957,6 +5959,7 @@ export const ru: Messages = {
     },
   },
   chat: {
+    overLimit: "Превышен лимит",
     code: "Код",
     copyCode: "Копировать код",
     copyMessage: "Копировать сообщение",

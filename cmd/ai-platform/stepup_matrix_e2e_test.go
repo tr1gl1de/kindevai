@@ -264,7 +264,7 @@ func TestStepUpBypassMatrixEndToEnd(t *testing.T) {
 	testExists := func(ref string) bool {
 		dir, name, _ := strings.Cut(ref, " ")
 		if tests[dir] == nil {
-			tests[dir] = testNames(t, filepath.Join("..", "..", dir))
+			tests[dir] = testNames(t, filepath.Join(repoRoot(t), filepath.FromSlash(dir)))
 		}
 		return tests[dir][name]
 	}
@@ -289,7 +289,13 @@ func TestStepUpBypassMatrixEndToEnd(t *testing.T) {
 		}
 	}
 
-	// The maintenance case runs last: maintenance mode pauses every other change.
+	// Order matters, because the cases share one server and a setup hook changes its state for the rest of the run:
+	// the cases run sorted by key, so a "#variant" runs right after its base case (the base sees the state before the
+	// variant's setup, e.g. "runner-checks/{id}" is refused before "#unskip" sets the skip with a grant), and the
+	// maintenance case runs last because switching maintenance on pauses every other change. A setup hook may use a
+	// grant (must confirms and retries); the case's own request is still sent without one. Only a dangerous grant, which
+	// the setup's request uses up, so none is left over: a sensitive grant would stay reusable for 5 minutes and
+	// cover the later cases of its family.
 	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(cases)), func(k string) bool { return k == stepUpMaintenanceRoute })
 	for _, key := range append(keys, stepUpMaintenanceRoute) {
 		c := cases[key]
@@ -326,6 +332,25 @@ func TestStepUpBypassMatrixEndToEnd(t *testing.T) {
 		case !testExists(ref):
 			t.Errorf("step-up action %q: test %s does not exist", action, ref)
 		}
+	}
+}
+
+// repoRoot is the module root (the directory with go.mod), found upwards from the test's working directory.
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found above the working directory")
+		}
+		dir = parent
 	}
 }
 

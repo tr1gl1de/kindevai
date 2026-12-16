@@ -23,16 +23,23 @@ const KindReviewRevoked = "audit.review_revoked"
 const ScopeReviewRevokeAll = "review:revoke_all"
 
 // RevokeOneScope is the step-up scope of revoking ref alone: the scope its own endpoint asks for (KIN-441/451), so
-// the review is no way around that step-up (KIN-445); "" for a share link, whose own revocation needs none.
+// the review is no way around that step-up (KIN-445); "" for a share link, whose own revocation needs none. A type
+// not listed here fails closed: it asks for ScopeReviewRevokeAll.
 func RevokeOneScope(ref domain.ReviewRef) string {
-	action := map[domain.ReviewType]string{
-		domain.ReviewAccount:         "user_disable",
-		domain.ReviewInvitation:      "invitation_revoke",
-		domain.ReviewEnrollmentToken: "enrollment_token_revoke",
-		domain.ReviewRunner:          "runner_revoke",
-	}[ref.Type]
-	if action == "" {
+	var action string
+	switch ref.Type {
+	case domain.ReviewShareLink:
 		return ""
+	case domain.ReviewAccount:
+		action = "user_disable"
+	case domain.ReviewInvitation:
+		action = "invitation_revoke"
+	case domain.ReviewEnrollmentToken:
+		action = "enrollment_token_revoke"
+	case domain.ReviewRunner:
+		action = "runner_revoke"
+	default:
+		return ScopeReviewRevokeAll
 	}
 	return action + ":" + stepupscope.Target(ref.ID)
 }

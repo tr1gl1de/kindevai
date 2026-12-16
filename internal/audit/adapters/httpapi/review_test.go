@@ -58,8 +58,11 @@ func reviewSetup(t *testing.T) (http.Handler, *accounts) {
 		}
 	}
 	acc := &accounts{active: map[string]bool{"u2": true, "u3": true}}
-	rs := &app.ReviewService{Audit: svc, Targets: map[domain.ReviewType]app.ReviewTarget{domain.ReviewAccount: acc},
-		Now: func() time.Time { return t0.Add(24 * time.Hour) }}
+	targets := map[domain.ReviewType]app.ReviewTarget{}
+	for _, typ := range domain.ReviewTypes { // one fake serves every type (KIN-445: the step-up of each type)
+		targets[typ] = acc
+	}
+	rs := &app.ReviewService{Audit: svc, Targets: targets, Now: func() time.Time { return t0.Add(24 * time.Hour) }}
 	stepUp := func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Test-StepUp") != scope(r) {

@@ -5,6 +5,26 @@ import { Icon } from "./Icon";
 import { attachmentIcon, stopIcon, submitIcon } from "./icons";
 import { Input, TextArea } from "./Input";
 
+/** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
+function fit(el: HTMLTextAreaElement | null) {
+  if (!el) return;
+  el.style.height = "auto";
+  el.style.height = `${el.scrollHeight + Math.max(0, el.offsetHeight - el.clientHeight)}px`;
+}
+
+/** The share of the screen the composer may rise by: a keyboard never takes more. */
+const MAX_INSET = 0.5;
+
+/**
+ * How far the on-screen keyboard covers the bottom of the page, in CSS px. Nothing while the page is pinch-zoomed: the
+ * visual viewport is then smaller because of the zoom, not of a keyboard.
+ */
+function keyboardInset(viewport: VisualViewport): number {
+  if ((viewport.scale ?? 1) > 1.01) return 0;
+  const inset = window.innerHeight - viewport.height - viewport.offsetTop;
+  return Math.round(Math.min(Math.max(0, inset), window.innerHeight * MAX_INSET));
+}
+
 /** Files offered to the screen, which checks its limits and lists them (`children`, above the text). */
 export interface ComposerAttachments {
   onFiles: (files: File[]) => void;
@@ -43,28 +63,45 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
 
   // On every change of the text, the screen's too (cleared after sending, a question put back to edit).
   useLayoutEffect(() => {
-    const el = area.current;
-    if (!el) return;
-    el.style.height = "auto";
-    // The borders too: the box is border-box (forms.css).
-    el.style.height = `${el.scrollHeight + Math.max(0, el.offsetHeight - el.clientHeight)}px`;
+    fit(area.current);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `value` is what changes the height
   }, [value]);
+
+  // A narrower column wraps the same text into more lines: measure again when the width changes (not the height we set).
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    let width = -1;
+    const observer = new ResizeObserver(([entry]) => {
+      const now = entry?.contentRect.width ?? -1;
+      if (now === width) return;
+      width = now;
+      fit(el);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const viewport = window.visualViewport;
     const el = frame.current;
     if (!viewport || !el) return;
-    const place = () => {
-      const inset = Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop));
-      el.style.setProperty("--keyboard-inset", `${inset}px`);
+    const place = () => el.style.setProperty("--keyboard-inset", `${keyboardInset(viewport)}px`);
+    // Resize and scroll come in bursts while the keyboard slides: one update a frame.
+    let pending = 0;
+    const later = () => {
+      if (!pending) pending = requestAnimationFrame(() => {
+        pending = 0;
+        place();
+      });
     };
     place();
-    viewport.addEventListener("resize", place);
-    viewport.addEventListener("scroll", place);
+    viewport.addEventListener("resize", later);
+    viewport.addEventListener("scroll", later);
     return () => {
-      viewport.removeEventListener("resize", place);
-      viewport.removeEventListener("scroll", place);
+      cancelAnimationFrame(pending);
+      viewport.removeEventListener("resize", later);
+      viewport.removeEventListener("scroll", later);
     };
   }, []);
 
@@ -81,7 +118,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
     send();
   };
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = attachments ? [...(e.clipboardData?.files ?? [])] : [];
+    // Excel and Word put a picture of the text beside it: text, when there is any, is what was meant.
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const files = attachments && !text ? [...(e.clipboardData?.files ?? [])] : [];
     if (!files.length) return;
     e.preventDefault();
     attachments!.onFiles(files);
@@ -109,7 +148,11 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         e.preventDefault();
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={(e) => {
+        // Moving onto the composer's own parts is not leaving it.
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setOver(false);
+      }}
       onDrop={onDrop}
     >
       <label htmlFor={id} className="visually-hidden">{label}</label>

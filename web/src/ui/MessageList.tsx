@@ -24,8 +24,10 @@ export interface ChatMessage {
 
 /** Closer to the end than this, the list follows what is added. */
 const NEAR_PX = 48;
-/** How much of a finished answer is read out: the rest is in the list. */
-const READ_CHARS = 300;
+/** How much of a finished answer is read out: its first sentence, at most this long; the rest is in the list. */
+const READ_CHARS = 100;
+/** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
+const SAY_MS = 100;
 
 /** Scrolls a list to its newest message. */
 function end(el: HTMLElement | null) {
@@ -35,7 +37,9 @@ function end(el: HTMLElement | null) {
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
 function plain(text: string): string {
   const words = text.replace(/```[^\n]*\n?/g, " ").replace(/[*_`~#>|]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
-  return words.length > READ_CHARS ? `${words.slice(0, READ_CHARS)}…` : words;
+  const sentence = /^.+?[.!?](?=\s|$)/.exec(words)?.[0];
+  if (sentence && sentence.length <= READ_CHARS) return sentence;
+  return words.length > READ_CHARS ? `${words.slice(0, READ_CHARS).trimEnd()}…` : words;
 }
 
 /**
@@ -43,7 +47,8 @@ function plain(text: string): string {
  * plain full-width text without a card. It keeps the newest message in view while the reader is at the end, and stays
  * where the reader scrolled to otherwise, offering "Jump to latest"; sending always goes to the end.
  * Accessibility (APG, WCAG 4.1.3): a `log` that a keyboard can scroll; it is not read out by itself (aria-live off), as
- * every streamed word would be: a polite status says once that the agent answers and then reads the finished answer.
+ * every streamed word would be: a polite status says once that the agent answers and then reads the finished answer's
+ * first sentence (a retry is announced again, the same words included).
  * The focus never moves unless the person presses "Jump to latest", which leaves it on the list.
  * The height comes from the screen: the list fills its column and scrolls inside it.
  */
@@ -56,6 +61,8 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
   const [away, setAway] = useState(false);
   const [said, setSaid] = useState("");
   const seen = useRef<Map<string, boolean> | null>(null);
+  const sayLater = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const known = useRef<Set<string> | null>(null);
 
   const toEnd = () => end(log.current);
@@ -89,11 +96,17 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
     const now = new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, !!m.streaming] as const));
     seen.current = now;
     if (!before) return; // what was there when the list opened is not news
+    const say = (text: string) => {
+      setSaid("");
+      window.clearTimeout(sayLater.current);
+      sayLater.current = window.setTimeout(() => setSaid(text), SAY_MS);
+    };
     for (const m of messages) {
       if (m.author !== "agent") continue;
       const was = before.get(m.id);
-      if (m.streaming && was === undefined) setSaid(t("chat.answering"));
-      else if (!m.streaming && was !== false) setSaid(t("chat.answered", { text: plain(m.text) }));
+      // A retried answer streams again under its own id.
+      if (m.streaming && was !== true) say(t("chat.answering"));
+      else if (!m.streaming && was !== false) say(t("chat.answered", { text: plain(m.text) }));
     }
   }, [messages, t]);
 

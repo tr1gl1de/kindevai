@@ -142,6 +142,10 @@
   border-bottom: 1px solid var(--border);
 }
 .code-block-language {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);

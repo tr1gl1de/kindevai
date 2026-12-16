@@ -34,12 +34,16 @@ const link: Components["a"] = ({ href, children }) => {
 };
 const image: Components["img"] = ({ alt }) => (alt ? <span>{alt}</span> : null);
 
-/** The language of a fenced block (```json → "json"). */
+/** What a language's name may be: anything else (long, markup, spaces) is shown as plain code. */
+const LANGUAGE = /^[a-z0-9+#._-]{1,24}$/;
+
+/** The language of a fenced block (```json → "json"); "" when there is none or it is no plain name. */
 function languageOf(node: unknown): string {
   const code = (node as { children?: { properties?: { className?: unknown } }[] } | undefined)?.children?.[0];
   const classes = code?.properties?.className;
   const lang = Array.isArray(classes) ? classes.map(String).find((c) => c.startsWith("language-")) : undefined;
-  return lang ? lang.slice("language-".length).toLowerCase() : "";
+  const name = lang ? lang.slice("language-".length).toLowerCase() : "";
+  return LANGUAGE.test(name) ? name : "";
 }
 
 /** The plain text of a fenced block, as it is copied: without the newline that closes the fence. */
@@ -69,7 +73,7 @@ function blockComponents(fold?: Record<string, string>): Components {
     ),
     pre: ({ node, children }) => {
       const language = languageOf(node);
-      const label = fold?.[language];
+      const label = fold && language && Object.hasOwn(fold, language) ? fold[language] : undefined;
       // KIN-429: the language over the block and a button that copies it; a fold wraps the whole block, head included.
       const pre = <CodeBlock language={language} code={textOf(node).replace(/\n$/, "")}>{children}</CodeBlock>;
       return label ? (

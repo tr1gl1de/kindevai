@@ -1,6 +1,6 @@
 // KIN-429: the shared chat building blocks — the composer, the list of messages, a code block, folded activity and the
 // actions of a message. What a real browser must show (keyboard, scrolling, the phone's keyboard) is in e2e/chat.e2e.ts.
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { I18nextProvider } from "react-i18next";
@@ -51,6 +51,22 @@ describe("CodeBlock in Markdown", () => {
     const fold = screen.getByText("Plan as JSON").closest("details") as HTMLElement;
     expect(fold).not.toHaveAttribute("open");
     expect(within(fold).getByRole("button", { name: "Copy code", hidden: true })).toBeInTheDocument();
+  });
+
+  it("names only plain languages: a long or hostile one is plain code", async () => {
+    const long = "a".repeat(40);
+    await renderWithI18n(<Markdown text={["```c++", "x", "```", "", "```" + long, "y", "```", "", "```<img/src=x>", "z", "```"].join("\n")} />);
+    const label = (code: string) => within(screen.getByText(code).closest(".code-block") as HTMLElement).getByText(/./, { selector: ".code-block-language" });
+    expect(label("x")).toHaveTextContent("c++");
+    expect(label("y")).toHaveTextContent("Code");
+    expect(label("z")).toHaveTextContent("Code");
+  });
+
+  it("folds only the languages it was given, never one named after an object's own keys", async () => {
+    const { container } = await renderWithI18n(<Markdown text={"```constructor\na\n```\n\n```__proto__\nb\n```\n\n```json\n{}\n```"} fold={{ json: "Plan as JSON" }} />);
+    expect(container.querySelectorAll("details")).toHaveLength(1);
+    expect(screen.getByText("a").closest("details")).toBeNull();
+    expect(screen.getByText("b").closest("details")).toBeNull();
   });
 });
 
@@ -138,7 +154,64 @@ describe("Composer", () => {
       viewport.height = 460;
       viewport.dispatchEvent(new Event("resize"));
     });
+    await act(() => new Promise(requestAnimationFrame));
     expect(composer.style.getPropertyValue("--keyboard-inset")).toBe(`${window.innerHeight - 460}px`);
+  });
+
+  it("stays where it is when the page is pinch-zoomed, and never rises past half the screen", async () => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
+    vi.stubGlobal("visualViewport", viewport);
+    await renderWithI18n(<Box />);
+    const composer = screen.getByRole("textbox", { name: "Message" }).closest(".composer") as HTMLElement;
+    const inset = async (change: Partial<typeof viewport>) => {
+      Object.assign(viewport, change);
+      viewport.dispatchEvent(new Event("resize"));
+      viewport.dispatchEvent(new Event("scroll"));
+      await act(() => new Promise(requestAnimationFrame));
+      return composer.style.getPropertyValue("--keyboard-inset");
+    };
+    expect(await inset({ height: window.innerHeight / 2, scale: 2 })).toBe("0px");
+    expect(await inset({ height: 10, scale: 1 })).toBe(`${Math.round(window.innerHeight / 2)}px`);
+  });
+
+  it("pastes text, not the picture Excel or Word adds to it", async () => {
+    const onFiles = vi.fn<(files: File[]) => void>();
+    await renderWithI18n(<Box attachments={{ onFiles }} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    const event = fireEvent.paste(box, { clipboardData: { files: [file("table.png")], getData: (type: string) => (type === "text/plain" ? "a\tb" : "") } });
+    expect(event).toBe(true); // not prevented: the browser pastes the text
+    expect(onFiles).not.toHaveBeenCalled();
+  });
+
+  it("keeps the drop look while the files move over its own parts", async () => {
+    await renderWithI18n(<Box attachments={{ onFiles: () => {} }} />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    const composer = box.closest(".composer") as HTMLElement;
+    fireEvent.dragOver(composer, { dataTransfer: { types: ["Files"], files: [] } });
+    expect(composer).toHaveClass("drag-over");
+    // jsdom has no DragEvent, so its init would drop relatedTarget: a mouse event of the same type carries it.
+    const leave = (to: Element) => fireEvent(composer, new MouseEvent("dragleave", { bubbles: true, relatedTarget: to }));
+    leave(box);
+    expect(composer).toHaveClass("drag-over");
+    leave(document.body);
+    expect(composer).not.toHaveClass("drag-over");
+  });
+
+  it("measures its height again when its width changes", async () => {
+    const watched: ResizeObserverCallback[] = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        watched.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    });
+    await renderWithI18n(<Box initial="a long question" />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    layout(box, { scrollHeight: 96, clientHeight: 44 });
+    act(() => watched.forEach((cb) => cb([{ target: box, contentRect: { width: 200 } } as unknown as ResizeObserverEntry], {} as ResizeObserver)));
+    expect(box.style.height).toBe("96px");
   });
 
   it("reads in Russian", async () => {
@@ -216,13 +289,32 @@ describe("MessageList", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("");
     again(at("The", true));
-    expect(status).toHaveTextContent("The agent is answering…");
+    await waitFor(() => expect(status).toHaveTextContent("The agent is answering…"));
     again(at("The plan **keeps**", true));
     expect(status).toHaveTextContent("The agent is answering…");
     expect(within(screen.getByRole("log")).getAllByRole("article")[2]).toHaveAttribute("aria-busy", "true");
-    again(at("The plan **keeps** two steps.", false));
-    expect(status).toHaveTextContent("Answer ready: The plan keeps two steps.");
+    again(at("The plan **keeps** two steps. Both are in one pull request.", false));
+    await waitFor(() => expect(status).toHaveTextContent(/^Answer ready: The plan keeps two steps\.$/));
     expect(screen.getByRole("log")).toHaveAttribute("aria-live", "off");
+  });
+
+  it("announces a retried answer again, even with the same words, and keeps a long one short", async () => {
+    const at = (text: string, streaming: boolean): ChatMessage[] => [...talk, { id: "5", author: "agent", text, streaming }];
+    const { again } = await list(at("Same answer.", false));
+    const status = screen.getByRole("status");
+    again(at("", true));
+    await waitFor(() => expect(status).toHaveTextContent("The agent is answering…"));
+    again(at("Same answer.", false));
+    await waitFor(() => expect(status).toHaveTextContent("Answer ready: Same answer."));
+    again(at("", true));
+    await waitFor(() => expect(status).toHaveTextContent("The agent is answering…"));
+    again(at("Same answer.", false));
+    await waitFor(() => expect(status).toHaveTextContent("Answer ready: Same answer."));
+
+    again(at("", true));
+    again(at(`${"word ".repeat(60)}end`, false));
+    await waitFor(() => expect(status).toHaveTextContent(/^Answer ready: (word ){10,}.*…$/));
+    expect(status.textContent!.length).toBeLessThanOrEqual("Answer ready: ".length + 101);
   });
 });
 

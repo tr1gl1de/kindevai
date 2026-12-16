@@ -13,7 +13,7 @@ export function useSecurityReview(since: string | undefined) {
   });
 }
 
-/** Revokes items through their own contexts; more than one item needs a step-up (403 step_up_required). */
+/** Revokes items through their own contexts; a step-up is asked for (403 step_up_required) as on each item's own page, and for more than one item. */
 export function useReviewRevoke() {
   const qc = useQueryClient();
   return useMutation({

@@ -127,14 +127,14 @@ func TestReviewAPIListsItemsWithCreatorAndChanges(t *testing.T) {
 	}
 }
 
-func TestReviewAPIRevokeOneWithoutStepUpAndAllWithIt(t *testing.T) {
+func TestReviewAPIRevokeOneAndAllWithStepUp(t *testing.T) {
 	t.Parallel()
 	h, acc := reviewSetup(t)
 	one := map[string]any{"items": []map[string]string{{"type": "account", "id": "u2"}}}
 	if w := post(t, h, "alice", "", "/api/audit/review/revoke", one); w.Code != http.StatusForbidden {
 		t.Fatalf("non-Owner revoke = %d", w.Code)
 	}
-	w := post(t, h, "owner", "", "/api/audit/review/revoke", one)
+	w := post(t, h, "owner", "user_disable:u2", "/api/audit/review/revoke", one) // KIN-445: its own step-up
 	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"status":"revoked"`)) || acc.active["u2"] {
 		t.Fatalf("revoke one = %d %s", w.Code, w.Body)
 	}

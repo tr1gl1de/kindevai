@@ -298,7 +298,7 @@ describe("GitHub runner page", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Force stop kdv-build01-b?" });
     await user.click(within(dialog).getByRole("button", { name: "Force stop" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(step).toHaveAccessibleDescription(/Force stop GitHub runner kdv-build01-b/);
+    expect(step).toHaveAccessibleDescription(/Force-stopping a GitHub runner/);
     await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(posts).toBe(2));
@@ -412,7 +412,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await expectAccessible(container);
     await user.click(within(dialog).getByRole("button", { name: "Remove selected" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(step).toHaveAccessibleDescription(/Remove selected: 2 GitHub runners/);
+    expect(step).toHaveAccessibleDescription(/Changing several GitHub runners/);
     await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(bodies).toEqual([{ ids: ["g1", "g2"], op: "remove" }, { ids: ["g1", "g2"], op: "remove" }]));

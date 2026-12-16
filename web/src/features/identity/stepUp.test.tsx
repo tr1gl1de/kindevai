@@ -3,13 +3,11 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../api/client";
 import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderWithI18n } from "../../test/render";
 import { StepUpDialog } from "./StepUpDialog";
 import { keys } from "./api";
-import { stepUpRequired } from "./stepUp";
 
 const action = "Open a terminal on machine build-01";
 
@@ -242,13 +240,5 @@ describe("step-up dialog", () => {
     expect(screen.queryByRole("button", { name: /Confirm with/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalled();
-  });
-});
-
-describe("stepUpRequired", () => {
-  it("reads scope and methods from a 403 step_up_required error", () => {
-    const e = new ApiError(403, "step_up_required", undefined, "confirm", { error: "step_up_required", scope: "terminal:r1", methods: ["telegram"] });
-    expect(stepUpRequired(e)).toEqual({ scope: "terminal:r1", methods: ["telegram"] });
-    expect(stepUpRequired(new ApiError(403, "forbidden"))).toBeNull();
   });
 });

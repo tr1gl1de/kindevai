@@ -10,8 +10,6 @@ import { useFieldErrors } from "../../ui/form";
 import { AccountName } from "../identity/accountPassword";
 import { AuthLayout } from "../identity/AuthLayout";
 import { useMe } from "../identity/api";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { readTgAuthResult, takeTelegramWebIntent, useLinkTelegramWeb, useTelegramWebLogin } from "./api";
 
 /** Messages for the Telegram Login answers; anything else uses the generic error text. */
@@ -101,16 +99,14 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
   const passwordless = me.data?.hasPassword === false;
   const [password, setPassword] = useState("");
   const [formError, setFormError] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const { errors, show, clear, register } = useFieldErrors(fields);
 
   async function submit() {
     try {
       await link.mutateAsync({ tgAuthResult: result, password: passwordless ? "" : password });
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su && su.methods.length > 0) setStepUp(su);
-      else if (su) setFormError(t("telegramWeb.noStepUpMethod"));
+      // The shell asks for a step-up and sends the link again (KIN-442); it comes back only without a way to confirm.
+      if (isApiError(err, "step_up_required")) setFormError(t("telegramWeb.noStepUpMethod"));
       else if (isApiError(err, "invalid_credentials")) show({ password: t("telegramWeb.passwordWrong") });
       else setFormError(message(err));
     }
@@ -170,18 +166,6 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
             </div>
           </form>
         </>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("telegramWeb.linkAction")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void submit();
-          }}
-        />
       )}
     </AuthLayout>
   );

@@ -15,8 +15,6 @@ import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
@@ -225,7 +223,6 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   const [initial] = useState<Draft | null>(() => (repository === null ? toDraft(a.project) : own ? toDraft(own) : null));
   const [d, setD] = useState(initial);
   const [warning, setWarning] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   const next = {
@@ -247,9 +244,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       notify(t("autonomy.saved"));
       onDone();
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setWarning(false);
     }
@@ -304,18 +299,6 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           <Exposures a={a} />
         </ConfirmDialog>
       )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpSave")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void put();
-          }}
-        />
-      )}
     </>
   );
 }
@@ -357,7 +340,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
   const notify = useNotify();
   const pause = useSetPause(projectId);
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   async function set(paused: boolean) {
@@ -366,9 +348,7 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
       await pause.mutateAsync(paused);
       notify(t(paused ? "autonomy.paused" : "autonomy.resumed"));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(false);
     }
@@ -406,18 +386,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
           busy={pause.isPending}
           onConfirm={() => void set(false)}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpResume")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void set(false);
-          }}
         />
       )}
     </>

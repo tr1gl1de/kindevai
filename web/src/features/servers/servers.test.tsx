@@ -373,7 +373,7 @@ describe("add server via SSH", () => {
 
     // Step-up for provision:j1, then the install goes on.
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Install the Kindevai runner on 203\.0\.113\.10/);
+    expect(stepUp).toHaveAccessibleDescription(/Installing the runner on a machine over SSH/);
     await fill(user, within(stepUp).getByLabelText("Your password"), "owner-pass");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(confirms).toBe(2));

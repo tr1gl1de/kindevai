@@ -23,6 +23,8 @@ interface Props {
   action: string;
   /** Methods from the 403 answer; fetched when omitted. */
   methods?: StepUpMethod[];
+  /** "sensitive": the grant covers related actions for 5 minutes (KIN-440), and the text says so. */
+  tier?: string;
   onGranted: () => void;
   onCancel: () => void;
   /** Poll interval of a Telegram confirmation (tests shorten it). */
@@ -38,7 +40,7 @@ type TelegramState =
  * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
  * it is open; focus returns to the opener.
  */
-export function StepUpDialog({ scope, action, methods: given, onGranted, onCancel, pollMs = 2000 }: Props) {
+export function StepUpDialog({ scope, action, methods: given, tier, onGranted, onCancel, pollMs = 2000 }: Props) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const [methods, setMethods] = useState<StepUpMethod[] | null>(given ?? null);
@@ -181,7 +183,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
         </Button>
       }
     >
-      <p id={id}>{t("stepUp.intro", { action })}</p>
+      <p id={id}>{t(tier === "sensitive" ? "stepUp.introSensitive" : "stepUp.intro", { action })}</p>
       {error && <p role="alert">{error}</p>}
       {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
       {hasPasskey && (

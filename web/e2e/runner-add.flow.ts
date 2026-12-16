@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-266: "Add machine" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
 // this panel's address, the token copied from the dialog, the machine appearing, its approval, and online. The runner is
@@ -41,6 +42,7 @@ async function signIn(page: Page) {
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText());
 
 test("add a runner: copy the command, paste the token, approve, online", async ({ page, baseURL }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   await page.goto("/machines");
   await page.getByRole("button", { name: "Add machine" }).click();

@@ -542,3 +542,31 @@ describe("runner page layout (KIN-181)", () => {
     expect(within(access).getByRole("button", { name: "Revoke" })).toBeInTheDocument();
   });
 });
+
+describe("adding a machine with step-up (KIN-442)", () => {
+  it("creates the enrolment token after the step-up", async () => {
+    let posts = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/runners", () => json([])),
+      http.get("/api/runners/enrollment-tokens", () => json([])),
+      http.post("/api/runners/enrollment-tokens", () => {
+        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: "enrollment_token:create", tier: "dangerous", methods: ["password"] }, 403);
+        const tok: EnrollmentToken = { id: "t1", state: "pending", createdAt: "2026-11-24T10:00:00Z", expiresAt: "2026-11-24T10:10:00Z" };
+        return json({ enrollmentToken: tok, token: TOKEN, install: { server: "", version: "", ciWorkloads: false } }, 201);
+      }),
+      http.post("/api/auth/step-up", () => json({ status: "granted", scope: "enrollment_token:create", method: "password", expiresAt: "2026-11-24T10:05:00Z" })),
+    );
+    const { container } = await renderApp("/machines");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add machine" }));
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(stepUp).toHaveAccessibleDescription(/Creating a runner enrolment token/);
+    await expectAccessible(container);
+    await user.type(within(stepUp).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add machine" });
+    expect(await within(dialog).findByText(TOKEN)).toBeInTheDocument();
+    expect(posts).toBe(2);
+  });
+});

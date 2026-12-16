@@ -24,6 +24,8 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.not_local_tracker");
     case "too_many_issues": // KIN-296: the project's board takes no more cards
       return t("errors.too_many_issues");
+    case "step_up_required": // KIN-442: the shell prompts; this comes back only when the account has no way to confirm
+      return t("stepUp.noMethod");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)
       return validationMessage(t, e.detail) ?? t("errors.unknown");
     case "invitation_invalid":

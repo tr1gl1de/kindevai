@@ -5,6 +5,7 @@ import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
 import { FakeYouTrack } from "./support/youtrack";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-382: an issue of YouTrack goes the whole way from the panel's board: run, plan, approval, pull request, merge, and its
 // state and comments in YouTrack. Panel and runner are the real binaries with real git; YouTrack, GitHub and Claude Code are
@@ -71,6 +72,7 @@ interface Detail {
 }
 
 test("an issue of YouTrack from the board to the merge and back", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(300_000);
   const t = words("en");
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {

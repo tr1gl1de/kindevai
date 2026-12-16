@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-282, the epic's main scenario: from an empty panel to the pull request of the first task, only with what the guide
 // shows. Panel and runner are the real binaries; GitHub and Claude Code are fakes (support/firstRun.ts). EN confirms the
@@ -56,6 +57,7 @@ async function githubPages(page: Page) {
 
 for (const lang of ["en", "ru"] as const) {
   test(`from an empty panel to the first pull request: ${lang}`, async ({ page }) => {
+    await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
     test.setTimeout(240_000);
     const text = translate(lang);
     const t = (key: string, values: Record<string, string | number> = {}) => text(key).replace(/\{\{(\w+)\}\}/g, (_, name: string) => String(values[name]));

@@ -204,11 +204,13 @@
   }
 }
 
-/* KIN-431: compact density, set as data-density="compact" on the root or on one section. Only where a fine pointer
-   exists: a touch screen keeps 44 px targets (WCAG 2.5.8, ux.md); 32 px stays above the 24 px minimum. Smaller
-   headings, tighter padding and gaps; the page uses rows over tiles. */
-@media (pointer: fine) {
-  [data-density="compact"] {
+/* KIN-431: compact density, set as data-density="compact" on the root or on one section. Only where the device is a
+   mouse-and-keyboard one: hover, a fine pointer and no coarse pointer at all (a touch laptop is excluded), and never in
+   the Telegram Mini App (webapp.ts sets data-tg on the root), so 44 px touch targets stay where a finger may land. 32 px
+   is above the WCAG 2.5.8 minimum of 24 px. Smaller headings, tighter padding and gaps. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"],
+  :root:not([data-tg])[data-density="compact"] {
     --control-h: 32px;
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);

@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { parse, type AtRule } from "postcss";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it } from "vitest";
 import { LAYERS } from "../test/layers";
@@ -102,9 +103,35 @@ describe("gallery", () => {
     expect(root.dataset.density).toBeUndefined();
   });
 
-  it("defines compact density as tokens that keep touch targets", () => {
-    const css = readFileSync("src/styles/tokens.css", "utf8");
-    expect(css).toMatch(/@media \(pointer: fine\)\s*{\s*\[data-density="compact"\]/);
-    expect(css).toContain("--control-h: 32px");
+  it("defines compact density that stays above the WCAG 2.5.8 target size and keeps comfortable as it was", () => {
+    const sheet = parse(readFileSync("src/styles/tokens.css", "utf8"));
+    const declared = (selector: string, atRule?: string) => {
+      const out = new Map<string, string>();
+      sheet.walkRules((rule) => {
+        const parent = rule.parent;
+        const inside = parent?.type === "atrule" ? (parent as AtRule).params : undefined;
+        if (rule.selectors.includes(selector) && inside === atRule) rule.walkDecls((d) => void out.set(d.prop, d.value));
+      });
+      return out;
+    };
+    const comfortable = declared(":root");
+    const resolve = (token: string) => {
+      const value = comfortable.get(token) ?? "";
+      const alias = /^var\((--[\w-]+)\)$/.exec(value);
+      return alias?.[1] ? (comfortable.get(alias[1]) ?? "") : value;
+    };
+    expect(["--control-h", "--control-pad", "--card-pad", "--stack-gap"].map(resolve)).toEqual(["44px", "16px", "16px", "16px"]);
+
+    const gate = "(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))";
+    for (const selector of [':root:not([data-tg]) [data-density="compact"]', ':root:not([data-tg])[data-density="compact"]']) {
+      const compact = declared(selector, gate);
+      expect(parseInt(compact.get("--control-h") ?? "", 10)).toBeGreaterThanOrEqual(24);
+      expect(["--control-pad", "--card-pad", "--stack-gap", "--size-h1"].filter((t) => !compact.has(t))).toEqual([]);
+    }
+  });
+
+  it("labels the density switch (a fieldset with a legend) for a screen reader", async () => {
+    await renderWithI18n(<MemoryRouter><Gallery /></MemoryRouter>);
+    expect(screen.getByRole("group", { name: "Density" })).toBeInTheDocument();
   });
 });

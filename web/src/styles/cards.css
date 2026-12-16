@@ -116,7 +116,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0 var(--space-16);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
@@ -147,7 +147,7 @@
 }
 .project-link {
   font-weight: 600;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   display: inline-flex;
   align-items: center;
   flex: 1;

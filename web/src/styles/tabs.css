@@ -29,7 +29,7 @@
   border: 0;
   border-bottom: 3px solid transparent;
   padding: var(--space-8) var(--space-16);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   white-space: nowrap;
   display: inline-flex;
   align-items: center;

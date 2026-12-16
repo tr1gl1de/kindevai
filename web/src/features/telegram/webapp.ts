@@ -60,6 +60,7 @@ export function readLaunch(loc: Location = window.location): TelegramLaunch | nu
     }
     applyThemeParams(new URLSearchParams(loc.hash.slice(1)).get("tgWebAppThemeParams"));
     window.history.replaceState(window.history.state, "", loc.pathname + loc.search);
+    markMiniApp();
     return fresh;
   }
   let saved: TelegramLaunch | null;
@@ -75,8 +76,14 @@ export function readLaunch(loc: Location = window.location): TelegramLaunch | nu
     } catch {
       // storage blocked: the theme follows on the client's next theme_changed
     }
+    markMiniApp();
   }
   return saved;
+}
+
+/** KIN-431: the root says it is the Mini App (a finger there, also in Telegram Desktop): density stays comfortable. */
+function markMiniApp(root: HTMLElement = document.documentElement) {
+  root.dataset.tg = "";
 }
 
 const colorRe = /^#[0-9a-fA-F]{3,8}$/;

@@ -86,7 +86,7 @@ input:where([type="checkbox"], [type="radio"]) {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   cursor: pointer;
 }
 .check > span,

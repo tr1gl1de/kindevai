@@ -62,13 +62,14 @@ func (s *stepUp) guard(scope func(*http.Request) string, next http.Handler) http
 	})
 }
 
-// wantStepUp fails unless the answer is 403 step_up_required naming scope; the caller records the route with
-// stepuptest.Covers right after (KIN-462).
-func wantStepUp(t *testing.T, code int, out map[string]any, scope string) {
+// raw is the JSON body a decoded answer came from, for stepuptest.Covers.
+func raw(t *testing.T, out map[string]any) []byte {
 	t.Helper()
-	if code != http.StatusForbidden || out["error"] != "step_up_required" || out["scope"] != scope {
-		t.Fatalf("without a step-up: %d %v, want 403 step_up_required %s", code, out, scope)
+	b, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return b
 }
 
 func setup(t *testing.T) (*httptest.Server, *stepUp) {
@@ -161,8 +162,7 @@ func TestDeployAndOversubscription(t *testing.T) {
 		t.Fatalf("bad image: %d %v", code, out)
 	}
 	code, out = do(t, srv, "POST", "/api/ghrunners", `{"nodeIds":["nodea"],"count":1,"repositoryId":1,"dockerMode":"host-socket","trustedHostSocket":true}`, false)
-	wantStepUp(t, code, out, httpapi.HostSocketScope)
-	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_host_socket:deploy")
+	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_host_socket:deploy", code, raw(t, out))
 }
 
 func TestOperationsLockAndStepUp(t *testing.T) {
@@ -181,10 +181,11 @@ func TestOperationsLockAndStepUp(t *testing.T) {
 		t.Fatalf("unknown op: %d", code)
 	}
 	code, out = do(t, srv, "DELETE", "/api/ghrunners/"+id, "", false)
-	wantStepUp(t, code, out, httpapi.RemoveScope(id))
+	if code != http.StatusForbidden || out["scope"] != httpapi.RemoveScope(id) {
+		t.Fatalf("remove without step-up: %d %v", code, out)
+	}
 	code, out = do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false)
-	wantStepUp(t, code, out, httpapi.ForceStopScope(id))
-	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_force_stop:id")
+	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_force_stop:"+id, code, raw(t, out))
 	su.granted[httpapi.ForceStopScope(id)] = true
 	if code, out := do(t, srv, "POST", "/api/ghrunners/"+id+"/force-stop", "", false); code != http.StatusConflict || out["error"] != "operation_in_progress" {
 		t.Fatalf("force stop while locked: %d %v", code, out)
@@ -195,7 +196,9 @@ func TestOperationsLockAndStepUp(t *testing.T) {
 		t.Fatalf("bulk: %d %v", code, out)
 	}
 	code, out = do(t, srv, "POST", "/api/ghrunners/bulk", `{"ids":["`+id+`"],"op":"remove"}`, false)
-	wantStepUp(t, code, out, httpapi.BulkScope("remove"))
+	if code != http.StatusForbidden || out["scope"] != httpapi.BulkScope("remove") {
+		t.Fatalf("bulk remove without step-up: %d %v", code, out)
+	}
 	if code, out := do(t, srv, "PATCH", "/api/ghrunners/"+id, `{"priority":10}`, false); code != http.StatusConflict {
 		t.Fatalf("patch while locked: %d %v", code, out)
 	}
@@ -336,8 +339,7 @@ func TestPublicDindAPI(t *testing.T) {
 		t.Fatalf("unconfirmed deploy: %d %v", code, out)
 	}
 	code, out := do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false)
-	wantStepUp(t, code, out, httpapi.PublicDindScope)
-	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_public_dind:deploy")
+	stepuptest.Covers(t, "POST /api/ghrunners", "ghrunners_public_dind:deploy", code, raw(t, out))
 	su.granted[httpapi.PublicDindScope] = true
 	code, out = do(t, srv, "POST", "/api/ghrunners", pub+`,"confirmPublicDind":true}`, false)
 	if code != http.StatusCreated {
@@ -352,8 +354,7 @@ func TestPublicDindAPI(t *testing.T) {
 		t.Fatalf("bulk start: %d %v", code, out)
 	}
 	code, out = do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, false)
-	wantStepUp(t, code, out, httpapi.PublicDindStartScope(id))
-	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_public_dind:id")
+	stepuptest.Covers(t, "POST /api/ghrunners/{id}/{op}", "ghrunner_public_dind:"+id, code, raw(t, out))
 	if code, _ := do(t, srv, "POST", "/api/ghrunners/"+id+"/start", `{"confirmPublicDind":true}`, true); code != http.StatusForbidden {
 		t.Fatalf("member confirmed start: %d", code)
 	}

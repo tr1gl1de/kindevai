@@ -44,10 +44,7 @@ func TestAgentUpdateAPI(t *testing.T) {
 	}
 	e.reports(t, id, "s2", "1.4.0", []string{protocol.CommandAssign, protocol.CommandAgentUpdate}, nil)
 	w := e.do(t, "owner", "POST", path, nil)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"scope":"agent_update:`+id+`"`) {
-		t.Fatalf("without step-up = %d %s", w.Code, w.Body)
-	}
-	stepuptest.Covers(t, "POST /api/runners/{id}/agent-update", "agent_update:id")
+	stepuptest.Covers(t, "POST /api/runners/{id}/agent-update", "agent_update:"+id, w.Code, w.Body.Bytes())
 	if len(e.cmds.kinds) != 0 {
 		t.Fatal("queued without a step-up")
 	}
@@ -102,10 +99,7 @@ func TestAgentUpdateBulkAPI(t *testing.T) {
 		t.Fatalf("member = %d", w.Code)
 	}
 	w := e.do(t, "owner", "POST", path, AgentUpdateBulkRequest{RunnerIDs: []string{a, b}})
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"scope":"agent_update:all"`) {
-		t.Fatalf("without step-up = %d %s", w.Code, w.Body)
-	}
-	stepuptest.Covers(t, "POST /api/runners/agent-update", "agent_update:all")
+	stepuptest.Covers(t, "POST /api/runners/agent-update", "agent_update:all", w.Code, w.Body.Bytes())
 	e.stepUps.Add(1)
 	w = e.do(t, "owner", "POST", path, AgentUpdateBulkRequest{RunnerIDs: []string{a, b}})
 	if w.Code != http.StatusAccepted {

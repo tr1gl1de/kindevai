@@ -59,10 +59,7 @@ func TestPruneMirrorsAPINeedsOwnerOnlineRunnerAndStepUp(t *testing.T) {
 	}
 	e.online.Store(id, true)
 	w := e.do(t, "owner", "POST", prune, nil)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"scope":"mirrors_prune:`+id+`"`) {
-		t.Fatalf("without step-up = %d %s", w.Code, w.Body)
-	}
-	stepuptest.Covers(t, "POST /api/runners/{id}/mirrors/prune", "mirrors_prune:id")
+	stepuptest.Covers(t, "POST /api/runners/{id}/mirrors/prune", "mirrors_prune:"+id, w.Code, w.Body.Bytes())
 	if len(e.cmds.kinds) != 0 {
 		t.Fatal("a prune without step-up queued a command")
 	}

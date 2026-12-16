@@ -58,16 +58,14 @@ func TestCLIInstallAPI(t *testing.T) {
 	refused("owner", path, "cli_installed", http.StatusConflict) // the machine owner's is never touched
 	e.clis.Record(id, cliMissing())
 	refused("owner", path, "step_up_required", http.StatusForbidden)
-	if w := e.do(t, "owner", "POST", path, nil); !strings.Contains(w.Body.String(), `"scope":"cli_install:`+id+`"`) {
-		t.Fatalf("scope %s", w.Body)
-	}
-	stepuptest.Covers(t, "POST /api/runners/{id}/clis/{cli}/install", "cli_install:id")
+	w := e.do(t, "owner", "POST", path, nil)
+	stepuptest.Covers(t, "POST /api/runners/{id}/clis/{cli}/install", "cli_install:"+id, w.Code, w.Body.Bytes())
 	if len(e.cmds.kinds) != 0 || e.audited(t, "runners.cli_install_requested") != 0 {
 		t.Fatal("a refused request was sent or audited")
 	}
 
 	e.stepUps.Add(1)
-	w := e.do(t, "owner", "POST", path, nil)
+	w = e.do(t, "owner", "POST", path, nil)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("install = %d %s", w.Code, w.Body)
 	}

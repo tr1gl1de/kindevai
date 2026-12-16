@@ -128,18 +128,16 @@ func TestApproveIsGuardedByAStepUpOfItsScope(t *testing.T) {
 			_, _ = w.Write([]byte(`{"error":"step_up_required","scope":"` + scope(r) + `"}`))
 		})
 	}
-	if w := call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req); w.Code != http.StatusForbidden ||
-		!strings.Contains(w.Body.String(), `"scope":"`+WidenScope("p1", ask)+`"`) {
-		t.Fatalf("without a grant: %d %s", w.Code, w.Body)
-	}
-	stepuptest.Covers(t, "POST /api/projects/{id}/agent-settings/approvals", "agent_settings_widen:id")
+	w := call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req)
+	stepuptest.Covers(t, "POST /api/projects/{id}/agent-settings/approvals",
+		"agent_settings_widen:"+strings.TrimPrefix(WidenScope("p1", ask), "agent_settings_widen:"), w.Code, w.Body.Bytes())
 	h.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			scopes = append(scopes, scope(r))
 			next.ServeHTTP(w, r)
 		})
 	}
-	w := call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req)
+	w = call(t, h, owner, "POST", "/api/projects/p1/agent-settings/approvals", req)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"approved":true`) {
 		t.Fatalf("approve: %d %s", w.Code, w.Body)
 	}

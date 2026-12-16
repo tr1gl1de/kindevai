@@ -47,9 +47,14 @@ paths:
 ## Step-up coverage (KIN-462)
 - A guarded route (KIN-441 classification) is proved either by a case in `cmd/ai-platform/stepup_matrix_e2e_test.go` or,
   when its guard needs state the served binary cannot reach, by a handler test listed in `stepUpGuardedElsewhere`.
-  That test calls `stepuptest.Covers(t, "METHOD /pattern", "<action>:<target>")` (literals) right after its 403
-  assertion. The matrix reads the calls from the test sources (tests of other packages run in other binaries) and
-  fails when a listed route/action has no call, or a call is not listed.
+  Every such entry needs a `reason` saying why the matrix cannot reach the guard.
+- The listed test sends the request without a grant and passes the answer to
+  `stepuptest.Covers(t, "METHOD /pattern", "<action>:<target>", code, body)`. Covers IS the assertion (403
+  `step_up_required`, exact scope incl. target), not a marker after one; `CoversError` is the variant for a route that
+  answers another error code with the scope (passkey registration: `reauth_required`).
+- The matrix reads the calls from the test sources (tests of other packages run in other binaries) and fails when a
+  listed route/action has no call or a call is not listed. Route: literal; scope: literal or `"action:" + expr`. Only
+  statements of the test function or of a `t.Run` body count, never under if/for/switch, in helpers or in tests that skip.
 
 ## Visual regression suite (KIN-155) — `make test-visual`
 - Playwright (`web/playwright.config.ts`, `web/e2e/`) starts the built binary with a fresh demo seed (`ai-platform demo

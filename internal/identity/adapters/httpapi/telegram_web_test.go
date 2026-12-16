@@ -273,11 +273,7 @@ func TestLinkTelegramFromWebsiteWithStepUpGrant(t *testing.T) {
 	}
 	e.clock.add(time.Second)
 	rec = e.linkWeb(t, bob, webAuth(t, fakeBotToken, 45, e.clock.Now()), "")
-	wantError(t, rec, 403, "step_up_required")
-	if decode(t, rec)["scope"] != "telegram:link" {
-		t.Fatalf("scope = %v", decode(t, rec)["scope"])
-	}
-	stepuptest.Covers(t, "POST /api/telegram/link/web", "telegram:link")
+	stepuptest.Covers(t, "POST /api/telegram/link/web", "telegram:link", rec.Code, rec.Body.Bytes())
 }
 
 // KIN-173 AC: a grant for another scope or an expired grant does not link, and a refused attempt (here: Telegram

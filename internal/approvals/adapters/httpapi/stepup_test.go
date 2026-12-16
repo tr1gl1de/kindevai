@@ -6,6 +6,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/approvals/adapters/httpapi"
 	"github.com/tr1gl1de/kindevai/internal/approvals/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	wf "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -28,11 +29,8 @@ func TestApprovingL2PlanNeedsStepUp(t *testing.T) {
 	approve := map[string]any{"planRevision": 1, "planHash": rev.Hash(), "comment": ""}
 
 	s.refuse.Store(true)
-	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve)
-	if w.Code != http.StatusForbidden || body["error"] != "step_up_required" || body["scope"] != httpapi.ApprovalScope(id, rev.Hash()) {
-		t.Fatalf("approve without step-up = %d %v", w.Code, body)
-	}
-	stepuptest.Covers(t, "POST /api/approvals/{id}/approve", "approval:id")
+	w, _ := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve)
+	stepuptest.Covers(t, "POST /api/approvals/{id}/approve", "approval:"+stepupscope.Target(id, rev.Hash()), w.Code, w.Body.Bytes())
 	if w, body := s.do(t, "bob", http.MethodPost, "/api/approvals/"+id+"/approve", approve); w.Code != http.StatusForbidden || body["error"] == "step_up_required" {
 		t.Fatalf("member approve = %d %v", w.Code, body)
 	}
@@ -129,11 +127,9 @@ func TestApprovingL3PlanNeedsItsOwnStepUp(t *testing.T) {
 	id := pendingExecute(t, s.list(t, "owner", "?state=pending"))["id"].(string)
 	approve := map[string]any{"planRevision": 1, "planHash": rev.Hash(), "comment": ""}
 	s.refuse.Store(true)
-	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve)
-	if w.Code != http.StatusForbidden || body["scope"] != httpapi.ApprovalL3Scope(id, rev.Hash()) || body["scope"] == httpapi.ApprovalScope(id, rev.Hash()) {
-		t.Fatalf("L3 approve without step-up = %d %v", w.Code, body)
-	}
-	stepuptest.Covers(t, "POST /api/approvals/{id}/approve", "approval_critical:id")
+	w, _ := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve)
+	// Its own single-use scope, never the reusable L2 one.
+	stepuptest.Covers(t, "POST /api/approvals/{id}/approve", "approval_critical:"+stepupscope.Target(id, rev.Hash()), w.Code, w.Body.Bytes())
 	s.refuse.Store(false)
 	if w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+id+"/approve", approve); w.Code != http.StatusOK {
 		t.Fatalf("L3 approve with step-up = %d %v", w.Code, body)

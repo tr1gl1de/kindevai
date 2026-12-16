@@ -508,10 +508,7 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 		"challengeId": id, "credential": key.assert(t, opts)})
 	r := setPassword(carol)
 	r.refused(t, "grant of another scope", 403, "step_up_required")
-	if r.body["scope"] != "account:password" {
-		t.Fatalf("step_up_required names the scope %v, want account:password", r.body["scope"])
-	}
-	stepuptest.Covers(t, "POST /api/auth/password", "account:password")
+	stepuptest.Covers(t, "POST /api/auth/password", "account:password", r.code, []byte(r.raw))
 	// The right grant, replayed, and used from another session.
 	id, opts = stepUpBegin(t, carol, "account:password")
 	cred := key.assert(t, opts)

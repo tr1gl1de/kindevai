@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderWithI18n } from "../../test/render";
+import { TelegramContext } from "../telegram/TelegramContext";
+import type { TelegramLaunch } from "../telegram/webapp";
 import { StepUpDialog } from "./StepUpDialog";
 import { keys } from "./api";
 
@@ -36,15 +38,20 @@ function fakeAssertion(o: CredentialRequestOptions) {
   };
 }
 
-function renderDialog(methods?: string[], locale: "en" | "ru" = "en") {
+/** Launch data as the Telegram Mini App has it (KIN-456: the app knows it runs inside Telegram from it). */
+const miniApp: TelegramLaunch = { initData: "query_id=1&user=%7B%7D&hash=abc", startParam: "", languageCode: "en" };
+
+function renderDialog(methods?: string[], locale: "en" | "ru" = "en", telegram: TelegramLaunch | null = null) {
   const onGranted = vi.fn<() => void>();
   const onCancel = vi.fn<() => void>();
   const client = createQueryClient();
   client.setQueryData(keys.me, { id: "u1", login: "alice", role: "owner", mustChangePassword: false });
   const r = renderWithI18n(
-    <QueryClientProvider client={client}>
-      <StepUpDialog scope="terminal:r1" action={action} methods={methods} onGranted={onGranted} onCancel={onCancel} pollMs={20} />
-    </QueryClientProvider>,
+    <TelegramContext.Provider value={telegram}>
+      <QueryClientProvider client={client}>
+        <StepUpDialog scope="terminal:r1" action={action} methods={methods} onGranted={onGranted} onCancel={onCancel} pollMs={20} />
+      </QueryClientProvider>
+    </TelegramContext.Provider>,
     locale,
   );
   return { onGranted, onCancel, r };
@@ -256,6 +263,49 @@ describe("step-up dialog", () => {
     await new Promise((later) => setTimeout(later, 0));
     expect(onGranted).not.toHaveBeenCalled();
     done.mockRestore();
+  });
+
+  // KIN-456 (spike KIN-444): every Telegram webview refuses a passkey for our RP ID, although WebAuthn is present there.
+  it("in a browser offers the passkey first, then the password, then Telegram", async () => {
+    stubWebAuthn(async (o) => fakeAssertion(o));
+    renderDialog(["passkey", "password", "telegram"]);
+    const passkey = await screen.findByRole("button", { name: "Use a passkey" });
+    const password = screen.getByRole("button", { name: "Confirm with password" });
+    const telegram = screen.getByRole("button", { name: "Send confirmation to Telegram" });
+    expect(passkey).toHaveClass("primary");
+    expect(passkey.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(password.compareDocumentPosition(telegram) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("inside the Telegram Mini App offers Telegram first, then the password, and never the passkey", async () => {
+    const get = vi.fn<(o: CredentialRequestOptions) => Promise<unknown>>();
+    stubWebAuthn(get); // WebAuthn exists in the webview, yet every ceremony fails there
+    const { r } = renderDialog(["passkey", "password", "telegram"], "en", miniApp);
+    const { container } = await r;
+    const telegram = await screen.findByRole("button", { name: "Send confirmation to Telegram" });
+    const password = screen.getByRole("button", { name: "Confirm with password" });
+    expect(screen.queryByRole("button", { name: "Use a passkey" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Confirm with a passkey" })).not.toBeInTheDocument();
+    expect(telegram).toHaveClass("primary");
+    expect(password).not.toHaveClass("primary");
+    expect(telegram.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("Or enter your password:")).toBeInTheDocument();
+    expect(screen.queryByText("Or confirm in Telegram:")).not.toBeInTheDocument();
+    await expectAccessible(container.ownerDocument.body);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("inside the Telegram Mini App says a passkey works in a browser when it is the only way", async () => {
+    stubWebAuthn(async (o) => fakeAssertion(o));
+    renderDialog(["passkey"], "ru", miniApp);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Ключ доступа не работает внутри Telegram/);
+    expect(screen.queryByRole("button", { name: "Подтвердить ключом доступа" })).not.toBeInTheDocument();
+  });
+
+  it("inside the Telegram Mini App points to a browser for a listed passkey even where the webview lacks WebAuthn", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    renderDialog(["passkey"], "en", miniApp);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/A passkey does not work inside Telegram/);
   });
 
   it("fails closed with an explanation when no method is available", async () => {

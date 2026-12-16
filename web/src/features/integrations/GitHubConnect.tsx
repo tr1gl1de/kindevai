@@ -13,7 +13,7 @@ import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
-import { readLaunch } from "../telegram/webapp";
+import { useInMiniApp } from "../telegram/TelegramContext";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
 import { leaveTo, rememberStart } from "./leave";
@@ -59,7 +59,7 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [miniApp] = useState(() => readLaunch() !== null);
+  const miniApp = useInMiniApp();
 
   // Back from GitHub into the browser's page cache: the button works again.
   useEffect(() => {

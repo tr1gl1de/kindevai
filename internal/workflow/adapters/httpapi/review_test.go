@@ -180,7 +180,7 @@ func TestExecutionViewCarriesTheReportsForThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := domain.NewExecution("e1", rev, func() string { return "s1" }, now)
-	b, _ := json.Marshal(executionView(e, now))
+	b, _ := json.Marshal(executionView(e, now, true))
 	if !strings.Contains(string(b), `"report":""`) || !strings.Contains(string(b), `"summary":""`) {
 		t.Fatalf("empty reports missing:\n%s", b)
 	}
@@ -193,7 +193,7 @@ func TestExecutionViewCarriesTheReportsForThePerson(t *testing.T) {
 	if err := e.Succeed("s1", "r1", l.Fence, now); err != nil {
 		t.Fatal(err)
 	}
-	v := executionView(e, now)
+	v := executionView(e, now, true)
 	if v.Steps[0].Report != "<b>Список</b> готов." || v.Summary != "<b>Список</b> готов." {
 		t.Fatalf("reports = %q / %q", v.Steps[0].Report, v.Summary)
 	}

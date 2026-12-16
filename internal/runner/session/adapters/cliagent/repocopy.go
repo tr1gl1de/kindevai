@@ -1,0 +1,236 @@
+//go:build unix
+
+package cliagent
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+
+	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+)
+
+// The repository's rules for Claude are copies in the attempt's state directory (KIN-437 review), never the worktree
+// itself as an added directory: an added directory brings more than CLAUDE.md along (its settings files are watched,
+// a later CLI may read its skills or plugins). Only regular files are read — a symlink (CLAUDE.md -> ~/.aws/credentials)
+// is never followed, it is reported as not applied — each bounded, and what is copied is neutralised: memory cannot
+// import other files, a skill has no hooks, tool grants or shell injections, and no scripts or executables come along.
+
+// MemoryDirName is the directory, in the attempt's state directory, of the copy of the repository's CLAUDE.md and rules.
+const MemoryDirName = "repo-memory"
+
+// Bounds of the copies.
+const (
+	maxRepoFile     = 256 << 10 // one memory, rule or skill file
+	maxMemoryFiles  = 64
+	maxMemoryBytes  = 2 << 20
+	maxSkillSibling = 32 // text files besides SKILL.md per skill
+)
+
+// skillTextExts are the siblings of a SKILL.md that are copied: text the skill refers to, nothing that runs.
+var skillTextExts = []string{".md", ".markdown", ".txt"}
+
+// copier copies the repository's files into dst within a byte budget and records what it did.
+type copier struct {
+	workdir, dst string
+	files, bytes int
+	out          []domain.RuleFile
+}
+
+// copyFile copies workdir/rel to dst/to (transformed), recording it as kind; a file that is not regular, larger
+// than maxRepoFile or past the budget is recorded with why and not copied. It reports whether the file was copied.
+func (c *copier) copyFile(kind, rel, to string, transform func([]byte) []byte) (bool, error) {
+	rec := domain.RuleFile{Source: domain.SourceRepository, Kind: kind, Path: rel}
+	b, status := readRepoFile(filepath.Join(c.workdir, rel), maxRepoFile)
+	if status == "" && !plainPath(c.workdir, rel) { // a symlinked directory on the way (.claude -> ~/.aws)
+		b, status = nil, domain.RuleNotRegular
+	}
+	switch {
+	case status == "" && (c.files <= 0 || len(b) > c.bytes):
+		status = domain.RuleOverLimit
+	case status == "notfound":
+		return false, nil
+	}
+	if status != "" {
+		rec.Status = status
+		c.out = append(c.out, rec)
+		return false, nil
+	}
+	sum := sha256.Sum256(b)
+	rec.SHA256 = hex.EncodeToString(sum[:])
+	if transform != nil {
+		b = transform(b)
+	}
+	p := filepath.Join(c.dst, filepath.FromSlash(to))
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return false, fmt.Errorf("copying %s: %w", rel, err)
+	}
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		return false, fmt.Errorf("copying %s: %w", rel, err)
+	}
+	c.files--
+	c.bytes -= len(b)
+	c.out = append(c.out, rec)
+	return true, nil
+}
+
+// plainPath reports whether no directory between workdir and workdir/rel is a symlink: the file lies in the worktree
+// itself.
+func plainPath(workdir, rel string) bool {
+	dir := workdir
+	parts := strings.Split(filepath.ToSlash(filepath.Dir(rel)), "/")
+	for _, part := range parts {
+		if part == "." || part == "" {
+			continue
+		}
+		if part == ".." {
+			return false
+		}
+		dir = filepath.Join(dir, part)
+		fi, err := os.Lstat(dir)
+		if err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
+// readRepoFile reads p if it is a regular file (never through a symlink) of at most max bytes; otherwise status says
+// why not ("notfound" when there is nothing).
+func readRepoFile(p string, max int) ([]byte, string) {
+	fi, err := os.Lstat(p)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, "notfound"
+	case err != nil || !fi.Mode().IsRegular():
+		return nil, domain.RuleNotRegular
+	case fi.Size() > int64(max):
+		return nil, domain.RuleTooLarge
+	}
+	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // G304: the repository's own file, no symlink
+	if err != nil {
+		return nil, domain.RuleNotRegular
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() { // replaced since the Lstat
+		return nil, domain.RuleNotRegular
+	}
+	b, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
+	switch {
+	case err != nil:
+		return nil, domain.RuleNotRegular
+	case len(b) > max:
+		return nil, domain.RuleTooLarge
+	}
+	return b, ""
+}
+
+// BuildMemoryDir copies the repository's CLAUDE.md, .claude/CLAUDE.md and .claude/rules/**/*.md into dst (memory
+// that cannot import other files) and reports what it did; dst is removed when nothing was copied (ok false).
+func BuildMemoryDir(workdir, dst string) (ok bool, files []domain.RuleFile, err error) {
+	if err := os.RemoveAll(dst); err != nil {
+		return false, nil, fmt.Errorf("clearing the repository's memory copy: %w", err)
+	}
+	c := &copier{workdir: workdir, dst: dst, files: maxMemoryFiles, bytes: maxMemoryBytes}
+	n := 0
+	for _, m := range []string{"CLAUDE.md", ".claude/CLAUDE.md"} {
+		copied, err := c.copyFile(domain.RuleMemory, m, m, domain.NeutraliseImports)
+		if err != nil {
+			return false, c.out, err
+		}
+		if copied {
+			n++
+		}
+	}
+	for _, r := range listTree(workdir, ".claude/rules", false, ".md") {
+		copied, err := c.copyFile(domain.RuleRule, r, r, domain.NeutraliseImports)
+		if err != nil {
+			return false, c.out, err
+		}
+		if copied {
+			n++
+		}
+	}
+	if n == 0 {
+		_ = os.RemoveAll(dst)
+	}
+	return n > 0, c.out, nil
+}
+
+// BuildSkillsPlugin makes dst a Claude Code plugin of the repository's skills under workdir/.claude/skills: each
+// SKILL.md sanitised (domain.SanitiseSkill: no hooks, no tool grants, no shell injection) and its text siblings
+// (.md, .markdown, .txt; no scripts/ directory, nothing executable, no symlink). The plugin has nothing else — no hooks,
+// MCP servers, agents or commands. dst is removed when there is no skill (ok false).
+func BuildSkillsPlugin(workdir, dst string) (ok bool, files []domain.RuleFile, err error) {
+	if err := os.RemoveAll(dst); err != nil {
+		return false, nil, fmt.Errorf("clearing the skills plugin: %w", err)
+	}
+	c := &copier{workdir: workdir, dst: filepath.Join(dst, "skills"), files: maxRepoSkills * (1 + maxSkillSibling),
+		bytes: maxSkillBytes}
+	n := 0
+	for _, name := range repoSkills(workdir, ".claude/skills") {
+		rel := ".claude/skills/" + name
+		copied, err := c.copyFile(domain.RuleSkill, rel+"/SKILL.md", name+"/SKILL.md",
+			func(b []byte) []byte { return domain.SanitiseSkill(name, b) })
+		if err != nil {
+			return false, c.out, err
+		}
+		if !copied {
+			continue
+		}
+		n++
+		siblings := 0
+		for _, f := range skillTexts(workdir, rel) {
+			if siblings == maxSkillSibling {
+				break
+			}
+			before := len(c.out)
+			if _, err := c.copyFile(domain.RuleSkill, rel+"/"+f, name+"/"+f, nil); err != nil {
+				return false, c.out, err
+			}
+			c.out = c.out[:before] // a sibling is part of its skill: only SKILL.md is reported
+			siblings++
+		}
+	}
+	if n == 0 {
+		_ = os.RemoveAll(dst)
+		return false, c.out, nil
+	}
+	if err := os.MkdirAll(filepath.Join(dst, ".claude-plugin"), 0o700); err != nil {
+		return false, c.out, fmt.Errorf("creating the skills plugin: %w", err)
+	}
+	manifest, _ := json.Marshal(map[string]string{"name": skillsPluginName,
+		"description": "The repository's skills, copied by the kindevai runner without hooks, tool grants or scripts"})
+	if err := os.WriteFile(filepath.Join(dst, ".claude-plugin", "plugin.json"), manifest, 0o600); err != nil {
+		return false, c.out, fmt.Errorf("creating the skills plugin: %w", err)
+	}
+	return true, c.out, nil
+}
+
+// skillTexts are a skill's text files besides SKILL.md (relative to the skill, sorted): regular, not executable, not
+// under a scripts directory, never through a symlink.
+func skillTexts(workdir, rel string) []string {
+	var out []string
+	for _, f := range listTree(workdir, rel, false, "") {
+		f = strings.TrimPrefix(f, rel+"/")
+		if f == "SKILL.md" || slices.Contains(strings.Split(f, "/"), "scripts") ||
+			!slices.Contains(skillTextExts, strings.ToLower(filepath.Ext(f))) {
+			continue
+		}
+		fi, err := os.Lstat(filepath.Join(workdir, rel, f))
+		if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 != 0 {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
+}

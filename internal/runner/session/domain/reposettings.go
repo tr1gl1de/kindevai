@@ -156,7 +156,7 @@ func SanitiseRepoSettings(files []SettingsFile) RepoRules {
 		if f.Path == RepoClaudeSettings {
 			out.Claude = parseClaudeSettings(f.Path, f.Data, SourceRepository, w)
 		} else {
-			out.Codex = parseCodexConfig(f.Path, f.Data, SourceRepository, w)
+			out.Codex, _, _ = parseCodexConfig(f.Path, f.Data, SourceRepository, w)
 		}
 	}
 	out.Warnings = w.list
@@ -174,13 +174,18 @@ type MachineFiles struct {
 
 // MachineRules is the runner machine's settings as reported: trusted, so nothing is filtered out, only parsed.
 type MachineRules struct {
-	Claude       ClaudeRules       `json:"claude"`
-	Codex        CodexRules        `json:"codex"`
-	ClaudeMemory bool              `json:"claudeMemory,omitempty"`
-	CodexAgents  bool              `json:"codexAgents,omitempty"`
-	Skills       []string          `json:"skills,omitempty"`
-	Files        []SettingsDigest  `json:"files,omitempty"`
-	Warnings     []SettingsWarning `json:"warnings,omitempty"`
+	Claude       ClaudeRules `json:"claude"`
+	Codex        CodexRules  `json:"codex"`
+	ClaudeMemory bool        `json:"claudeMemory,omitempty"`
+	CodexAgents  bool        `json:"codexAgents,omitempty"`
+	Skills       []string    `json:"skills,omitempty"`
+	// CodexMCPServers are the names of the MCP servers the machine's config.toml declares (KIN-437: switched off
+	// unless the operator opted in); CodexConfigUnread: a config.toml is there but could not be parsed, so its servers
+	// are unknown.
+	CodexMCPServers   []string          `json:"codexMcpServers,omitempty"`
+	CodexConfigUnread bool              `json:"codexConfigUnread,omitempty"`
+	Files             []SettingsDigest  `json:"files,omitempty"`
+	Warnings          []SettingsWarning `json:"warnings,omitempty"`
 }
 
 var skillNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -196,8 +201,13 @@ func ReadMachineSettings(m MachineFiles) MachineRules {
 			out.Files = append(out.Files, SettingsDigest{Path: f.Path, SHA256: f.SHA256})
 		}
 	}
+	if f := m.CodexConfig; f.Present {
+		out.CodexConfigUnread = true // until it is parsed
+	}
 	if f := m.CodexConfig; f.Present && w.usable(f) {
-		out.Codex = parseCodexConfig(f.Path, f.Data, SourceMachine, w)
+		var parsed bool
+		out.Codex, out.CodexMCPServers, parsed = parseCodexConfig(f.Path, f.Data, SourceMachine, w)
+		out.CodexConfigUnread = !parsed
 		if f.SHA256 != "" {
 			out.Files = append(out.Files, SettingsDigest{Path: f.Path, SHA256: f.SHA256})
 		}
@@ -334,11 +344,15 @@ func parseClaudePermissions(file string, raw json.RawMessage, src SettingsSource
 // reads the TOML structure (tables, dotted and quoted keys, strings, arrays, inline tables) without converting values
 // it does not take; anything it cannot read makes the whole file ignored. A disagreement with Codex's own parser can
 // only drop a value or record one the floor then filters (KIN-424): nothing read here is applied unchecked.
-func parseCodexConfig(file string, data []byte, src SettingsSource, w *warnings) CodexRules {
+func parseCodexConfig(file string, data []byte, src SettingsSource, w *warnings) (CodexRules, []string, bool) {
 	p := &tomlParser{s: string(data), line: 1, defined: map[string]bool{}}
 	var out CodexRules
+	var mcp []string // the MCP servers' names (top-level mcp_servers.<name>), in file order
 	ignored := map[string]bool{}
 	p.set = func(key []string, v tomlValue) {
+		if len(key) >= 2 && key[0] == "mcp_servers" && !slices.Contains(mcp, key[1]) && len(mcp) < MaxSettingsRules {
+			mcp = append(mcp, key[1])
+		}
 		full := strings.Join(key, ".")
 		switch {
 		case full == "sandbox_mode":
@@ -368,9 +382,9 @@ func parseCodexConfig(file string, data []byte, src SettingsSource, w *warnings)
 	}
 	if err := p.parse(); err != nil {
 		w.add(file, WarnMalformed, fmt.Sprintf("line %d: %v", p.line, err))
-		return CodexRules{}
+		return CodexRules{}, nil, false
 	}
-	return out
+	return out, mcp, true
 }
 
 type tomlKind int

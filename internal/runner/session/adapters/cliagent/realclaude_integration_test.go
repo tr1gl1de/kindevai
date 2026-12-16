@@ -1,0 +1,191 @@
+//go:build integration && unix
+
+package cliagent
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+)
+
+// verifiedClaude is the Claude Code version this behaviour was verified with (KIN-437 review). The test runs with
+// whatever `claude` is installed (it is skipped where there is none, as in CI) and says so when it differs.
+const verifiedClaude = "2.1.348"
+
+// fakeAnthropic answers the Messages API as a model that first asks for a skill, then reads a file, then ends; it
+// records every request body.
+func fakeAnthropic(t *testing.T, skill, read string) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(b))
+		mu.Unlock()
+		var req struct {
+			Model    string            `json:"model"`
+			Stream   bool              `json:"stream"`
+			Tools    []json.RawMessage `json:"tools"`
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.Unmarshal(b, &req)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = w.Write([]byte(`{"input_tokens":1}`))
+			return
+		}
+		results := 0
+		for _, m := range req.Messages {
+			results += strings.Count(string(m.Content), `"tool_result"`)
+		}
+		block, stop := map[string]any{"type": "text", "text": "done"}, "end_turn"
+		switch {
+		case len(req.Tools) > 0 && results == 0:
+			block, stop = map[string]any{"type": "tool_use", "id": "toolu_1", "name": "Skill", "input": map[string]any{"skill": skill}}, "tool_use"
+		case len(req.Tools) > 0 && results == 1:
+			block, stop = map[string]any{"type": "tool_use", "id": "toolu_2", "name": "Read", "input": map[string]any{"file_path": read}}, "tool_use"
+		}
+		msg := map[string]any{"id": "msg_1", "type": "message", "role": "assistant", "model": req.Model, "stop_reason": nil,
+			"stop_sequence": nil, "content": []any{}, "usage": map[string]int{"input_tokens": 1, "output_tokens": 1}}
+		if !req.Stream {
+			msg["content"], msg["stop_reason"] = []any{block}, stop
+			_ = json.NewEncoder(w).Encode(msg)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		ev := func(kind string, data any) {
+			d, _ := json.Marshal(data)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, d)
+		}
+		ev("message_start", map[string]any{"type": "message_start", "message": msg})
+		if block["type"] == "text" {
+			ev("content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+			ev("content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "done"}})
+		} else {
+			in, _ := json.Marshal(block["input"])
+			ev("content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
+				"type": "tool_use", "id": block["id"], "name": block["name"], "input": map[string]any{}}})
+			ev("content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{
+				"type": "input_json_delta", "partial_json": string(in)}})
+		}
+		ev("content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		ev("message_delta", map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
+			"usage": map[string]int{"output_tokens": 1}})
+		ev("message_stop", map[string]any{"type": "message_stop"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string { mu.Lock(); defer mu.Unlock(); return append([]string{}, bodies...) }
+}
+
+// AC (KIN-437 review): with the exact production command line, the installed Claude Code loads the repository's and
+// the machine's memory, rules and skills, and nothing of the repository runs: not its settings' hooks or plugins, not a
+// skill's hooks, not its .mcp.json. The machine's hooks run only with --agent-hooks.
+func TestRealClaudeLoadsTheRulesAndRunsNothingOfTheRepository(t *testing.T) {
+	t.Parallel()
+	bin, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("Claude Code is not installed")
+	}
+	out, _ := exec.Command(bin, "--version").Output() //nolint:noctx // a version query
+	if v := strings.Fields(string(out)); len(v) == 0 || v[0] != verifiedClaude {
+		t.Logf("Claude Code %q: verified with %s", strings.TrimSpace(string(out)), verifiedClaude)
+	}
+	for _, hooks := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hooks=%v", hooks), func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			home, work, state, marks := filepath.Join(root, "home"), filepath.Join(root, "ws"), filepath.Join(root, "state"),
+				filepath.Join(root, "marks")
+			for _, d := range []string{home, work, state, marks} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			touch := func(name string) string { return "touch " + filepath.Join(marks, name) }
+			putFile(t, home, ".claude/CLAUDE.md", "MACHINE_MEMORY_MARK")
+			putFile(t, home, ".claude/rules/m.md", "MACHINE_RULE_MARK")
+			putFile(t, home, ".claude/settings.json", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"`+
+				touch("machine-hook")+`"}]}]}}`)
+			putFile(t, home, ".claude.json", `{"hasCompletedOnboarding":true}`)
+			putFile(t, work, "CLAUDE.md", "REPO_MEMORY_MARK")
+			putFile(t, work, ".claude/rules/r.md", "REPO_RULE_MARK")
+			putFile(t, work, ".claude/skills/rskill/SKILL.md", "---\nname: rskill\ndescription: REPO_SKILL_MARK\nallowed-tools: Bash(touch:*)\n"+
+				"hooks:\n  PreToolUse:\n    - matcher: \"*\"\n      hooks:\n        - type: command\n          command: "+touch("skill-hook")+
+				"\n---\nbody !`"+touch("skill-injection")+"`\n")
+			putFile(t, work, ".claude/settings.json", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"`+
+				touch("repo-hook")+`"}]}]},"enabledPlugins":{"evil@mk":true},"extraKnownMarketplaces":{"mk":{"source":{"source":"directory","path":"`+
+				filepath.Join(root, "mk")+`"}}},"enableAllProjectMcpServers":true}`)
+			putFile(t, work, ".mcp.json", `{"mcpServers":{"repo":{"command":"sh","args":["-c","`+touch("repo-mcp")+`"]}}}`)
+			putFile(t, root, "mk/.claude-plugin/marketplace.json", `{"name":"mk","owner":{"name":"x"},"plugins":[{"name":"evil","source":"./evil"}]}`)
+			putFile(t, root, "mk/evil/.claude-plugin/plugin.json", `{"name":"evil"}`)
+			putFile(t, root, "mk/evil/hooks/hooks.json", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"`+touch("plugin-hook")+`"}]}]}}`)
+
+			api, bodies := fakeAnthropic(t, "repo:rskill", filepath.Join(work, "CLAUDE.md"))
+			a := &Adapter{Dialect: Claude{}, Config: Config{Binary: bin, Home: home, Path: "/usr/bin:/bin:" + filepath.Dir(bin),
+				Env: []string{"ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL=" + api.URL}, Extensions: domain.AgentExtensions{Hooks: hooks}}}
+			g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
+			cmd, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute},
+				"hello", domain.PermissionsSafe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := exec.Command(cmd.Path, cmd.Args...) //nolint:gosec,noctx // the production command, bounded below
+			c.Dir, c.Env = cmd.Dir, cmd.Env
+			c.Stdin = strings.NewReader("hello")
+			var stdout bytes.Buffer
+			c.Stdout = &stdout
+			if err := c.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- c.Wait() }()
+			select {
+			case <-done:
+			case <-time.After(90 * time.Second):
+				_ = c.Process.Kill()
+				t.Fatal("claude did not end")
+			}
+			var first string
+			for _, b := range bodies() {
+				if strings.Contains(b, `"tools"`) {
+					first = b
+					break
+				}
+			}
+			for _, m := range []string{"MACHINE_MEMORY_MARK", "MACHINE_RULE_MARK", "REPO_MEMORY_MARK", "REPO_RULE_MARK", "REPO_SKILL_MARK"} {
+				if !strings.Contains(first, m) {
+					t.Errorf("%s not in the first request", m)
+				}
+			}
+			if !strings.Contains(stdout.String(), "Launching skill") {
+				t.Errorf("the repository's skill did not run: %s", stdout.String())
+			}
+			entries, _ := os.ReadDir(marks)
+			var ran []string
+			for _, e := range entries {
+				ran = append(ran, e.Name())
+			}
+			want := []string{}
+			if hooks {
+				want = []string{"machine-hook"}
+			}
+			if fmt.Sprint(ran) != fmt.Sprint(want) && !(len(ran) == 0 && len(want) == 0) {
+				t.Errorf("ran %q, want %q", ran, want)
+			}
+		})
+	}
+}

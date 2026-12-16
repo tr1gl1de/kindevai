@@ -110,6 +110,57 @@ type AgentReport struct {
 	// Result is the CLI's final answer (untrusted; at most MaxAgentResult bytes): the implementer's handoff or the
 	// reviewer's verdict (KIN-35).
 	Result string
+	// Rules are the files the CLI loaded as rules (KIN-437): at most MaxRuleFiles, RulesMore counts the rest.
+	Rules     []RuleFile
+	RulesMore int
+}
+
+// RuleFile is a file an attempt's CLI loaded as rules (KIN-437): Source repository | machine, Kind memory | rule |
+// skill | settings | mcp, Path repository-relative or under "~/" on the runner, SHA256 hex ("" unknown). Never its content.
+type RuleFile struct {
+	Source string
+	Kind   string
+	Path   string
+	SHA256 string
+	// Status is "" for a file that applied, else why it did not (not_regular, too_large, over_limit).
+	Status string
+}
+
+// Bounds of AgentReport.Rules.
+const (
+	MaxRuleFiles    = 64
+	MaxRuleFilePath = 160
+)
+
+var (
+	ruleSources = []string{"repository", "machine"}
+	ruleKinds   = []string{"memory", "rule", "skill", "settings", "mcp"}
+	ruleStatus  = []string{"", "not_regular", "too_large", "over_limit"}
+)
+
+// Equal reports whether r and o are the same report.
+func (r AgentReport) Equal(o AgentReport) bool {
+	return r.Session == o.Session && r.Model == o.Model && r.Version == o.Version && r.Usage == o.Usage &&
+		r.Result == o.Result && slices.Equal(r.Rules, o.Rules) && r.RulesMore == o.RulesMore
+}
+
+// boundRules keeps the well-formed rule files, at most MaxRuleFiles; the others count in RulesMore.
+func (r *AgentReport) boundRules() {
+	var out []RuleFile
+	more := max(r.RulesMore, 0)
+	for _, f := range r.Rules {
+		if !slices.Contains(ruleSources, f.Source) || !slices.Contains(ruleKinds, f.Kind) || !slices.Contains(ruleStatus, f.Status) ||
+			f.Path == "" || len(out) == MaxRuleFiles {
+			more++
+			continue
+		}
+		f.Path = cutUTF8(f.Path, MaxRuleFilePath)
+		if !sha256Hex.MatchString(f.SHA256) {
+			f.SHA256 = ""
+		}
+		out = append(out, f)
+	}
+	r.Rules, r.RulesMore = out, more
 }
 
 // AgentUsage is the token usage and cost of an attempt's CLI run.
@@ -136,12 +187,13 @@ func (u *AgentUsage) Add(o AgentUsage) {
 // (a cancelled or superseded attempt still used tokens). It reports whether the attempt changed.
 func (e *Execution) RecordAgentReport(stepID, runnerID string, fence int64, r AgentReport) bool {
 	a := e.attemptFor(stepID, runnerID, fence)
-	if a == nil || a.Report == r {
+	if a == nil || a.Report.Equal(r) {
 		return false
 	}
 	r.Session, r.Model, r.Version = cutUTF8(r.Session, 128), cutUTF8(r.Model, 128), cutUTF8(r.Version, 64)
 	r.Result = cutUTF8(r.Result, MaxAgentResult)
-	if a.Report == r {
+	r.boundRules()
+	if a.Report.Equal(r) {
 		return false
 	}
 	a.Report = r

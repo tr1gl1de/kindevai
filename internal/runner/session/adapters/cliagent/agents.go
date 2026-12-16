@@ -65,6 +65,11 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err := writePrompt(req.PromptFile, prompt); err != nil {
 		return app.AgentCommand{}, err
 	}
+	if req.Agent == domain.AgentClaude { // the repository's rules and skills, copied outside the worktree (KIN-437)
+		if err := copyRepoRules(dir, &req); err != nil {
+			return app.AgentCommand{}, err
+		}
+	}
 	c, err := a.Command(req, p)
 	if err != nil {
 		return app.AgentCommand{}, err
@@ -73,7 +78,7 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
@@ -88,6 +93,33 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		}
 	}
 	return cmd, nil
+}
+
+// copyRepoRules copies the repository's memory and rules (unless another added directory has a CLAUDE.md of its own,
+// which ClaudeMemoryEnv would load too) and its skills into the attempt's state directory dir.
+func copyRepoRules(dir string, req *domain.AgentRequest) error {
+	req.MemoryDir, req.SkillsPlugin, req.Copied = "", "", nil
+	if !otherMemory(*req) {
+		mem := filepath.Join(dir, MemoryDirName)
+		ok, files, err := BuildMemoryDir(req.Workdir, mem)
+		if err != nil {
+			return err
+		}
+		req.Copied = append(req.Copied, files...)
+		if ok {
+			req.MemoryDir = mem
+		}
+	}
+	plugin := filepath.Join(dir, SkillsPluginDir)
+	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin)
+	if err != nil {
+		return err
+	}
+	req.Copied = append(req.Copied, files...)
+	if ok {
+		req.SkillsPlugin = plugin
+	}
+	return nil
 }
 
 // Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output, also

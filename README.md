@@ -1023,8 +1023,9 @@ sandbox's own loopback; nftables rejects everything else (IPv4, IPv6, DNS, UDP).
 (KIN-80): system directories (`/usr`, `/etc`, `/lib`, …) read-only, the attempt's worktree and state directory
 writable, the repository mirror read-only (only the worktree's own index/HEAD writable), a private `/tmp`, and a
 private per-attempt `HOME` holding copies of the CLI's login files only (`~/.claude/.credentials.json`,
-`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/auth.json`, `~/.codex/config.toml`; nothing is copied back,
-so an agent cannot change the login or settings of later runs). Of `/etc` only what programs need (users, name
+`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/auth.json`, `~/.codex/config.toml`) and of the operator's own
+rules (`~/.claude/CLAUDE.md`, `~/.claude/rules`, `~/.claude/skills`, `~/.codex/AGENTS.md`, `~/.codex/skills`; bounded);
+nothing is copied back, so an agent cannot change the login or settings of later runs. Of `/etc` only what programs need (users, name
 resolution, TLS roots, time zone, linker) is shown. The runner's real `HOME` (SSH keys, other repositories), its data
 directory (Ed25519 key, other attempts), `/opt`, `/run` (Docker, D-Bus, WSL interop), `/mnt` (Windows drives) and
 everything else are absent; a CLI installed outside the system directories is exposed read-only. The only way out is the
@@ -1041,8 +1042,31 @@ allowlist denied are counted and reported at the end of the attempt's output. Af
 strict attempt gets its proxy adapter back on the same socket, or is stopped and waits for the network. The runner reports
 `strictEgress` only after a self-test sandbox verified, and the scheduler gives strict steps only to such runners
 (macOS: unsupported). CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed only inside this
-sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings,
-hooks off). A repository's settings are read from the base branch and may only narrow permissions. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
+sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings).
+A repository's settings are read from the base branch and may only narrow permissions.
+
+**Rules the agent follows** (KIN-437, every mode, Claude Code and Codex): the repository's and the runner machine's.
+Claude gets copies of the repository's `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/*.md` in the attempt's state
+directory (an added directory; the worktree itself never is, so its settings, plugins and skills are not picked up
+that way): regular files only — a symlink is never read — bounded, and an `@path` import no longer imports. Its
+`.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
+injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). The machine's
+`~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
+repository `AGENTS.md` that links out of the worktree refuses the run); an untrusted project's `.codex/config.toml` and
+MCP servers stay off. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
+with the attempt.
+
+The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.
+To turn them on for one runner, add the flags to its `ai-runner run` command line (the `ExecStart=` of its systemd
+unit, then `systemctl daemon-reload` and a restart) or set the variables in its environment:
+`--agent-hooks` (`KINDEV_RUNNER_AGENT_HOOKS=1`) runs the hooks of `~/.claude/settings.json` and Codex's hooks;
+`--agent-mcp` (`KINDEV_RUNNER_AGENT_MCP=1`) starts Claude's user-scope servers (`~/.claude.json`, passed with
+`--mcp-config`) and those of Codex's `config.toml`. They apply to tasks that may edit, **the permission bypass inside the
+strict sandbox included** (a hook then runs in the sandbox with the agent), never to reviews or chat (read-only). Without
+`--agent-mcp` every Codex server is switched off with `-c mcp_servers.<name>.enabled=false` (the start-up log names
+each), and a Codex `config.toml` the runner cannot parse fails Codex tasks. Each attempt lists the rule files under
+**Rule files** when it is opened: repository files with their path and SHA-256 (or why one did not apply: a link, too
+large, past the bounds), never the content; the runner machine's only for the Owner and the project's managers. Requirements: `nft` installed and unprivileged user namespaces enabled (Ubuntu 24.04:
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`). Known limits: inside the sandbox `git add`/`git commit` by the agent fail (the mirror's
 objects are read-only; the runner commits after the run); a CLI login refreshed inside the sandbox is not kept;
 Linux 5.12+ is required. **Without the sandbox** (macOS, no user namespaces, or a profile

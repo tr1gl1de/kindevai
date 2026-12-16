@@ -218,9 +218,20 @@ var unguardedRoutes = map[string]string{
 	"PUT /api/runners/{id}/schedule":                          "routine",
 }
 
-// stateChangingRoutes walks the Control Plane sources (not tests, not test servers) and returns every route pattern
-// registered with HandleFunc/Handle that is not a GET or HEAD: "METHOD /path", "/path" without a method, and a
-// pattern built from a constant as "METHOD {Name}".
+// stateChangingRoutes walks the Control Plane sources (not tests, not the runner daemon or the fake YouTrack server)
+// and returns every route pattern registered with HandleFunc/Handle that is not a GET or HEAD: "METHOD /path", "/path"
+// without a method, and a pattern built from a constant as "METHOD {Name}". A pattern the walker cannot read — a
+// function call, an index, a variable as the whole pattern — is returned as "{?}…" / "{Name}…" so that
+// TestEveryStateChangingRouteIsClassified fails on it instead of silently skipping a route (KIN-445).
+//
+// A path-only pattern ("/api/auth/login") is registered for every method; such routes are the sign-in, setup and
+// static endpoints that must answer before a session (and so before any step-up) exists, and each restricts its
+// methods itself (httpx.Allow). They are listed in unguardedRoutes with that reason; a new one still fails the
+// classification until someone lists it.
+// routeWalkerSkips are the directories under internal/ whose routes are not the Control Plane's: the runner daemon
+// and the fake YouTrack server used by tests and demos.
+var routeWalkerSkips = []string{"runner", "integrations/adapters/youtrack/youtracktest"}
+
 func stateChangingRoutes(t *testing.T, root string) map[string]string {
 	t.Helper()
 	var render func(ast.Expr) string
@@ -244,8 +255,12 @@ func stateChangingRoutes(t *testing.T, root string) map[string]string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == "runner" || d.Name() == "testdata" || strings.HasSuffix(d.Name(), "test")) {
-			return filepath.SkipDir
+		if d.IsDir() {
+			// testdata is never compiled; the other two are not the Control Plane's routes.
+			rel, _ := filepath.Rel(root, path)
+			if d.Name() == "testdata" || slices.Contains(routeWalkerSkips, filepath.ToSlash(rel)) {
+				return filepath.SkipDir
+			}
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
@@ -264,7 +279,8 @@ func stateChangingRoutes(t *testing.T, root string) map[string]string {
 			}
 			route := render(c.Args[0])
 			method, _, _ := strings.Cut(route, " ")
-			if strings.HasPrefix(route, "/") || slices.Contains([]string{"POST", "PUT", "PATCH", "DELETE"}, method) {
+			computed := strings.HasPrefix(route, "{") // the method and path are not literal: cannot be classified
+			if computed || strings.HasPrefix(route, "/") || slices.Contains([]string{"POST", "PUT", "PATCH", "DELETE"}, method) {
 				found[route] = fset.Position(c.Pos()).String()
 			}
 			return true
@@ -309,7 +325,10 @@ func TestRouteWalkerFindsNewRoutes(t *testing.T) {
 	dir := t.TempDir()
 	src := `package x
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+)
 
 const Path = "/api/x/hook"
 
@@ -318,18 +337,32 @@ func register(mux *http.ServeMux, h http.HandlerFunc) {
 	mux.HandleFunc("DELETE /api/x/{id}", h)
 	mux.Handle("/api/x/any", h)
 	mux.HandleFunc("POST "+Path, h)
+	mux.HandleFunc(fmt.Sprintf("POST /api/x/%s", "y"), h)
+	mux.HandleFunc(pattern(), h)
 }
+
+func pattern() string { return "PUT /api/x/z" }
 `
 	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Only the exact skipped directories are left out: a helper package named like a test helper is walked.
+	for sub, route := range map[string]string{"helpertest": "DELETE /api/helper", "runner": "DELETE /api/daemon"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		src := "package y\n\nimport \"net/http\"\n\nfunc r(mux *http.ServeMux, h http.HandlerFunc) { mux.HandleFunc(\"" + route + "\", h) }\n"
+		if err := os.WriteFile(filepath.Join(dir, sub, "y.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	found := stateChangingRoutes(t, dir)
-	for _, r := range []string{"DELETE /api/x/{id}", "/api/x/any", "POST {Path}"} {
+	for _, r := range []string{"DELETE /api/x/{id}", "/api/x/any", "POST {Path}", "{?}", "DELETE /api/helper"} {
 		if _, ok := found[r]; !ok {
 			t.Errorf("walker missed %q: %v", r, found)
 		}
 	}
-	if len(found) != 3 {
-		t.Errorf("walker found %v, want the three state-changing routes", found)
+	if _, ok := found["DELETE /api/daemon"]; ok || len(found) != 5 { // both computed patterns render as "{?}"
+		t.Errorf("walker found %v, want the four state-changing routes and the computed one, not the runner's", found)
 	}
 }

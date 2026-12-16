@@ -243,6 +243,15 @@ var appSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,99}$`)
 // ValidAppSlug reports a slug that is safe in a github.com/apps/<slug> link.
 func ValidAppSlug(s string) bool { return appSlugRE.MatchString(s) }
 
+// AppBotIdentity is the App's bot as a git author (KIN-438): "<slug>[bot]" at GitHub's no-reply domain; empty for an
+// invalid slug. The Owner names the App when creating it.
+func AppBotIdentity(slug string) (name, email string) {
+	if !ValidAppSlug(slug) {
+		return "", ""
+	}
+	return slug + "[bot]", slug + "[bot]@users.noreply.github.com"
+}
+
 // WebhookReachable reports whether GitHub can deliver webhooks to origin: HTTPS on a public host name or address.
 // GitHub refuses a manifest whose webhook it cannot reach.
 func WebhookReachable(origin string) bool {

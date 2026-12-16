@@ -53,6 +53,9 @@ func attachCheckoutSource(ch *runnersapp.Channel, src checkoutSources, supports 
 			return nil, fmt.Errorf("checkout source of %s: %w", a.Repository, err)
 		}
 		a.Base = s.Branch
+		if s.BotName != "" { // KIN-438: the runner's fallback commit identity
+			a.BotIdentity = &protocol.GitIdentity{Name: s.BotName, Email: s.BotEmail}
+		}
 		if !s.Token.IsZero() {
 			a.Credential = &protocol.GitCredential{Token: s.Token.Reveal()}
 		}

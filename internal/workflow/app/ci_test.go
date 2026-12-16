@@ -693,3 +693,34 @@ func TestPullRequestOpenedAndMergedAreAnnounced(t *testing.T) {
 		t.Fatalf("events = %v", n.kinds())
 	}
 }
+
+// Review of KIN-438: a CI fix round's agent that proposes new pull request text gets it sent with the reused pull
+// request (the adapter replaces the platform's earlier text unless a person edited it).
+func TestACIFixRoundSendsItsNewPullRequestText(t *testing.T) {
+	t.Parallel()
+	e := newCIEnv()
+	task, a := e.opened(t)
+	e.ci.set("h1", CIStatus{State: domain.CIFailed, Detail: "test (failure): TestLogin"})
+	e.ciEvent(t, a, "d1")
+	e.schedule(t)
+	e.disp.takeAssigned()
+	fixed := domain.WorkChanges{BaseSHA: "b0", HeadSHA: "h2", Files: []string{"src/a.go"}, Total: 1}
+	runAssigned(t, e.schedEnv, task.ID, "only", "r1",
+		`{"summary":"fixed","pullRequest":{"title":"fix(api): login, with the test fixed","body":"Now green."}}`, nil, fixed)
+	e.schedule(t)
+	e.disp.takeAssigned()
+	runAssigned(t, e.schedEnv, task.ID, "only", "r1", approve, nil, fixed)
+	e.schedule(t)
+	pub := e.disp.takeAssigned()
+	if err := e.push(t, pub[0], domain.Push{Repository: "api", Branch: a.Branch, HeadSHA: "h2"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.drain(t); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.gh.calls
+	if len(calls) != 2 || calls[0].Title != "Only" || calls[1].Title != "fix(api): login, with the test fixed" ||
+		calls[1].Body != "Now green." || calls[1].Branch != a.Branch {
+		t.Fatalf("pull request calls %+v", calls)
+	}
+}

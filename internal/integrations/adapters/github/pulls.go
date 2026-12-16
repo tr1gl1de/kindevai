@@ -12,6 +12,8 @@ import (
 type pullJSON struct {
 	Number  int    `json:"number"`
 	HTMLURL string `json:"html_url"`
+	Title   string `json:"title"`
+	Body    string `json:"body"`
 	Base    struct {
 		Ref string `json:"ref"`
 	} `json:"base"`
@@ -28,8 +30,11 @@ func (c *Client) OpenPullRequest(ctx context.Context, tok domain.Secret, owner, 
 	if err := domain.GuardBranch(in.Base); err != nil {
 		return domain.PullRequestRef{}, err
 	}
-	if pr, ok, err := c.openPullRequest(ctx, tok, owner, name, in.Head, in.Base); err != nil || ok {
-		return pr, err
+	if p, ok, err := c.findPullRequest(ctx, tok, owner, name, in.Head, in.Base); err != nil || ok {
+		if err == nil {
+			err = c.refreshPullText(ctx, tok, owner, name, p, in)
+		}
+		return p.ref(true), err
 	}
 	var created pullJSON
 	code, err := c.call(ctx, http.MethodPost, repoPath(owner, name)+"/pulls", tok.Reveal(), map[string]any{
@@ -43,8 +48,11 @@ func (c *Client) OpenPullRequest(ctx context.Context, tok domain.Secret, owner, 
 	}
 	// 422: one exists already (a concurrent create, or one into another base), or GitHub refused the pull request
 	// (no commits, bad head).
-	if pr, ok, err := c.openPullRequest(ctx, tok, owner, name, in.Head, in.Base); err != nil || ok {
-		return pr, err
+	if p, ok, err := c.findPullRequest(ctx, tok, owner, name, in.Head, in.Base); err != nil || ok {
+		if err == nil {
+			err = c.refreshPullText(ctx, tok, owner, name, p, in)
+		}
+		return p.ref(true), err
 	}
 	return domain.PullRequestRef{}, &failure{"unprocessable", "GitHub refused the pull request (HTTP 422)"}
 }
@@ -52,18 +60,39 @@ func (c *Client) OpenPullRequest(ctx context.Context, tok domain.Secret, owner, 
 // openPullRequest finds the open pull request whose head is branch of the repository itself and whose base is base
 // (one someone opened into another base is never adopted).
 func (c *Client) openPullRequest(ctx context.Context, tok domain.Secret, owner, name, branch, base string) (domain.PullRequestRef, bool, error) {
+	p, ok, err := c.findPullRequest(ctx, tok, owner, name, branch, base)
+	if err != nil || !ok {
+		return domain.PullRequestRef{}, false, err
+	}
+	return p.ref(true), true, nil
+}
+
+// refreshPullText writes in's title and description into the reused pull request p (KIN-438: a fix round's agent
+// proposed new text) while its text is still exactly what the platform wrote; a person's edit is left alone. The
+// links section is kept; base and state are never part of the request.
+func (c *Client) refreshPullText(ctx context.Context, tok domain.Secret, owner, name string, p pullJSON, in domain.PullRequestInput) error {
+	if !domain.PullTextIsOurs(p.Title, p.Body) || domain.PullTextIsOurs(in.Title, p.Body) && p.Title == in.Title {
+		return nil
+	}
+	_, err := c.call(ctx, http.MethodPatch, repoPath(owner, name)+"/pulls/"+strconv.Itoa(p.Number), tok.Reveal(),
+		map[string]any{"title": in.Title, "body": domain.UpdatedPullBody(p.Body, in.Body)}, nil, http.StatusOK)
+	return err
+}
+
+// findPullRequest is openPullRequest with the pull request's title and description.
+func (c *Client) findPullRequest(ctx context.Context, tok domain.Secret, owner, name, branch, base string) (pullJSON, bool, error) {
 	q := url.Values{"state": {"open"}, "head": {owner + ":" + branch}, "base": {base}, "per_page": {"5"}}
 	var found list[pullJSON]
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/pulls?"+q.Encode(), tok.Reveal(), nil, &found,
 		http.StatusOK); err != nil {
-		return domain.PullRequestRef{}, false, err
+		return pullJSON{}, false, err
 	}
 	for _, p := range found.Items {
 		if p.Base.Ref == base {
-			return p.ref(true), true, nil
+			return p, true, nil
 		}
 	}
-	return domain.PullRequestRef{}, false, nil
+	return pullJSON{}, false, nil
 }
 
 // SetPullRequestSection puts text between the platform's marks in the body of pull request number and leaves the rest of the

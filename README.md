@@ -1056,6 +1056,16 @@ repository `AGENTS.md` that links out of the worktree refuses the run); an untru
 MCP servers stay off. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
 with the attempt.
 
+**Commits and pull requests** are the agent's: it commits in the repository's own style and proposes the pull
+request's title and description from the repository's template; the platform adds no branding, trailer or co-author.
+Work it leaves uncommitted is committed as `<issue key>: <step title>`. Every commit of a task is by the runner's
+**commit identity**: `--commit-identity "Name <email>"` (`KINDEV_RUNNER_COMMIT_IDENTITY`), else your global git
+identity (`user.name`, `user.email` in the CLI home), else the GitHub App's bot (`<app>[bot]`, named after the App you
+created; rename the App on GitHub to change it), else `Agent <agent@noreply.invalid>`. The agent's commits are put in
+that name at the end of each attempt (only its own, never a published one), and attribution trailers that name anyone
+else (`Co-authored-by`, `Signed-off-by`, `Reviewed-by`, `Acked-by`) are dropped; the AI vendor's own no-reply credit
+stays.
+
 The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.
 To turn them on for one runner, add the flags to its `ai-runner run` command line (the `ExecStart=` of its systemd
 unit, then `systemctl daemon-reload` and a restart) or set the variables in its environment:

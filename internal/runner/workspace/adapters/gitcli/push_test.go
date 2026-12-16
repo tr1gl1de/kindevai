@@ -23,7 +23,7 @@ func workOn(t *testing.T, e env, branch string) string {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(e.wt, "README.md"), "changed\n")
-	head, err := e.git.Snapshot(ctx, admin, e.wt, "work")
+	head, err := e.git.Snapshot(ctx, admin, e.wt, "work", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}

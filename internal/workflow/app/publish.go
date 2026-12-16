@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -20,20 +19,18 @@ import (
 
 // Outbox topic and adapter of opening a pull request.
 const (
-	AdapterGitHub           = "github"
-	TopicOpenPullRequest    = "workflow.pull_request_open"
-	maxPullRequestTitleRune = 200
+	AdapterGitHub        = "github"
+	TopicOpenPullRequest = "workflow.pull_request_open"
 )
 
 // Audit kinds of publishing.
 const (
-	KindPushRefused         = "workflow.push_refused"
-	KindPullRequestRefused  = "workflow.pull_request_refused"
-	KindPullRequestOpened   = "workflow.pull_request_opened"
-	KindPullRequestReused   = "workflow.pull_request_reused"
-	KindPullRequestFailed   = "workflow.pull_request_failed"
-	auditSubjectTaskPrefix  = "task:"
-	pullRequestBodyMaxRunes = 4000
+	KindPushRefused        = "workflow.push_refused"
+	KindPullRequestRefused = "workflow.pull_request_refused"
+	KindPullRequestOpened  = "workflow.pull_request_opened"
+	KindPullRequestReused  = "workflow.pull_request_reused"
+	KindPullRequestFailed  = "workflow.pull_request_failed"
+	auditSubjectTaskPrefix = "task:"
 )
 
 // ChangeSets stores the executions' git artifacts (in the caller's transaction).
@@ -166,7 +163,11 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 		if task, err = s.Repo.Task(ctx, a.TaskID); err != nil {
 			return err
 		}
-		req = pullRequestFor(task, a)
+		e, err := s.Repo.Execution(ctx, a.ExecutionID)
+		if err != nil {
+			return err
+		}
+		req = pullRequestFor(task, e.Step(a.StepID), a)
 		return nil
 	})
 	if errors.Is(err, domain.ErrNotFound) {
@@ -229,20 +230,16 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 	return nil
 }
 
-// pullRequestFor is the pull request of a published branch: the task's title and where it came from.
-func pullRequestFor(t domain.Task, a domain.GitArtifact) PullRequestRequest {
-	title := strings.TrimSpace(t.Title)
-	if issue := t.Issue(); !issue.IsZero() {
-		title = issue.Key + ": " + title
+// pullRequestFor is the pull request of a published branch (KIN-438): the title and description the step's implementer
+// proposed in its handoff, or the neutral fallback from the step's title. Nothing of the platform is added: the
+// branch (feature/<task>--<step>) and the change set link the pull request to its task.
+func pullRequestFor(t domain.Task, st *domain.Step, a domain.GitArtifact) PullRequestRequest {
+	var stepTitle string
+	var draft *domain.PullRequestDraft
+	if st != nil {
+		stepTitle, draft = st.Title, st.PullRequestDraft()
 	}
-	if r := []rune(title); len(r) > maxPullRequestTitleRune {
-		title = string(r[:maxPullRequestTitleRune]) + "…"
-	}
-	body := fmt.Sprintf("Opened by kindevai for task %s (step %s).\n\nReviewed head: %s\nBase commit: %s\n",
-		t.ID, a.StepID, a.HeadSHA, a.BaseSHA)
-	if r := []rune(body); len(r) > pullRequestBodyMaxRunes {
-		body = string(r[:pullRequestBodyMaxRunes])
-	}
+	title, body := domain.PullRequestText(t, stepTitle, draft)
 	return PullRequestRequest{ProjectID: t.ProjectID, Repository: a.Repository, Branch: a.Branch, Title: title, Body: body}
 }
 

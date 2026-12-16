@@ -42,12 +42,6 @@ const DefaultTimeout = 15 * time.Minute
 // maxOutput bounds what a git command may print (a diff of a huge change set).
 const maxOutput = 32 << 20
 
-// Committer of the snapshot commit (work an attempt left uncommitted).
-const (
-	CommitterName  = "kindevai-runner"
-	CommitterEmail = "runner@kindevai.invalid"
-)
-
 // Git runs the git CLI.
 type Git struct {
 	Program string        // "git" when empty
@@ -189,6 +183,19 @@ func (g *Git) worktreeRun(ctx context.Context, admin, dir string, args ...string
 		env = append(env, "GIT_WORK_TREE="+dir)
 	}
 	return g.run(ctx, env, nil, args...)
+}
+
+// worktreeRunAs is worktreeRun as who (KIN-438: author and committer of the runner's commits), with stdin from in.
+func (g *Git) worktreeRunAs(ctx context.Context, admin, dir string, who domain.Identity, in io.Reader, args ...string) ([]byte, error) {
+	if !who.Valid() {
+		who = domain.NeutralIdentity
+	}
+	env := []string{"GIT_DIR=" + admin, "GIT_AUTHOR_NAME=" + who.Name, "GIT_AUTHOR_EMAIL=" + who.Email,
+		"GIT_COMMITTER_NAME=" + who.Name, "GIT_COMMITTER_EMAIL=" + who.Email}
+	if dir != "" {
+		env = append(env, "GIT_WORK_TREE="+dir)
+	}
+	return g.runStdin(ctx, in, env, nil, args...)
 }
 
 func loopback(host string) bool {
@@ -422,7 +429,7 @@ func (g *Git) owns(admin, dir string) bool {
 }
 
 // Snapshot implements app.Git.
-func (g *Git) Snapshot(ctx context.Context, admin, dir, message string) (string, error) {
+func (g *Git) Snapshot(ctx context.Context, admin, dir, message string, who domain.Identity) (string, error) {
 	if _, err := g.worktreeRun(ctx, admin, dir, "add", "--all"); err != nil {
 		return "", err
 	}
@@ -431,8 +438,8 @@ func (g *Git) Snapshot(ctx context.Context, admin, dir, message string) (string,
 		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
 			return "", err
 		}
-		if _, err := g.worktreeRun(ctx, admin, dir, "-c", "user.name="+CommitterName, "-c", "user.email="+CommitterEmail,
-			"commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message); err != nil {
+		if _, err := g.worktreeRunAs(ctx, admin, dir, who, nil, "commit", "--quiet", "--no-verify", "--no-gpg-sign",
+			"-m", message); err != nil {
 			return "", err
 		}
 	}

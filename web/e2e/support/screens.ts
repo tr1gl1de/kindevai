@@ -22,6 +22,10 @@ export interface Screen {
   gallery?: boolean;
   /** A write the screen makes, answered by the suite instead of the server: the demo data stays as seeded. */
   write?: { method: string; path: string; status: number; json: unknown };
+  /** KIN-456: the write's answer is a refusal on purpose (4xx/5xx); its one response is not a console error. */
+  expectRefusal?: boolean;
+  /** KIN-456: a fixed WebAuthn API (PublicKeyCredential, navigator.credentials), whatever the test browser has. */
+  webauthn?: boolean;
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
@@ -606,6 +610,8 @@ export const screens: Screen[] = [
       status: 403,
       json: { error: "step_up_required", message: "confirm this action first", scope: "sessions:revoke", tier: "dangerous", family: "sessions", methods: ["passkey", "password", "telegram"] },
     },
+    expectRefusal: true,
+    webauthn: true,
     open: async (page) => {
       await openDialog(page, ".session-actions .button.danger");
       await page.locator("dialog[open] .button.danger").click();

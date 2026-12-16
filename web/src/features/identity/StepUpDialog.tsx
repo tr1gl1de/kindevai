@@ -182,7 +182,7 @@ export function StepUpDialog({ scope, action, methods: given, tier, onGranted, o
   // In the Mini App the Telegram confirmation is the way that always works there, so it leads (Honey primary).
   const telegramFirst = miniApp && hasTelegram;
   // Only a passkey is set up, and the Mini App cannot use it: say where it works instead of "nothing is set up".
-  const passkeyElsewhere = miniApp && !usable && webauthn && (methods?.includes("passkey") ?? false);
+  const passkeyElsewhere = miniApp && !usable && (methods?.includes("passkey") ?? false);
   const left = tg.phase === "waiting" ? Math.max(0, Math.ceil((tg.expiresAt - now) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
   const telegramSection = hasTelegram && (

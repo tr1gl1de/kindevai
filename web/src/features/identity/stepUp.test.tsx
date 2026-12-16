@@ -302,6 +302,12 @@ describe("step-up dialog", () => {
     expect(screen.queryByRole("button", { name: "Подтвердить ключом доступа" })).not.toBeInTheDocument();
   });
 
+  it("inside the Telegram Mini App points to a browser for a listed passkey even where the webview lacks WebAuthn", async () => {
+    vi.stubGlobal("PublicKeyCredential", undefined);
+    renderDialog(["passkey"], "en", miniApp);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/A passkey does not work inside Telegram/);
+  });
+
   it("fails closed with an explanation when no method is available", async () => {
     server.use(http.get("/api/auth/step-up", () => json({ methods: [] })));
     const { onCancel } = renderDialog();

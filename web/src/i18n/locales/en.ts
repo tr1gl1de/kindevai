@@ -1678,6 +1678,9 @@ export const en = {
     passkey: "Sign in with a passkey",
     passkeyInvalid: "This passkey could not be used to sign in. Try again or use another way to sign in.",
     passkeyUnavailable: "Passkeys are not available at this address.",
+    // KIN-456: the Telegram webviews refuse every passkey for this site
+    miniAppPasskey: "A passkey does not work inside Telegram. Open Kindevai in a browser to sign in with your passkey.",
+    openInBrowser: "Open Kindevai in a browser",
     or: "or",
     tagline: "Collective intelligence. Individual care.",
     usePassword: "Use login and password",

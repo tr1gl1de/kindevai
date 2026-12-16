@@ -1675,6 +1675,9 @@ export const ru: Messages = {
     passkey: "Войти с ключом доступа",
     passkeyInvalid: "Не удалось войти с этим ключом доступа. Попробуйте ещё раз или войдите другим способом.",
     passkeyUnavailable: "Ключи доступа недоступны по этому адресу.",
+    // KIN-456: the Telegram webviews refuse every passkey for this site
+    miniAppPasskey: "Ключ доступа не работает внутри Telegram. Откройте Kindevai в браузере, чтобы войти с ключом доступа.",
+    openInBrowser: "Открыть Kindevai в браузере",
     or: "или",
     tagline: "Коллективный интеллект. Индивидуальная забота.",
     usePassword: "Войти по логину и паролю",

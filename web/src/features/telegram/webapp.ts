@@ -312,6 +312,14 @@ export function followSafeArea(root: HTMLElement = document.documentElement): ()
   return stop;
 }
 
+/**
+ * Opens an https address in the device's browser, outside Telegram (Bot API 6.1+ `web_app_open_link`; KIN-456: a
+ * passkey works there). No-op outside Telegram.
+ */
+export function openLink(url: string) {
+  postEvent("web_app_open_link", { url });
+}
+
 /** Shows or hides Telegram's Back button in the Mini App header (no-op outside Telegram). */
 export function setupBackButton(visible: boolean) {
   postEvent("web_app_setup_back_button", { is_visible: visible });

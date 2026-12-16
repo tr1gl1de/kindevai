@@ -10,6 +10,7 @@ import { signInError } from "./signInError";
 import { webauthnSupported } from "./webauthn";
 import { useAuthMethods } from "../telegram/queries";
 import { useInMiniApp } from "../telegram/TelegramContext";
+import { openLink } from "../telegram/webapp";
 import { TelegramLoginButton } from "../telegram/TelegramLoginButton";
 import { AuthLayout } from "./AuthLayout";
 
@@ -33,6 +34,8 @@ export function LoginPage() {
   const passkeyEnabled = !!methods.data?.passkey && !miniApp && webauthnSupported();
   // An unreachable methods endpoint still leaves the password form: never lock the page.
   const passwordEnabled = methods.data?.password !== false;
+  // KIN-456: in the Mini App a passkey needs the browser; when nothing else is offered, opening it is the way in.
+  const passkeyInBrowser = miniApp && !!methods.data?.passkey;
   const others = passkeyEnabled || !!telegramUrl;
   const [expanded, setExpanded] = useState(false);
   const passwordOpen = passwordEnabled && (!others || expanded);
@@ -130,6 +133,14 @@ export function LoginPage() {
             {t("login.submit")}
           </Button>
         </form>
+      )}
+      {passkeyInBrowser && (
+        <div className="login-methods">
+          <p>{t("login.miniAppPasskey")}</p>
+          <Button variant={passwordEnabled || telegramUrl ? "secondary" : "primary"} onClick={() => openLink(`${window.location.origin}/`)}>
+            {t("login.openInBrowser")}
+          </Button>
+        </div>
       )}
     </AuthLayout>
   );

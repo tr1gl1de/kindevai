@@ -113,9 +113,7 @@ for (const s of screens) {
       });
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
-      // So is a refusal the screen answers a write with on purpose (KIN-456: a 403 step_up_required opens the prompt).
-      const refused = s.write && s.write.status >= 400 ? `HTTP ${s.write.status} ${s.write.path}` : null;
-      const expected = (e: string) => e === refused || (!!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length)));
+      const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
       expect.soft(errors.filter((e) => !expected(e)), "console errors").toEqual([]);
     });
   });

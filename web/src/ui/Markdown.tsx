@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CodeBlock } from "./CodeBlock";
 import { ExternalLink } from "./ExternalLink";
 
 /*
@@ -41,6 +42,14 @@ function languageOf(node: unknown): string {
   return lang ? lang.slice("language-".length).toLowerCase() : "";
 }
 
+/** The plain text of a fenced block, as it is copied: without the newline that closes the fence. */
+function textOf(node: unknown): string {
+  const n = node as { type?: string; value?: unknown; children?: unknown[] } | undefined;
+  if (!n) return "";
+  if (n.type === "text") return String(n.value ?? "");
+  return (n.children ?? []).map(textOf).join("");
+}
+
 function blockComponents(fold?: Record<string, string>): Components {
   return {
     h1: heading(1),
@@ -59,8 +68,10 @@ function blockComponents(fold?: Record<string, string>): Components {
       </div>
     ),
     pre: ({ node, children }) => {
-      const label = fold?.[languageOf(node)];
-      const pre = <pre>{children}</pre>;
+      const language = languageOf(node);
+      const label = fold?.[language];
+      // KIN-429: the language over the block and a button that copies it; a fold wraps the whole block, head included.
+      const pre = <CodeBlock language={language} code={textOf(node).replace(/\n$/, "")}>{children}</CodeBlock>;
       return label ? (
         <details className="md-fold">
           <summary>{label}</summary>

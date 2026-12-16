@@ -14,7 +14,6 @@ import { Icon } from "../ui/Icon";
 import { boardIcon, warningIcon } from "../ui/icons";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
-import { Markdown } from "../ui/Markdown";
 import { Progress } from "../ui/Progress";
 import { RelativeTime } from "../ui/RelativeTime";
 import { Skeleton } from "../ui/Skeleton";
@@ -292,14 +291,6 @@ export function Atoms({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.content}>
-        <Part name="Markdown">
-          <Specimen wide label={s.rest}>
-            <Markdown text={s.markdown} />
-          </Specimen>
-          <Specimen wide label="inline">
-            <Markdown inline text={s.markdownInline} />
-          </Specimen>
-        </Part>
         <Part name="h3, p, .muted">
           <Specimen wide label={s.rest}>
             <div>

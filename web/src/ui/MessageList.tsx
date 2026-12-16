@@ -1,0 +1,163 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { IconButton } from "./Button";
+import { Icon } from "./Icon";
+import { moveDownIcon } from "./icons";
+import { Markdown } from "./Markdown";
+import { Tooltip } from "./Tooltip";
+
+/** One message of a chat with the agent. */
+export interface ChatMessage {
+  id: string;
+  author: "user" | "agent";
+  /** The person's words as typed; the agent's as Markdown (untrusted: ui/Markdown keeps it safe). */
+  text: string;
+  /** The answer is still being written: its text grows. */
+  streaming?: boolean;
+  /** Folded thinking and steps over the answer (ui/ActivityFold). */
+  activity?: ReactNode;
+  /** What went wrong with this message, with what to do (ux.md, errors). */
+  error?: ReactNode;
+  /** Under the message (ui/MessageActions). */
+  actions?: ReactNode;
+}
+
+/** Closer to the end than this, the list follows what is added. */
+const NEAR_PX = 48;
+/** How much of a finished answer is read out: the rest is in the list. */
+const READ_CHARS = 300;
+
+/** Scrolls a list to its newest message. */
+function end(el: HTMLElement | null) {
+  if (el) el.scrollTop = el.scrollHeight;
+}
+
+/** The words of an answer without Markdown's marks, for the screen reader's announcement. */
+function plain(text: string): string {
+  const words = text.replace(/```[^\n]*\n?/g, " ").replace(/[*_`~#>|]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+  return words.length > READ_CHARS ? `${words.slice(0, READ_CHARS)}…` : words;
+}
+
+/**
+ * A conversation with the agent (KIN-429), as in Claude and Cursor: the person's messages on the right, the agent's as
+ * plain full-width text without a card. It keeps the newest message in view while the reader is at the end, and stays
+ * where the reader scrolled to otherwise, offering "Jump to latest"; sending always goes to the end.
+ * Accessibility (APG, WCAG 4.1.3): a `log` that a keyboard can scroll; it is not read out by itself (aria-live off), as
+ * every streamed word would be: a polite status says once that the agent answers and then reads the finished answer.
+ * The focus never moves unless the person presses "Jump to latest", which leaves it on the list.
+ * The height comes from the screen: the list fills its column and scrolls inside it.
+ */
+export function MessageList({ label, messages }: { label: string; messages: ChatMessage[] }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const log = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const [away, setAway] = useState(false);
+  const [said, setSaid] = useState("");
+  const seen = useRef<Map<string, boolean> | null>(null);
+  const known = useRef<Set<string> | null>(null);
+
+  const toEnd = () => end(log.current);
+
+  // After each change and before it is painted: the person's own new message takes the list to the end; otherwise the
+  // list follows only a reader who is there.
+  useLayoutEffect(() => {
+    const before = known.current;
+    known.current = new Set(messages.map((m) => m.id));
+    // The person's message may come together with the start of the answer to it.
+    if (before && messages.some((m) => m.author === "user" && !before.has(m.id))) {
+      following.current = true;
+      setAway(false);
+    }
+    if (following.current) end(log.current);
+  }, [messages]);
+
+  // A streamed answer, a code block or a fold that opens grows the list without a new message.
+  useEffect(() => {
+    const el = content.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (following.current) end(log.current);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const before = seen.current;
+    const now = new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, !!m.streaming] as const));
+    seen.current = now;
+    if (!before) return; // what was there when the list opened is not news
+    for (const m of messages) {
+      if (m.author !== "agent") continue;
+      const was = before.get(m.id);
+      if (m.streaming && was === undefined) setSaid(t("chat.answering"));
+      else if (!m.streaming && was !== false) setSaid(t("chat.answered", { text: plain(m.text) }));
+    }
+  }, [messages, t]);
+
+  return (
+    <div className="message-list-frame">
+      <div
+        ref={log}
+        role="log"
+        aria-label={label}
+        aria-live="off"
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls must take the keyboard (WCAG 2.1.1, axe scrollable-region-focusable)
+        tabIndex={0}
+        className="message-list"
+        onScroll={({ currentTarget: el }) => {
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
+          setAway(!following.current);
+        }}
+      >
+        <div ref={content} className="message-list-content">
+          {messages.map((m) => (
+            <Message key={m.id} message={m} authorId={`${id}-${m.id}`} />
+          ))}
+        </div>
+      </div>
+      {away && (
+        <div className="message-list-jump">
+          <Tooltip text={t("chat.jumpToLatest")}>
+            <IconButton
+              label={t("chat.jumpToLatest")}
+              title={undefined}
+              variant="secondary"
+              icon={<Icon of={moveDownIcon} />}
+              onClick={() => {
+                following.current = true;
+                toEnd();
+                setAway(false);
+                log.current?.focus({ preventScroll: true });
+              }}
+            />
+          </Tooltip>
+        </div>
+      )}
+      <output className="visually-hidden">{said}</output>
+    </div>
+  );
+}
+
+function Message({ message: m, authorId }: { message: ChatMessage; authorId: string }) {
+  const { t } = useTranslation();
+  const user = m.author === "user";
+  return (
+    <article className={user ? "message message-user" : "message message-agent"} aria-labelledby={authorId} aria-busy={m.streaming || undefined}>
+      <span id={authorId} className="visually-hidden">{user ? t("chat.you") : t("chat.agent")}</span>
+      {m.activity}
+      {user ? (
+        <div className="message-bubble">{m.text}</div>
+      ) : (
+        <div className="message-answer">
+          <Markdown text={m.text} />
+          {m.streaming && <span className="message-caret" aria-hidden="true" />}
+        </div>
+      )}
+      {m.error && <div className="message-error">{m.error}</div>}
+      {m.actions}
+    </article>
+  );
+}

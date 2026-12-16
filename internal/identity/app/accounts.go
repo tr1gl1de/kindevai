@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -310,7 +311,8 @@ func (s *AccountsService) storePassword(ctx context.Context, actor auth.Principa
 }
 
 // RemovePassword makes the actor's account passwordless after they prove the current password (KIN-151). It is
-// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains. Other sessions
+// refused with domain.ErrLastSignInMethod unless a passkey or a linked Telegram account remains, and with
+// domain.ErrPasskeyOnlyNeedsTwo when only passkeys would remain and there are fewer than two (KIN-443). Other sessions
 // end; the caller's (keepSession) stays signed in.
 func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Principal, current string, keepSession []byte) error {
 	u, err := s.Accounts.ByID(ctx, actor.UserID)
@@ -340,7 +342,11 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		if cur.PasswordHash != u.PasswordHash {
 			return domain.ErrInvalidCredentials
 		}
-		if err := guard.CheckRemoval(ctx, u.ID, domain.MethodPassword); err != nil {
+		m, err := guard.Methods(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if err := m.CanRemove(domain.MethodPassword); err != nil {
 			return err
 		}
 		if err := s.Accounts.SetPassword(ctx, u.ID, "", false); err != nil {
@@ -352,7 +358,15 @@ func (s *AccountsService) RemovePassword(ctx context.Context, actor auth.Princip
 		if err := s.revokeGrants(ctx, u.ID); err != nil {
 			return err
 		}
-		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
-			Subject: userSubject(u.ID)})
+		if err := record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindUserPasswordRemoved,
+			Subject: userSubject(u.ID)}); err != nil {
+			return err
+		}
+		if m.Password = false; !m.PasskeyOnly() {
+			return nil
+		}
+		// KIN-443: the user opted into passkey-only sign-in (the guard made sure they keep two or more).
+		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindPasskeyOnlyEnabled,
+			Subject: userSubject(u.ID), Details: map[string]string{"passkeys": strconv.Itoa(m.Passkeys)}})
 	})
 }

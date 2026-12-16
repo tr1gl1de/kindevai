@@ -264,6 +264,7 @@ describe("removing the password (KIN-151)", () => {
 
   it("asks for the current password, then makes the account passwordless", async () => {
     passkeysServer([laptop]);
+    server.use(http.get("/api/telegram/link", () => json({ configured: true, identity: { telegramId: "42", username: "ann", linkedAt: "2026-12-01T10:00:00Z" }, request: null })));
     let me: Me = { ...owner, hasPassword: true };
     const bodies: unknown[] = [];
     server.use(
@@ -305,7 +306,7 @@ describe("removing the password (KIN-151)", () => {
   });
 
   it("reloads the account when the password was removed in another session", async () => {
-    passkeysServer([laptop]);
+    passkeysServer([laptop, phone]);
     let me: Me = { ...owner, hasPassword: true };
     server.use(
       http.get("/api/auth/me", () => json(me)),
@@ -316,8 +317,8 @@ describe("removing the password (KIN-151)", () => {
     );
     await renderApp("/account/security", "en");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Remove password" }));
-    const dialog = screen.getByRole("alertdialog", { name: "Remove your password?" });
+    await user.click(await screen.findByRole("button", { name: "Use passkeys only" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Sign in with passkeys only?" });
     await fill(user, within(dialog).getByLabelText("Current password"), "whatever");
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("heading", { level: 2, name: "Set a password" })).toBeInTheDocument();
@@ -325,13 +326,83 @@ describe("removing the password (KIN-151)", () => {
   });
 
   it("speaks Russian", async () => {
-    passkeysServer([laptop]);
+    passkeysServer([laptop, phone]);
     const { container } = await renderApp("/account/security", "ru");
     expect(await screen.findByRole("heading", { level: 1, name: "Безопасность" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Добавить ключ доступа" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Удалить пароль" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Входить только по ключам" })).toBeInTheDocument();
     expect(screen.getByText("Только на этом устройстве")).toBeInTheDocument();
     await expectAccessible(container);
+  });
+});
+
+describe("passkey-only sign-in (KIN-443)", () => {
+  it("is not offered with a single passkey and no Telegram, and says why", async () => {
+    passkeysServer([laptop]);
+    const { container } = await renderApp("/account/security", "en");
+    expect(await screen.findByText(/Passkey-only sign-in needs at least two passkeys/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use passkeys only" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove password" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("is offered with two passkeys and turns on after the current password", async () => {
+    passkeysServer([laptop, phone]);
+    let me: Me = { ...owner, hasPassword: true };
+    server.use(
+      http.get("/api/auth/me", () => json(me)),
+      http.delete("/api/auth/password", () => {
+        me = { ...me, hasPassword: false };
+        return new Response(null, { status: 204 });
+      }),
+    );
+    const { container } = await renderApp("/account/security", "en");
+    const user = userEvent.setup();
+    expect(await screen.findByText(/You have two or more, so losing one device/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Use passkeys only" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Sign in with passkeys only?" });
+    expect(within(dialog).getByLabelText("Current password")).toHaveFocus();
+    await expectAccessible(container);
+    await fill(user, within(dialog).getByLabelText("Current password"), "correct horse battery");
+    await user.click(within(dialog).getByRole("button", { name: "Use passkeys only" }));
+    await expectStatus("Passkey-only sign-in is on. Other sessions were signed out.");
+    expect(await screen.findByText(/Passkey-only sign-in is on: you sign in with your passkeys/)).toBeInTheDocument();
+    // The password can come back (the server asks for a step-up then).
+    expect(screen.getByRole("heading", { level: 2, name: "Set a password" })).toBeInTheDocument();
+  });
+
+  it("shows the server's refusal when a passkey went missing meanwhile", async () => {
+    passkeysServer([laptop, phone]);
+    server.use(http.delete("/api/auth/password", () => apiError(409, "passkey_only_needs_two")));
+    await renderApp("/account/security", "en");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Use passkeys only" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Sign in with passkeys only?" });
+    await fill(user, within(dialog).getByLabelText("Current password"), "correct horse battery");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Passkey-only sign-in needs at least two passkeys.");
+    expect(screen.getByRole("button", { name: "Use passkeys only" })).toHaveFocus();
+  });
+
+  it("refuses removing one of the last two passkeys of a passkey-only account", async () => {
+    passkeysServer([laptop, phone]);
+    server.use(
+      http.get("/api/auth/me", () => json<Me>({ ...owner, hasPassword: false })),
+      http.delete("/api/auth/passkeys/:id", () => apiError(409, "passkey_only_needs_two")),
+    );
+    await renderApp("/account/security", "en");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove passkey Work laptop" }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Passkey-only sign-in needs at least two passkeys.");
+  });
+
+  it("warns a passkey-only account with a single passkey (after recovery)", async () => {
+    passkeysServer([laptop]);
+    server.use(http.get("/api/auth/me", () => json<Me>({ ...owner, hasPassword: false })));
+    await renderApp("/account/security", "ru");
+    expect(await screen.findByText(/У вас только один ключ доступа/)).toBeInTheDocument();
+    expect(screen.getByText(/Включён вход только по ключам доступа/)).toBeInTheDocument();
   });
 });
 

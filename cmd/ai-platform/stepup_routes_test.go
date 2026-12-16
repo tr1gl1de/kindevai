@@ -118,6 +118,8 @@ var unguardedRoutes = map[string]string{
 	"POST /api/auth/passkeys/register/finish":               "routine",
 	"POST /api/auth/recover":                                "routine",
 	"POST /api/auth/recover/preview":                        "routine",
+	"POST /api/auth/recover/passkey/begin":                  "recovery link from the host shell (KIN-443)",
+	"POST /api/auth/recover/passkey/finish":                 "recovery link from the host shell (KIN-443)",
 	"POST /api/auth/telegram-web/login":                     "routine",
 	"POST /api/ghrunners/{id}/logs":                         "routine",
 	"POST /api/github/repositories/refresh":                 "routine",

@@ -236,7 +236,15 @@ func TestRemovePasswordAPI(t *testing.T) {
 		t.Fatalf("last method = %d %s", rec.Code, rec.Body)
 	}
 
-	h := accountsStack(t, fixedPasskeys(1))
+	// KIN-443: one passkey is refused (passkey-only sign-in needs two), two are enough.
+	one := accountsStack(t, fixedPasskeys(1))
+	owner, _ = login(t, one, "owner", "correct horse battery")
+	rec = doCall(t, one, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"correct horse battery"}`})
+	if rec.Code != 409 || decode(t, rec)["error"] != "passkey_only_needs_two" {
+		t.Fatalf("one passkey = %d %s", rec.Code, rec.Body)
+	}
+
+	h := accountsStack(t, fixedPasskeys(2))
 	owner, _ = login(t, h, "owner", "correct horse battery")
 	other, _ := login(t, h, "owner", "correct horse battery")
 	rec = doCall(t, h, call{method: "DELETE", target: "/api/auth/password", cookie: owner, body: `{"currentPassword":"guess"}`})

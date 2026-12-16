@@ -128,13 +128,13 @@ func SanitiseSkill(name string, data []byte) []byte {
 }
 
 // agentKeys are the frontmatter keys a repository agent (.claude/agents/*.md) keeps (KIN-449), each with the check of
-// its value: what names and describes it, which model it uses and its colour. Everything else is dropped — tools,
+// its value: what names and describes it and its colour. Its model is always "inherit" (the repository cannot pick a
+// costlier model than the session's, KIN-449 review). Everything else is dropped — tools,
 // disallowedTools, permissionMode, mcpServers, hooks, skills, memory, isolation, background, initialPrompt, effort, …:
 // a subagent inherits the session's effective rules (floor ∩ machine ∩ repository narrowing) and never widens them.
 var agentKeys = map[string]*regexp.Regexp{
 	"name":        AgentNameRe,
 	"description": nil, // free text, also on continuation lines; capped at MaxAgentDescription
-	"model":       regexp.MustCompile(`^(sonnet|opus|haiku|inherit)$`),
 	"color":       regexp.MustCompile(`^[a-z]{1,16}$`),
 }
 
@@ -146,28 +146,20 @@ var AgentNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 const MaxAgentDescription = 1024
 
 // SanitiseAgent is SanitiseAgentReport without the report.
-func SanitiseAgent(name string, data []byte, pinnedModel bool) []byte {
-	out, _ := SanitiseAgentReport(name, data, pinnedModel)
+func SanitiseAgent(name string, data []byte) []byte {
+	out, _ := SanitiseAgentReport(name, data)
 	return out
 }
 
 // SanitiseAgentReport returns a repository agent's file with only the frontmatter keys in agentKeys whose value is a
-// plain one (name, model and color on one line, unquoted or quoted; model one of the aliases), the description cut at
-// MaxAgentDescription (cut says so); with pinnedModel (the session runs a model the platform chose) the agent's model is
-// always "inherit". The body is kept, but it cannot import files (@path) or run commands (!`command`). name is the
+// plain one (name and color on one line, unquoted or quoted), the description cut at MaxAgentDescription (cut says so),
+// and "model: inherit" whatever the file says: an agent runs the session's model. The body is kept, but it cannot import files (@path) or run commands (!`command`). name is the
 // agent's file name, set when the frontmatter has no valid name.
-func SanitiseAgentReport(name string, data []byte, pinnedModel bool) (out []byte, cut bool) {
-	var extra []string
-	if pinnedModel {
-		extra = []string{"model: inherit"}
-	}
+func SanitiseAgentReport(name string, data []byte) (out []byte, cut bool) {
 	out = sanitiseFrontmatter(name, data, func(key, value string) (bool, bool) {
 		re, ok := agentKeys[key]
 		if !ok || re == nil {
 			return ok, ok
-		}
-		if key == "model" && pinnedModel {
-			return false, false
 		}
 		v := strings.TrimSpace(value)
 		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
@@ -181,7 +173,7 @@ func SanitiseAgentReport(name string, data []byte, pinnedModel bool) (out []byte
 		var short []string
 		short, cut = capDescription(lines)
 		return short
-	}, extra)
+	}, []string{"model: inherit"})
 	return NeutraliseImports(NoShellInjection(out)), cut
 }
 
@@ -231,7 +223,11 @@ func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) 
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // a BOM
 	first, rest, _ := bytes.Cut(data, []byte("\n"))
 	if strings.TrimRight(string(first), " \t\r") != "---" {
-		return append([]byte("---\nname: "+name+"\n---\n"), data...)
+		head := "---\nname: " + name + "\n"
+		for _, l := range extra {
+			head += l + "\n"
+		}
+		return append([]byte(head+"---\n"), data...)
 	}
 	type group struct {
 		key   string

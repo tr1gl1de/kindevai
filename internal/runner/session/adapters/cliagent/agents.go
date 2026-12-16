@@ -143,7 +143,7 @@ func copyRepoRules(dir string, req *domain.AgentRequest, p domain.Permissions) e
 	}
 	plugin := filepath.Join(dir, SkillsPluginDir)
 	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin,
-		PluginOptions{Agents: p != domain.PermissionsReadOnly, PinnedModel: req.Model != ""})
+		PluginOptions{Agents: p != domain.PermissionsReadOnly})
 	if err != nil {
 		return err
 	}

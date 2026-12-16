@@ -174,9 +174,10 @@ func BuildMemoryDir(workdir, dst string) (ok bool, files []domain.RuleFile, err 
 // BuildSkillsPlugin makes dst a Claude Code plugin of the repository's skills under workdir/.claude/skills: each
 // SKILL.md sanitised (domain.SanitiseSkill: no hooks, no tool grants, no shell injection) and its text siblings
 // (.md, .markdown, .txt; no scripts/ directory, nothing executable, no symlink). With agents, the repository's
-// .claude/agents/*.md come along too (KIN-449), sanitised (domain.SanitiseAgentReport: name, description, model and
-// color only; model "inherit" when the session pinned one). The plugin has nothing else — no hooks, MCP servers or commands. dst is removed when there is no skill and no
-// agent (ok false).
+// .claude/agents/*.md come along too (KIN-449), sanitised (domain.SanitiseAgentReport: name, description and color
+// only; model always "inherit"). Skills are written under dst/skills and agents under dst/agents only, so a skill's file
+// (a skill named "agents" included) never becomes an agent and an agent never overwrites a skill. The plugin has
+// nothing else — no hooks, MCP servers or commands. dst is removed when there is no skill and no agent (ok false).
 func BuildSkillsPlugin(workdir, dst string, opts PluginOptions) (ok bool, files []domain.RuleFile, err error) {
 	if err := os.RemoveAll(dst); err != nil {
 		return false, nil, fmt.Errorf("clearing the skills plugin: %w", err)
@@ -216,7 +217,7 @@ func BuildSkillsPlugin(workdir, dst string, opts PluginOptions) (ok bool, files 
 		for _, name := range repoAgents(workdir) {
 			copied, err := a.copyFile(domain.RuleAgent, repoAgentsDir+"/"+name+".md", name+".md",
 				func(b []byte) ([]byte, string) {
-					out, cut := domain.SanitiseAgentReport(name, b, opts.PinnedModel)
+					out, cut := domain.SanitiseAgentReport(name, b)
 					if cut {
 						return out, domain.RuleTruncated
 					}
@@ -247,11 +248,9 @@ func BuildSkillsPlugin(workdir, dst string, opts PluginOptions) (ok bool, files 
 	return true, out, nil
 }
 
-// PluginOptions say what BuildSkillsPlugin adds besides the skills: the repository's agents (not in read-only), and
-// whether the session pinned a model (every agent then inherits it).
+// PluginOptions say what BuildSkillsPlugin adds besides the skills: the repository's agents (not in read-only).
 type PluginOptions struct {
-	Agents      bool
-	PinnedModel bool
+	Agents bool
 }
 
 // neutralised is a memory or rule file that cannot import other files or run commands.
@@ -262,10 +261,11 @@ func neutralised(b []byte) ([]byte, string) {
 // repoAgentsDir holds the repository's agents.
 const repoAgentsDir = ".claude/agents"
 
-// repoAgents are the names (without .md, sorted) of the entries of workdir/.claude/agents that may be agents: a name
+// repoAgents are the names (without .md) of the entries of workdir/.claude/agents that may be agents: a name
 // domain.AgentNameRe accepts, a regular file or a symlink (which the copier refuses and reports); subdirectories are
-// not looked into. The directory is read in batches and the listing stops at its bound — twice maxRepoAgents names
-// (so that the ones past maxRepoAgents are reported), or maxAgentEntries entries looked at.
+// not looked into. The directory is read in batches up to maxAgentEntries entries; the names are sorted and then cut
+// at twice maxRepoAgents (so that the ones past maxRepoAgents are reported), so which ones are kept does not depend on
+// the directory's order.
 func repoAgents(workdir string) []string {
 	d, err := os.Open(filepath.Join(workdir, repoAgentsDir)) //nolint:gosec // G304: the worktree's directory; plainPath guards the copy
 	if err != nil {
@@ -273,16 +273,13 @@ func repoAgents(workdir string) []string {
 	}
 	defer d.Close()
 	var out []string
-	for seen := 0; len(out) < 2*maxRepoAgents && seen < maxAgentEntries; {
-		entries, err := d.ReadDir(agentBatch)
+	for seen := 0; seen < maxAgentEntries; {
+		entries, err := d.ReadDir(min(agentBatch, maxAgentEntries-seen))
 		for _, e := range entries {
 			seen++
 			base, ok := strings.CutSuffix(e.Name(), ".md")
-			if !ok || !domain.AgentNameRe.MatchString(base) || e.IsDir() {
-				continue
-			}
-			if out = append(out, base); len(out) == 2*maxRepoAgents {
-				break
+			if ok && domain.AgentNameRe.MatchString(base) && !e.IsDir() {
+				out = append(out, base)
 			}
 		}
 		if err != nil || len(entries) == 0 {
@@ -290,7 +287,7 @@ func repoAgents(workdir string) []string {
 		}
 	}
 	slices.Sort(out)
-	return out
+	return out[:min(len(out), 2*maxRepoAgents)]
 }
 
 // skillTexts are a skill's text files besides SKILL.md (relative to the skill, sorted): regular, not executable, not

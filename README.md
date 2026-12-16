@@ -1106,8 +1106,7 @@ that way): regular files only — a symlink is never read — bounded, and an `@
 `.claude/skills` come as a plugin of copies: `SKILL.md` without `hooks`, `allowed-tools`, `model` and `!`command``
 injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). Its `.claude/agents/*.md` come
 in the same plugin as subagents `repo:<name>` (KIN-449): only `name`, `description` (at most 1 KiB, a longer one is
-cut and reported), `model` (`sonnet`, `opus`, `haiku` or `inherit`; always `inherit` when the run has a model set) and
-`color` are kept —
+cut and reported) and `color` are kept, and `model` is always `inherit` (the run's model, never one the repository picks) —
 `tools`, `permissionMode`, `mcpServers`, `hooks` and every other key are dropped, so a subagent works under the
 session's rules and never more; regular files only, at most 32, each bounded; not in read-only runs (reviewer, chat),
 where subagents are off anyway. The attempt lists each agent file with its hash among the rule files. The machine's

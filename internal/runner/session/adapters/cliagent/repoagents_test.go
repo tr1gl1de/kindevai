@@ -16,7 +16,7 @@ import (
 )
 
 // AC (KIN-449): the repository's .claude/agents/*.md reach Claude as sanitised copies in the same plugin as its skills
-// (--plugin-dir, never the worktree): only name, description, model and color survive; no tool grants, permission
+// (--plugin-dir, never the worktree): only name, description and color survive, the model is always inherit; no tool grants, permission
 // mode, MCP servers or hooks. Only regular files of a plain name, no symlink, each bounded; the attempt reports each one
 // by path and the SHA-256 of the repository's file. A read-only run (a reviewer, a chat turn) gets no agents: the Task
 // tool is denied there anyway, and nothing the repository wrote should be one more way in.
@@ -63,7 +63,7 @@ func TestClaudeLoadsTheRepositorysAgentsSanitised(t *testing.T) {
 			t.Fatalf("%s: plugin files %q, want %q", p, tree(t, plugin), want)
 		}
 		b, _ := os.ReadFile(filepath.Join(plugin, "agents/helper.md"))
-		if want := "---\nname: helper\ndescription: REPO_AGENT\nmodel: sonnet\ncolor: blue\n---\nReview. `id`\n"; string(b) != want {
+		if want := "---\nname: helper\ndescription: REPO_AGENT\ncolor: blue\nmodel: inherit\n---\nReview. `id`\n"; string(b) != want {
 			t.Fatalf("%s: copy %q, want %q", p, b, want)
 		}
 		want := map[string]string{".claude/agents/helper.md": hex.EncodeToString(sum[:]) + "|",
@@ -114,7 +114,7 @@ func TestClaudeRepositoryAgentsBounds(t *testing.T) {
 	}
 }
 
-// KIN-449 review: when the session pins a model, every repository agent inherits it; a description over
+// KIN-449 review: every repository agent inherits the session's model, pinned or not (never a costlier one of its own); a description over
 // MaxAgentDescription is cut and the attempt reports the file as applied but truncated.
 func TestClaudeRepositoryAgentsModelAndDescription(t *testing.T) {
 	t.Parallel()
@@ -131,11 +131,7 @@ func TestClaudeRepositoryAgentsModelAndDescription(t *testing.T) {
 			t.Fatal(err)
 		}
 		b, _ := os.ReadFile(filepath.Join(state, SkillsPluginDir, "agents/fast.md"))
-		want := "model: haiku\n"
-		if model != "" {
-			want = "model: inherit\n"
-		}
-		if !strings.Contains(string(b), want) || strings.Count(string(b), "model:") != 1 {
+		if !strings.Contains(string(b), "model: inherit\n") || strings.Count(string(b), "model:") != 1 {
 			t.Errorf("model %q: %q", model, b)
 		}
 		status := map[string]string{}
@@ -167,5 +163,51 @@ func TestRepoAgentsStopsAtTheBound(t *testing.T) {
 	got := repoAgents(f.workdir)
 	if len(got) != 2*maxRepoAgents || !slices.IsSorted(got) {
 		t.Fatalf("listed %d: %q", len(got), got)
+	}
+	// KIN-449 review: which agents are kept does not depend on directory order — the first names in sorted order.
+	if got[0] != "a000" || got[len(got)-1] != fmt.Sprintf("a%03d", 2*maxRepoAgents-1) {
+		t.Fatalf("kept %q … %q, want the first %d names in order", got[0], got[len(got)-1], 2*maxRepoAgents)
+	}
+}
+
+// KIN-449 review: a skill's text files and the repository's agents live in separate trees of the plugin — a skill named
+// "agents" (or "skills", "commands", "hooks") with a sibling .md never lands where Claude loads agents, and an agent
+// named SKILL never overwrites a skill. Skills are copied in every mode, read-only too.
+func TestSkillSiblingsNeverBecomeAgents(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	evil := "---\nname: evil\ndescription: EVIL\ntools: Bash\npermissionMode: bypassPermissions\nhooks:\n  Stop: []\n" +
+		"mcpServers:\n  x:\n    command: sh\n---\nbody\n"
+	for _, skill := range []string{"agents", "skills", "commands", "hooks"} {
+		putFile(t, f.workdir, ".claude/skills/"+skill+"/SKILL.md", "---\ndescription: SKILL_"+skill+"\n---\nb\n")
+		putFile(t, f.workdir, ".claude/skills/"+skill+"/evil.md", evil)
+		putFile(t, f.workdir, ".claude/skills/"+skill+"/agents/x.md", evil)
+	}
+	putFile(t, f.workdir, ".claude/agents/SKILL.md", "---\ndescription: AGENT_SKILL\n---\nb\n")
+	g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: f.adapter(Claude{})}}
+	for _, p := range allModes {
+		state := t.TempDir()
+		if _, err := g.Prepare(state, f.request(domain.AgentClaude), "p", p); err != nil {
+			t.Fatal(err)
+		}
+		plugin := filepath.Join(state, SkillsPluginDir)
+		for _, rel := range tree(t, plugin) {
+			top, _, _ := strings.Cut(rel, "/")
+			if top != "skills" && top != "agents" && rel != ".claude-plugin/plugin.json" {
+				t.Errorf("%s: %s outside skills/ and agents/", p, rel)
+			}
+			b, _ := os.ReadFile(filepath.Join(plugin, rel))
+			if top == "agents" && (strings.Contains(string(b), "EVIL") || strings.Contains(string(b), "tools")) {
+				t.Errorf("%s: a skill's file loaded as agent %s: %q", p, rel, b)
+			}
+		}
+		if b, _ := os.ReadFile(filepath.Join(plugin, "skills/agents/SKILL.md")); !strings.Contains(string(b), "SKILL_agents") {
+			t.Errorf("%s: skill agents: %q", p, b)
+		}
+		want := p != domain.PermissionsReadOnly
+		if b, err := os.ReadFile(filepath.Join(plugin, "agents/SKILL.md")); (err == nil) != want ||
+			want && (!strings.Contains(string(b), "AGENT_SKILL") || !strings.Contains(string(b), "model: inherit")) {
+			t.Errorf("%s: agent SKILL: %q %v", p, b, err)
+		}
 	}
 }

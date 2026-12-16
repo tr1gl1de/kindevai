@@ -94,8 +94,12 @@ test("the planner and the implementer get what the person wrote and attached", a
   machine.install(panel.url, token);
   const [runner] = await until("the machine asks to be approved", () => call<{ id: string }[]>("GET", "/api/runners"), (rs) => rs.length === 1);
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [project] });
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   /** The task's planner and implementer saw the text and the file, as untrusted data outside the repository. */

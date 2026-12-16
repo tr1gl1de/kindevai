@@ -140,8 +140,12 @@ test("an agent reads the project's other repositories and can do nothing else wi
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [shop, payroll] });
   const access = `/api/projects/${shop}/read-access`;
   await until("the runner says what it can do", () => call<ReadAccess>("GET", access), (a) => !!a.runners[0]?.supported);
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
   const before = [API, LIB, ALIEN].map((r) => github.refs(r));
 

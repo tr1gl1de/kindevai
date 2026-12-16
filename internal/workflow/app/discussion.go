@@ -51,6 +51,7 @@ type AuditLog interface {
 // Audit event kinds of the plan discussion.
 const (
 	KindDiscussionMessageSent     = "plan_discussion.message_sent"
+	KindDiscussionCancelled       = "plan_discussion.cancelled"
 	KindDiscussionAnswered        = "plan_discussion.answered"
 	KindDiscussionRevisionCreated = "plan_discussion.revision_created"
 	KindDiscussionLimitHit        = "plan_discussion.limit_hit"
@@ -265,6 +266,63 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 		return domain.DiscussionMessage{}, refused
 	}
 	return out, nil
+}
+
+// CancelMessage stops the answer to a user message that waits (PENDING) or runs (DELIVERED): its author or a manager
+// of the project (KIN-459). The planner run is cancelled, a running CLI is told to stop, the message ends CANCELLED.
+func (s *Service) CancelMessage(ctx context.Context, p auth.Principal, taskID, messageID string) (domain.DiscussionMessage, error) {
+	if err := s.discussionOn(); err != nil {
+		return domain.DiscussionMessage{}, err
+	}
+	var out domain.DiscussionMessage
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		m, err := s.Discussion.Message(ctx, messageID)
+		if err != nil {
+			return err
+		}
+		if m.TaskID != t.ID || m.Role != domain.RoleUser {
+			return domain.ErrNotFound
+		}
+		if m.Author == p.UserID {
+			err = s.mayWork(ctx, p, t)
+		} else {
+			err = s.mayManage(ctx, p, t.ProjectID)
+		}
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		if err := m.Cancel(now); err != nil {
+			return err
+		}
+		if err := s.Discussion.SaveMessage(ctx, &m); err != nil {
+			return err
+		}
+		if run, err := s.Planning.PlanningRun(ctx, m.RunID); err == nil && run.Kind == domain.PlanningKindDiscussion && run.State.Active() {
+			running := run.State == domain.PlanningRunning
+			if err := run.Cancel("cancelled by "+p.UserID, now); err != nil {
+				return err
+			}
+			if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
+				return err
+			}
+			if running && s.Dispatcher != nil {
+				if err := s.Dispatcher.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, CancelReasonCancelled); err != nil {
+					return err
+				}
+			}
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		out = m
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionCancelled, ProjectID: t.ProjectID,
+			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "run": m.RunID}})
+	})
+	return out, err
 }
 
 // discussionTask loads a task p may write about and the limits.

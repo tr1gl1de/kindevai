@@ -178,6 +178,10 @@ plan or merge. All of them are *dangerous* (one confirmation, one action) except
 *sensitive*: one confirmation covers further approvals in the same session for 5 minutes. Rejecting, and approving at
 L0/L1, need none.
 
+In the web panel (KIN-442) every such answer opens one confirmation window: a passkey first, then the password, then
+Telegram, whichever the account has. After the confirmation the panel sends the original request again, once. Cancel
+changes nothing and says so; it is not shown as an error.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner

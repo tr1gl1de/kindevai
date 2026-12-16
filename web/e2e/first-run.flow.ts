@@ -71,11 +71,6 @@ for (const lang of ["en", "ru"] as const) {
       await expect(main.getByText(t("setupGuide.stepDone"))).toBeVisible();
       await button("setupGuide.continue").click();
     };
-    const stepUp = async () => {
-      const dialog = page.getByRole("alertdialog");
-      await dialog.locator('input[type="password"]').fill(PASSWORD);
-      await page.keyboard.press("Enter");
-    };
     /** A link of the guide opens GitHub in a new tab; the Owner does what it says there and comes back. */
     const onGitHub = async (name: string) => {
       const tab = page.context().waitForEvent("page");
@@ -98,8 +93,7 @@ for (const lang of ["en", "ru"] as const) {
     await expect(reminder).toBeVisible();
 
     // 2. GitHub in one click, then the App on the repository.
-    await button("githubConnect.connect").click();
-    await stepUp();
+    await button("githubConnect.connect").click(); // the step-up is answered by confirmStepUps
     await page.getByRole("link", { name: "Create GitHub App" }).click();
     await expect(main.getByText(t("githubConnect.notInstalledTitle"))).toBeVisible({ timeout: 30_000 });
     await onGitHub(t("githubConnect.install"));
@@ -138,7 +132,6 @@ for (const lang of ["en", "ru"] as const) {
     } else {
       await main.getByRole("checkbox", { name: t("egressCheck.skip") }).click();
       await page.getByRole("alertdialog").getByRole("button", { name: t("egressCheck.skipConfirm") }).click();
-      await stepUp();
     }
     await next("machine");
 

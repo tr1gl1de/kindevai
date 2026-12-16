@@ -11,6 +11,7 @@ import (
 	approvalswf "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
+	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
@@ -122,11 +123,17 @@ func (c approvalProjects) Visible(ctx context.Context, p auth.Principal) ([]appr
 	return out, nil
 }
 
-// wireProjectStepUp guards letting members start agents (KIN-384).
+// wireProjectStepUp guards letting members start agents (KIN-384), member changes, the YouTrack webhook secret and
+// merging without CI (KIN-441).
 func wireProjectStepUp(modules []server.Module, stepUp projectshttp.StepUpFunc) {
 	for _, m := range modules {
-		if h, ok := m.(*projectshttp.Handler); ok {
+		switch h := m.(type) {
+		case *projectshttp.Handler:
 			h.StepUp = stepUp
+		case *integrationshttp.IntakeHandler:
+			h.StepUp = integrationshttp.StepUpFunc(stepUp)
+		case *workflowhttp.Handler: // KIN-441 merge without CI
+			h.StepUp = workflowhttp.StepUpFunc(stepUp)
 		}
 	}
 }

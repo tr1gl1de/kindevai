@@ -192,6 +192,10 @@ func (s *Service) logger() *slog.Logger {
 	return s.Logger
 }
 
+// CheckOwner refuses everyone but the Owner, who alone changes integrations, their secrets and repositories. Handlers
+// call it before a step-up (KIN-441), so a member gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
 func ownerOnly(p auth.Principal) error {
 	if !p.Owner {
 		return domain.ErrForbidden
@@ -239,19 +243,44 @@ func (s *Service) YouTrack(ctx context.Context, actor auth.Principal) (*YouTrack
 
 // ConfigureYouTrack sets the base URL and, when token is non-empty, replaces the stored token (Owner only). The
 // first configuration needs a token. A changed URL or token resets the last connection test.
-func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
+// CheckConfigureYouTrack refuses a YouTrack configuration before a step-up (KIN-441): not the Owner, a bad URL or
+// token. Whether a token is required for the stored connection is checked by ConfigureYouTrack.
+func (s *Service) CheckConfigureYouTrack(actor auth.Principal, baseURL, token string) error {
+	_, _, err := parseYouTrack(actor, baseURL, token)
+	return err
+}
+
+func parseYouTrack(actor auth.Principal, baseURL, token string) (string, domain.Secret, error) {
 	if err := ownerOnly(actor); err != nil {
-		return YouTrackView{}, err
+		return "", domain.Secret{}, err
 	}
 	u, err := domain.NewBaseURL(baseURL)
 	if err != nil {
-		return YouTrackView{}, err
+		return "", domain.Secret{}, err
 	}
 	var tok domain.Secret
 	if token != "" {
 		if tok, err = domain.NewYouTrackToken(token); err != nil {
-			return YouTrackView{}, err
+			return "", domain.Secret{}, err
 		}
+	}
+	return u, tok, nil
+}
+
+// CheckDisconnectYouTrack refuses disconnecting YouTrack before a step-up (KIN-441): not the Owner, or nothing to
+// disconnect (domain.ErrNotConfigured).
+func (s *Service) CheckDisconnectYouTrack(ctx context.Context, actor auth.Principal) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Store.YouTrack(ctx)
+	return err
+}
+
+func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
+	u, tok, err := parseYouTrack(actor, baseURL, token)
+	if err != nil {
+		return YouTrackView{}, err
 	}
 	var view *YouTrackView
 	err = s.inTx(ctx, func(ctx context.Context) error {
@@ -601,11 +630,18 @@ func (s *Service) AddRepository(ctx context.Context, actor auth.Principal, proje
 
 // AddRepositories registers several repositories for a project, all or none (Owner only, KIN-323). A *domain.BatchError
 // names the one that stands in the way.
-func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) ([]domain.Repository, error) {
+// CheckAddRepositories refuses adding repositories before a step-up (KIN-441) for the reasons AddRepositories gives
+// before it touches the store: not the Owner, an unknown project, an empty or too long batch, an invalid repository.
+func (s *Service) CheckAddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) error {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	_, err = s.newRepositories(p.ID, in)
+	return err
+}
+
+func (s *Service) newRepositories(projectID string, in []RepositoryInput) ([]domain.Repository, error) {
 	if len(in) == 0 {
 		return nil, &domain.ValidationError{Field: "repositories", Code: "required"}
 	}
@@ -614,7 +650,7 @@ func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, pro
 	}
 	out := make([]domain.Repository, 0, len(in))
 	for _, x := range in {
-		r, err := domain.NewRepository(s.NewID(), p.ID, x.Owner, x.Name, x.IntegrationBranch, s.Now())
+		r, err := domain.NewRepository(s.NewID(), projectID, x.Owner, x.Name, x.IntegrationBranch, s.Now())
 		if err == nil {
 			err = r.SetRole(x.Role, s.Now())
 		}
@@ -622,6 +658,29 @@ func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, pro
 			return nil, &domain.BatchError{Repository: x.Owner + "/" + x.Name, Err: err}
 		}
 		out = append(out, r)
+	}
+	return out, nil
+}
+
+// CheckRepository refuses a change of repository id of project projectID before a step-up (KIN-441): not the
+// Owner, an unknown project or repository (domain.ErrNotFound).
+func (s *Service) CheckRepository(ctx context.Context, actor auth.Principal, projectID, id string) error {
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	_, err = s.Store.Repository(ctx, p.ID, id)
+	return err
+}
+
+func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) ([]domain.Repository, error) {
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.newRepositories(p.ID, in)
+	if err != nil {
+		return nil, err
 	}
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		for i := range out {

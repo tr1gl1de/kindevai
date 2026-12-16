@@ -97,6 +97,22 @@ func (s *Service) MergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID
 	})
 }
 
+// CheckMergeWithoutCIAs refuses a merge without CI before a step-up (KIN-441): an unknown task, a caller who may not
+// approve the merge, a task that is not blocked on CI. MergeWithoutCIAs checks everything again in its transaction.
+func (s *Service) CheckMergeWithoutCIAs(ctx context.Context, p auth.Principal, taskID string) error {
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if err := s.mayApproveMerge(ctx, p, t); err != nil {
+		return err
+	}
+	if t.State != domain.TaskBlocked || t.BlockReason != domain.WaitCI {
+		return fmt.Errorf("task %s is %s (%s): %w", t.ID, t.State, t.BlockReason, domain.ErrInvalidTransition)
+	}
+	return nil
+}
+
 // mayApproveMerge lets only the platform Owner approve a merge (KB KIN-A-21: approvals are the Owner's); others who
 // see the project get ErrForbidden, others ErrNotFound.
 func (s *Service) mayApproveMerge(ctx context.Context, p auth.Principal, t domain.Task) error {

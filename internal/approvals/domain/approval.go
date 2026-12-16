@@ -247,6 +247,10 @@ func (a *Approval) Decide(d Decision, now time.Time) error {
 	return nil
 }
 
+// NeedsStepUp reports whether this decision needs a fresh step-up of the Owner (KIN-441): approving at L2/L3 does,
+// for execute and integrate_dev alike; approving at L0/L1 and every rejection do not.
+func (a Approval) NeedsStepUp(approve bool) bool { return approve && a.Risk.RequiresApproval() }
+
 // Supersede retires a pending approval (a newer plan revision, or the task ended). Decided ones keep their record.
 func (a *Approval) Supersede(now time.Time) {
 	if a.State == StatePending {

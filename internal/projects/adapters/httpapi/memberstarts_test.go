@@ -12,7 +12,7 @@ import (
 func TestMemberStartsAPI(t *testing.T) {
 	t.Parallel()
 	granted, asked := "", 0
-	h, d := stackStepUp(t, nil, func(scope func(*http.Request) string, next http.Handler) http.Handler {
+	h, d := stackStepUp(t, nil, confirmMemberRole(func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			asked++
 			if scope(r) != granted {
@@ -21,7 +21,7 @@ func TestMemberStartsAPI(t *testing.T) {
 			}
 			next.ServeHTTP(w, r)
 		})
-	})
+	}))
 	_, web, _ := do(t, h, "owner", "POST", "/api/projects", `{"name":"Web","slug":"web"}`)
 	_, api, _ := do(t, h, "owner", "POST", "/api/projects", `{"name":"API","slug":"api"}`)
 	webID, apiID := web["id"].(string), api["id"].(string)

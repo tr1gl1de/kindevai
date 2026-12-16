@@ -81,6 +81,7 @@ type tgEnv struct {
 	authn  *AuthHandler
 	// accounts is the password-change handler (KIN-170 first password)
 	accounts *AccountsHandler
+	tgHTTP   *TelegramHandler // KIN-441: to take the step-up handler away
 	// Telegram Login on the website (KIN-148)
 	tg         *app.TelegramService
 	webLimiter *ratelimit.Limiter // per address
@@ -166,6 +167,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 	authn.Register(mux)
 	tgHTTP := &TelegramHandler{Service: tg, Limiter: lim(), WebLimiter: e.webLimiter, AccountLimiter: lim(), Logger: logger}
 	tgHTTP.Register(mux)
+	e.tgHTTP = tgHTTP
 	(&MethodsHandler{Telegram: tg, Logger: logger}).Register(mux)
 	(&InvitationsHandler{Service: invitations, Limiter: lim(), Logger: logger, Telegram: tg}).Register(mux)
 	accountsHTTP := &AccountsHandler{Service: accounts, Limiter: lim(), Logger: logger}
@@ -198,6 +200,7 @@ func telegramStackWith(t *testing.T, webBurst int) *tgEnv {
 func (e *tgEnv) configure(t *testing.T) {
 	t.Helper()
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, TelegramBotScope) // KIN-441: a new bot token needs a step-up
 	rec := doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: owner,
 		body: `{"botUsername":"@kindev_bot","appShortName":"app","botToken":"` + fakeBotToken + `"}`})
 	if rec.Code != 200 {
@@ -300,6 +303,9 @@ func TestTelegramSettingsAreOwnerOnlyAndTheTokenWriteOnly(t *testing.T) {
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
 	alice, _ := login(t, e.h, "alice", "correct horse battery")
 	put := func(cookie, body string) *httptest.ResponseRecorder {
+		if cookie == owner && strings.Contains(body, "botToken") { // KIN-441: a new bot token needs a step-up
+			stepUpWith(t, e.h, owner, TelegramBotScope)
+		}
 		return doCall(t, e.h, call{method: "PUT", target: "/api/telegram/settings", cookie: cookie, body: body})
 	}
 	wantError(t, put(alice, `{"botUsername":"kindev_bot","appShortName":"app","botToken":"`+fakeBotToken+`"}`), 403, "forbidden")
@@ -554,6 +560,7 @@ func TestDisablingUserRevokesTelegramSessions(t *testing.T) {
 	e.link(t, "alice", 42, "Ann")
 	tg := tgCookie(t, e.miniAppLogin(t, 42, "Ann")).Value
 	owner, _ := login(t, e.h, "owner", "correct horse battery")
+	stepUpWith(t, e.h, owner, "user_disable:u-alice")
 	if rec := doCall(t, e.h, call{method: "POST", target: "/api/users/u-alice/disable", cookie: owner}); rec.Code != 204 {
 		t.Fatalf("disable = %d %s", rec.Code, rec.Body)
 	}

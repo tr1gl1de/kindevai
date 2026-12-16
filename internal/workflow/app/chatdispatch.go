@@ -76,6 +76,9 @@ func (s *Service) chatHeld(ctx context.Context) (map[string]int, error) {
 	return held, nil
 }
 
+// ScheduleChats runs the task chat pass on its own: the demo runner's (KIN-421), whose scheduler is off in demo mode.
+func (s *Service) ScheduleChats(ctx context.Context) error { return s.scheduleChats(ctx) }
+
 // scheduleChats is the scheduler's task chat pass.
 func (s *Service) scheduleChats(ctx context.Context) error {
 	if s.Chats == nil || s.Discussion == nil || s.Dispatcher == nil {
@@ -474,6 +477,7 @@ func (s *Service) CompleteChatAttempt(ctx context.Context, stepID, runnerID stri
 			work = now.Sub(*c.StartedAt)
 		}
 		ans := domain.NewChatAnswer(s.NewID(), *c, c.Agent, r.Model, text, r.Usage, work, now)
+		ans.FreshSession = r.ResumeMissed
 		if err := s.Chats.CreateChatMessage(ctx, ans); err != nil {
 			return err
 		}

@@ -18,3 +18,11 @@ func TestAgentReportKeepsTheRuleFiles(t *testing.T) {
 		t.Fatalf("report %+v", got)
 	}
 }
+
+// KIN-421: a chat turn answered in a fresh session (the one to resume was gone) reaches the workflow as such.
+func TestAgentReportKeepsResumeMissed(t *testing.T) {
+	t.Parallel()
+	if got := agentReport(protocol.AgentReport{Result: "x", ResumeMissed: true}); !got.ResumeMissed {
+		t.Fatalf("report %+v", got)
+	}
+}

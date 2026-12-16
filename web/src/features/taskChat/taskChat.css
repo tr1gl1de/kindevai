@@ -1,0 +1,36 @@
+/* KIN-421: the task chat column. The screen gives it the view's height (less the header and a margin), never less than
+   a usable minimum; the history scrolls inside it (ui/MessageList) and the composer sits at its bottom. Nothing is
+   sticky over the page (KIN-429/KIN-492). */
+.task-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  /* The classic shell: the header above, the phone's tab bar and safe area below. */
+  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-32));
+  min-block-size: 22rem;
+}
+/* The workbench scrolls inside its centre: the header, the open tasks (41 px), the status line (29 px) and the centre's
+   own padding are not the chat's. */
+.wb-main .task-chat {
+  block-size: calc(100dvh - var(--header) - 70px - 2 * var(--space-24));
+}
+.workbench[data-narrow] .wb-main .task-chat {
+  block-size: calc(100dvh - var(--header) - 70px - 2 * var(--space-16));
+}
+.task-chat-intro {
+  flex: none;
+  margin: 0;
+}
+.task-chat-status {
+  display: block;
+  flex: none;
+}
+.task-chat-status p,
+.task-chat-facts {
+  margin: 0;
+}
+.task-chat-thinking {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}

@@ -50,7 +50,9 @@ type ChatMessage struct {
 	Model      string
 	Usage      AgentUsage
 	Work       time.Duration
-	CreatedAt  time.Time
+	// FreshSession: answers whose CLI could not resume the session it was given and started anew (KIN-421).
+	FreshSession bool
+	CreatedAt    time.Time
 }
 
 // NewChatQuestion validates a question about t: trimmed, not empty, at most lim.MaxMessageChars characters (a

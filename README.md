@@ -1076,6 +1076,15 @@ strict attempt gets its proxy adapter back on the same socket, or is stopped and
 sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings).
 A repository's settings are read from the base branch and may only narrow permissions.
 
+**Agent settings in the panel** (KIN-425): a project's **AI agents** tab (Owner and project admins) shows, per
+repository, what its `.claude/settings.json` and `.codex/config.toml` narrow, the allow lines that were dropped because
+the runner's own settings do not grant them, and each runner's settings, as the runners reported them on the last run.
+The Owner can approve chosen dropped lines of `.claude/settings.json` for exactly its current content (its SHA-256),
+after a password or passkey confirmation; the approval is audited and travels with each assignment of that repository.
+The runner applies it only in the normal (safe) mode and only to the file it read itself with that very hash: once the
+file changes, the approval no longer applies and the panel marks it out of date. Codex widening (a wider sandbox,
+network on) cannot be approved.
+
 **Rules the agent follows** (KIN-437, every mode, Claude Code and Codex): the repository's and the runner machine's.
 Claude gets copies of the repository's `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/*.md` in the attempt's state
 directory (an added directory; the worktree itself never is, so its settings, plugins and skills are not picked up

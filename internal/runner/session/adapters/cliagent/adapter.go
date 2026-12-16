@@ -24,6 +24,8 @@ type Command struct {
 	Dir  string
 	// RuleFiles are the files the CLI loads as rules (KIN-437): names and hashes for the attempt's report.
 	RuleFiles domain.RuleFiles
+	// Settings is what the run made of the repository's and the machine's agent settings (KIN-425), for the report.
+	Settings domain.SettingsReport
 }
 
 // Defaults of Config and of agent-exec.
@@ -116,7 +118,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		home = a.Config.Home
 	}
 	machine := domain.ReadMachineSettings(ReadMachineFiles(home, env))
-	req.Rules = domain.EffectiveRules(req.Repo, machine)
+	req.Rules = domain.EffectiveRules(req.Repo, machine, req.Approvals...)
 	if err := req.Rules.Check(); err != nil {
 		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
 	}
@@ -147,7 +149,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		}
 	}
 	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir,
-		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex)}, nil
+		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex), Settings: domain.NewSettingsReport(req.Repo, machine, req.Rules)}, nil
 }
 
 // envValue is the value of key in env, the last one when it is set more than once (as exec passes it).

@@ -3282,3 +3282,29 @@ export interface TaskChatLive {
   answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
   thinking: AttemptThinking;
 }
+
+/** One layer of agent settings (KIN-425): Claude's permission lines, Codex's sandbox and network. */
+export interface AgentSettingsLayer {
+  allow: string[];
+  deny: string[];
+  ask: string[];
+  codexSandbox?: string;
+  codexNetwork?: boolean;
+}
+
+/** GET /api/projects/{id}/agent-settings (KIN-425): the effective agent settings per repository and runner. */
+export interface EffectiveAgentSettings {
+  canApprove: boolean;
+  repositories: {
+    repository: string;
+    files: { path: string; sha256: string }[];
+    /** The repository's own lines (untrusted text): deny and ask narrow, allow lines need the machine or an approval. */
+    repo: AgentSettingsLayer;
+    /** Allow lines a runner dropped (or an approval kept) for the file's current content. */
+    dropped: { line: string; approved: boolean; runners: { id: string; name: string }[] }[];
+    approval: { path: string; sha256: string; allow: string[]; by: string; at: string; stale: boolean } | null;
+    more: number;
+    seenAt: string;
+  }[];
+  runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];
+}

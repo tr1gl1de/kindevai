@@ -22,6 +22,10 @@ type AgentRules struct {
 	Claude       ClaudeRules `json:"claude"`
 	Codex        CodexRules  `json:"codex"`
 	DroppedAllow int         `json:"droppedAllow,omitempty"` // repository allow lines the machine does not grant
+	// Dropped are those lines; Approved the repository allow lines kept only because the Owner approved them for the
+	// exact content of the settings file (KIN-425). Both are for the attempt's report.
+	Dropped  []string `json:"dropped,omitempty"`
+	Approved []string `json:"approved,omitempty"`
 }
 
 // MaxCLIArg bounds one command-line argument of a CLI: Linux caps one at 128 KiB (MAX_ARG_STRLEN). Claude gets all its
@@ -31,13 +35,20 @@ const MaxCLIArg = 120 << 10
 // Empty reports whether the rules change nothing.
 func (r AgentRules) Empty() bool { return r.Claude.Empty() && r.Codex.Empty() }
 
-// EffectiveRules intersects the repository's sanitised rules with the machine's settings (see AgentRules).
-func EffectiveRules(repo RepoRules, machine MachineRules) AgentRules {
+// EffectiveRules intersects the repository's sanitised rules with the machine's settings (see AgentRules). An allow
+// line the machine does not grant is kept only when one of approvals names RepoClaudeSettings with the SHA-256 of the
+// very file the rules were read from and that line (approvedLine); everything else in an approval is ignored.
+func EffectiveRules(repo RepoRules, machine MachineRules, approvals ...SettingsApproval) AgentRules {
 	out := AgentRules{Claude: ClaudeRules{Deny: slices.Clone(repo.Claude.Deny), Ask: slices.Clone(repo.Claude.Ask)}}
 	for _, a := range repo.Claude.Allow {
-		if machineAllows(machine.Claude.Allow, a) {
+		switch {
+		case machineAllows(machine.Claude.Allow, a):
 			out.Claude.Allow = append(out.Claude.Allow, a)
-		} else {
+		case approvedLine(repo, approvals, a):
+			out.Claude.Allow = append(out.Claude.Allow, a)
+			out.Approved = append(out.Approved, a)
+		default:
+			out.Dropped = append(out.Dropped, a)
 			out.DroppedAllow++
 		}
 	}

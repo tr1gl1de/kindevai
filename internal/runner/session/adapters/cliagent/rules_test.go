@@ -259,3 +259,34 @@ func TestMachineSettingsComeFromTheCLIsHome(t *testing.T) {
 		t.Errorf("allow = %q", s.Permissions.Allow)
 	}
 }
+
+// AC (KIN-425): on the command line, an approval of the settings file's exact hash adds the approved line in safe mode
+// only; an approval of another hash (the file changed) adds nothing; the command reports what applied.
+func TestAdapterAppliesOnlyAnApprovalOfTheExactHash(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	h, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	r := f.request(domain.AgentClaude)
+	r.Repo = domain.RepoRules{Claude: domain.ClaudeRules{Allow: []string{"Bash(make lint)", "Bash(curl:*)"}},
+		Files: []domain.SettingsDigest{{Path: domain.RepoClaudeSettings, SHA256: h}}}
+	r.Approvals = []domain.SettingsApproval{{Path: domain.RepoClaudeSettings, SHA256: h, Allow: []string{"Bash(make lint)"}}}
+	cmd, err := f.adapter(Claude{}).Command(r, domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := claudeSettings(t, cmd.Args); !slices.Equal(s.Permissions.Allow, []string{"Bash(make lint)"}) {
+		t.Errorf("approved: allow = %q", s.Permissions.Allow)
+	}
+	if !slices.Equal(cmd.Settings.Approved, []string{"Bash(make lint)"}) || !slices.Equal(cmd.Settings.Dropped, []string{"Bash(curl:*)"}) {
+		t.Errorf("report = %+v", cmd.Settings)
+	}
+	for _, p := range []domain.Permissions{domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		if s := claudeSettings(t, args(t, f.adapter(Claude{}), r, p)); len(s.Permissions.Allow) != 0 {
+			t.Errorf("%s: allow = %q", p, s.Permissions.Allow)
+		}
+	}
+	r.Approvals[0].SHA256 = other
+	if s := claudeSettings(t, args(t, f.adapter(Claude{}), r, domain.PermissionsSafe)); len(s.Permissions.Allow) != 0 {
+		t.Errorf("approval of another hash applied: allow = %q", s.Permissions.Allow)
+	}
+}

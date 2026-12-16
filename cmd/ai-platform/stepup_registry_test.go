@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	agentsettingshttp "github.com/tr1gl1de/kindevai/internal/agentsettings/adapters/httpapi"
+	agentsettings "github.com/tr1gl1de/kindevai/internal/agentsettings/domain"
 	approvalshttp "github.com/tr1gl1de/kindevai/internal/approvals/adapters/httpapi"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	ghrunnershttp "github.com/tr1gl1de/kindevai/internal/ghrunners/adapters/httpapi"
@@ -85,6 +87,8 @@ func TestEveryStepUpScopeIsRegistered(t *testing.T) {
 		runnershttp.ProjectsScope(id):                              identity.TierDangerous,
 		integrationshttp.RepositoryAddScope(id):                    identity.TierDangerous,
 		integrationshttp.RepositoryUpdateScope(id, id):             identity.TierDangerous,
+		agentsettingshttp.WidenScope(id, agentsettings.Approval{Repository: "acme/app", Path: agentsettings.ClaudeSettings,
+			SHA256: strings.Repeat("a", 64), Allow: []string{"Bash(make lint)"}}): identity.TierDangerous,
 	} {
 		sc, err := identity.NewStepUpScope(scope)
 		if err != nil {

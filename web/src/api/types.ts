@@ -159,6 +159,9 @@ export interface RecoveryPreview {
   passkeys: { id: string; name: string; createdAt: string }[];
   /** KIN-196: the linked Telegram account, unlinked on recovery unless kept. */
   telegram?: { id: number; username?: string; linkedAt: string } | null;
+  /** KIN-443: the Owner has a password (recovery sets a new one); a passwordless Owner may enrol a passkey instead. */
+  hasPassword?: boolean;
+  passkeyEnrolment?: boolean;
 }
 
 export interface RecoverRequest {

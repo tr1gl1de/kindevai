@@ -167,6 +167,9 @@ func (h *AccountsHandler) removePassword(w http.ResponseWriter, r *http.Request)
 	case errors.Is(err, domain.ErrLastSignInMethod):
 		httpx.WriteError(w, http.StatusConflict, "last_sign_in_method", "this is the account's last way to sign in")
 		return
+	case errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo): // KIN-443
+		httpx.WriteError(w, http.StatusConflict, "passkey_only_needs_two", "passkey-only sign-in needs at least two passkeys: add another passkey or keep the password")
+		return
 	case errors.Is(err, domain.ErrPasswordNotSet):
 		httpx.WriteError(w, http.StatusConflict, "password_not_set", "the account has no password")
 		return

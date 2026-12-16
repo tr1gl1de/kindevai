@@ -150,6 +150,9 @@ type pkEnv struct {
 	users  *sqlite.UserRepository
 	guard  *refuseGuard
 	outbox *memOutbox
+	// KIN-443: passkey-only accounts and Owner recovery with a passkey share this stack.
+	recovery *app.RecoveryService
+	stepUp   *app.StepUpService
 }
 
 // refuseGuard wraps KIN-149's real guard; refuse forces a refusal to test the hook itself.
@@ -228,8 +231,35 @@ func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 		Audit: audit, Now: e.clock.Now}, StepUp: stepUp}).Register(mux)
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	// KIN-443: password removal and re-enabling (step-up account:password), and recovery with a passkey.
+	e.stepUp = stepUp.Service
+	accounts := &app.AccountsService{Accounts: users, Sessions: sessions, Hasher: hasher, Rand: rand.Reader, Now: e.clock.Now,
+		NewID: rand.Text, Tx: tx, Audit: audit, Guard: e.guard.inner, StepUp: stepUp.Service,
+		GrantRevoker: sqlite.NewStepUpRepository(d)}
+	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: slog.New(slog.DiscardHandler), StepUp: stepUp}).Register(mux)
+	e.recovery = &app.RecoveryService{Recoveries: sqlite.NewRecoveryRepository(d), Accounts: users, Sessions: sessions,
+		Hasher: hasher, Passkeys: recoveryPasskeyStore{pkRepo}, StepUp: sqlite.NewStepUpRepository(d),
+		Telegram: sqlite.NewTelegramRepository(d), Tx: tx, Audit: audit, Rand: rand.Reader, Now: e.clock.Now,
+		NewID: rand.Text, Enrolment: svc}
+	(&RecoveryHandler{Service: e.recovery, Limiter: lim(), RP: rp}).Register(mux)
 	e.h = authn.Middleware(mux)
 	return e
+}
+
+// recoveryPasskeyStore gives Owner recovery the real passkey store (as cmd/ai-platform does).
+type recoveryPasskeyStore struct{ repo *sqlite.PasskeyRepository }
+
+func (r recoveryPasskeyStore) ListByUser(ctx context.Context, userID string) ([]app.PasskeyInfo, error) {
+	keys, err := r.repo.ListByUser(ctx, userID)
+	out := make([]app.PasskeyInfo, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, app.PasskeyInfo{ID: k.ID, Name: string(k.Name), CreatedAt: k.CreatedAt})
+	}
+	return out, err
+}
+
+func (r recoveryPasskeyStore) DeleteByUser(ctx context.Context, userID string) (int, error) {
+	return r.repo.DeleteByUser(ctx, userID)
 }
 
 func (e *pkEnv) call(t *testing.T, method, target, cookie string, body any) *httptest.ResponseRecorder {
@@ -618,10 +648,16 @@ func TestPasskeyRevokeKeepsTheLastSignInMethod(t *testing.T) {
 	}
 	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil), 409, "last_sign_in_method")
 	second := e.register(t, alice, "second") // the session is still recent
+	// KIN-443: a passkey-only account keeps at least two passkeys.
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil), 409, "passkey_only_needs_two")
+	e.register(t, alice, "third")
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil); rec.Code != 204 {
-		t.Fatalf("revoke with a second passkey = %d %s", rec.Code, rec.Body)
+		t.Fatalf("revoke with two more passkeys = %d %s", rec.Code, rec.Body)
 	}
-	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil), 409, "last_sign_in_method")
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil), 409, "passkey_only_needs_two")
+	if l := e.list(t, alice); len(l.Passkeys) != 2 {
+		t.Fatalf("passkeys = %+v, want two left", l)
+	}
 }
 
 func TestPasskeysKeptWhenUserDisabled(t *testing.T) {

@@ -98,7 +98,7 @@ type unavailableBody struct {
 }
 
 // Register mounts the routes.
-func (h *PasskeysHandler) Register(mux *http.ServeMux) {
+func (h *PasskeysHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/passkeys", h.list)
 	mux.HandleFunc("POST /api/auth/passkeys/register/begin", h.begin)
 	mux.HandleFunc("POST /api/auth/passkeys/register/finish", h.finish)

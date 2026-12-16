@@ -81,7 +81,7 @@ type ImportHandler struct {
 }
 
 // Register mounts the routes.
-func (h *ImportHandler) Register(mux *http.ServeMux) {
+func (h *ImportHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/tracker/import", h.status)
 	mux.HandleFunc("POST /api/projects/{id}/tracker/import/preview", h.preview)
 	mux.HandleFunc("POST /api/projects/{id}/tracker/import/start", h.start)

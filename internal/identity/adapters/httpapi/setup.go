@@ -39,7 +39,7 @@ type SetupResult struct {
 }
 
 // Register mounts the routes.
-func (h *SetupHandler) Register(mux *http.ServeMux) {
+func (h *SetupHandler) Register(mux httpx.Router) {
 	mux.Handle("/api/setup/status", httpx.Allow([]string{http.MethodGet}, h.status))
 	mux.Handle("/api/setup", httpx.Allow([]string{http.MethodPost}, h.complete))
 }

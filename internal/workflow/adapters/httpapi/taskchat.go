@@ -71,7 +71,7 @@ type AskTaskChatRequest struct {
 	RequestKey string `json:"requestKey,omitempty"`
 }
 
-func (h *Handler) registerTaskChat(mux *http.ServeMux) {
+func (h *Handler) registerTaskChat(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/chat", h.taskChat)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/messages", h.askTaskChat)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/messages/{msg}/retry", h.retryTaskChat)

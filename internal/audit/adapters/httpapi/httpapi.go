@@ -48,7 +48,7 @@ type PageView struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/audit", h.list)
 	mux.HandleFunc("GET /api/audit/kinds", h.kinds)
 }

@@ -65,7 +65,7 @@ type RevokeResultView struct {
 }
 
 // Register mounts the routes.
-func (h *ReviewHandler) Register(mux *http.ServeMux) {
+func (h *ReviewHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/audit/review", h.review)
 	mux.HandleFunc("POST /api/audit/review/revoke", h.revoke)
 }

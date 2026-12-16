@@ -89,7 +89,7 @@ type LinkPreviewView struct {
 }
 
 // Register mounts the routes. Login, link preview and link confirm are public (see publicAPI).
-func (h *TelegramHandler) Register(mux *http.ServeMux) {
+func (h *TelegramHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/telegram/login", h.login)
 	mux.HandleFunc("POST /api/telegram/link/preview", h.preview)
 	mux.HandleFunc("POST /api/telegram/link/confirm", h.confirm)

@@ -97,7 +97,7 @@ type switchRequest struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/agents", h.settings)
 	mux.HandleFunc("PUT /api/agents/switches/{agent}", h.setGlobalSwitch)
 	mux.HandleFunc("POST /api/agents/switches/{agent}/emergency-stop", h.emergencyStop)

@@ -1,9 +1,10 @@
 package main
 
 import (
+	"io/fs"
 	"maps"
-	"net/http"
-	"reflect"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -214,126 +215,116 @@ var unguardedRoutes = map[string]string{
 	"PUT /api/runners/{id}/schedule":                          "routine",
 }
 
-// The routing table of every Control Plane the tests serve (KIN-461): serve hands each finished mux to inspectMux.
-var (
-	servedMu       sync.Mutex
-	servedPatterns = map[string]bool{}
-)
+// The routes each served Control Plane registered, by data directory (KIN-461): serve hands the list of its own
+// server to routesServed, so a test reads only the table of the server it started, whatever else runs in parallel.
+var servedRoutes sync.Map // data dir -> []string
 
 func init() {
-	inspectMux = func(mux *http.ServeMux) {
-		got := muxPatterns(mux)
-		servedMu.Lock()
-		defer servedMu.Unlock()
-		for _, p := range got {
-			servedPatterns[p] = true
-		}
-	}
+	routesServed = func(dataDir string, patterns []string) { servedRoutes.Store(dataDir, patterns) }
 }
 
-// muxPatterns lists the patterns registered on mux, however they were registered (helpers, computed patterns, other
-// packages): net/http offers no listing, so it reads every unexported "pattern" value reachable from the mux through
-// pointers, structs, maps and slices (handlers are interfaces and funcs and are not followed). A Go release that
-// changes that layout makes the walk find nothing, and TestEveryStateChangingRouteIsClassified fails on its size guard.
-func muxPatterns(mux *http.ServeMux) []string {
-	seen := map[string]bool{}
-	visited := map[uintptr]bool{}
-	var walk func(v reflect.Value)
-	walk = func(v reflect.Value) {
-		switch v.Kind() {
-		case reflect.Pointer:
-			if v.IsNil() || visited[v.Pointer()] {
-				return
-			}
-			visited[v.Pointer()] = true
-			walk(v.Elem())
-		case reflect.Struct:
-			if v.Type().Name() == "pattern" {
-				if f := v.FieldByName("str"); f.IsValid() && f.Kind() == reflect.String {
-					seen[f.String()] = true
-				}
-				return
-			}
-			for i := range v.NumField() {
-				walk(v.Field(i))
-			}
-		case reflect.Map:
-			for _, k := range v.MapKeys() {
-				walk(v.MapIndex(k))
-			}
-		case reflect.Slice, reflect.Array:
-			for i := range v.Len() {
-				walk(v.Index(i))
-			}
-		}
-	}
-	walk(reflect.ValueOf(mux))
-	return slices.Sorted(maps.Keys(seen))
-}
-
-// stateChangingRoutes keeps the patterns that are not a GET or HEAD: "METHOD /path" and "/path" without a method. A
-// path-only pattern is registered for every method; such routes are the sign-in, setup and static endpoints that must
-// answer before a session (and so before any step-up) exists, and each restricts its methods itself (httpx.Allow).
-// They are listed in unguardedRoutes with that reason; a new one still fails the classification until someone lists it.
+// stateChangingRoutes keeps every pattern that is not a GET or HEAD: any other method (POST, PUT, PATCH, DELETE,
+// but also OPTIONS, CONNECT, TRACE or a custom one) and a pattern without a method, which answers every method. A path-only
+// pattern is registered for the sign-in, setup and static endpoints that must answer before a session (and so before
+// any step-up) exists, and each restricts its methods itself (httpx.Allow); they are listed in unguardedRoutes with that
+// reason, and a new one still fails the classification until someone lists it.
 func stateChangingRoutes(patterns []string) []string {
 	var out []string
 	for _, p := range patterns {
-		method, _, found := strings.Cut(p, " ")
-		if !found || slices.Contains([]string{"POST", "PUT", "PATCH", "DELETE"}, method) {
+		if method, _, found := strings.Cut(p, " "); !found || (method != "GET" && method != "HEAD") {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
+// Every route the Control Plane registers, in the default and in the demo mode, is classified and every listed route is
+// registered: a route added by a helper, a computed pattern or code outside internal/ cannot slip past.
 func TestEveryStateChangingRouteIsClassified(t *testing.T) {
 	t.Parallel()
-	_, stop := startServe(t, t.TempDir())
-	stop() // every serve hands its mux to inspectMux
-	servedMu.Lock()
-	all := slices.Sorted(maps.Keys(servedPatterns))
-	servedMu.Unlock()
-	found := stateChangingRoutes(all)
-	if len(found) < 150 { // guards the mux walk itself
-		t.Fatalf("found only %d state-changing routes of %d patterns", len(found), len(all))
-	}
-	registered := map[string]bool{}
-	for _, route := range found {
-		registered[route] = true
-		_, g := guardedRoutes[route]
-		_, u := unguardedRoutes[route]
-		switch {
-		case g && u:
-			t.Errorf("route %q is listed as guarded and as unguarded", route)
-		case !g && !u:
-			t.Errorf("state-changing route %q is registered but not classified: guard it with a step-up and add it to "+
-				"guardedRoutes, or add it to unguardedRoutes with the reason", route)
-		}
-	}
-	for _, list := range []map[string]string{guardedRoutes, unguardedRoutes} {
-		for _, route := range slices.Sorted(maps.Keys(list)) {
-			if !registered[route] {
-				t.Errorf("listed route %q is no longer registered: remove it", route)
+	for name, serveWith := range map[string]func(t *testing.T) (dir string, extra []string){
+		"default": func(t *testing.T) (string, []string) { return t.TempDir(), nil },
+		"demo":    func(t *testing.T) (string, []string) { return seededDemo(t), []string{"--demo-pace", "5ms"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, extra := serveWith(t)
+			_, stop := startServe(t, dir, extra...)
+			stop()
+			v, ok := servedRoutes.Load(dir)
+			if !ok {
+				t.Fatalf("the server of %s did not report its routes", dir)
 			}
-		}
+			found := stateChangingRoutes(v.([]string))
+			if len(found) < 150 { // guards the recording itself
+				t.Fatalf("found only %d state-changing routes", len(found))
+			}
+			registered := map[string]bool{}
+			for _, route := range found {
+				registered[route] = true
+				_, g := guardedRoutes[route]
+				_, u := unguardedRoutes[route]
+				switch {
+				case g && u:
+					t.Errorf("route %q is listed as guarded and as unguarded", route)
+				case !g && !u:
+					t.Errorf("state-changing route %q is registered but not classified: guard it with a step-up and add it to "+
+						"guardedRoutes, or add it to unguardedRoutes with the reason", route)
+				}
+			}
+			for _, list := range []map[string]string{guardedRoutes, unguardedRoutes} {
+				for _, route := range slices.Sorted(maps.Keys(list)) {
+					if !registered[route] {
+						t.Errorf("listed route %q is no longer registered: remove it", route)
+					}
+				}
+			}
+		})
 	}
 }
 
-// The mux walk sees a route however it was registered: through a helper, a computed pattern or a constant.
-func TestMuxPatternsSeesEveryRegistration(t *testing.T) {
+func TestStateChangingRoutesAreEveryMethodButReads(t *testing.T) {
 	t.Parallel()
-	const path = "/api/x/hook"
-	mux := http.NewServeMux()
-	h := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	add := func(m *http.ServeMux, pattern string) { m.Handle(pattern, h) } // a helper wrapping Handle
-	add(mux, "GET /api/x")
-	add(mux, "DELETE /api/x/{id}")
-	add(mux, "/api/y/any")
-	add(mux, "POST "+path)
-	add(mux, strings.Join([]string{"PUT", "/api/x/z"}, " "))
-	got := stateChangingRoutes(muxPatterns(mux))
-	want := []string{"/api/y/any", "DELETE /api/x/{id}", "POST /api/x/hook", "PUT /api/x/z"}
-	if !slices.Equal(slices.Sorted(slices.Values(got)), want) {
+	got := stateChangingRoutes([]string{"GET /a", "HEAD /b", "POST /c", "OPTIONS /d", "TRACE /e", "CONNECT /f", "PROPFIND /g", "/h"})
+	want := []string{"POST /c", "OPTIONS /d", "TRACE /e", "CONNECT /f", "PROPFIND /g", "/h"}
+	if !slices.Equal(got, want) {
 		t.Errorf("state-changing routes = %v, want %v", got, want)
+	}
+}
+
+// muxAllowlist are the places that may create their own http.ServeMux: the Control Plane's router, and the fake YouTrack
+// server used by tests and demos. A second router in the Control Plane would register routes the recording never sees.
+var muxAllowlist = []string{"internal/server/server.go", "internal/integrations/adapters/youtrack/youtracktest/serve/main.go"}
+
+func TestNoServeMuxOutsideTheServer(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == "worktrees" || rel == "web" || rel == "bin" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || slices.Contains(muxAllowlist, rel) {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "http.NewServeMux(") || strings.Contains(string(b), "http.DefaultServeMux") {
+			t.Errorf("%s makes its own ServeMux: routes registered there are invisible to TestEveryStateChangingRouteIsClassified; "+
+				"register through server.Module instead (or add it to muxAllowlist with the reason)", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

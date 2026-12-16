@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 )
 
 func testAssets() fstest.MapFS {
@@ -145,5 +148,26 @@ func TestWellKnown(t *testing.T) {
 		if rec := do(t, h, http.MethodGet, "/.well-known/"+p); rec.Code != http.StatusNotFound {
 			t.Errorf("/.well-known/%s = %d, want 404", p, rec.Code)
 		}
+	}
+}
+
+type routeModule struct{}
+
+func (routeModule) Register(mux httpx.Router) {
+	mux.HandleFunc("POST /api/m/one", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+}
+
+// Routes lists what modules and the server register, and the recording does not change routing (KIN-461).
+func TestRoutesReportsEveryRegisteredPattern(t *testing.T) {
+	t.Parallel()
+	var got []string
+	h := New(Options{Assets: testAssets(), Modules: []Module{routeModule{}}, Routes: func(p []string) { got = p }})
+	for _, want := range []string{"/api/health", "POST /api/m/one", "/api/", "/"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("routes %v lack %q", got, want)
+		}
+	}
+	if rec := do(t, h, http.MethodPost, "/api/m/one"); rec.Code != http.StatusNoContent {
+		t.Errorf("POST /api/m/one = %d, want 204", rec.Code)
 	}
 }

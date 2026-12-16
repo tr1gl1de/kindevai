@@ -178,7 +178,7 @@ type PolicyRequest struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/approvals", h.list)
 	mux.HandleFunc("GET /api/approvals/{id}", h.get)
 	mux.HandleFunc("POST /api/approvals/{id}/approve", h.decide(true))

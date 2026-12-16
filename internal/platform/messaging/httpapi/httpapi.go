@@ -63,7 +63,7 @@ type DeadView struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/integrations/status", h.owner(h.status))
 	mux.HandleFunc("GET /api/messaging/{box}/dead", h.owner(h.dead))
 	mux.HandleFunc("POST /api/messaging/{box}/dead/{id}/retry", h.owner(h.retry))

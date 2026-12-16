@@ -132,7 +132,7 @@ type EnrollRequest = protocol.EnrollRequest
 type EnrollResult = protocol.EnrollResult
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST "+EnrollPath, h.enroll)
 	mux.HandleFunc("GET /api/runners/enrollment-tokens", h.listTokens)
 	mux.HandleFunc("POST /api/runners/enrollment-tokens", h.guarded(func(*http.Request) string { return EnrollmentTokenScope },

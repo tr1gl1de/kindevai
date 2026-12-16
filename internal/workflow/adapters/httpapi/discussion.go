@@ -112,7 +112,7 @@ func limitsView(l domain.DiscussionLimits) LimitsView {
 		ChatQueueTimeoutSec: int64(l.ChatQueueTimeout / time.Second)}
 }
 
-func (h *Handler) registerDiscussion(mux *http.ServeMux) {
+func (h *Handler) registerDiscussion(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/discussion", h.thread)
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/messages", h.postMessage)
 	mux.HandleFunc("POST /api/tasks/{id}/discussion/messages/{msg}/retry", h.retryMessage)

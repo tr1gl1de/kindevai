@@ -82,7 +82,7 @@ type RecoveryPreviewView struct {
 }
 
 // Register mounts the routes (public, see publicAPI).
-func (h *RecoveryHandler) Register(mux *http.ServeMux) {
+func (h *RecoveryHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/auth/recover/preview", h.preview)
 	mux.HandleFunc("POST /api/auth/recover", h.complete)
 	mux.HandleFunc("POST /api/auth/recover/passkey/begin", h.passkeyBegin)

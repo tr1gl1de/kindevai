@@ -78,7 +78,7 @@ type StepUpRequiredBody struct {
 }
 
 // Register mounts the routes.
-func (h *StepUpHandler) Register(mux *http.ServeMux) {
+func (h *StepUpHandler) Register(mux httpx.Router) {
 	mux.Handle("/api/auth/step-up", httpx.Allow([]string{http.MethodGet, http.MethodPost}, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			h.methods(w, r)

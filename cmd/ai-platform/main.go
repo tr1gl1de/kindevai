@@ -34,8 +34,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// inspectMux is nil in production; tests set it to list the routes of the served Control Plane (KIN-461).
-var inspectMux func(*http.ServeMux)
+// routesServed is nil in production; tests set it to learn the routes each served Control Plane registers, by data
+// directory (KIN-461).
+var routesServed func(dataDir string, patterns []string)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -358,7 +359,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules, Inspect: inspectMux,
+			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules, Routes: routeRecorder(inst.Dir.Path()),
 			Middleware: func(h http.Handler) http.Handler {
 				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
 			},
@@ -473,4 +474,12 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// routeRecorder is the server.Options.Routes hook for the data directory dir, nil unless a test asked for it.
+func routeRecorder(dir string) func([]string) {
+	if routesServed == nil {
+		return nil
+	}
+	return func(patterns []string) { routesServed(dir, patterns) }
 }

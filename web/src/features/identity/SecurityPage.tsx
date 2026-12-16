@@ -90,10 +90,9 @@ function PasskeysSection() {
   const [nameError, setNameError] = useState<string>();
   const [dialogError, setDialogError] = useState<string>();
   const [error, setError] = useState<string>();
-  // A step-up the server asked for before repeating an add (KIN-171) or a removal from the Mini App (KIN-177).
-  const [stepUp, setStepUp] = useState<
-    { kind: "add"; scope: string; name: string } | { kind: "remove"; scope: string; passkey: OwnPasskey } | null
-  >(null);
+  // A fresh confirmation the server asked for before repeating an add (KIN-171). A removal from the Mini App (KIN-177)
+  // answers 403 step_up_required, which the shell confirms and repeats (KIN-442).
+  const [stepUp, setStepUp] = useState<{ scope: string; name: string } | null>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const max = list.data?.max ?? 10;
@@ -130,7 +129,7 @@ function PasskeysSection() {
       close();
       // KIN-171: the server wants a fresh confirmation of who you are; after the step-up the request is repeated.
       if (isApiError(err, "reauth_required")) {
-        setStepUp({ kind: "add", scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:register", name: n });
+        setStepUp({ scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:register", name: n });
       } else if (isPasskeyCancel(err)) notify(t("security.passkeys.cancelled"));
       else setError(passkeyAddError(t, tc, err, max));
       addRef.current?.focus();
@@ -143,11 +142,6 @@ function PasskeysSection() {
       await revoke.mutateAsync(pk.id);
       notify(t("security.passkeys.removed", { name: pk.name }));
     } catch (err) {
-      // KIN-177: a Mini App session confirms who you are first; after the step-up the removal is repeated.
-      if (isApiError(err, "step_up_required")) {
-        setStepUp({ kind: "remove", scope: typeof err.body?.scope === "string" ? err.body.scope : "passkey:revoke", passkey: pk });
-        return;
-      }
       setError(errorMessage(tc, err));
     }
     // The row (and its button, the dialog's opener) is gone: continue from the section's main action.
@@ -286,13 +280,12 @@ function PasskeysSection() {
       {stepUp && (
         <StepUpDialog
           scope={stepUp.scope}
-          action={t(stepUp.kind === "add" ? "security.passkeys.confirmAction" : "security.passkeys.confirmRemoveAction")}
+          action={t("security.passkeys.confirmAction")}
           onCancel={closeStepUp}
           onGranted={() => {
             const s = stepUp;
             setStepUp(null);
-            if (s.kind === "add") void create(s.name);
-            else void removePasskey(s.passkey);
+            void create(s.name);
           }}
         />
       )}

@@ -68,7 +68,7 @@ describe("public IPv4 check of a runner (KIN-289)", () => {
     expect(puts).toEqual([]);
     await user.click(within(await screen.findByRole("alertdialog", { name: "Skip the IPv4 check on wsl-box?" })).getByRole("button", { name: "Skip the check" }));
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Skip the IPv4 check on wsl-box/);
+    expect(stepUp).toHaveAccessibleDescription(/Skipping the public address check/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     expect(await within(await card()).findByText("AI CLIs start from any address.")).toBeInTheDocument();

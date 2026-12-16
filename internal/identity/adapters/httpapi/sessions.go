@@ -105,7 +105,8 @@ func (h *SessionsHandler) fail(w http.ResponseWriter, r *http.Request, err error
 		p, _ := principal(w, r)
 		if h.StepUp == nil {
 			httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{ErrorBody: httpx.ErrorBody{Error: "step_up_required",
-				Message: "confirm this action first"}, Scope: app.ScopeSessionsRevoke})
+				Message: "confirm this action first"}, Scope: app.ScopeSessionsRevoke,
+				Tier: tierOf(app.ScopeSessionsRevoke), Family: familyOf(app.ScopeSessionsRevoke)})
 			return
 		}
 		h.StepUp.WriteRequired(w, r, p, app.ScopeSessionsRevoke)

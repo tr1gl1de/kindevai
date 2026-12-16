@@ -19,8 +19,6 @@ import { formatBytes, formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
 import { StepPanel, Steps } from "../../ui/Wizard";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import {
   cancelProvisioning,
   confirmProvisioning,
@@ -441,7 +439,6 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
   const [asked, setAsked] = useState(false); // "Install" was pressed: a missing consent is an error now
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const allowRef = useRef<HTMLButtonElement>(null);
   const dockerRef = useRef<HTMLButtonElement>(null);
   const plan = j.plan;
@@ -462,9 +459,7 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
     try {
       update(await confirmProvisioning(j.id, { confirmDangerous: dangerous && allow, confirmDockerAccess: !!dockerAccess && allowDocker }));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(fail(t, err));
+      setError(fail(t, err));
     } finally {
       setBusy(false);
     }
@@ -578,18 +573,6 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
         </Button>
       </div>
       {blocked && <p className="field-hint">{t("provision.blockedHint")}</p>}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("provision.stepUpAction", { host: j.host })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void install();
-          }}
-        />
-      )}
     </StepPanel>
   );
 }

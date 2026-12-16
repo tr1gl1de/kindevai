@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-247: the Blockers & queue pages clicked through on a fresh `make demo` seed (playwright.demo.config.ts): from the
 // Overview to what waits for the Owner, to the pull request's CI, the filters kept in the URL over a reload, the
@@ -9,6 +10,7 @@ test.use({ actionTimeout: 15_000 });
 const entry = (page: Page, title: string) => page.getByRole("article", { name: title });
 
 test("blockers say who acts and where, and the queue says what starts next", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await page.goto("/");
   await page.getByRole("button", { name: "Use login and password" }).click();
   await page.getByLabel("Login").fill(DEMO_LOGIN);

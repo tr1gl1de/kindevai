@@ -65,11 +65,15 @@ type StepUpView struct {
 // tierOf is the tier of scope for answers; an invalid scope counts as dangerous (KIN-440).
 func tierOf(scope string) string { return string(domain.StepUpScope(scope).Tier()) }
 
+// familyOf is the scope's reuse family (KIN-440): a sensitive grant covers every scope of it for the window.
+func familyOf(scope string) string { return domain.StepUpScope(scope).Family() }
+
 // StepUpRequiredBody is the 403 answer of RequireStepUp.
 type StepUpRequiredBody struct {
 	httpx.ErrorBody
 	Scope   string                `json:"scope"`
-	Tier    string                `json:"tier"` // KIN-440: dangerous | sensitive (one grant covers 5 min of sensitive actions)
+	Tier    string                `json:"tier"`   // KIN-440: dangerous | sensitive (one grant covers 5 min of sensitive actions)
+	Family  string                `json:"family"` // KIN-442: the sensitive scopes one grant covers; the web panel shares a prompt by it
 	Methods []domain.StepUpMethod `json:"methods"`
 }
 
@@ -322,5 +326,5 @@ func (h *StepUpHandler) WriteRequired(w http.ResponseWriter, r *http.Request, p 
 	}
 	httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{
 		ErrorBody: httpx.ErrorBody{Error: "step_up_required", Message: msg},
-		Scope:     scope, Tier: tierOf(scope), Methods: m})
+		Scope:     scope, Tier: tierOf(scope), Family: familyOf(scope), Methods: m})
 }

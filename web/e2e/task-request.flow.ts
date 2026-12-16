@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
-import { fetchConfirmed } from "./support/stepUp";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-368: what a person writes and attaches is what the planner and the implementer get, for a task without a card (a project
 // with tasks from YouTrack), for one with a card and for a card of the board. Panel and runner are the real binaries; GitHub
@@ -66,6 +66,7 @@ interface Detail {
 }
 
 test("the planner and the implementer get what the person wrote and attached", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(300_000);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
     const res = await fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);

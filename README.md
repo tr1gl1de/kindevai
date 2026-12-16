@@ -190,6 +190,10 @@ L3 plan always asks again. Rejecting a plan, and approving one at L0/L1, needs n
 `cmd/ai-platform/stepup_routes_test.go` lists every state-changing route as guarded or not. A new route fails the
 tests until it is classified.
 
+In the web panel (KIN-442) every such answer opens one confirmation window: a passkey first, then the password, then
+Telegram, whichever the account has. After the confirmation the panel sends the original request again, once. Cancel
+changes nothing and says so; it is not shown as an error.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner

@@ -8,8 +8,6 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { pick } from "./result";
 import { useSaveAutonomy } from "./api";
 import { useMemberStarts, useSetMemberStarts } from "./memberStarts";
@@ -75,7 +73,6 @@ function Choice({ on, state, by, name, canEdit, busy, save, children }: {
   const { t } = useTranslation();
   const notify = useNotify();
   const [asking, setAsking] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const to = on ? "off" : "on";
   async function put() {
@@ -84,9 +81,7 @@ function Choice({ on, state, by, name, canEdit, busy, save, children }: {
       await save(!on);
       notify(t(`memberStarts.${name}_saved_${to}`));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setAsking(false);
     }
@@ -110,18 +105,6 @@ function Choice({ on, state, by, name, canEdit, busy, save, children }: {
         >
           {!on && children}
         </ConfirmDialog>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t(`memberStarts.${name}_${to}`)}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void put();
-          }}
-        />
       )}
     </div>
   );

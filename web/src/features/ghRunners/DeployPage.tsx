@@ -24,8 +24,6 @@ import { DURATION } from "../../ui/motion/motion";
 import { useEnterMotion } from "../../ui/motion/useEnterMotion";
 import { Skeleton } from "../../ui/Skeleton";
 import { Slider } from "../../ui/Slider";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
 import { AllocationCard, UsageCard } from "../servers/nodeCards";
@@ -565,7 +563,6 @@ function ReviewStep({
   const budget = useNodeBudget(form.nodeId);
   const modes = useDockerModes(form.nodeId);
   const [ask, setAsk] = useState<"oversubscribed" | "critical_apps" | null>(null);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; confirm: Confirm } | null>(null);
   const [error, setError] = useState<string>();
   const [scheduling, setScheduling] = useState(false);
   const confirmed = useRef<Confirm>({ oversubscription: false, criticalApps: false });
@@ -602,9 +599,7 @@ function ReviewStep({
       }
       onDeployed(ids, failed);
     } catch (e) {
-      const su = stepUpRequired(e);
-      if (su) setStepUp({ ...su, confirm });
-      else if (isApiError(e, "oversubscribed")) setAsk("oversubscribed");
+      if (isApiError(e, "oversubscribed")) setAsk("oversubscribed");
       else if (isApiError(e, "critical_apps")) setAsk("critical_apps");
       else if (isApiError(e, "public_repository")) setError(t("ghDeploy.err_public_repository"));
       else if (isApiError(e, "node_full")) setError(t("ghDeploy.err_node_full"));
@@ -679,19 +674,6 @@ function ReviewStep({
             const c = { ...confirmed.current, ...(ask === "oversubscribed" ? { oversubscription: true } : { criticalApps: true }) };
             setAsk(null);
             start(c);
-          }}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("ghDeploy.stepUpAction")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(null)}
-          onGranted={() => {
-            const c = stepUp.confirm;
-            setStepUp(null);
-            void run(c);
           }}
         />
       )}

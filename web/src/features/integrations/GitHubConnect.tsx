@@ -13,8 +13,6 @@ import { errorMessage } from "../../ui/errors";
 import { TextField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { readLaunch } from "../telegram/webapp";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
@@ -59,7 +57,6 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   const [administration, setAdministration] = useState(true);
   const [webhook, setWebhook] = useState(manifest.webhook);
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] } | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [error, setError] = useState<string>();
   const [miniApp] = useState(() => readLaunch() !== null);
@@ -87,9 +84,7 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
       rememberStart(pathname);
       leaveTo(`${path}?lang=${i18n.language.startsWith("ru") ? "ru" : "en"}`);
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else if (isApiError(err, "validation") && err.field === "organization") show({ organization: fieldError(t, err.detail) });
+      if (isApiError(err, "validation") && err.field === "organization") show({ organization: fieldError(t, err.detail) });
       else if (isApiError(err, "github_app_connected")) setError(t("githubConnect.err_connected"));
       else if (isApiError(err, "manifest_busy")) setError(t("githubConnect.err_busy"));
       else setError(errorMessage(t, err));
@@ -161,18 +156,6 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
           busy={start.isPending}
           onConfirm={() => void run()}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={app ? t("githubConnect.stepUpReplace") : t("githubConnect.stepUpCreate")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(null)}
-          onGranted={() => {
-            setStepUp(null);
-            void run();
-          }}
         />
       )}
     </>

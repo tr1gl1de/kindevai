@@ -82,7 +82,7 @@ describe("the AI CLIs of a runner (KIN-290)", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Install Codex on build-01?" });
     expect(confirm).toHaveAccessibleDescription(/without root/);
     await user.click(within(confirm).getByRole("button", { name: "Install" }));
-    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Install Codex on machine build-01/);
+    expect(await screen.findByRole("alertdialog", { name: "Confirm it’s you" })).toHaveAccessibleDescription(/Installing an AI CLI on a machine/);
     await fill(user, screen.getByLabelText("Your password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     expect(await within(c).findByText("Codex: downloading…")).toBeInTheDocument();

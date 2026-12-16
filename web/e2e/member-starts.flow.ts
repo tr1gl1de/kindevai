@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
-import { fetchConfirmed } from "./support/stepUp";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-384: a member starts the agent in a project that otherwise works alone. By default the Owner decides twice, before work
 // begins and before the merge; with the Owner's separate permit the same task goes to dev unasked. Panel and runner are the
@@ -58,6 +58,7 @@ interface Approval {
 }
 
 test("a member starts, the Owner decides; with the Owner's permit nobody is asked", async ({ page, browser }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(420_000);
   const as = (request: APIRequestContext) => async <T>(method: string, at: string, data?: unknown, status?: number): Promise<T> => {
     const res = await fetchConfirmed(request, panel.url, at, { method, data }, PASSWORD);

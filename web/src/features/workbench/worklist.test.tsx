@@ -74,7 +74,7 @@ describe("work list (KIN-392)", () => {
     await renderApp("/");
     const p = await panel();
     await within(p).findByRole("link", { name: /Add billing tables/ });
-    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Project" }), "Beta");
+    await userEvent.selectOptions(await within(p).findByRole("combobox", { name: "Project" }), "Beta");
     expect(within(p).queryByRole("link", { name: /Add billing tables/ })).toBeNull();
     expect(within(p).getByRole("link", { name: /Apple Pay/ })).toBeInTheDocument();
     expect(localStorage.getItem(`kindevai.workbench.project.${owner.id}`)).toBe('"p2"');
@@ -109,7 +109,7 @@ describe("work list (KIN-392)", () => {
     const p = await panel();
     // The stale project filters nothing.
     expect(await within(p).findByRole("link", { name: /Add billing tables/ })).toBeInTheDocument();
-    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Project" }), "Beta");
+    await userEvent.selectOptions(await within(p).findByRole("combobox", { name: "Project" }), "Beta");
     const failure = await within(p).findByRole("link", { name: /Failure.*build-01/ });
     expect(failure).toHaveAttribute("href", "/alerts");
   });

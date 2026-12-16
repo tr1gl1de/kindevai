@@ -18,7 +18,8 @@ import (
 
 var _ app.TaskChatRepository = (*Repository)(nil)
 
-const chatMessageCols = `id, task_id, role, author, text, request_key, turn_id, reply_to, agent, model, usage_json, work_ms, created_at`
+const chatMessageCols = `id, task_id, role, author, text, request_key, turn_id, reply_to, agent, model, usage_json, work_ms, created_at,
+	fresh_session`
 
 const chatTurnCols = `id, task_id, message_id, created_by, number, state, reason, runner_id, agent, fence, created_at, updated_at,
 	started_at, ended_at, version`
@@ -31,8 +32,8 @@ func (r *Repository) CreateChatMessage(ctx context.Context, m domain.ChatMessage
 		return fmt.Errorf("encoding the chat answer usage: %w", err)
 	}
 	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO task_chat_messages(`+chatMessageCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.TaskID, m.Role, m.Author, m.Text, nullStr(m.RequestKey), m.TurnID,
-		m.ReplyTo, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), ts(m.CreatedAt))
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, m.ID, m.TaskID, m.Role, m.Author, m.Text, nullStr(m.RequestKey), m.TurnID,
+		m.ReplyTo, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), ts(m.CreatedAt), m.FreshSession)
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -49,7 +50,8 @@ func scanChatMessage(s scanner) (domain.ChatMessage, error) {
 	var key sql.NullString
 	var usage, created string
 	var work int64
-	err := s.Scan(&m.ID, &m.TaskID, &m.Role, &m.Author, &m.Text, &key, &m.TurnID, &m.ReplyTo, &m.Agent, &m.Model, &usage, &work, &created)
+	err := s.Scan(&m.ID, &m.TaskID, &m.Role, &m.Author, &m.Text, &key, &m.TurnID, &m.ReplyTo, &m.Agent, &m.Model, &usage, &work, &created,
+		&m.FreshSession)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, domain.ErrNotFound
 	}

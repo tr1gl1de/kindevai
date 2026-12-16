@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AttachmentErrorCode, AttachmentLimits, DiscussionAttachment } from "../../api/types";
 import { isApiError } from "../../api/client";
-import { FilePicker, FileRow } from "../../ui/FilePicker";
+import { FileRow } from "../../ui/FilePicker";
 import { errorMessage } from "../../ui/errors";
 import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -13,8 +13,8 @@ import { useNotify } from "../../ui/notify";
 import { attachmentError, attachmentUrl, removeAttachment, uploadAttachment, useDeleteSentAttachment, type Upload } from "./api";
 
 /**
- * Plan chat attachments in the UI (KIN-125 over the KIN-123 API): the composer's picker (file input with a label,
- * drag & drop), one row per file with name, size, type, progress or error and "Remove" until the message is sent;
+ * Plan chat attachments in the UI (KIN-125 over the KIN-123 API): the files of the message being written (picked with
+ * ui/Composer's button, pasted or dropped on it), one row per file with name, size, type, progress or error and "Remove" until the message is sent;
  * and the files of sent messages. Names are untrusted and rendered as text only.
  */
 
@@ -165,26 +165,27 @@ export function kindLabel(t: TFunction, kind: string): string {
   return t(`planDiscussion.attachments.kinds.${kind}`, { defaultValue: kind });
 }
 
-/** The composer's picker and its list of files. */
-export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
+/** What may be attached to one message: the types, how many files and how large (describes the Attach button). */
+export function filesHint(t: TFunction, limits: AttachmentLimits, lng: string): string {
+  return t("planDiscussion.attachments.hint", {
+    files: limits.maxFiles,
+    file: limitBytes(t, limits.maxFileBytes, lng),
+    message: limitBytes(t, limits.maxMessageBytes, lng),
+  });
+}
+
+/**
+ * The files of the message being written, above its text in ui/Composer (which takes them by its button, paste or drop,
+ * KIN-430): one row per file with its progress or why it was refused, and Remove; how many are in, said politely.
+ */
+export function DraftFiles({ items, onRemove, disabled }: {
   items: DraftItem[];
-  onAdd: (files: File[]) => void;
   onRemove: (key: string) => void;
-  limits: AttachmentLimits;
   disabled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   return (
-    <FilePicker
-      label={t("planDiscussion.attachments.add")}
-      hint={t("planDiscussion.attachments.hint", {
-        files: limits.maxFiles,
-        file: limitBytes(t, limits.maxFileBytes, i18n.language),
-        message: limitBytes(t, limits.maxMessageBytes, i18n.language),
-      })}
-      disabled={disabled}
-      onFiles={onAdd}
-    >
+    <>
       <p aria-live="polite" className="visually-hidden">
         {items.length > 0 && t("planDiscussion.attachments.progress", { done: items.filter((i) => i.attachment).length, total: items.length })}
       </p>
@@ -207,7 +208,7 @@ export function AttachmentPicker({ items, onAdd, onRemove, limits, disabled }: {
           ))}
         </ul>
       )}
-    </FilePicker>
+    </>
   );
 }
 

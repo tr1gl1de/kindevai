@@ -152,3 +152,33 @@ func TestDiscussionAPILimits(t *testing.T) {
 		t.Fatalf("a pending message is not sent twice %d %+v", c, e)
 	}
 }
+
+// KIN-430: a message sent again with its request key (a retry after a lost answer) gets the first one back, stored once;
+// a malformed key is refused; a key past its window sends anew.
+func TestDiscussionAPIRequestKey(t *testing.T) {
+	t.Parallel()
+	do, id, _, later := discussionServer(t)
+	base := "/api/tasks/" + id + "/discussion"
+	var first, again MessageView
+	if c := do("owner", "POST", base+"/messages", `{"text":"Why L2?","requestKey":"draft-0001"}`, &first); c != http.StatusAccepted {
+		t.Fatalf("first %d", c)
+	}
+	// The answer is in flight: without the key the same text would be refused; with it the first message comes back.
+	if c := do("owner", "POST", base+"/messages", `{"text":"Why L2?","requestKey":"draft-0001"}`, &again); c != http.StatusOK || again.ID != first.ID {
+		t.Fatalf("same key %d %+v", c, again)
+	}
+	var th ThreadView
+	if c := do("owner", "GET", base, "", &th); c != http.StatusOK || len(th.Messages) != 1 || th.Used != 1 {
+		t.Fatalf("stored once: %d %+v", c, th)
+	}
+	if c := do("owner", "POST", base+"/messages", `{"text":"x","requestKey":"bad key"}`, nil); c != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed key %d", c)
+	}
+	if c := do("admin", "POST", base+"/messages", `{"text":"Why L2?","requestKey":"draft-0001"}`, nil); c == http.StatusOK {
+		t.Fatal("another person's key is not the owner's")
+	}
+	later(25 * time.Hour)
+	if c := do("owner", "POST", base+"/messages", `{"text":"Why L2?","requestKey":"draft-0001"}`, &again); c == http.StatusOK {
+		t.Fatalf("a key past its window still replays: %+v", again)
+	}
+}

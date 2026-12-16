@@ -29,6 +29,8 @@ function keyboardInset(viewport: VisualViewport): number {
 export interface ComposerAttachments {
   onFiles: (files: File[]) => void;
   children?: ReactNode;
+  /** What may be attached (types, sizes): describes the Attach button. */
+  hint?: ReactNode;
 }
 
 /**
@@ -42,11 +44,11 @@ export interface ComposerAttachments {
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
  * chat; `placeholder` may show an example.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, attachments, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, attachments, sendEmpty, quiet, sending, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** The text without the spaces around it; never empty. The screen clears `value` when it has taken it. */
+  /** The text without the spaces around it; never empty unless `sendEmpty`. The screen clears `value` when it has taken it. */
   onSend: (text: string) => void;
   onStop?: () => void;
   streaming?: boolean;
@@ -54,6 +56,12 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   /** One short sentence under the text: what the agent can see, what it cannot do. */
   hint?: ReactNode;
   attachments?: ComposerAttachments;
+  /** An empty text is sent too (`onSend("")`): the screen sends files without words or says what is missing. */
+  sendEmpty?: boolean;
+  /** Send is a plain button: the page's one main button is its next step or decision (KIN-277), not the chat. */
+  quiet?: boolean;
+  /** A message is on its way: Send waits (busy, "Sending…") and takes nothing more; the text stays editable. */
+  sending?: boolean;
   /** The text field, for a screen that puts a question back to edit it (MessageActions onEdit). */
   ref?: Ref<HTMLTextAreaElement>;
 }) {
@@ -108,9 +116,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   }, []);
 
   const send = () => {
-    if (streaming) return;
+    if (streaming || sending) return;
     const text = value.trim();
-    if (text) onSend(text);
+    if (text || sendEmpty) onSend(text);
     else area.current?.focus();
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -180,6 +188,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         {attachments && (
           <>
             <Input id={`${id}-files`} type="file" multiple className="visually-hidden composer-files"
+              aria-describedby={attachments.hint ? `${id}-files-hint` : undefined}
               onChange={(e) => {
                 const files = e.target.files ? [...e.target.files] : [];
                 e.target.value = ""; // the same file can be chosen again
@@ -189,13 +198,15 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
               <span className="button-icon" aria-hidden="true"><Icon of={attachmentIcon} /></span>
               {t("chat.attach")}
             </label>
+            {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
           </>
         )}
         {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}
         {streaming && onStop ? (
           <Button className="composer-send" icon={<Icon of={stopIcon} />} onClick={onStop}>{t("chat.stop")}</Button>
         ) : !streaming && (
-          <Button type="submit" variant="primary" className="composer-send" icon={<Icon of={submitIcon} />}>{t("chat.send")}</Button>
+          <Button type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send" icon={<Icon of={submitIcon} />}
+            loading={sending} loadingText={t("chat.sending")}>{t("chat.send")}</Button>
         )}
       </div>
     </form>

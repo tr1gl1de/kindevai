@@ -93,7 +93,7 @@ describe("plan chat attachments", () => {
 
     await user.click(screen.getByRole("button", { name: "Send" }));
     await expectStatus("Message sent. The AI will answer here.");
-    expect(posted).toEqual({ text: "", attachments: ["a1"] });
+    expect(posted).toEqual({ text: "", attachments: ["a1"], requestKey: expect.any(String) });
     expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
     const log = await screen.findByRole("log", { name: "Task activity" });
     const link = await within(log).findByRole("link", { name: "notes.md" });
@@ -219,7 +219,7 @@ describe("plan chat attachments", () => {
     server.use(http.post("/api/tasks/t1/discussion/attachments", () => json(att({ id: "x", name: "dropped.txt", kind: "text" }), 201)));
     await renderApp("/tasks/t1");
     const zone = (await screen.findByLabelText("Attach files")).parentElement as HTMLElement;
-    fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.txt", 5)] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [file("dropped.txt", 5)], types: ["Files"] } });
     expect(await screen.findByText("1 of 1 files uploaded")).toBeInTheDocument();
   });
 

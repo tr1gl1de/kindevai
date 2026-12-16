@@ -11,6 +11,7 @@ import (
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -34,6 +35,10 @@ type DiscussionRepository interface {
 	// UserTurnTimes returns when the user's chat turns started since `since` (all tasks): every send of a message,
 	// each send again of a failed one too (KIN-385).
 	UserTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
+	// MessageByRequestKey finds the author's message on the task that came with key (KIN-430); domain.ErrNotFound.
+	MessageByRequestKey(ctx context.Context, taskID, author, key string) (domain.DiscussionMessage, error)
+	// ForgetMessageRequestKey lets go of a message's request key (past its window).
+	ForgetMessageRequestKey(ctx context.Context, messageID string) error
 	DiscussionLimits(ctx context.Context) (domain.DiscussionLimits, error) // the defaults until the Owner sets them
 	SetDiscussionLimits(ctx context.Context, l domain.DiscussionLimits, by string, now time.Time) error
 }
@@ -84,17 +89,43 @@ func (s *Service) record(ctx context.Context, e auditapp.Entry) error {
 // the managers and the member who created the task write (ErrForbidden; domain.ErrNotFound for a project p does not see). A
 // limit refuses the message with a *domain.LimitError, recorded in the audit log.
 func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, text string, attachments ...string) (domain.DiscussionMessage, error) {
+	m, _, err := s.PostMessageKeyed(ctx, p, taskID, text, "", attachments...)
+	return m, err
+}
+
+// PostMessageKeyed is PostMessage with the request key of the draft (KIN-430; "": none): while the key counts, a retry
+// of the same submission gets the message the first try stored (replayed) instead of a second one, before any limit.
+func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string, attachments ...string) (domain.DiscussionMessage, bool, error) {
 	if err := s.discussionOn(); err != nil {
-		return domain.DiscussionMessage{}, err
+		return domain.DiscussionMessage{}, false, err
+	}
+	if err := validRequestKey(requestKey); err != nil {
+		return domain.DiscussionMessage{}, false, err
 	}
 	var out domain.DiscussionMessage
 	var refused error
+	replayed := false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, lim, err := s.discussionTask(ctx, p, taskID)
 		if err != nil {
 			return err
 		}
 		now := s.now()
+		if requestKey != "" {
+			before, err := s.Discussion.MessageByRequestKey(ctx, t.ID, p.UserID, requestKey)
+			switch {
+			case errors.Is(err, domain.ErrNotFound):
+			case err != nil:
+				return err
+			case requestkey.Live(before.CreatedAt, now):
+				out, replayed = before, true
+				return nil
+			default:
+				if err := s.Discussion.ForgetMessageRequestKey(ctx, before.ID); err != nil {
+					return err
+				}
+			}
+		}
 		files, err := s.draftsToSend(ctx, p, t, attachments)
 		if err != nil {
 			return err
@@ -129,6 +160,7 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		}
 		run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
 		m.RunID = run.ID
+		m.RequestKey = requestKey
 		if err := s.Discussion.CreateMessage(ctx, &m); err != nil {
 			return err
 		}
@@ -154,12 +186,12 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 				"attachments": strconv.Itoa(len(files))}})
 	})
 	if err != nil {
-		return domain.DiscussionMessage{}, err
+		return domain.DiscussionMessage{}, false, err
 	}
 	if refused != nil {
-		return domain.DiscussionMessage{}, refused
+		return domain.DiscussionMessage{}, false, refused
 	}
-	return out, nil
+	return out, replayed, nil
 }
 
 // RetryMessage sends the task's latest user message again when it FAILED (a new turn). It is no new message of

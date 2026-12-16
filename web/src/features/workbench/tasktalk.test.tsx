@@ -69,13 +69,15 @@ describe("talk with the agent (KIN-394)", () => {
     const { container } = await renderApp("/tasks/t1");
     const panel = await talk();
     expect(within(panel).getByText("The agent works on “Billing API”")).toBeInTheDocument();
-    const list = await within(panel).findByRole("list", { name: "What was said" });
+    const list = await within(panel).findByRole("log", { name: "What was said" });
     expect(within(list).getByText("<b>Name it bills.</b>")).toBeInTheDocument(); // text, never markup
+    // KIN-430: the shared chat — the person's words in a bubble, who wrote them named, the agent's turn with its thinking.
+    expect(within(list).getByRole("article", { name: "A colleague" })).toHaveTextContent("Keep the old column.");
+    expect(within(list).getAllByRole("article", { name: "You" })[0]).toHaveTextContent("Name it bills.");
+    expect(within(list).getByRole("article", { name: "Agent" })).toHaveTextContent("The agent works on “Billing API”");
     expect(within(list).getByText("Read by the agent: Billing API, attempt 1.")).toBeInTheDocument();
     expect(within(list).getByText("The agent reads it at the start of its next attempt.")).toBeInTheDocument();
-    expect(within(list).getByText(/A colleague/)).toBeInTheDocument();
-    await userEvent.type(within(panel).getByRole("textbox", { name: "Message to the agent" }), "Use cents.");
-    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
+    await userEvent.type(within(panel).getByRole("textbox", { name: "Message to the agent" }), "Use cents.{Enter}");
     await waitFor(() => expect(posted).toEqual(["Use cents."]));
     expect(await within(panel).findByText("Use cents.")).toBeInTheDocument();
     await expectAccessible(container);
@@ -87,11 +89,11 @@ describe("talk with the agent (KIN-394)", () => {
     await renderApp("/tasks/t1");
     const panel = await talk();
     const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
-    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
-    expect(field).toHaveAccessibleDescription(/Write the message\./);
+    await userEvent.click(within(panel).getByRole("button", { name: "Send" }));
+    expect(within(panel).getByRole("alert")).toHaveTextContent("Write the message.");
     expect(field).toHaveFocus();
     await userEvent.type(field, "too many");
-    await userEvent.click(within(panel).getByRole("button", { name: "Send to the agent" }));
+    await userEvent.click(within(panel).getByRole("button", { name: "Send" }));
     expect(await within(panel).findByRole("alert")).toHaveTextContent("hourly message limit (30)");
   });
 
@@ -132,15 +134,45 @@ describe("talk with the agent (KIN-394)", () => {
     server.use(http.get("/api/tasks/t1/discussion", () => json(thread)));
     await renderApp("/tasks/t1");
     const panel = await talk();
-    const list = await within(panel).findByRole("list", { name: "What was said" });
-    await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(4));
-    const texts = within(list).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    const list = await within(panel).findByRole("log", { name: "What was said" });
+    const said = () => within(list).getAllByRole("article").filter((a) => !a.hasAttribute("aria-busy"));
+    await waitFor(() => expect(said()).toHaveLength(4));
+    const texts = said().map((li) => li.textContent ?? "");
     expect(texts[0]).toMatch(/Why a new table\?/);
     expect(texts[1]).toMatch(/To keep history\./);
     expect(texts[1]).not.toMatch(/CREATE TABLE/);
     expect(texts[2]).toMatch(/The agent finished “Bills table”.*The bills table is there\./);
     expect(texts[3]).toMatch(/Use cents\./);
     expect(texts[2]).not.toMatch(/DROP TABLE/);
+  });
+
+  it("sends one request key per note: a retry after a lost answer stores it once", async () => {
+    restore = stubViewport(1440);
+    const notes: AgentNotes = { canWrite: true, maxMessageChars: 1000, notes: [] };
+    serve(task("RUNNING"), notes);
+    const keys: string[] = [];
+    let lose = true;
+    server.use(http.post("/api/tasks/t1/notes", async ({ request }) => {
+      const body = (await request.json()) as { text: string; requestKey: string };
+      keys.push(body.requestKey);
+      if (!notes.notes.some((n) => n.id === body.requestKey)) notes.notes.push(note({ id: body.requestKey, text: body.text }));
+      if (lose) {
+        lose = false;
+        return HttpResponse.json({ error: "gateway_timeout", message: "" }, { status: 504 });
+      }
+      return json(note({ id: body.requestKey, text: body.text }), 200);
+    }));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    await userEvent.type(field, "Use cents.{Enter}");
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    await userEvent.type(field, "{Enter}");
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(notes.notes).toHaveLength(1);
   });
 
   it("says what one can write when nothing was said yet", async () => {

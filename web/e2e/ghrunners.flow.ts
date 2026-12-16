@@ -244,6 +244,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   await range(critical, "Available memory below").fill("5");
   await range(recovery, "CPU use below").fill("50");
   await page.getByRole("button", { name: "Save changes" }).click();
+  await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
   await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };

@@ -628,13 +628,28 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := h.Service.SetPolicy(r.Context(), p, r.PathValue("id"), req.Policy, app.Budget(req.Budget))
-	if err != nil {
-		h.fail(w, err)
-		return
+	id := r.PathValue("id")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SetPolicy(r.Context(), p, id, req.Policy, app.Budget(req.Budget))
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
 	}
-	httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	weakens, err := h.Service.CheckPolicy(r.Context(), p, id, req.Policy, app.Budget(req.Budget)) // KIN-452
+	switch {
+	case err != nil:
+		h.fail(w, err)
+	case !weakens: // tightening or capacity only
+		set(w, r)
+	default:
+		h.guard(func(*http.Request) string { return PolicyScope(id) }, http.HandlerFunc(set)).ServeHTTP(w, r)
+	}
 }
+
+// PolicyScope is the step-up scope of a resource policy that weakens node id's protection (KIN-452).
+func PolicyScope(id string) string { return "ghrunners_policy:" + stepupscope.Target(id) }
 
 // BudgetView is a node's CI capacity, what its runners are given and what is left (negative: oversubscribed).
 type BudgetView struct {
@@ -765,8 +780,13 @@ func (h *Handler) setCriticalApps(w http.ResponseWriter, r *http.Request) {
 		set(w, r)
 		return
 	}
-	if err := h.Service.CheckCriticalApps(r.Context(), p, id); err != nil { // KIN-452: refusals before the step-up
+	marked, err := h.Service.CheckCriticalApps(r.Context(), p, id) // KIN-452: refusals before the step-up
+	if err != nil {
 		h.fail(w, err)
+		return
+	}
+	if !marked { // nothing to clear
+		set(w, r)
 		return
 	}
 	h.guard(func(*http.Request) string { return CriticalAppsScope(id) }, http.HandlerFunc(set)).ServeHTTP(w, r)

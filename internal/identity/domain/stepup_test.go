@@ -276,7 +276,9 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 		"network_assignment:runner.r1":  {"change which network profile applies to runner r1", "изменить сетевой профиль для раннера r1"},
 		"network_assignment:project.p1": {"change which network profile applies to project p1", "изменить сетевой профиль для проекта p1"},
 		"network_assignment:role.codex": {"change which network profile applies to the codex CLI", "изменить сетевой профиль для CLI codex"},
-		"agent_switch:claude":           {"turn on the claude CLI for all projects", "включить CLI claude для всех проектов"},
+		"agent_resume:claude":           {"turn the claude CLI on again for all projects (this lifts an emergency stop)", "снова включить CLI claude для всех проектов (это снимает экстренную остановку)"},
+		"ghrunners_policy:n1":           {"weaken the resource protection of machine n1", "ослабить защиту ресурсов машины n1"},
+		"telegram:link":                 {"link Telegram to account owner", "привязать Telegram к учётной записи owner"},
 		"agent_switch:p1.codex":         {"turn on the codex CLI in project p1", "включить CLI codex в проекте p1"},
 		"agent_binding:coder":           {"change which CLI and model the coder role uses in all projects", "изменить CLI и модель роли coder во всех проектах"},
 		"agent_binding:p1.reviewer":     {"change which CLI and model the reviewer role uses in project p1", "изменить CLI и модель роли reviewer в проекте p1"},
@@ -298,5 +300,13 @@ func TestNewStepUpPromptGuardedEndpoints(t *testing.T) {
 				t.Errorf("%s prompt (%s) = %q, want %q", scope, lang, p.Text, want[i])
 			}
 		}
+	}
+}
+
+// KIN-452 review: the telegram action names link and unlink explicitly; any other target gets the generic wording.
+func TestTelegramPromptIsExplicit(t *testing.T) {
+	t.Parallel()
+	if p := domain.NewStepUpPrompt("en", "telegram:other", "owner", "x"); !strings.Contains(p.Text, "action telegram:other") {
+		t.Fatalf("telegram:other prompt = %q", p.Text)
 	}
 }

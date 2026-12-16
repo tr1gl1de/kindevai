@@ -66,7 +66,7 @@ var guardedRoutes = map[string]string{
 	"POST /api/users/{id}/enable":                           "user_enable (KIN-441)",
 	"POST /api/users/{id}/reset-password":                   "user_password_reset (KIN-441)",
 	"PUT /api/agents/bindings/{role}":                       "agent_binding, sensitive (KIN-452)",
-	"PUT /api/agents/switches/{agent}":                      "agent_switch when turning on, sensitive (KIN-452)",
+	"PUT /api/agents/switches/{agent}":                      "agent_resume when turning on (lifts an emergency stop) (KIN-452)",
 	"PUT /api/integrations/github":                          "integration_secret (KIN-441)",
 	"PUT /api/integrations/youtrack":                        "integration_secret (KIN-441)",
 	"PUT /api/integrations/youtrack/webhook":                "integration_secret (KIN-441)",
@@ -87,7 +87,8 @@ var guardedRoutes = map[string]string{
 	"PUT /api/projects/{id}/repositories/{repo}":            "repository_update (KIN-441)",
 	"PUT /api/projects/{id}/risk-policy":                    "risk_policy (KIN-441)",
 	"PUT /api/projects/{id}/youtrack/board/access":          "board_access when opening to members (KIN-452)",
-	"PUT /api/runners/{id}/critical-apps":                   "ghrunners_critical_apps when clearing the mark (KIN-452)",
+	"PUT /api/runners/{id}/resource-policy":                 "ghrunners_policy when it weakens the protection, sensitive (KIN-452)",
+	"PUT /api/runners/{id}/critical-apps":                   "ghrunners_critical_apps when clearing a set mark (KIN-452)",
 	"PUT /api/runners/{id}/projects":                        "runner_projects (KIN-441)",
 	"PUT /api/tasks/{id}/autonomy":                          "autonomy_task when loosening (KIN-291)",
 	"PUT /api/telegram/settings":                            "integration_secret with a new bot token (KIN-441)",
@@ -213,7 +214,6 @@ var unguardedRoutes = map[string]string{
 	"PUT /api/projects/{id}/autonomy/pause":                   "routine",
 	"PUT /api/projects/{id}/tracker":                          "routine",
 	"PUT /api/runners/{id}/max-parallel-steps":                "capacity only: no access, secrets or trust (KIN-452)",
-	"PUT /api/runners/{id}/resource-policy":                   "resource thresholds and CI budget only: no access, secrets or trust (KIN-452)",
 	"PUT /api/runners/{id}/schedule":                          "routine",
 }
 

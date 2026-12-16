@@ -380,11 +380,13 @@ func settingsPrompt(action, t, a, b, login string, lang int) string {
 			return pick("change which network profile applies to the "+b+" CLI", "изменить сетевой профиль для CLI "+b)
 		}
 		return pick("change a network profile assignment", "изменить назначение сетевого профиля")
+	case "agent_resume":
+		return pick("turn the "+t+" CLI on again for all projects (this lifts an emergency stop)",
+			"снова включить CLI "+t+" для всех проектов (это снимает экстренную остановку)")
 	case "agent_switch":
-		if b == "" {
-			return pick("turn on the "+a+" CLI for all projects", "включить CLI "+a+" для всех проектов")
-		}
 		return pick("turn on the "+b+" CLI in project "+a, "включить CLI "+b+" в проекте "+a)
+	case "ghrunners_policy":
+		return pick("weaken the resource protection of machine "+t, "ослабить защиту ресурсов машины "+t)
 	case "agent_binding":
 		if b == "" {
 			return pick("change which CLI and model the "+a+" role uses in all projects", "изменить CLI и модель роли "+a+" во всех проектах")
@@ -410,10 +412,12 @@ func settingsPrompt(action, t, a, b, login string, lang int) string {
 	case "maintenance":
 		return pick("turn maintenance mode off", "выключить режим обслуживания")
 	case "telegram":
-		if t == "unlink" {
+		switch t {
+		case "unlink":
 			return pick("unlink Telegram from account "+login, "отвязать Telegram от учётной записи "+login)
+		case "link":
+			return pick("link Telegram to account "+login, "привязать Telegram к учётной записи "+login)
 		}
-		return pick("link Telegram to account "+login, "привязать Telegram к учётной записи "+login)
 	case "invitation_create":
 		return pick("create an invitation to project "+t, "создать приглашение в проект "+t)
 	case "invitation_revoke":

@@ -331,16 +331,21 @@ func (s *Service) SetGlobalSwitch(ctx context.Context, p auth.Principal, agent s
 	})
 }
 
-// CheckGlobalSwitch answers SetGlobalSwitch's own refusals without changing anything (KIN-452: they come before
-// the step-up, so a refusal never uses up a grant).
-func (s *Service) CheckGlobalSwitch(_ context.Context, p auth.Principal, agent string) error {
+// CheckGlobalSwitch answers SetGlobalSwitch's own refusals without changing anything and reports whether the CLI is
+// off for every project now (stopped or switched off), so turning it on would lift that (KIN-452: the refusals come
+// before the step-up, so a refusal never uses up a grant).
+func (s *Service) CheckGlobalSwitch(ctx context.Context, p auth.Principal, agent string) (bool, error) {
 	if err := s.owner(p); err != nil {
-		return err
+		return false, err
 	}
 	if !domain.KnownAgent(agent) {
-		return &domain.ValidationError{Field: "agent", Code: "agent_unknown"}
+		return false, &domain.ValidationError{Field: "agent", Code: "agent_unknown"}
 	}
-	return nil
+	gs, err := s.Repo.Switches(ctx, GlobalScope)
+	if err != nil {
+		return false, err
+	}
+	return !switches(gs).Enabled(agent), nil
 }
 
 // CheckProjectSwitch answers SetProjectSwitch's own refusals without changing anything (KIN-452).

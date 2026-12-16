@@ -196,13 +196,15 @@ KIN-452 adds the remaining security settings, asking only when a change loosens 
 - *Dangerous:* creating, changing or deleting a network profile and changing which profile applies; creating and
   revoking an invitation; linking a project to a YouTrack project, linking or unlinking a YouTrack login, showing a
   YouTrack board to all project members; clearing a machine's "critical applications" mark; switching maintenance
-  mode off; unlinking Telegram from your account.
+  mode off; unlinking Telegram from your account; turning an AI CLI on again for all projects (this is how an
+  emergency stop is lifted).
 - *Sensitive* (the autonomy family, so one confirmation also covers the risk policy and autonomy): turning an AI CLI
-  on (globally, which also lifts an emergency stop, or in a project), changing or resetting a role's CLI binding, and
-  a project's YouTrack trigger tag, automatic planning (when turned on) and state map.
+  on in a project, changing or resetting a role's CLI binding, a machine's resource policy that weakens its
+  protection (a suspend or critical threshold raised or turned off), and a project's YouTrack trigger tag, automatic
+  planning (when turned on) and state map.
 - *Never asked:* the emergency stop (a safety brake), turning a CLI off, switching maintenance mode on, closing a
-  board, turning automatic planning off, unlinking a project from YouTrack, and capacity settings (the YouTrack poll
-  interval, a runner's parallel steps, a machine's resource policy).
+  board, turning automatic planning off, unlinking a project from YouTrack, a stricter resource policy, and capacity
+  settings (the YouTrack poll interval, a runner's parallel steps).
 
 `cmd/ai-platform/stepup_routes_test.go` lists every state-changing route as guarded or not. A new route fails the
 tests until it is classified.

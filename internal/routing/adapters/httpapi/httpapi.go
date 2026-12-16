@@ -246,7 +246,12 @@ func (h *Handler) setGlobalSwitch(w http.ResponseWriter, r *http.Request) {
 		set(w, r)
 		return
 	}
-	h.confirm(w, r, h.Service.CheckGlobalSwitch(r.Context(), p, agent), SwitchScope(app.GlobalScope, agent), set)
+	off, err := h.Service.CheckGlobalSwitch(r.Context(), p, agent)
+	if err == nil && !off { // already on: nothing to lift
+		set(w, r)
+		return
+	}
+	h.confirm(w, r, err, ResumeScope(agent), set)
 }
 
 // projectManager returns the caller if it may manage the project's agents (before the body is read).

@@ -99,12 +99,14 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"board_access":            {TierDangerous, "board_access"},            // open the YouTrack board copy to the project's members
 	"ghrunners_critical_apps": {TierDangerous, "ghrunners_critical_apps"}, // clear a machine's "critical applications" protection
 	"maintenance":             {TierDangerous, "maintenance"},             // lift maintenance mode ("off")
+	"agent_resume":            {TierDangerous, "agent_resume"},            // turn a CLI on again for every project: lifts an emergency stop
 
-	"agent_switch":      {TierSensitive, "autonomy"}, // KIN-452: turn a CLI on (globally, lifting an emergency stop, or in a project)
+	"agent_switch":      {TierSensitive, "autonomy"}, // KIN-452: turn a CLI on in a project (globally: agent_resume)
 	"agent_binding":     {TierSensitive, "autonomy"}, // KIN-452: which CLI and model a role uses (set or reset)
 	"youtrack_trigger":  {TierSensitive, "autonomy"}, // KIN-452: the YouTrack tag that starts agents
 	"youtrack_autoplan": {TierSensitive, "autonomy"}, // KIN-452: intake tasks go to the AI planner at once
 	"youtrack_states":   {TierSensitive, "autonomy"}, // KIN-452: which YouTrack states the platform sets
+	"ghrunners_policy":  {TierSensitive, "autonomy"}, // KIN-452: weaken a machine's resource protection
 
 	"risk_policy":      {TierSensitive, "autonomy"}, // KIN-441: a project's risk policy is part of what agents may do alone
 	"merge_without_ci": {TierSensitive, "autonomy"}, // KIN-441: merge a task into dev without CI checks

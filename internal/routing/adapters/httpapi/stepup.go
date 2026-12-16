@@ -8,18 +8,19 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/routing/app"
 )
 
-// KIN-452: turning a CLI on (globally, which also lifts an emergency stop, or in a project) and changing or resetting
-// a role's binding are policy-like changes of what agents run: a sensitive step-up of the autonomy family. Turning a
-// CLI off and the emergency stop only narrow and never ask: the stop is a safety brake.
+// KIN-452: turning a CLI on again for every project is how an emergency stop is lifted (the stored switch cannot tell
+// a stop from a plain "off"), so it is dangerous and single use (agent_resume). Turning a CLI on in a project and
+// changing or resetting a role's binding are policy-like changes of what agents run: a sensitive step-up of the
+// autonomy family. Turning a CLI off and the emergency stop only narrow and never ask: the stop is a safety brake.
 
 // StepUpFunc guards a handler with a fresh step-up for the request's scope (identity's RequireStepUp).
 type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.Handler
 
-// SwitchScope is the step-up scope of turning agent on in projectID (app.GlobalScope: for every project).
+// ResumeScope is the step-up scope of turning agent on again for every project (lifting an emergency stop).
+func ResumeScope(agent string) string { return "agent_resume:" + stepupscope.Target(agent) }
+
+// SwitchScope is the step-up scope of turning agent on in project projectID.
 func SwitchScope(projectID, agent string) string {
-	if projectID == app.GlobalScope {
-		return "agent_switch:" + stepupscope.Target(agent)
-	}
 	return "agent_switch:" + stepupscope.Target(projectID, agent)
 }
 

@@ -56,9 +56,10 @@ func settingsOf(t *testing.T, mux *http.ServeMux, who, path string) string {
 	return string(b)
 }
 
-// KIN-452 AC: turning a CLI on (globally — this lifts an emergency stop — or in a project) and changing or resetting a
-// role's binding need a step-up of the autonomy family; without one nothing changes, with one it goes through.
-// Turning a CLI off and the emergency stop never ask.
+// KIN-452 AC: turning a CLI on again for every project (this is how an emergency stop is lifted: dangerous,
+// agent_resume) and turning it on in a project or changing or resetting a role's binding (sensitive, autonomy family)
+// need a step-up; without one nothing changes, with one it goes through. Turning a CLI off, the emergency stop and
+// turning on a CLI that is already on never ask.
 func TestAgentSettingsNeedStepUpWhenLoosening(t *testing.T) {
 	t.Parallel()
 	g := &gate{}
@@ -80,7 +81,7 @@ func TestAgentSettingsNeedStepUpWhenLoosening(t *testing.T) {
 	}
 	before, beforeP1 := settingsOf(t, mux, "owner", "/api/agents"), settingsOf(t, mux, "owner", "/api/projects/p1/agents")
 	for _, c := range []struct{ who, method, path, body, scope string }{
-		{"owner", "PUT", "/api/agents/switches/codex", `{"enabled":true}`, "agent_switch:codex"},
+		{"owner", "PUT", "/api/agents/switches/codex", `{"enabled":true}`, "agent_resume:codex"},
 		{"admin", "PUT", "/api/projects/p1/agents/switches/claude", `{"enabled":true}`, "agent_switch:p1.claude"},
 		{"owner", "PUT", "/api/agents/bindings/implementer", binding, "agent_binding:implementer"},
 		{"owner", "DELETE", "/api/agents/bindings/implementer", "", "agent_binding:implementer"},
@@ -114,6 +115,10 @@ func TestAgentSettingsNeedStepUpWhenLoosening(t *testing.T) {
 	}
 	if s := settingsOf(t, mux, "owner", "/api/agents"); !strings.Contains(s, `{"agent":"codex","enabled":true,"set":true`) {
 		t.Fatalf("codex not on again after the step-up: %s", s)
+	}
+	g.set(true)
+	if code, out := do(t, mux, "owner", "PUT", "/api/agents/switches/claude", `{"enabled":true}`); code != http.StatusNoContent || len(g.scopes()) != 0 {
+		t.Fatalf("turning on a CLI that is on = %d %v, asked %v", code, out, g.scopes())
 	}
 }
 
@@ -155,8 +160,11 @@ func TestRefusedAgentChangesNeverAskForStepUp(t *testing.T) {
 func TestAgentStepUpFailsClosed(t *testing.T) {
 	t.Parallel()
 	mux, _, _ := serverGate(t, nil)
+	if code, _ := do(t, mux, "owner", "POST", "/api/agents/switches/codex/emergency-stop", ""); code != http.StatusOK {
+		t.Fatalf("emergency stop without a step-up service = %d", code)
+	}
 	for _, c := range [][4]string{
-		{"owner", "PUT", "/api/agents/switches/claude", `{"enabled":true}`},
+		{"owner", "PUT", "/api/agents/switches/codex", `{"enabled":true}`},
 		{"owner", "PUT", "/api/agents/bindings/implementer", `{"primary":{"agent":"claude"}}`},
 		{"admin", "DELETE", "/api/projects/p1/agents/bindings/reviewer", ""},
 	} {
@@ -172,7 +180,7 @@ func TestAgentStepUpFailsClosed(t *testing.T) {
 func TestAgentScopes(t *testing.T) {
 	t.Parallel()
 	for got, want := range map[string]string{
-		httpapi.SwitchScope("", "claude"):       "agent_switch:claude",
+		httpapi.ResumeScope("claude"):           "agent_resume:claude",
 		httpapi.SwitchScope("p1", "claude"):     "agent_switch:p1.claude",
 		httpapi.BindingScope("", "reviewer"):    "agent_binding:reviewer",
 		httpapi.BindingScope("p1", "reviewer"):  "agent_binding:p1.reviewer",

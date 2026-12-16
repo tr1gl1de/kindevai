@@ -194,6 +194,8 @@ func TestStepUpRegistryRemainingSettings(t *testing.T) {
 		"maintenance":             {domain.TierDangerous, "maintenance"},
 		"telegram":                {domain.TierDangerous, "telegram"},
 		"agent_switch":            {domain.TierSensitive, "autonomy"},
+		"agent_resume":            {domain.TierDangerous, "agent_resume"},
+		"ghrunners_policy":        {domain.TierSensitive, "autonomy"},
 		"agent_binding":           {domain.TierSensitive, "autonomy"},
 		"youtrack_trigger":        {domain.TierSensitive, "autonomy"},
 		"youtrack_autoplan":       {domain.TierSensitive, "autonomy"},

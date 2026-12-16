@@ -24,7 +24,7 @@ func TestRemainingSettingsAskForStepUpEndToEnd(t *testing.T) {
 		body         any
 		scope, tier  string
 	}{
-		{"PUT", "/api/agents/switches/codex", map[string]bool{"enabled": true}, "agent_switch:codex", "sensitive"},
+		{"PUT", "/api/agents/switches/codex", map[string]bool{"enabled": true}, "agent_resume:codex", "dangerous"},
 		{"PUT", "/api/agents/bindings/implementer", map[string]any{"primary": map[string]string{"agent": "claude"}}, "agent_binding:implementer", "sensitive"},
 		{"DELETE", "/api/projects/" + project + "/agents/bindings/reviewer", nil, "agent_binding:" + project + ".reviewer", "sensitive"},
 		{"POST", "/api/network/profiles", map[string]string{"name": "Corp"}, "network_profile:new", "dangerous"},

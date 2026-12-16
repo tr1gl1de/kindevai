@@ -499,23 +499,25 @@ func TestReporterResendsCapabilitiesOnRecheck(t *testing.T) {
 	}
 }
 
-// KIN-257: the re-send waits out the gap since the previous capabilities report on the link.
+// KIN-257: the re-send waits out the gap since the previous capabilities report on the link. The clock is fixed and
+// the wait is a fake tick, so the test depends on no wall-clock time (KIN-453).
 func TestReporterRecheckRespectsTheGap(t *testing.T) {
 	t.Parallel()
+	const gap = 300 * time.Millisecond
 	recheck := make(chan struct{}, 1)
 	s := newRecSender()
-	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick,
-		Recheck: recheck, RecheckGap: 300 * time.Millisecond}
+	ticks := newFakeTicks()
+	at := time.Unix(1_700_000_000, 0)
+	r := &Reporter{Probe: &fakeProbe{}, StorageEvery: time.Hour, HeartbeatEvery: time.Hour, tick: newFakeTicks().tick, timer: ticks.tick,
+		Now: func() time.Time { return at }, Recheck: recheck, RecheckGap: gap}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go func() { _ = r.Report(ctx, s) }()
 	s.await(t, protocol.TypeCapabilities)
-	first := time.Now()
 	recheck <- struct{}{}
+	// The Reporter waits for exactly the gap, so it cannot re-send before this tick is delivered.
+	ticks.fire(t, gap)
 	s.await(t, protocol.TypeCapabilities)
-	if waited := time.Since(first); waited < 250*time.Millisecond {
-		t.Fatalf("re-sent after %s", waited)
-	}
 }
 
 // KIN-257 review: a signal left from while the link was down is covered by the capabilities sent on connect; it does

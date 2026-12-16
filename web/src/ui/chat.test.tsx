@@ -399,6 +399,24 @@ describe("the shared chat in the plan discussion and the talk (KIN-430)", () => 
     expect(screen.getByRole("button", { name: "Send" })).not.toHaveClass("primary");
   });
 
+  it("shows no empty bubble for files sent without words", async () => {
+    await renderWithI18n(<MessageList label="Chat" messages={[{ id: "f", author: "user", text: "", under: <p>shot.png</p> }]} />);
+    const mine = screen.getByRole("article", { name: "You" });
+    expect(mine.querySelector(".message-bubble")).toBeNull();
+    expect(mine).toHaveTextContent("shot.png");
+  });
+
+  it("while a message is on its way: Send waits and says so, and what is typed meanwhile stays", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn<(text: string) => void>();
+    await renderWithI18n(<Composer label="Message" value="more" onChange={() => {}} onSend={onSend} sending />);
+    const send = screen.getByRole("button", { name: /Sending/ });
+    expect(send).toBeDisabled();
+    expect(send).toHaveAttribute("aria-busy", "true");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it("calls a notice so in Russian", async () => {
     await renderWithI18n(<MessageList label="Чат" messages={[{ id: "n", author: "notice", text: "x" }]} />, "ru");
     expect(screen.getByRole("article")).toHaveAccessibleName("Уведомление");

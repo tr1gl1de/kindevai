@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
@@ -16,6 +16,7 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
+import { newRequestKey } from "../request/requestKey";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
@@ -508,7 +509,7 @@ const chars = (s: string) => [...s].length;
 /** The composer's text, kept by the screen. */
 interface Draft {
   value: string;
-  set: (value: string) => void;
+  set: Dispatch<SetStateAction<string>>;
   ref: RefObject<HTMLTextAreaElement | null>;
 }
 
@@ -528,6 +529,10 @@ function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThr
   const [error, setError] = useState<LimitHit | string>();
   // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
   const busy = useRef(false);
+  // One request key per draft (KIN-397, as the task chat): kept while the same text and files are tried again after a
+  // lost answer or a server error, so the server gives the first message back instead of storing a second; new after a
+  // success or when the draft changes.
+  const draftKey = useRef<{ draft: string; key: string } | null>(null);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
   const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
@@ -547,11 +552,15 @@ function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThr
       return;
     }
     const ids = att.ids;
+    const sent = JSON.stringify([value, ids]);
+    if (draftKey.current?.draft !== sent) draftKey.current = { draft: sent, key: newRequestKey() };
     busy.current = true;
-    post.mutate({ text: value, attachments: ids }, {
+    post.mutate({ text: value, attachments: ids, requestKey: draftKey.current.key }, {
       onSuccess: () => {
         busy.current = false;
-        setText("");
+        draftKey.current = null;
+        // Only the text that went is cleared: words typed while it was on its way stay.
+        setText((now) => (now.trim() === value ? "" : now));
         att.sent(ids);
         notify(t("planDiscussion.sent"));
       },
@@ -571,6 +580,7 @@ function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThr
         value={text}
         onChange={setText}
         onSend={send}
+        sending={post.isPending}
         sendEmpty
         quiet // KIN-277: the page's one main button is its next step (or the decision)
         hint={

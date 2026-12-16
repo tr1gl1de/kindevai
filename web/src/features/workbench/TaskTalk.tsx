@@ -12,6 +12,7 @@ import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
+import { newRequestKey } from "../request/requestKey";
 import { useAgentNotes, usePostAgentNote } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
@@ -145,6 +146,8 @@ function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
   const box = useRef<HTMLTextAreaElement>(null);
   // Set at once, before React shows the request as pending: a second Enter sends nothing more.
   const busy = useRef(false);
+  // One request key per draft (KIN-397): the same while the same text is tried again, new after a success or a change.
+  const draftKey = useRef<{ text: string; key: string } | null>(null);
   const send = (value: string) => {
     if (busy.current || post.isPending) return;
     const wrong = !value ? t("workbench.noteEmpty") : [...value].length > max ? t("workbench.noteTooLong", { max }) : undefined; // characters, as the server counts
@@ -153,11 +156,14 @@ function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
       box.current?.focus();
       return;
     }
+    if (draftKey.current?.text !== value) draftKey.current = { text: value, key: newRequestKey() };
     busy.current = true;
-    post.mutate(value, {
+    post.mutate({ text: value, requestKey: draftKey.current.key }, {
       onSuccess: () => {
         busy.current = false;
-        setText("");
+        draftKey.current = null;
+        // Only the text that went is cleared: words typed while it was on its way stay.
+        setText((now) => (now.trim() === value ? "" : now));
       },
       onError: (err) => {
         busy.current = false;
@@ -171,7 +177,7 @@ function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
     <>
       <FormAlert message={failed} />
       <Composer ref={box} label={t("workbench.noteLabel")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
-        onSend={send} sendEmpty quiet />
+        onSend={send} sending={post.isPending} sendEmpty quiet />
     </>
   );
 }

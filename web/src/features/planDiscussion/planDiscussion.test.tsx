@@ -185,7 +185,7 @@ describe("plan discussion on the task page", () => {
     await fill(user, box, "Add tests");
     await user.click(screen.getByRole("button", { name: "Send" }));
     await expectStatus("Message sent. The AI will answer here.");
-    expect(posted).toEqual({ text: "Add tests" });
+    expect(posted).toEqual({ text: "Add tests", requestKey: expect.any(String) });
     expect(box).toHaveValue("");
     const log = await screen.findByRole("log", { name: "Task activity" });
     expect(await within(log).findByText("AI is answering")).toBeInTheDocument();
@@ -426,7 +426,7 @@ describe("plan discussion as a chat (KIN-430)", () => {
     expect(posted).toBeUndefined();
     await user.keyboard("{Enter}");
     await expectStatus("Message sent. The AI will answer here.");
-    expect(posted).toEqual({ text: "And\nthe docs" });
+    expect(posted).toEqual({ text: "And\nthe docs", requestKey: expect.any(String) });
     expect(box).toHaveValue("");
     expect(await within(log).findByText("Waiting for a machine")).toBeInTheDocument();
     // While a question waits, nothing is put back to edit.
@@ -443,6 +443,65 @@ describe("plan discussion as a chat (KIN-430)", () => {
     expect(answering).toHaveAttribute("aria-busy", "true");
     expect(within(answering).getByText("thinking now")).toBeInTheDocument();
     expect(within(log).queryByRole("button", { name: "Edit and resend" })).not.toBeInTheDocument();
+  });
+
+  it("sends one request key per draft: a retry after a lost answer stores one message; new text, new key", async () => {
+    const keys: string[] = [];
+    const stored = new Map<string, DiscussionMessage>();
+    let lose = true;
+    approvalPage(() => thread({ ...answered, used: 1 + stored.size, messages: [...answered.messages, ...stored.values()] }));
+    server.use(http.post("/api/tasks/t1/discussion/messages", async ({ request }) => {
+      const body = (await request.json()) as { text: string; requestKey: string };
+      keys.push(body.requestKey);
+      const had = stored.get(body.requestKey);
+      const m = had ?? msg({ id: `k${stored.size}`, planRevision: 2, text: body.text, status: "ANSWERED" });
+      stored.set(body.requestKey, m);
+      if (lose) {
+        lose = false;
+        return apiError(504, "gateway_timeout"); // stored, but the answer was lost
+      }
+      return json(m, had ? 200 : 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    await fill(user, box, "Add tests");
+    await user.keyboard("{Enter}");
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    expect(box).toHaveValue("Add tests");
+    await user.keyboard("{Enter}");
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(stored.size).toBe(1);
+    await fill(user, box, "And the docs");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("keeps Send waiting while a message is on its way, and keeps what is typed meanwhile", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    approvalPage(answered);
+    server.use(http.post("/api/tasks/t1/discussion/messages", async () => {
+      await held;
+      return json(msg({ id: "m9", planRevision: 2, text: "First", status: "PENDING" }), 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    await fill(user, box, "First");
+    await user.keyboard("{Enter}");
+    const send = await within(panel).findByRole("button", { name: "Sending…" });
+    expect(send).toBeDisabled();
+    await user.type(box, " and more");
+    release();
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(box).toHaveValue("First and more"); // only what was sent is cleared, and it is no longer the whole text
   });
 
   it("is a chat in Russian too", async () => {

@@ -68,11 +68,11 @@ func (r *Repository) CreateMessage(ctx context.Context, m *domain.DiscussionMess
 			return fmt.Errorf("encoding the message details: %w", err)
 		}
 	}
-	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_messages(`+messageCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+	_, err = db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO plan_discussion_messages(`+messageCols+`, request_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
 		m.ID, m.TaskID, m.Role, m.Author, m.PlanRevision, m.Text, m.Status, m.Reason, m.Notice, m.Revision, m.ReplyTo,
 		m.RunID, m.Agent, m.Model, string(usage), m.Work.Milliseconds(), nullTS(m.DeliveredAt), sentTS(m), ts(m.CreatedAt), ts(m.UpdatedAt),
-		string(details))
+		string(details), nullStr(m.RequestKey))
 	switch {
 	case db.IsUniqueViolation(err):
 		return domain.ErrConflict
@@ -96,6 +96,20 @@ func sentTS(m *domain.DiscussionMessage) any {
 		return nil
 	}
 	return ts(m.SentAt)
+}
+
+// MessageByRequestKey finds the author's message on the task that came with key (KIN-430); domain.ErrNotFound.
+func (r *Repository) MessageByRequestKey(ctx context.Context, taskID, author, key string) (domain.DiscussionMessage, error) {
+	return scanMessage(db.Conn(ctx, r.db).QueryRowContext(ctx, "SELECT "+messageCols+` FROM plan_discussion_messages
+		WHERE task_id = ? AND author = ? AND request_key = ?`, taskID, author, key))
+}
+
+// ForgetMessageRequestKey lets go of a message's request key (past its window).
+func (r *Repository) ForgetMessageRequestKey(ctx context.Context, messageID string) error {
+	if _, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE plan_discussion_messages SET request_key = NULL WHERE id = ?`, messageID); err != nil {
+		return fmt.Errorf("forgetting a message's request key: %w", err)
+	}
+	return nil
 }
 
 // Message loads a message.

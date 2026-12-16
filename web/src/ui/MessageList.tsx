@@ -175,7 +175,8 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
       {m.author === "notice" ? (
         m.body ?? <p>{m.text}</p>
       ) : user ? (
-        <div className="message-bubble">{m.body ?? m.text}</div>
+        // Files sent without words: no empty bubble, the files stand alone.
+        (m.body ?? m.text) ? <div className="message-bubble">{m.body ?? m.text}</div> : null
       ) : (
         <div className="message-answer">
           {m.body ?? <Markdown text={m.text} />}

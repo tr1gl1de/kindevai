@@ -102,17 +102,22 @@
   margin: 0;
 }
 
-/* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column. The
-   column is as tall as what it holds and at most the view's height; then the list scrolls inside it. */
+/* KIN-430: a chat inside a page (the plan discussion, the workbench talk): the list and the composer in one column, as
+   tall as what it holds. The list is at most the view's height less the composer's room, then scrolls inside; never
+   less than a few lines. Nothing is clipped: what stands under the list (the composer, an alert, the files being sent,
+   the room the phone's keyboard takes, --keyboard-inset) only makes the page longer, and the page scrolls to it. */
 .chat-column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-8);
+  gap: var(--space-12);
   min-width: 0;
-  max-block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-32));
 }
-.chat-column > :not(.message-list-frame) {
+.chat-column > * {
   flex: none;
+}
+.chat-column > .message-list-frame {
+  min-block-size: 8rem;
+  max-block-size: max(8rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
 }
 
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */

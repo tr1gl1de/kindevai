@@ -93,7 +93,7 @@ describe("plan chat attachments", () => {
 
     await user.click(screen.getByRole("button", { name: "Send" }));
     await expectStatus("Message sent. The AI will answer here.");
-    expect(posted).toEqual({ text: "", attachments: ["a1"] });
+    expect(posted).toEqual({ text: "", attachments: ["a1"], requestKey: expect.any(String) });
     expect(screen.queryByRole("list", { name: "Files to send" })).not.toBeInTheDocument();
     const log = await screen.findByRole("log", { name: "Task activity" });
     const link = await within(log).findByRole("link", { name: "notes.md" });

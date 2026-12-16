@@ -98,3 +98,81 @@ test("while the agent works the workbench talk is the same chat, with the field 
   await expect(box).toBeFocused();
   await page.goto("/tasks?shell=classic");
 });
+
+/**
+ * A long thread without touching the seed: the discussion's answer gets 30 more exchanges in this browser only, and an
+ * uploaded file is answered here as a draft (nothing is stored on the server).
+ */
+async function longThread(page: Page) {
+  await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+    const res = await route.fetch();
+    const th = (await res.json()) as { messages: Record<string, unknown>[] };
+    const at = "2026-12-15T12:00:00Z";
+    for (let i = 0; i < 30; i++) {
+      th.messages.push({ id: `long-${i}`, role: i % 2 ? "assistant" : "user", author: i % 2 ? "planner/claude" : "someone-else",
+        planRevision: 1, text: `Line ${i}: ${"a longer sentence about the plan ".repeat(4)}`, status: "ANSWERED", createdAt: at, updatedAt: at });
+    }
+    await route.fulfill({ response: res, json: th });
+  });
+  await page.route(/\/api\/tasks\/[^/]+\/discussion\/attachments(\/.*)?$/, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 201, json: { id: "draft-e2e", name: "notes.md", size: 120, kind: "text", contentType: "text/markdown", createdAt: "2026-12-15T12:00:00Z" } })
+      : route.fulfill({ status: 204 }));
+}
+
+/** The composer is whole in the view and nothing (the tab bar, the status line) lies over its bottom. */
+async function composerInView(page: Page, composer: Locator) {
+  await composer.scrollIntoViewIfNeeded();
+  const box = (await composer.boundingBox())!;
+  const view = page.viewportSize()!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+  const covered = await composer.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [[r.left + 8, r.bottom - 4], [r.left + r.width / 2, r.bottom - 4], [r.right - 8, r.bottom - 4]]
+      .filter(([x, y]) => !el.contains(document.elementFromPoint(x!, y!))).length;
+  });
+  expect(covered).toBe(0);
+}
+
+/** A long thread, a file being sent and an alert: the list keeps a usable height and scrolls, the composer stays whole. */
+async function bounded(page: Page, chat: Locator) {
+  const log = chat.getByRole("log", { name: "Messages" });
+  await expect(log.getByText(/^Line 29:/)).toBeAttached();
+  await chat.getByLabel("Attach files").setInputFiles({ name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("# Notes\n") });
+  await expect(chat.getByRole("list", { name: "Files to send" }).getByText("notes.md")).toBeVisible();
+  const box = chat.getByRole("textbox", { name: "Message to the AI" });
+  await box.fill("x".repeat(4001));
+  await box.press("Enter");
+  await expect(chat.getByRole("alert")).toContainText("longer than 4000 characters");
+  const list = (await log.boundingBox())!;
+  expect(list.height).toBeGreaterThanOrEqual(120);
+  expect(await log.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true); // the thread scrolls inside the list
+  const composer = chat.locator("form.composer");
+  await composerInView(page, composer);
+  // The phone's keyboard lifts the composer by its height (ui/Composer's --keyboard-inset): nothing clips it, the page
+  // makes the room and the composer stays whole above the keyboard.
+  await composer.evaluate((el) => el.style.setProperty("--keyboard-inset", "240px"));
+  await composerInView(page, composer);
+  // The keyboard's room lies under the composer, inside the page.
+  expect(await composer.evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY + 240 <= document.documentElement.scrollHeight)).toBe(true);
+  await composer.evaluate((el) => el.style.setProperty("--keyboard-inset", "0px"));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await chat.getByRole("button", { name: "Remove notes.md" }).click();
+}
+
+for (const height of [844, 500]) {
+  test(`at 390×${height} a long plan discussion keeps its list usable and its composer whole (task page and talk)`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height });
+    await signIn(page);
+    await longThread(page);
+    await openTask(page, "classic");
+    await page.getByRole("tab", { name: "Plan" }).click();
+    await bounded(page, page.getByRole("region", { name: "Plan discussion" }));
+
+    await openTask(page, "ide");
+    await page.goto(`${new URL(page.url()).pathname}/talk`);
+    await bounded(page, page.getByRole("region", { name: "Talk with the agent" }).getByRole("region", { name: "Plan discussion" }));
+    await page.goto("/tasks?shell=classic");
+  });
+}

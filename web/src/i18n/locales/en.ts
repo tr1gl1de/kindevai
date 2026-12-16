@@ -5944,6 +5944,7 @@ export const en = {
     retry: "Retry answer",
     actions: "Message actions",
     send: "Send",
+    sending: "Sending…",
     stop: "Stop",
     attach: "Attach files",
     you: "You",

@@ -306,15 +306,6 @@
 .wb-decision {
   max-width: 75ch;
 }
-/* KIN-430: on its own screen (a phone, the Mini App) the talk is a chat column of the view's height (less the breadcrumbs
-   and the heading above it), the composer at its bottom, above the tab bar, as in a messenger; never less than usable. */
-.wb-talk-screen .chat-column {
-  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 9rem);
-  min-block-size: 22rem;
-}
-.wb-talk-screen .chat-column > .muted {
-  flex: 1 1 auto;
-}
 
 /* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */
 .workbench[data-narrow] {

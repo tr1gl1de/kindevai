@@ -5941,6 +5941,7 @@ export const ru: Messages = {
     retry: "Ответить заново",
     actions: "Действия с сообщением",
     send: "Отправить",
+    sending: "Отправляем…",
     stop: "Остановить",
     attach: "Прикрепить файлы",
     you: "Вы",

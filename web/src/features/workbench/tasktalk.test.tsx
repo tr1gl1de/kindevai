@@ -146,6 +146,35 @@ describe("talk with the agent (KIN-394)", () => {
     expect(texts[2]).not.toMatch(/DROP TABLE/);
   });
 
+  it("sends one request key per note: a retry after a lost answer stores it once", async () => {
+    restore = stubViewport(1440);
+    const notes: AgentNotes = { canWrite: true, maxMessageChars: 1000, notes: [] };
+    serve(task("RUNNING"), notes);
+    const keys: string[] = [];
+    let lose = true;
+    server.use(http.post("/api/tasks/t1/notes", async ({ request }) => {
+      const body = (await request.json()) as { text: string; requestKey: string };
+      keys.push(body.requestKey);
+      if (!notes.notes.some((n) => n.id === body.requestKey)) notes.notes.push(note({ id: body.requestKey, text: body.text }));
+      if (lose) {
+        lose = false;
+        return HttpResponse.json({ error: "gateway_timeout", message: "" }, { status: 504 });
+      }
+      return json(note({ id: body.requestKey, text: body.text }), 200);
+    }));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    await userEvent.type(field, "Use cents.{Enter}");
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    await userEvent.type(field, "{Enter}");
+    await waitFor(() => expect(field).toHaveValue(""));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(notes.notes).toHaveLength(1);
+  });
+
   it("says what one can write when nothing was said yet", async () => {
     restore = stubViewport(1440);
     serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });

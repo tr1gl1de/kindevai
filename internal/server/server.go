@@ -22,6 +22,9 @@ type Options struct {
 	Modules []Module // bounded-context HTTP adapters
 	// Middleware wraps all routes (authentication, CSRF); security headers are applied outside it.
 	Middleware func(http.Handler) http.Handler
+	// Inspect, when set, receives the finished routing table once every module has registered (KIN-461: a test lists the
+	// routes the served Control Plane really has). It must not register routes or serve requests; production leaves it nil.
+	Inspect func(*http.ServeMux)
 }
 
 // health is the body of GET /api/health.
@@ -58,6 +61,9 @@ func New(opts Options) http.Handler {
 	}))
 	mux.Handle("/.well-known/", http.NotFoundHandler())
 	mux.Handle("/", spa(opts.Assets))
+	if opts.Inspect != nil {
+		opts.Inspect(mux)
+	}
 	var h http.Handler = mux
 	if opts.Middleware != nil {
 		h = opts.Middleware(h)

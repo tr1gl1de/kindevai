@@ -32,7 +32,9 @@ const stop = (page: Page) =>
     const x = Math.min(Math.max(box.left + box.width / 2, 0), innerWidth - 1);
     const y = Math.min(Math.max(box.top + Math.min(box.height / 2, 20), 0), innerHeight - 1);
     const top = document.elementFromPoint(x, y);
-    const label = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement ? [...(el.labels ?? [])].map((l) => l.textContent).join(" ") : "";
+    // KIN-434: a checkbox, radio or switch is a <button> in its <label> (Radix): named by the label like an input.
+    const labelled = el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el instanceof HTMLButtonElement;
+    const label = labelled ? [...(el.labels ?? [])].map((l) => l.textContent).join(" ") : "";
     const by = (el.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
     const related = !!top && (seen.contains(top) || top.contains(seen) || (el as HTMLInputElement).labels?.[0]?.contains(top));
     return {

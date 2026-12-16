@@ -298,6 +298,7 @@ func pendingApproval(t *testing.T, s *httpSession, title, scope string) (demoApp
 }
 
 func approveDemo(s *httpSession, a demoApproval) {
+	s.stepUpPass = demoPassword // KIN-441: an L2/L3 approval needs a step-up
 	s.must(200, "POST", "/api/approvals/"+a.ID+"/approve",
 		`{"planRevision":`+strconv.Itoa(a.PlanRevision)+`,"planHash":"`+a.PlanHash+`","comment":""}`)
 }

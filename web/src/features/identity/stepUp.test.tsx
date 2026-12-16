@@ -2,14 +2,13 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../../api/client";
 import { createQueryClient } from "../../app/queryClient";
 import { apiError, json, server } from "../../test/msw";
 import { expectAccessible, fill, renderWithI18n } from "../../test/render";
 import { StepUpDialog } from "./StepUpDialog";
 import { keys } from "./api";
-import { stepUpRequired } from "./stepUp";
 
 const action = "Open a terminal on machine build-01";
 
@@ -104,6 +103,31 @@ describe("step-up dialog", () => {
     expect(await screen.findByText(/Нажмите «Подтвердить»/)).toHaveRole("status");
     await waitFor(() => expect(onGranted).toHaveBeenCalledOnce());
     expect(started).toEqual({ method: "telegram", scope: "terminal:r1", lang: "ru" });
+  });
+
+  // KIN-442 review: the shell's prompt gets a new onGranted on every render; the Telegram poll must keep its pace.
+  it("keeps polling Telegram while its owner re-renders with a new onGranted", async () => {
+    server.use(
+      http.post("/api/auth/step-up", () =>
+        json({ status: "pending", id: "c2", scope: "terminal:r1", method: "telegram", expiresAt: new Date(Date.now() + 120_000).toISOString() }, 202)),
+      http.get("/api/auth/step-up/c2", () => json({ status: "granted", id: "c2", scope: "terminal:r1", method: "telegram", expiresAt: "2026-12-07T10:05:00Z" })),
+    );
+    const granted = vi.fn<(n: number) => void>();
+    function Churning() {
+      const [n, setN] = useState(0);
+      useEffect(() => {
+        const timer = setInterval(() => setN((x) => x + 1), 5);
+        return () => clearInterval(timer);
+      }, []);
+      return <StepUpDialog scope="terminal:r1" action={action} methods={["telegram"]} onGranted={() => granted(n)} onCancel={() => {}} pollMs={60} />;
+    }
+    const client = createQueryClient();
+    client.setQueryData(keys.me, { id: "u1", login: "alice", role: "owner", mustChangePassword: false });
+    renderWithI18n(<QueryClientProvider client={client}><Churning /></QueryClientProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Send confirmation to Telegram" }));
+    await waitFor(() => expect(granted).toHaveBeenCalledOnce());
+    expect(granted.mock.calls[0]![0]).toBeGreaterThan(0); // the latest callback, not the first one
   });
 
   it("offers a retry after a denial in Telegram", async () => {
@@ -242,13 +266,5 @@ describe("step-up dialog", () => {
     expect(screen.queryByRole("button", { name: /Confirm with/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(onCancel).toHaveBeenCalled();
-  });
-});
-
-describe("stepUpRequired", () => {
-  it("reads scope and methods from a 403 step_up_required error", () => {
-    const e = new ApiError(403, "step_up_required", undefined, "confirm", { error: "step_up_required", scope: "terminal:r1", methods: ["telegram"] });
-    expect(stepUpRequired(e)).toEqual({ scope: "terminal:r1", methods: ["telegram"] });
-    expect(stepUpRequired(new ApiError(403, "forbidden"))).toBeNull();
   });
 });

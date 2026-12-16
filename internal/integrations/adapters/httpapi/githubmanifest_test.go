@@ -91,6 +91,10 @@ func newManifestEnv(t *testing.T) *manifestEnv {
 	e.handler.SessionHash = func(r *http.Request) []byte { return []byte(r.Header.Get("X-Test-Session")) }
 	e.handler.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if action, _, _ := strings.Cut(scope(r), ":"); guardedActions[action] { // KIN-441 guards: the default fake
+				e.env.stepUp(scope, next).ServeHTTP(w, r)
+				return
+			}
 			e.asked++
 			if e.granted == 0 || scope(r) != "github_app:connect" {
 				httpx.WriteError(w, http.StatusForbidden, "step_up_required", "confirm")

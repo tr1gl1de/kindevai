@@ -10,8 +10,6 @@ import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useUpdateAgent, useUpdateAgents } from "../runners/api";
 import { canUpdateAgent, UPGRADE_COMMAND } from "./model";
 
@@ -23,7 +21,6 @@ import { canUpdateAgent, UPGRADE_COMMAND } from "./model";
 const POLL_MS = 5_000;
 const PENDING_MS = 5 * 60_000;
 
-type StepUp = { scope: string; methods: StepUpMethod[] };
 
 /** The last self-update the agent reported, in one line. */
 function LastUpdate({ u }: { u: AgentUpdateResult }) {
@@ -52,7 +49,6 @@ export function AgentUpdateCard({ runner: r, onlyAttention = false }: { runner: 
   const notify = useNotify();
   const hintId = useId();
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<StepUp>();
   const [error, setError] = useState<string>();
   const [pending, setPending] = useState<{ to: string; requestId: string; until: number }>();
   const last = r.capabilities?.update ?? null;
@@ -83,9 +79,7 @@ export function AgentUpdateCard({ runner: r, onlyAttention = false }: { runner: 
       setPending({ to: res.to, requestId: res.requestId, until: Date.now() + PENDING_MS });
       notify(t("servers.updateRequested", { version: res.to }));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(false);
     }
@@ -139,18 +133,6 @@ export function AgentUpdateCard({ runner: r, onlyAttention = false }: { runner: 
           onCancel={() => setConfirm(false)}
         />
       )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("servers.updateStepUpAction", { name: r.hostname })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void run();
-          }}
-        />
-      )}
     </Card>
   );
 }
@@ -161,7 +143,6 @@ export function UpdateOutdatedAgents({ runners }: { runners: Runner[] }) {
   const update = useUpdateAgents();
   const notify = useNotify();
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<StepUp>();
   const [error, setError] = useState<string>();
   const targets = runners.filter(canUpdateAgent);
   if (targets.length === 0 && !error) return null;
@@ -178,9 +159,7 @@ export function UpdateOutdatedAgents({ runners }: { runners: Runner[] }) {
           : t("servers.bulkRequested", { count: requested }),
       );
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(false);
     }
@@ -206,18 +185,6 @@ export function UpdateOutdatedAgents({ runners }: { runners: Runner[] }) {
           busy={update.isPending}
           onConfirm={() => void run()}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("servers.bulkStepUpAction", { count: targets.length })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void run();
-          }}
         />
       )}
     </>

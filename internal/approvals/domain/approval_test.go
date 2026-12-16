@@ -151,3 +151,26 @@ func TestCanDecide(t *testing.T) {
 		t.Fatal("only the Owner decides approvals")
 	}
 }
+
+// KIN-441: approving an L2/L3 approval (execute or integrate_dev) needs a fresh step-up; L0/L1 ones and every
+// rejection do not.
+func TestApproveNeedsStepUpAtL2AndL3(t *testing.T) {
+	t.Parallel()
+	for _, risk := range AllRisks {
+		for _, scope := range []Scope{ScopeExecute, ScopeIntegrateDev} {
+			r := request(scope)
+			r.Risk = risk
+			a, err := NewRequest(r, t0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := risk == RiskL2 || risk == RiskL3
+			if got := a.NeedsStepUp(true); got != want {
+				t.Errorf("approve %s %s needs step-up = %v, want %v", scope, risk, got, want)
+			}
+			if a.NeedsStepUp(false) {
+				t.Errorf("reject %s %s needs a step-up", scope, risk)
+			}
+		}
+	}
+}

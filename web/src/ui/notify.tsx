@@ -59,6 +59,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [regions, setRegions] = useState<string[]>([]);
   const last = useRef(0);
   const notify = useCallback<Notify>((message, { action } = {}) => {
+    if (!message) return; // e.g. a cancelled step-up (KIN-442): it has been said already
     const id = ++last.current;
     setNotices((all) => {
       const rest = all.filter((n) => n.message !== message); // a repeat is announced again, not stacked

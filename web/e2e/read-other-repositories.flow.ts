@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-329: an agent reads the project's other private repositories while the Owner allows it. Panel, runner and git are real;
 // GitHub, which checks every token, and Claude Code are fakes. The agent then tries what it must not be able to do: change
@@ -105,8 +106,9 @@ interface ReadAccess {
 }
 
 test("an agent reads the project's other repositories and can do nothing else with them", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(240_000);
-  const fetch = (method: string, at: string, data?: unknown) => page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+  const fetch = (method: string, at: string, data?: unknown) => fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
     const res = await fetch(method, at, data);
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
@@ -160,7 +162,7 @@ test("an agent reads the project's other repositories and can do nothing else wi
   expect(github.gitUses.filter((u) => u.repository !== WEB)).toEqual([]);
 
   // Turning it on needs the Owner's password again, for this project.
-  const refused = await fetch("PUT", access, { enabled: true });
+  const refused = await page.request.fetch(panel.url + access, { method: "PUT", data: { enabled: true }, headers: { Origin: panel.url } }); // unconfirmed
   expect(refused.status()).toBe(403);
   expect(((await refused.json()) as { error: string }).error).toBe("step_up_required");
   await call("POST", "/api/auth/step-up", { method: "password", scope: `read_access:${shop}`, password: PASSWORD });

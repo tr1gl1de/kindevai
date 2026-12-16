@@ -16,6 +16,9 @@ type httpSession struct {
 	t    *testing.T
 	base string
 	c    *http.Client
+	// stepUpPass, when set, lets must confirm a 403 step_up_required with this password and retry once, as the web
+	// UI does (KIN-441/KIN-442).
+	stepUpPass string
 }
 
 func newHTTPSession(t *testing.T, base string) *httpSession {
@@ -42,10 +45,18 @@ func (s *httpSession) do(method, path, body string) (int, string) {
 func (s *httpSession) must(want int, method, path, body string) map[string]any {
 	s.t.Helper()
 	code, out := s.do(method, path, body)
+	var m map[string]any
+	_ = json.Unmarshal([]byte(out), &m)
+	if scope, _ := m["scope"].(string); code == http.StatusForbidden && want != code && s.stepUpPass != "" &&
+		m["error"] == "step_up_required" && scope != "" {
+		grant, _ := json.Marshal(map[string]string{"method": "password", "scope": scope, "password": s.stepUpPass})
+		s.must(http.StatusOK, "POST", "/api/auth/step-up", string(grant))
+		code, out = s.do(method, path, body)
+	}
 	if code != want {
 		s.t.Fatalf("%s %s = %d %s, want %d", method, path, code, out, want)
 	}
-	var m map[string]any
+	m = nil
 	_ = json.Unmarshal([]byte(out), &m)
 	return m
 }
@@ -68,6 +79,7 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 	owner.must(201, "POST", "/api/setup", `{"token":"`+strings.TrimSpace(string(tok))+
 		`","login":"owner","password":"correct horse battery","platformName":"Acme"}`)
 	owner.must(200, "POST", "/api/auth/login", `{"login":"owner","password":"correct horse battery"}`)
+	owner.stepUpPass = "correct horse battery" // KIN-441: accounts and member changes need a step-up
 	alpha := owner.must(201, "POST", "/api/projects", `{"name":"Alpha","slug":"alpha"}`)["id"].(string)
 	beta := owner.must(201, "POST", "/api/projects", `{"name":"Beta","slug":"beta"}`)["id"].(string)
 	temp := owner.must(201, "POST", "/api/users", `{"login":"carol"}`)["temporaryPassword"].(string)

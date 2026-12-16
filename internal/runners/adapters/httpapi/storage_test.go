@@ -16,6 +16,7 @@ func (e *env) approvedRunner(t *testing.T) string {
 	t.Helper()
 	w := e.do(t, "", "POST", "/api/runners/enroll", enrollBody(e.token(t), newKey(t)))
 	id := decode[EnrollResult](t, w).RunnerID
+	e.stepUps.Add(1) // KIN-441
 	if w := e.do(t, "owner", "POST", "/api/runners/"+id+"/approve", ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusOK {
 		t.Fatalf("approve = %d %s", w.Code, w.Body)
 	}

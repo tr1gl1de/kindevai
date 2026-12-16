@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "./Button";
+import { Button, type ButtonSize, type ButtonVariant } from "./Button";
 import { Icon } from "./Icon";
 import { copyIcon } from "./icons";
 import { useNotify } from "./notify";
@@ -15,14 +15,17 @@ export function CopyButton({
   failedHint,
   describedBy,
   variant,
+  size,
 }: {
   text: string;
   label?: string;
   failedHint: string;
   /** The id of what is copied, so several Copy buttons on one screen tell apart (KIN-187). */
   describedBy?: string;
-  /** "primary" when copying is the one main action of the view (KIN-266). */
-  variant?: "primary";
+  /** "primary" when copying is the one main action of the view (KIN-266); "ghost" among a message's quiet actions. */
+  variant?: Extract<ButtonVariant, "primary" | "ghost">;
+  /** "sm" in a dense row: a code block's head, the actions under a chat message (KIN-429). */
+  size?: ButtonSize;
 }) {
   const { t } = useTranslation();
   const notify = useNotify();
@@ -35,6 +38,7 @@ export function CopyButton({
   return (
     <Button
       variant={variant}
+      size={size}
       aria-describedby={describedBy}
       done={done}
       icon={<Icon of={copyIcon} />}

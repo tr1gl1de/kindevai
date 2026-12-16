@@ -168,6 +168,32 @@ through the same action as on its own page and is recorded in the audit log (`au
 one). API: `GET /api/audit/review?since=<RFC 3339>`, `POST /api/audit/review/revoke`. A user can never remove their last way to sign in (password, passkey or linked
 Telegram): the API answers `409 last_sign_in_method`.
 
+**Step-up confirmation.** Dangerous and sensitive actions ask the Owner to confirm first, with a passkey, the
+password or Telegram. The server enforces this (`403 step_up_required` with `scope`, `tier` and the available
+`methods`), so no client can skip it. The request is checked before the prompt: a malformed or invalid request, an
+unknown target or a caller without the right is refused without one, and the confirmation is kept for the next try.
+
+Besides the actions named in their own sections, KIN-441 covers these:
+- Runners: creating and revoking enrolment tokens, approving a runner, changing its projects and revoking it.
+- Repositories: adding repositories to a project (one or a batch), changing one and removing one.
+- Integrations: the YouTrack token and webhook secret, the GitHub App credentials, disconnecting YouTrack or GitHub, a
+  new Telegram bot token.
+- Accounts and members: creating, disabling and enabling an account, resetting its password, and adding, changing or
+  removing a project member.
+- Plans and merges: changing a project's risk policy, merging a task without CI, and approving an L2/L3 plan or merge.
+
+These actions are *dangerous* (one confirmation allows one action), with three exceptions. L2 approvals, risk
+policies and merging without CI are *sensitive*: one confirmation covers further actions of the same kind in that
+session for 5 minutes. An L3 approval is dangerous and bound to that approval and plan hash, so a replanned or another
+L3 plan always asks again. Rejecting a plan, and approving one at L0/L1, needs no confirmation.
+
+`cmd/ai-platform/stepup_routes_test.go` lists every state-changing route as guarded or not. A new route fails the
+tests until it is classified.
+
+In the web panel (KIN-442) every such answer opens one confirmation window: a passkey first, then the password, then
+Telegram, whichever the account has. After the confirmation the panel sends the original request again, once. Cancel
+changes nothing and says so; it is not shown as an error.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner

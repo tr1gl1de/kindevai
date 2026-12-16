@@ -13,7 +13,6 @@ import { formatDateTime } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useNotify } from "../../ui/notify";
 import { useAccountSessions, useRevokeOtherSessions, useRevokeSession } from "./sessionsApi";
-import { StepUpDialog } from "./StepUpDialog";
 import { Icon } from "../../ui/Icon";
 import { computerIcon, phoneIcon } from "../../ui/icons";
 
@@ -42,11 +41,9 @@ export function SessionsSection() {
   const revoke = useRevokeSession();
   const revokeOthers = useRevokeOtherSessions();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [stepUp, setStepUp] = useState<{ scope: string; then: Dialog } | null>(null);
   const [error, setError] = useState<string>();
   const listRef = useRef<HTMLUListElement>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
-  const closeStepUp = useCallback(() => setStepUp(null), []);
 
   async function run(d: Dialog) {
     setError(undefined);
@@ -59,10 +56,6 @@ export function SessionsSection() {
         notify(t("security.sessions.signedOutOthers", { count: revoked }));
       }
     } catch (err) {
-      if (isApiError(err, "step_up_required")) {
-        setStepUp({ scope: typeof err.body?.scope === "string" ? err.body.scope : "sessions:revoke", then: d });
-        return;
-      }
       if (isApiError(err, "not_found")) notify(t("security.sessions.alreadyGone"));
       else setError(errorMessage(t, err));
     }
@@ -129,18 +122,6 @@ export function SessionsSection() {
           busy={revokeOthers.isPending}
           onConfirm={onConfirm}
           onCancel={closeDialog}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("security.sessions.confirmAction")}
-          onCancel={closeStepUp}
-          onGranted={() => {
-            const s = stepUp;
-            setStepUp(null);
-            void run(s.then);
-          }}
         />
       )}
     </Card>

@@ -14,8 +14,6 @@ import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { Skeleton } from "../../ui/Skeleton";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useProjects } from "../projects/api";
 import { EventDetails } from "./AuditPage";
 import { actorLabel, kindLabel } from "./kinds";
@@ -51,7 +49,6 @@ export function ReviewPage() {
   const revoke = useReviewRevoke();
   const notify = useNotify();
   const [confirm, setConfirm] = useState<ReviewRef[]>();
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; items: ReviewRef[] }>();
   const [error, setError] = useState<string>();
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p: Project) => [p.id, p.name])), [projects.data]);
@@ -65,9 +62,7 @@ export function ReviewPage() {
       const { results } = await revoke.mutateAsync(refs);
       report(results);
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp({ ...su, items: refs });
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(undefined);
     }
@@ -153,19 +148,6 @@ export function ReviewPage() {
           busy={revoke.isPending}
           onConfirm={() => void run(confirm)}
           onCancel={() => setConfirm(undefined)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("review.stepUpAction", { count: stepUp.items.length })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            const refs = stepUp.items;
-            setStepUp(undefined);
-            void run(refs);
-          }}
         />
       )}
     </>

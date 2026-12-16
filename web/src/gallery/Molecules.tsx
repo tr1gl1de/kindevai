@@ -1,9 +1,12 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
+import { ActivityFold } from "../ui/ActivityFold";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
+import { CodeBlock } from "../ui/CodeBlock";
 import { Command } from "../ui/Command";
+import { Composer, type ComposerAttachments } from "../ui/Composer";
 import { ComboboxField } from "../ui/Combobox";
 import { CopyButton } from "../ui/CopyButton";
 import { DescriptionList } from "../ui/DescriptionList";
@@ -16,7 +19,9 @@ import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/fe
 import { Intro } from "../ui/Intro";
 import { ItemAbout } from "../ui/ItemAbout";
 import { LimitGauge } from "../ui/LimitGauge";
+import { Markdown } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
+import { MessageActions } from "../ui/MessageActions";
 import { Meter } from "../ui/Meter";
 import { PathChips } from "../ui/PathChips";
 import { Popover } from "../ui/Popover";
@@ -36,6 +41,12 @@ function PlaySlider({ initial, ...rest }: { initial: number } & Omit<ComponentPr
   return <Slider {...rest} value={value} onChange={setValue} />;
 }
 
+/** A composer that keeps what is typed; sending clears it (KIN-429). */
+function PlayComposer({ initial = "", ...rest }: { initial?: string } & Omit<ComponentProps<typeof Composer>, "value" | "onChange" | "onSend">) {
+  const [value, setValue] = useState(initial);
+  return <Composer {...rest} value={value} onChange={setValue} onSend={() => setValue("")} />;
+}
+
 const COMMAND = "kindevai runner --server https://kindevai.example.com";
 
 /** Every molecule of web/src/ui in every state (KIN-339): a few atoms that do one job together. */
@@ -48,9 +59,64 @@ export function Molecules({ s }: { s: Strings }) {
   const [when, setWhen] = useState<"always" | "schedule">("always");
   const [repo, setRepo] = useState<string>();
   const views = [{ value: "list", label: s.list }, { value: "board", label: s.board }];
+  const files: ComposerAttachments = {
+    onFiles: nothing,
+    children: (
+      <ul className="attachment-list">
+        <FileRow name="notes.md" meta="4 kB" action={<Button size="sm" variant="ghost">{s.remove}</Button>} />
+      </ul>
+    ),
+  };
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
     <>
+      <Group title={s.chat.group}>
+        <Part name="Composer">
+          <Specimen wide label={s.empty}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.placeholder} hint={s.chat.hint} />
+          </Specimen>
+          <Specimen wide label={s.filled}>
+            <PlayComposer label={s.chat.composer} initial={s.chat.draft} />
+          </Specimen>
+          <Specimen wide label={s.chat.streamingState}>
+            <PlayComposer label={s.chat.composer} initial={s.chat.draft} streaming onStop={nothing} />
+          </Specimen>
+          <Specimen wide label={s.chat.attachments}>
+            <PlayComposer label={s.chat.composer} placeholder={s.chat.filesHint} attachments={files} />
+          </Specimen>
+        </Part>
+        <Part name="MessageActions">
+          <Specimen label={s.chat.question1}>
+            <MessageActions text={s.chat.question} onEdit={nothing} />
+          </Specimen>
+          <Specimen label={s.chat.answer1}>
+            <MessageActions text={s.chat.answer} onRetry={nothing} />
+          </Specimen>
+        </Part>
+        <Part name="ActivityFold">
+          <Specimen wide label={s.rest}>
+            <ActivityFold title={s.chat.tools} summary={s.chat.toolsSummary}><p>{s.chat.toolsText}</p></ActivityFold>
+          </Specimen>
+          <Specimen wide label={s.working}>
+            <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold>
+          </Specimen>
+        </Part>
+        <Part name="CodeBlock">
+          <Specimen wide label={s.rest}>
+            <div className="md">
+              <CodeBlock language="sh" code={s.chat.code}><code>{s.chat.code}</code></CodeBlock>
+            </div>
+          </Specimen>
+        </Part>
+        <Part name="Markdown">
+          <Specimen wide label={s.rest}>
+            <Markdown text={s.markdown} />
+          </Specimen>
+          <Specimen wide label="inline">
+            <Markdown inline text={s.markdownInline} />
+          </Specimen>
+        </Part>
+      </Group>
       <Group title={s.groups.content}>
         <Part name="PathChips">
           <Specimen wide label={s.rest}>

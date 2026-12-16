@@ -51,6 +51,9 @@ type secClient struct {
 	c    *http.Client
 	hdr  map[string]string
 	host string // Host header override ("" = the listener's)
+	// stepUpPass, when set, lets must confirm a 403 step_up_required with this password and retry once, as the web
+	// UI does (KIN-441/KIN-442); tests of the refusal itself use call.
+	stepUpPass string
 }
 
 func newSecClient(t *testing.T, base string, hdr map[string]string) *secClient {
@@ -109,6 +112,11 @@ func (c *secClient) call(method, path string, body any) secResp {
 func (c *secClient) must(want int, method, path string, body any) secResp {
 	c.t.Helper()
 	r := c.call(method, path, body)
+	if scope, _ := r.body["scope"].(string); r.code == http.StatusForbidden && want != r.code && c.stepUpPass != "" &&
+		r.body["error"] == "step_up_required" && scope != "" {
+		c.must(200, "POST", "/api/auth/step-up", map[string]string{"method": "password", "scope": scope, "password": c.stepUpPass})
+		r = c.call(method, path, body)
+	}
 	if r.code != want {
 		c.t.Fatalf("%s %s = %d %s, want %d", method, path, r.code, r.raw, want)
 	}
@@ -173,6 +181,7 @@ func startSecServer(t *testing.T, proxied bool, extra ...string) *secServer {
 	s.owner.must(201, "POST", "/api/setup", map[string]string{"token": strings.TrimSpace(string(tok)), "login": "owner",
 		"password": secOwnerPass, "platformName": "Acme"})
 	s.owner.must(200, "POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass})
+	s.owner.stepUpPass = secOwnerPass // KIN-441: account and bot-token changes need a step-up
 	return s
 }
 
@@ -581,7 +590,7 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 	id, opts = loginBegin(t, c)
 	loginFinish(c, id, key.assert(t, opts)).refused(t, "disabled passkey sign-in", 401, "passkey_invalid")
 	me := s.owner.must(200, "GET", "/api/auth/me", nil)
-	if r := s.owner.call("POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.code != 422 || r.body["message"] != "owner_cannot_be_disabled" {
+	if r := s.owner.must(422, "POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.body["message"] != "owner_cannot_be_disabled" {
 		t.Fatalf("disabling the Owner = %d %s", r.code, r.raw)
 	}
 	s.owner.must(200, "GET", "/api/auth/me", nil)

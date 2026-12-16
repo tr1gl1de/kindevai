@@ -12,8 +12,6 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { docsUrl } from "../runners/install";
 import { useReadAccess, useSetReadAccess } from "./readAccessApi";
 import "./integrations.css";
@@ -83,7 +81,6 @@ function Ask({ projectId, a, onDone }: { projectId: string; a: ReadAccess; onDon
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSetReadAccess(projectId);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const to = a.enabled ? "off" : "on";
   async function put() {
@@ -93,24 +90,9 @@ function Ask({ projectId, a, onDone }: { projectId: string; a: ReadAccess; onDon
       notify(t(`readAccess.saved_${to}`));
       onDone();
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     }
   }
-  if (stepUp)
-    return (
-      <StepUpDialog
-        scope={stepUp.scope}
-        action={t("readAccess.stepUp")}
-        methods={stepUp.methods}
-        onCancel={onDone}
-        onGranted={() => {
-          setStepUp(undefined);
-          void put();
-        }}
-      />
-    );
   return (
     <ConfirmDialog
       title={t(`readAccess.confirm_${to}`)}

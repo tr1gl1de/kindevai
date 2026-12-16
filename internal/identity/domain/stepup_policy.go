@@ -66,7 +66,28 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"telegram":              {TierDangerous, "telegram"},      // KIN-173 link Telegram to a passwordless account
 	"terminal":              {TierDangerous, "terminal"},      // KIN-137 runner terminal
 
-	"approval":      {TierSensitive, "approval"}, // KIN-441: L2/L3 plan approvals (L0/L1 need no step-up)
+	// KIN-441: the remaining sensitive endpoints. Tokens, secrets, runner revoke and user/role changes are dangerous.
+	"enrollment_token":        {TierDangerous, "enrollment_token"},        // create a runner enrolment token
+	"enrollment_token_revoke": {TierDangerous, "enrollment_token_revoke"}, // revoke one
+	"runner_revoke":           {TierDangerous, "runner_revoke"},           // revoke a runner
+	"repository_remove":       {TierDangerous, "repository_remove"},       // remove a repository from a project
+	"integration_remove":      {TierDangerous, "integration_remove"},      // disconnect YouTrack or GitHub
+	"integration_secret":      {TierDangerous, "integration_secret"},      // YouTrack token, webhook secret, GitHub App, bot token
+	"user_create":             {TierDangerous, "user_create"},
+	"user_disable":            {TierDangerous, "user_disable"},
+	"user_enable":             {TierDangerous, "user_enable"},
+	"user_password_reset":     {TierDangerous, "user_password_reset"},
+	"member_role":             {TierDangerous, "member_role"},       // add, change or remove a project member
+	"approval_critical":       {TierDangerous, "approval_critical"}, // an L3 approval: single use, this approval and plan hash only
+	"runner_approve":          {TierDangerous, "runner_approve"},    // approve an enrolled runner for projects
+	"runner_projects":         {TierDangerous, "runner_projects"},   // change a runner's projects
+	"repository_add":          {TierDangerous, "repository_add"},    // add repositories to a project (one or a batch)
+	"repository_update":       {TierDangerous, "repository_update"}, // change a repository's branches and role
+
+	"risk_policy":      {TierSensitive, "autonomy"}, // KIN-441: a project's risk policy is part of what agents may do alone
+	"merge_without_ci": {TierSensitive, "autonomy"}, // KIN-441: merge a task into dev without CI checks
+
+	"approval":      {TierSensitive, "approval"}, // KIN-441: L2 plan approvals (L0/L1 need no step-up)
 	"autonomy":      {TierSensitive, "autonomy"}, // KIN-291 project autonomy
 	"autonomy_task": {TierSensitive, "autonomy"}, // KIN-291 task autonomy
 }

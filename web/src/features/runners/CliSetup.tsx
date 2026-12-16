@@ -14,8 +14,6 @@ import { errorMessage } from "../../ui/errors";
 import { FormAlert } from "../../ui/feedback";
 import { Meter } from "../../ui/Meter";
 import { Spinner } from "../../ui/Spinner";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useInstallCli } from "./api";
 import { cliPathDocsUrl } from "./install";
 import "./cliSetup.css";
@@ -81,7 +79,6 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
 
   const install = useInstallCli(r.id);
   const [ask, setAsk] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ cli: string; scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const status = useRef<HTMLOutputElement>(null);
   if (clis.length === 0) return null;
@@ -92,9 +89,7 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
       await install.mutateAsync(cli);
       status.current?.focus(); // the button is gone
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp({ cli, ...su });
-      else setError(refusal(t, err));
+      setError(refusal(t, err));
     } finally {
       setAsk(undefined);
     }
@@ -138,18 +133,6 @@ export function CliSetupCard({ runner: r, headingLevel = 2 }: { runner: Runner; 
           busy={install.isPending}
           onConfirm={() => void run(ask)}
           onCancel={() => setAsk(undefined)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("cliSetup.stepUpAction", { name: name(stepUp.cli), host: r.hostname })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void run(stepUp.cli);
-          }}
         />
       )}
     </Card>

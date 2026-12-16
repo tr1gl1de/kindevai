@@ -124,7 +124,7 @@ type RuleFile struct {
 	Kind   string
 	Path   string
 	SHA256 string
-	// Status is "" for a file that applied, else why it did not (not_regular, too_large, over_limit).
+	// Status is "" for a file that applied, else why it did not (not_regular, too_large, over_limit), or truncated.
 	Status string
 }
 
@@ -136,8 +136,8 @@ const (
 
 var (
 	ruleSources = []string{"repository", "machine"}
-	ruleKinds   = []string{"memory", "rule", "skill", "settings", "mcp"}
-	ruleStatus  = []string{"", "not_regular", "too_large", "over_limit"}
+	ruleKinds   = []string{"memory", "rule", "skill", "agent", "settings", "mcp"}
+	ruleStatus  = []string{"", "not_regular", "too_large", "over_limit", "truncated"}
 )
 
 // Equal reports whether r and o are the same report.

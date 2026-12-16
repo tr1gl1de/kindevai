@@ -24,7 +24,9 @@ import (
 //     ~/.claude/skills but none of the repository's CLAUDE.md, .claude/rules, skills or agents. The repository's
 //     CLAUDE.md and rules come in as copies in the attempt's state directory, added with
 //     CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 (never the worktree itself), and its skills as a plugin of
-//     sanitised copies (repocopy.go). The repository's agents stay unloaded (KIN-449).
+//     sanitised copies (repocopy.go). Its .claude/agents/*.md come in the same plugin (KIN-449), as "repo:<name>",
+//     keeping only name, description, model and color: a subagent inherits the session's effective rules. Not in
+//     read-only, where the Task tool is denied.
 //   - Codex loads AGENTS.md and skills (.codex/skills, .agents/skills) of the repository and of CODEX_HOME by itself;
 //     an untrusted project's .codex/config.toml and its MCP servers are ignored, the machine's MCP servers start.
 //   - Hooks and MCP servers: the machine's only, when the runner's operator opted in (Config.Extensions) and the floor
@@ -46,10 +48,11 @@ const ClaudeMemoryEnv = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"
 // user-scope servers (`claude mcp add --scope user`).
 const ClaudeMCPConfig = ".claude.json"
 
-// SkillsPluginDir is the directory, in the attempt's state directory, of the repository's skills as a Claude plugin.
+// SkillsPluginDir is the directory, in the attempt's state directory, of the repository's skills (and agents, KIN-449)
+// as a Claude plugin.
 const SkillsPluginDir = "repo-skills"
 
-// skillsPluginName is the plugin's name: its skills are "repo:<name>" to Claude.
+// skillsPluginName is the plugin's name: its skills and agents are "repo:<name>" to Claude.
 const skillsPluginName = "repo"
 
 // Bounds of the repository's skills copied into the plugin and of a rule file hashed.

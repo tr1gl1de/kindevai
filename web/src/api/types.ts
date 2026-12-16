@@ -1345,12 +1345,12 @@ export interface Attempt {
 /** A file an attempt's AI CLI loaded as rules (KIN-437). */
 export interface RuleFile {
   source: "repository" | "machine";
-  kind: "memory" | "rule" | "skill" | "settings" | "mcp";
+  kind: "memory" | "rule" | "skill" | "agent" | "settings" | "mcp";
   /** Repository-relative, or under "~/" on the runner. */
   path: string;
   sha256?: string;
   /** Why the file did not apply: a symlink or other non-regular file (never read), too large, past the bounds. */
-  status?: "not_regular" | "too_large" | "over_limit";
+  status?: "not_regular" | "too_large" | "over_limit" | "truncated";
 }
 
 /** Test evidence of an implementation, measured by the runner (KIN-35). */

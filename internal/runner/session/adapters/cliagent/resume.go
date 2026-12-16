@@ -37,8 +37,9 @@ import (
 //
 // Codex finds its rollouts by id (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl) below CODEX_HOME, and every Codex run has
 // a CODEX_HOME of its own whose sessions directory starts empty (KIN-455): SeedCodex copies in the one rollout the run
-// resumes (only a session the task's attempts ran, from where that kind of run keeps it), Remember copies an attempt's
-// own rollout back there once it ended. A chat turn's rollout is never copied back: it goes with its state directory.
+// resumes (only a session the task's attempts ran), Remember copies an attempt's own rollout into the task's store once
+// it ended — on the host too, never into the operator's CODEX_HOME — and records it only when the copy was made. A chat
+// turn's rollout is never kept: it goes with its state directory.
 type Resume struct {
 	Store  *SessionStore
 	Agents *Agents
@@ -105,19 +106,20 @@ func readIndex(name string) []indexed {
 
 // Remember records that an attempt of the task ran q.Session in q.Workdir (not for a chat turn: its sessions are
 // removed) and, for Codex, copies the attempt's rollout from its own CODEX_HOME (in q.Dir) back to where the task's
-// sessions are kept. Best effort: a session that was not recorded is not resumed.
+// sessions are kept (an earlier record of a session whose rollout could not be kept is dropped). Best effort: a
+// session that was not recorded is not resumed.
 func (r *Resume) Remember(q app.SessionQuery) {
 	name, ok := r.indexFile(q.Project, q.Task)
 	if !ok || !resumeIDRe.MatchString(q.Session) || !filepath.IsAbs(q.Workdir) {
 		return
 	}
-	if q.Agent == domain.AgentCodex {
-		r.keepCodex(q)
-	}
+	keep := q.Agent != domain.AgentCodex || r.keepCodex(q) // a rollout that was not kept is not there to resume
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	list := slices.DeleteFunc(readIndex(name), func(e indexed) bool { return e.Agent == q.Agent && e.ID == q.Session })
-	list = append(list, indexed{Agent: q.Agent, ID: q.Session, Dir: q.Workdir, Confined: q.Confined, At: r.now()})
+	if keep {
+		list = append(list, indexed{Agent: q.Agent, ID: q.Session, Dir: q.Workdir, Confined: q.Confined, At: r.now()})
+	}
 	if len(list) > maxIndexed {
 		list = list[len(list)-maxIndexed:]
 	}
@@ -201,8 +203,7 @@ func (r *Resume) Forget(q app.SessionQuery) {
 	}
 }
 
-// SeedCodex implements CodexSeeder: the rollout comes from where the task's attempt kept it (the operator's sessions
-// on the host, the task's store in the sandbox), never from anywhere else.
+// SeedCodex implements CodexSeeder: the rollout comes from the task's store, never from anywhere else.
 func (r *Resume) SeedCodex(project, task, session string, confined bool, home string) bool {
 	q := app.SessionQuery{Project: project, Task: task, Agent: domain.AgentCodex, Session: session, Confined: confined}
 	if !resumeIDRe.MatchString(session) || !filepath.IsAbs(home) {
@@ -220,32 +221,33 @@ func (r *Resume) SeedCodex(project, task, session string, confined bool, home st
 		return false
 	}
 	rel, err := filepath.Rel(base, src)
-	return err == nil && copyRollout(base, filepath.Join(home, codexSessionsDir), rel, nil) == nil
+	return err == nil && copyRollout(base, filepath.Join(home, codexSessionsDir), rel, session, nil) == nil
 }
 
-// keepCodex copies the rollout of the attempt q from its own CODEX_HOME back to where the task's sessions are kept
-// (best effort: a rollout that is not there is not resumed).
-func (r *Resume) keepCodex(q app.SessionQuery) {
-	if !filepath.IsAbs(q.Dir) {
-		return
+// keepCodex copies the rollout of the attempt q from its own CODEX_HOME into the task's store, within its quota;
+// false when it could not (none, not the session's own, over the quota).
+func (r *Resume) keepCodex(q app.SessionQuery) bool {
+	if !filepath.IsAbs(q.Dir) || r.Store == nil {
+		return false
 	}
 	own := filepath.Join(q.Dir, CodexHomeDir, codexSessionsDir)
 	src := codexRollout(own, q.Session)
-	base, ok := r.base(q)
-	if src == "" || !ok {
-		return
+	if src == "" {
+		return false
 	}
 	rel, err := filepath.Rel(own, src)
 	if err != nil {
-		return
+		return false
 	}
-	var room func(int64) bool
-	if q.Confined {
-		room = func(n int64) bool { return r.roomFor(q, n, 1) }
-	} else if os.MkdirAll(base, 0o700) != nil { // the operator's own sessions directory
-		return
+	if q.Project == "" || q.Task == "" {
+		return false
 	}
-	_ = copyRollout(own, base, rel, room)
+	store, err := r.Store.use(q.Project, q.Task, domain.AgentCodex) // owner-only, no symlink, marked as used
+	if err != nil {
+		return false
+	}
+	room := func(bytes int64, files int) bool { return r.roomFor(q, bytes, files) }
+	return copyRollout(own, store, rel, q.Session, room) == nil
 }
 
 // base is the directory the CLI keeps its sessions in, as the run sees it.
@@ -254,7 +256,7 @@ func (r *Resume) base(q app.SessionQuery) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if q.Confined {
+	if q.Confined || q.Agent == domain.AgentCodex { // Codex: on the host too (KIN-455), never the operator's sessions
 		if r.Store == nil || q.Project == "" || q.Task == "" {
 			return "", false
 		}
@@ -264,13 +266,6 @@ func (r *Resume) base(q app.SessionQuery) (string, bool) {
 		return "", false
 	}
 	cfg := r.Agents.Adapters[q.Agent].Config
-	if q.Agent == domain.AgentCodex {
-		for _, kv := range cfg.Env {
-			if v, ok := strings.CutPrefix(kv, "CODEX_HOME="); ok && filepath.IsAbs(v) {
-				return filepath.Join(v, "sessions"), true
-			}
-		}
-	}
 	if !filepath.IsAbs(cfg.Home) {
 		return "", false
 	}
@@ -416,10 +411,29 @@ func codexRollout(base, id string) string {
 // rolloutRelRe is a rollout's path below a sessions directory.
 var rolloutRelRe = regexp.MustCompile(`^[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[A-Za-z0-9_-]{1,200}\.jsonl$`)
 
-// copyRollout copies the rollout rel from below src to below dst, replacing what is there. Neither side's symlinks lead
-// out of its directory (os.Root): the agent may write to both (the attempt's home, the task's store). room, when set,
-// says whether a copy of so many bytes fits.
-func copyRollout(src, dst, rel string, room func(int64) bool) (err error) {
+// Bounds of a rollout's first line (its session_meta, with the instructions) and of the temporary copies swept.
+const (
+	maxRolloutMeta = 1 << 20
+	copyPrefix     = ".copy-"
+)
+
+// rolloutOf reports whether the rollout in f begins with the session_meta of session id (Codex writes it first).
+func rolloutOf(f io.Reader, id string) bool {
+	var meta struct {
+		Type    string `json:"type"`
+		Payload struct {
+			ID string `json:"id"`
+		} `json:"payload"`
+	}
+	err := json.NewDecoder(io.LimitReader(f, maxRolloutMeta)).Decode(&meta) // the first value: its first line
+	return err == nil && meta.Type == "session_meta" && meta.Payload.ID == id
+}
+
+// copyRollout copies the rollout rel of session id from below src to below dst, replacing what is there; a file that
+// is not that session's rollout (by its session_meta) is not copied. Neither side's symlinks lead out of its directory
+// (os.Root, O_NOFOLLOW): the agent may write to both. room, when set, says whether so many bytes and files more fit
+// (a replaced rollout's size counts back). Temporary copies an earlier copy left are removed first.
+func copyRollout(src, dst, rel, id string, room func(bytes int64, files int) bool) (err error) {
 	if !rolloutRelRe.MatchString(filepath.ToSlash(rel)) {
 		return errors.New("not a rollout path")
 	}
@@ -434,19 +448,30 @@ func copyRollout(src, dst, rel string, room func(int64) bool) (err error) {
 	}
 	defer func() { _ = in.Close() }()
 	fi, err := in.Stat()
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxResumeCopy || room != nil && !room(fi.Size()) {
-		return errors.New("not a rollout to copy")
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxResumeCopy || !rolloutOf(in, id) {
+		return errors.New("not the session's rollout")
+	}
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
+		return err
 	}
 	dr, err := os.OpenRoot(dst)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = dr.Close() }()
-	if err := dr.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
+	dir := filepath.Dir(rel)
+	sweepCopies(dr, dir)
+	files, old := 1, int64(0)
+	if ofi, err := dr.Lstat(rel); err == nil && ofi.Mode().IsRegular() {
+		files, old = 0, ofi.Size()
+	}
+	if room != nil && !room(fi.Size()-old, files) {
+		return errors.New("over the store's quota")
+	}
+	if err := dr.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(rel), ".copy-"+filepath.Base(rel))
-	_ = dr.Remove(tmp)
+	tmp := filepath.Join(dir, copyPrefix+filepath.Base(rel))
 	out, err := dr.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
@@ -464,4 +489,19 @@ func copyRollout(src, dst, rel string, room func(int64) bool) (err error) {
 		return err
 	}
 	return dr.Rename(tmp, rel)
+}
+
+// sweepCopies removes the temporary copies an interrupted copy left in dir (below the root).
+func sweepCopies(root *os.Root, dir string) {
+	d, err := root.Open(dir)
+	if err != nil {
+		return
+	}
+	names, _ := d.Readdirnames(maxResumeEntries)
+	_ = d.Close()
+	for _, n := range names {
+		if strings.HasPrefix(n, copyPrefix) {
+			_ = root.Remove(filepath.Join(dir, n))
+		}
+	}
 }

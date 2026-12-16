@@ -228,9 +228,10 @@ func threadOf(out string) string {
 }
 
 // AC (KIN-426 review, KIN-455) against the real Codex: every run has a CODEX_HOME of its own whose sessions directory
-// holds only the session it resumes. An attempt's rollout is kept in the operator's sessions when it ends, so the next
-// attempt of the task resumes it across attempt homes, with the operator's login. A session of another task (or the
-// operator's own) is neither listed in the attempt's home nor resumable there.
+// holds only the session it resumes. An attempt's rollout (its session_meta names its id) is kept in the task's store
+// when it ends, never in the operator's sessions, so the next attempt of the task resumes it across attempt homes, with
+// the operator's login. A session of another task is neither listed in the attempt's home nor resumed there: the run
+// starts a fresh session instead of failing.
 func TestRealCodexResumesAcrossAttemptHomes(t *testing.T) {
 	t.Parallel()
 	bin, node := realCodex(t)
@@ -260,16 +261,19 @@ func TestRealCodexResumesAcrossAttemptHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		out := runCodex(t, cmd.Path, cmd.Args, cmd.Env, cmd.Dir)
-		if !strings.Contains(out, `"turn.completed"`) {
-			return "", filepath.Join(state, CodexHomeDir) // Codex 0.178.0 ends without output: no such session
+		if !strings.Contains(out, `"turn.completed"`) || cmd.ResumeMissed != (resume != "" && task != "T1") {
+			t.Fatalf("run %d (missed %v): %s", n, cmd.ResumeMissed, out)
 		}
 		r.Remember(app.SessionQuery{Project: "P", Task: task, Agent: domain.AgentCodex, Session: threadOf(out), Dir: state,
 			Workdir: work})
 		return threadOf(out), filepath.Join(state, CodexHomeDir)
 	}
 	first, _ := run("T1", "")
-	if first == "" || codexRollout(filepath.Join(home, ".codex", "sessions"), first) == "" {
-		t.Fatalf("the attempt's rollout was not kept in the operator's sessions (thread %q)", first)
+	if first == "" || codexRollout(filepath.Join(root, "store", "P", "T1", "codex"), first) == "" {
+		t.Fatalf("the attempt's rollout was not kept in the task's store (thread %q)", first)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "sessions")); err == nil {
+		t.Error("an attempt wrote to the operator's sessions")
 	}
 	other, _ := run("T2", "")
 	again, own := run("T1", first)
@@ -282,8 +286,8 @@ func TestRealCodexResumesAcrossAttemptHomes(t *testing.T) {
 	if other == "" {
 		t.Fatal("the other task's attempt did not run")
 	}
-	stolen, own := run("T1", other) // another task's session: not copied, so Codex cannot find it
-	if stolen == other {
+	stolen, own := run("T3", other) // another task's session: not copied, a fresh session runs
+	if stolen == "" || stolen == other {
 		t.Errorf("another task's session %s was resumed", other)
 	}
 	for _, f := range sessionFiles(t, own) {

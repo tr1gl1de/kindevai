@@ -87,15 +87,25 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err != nil {
 		return app.AgentCommand{}, err
 	}
-	if req.CodexHome != "" && req.Resume != "" && g.Sessions != nil {
-		// KIN-455: only the session it resumes, and only one of the task's own; none found, Codex cannot resume it.
-		g.Sessions.SeedCodex(req.Project, req.Task, req.Resume, req.Confined, req.CodexHome)
+	missed := false
+	if req.CodexHome != "" && req.Resume != "" &&
+		(g.Sessions == nil || !g.Sessions.SeedCodex(req.Project, req.Task, req.Resume, req.Confined, req.CodexHome)) {
+		// KIN-455: the home gets only the session it resumes, one of the task's kept ones. None (another runner's, one
+		// kept before this runner had a store for it): Codex would end at once, so a fresh session runs from the
+		// context the prompt holds.
+		req.Resume, missed = "", true
+		if err := writePrompt(req.PromptFile, prompt+app.ChatFreshNote); err != nil {
+			return app.AgentCommand{}, err
+		}
+		if c, err = a.Command(req, p); err != nil {
+			return app.AgentCommand{}, err
+		}
 	}
 	if err := makeThoughtsPipe(dir); err != nil {
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, ResumeMissed: missed}
 	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
 		cmd.Env = append(append([]string{}, cmd.Env...), env...)
 	}

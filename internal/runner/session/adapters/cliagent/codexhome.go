@@ -27,9 +27,12 @@ import (
 // The sessions are not linked (KIN-455): the operator's sessions directory holds every task's rollouts and the
 // operator's own. The attempt's home has a sessions directory of its own, empty but for a copy of the one session the
 // run resumes — only a session an attempt of the same task ran on this runner (Resume.SeedCodex, from the per-task
-// index of KIN-418). When an attempt ends its own rollout is copied back to where the task's sessions are kept
-// (Resume.Remember: the operator's sessions on the host, the task's store in the sandbox), so the next attempt, a chat
-// turn and the usage reader find it; a chat turn's rollout stays in its state directory and goes with it.
+// index of KIN-418). When an attempt ends its own rollout is copied into the task's session store in the runner's data
+// directory (Resume.Remember), on the host as in the sandbox, so the next attempt and a chat turn find it; no agent
+// ever writes to the operator's own sessions. A chat turn's rollout stays in its state directory and goes with it.
+//
+// The config.toml is the operator's: paths it names (model_instructions_file, notify, …) still lead to the operator's
+// files, as they did for the operator's own CLI.
 
 // CodexHomeDir is the attempt's CODEX_HOME in its state directory.
 const CodexHomeDir = "codex-home"

@@ -50,9 +50,16 @@ func TestCodexRunsWithTheAttemptsOwnHome(t *testing.T) {
 				t.Errorf("%s -> %q %v", n, l, err)
 			}
 		}
-		// KIN-455: the sessions are the attempt's own, never a link to the operator's.
-		if fi, err := os.Lstat(filepath.Join(own, "sessions")); err != nil || !fi.IsDir() {
-			t.Errorf("the attempt has no sessions directory of its own: %v", err)
+		// KIN-455: exactly these entries; the sessions are the attempt's own, a real directory, never a link.
+		want := []string{"AGENTS.md", "auth.json", "config.toml", "sessions", "skills"}
+		if hooks {
+			want = []string{"AGENTS.md", "auth.json", "config.toml", "hooks.json", "sessions", "skills"}
+		}
+		if got := entries(t, own); !slices.Equal(got, want) {
+			t.Errorf("hooks=%v: the attempt's home holds %v, want %v", hooks, got, want)
+		}
+		if fi, err := os.Lstat(filepath.Join(own, "sessions")); err != nil || !fi.IsDir() || len(entries(t, filepath.Join(own, "sessions"))) != 0 {
+			t.Errorf("the attempt has no empty sessions directory of its own: %v", err)
 		}
 		if _, err := os.Lstat(filepath.Join(own, "hooks.json")); (err == nil) != hooks {
 			t.Errorf("hooks=%v: hooks.json %v", hooks, err)

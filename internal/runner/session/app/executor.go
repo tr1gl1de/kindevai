@@ -656,7 +656,11 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
 	cmd, err := x.Agents.Prepare(dir, req, prompt, perms)
-	cmd.ResumeMissed = missed
+	if err == nil && cmd.ResumeMissed && !missed {
+		x.logger().Warn("the session to resume is not kept on this runner: the CLI runs a fresh session", "step", a.Step,
+			"fence", a.Fence, "agent", a.Adapter)
+	}
+	cmd.ResumeMissed = cmd.ResumeMissed || missed
 	return cmd, err
 }
 

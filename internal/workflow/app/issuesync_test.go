@@ -162,7 +162,7 @@ func TestIssueTaskWritesBackPlanStatesAndOutcome(t *testing.T) {
 	task := e.completeIssueTask(t, docsPlan(), answer)
 
 	plan, ok := s.comment("task/"+task.ID+"/plan/", "1")
-	if !ok || !strings.HasPrefix(plan, "KIN-7\n") || !strings.Contains(plan, "plan revision 1") ||
+	if !ok || !strings.HasPrefix(plan, "KIN-7\n") || !strings.Contains(plan, "Plan revision 1") ||
 		!strings.Contains(plan, "https://kd.example.com/tasks/"+task.ID) {
 		t.Fatalf("plan comment %q (all %v)", plan, s.comments)
 	}

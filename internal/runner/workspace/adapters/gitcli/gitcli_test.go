@@ -163,7 +163,7 @@ func TestSnapshotDiffAndRemoveKeepTheBranch(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "hook-ran")
 	write(t, filepath.Join(e.mirror, "hooks", "pre-commit"), "#!/bin/sh\ntouch "+marker+"\n")
 	_ = os.Chmod(filepath.Join(e.mirror, "hooks", "pre-commit"), 0o755)
-	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot")
+	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot", testWho)
 	if err != nil || head == sha {
 		t.Fatalf("snapshot: %q %v", head, err)
 	}
@@ -175,7 +175,7 @@ func TestSnapshotDiffAndRemoveKeepTheBranch(t *testing.T) {
 	if err != nil || !slices.Equal(files, want) {
 		t.Fatalf("diff: %+v %v", files, err)
 	}
-	if again, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot"); err != nil || again != head {
+	if again, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot", testWho); err != nil || again != head {
 		t.Fatalf("clean snapshot made a commit: %v", err)
 	}
 	if err := e.git.RemoveWorktree(ctx, e.mirror, e.wt); err != nil {
@@ -213,7 +213,7 @@ func TestPatchIsBoundedAndRunsNoDriver(t *testing.T) {
 	sh(t, e.mirror, "config", "diff.evil.command", "touch "+marker)
 	sh(t, e.mirror, "config", "diff.evil.textconv", "touch "+marker+";cat")
 	write(t, filepath.Join(e.wt, "README.md"), strings.Repeat("changed line\n", 200))
-	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot")
+	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestRewrittenDotGitIsNotFollowed(t *testing.T) {
 	sh(t, evil, "config", "core.fsmonitor", "touch "+marker+"; false")
 	write(t, filepath.Join(e.wt, ".git"), "gitdir: "+filepath.Join(evil, ".git")+"\n")
 	write(t, filepath.Join(e.wt, "x.txt"), "x\n")
-	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot")
+	head, err := e.git.Snapshot(ctx, admin, e.wt, "snapshot", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}

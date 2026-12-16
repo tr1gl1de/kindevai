@@ -22,8 +22,8 @@ const maxReleaseEntries = 100
 func ReleaseText(head, base string, entries []ReleaseEntry, commits int, partial bool) (title, body string) {
 	title = fmt.Sprintf("Release: %s → %s", head, base)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Everything in `%s` that is not in `%s` yet. Kindevai opened this pull request and keeps it up to date; "+
-		"it never merges it: review and merge it yourself.\n\n", head, base)
+	fmt.Fprintf(&b, "Everything in `%s` that is not in `%s` yet. This pull request is kept up to date automatically "+
+		"and is never merged automatically: review and merge it yourself.\n\n", head, base)
 	if len(entries) > 0 {
 		b.WriteString("### Tasks\n\n")
 		for i, e := range entries {
@@ -39,7 +39,7 @@ func ReleaseText(head, base string, entries []ReleaseEntry, commits int, partial
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "Commits: %d. Some may come from outside Kindevai; see the Commits tab.\n", commits)
+	fmt.Fprintf(&b, "Commits: %d. Some may belong to no listed task; see the Commits tab.\n", commits)
 	if partial {
 		b.WriteString("There are too many commits to list every task.\n")
 	}

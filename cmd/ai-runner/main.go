@@ -363,6 +363,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	dindRepos := fs.String("dind-image-repos", "",
 		"(with --ci-workloads) comma-separated repositories the privileged dind sidecar image may come from "+
 			"(docker:<version>-dind@sha256 tags only); default docker.io/library/docker")
+	// KIN-438: who the attempts' commits are by.
+	commitIdentitySetting := fs.String("commit-identity", os.Getenv(commitIdentityEnv),
+		"\"Name <email>\": the author and committer of every commit of a task on this runner, the agent's own too; "+
+			"default: your global git identity (user.name, user.email in the CLI home), else the GitHub App's bot, else "+
+			"a neutral one (default $"+commitIdentityEnv+")")
 	// KIN-437: the operator's own hooks and MCP servers for the AI CLIs, off by default (the repository's never run).
 	var ext sessiondomain.AgentExtensions
 	fs.BoolVar(&ext.Hooks, "agent-hooks", envBool("KINDEV_RUNNER_AGENT_HOOKS"),
@@ -486,6 +491,11 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	logger.Info("AI CLI extensions of this machine", "hooks", ext.Hooks, "mcp", ext.MCP)
 	// KIN-423: the operator's own ~/.claude and ~/.codex, trusted
 	logMachineSettings(logger, home, os.Environ(), ext)
+	if x.Identity, err = commitIdentity(ctx, *commitIdentitySetting, home); err != nil {
+		return err
+	}
+	logger.Info("commit identity", "identity", x.Identity(sessiondomain.GitIdentity{}).Name+" <"+
+		x.Identity(sessiondomain.GitIdentity{}).Email+">")
 	clis := cliStatus(exe, home, look)
 	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)

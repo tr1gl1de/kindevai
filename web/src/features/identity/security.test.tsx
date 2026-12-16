@@ -210,7 +210,7 @@ describe("Security page (KIN-151)", () => {
     await user.click(within(screen.getByRole("alertdialog", { name: "Remove passkey “iPhone”?" })).getByRole("button", { name: "Remove" }));
 
     const stepUp = await screen.findByRole("alertdialog");
-    expect(stepUp).toHaveTextContent("Removing a passkey from your account");
+    expect(stepUp).toHaveTextContent("Changing the passkeys of your account");
     await fill(user, await within(stepUp).findByLabelText(/password/i), "correct horse battery");
     await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
 

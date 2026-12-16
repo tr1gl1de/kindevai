@@ -23,6 +23,8 @@ interface Props {
   action: string;
   /** Methods from the 403 answer; fetched when omitted. */
   methods?: StepUpMethod[];
+  /** "sensitive": the grant covers related actions for 5 minutes (KIN-440), and the text says so. */
+  tier?: string;
   onGranted: () => void;
   onCancel: () => void;
   /** Poll interval of a Telegram confirmation (tests shorten it). */
@@ -38,7 +40,7 @@ type TelegramState =
  * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
  * it is open; focus returns to the opener.
  */
-export function StepUpDialog({ scope, action, methods: given, onGranted, onCancel, pollMs = 2000 }: Props) {
+export function StepUpDialog({ scope, action, methods: given, tier, onGranted, onCancel, pollMs = 2000 }: Props) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const [methods, setMethods] = useState<StepUpMethod[] | null>(given ?? null);
@@ -71,6 +73,13 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     };
   }, []);
 
+  // The latest onGranted, read when the grant arrives: an owner that re-renders with a new callback (the shell's prompt,
+  // KIN-442) must not restart the Telegram poll each time.
+  const grantedRef = useRef(onGranted);
+  useEffect(() => {
+    grantedRef.current = onGranted;
+  });
+
   // Waiting for the Telegram answer: poll the challenge until it is decided or expires.
   const waitingId = tg.phase === "waiting" ? tg.id : null;
   useEffect(() => {
@@ -84,7 +93,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
           if (v.status === "granted") {
             ctl.abort(); // stop polling: the grant is single use, report it once
             setTg({ phase: "granted" });
-            onGranted();
+            grantedRef.current();
           } else if (v.status === "denied" || v.status === "expired") setTg({ phase: v.status });
         })
         .catch((e: unknown) => {
@@ -96,7 +105,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       clearInterval(timer);
       ctl.abort();
     };
-  }, [waitingId, pollMs, onGranted]);
+  }, [waitingId, pollMs]);
 
   async function submitPassword(e: FormEvent) {
     e.preventDefault();
@@ -109,7 +118,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     setPasswordError(undefined);
     try {
       await confirmWithPassword(scope, password);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (isApiError(err, "invalid_password")) setPasswordError(t("stepUp.passwordWrong"));
       else if (isApiError(err, "rate_limited")) setError(t("stepUp.rateLimited"));
@@ -129,7 +138,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       const credential = await getAssertion(begin.options);
       const done = await finishPasskeyStepUp(scope, begin.id, credential);
       if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));
       else if (isApiError(err, "passkey_invalid")) setError(t("stepUp.passkeyInvalid"));
@@ -181,7 +190,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
         </Button>
       }
     >
-      <p id={id}>{t("stepUp.intro", { action })}</p>
+      <p id={id}>{t(tier === "sensitive" ? "stepUp.introSensitive" : "stepUp.intro", { action })}</p>
       {error && <p role="alert">{error}</p>}
       {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
       {hasPasskey && (

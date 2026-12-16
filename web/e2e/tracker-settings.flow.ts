@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DEMO_PASSWORD } from "./support/demo";
 import { signIn } from "./support/flow";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-248: the Tracker tab on a real server (playwright.demo.config.ts): a new project starts on the built-in board;
 // its columns are added, reordered and deleted; the source of tasks is switched and switched back; a project with
@@ -19,6 +21,7 @@ async function tracker(page: Page, projectId: string): Promise<Tracker> {
 }
 
 test("a project's tracker: default board, columns, switching the source of tasks", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   const created = await page.request.post("/api/projects", {
     data: { name: "Tracker flow", slug: "tracker-flow" },
@@ -79,6 +82,7 @@ test("a project's tracker: default board, columns, switching the source of tasks
 });
 
 test("active agent tasks prevent the switch and are listed", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   const projects = (await (await page.request.get("/api/projects")).json()) as { id: string; name: string }[];
   const acme = projects.find((p) => p.name === "Acme Payments");

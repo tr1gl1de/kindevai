@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
 import { EmptyPanel, FakeGitHub } from "./support/firstRun";
-import { fetchConfirmed } from "./support/stepUp";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-362: repositories as people have them, in the setup guide and on the project's page. The panel is the real binary; GitHub
 // answers as the real one does (support/firstRun.ts): private and Free, master renamed to main, a renamed repository, an
@@ -39,6 +39,7 @@ for (const lang of ["en", "ru"] as const) {
   };
 
   test(`repositories as they are on GitHub: ${lang}`, async ({ page }) => {
+    await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
     test.setTimeout(180_000);
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key!, value!), ["kindevai.locale", lang]);
     const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
@@ -108,6 +109,7 @@ for (const lang of ["en", "ru"] as const) {
   });
 
   test(`an empty repository in the setup guide: ${lang}`, async ({ page }) => {
+    await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
     test.setTimeout(120_000);
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key!, value!), ["kindevai.locale", lang]);
     const post = (at: string, data?: unknown, method = "POST") => fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);

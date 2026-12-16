@@ -7,6 +7,8 @@ import type { Lang, Theme } from "../support/matrix";
 import { ids, prepare, settle } from "../support/page";
 import { main, shots, translate } from "./guide";
 import { boxOf, drawMarks, frame } from "./marks";
+import { DEMO_PASSWORD } from "../support/demo";
+import { confirmStepUps } from "../support/stepUp";
 
 // KIN-294: the pictures of the documentation site. `make docs-screenshots` writes docs/site/content/assets/screens;
 // `make test-docs-shots` runs the same steps (one theme) and writes nothing. A step whose target is gone fails with
@@ -36,6 +38,7 @@ for (const lang of langs) {
         ctx.setDefaultTimeout(10_000);
         try {
           const page = await ctx.newPage();
+          await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: a guarded step answers the panel's step-up prompt
           await prepare(page, { name: shot.key, viewport: { width: WIDTH, height: HEIGHT }, theme, lang, mobile: false, miniApp: false }, { name: shot.key, ...shot.screen });
           await page.goto(shot.screen.path(ids()));
           await settle(page);

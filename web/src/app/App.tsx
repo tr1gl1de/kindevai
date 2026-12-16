@@ -11,6 +11,7 @@ import { AppShell } from "./AppShell";
 import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
+import { StepUpHost } from "./StepUpHost";
 import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
@@ -108,6 +109,7 @@ export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
       <NotifyProvider>
+        <StepUpHost />
         <ChunkErrorBoundary>
           <Suspense fallback={<Waiting />}>
             <Gate />

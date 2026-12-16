@@ -215,8 +215,9 @@ describe("first password of a passwordless account (KIN-170)", () => {
     await fill(user, screen.getByLabelText("Новый пароль"), "мой первый пароль");
     await fill(user, screen.getByLabelText("Повторите новый пароль"), "мой первый пароль");
     await user.click(screen.getByRole("button", { name: "Сохранить пароль" }));
-    const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent(/Привяжите Telegram/);
+    // KIN-442: no way to confirm, so no prompt: the form says what to do.
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Привяжите Telegram/);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("switches to the current-password form when a password was set meanwhile", async () => {

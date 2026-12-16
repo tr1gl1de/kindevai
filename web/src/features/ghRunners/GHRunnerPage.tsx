@@ -19,8 +19,6 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { Toolbar } from "../../ui/Toolbar";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
 import { canRun, cores, reasonCode } from "./model";
@@ -164,7 +162,6 @@ function Actions({ r }: { r: GHRunner }) {
   const [confirm, setConfirm] = useState<GHRunnerOp | null>(null);
   // KIN-223: the start of a dind runner of a public repository was refused until the Owner accepts the risk.
   const [askPublicDind, setAskPublicDind] = useState(false);
-  const [stepUp, setStepUp] = useState<{ op: GHRunnerOp; publicDind: boolean; scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const label = (o: GHRunnerOp) => t(`ghRunners.action_${o === "force-stop" ? "force_stop" : o}`);
 
@@ -174,9 +171,7 @@ function Actions({ r }: { r: GHRunner }) {
       await op.mutateAsync(publicDind && o === "start" ? { op: "start", confirmPublicDind: true } : o);
       notify(t("ghRunners.queued", { action: label(o), name: r.name }));
     } catch (e) {
-      const su = stepUpRequired(e);
-      if (su) setStepUp({ op: o, publicDind, ...su });
-      else if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
+      if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
       else setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
@@ -245,19 +240,6 @@ function Actions({ r }: { r: GHRunner }) {
             void run("start", true);
           }}
           onCancel={() => setAskPublicDind(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("ghRunners.stepUpAction", { action: label(stepUp.op), name: r.name })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            const { op: o, publicDind } = stepUp;
-            setStepUp(undefined);
-            void run(o, publicDind);
-          }}
         />
       )}
     </section>

@@ -6,7 +6,8 @@ import { promisify } from "node:util";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { DEMO_NOW, pinLiveValues, type Ids } from "../support/demo";
+import { DEMO_NOW, DEMO_PASSWORD, pinLiveValues, type Ids } from "../support/demo";
+import { confirmStepUps } from "../support/stepUp";
 import { telegramTheme, type Lang, type Theme } from "../support/matrix";
 import {
   HERO_SIZE,
@@ -255,6 +256,7 @@ test("the core flow, recorded: task, plan, approval, merge, Telegram message, Mi
   ctx.setDefaultTimeout(15_000);
   const page = await ctx.newPage();
   const video = page.video();
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the L2 approval asks for a step-up
   try {
     await prepare(page, "en");
     await page.goto("/");

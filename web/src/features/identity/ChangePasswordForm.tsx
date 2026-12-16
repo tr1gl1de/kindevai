@@ -10,8 +10,6 @@ import { useFieldErrors, type FieldErrors } from "../../ui/form";
 import { AccountName, newPassword } from "./accountPassword";
 import { keys as identityKeys } from "./api";
 import { useChangePassword } from "./accountsApi";
-import { StepUpDialog } from "./StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "./stepUp";
 
 const fields = ["current", "next", "repeat"] as const;
 type F = (typeof fields)[number];
@@ -34,7 +32,6 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
   const { errors, show, clear, register } = useFieldErrors(fields);
   const [values, setValues] = useState<Record<F, string>>({ current: "", next: "", repeat: "" });
   const [formError, setFormError] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const set = (f: F) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
     clear(f);
@@ -66,9 +63,7 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
       await change.mutateAsync({ currentPassword: firstPassword ? "" : values.current, newPassword: values.next });
       onDone(firstPassword);
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else if (isApiError(err, "password_already_set")) {
+      if (isApiError(err, "password_already_set")) {
         // Set meanwhile from another session: reload the account so the form asks for the current password.
         setFormError(t("account.alreadySet"));
         void qc.invalidateQueries({ queryKey: identityKeys.me });
@@ -124,18 +119,6 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
           </Button>
         </div>
       </form>
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("account.firstAction")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void save();
-          }}
-        />
-      )}
     </>
   );
 }

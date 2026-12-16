@@ -1079,8 +1079,11 @@ that way): regular files only — a symlink is never read — bounded, and an `@
 injections, plus text files beside it (no `scripts/`, nothing executable, no symlink). The machine's
 `~/.claude/CLAUDE.md`, rules and skills load as usual. Codex loads `AGENTS.md` and skills of both by itself (a
 repository `AGENTS.md` that links out of the worktree refuses the run). Codex runs with a `CODEX_HOME` of the attempt's
-own: the machine's `config.toml` without its `projects` table, plus links to the login, sessions and the operator's own
-`AGENTS.md`, skills, rules and prompts. No project is trusted, so Codex does not load the repository's
+own: the machine's `config.toml` without its `projects` table, plus links to the login and the operator's own
+`AGENTS.md`, skills, rules and prompts. Its `sessions` folder is its own too: it holds only the session the run
+continues, copied in when an earlier attempt of the same task ran it on this runner, so other tasks' and the
+operator's own Codex sessions are not in it. When an attempt ends, its session is copied back to `~/.codex/sessions`
+(the task's session store in the strict sandbox). No project is trusted, so Codex does not load the repository's
 `.codex/config.toml`, MCP servers or `.codex/rules`, whichever path, parent or main clone the operator trusted. The repository's hooks, MCP servers (`.mcp.json`), plugins and agents never run. The copies go
 with the attempt.
 

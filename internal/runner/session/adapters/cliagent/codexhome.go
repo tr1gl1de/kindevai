@@ -20,21 +20,29 @@ import (
 // (Codex.Args) stays as a second layer.
 //
 // The rest of the operator's CODEX_HOME is linked, not copied: the login (a token Codex refreshes is written where the
-// operator's CLI reads it), the sessions (resumed by chat turns, read for the usage), their AGENTS.md, skills, rules and
-// prompts, and hooks.json only when the operator opted in to their hooks. The links name the operator's paths; in the
-// strict sandbox the same paths hold the copies of the login files and the task's session store (nsbox), and the
-// worktree is seen at its host path, which no project table names anyway.
+// operator's CLI reads it), their AGENTS.md, skills, rules and prompts, and hooks.json only when the operator opted in
+// to their hooks. The links name the operator's paths; in the strict sandbox the same paths hold the copies of the login
+// files (nsbox), and the worktree is seen at its host path, which no project table names anyway.
+//
+// The sessions are not linked (KIN-455): the operator's sessions directory holds every task's rollouts and the
+// operator's own. The attempt's home has a sessions directory of its own, empty but for a copy of the one session the
+// run resumes — only a session an attempt of the same task ran on this runner (Resume.SeedCodex, from the per-task
+// index of KIN-418). When an attempt ends its own rollout is copied back to where the task's sessions are kept
+// (Resume.Remember: the operator's sessions on the host, the task's store in the sandbox), so the next attempt, a chat
+// turn and the usage reader find it; a chat turn's rollout stays in its state directory and goes with it.
 
 // CodexHomeDir is the attempt's CODEX_HOME in its state directory.
 const CodexHomeDir = "codex-home"
 
-// codexHomeLinks are the entries of the operator's CODEX_HOME linked into the attempt's (those that exist; sessions
-// always).
-var codexHomeLinks = []string{"auth.json", "sessions", "AGENTS.md", "AGENTS.override.md", "skills", "rules", "prompts"}
+// codexHomeLinks are the entries of the operator's CODEX_HOME linked into the attempt's (those that exist).
+var codexHomeLinks = []string{"auth.json", "AGENTS.md", "AGENTS.override.md", "skills", "rules", "prompts"}
 
-// buildCodexHome makes dst the attempt's CODEX_HOME from the operator's (op). Outside the sandbox the operator's
-// sessions directory is created, so that the link never dangles.
-func buildCodexHome(dst, op string, hooks, confined bool) error {
+// codexSessionsDir is the directory below CODEX_HOME Codex keeps its rollouts in.
+const codexSessionsDir = "sessions"
+
+// buildCodexHome makes dst the attempt's CODEX_HOME from the operator's (op), with an empty sessions directory of its
+// own.
+func buildCodexHome(dst, op string, hooks bool) error {
 	b, err := os.ReadFile(filepath.Join(op, domain.MachineCodexConfig)) //nolint:gosec // G304: the operator's own config
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: reading the machine's Codex config.toml: %w", domain.ErrInvalidAgentRequest, err)
@@ -54,17 +62,15 @@ func buildCodexHome(dst, op string, hooks, confined bool) error {
 	if err := os.WriteFile(filepath.Join(dst, domain.MachineCodexConfig), cfg, 0o600); err != nil {
 		return fmt.Errorf("writing the attempt's Codex config: %w", err)
 	}
-	if !confined {
-		if err := os.MkdirAll(filepath.Join(op, "sessions"), 0o700); err != nil {
-			return fmt.Errorf("creating the Codex sessions directory: %w", err)
-		}
+	if err := os.Mkdir(filepath.Join(dst, codexSessionsDir), 0o700); err != nil {
+		return fmt.Errorf("creating the attempt's Codex sessions directory: %w", err)
 	}
 	links := codexHomeLinks
 	if hooks {
 		links = append(append([]string{}, links...), "hooks.json")
 	}
 	for _, n := range links {
-		if _, err := os.Lstat(filepath.Join(op, n)); err != nil && n != "sessions" {
+		if _, err := os.Lstat(filepath.Join(op, n)); err != nil {
 			continue
 		}
 		if err := os.Symlink(filepath.Join(op, n), filepath.Join(dst, n)); err != nil {

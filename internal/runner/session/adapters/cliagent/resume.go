@@ -33,8 +33,12 @@ import (
 // a working directory of its own, so the attempt's transcript is copied (never moved or linked) to the turn's
 // directory, under each name the turn's cwd may be encoded with (its path as given and as resolved). Forget removes
 // those directories once the turn ended, with whatever the turn wrote there, so nothing of a turn stays in the CLI's
-// home. In the store, a copy that would take the task's store over its quota is not made. Codex finds its rollouts by
-// id (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl); a turn that started a fresh Codex session has its rollout removed.
+// home. In the store, a copy that would take the task's store over its quota is not made.
+//
+// Codex finds its rollouts by id (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl) below CODEX_HOME, and every Codex run has
+// a CODEX_HOME of its own whose sessions directory starts empty (KIN-455): SeedCodex copies in the one rollout the run
+// resumes (only a session the task's attempts ran, from where that kind of run keeps it), Remember copies an attempt's
+// own rollout back there once it ended. A chat turn's rollout is never copied back: it goes with its state directory.
 type Resume struct {
 	Store  *SessionStore
 	Agents *Agents
@@ -100,11 +104,15 @@ func readIndex(name string) []indexed {
 }
 
 // Remember records that an attempt of the task ran q.Session in q.Workdir (not for a chat turn: its sessions are
-// removed). Best effort: a session that was not recorded is not resumed.
+// removed) and, for Codex, copies the attempt's rollout from its own CODEX_HOME (in q.Dir) back to where the task's
+// sessions are kept. Best effort: a session that was not recorded is not resumed.
 func (r *Resume) Remember(q app.SessionQuery) {
 	name, ok := r.indexFile(q.Project, q.Task)
 	if !ok || !resumeIDRe.MatchString(q.Session) || !filepath.IsAbs(q.Workdir) {
 		return
+	}
+	if q.Agent == domain.AgentCodex {
+		r.keepCodex(q)
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -175,28 +183,69 @@ func (r *Resume) Resumable(q app.SessionQuery) bool {
 }
 
 // Forget removes what a chat turn left in the CLI's session directory: for Claude the turn's own project directories
-// (the copied transcript and anything the turn wrote), for Codex the rollout of a fresh session (q.Session is the
-// session the turn ran, q.Resumed whether it continued the attempt's).
+// (the copied transcript and anything the turn wrote). A Codex turn wrote only to its own CODEX_HOME, which goes with
+// its state directory.
 func (r *Resume) Forget(q app.SessionQuery) {
+	if q.Agent != domain.AgentClaude {
+		return
+	}
 	base, ok := r.base(q)
 	if !ok {
 		return
 	}
-	switch q.Agent {
-	case domain.AgentClaude:
-		for _, d := range ClaudeProjectDirs(turnDir(q)) {
-			p := filepath.Join(base, d)
-			if fi, err := os.Lstat(p); err == nil && fi.IsDir() {
-				_ = os.RemoveAll(p)
-			}
-		}
-	case domain.AgentCodex:
-		if !q.Resumed && resumeIDRe.MatchString(q.Session) {
-			if p := codexRollout(base, q.Session); p != "" {
-				_ = os.Remove(p)
-			}
+	for _, d := range ClaudeProjectDirs(turnDir(q)) {
+		p := filepath.Join(base, d)
+		if fi, err := os.Lstat(p); err == nil && fi.IsDir() {
+			_ = os.RemoveAll(p)
 		}
 	}
+}
+
+// SeedCodex implements CodexSeeder: the rollout comes from where the task's attempt kept it (the operator's sessions
+// on the host, the task's store in the sandbox), never from anywhere else.
+func (r *Resume) SeedCodex(project, task, session string, confined bool, home string) bool {
+	q := app.SessionQuery{Project: project, Task: task, Agent: domain.AgentCodex, Session: session, Confined: confined}
+	if !resumeIDRe.MatchString(session) || !filepath.IsAbs(home) {
+		return false
+	}
+	if rec, ok := r.lookup(q); !ok || rec.Confined != confined {
+		return false
+	}
+	base, ok := r.base(q)
+	if !ok {
+		return false
+	}
+	src := codexRollout(base, session)
+	if src == "" {
+		return false
+	}
+	rel, err := filepath.Rel(base, src)
+	return err == nil && copyRollout(base, filepath.Join(home, codexSessionsDir), rel, nil) == nil
+}
+
+// keepCodex copies the rollout of the attempt q from its own CODEX_HOME back to where the task's sessions are kept
+// (best effort: a rollout that is not there is not resumed).
+func (r *Resume) keepCodex(q app.SessionQuery) {
+	if !filepath.IsAbs(q.Dir) {
+		return
+	}
+	own := filepath.Join(q.Dir, CodexHomeDir, codexSessionsDir)
+	src := codexRollout(own, q.Session)
+	base, ok := r.base(q)
+	if src == "" || !ok {
+		return
+	}
+	rel, err := filepath.Rel(own, src)
+	if err != nil {
+		return
+	}
+	var room func(int64) bool
+	if q.Confined {
+		room = func(n int64) bool { return r.roomFor(q, n, 1) }
+	} else if os.MkdirAll(base, 0o700) != nil { // the operator's own sessions directory
+		return
+	}
+	_ = copyRollout(own, base, rel, room)
 }
 
 // base is the directory the CLI keeps its sessions in, as the run sees it.
@@ -362,4 +411,57 @@ func codexRollout(base, id string) string {
 		return ""
 	}
 	return walk(base, 0)
+}
+
+// rolloutRelRe is a rollout's path below a sessions directory.
+var rolloutRelRe = regexp.MustCompile(`^[0-9]{4}/[0-9]{2}/[0-9]{2}/rollout-[A-Za-z0-9_-]{1,200}\.jsonl$`)
+
+// copyRollout copies the rollout rel from below src to below dst, replacing what is there. Neither side's symlinks lead
+// out of its directory (os.Root): the agent may write to both (the attempt's home, the task's store). room, when set,
+// says whether a copy of so many bytes fits.
+func copyRollout(src, dst, rel string, room func(int64) bool) (err error) {
+	if !rolloutRelRe.MatchString(filepath.ToSlash(rel)) {
+		return errors.New("not a rollout path")
+	}
+	sr, err := os.OpenRoot(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = sr.Close() }()
+	in, err := sr.OpenFile(rel, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	fi, err := in.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxResumeCopy || room != nil && !room(fi.Size()) {
+		return errors.New("not a rollout to copy")
+	}
+	dr, err := os.OpenRoot(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dr.Close() }()
+	if err := dr.MkdirAll(filepath.Dir(rel), 0o700); err != nil {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(rel), ".copy-"+filepath.Base(rel))
+	_ = dr.Remove(tmp)
+	out, err := dr.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = dr.Remove(tmp)
+		}
+	}()
+	_, err = io.Copy(out, io.LimitReader(in, maxResumeCopy))
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return dr.Rename(tmp, rel)
 }

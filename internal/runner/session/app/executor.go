@@ -534,7 +534,7 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 			r.outbox = cmd.Collect
 		}
 		if err := r.save(x.Journal, func(rec *domain.Record) {
-			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, a.Chat()
+			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.AgentState, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, dir, a.Chat()
 			rec.Resumed, rec.ResumeMissed = a.Resume != "" && !cmd.ResumeMissed, cmd.ResumeMissed
 			if !cmd.RuleFiles.Empty() {
 				rf := cmd.RuleFiles
@@ -616,7 +616,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	if a.ReadOnly() {
 		perms = domain.PermissionsReadOnly // a reviewer only reads, whatever else was asked (KIN-35)
 	}
-	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
+	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
 		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
 		Identity: x.identity(a)}
@@ -667,8 +667,8 @@ func (x *Executor) sessionEnded(r *run, session string) {
 	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
 		return
 	}
-	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Workdir: rec.AgentDir,
-		Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
+	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Dir: rec.AgentState,
+		Workdir: rec.AgentDir, Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
 	switch {
 	case rec.Chat:
 		x.Resumable.Forget(q)

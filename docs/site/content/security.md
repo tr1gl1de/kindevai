@@ -71,6 +71,14 @@ without root:
   Each Codex run therefore gets a `CODEX_HOME` of the attempt's own whose `config.toml` is the machine's without its
   `projects` table, and the worktree is also named untrusted on the command line. A project's `notify`, profiles and
   model providers are not applied by Codex even when it is trusted (tested too).
+- **A Codex run sees only its task's sessions.** The `sessions` folder of the attempt's `CODEX_HOME` is its own, not
+  the machine's `~/.codex/sessions` (which holds every task's sessions and the operator's own). It holds only the
+  session the run continues, copied in when an earlier attempt of the same task ran it on this runner; another task's
+  session cannot be continued there. When an attempt ends, the runner copies its session (only that file, never a
+  symlink) back to `~/.codex/sessions`, or to the task's session store in the strict sandbox, so the next attempt and
+  a chat can continue it. A chat's own session is not kept. In the strict sandbox the agent's HOME shows the task's
+  store and nothing of the host's. Outside the strict sandbox Codex's own sandbox can still read files of the runner's
+  user, `~/.codex` included: only the strict sandbox hides them.
 - **What is tested, and how.** A hostile repository (settings with `allow`, hooks, `env`, MCP servers,
   `bypassPermissions`, extra directories, `apiKeyHelper` and plugins; `.mcp.json`; agents with MCP servers; skills with
   tool grants, hooks, scripts and shell injections; `CLAUDE.md`, rules and `AGENTS.md` linked out of the worktree; a

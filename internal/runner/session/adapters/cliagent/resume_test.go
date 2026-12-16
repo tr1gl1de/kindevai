@@ -159,8 +159,8 @@ func TestResumeCopyKeepsTheStoreWithinItsQuota(t *testing.T) {
 	}
 }
 
-// KIN-418 AC: Codex finds a recorded rollout by id in the dated directories, in CODEX_HOME when the operator set one; a
-// turn's own fresh rollout is removed when it ends, the attempt's never.
+// KIN-418 AC: Codex finds a recorded rollout by id in the dated directories, in CODEX_HOME when the operator set one;
+// the attempt's rollout stays when a turn ends (a turn's own rollout is in its own CODEX_HOME, KIN-455).
 func TestCodexSessionIsFoundByID(t *testing.T) {
 	t.Parallel()
 	f := newResumeFixture(t)
@@ -178,12 +178,6 @@ func TestCodexSessionIsFoundByID(t *testing.T) {
 	f.r.Forget(q)
 	if !regularFile(rollout) {
 		t.Fatal("the attempt's rollout was removed")
-	}
-	fresh := filepath.Join(f.codex, "sessions/2026/12/16/rollout-2026-12-16T10-00-00-0199c-d4.jsonl")
-	write(t, fresh, "{}\n")
-	f.r.Forget(app.SessionQuery{Project: "P1", Task: "T1", Agent: domain.AgentCodex, Session: "0199c-d4", Dir: t.TempDir()})
-	if regularFile(fresh) {
-		t.Fatal("the turn's fresh rollout stayed")
 	}
 }
 

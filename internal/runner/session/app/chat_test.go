@@ -280,7 +280,7 @@ func TestTokenBudgetNeverBlocksTheFollower(t *testing.T) {
 	}
 }
 
-// KIN-418: an attempt's session is remembered for the task's chat turns (with the directory it ran in); a chat turn's
+// KIN-418: an attempt's session is remembered for the task's chat turns (with the directories it ran in); a chat turn's
 // session is not, and what the turn left in the CLI's session directory is removed when it ends.
 func TestSessionsAreRememberedAndChatLeftoversForgotten(t *testing.T) {
 	t.Parallel()
@@ -294,8 +294,12 @@ func TestSessionsAreRememberedAndChatLeftoversForgotten(t *testing.T) {
 	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
 	remembered, forgot := s.state()
 	if len(remembered) != 1 || len(forgot) != 0 || remembered[0].Session != "sess-1" || remembered[0].Task != "T1" ||
-		remembered[0].Workdir != "/work/S1-1/work" {
+		remembered[0].Workdir != "/work/S1-1/work" || remembered[0].Dir != "/work/S1-1" {
 		t.Fatalf("remembered %+v forgot %+v", remembered, forgot)
+	}
+	// KIN-455: the run knows its task (a Codex run gets only its task's session) and where its state directory is.
+	if p := ag.prepared[0]; p.Project != "P1" || p.Task != "T1" {
+		t.Fatalf("prepared %+v", p)
 	}
 	a := chatAssignment(domain.AgentClaude)
 	a.Step, a.Resume = "TURN1", "sess-1"

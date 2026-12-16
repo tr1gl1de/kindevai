@@ -361,7 +361,10 @@ type Record struct {
 	// The CLI run's session (KIN-418): AgentDir is its working directory; Chat marks a chat turn (its session is not
 	// remembered for later turns and what it left in the CLI's session directory goes at its end); Resumed: it continues
 	// a session; ResumeMissed: the session to resume was not found, the CLI runs a fresh one (for the report).
-	AgentDir     string `json:"agentDir,omitempty"`
+	AgentDir string `json:"agentDir,omitempty"`
+	// AgentState is the attempt's state directory, where a CLI with a home of its own per run (Codex, KIN-455) left
+	// its session.
+	AgentState   string `json:"agentState,omitempty"`
 	Chat         bool   `json:"chat,omitempty"`
 	Resumed      bool   `json:"resumed,omitempty"`
 	ResumeMissed bool   `json:"resumeMissed,omitempty"`

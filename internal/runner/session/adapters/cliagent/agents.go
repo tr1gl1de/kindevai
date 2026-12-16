@@ -30,6 +30,16 @@ type Agents struct {
 	// Usage receives the CLI limit windows seen in an attempt's output (KIN-141), apart from its events: observing
 	// them never changes the attempt. Nil: not observed.
 	Usage func(limits.Snapshot)
+	// Sessions copies the Codex session a run resumes into the attempt's own CODEX_HOME (KIN-455, *Resume); nil: a
+	// Codex run resumes nothing.
+	Sessions CodexSeeder
+}
+
+// CodexSeeder copies a session of the task's attempts into an attempt's CODEX_HOME.
+type CodexSeeder interface {
+	// SeedCodex copies the rollout of session into home's sessions directory when an attempt of project/task ran it
+	// on this runner (in the same kind of run: confined or not); false when there is none to copy.
+	SeedCodex(project, task, session string, confined bool, home string) bool
 }
 
 var _ app.Agents = (*Agents)(nil)
@@ -76,6 +86,10 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	c, err := a.Command(req, p)
 	if err != nil {
 		return app.AgentCommand{}, err
+	}
+	if req.CodexHome != "" && req.Resume != "" && g.Sessions != nil {
+		// KIN-455: only the session it resumes, and only one of the task's own; none found, Codex cannot resume it.
+		g.Sessions.SeedCodex(req.Project, req.Task, req.Resume, req.Confined, req.CodexHome)
 	}
 	if err := makeThoughtsPipe(dir); err != nil {
 		return app.AgentCommand{}, err

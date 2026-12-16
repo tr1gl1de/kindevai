@@ -603,8 +603,10 @@ func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents,
 	exits *egress.ExitCheck, requireStrict bool) {
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
-	x.Sessions = store                                                                                                          // KIN-239: a finished task's sessions go when the Control Plane says so
-	x.Resumable = &cliagent.Resume{Store: store, Agents: agents, Index: filepath.Join(resolved(d.Path()), "cli-session-index")} // KIN-418: a chat turn resumes its task's session
+	x.Sessions = store // KIN-239: a finished task's sessions go when the Control Plane says so
+	resume := &cliagent.Resume{Store: store, Agents: agents, Index: filepath.Join(resolved(d.Path()), "cli-session-index")}
+	x.Resumable = resume     // KIN-418: a chat turn resumes its task's session
+	agents.Sessions = resume // KIN-455: a Codex run gets only the session it resumes, one of its task's
 	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict, exits: exits}
 	x.Address = exits
 }

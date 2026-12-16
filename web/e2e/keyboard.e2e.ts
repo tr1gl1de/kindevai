@@ -42,7 +42,10 @@ const stop = (page: Page) =>
       name: (el.getAttribute("aria-label") || by || label || el.textContent || el.title).trim(),
       // On itself, or where it is drawn instead: the whole row of a list (::after), a tree item's row (its first child), the
       // button next to a hidden file field.
-      focusShown: shows(el) || shows(el, "::after") || [el.firstElementChild, el.nextElementSibling].some((near) => !!near && shows(near)),
+      // KIN-430: a field in a frame that draws the ring for it (ui/Composer: the frame's outline at :focus-within).
+      focusShown: shows(el) || shows(el, "::after") || [el.firstElementChild, el.nextElementSibling].some((near) => !!near && shows(near)) ||
+        (!!el.parentElement && el.parentElement.matches(":focus-within") && getComputedStyle(el.parentElement).outlineStyle !== "none" &&
+          parseFloat(getComputedStyle(el.parentElement).outlineWidth) >= 1),
       inView: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
       covered: related ? "" : top ? `${top.tagName.toLowerCase()}.${top.className}` : "nothing",
     };

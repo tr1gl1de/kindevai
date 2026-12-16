@@ -18,7 +18,9 @@ import (
 // Handler serves the agent router API.
 type Handler struct {
 	Service *app.Service
-	Logger  *slog.Logger
+	// StepUp guards turning a CLI on and binding changes (KIN-452); nil: they are refused.
+	StepUp StepUpFunc
+	Logger *slog.Logger
 }
 
 // ChoiceJSON is a CLI with its model ("" = the CLI's default).
@@ -232,11 +234,24 @@ func (h *Handler) setGlobalSwitch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.SetGlobalSwitch(r.Context(), p, r.PathValue("agent"), on); err != nil {
-		h.fail(w, err)
+	agent := r.PathValue("agent")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.SetGlobalSwitch(r.Context(), p, agent, on); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+	if !on { // turning off only narrows
+		set(w, r)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	off, err := h.Service.CheckGlobalSwitch(r.Context(), p, agent)
+	if err == nil && !off { // already on: nothing to lift
+		set(w, r)
+		return
+	}
+	h.confirm(w, r, err, ResumeScope(agent), set)
 }
 
 // projectManager returns the caller if it may manage the project's agents (before the body is read).
@@ -261,11 +276,19 @@ func (h *Handler) setProjectSwitch(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.SetProjectSwitch(r.Context(), p, r.PathValue("id"), r.PathValue("agent"), on); err != nil {
-		h.fail(w, err)
+	id, agent := r.PathValue("id"), r.PathValue("agent")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.SetProjectSwitch(r.Context(), p, id, agent, on); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+	if !on { // turning off only narrows
+		set(w, r)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	h.confirm(w, r, h.Service.CheckProjectSwitch(r.Context(), p, id, agent, on), SwitchScope(id, agent), set)
 }
 
 func (h *Handler) emergencyStop(w http.ResponseWriter, r *http.Request) {
@@ -320,11 +343,14 @@ func (h *Handler) setGlobalBinding(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.SetGlobalBinding(r.Context(), p, b); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	h.confirm(w, r, h.Service.CheckBinding(r.Context(), p, app.GlobalScope, b), BindingScope(app.GlobalScope, string(b.Role)),
+		func(w http.ResponseWriter, r *http.Request) {
+			if err := h.Service.SetGlobalBinding(r.Context(), p, b); err != nil {
+				h.fail(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 }
 
 func (h *Handler) setProjectBinding(w http.ResponseWriter, r *http.Request) {
@@ -336,11 +362,15 @@ func (h *Handler) setProjectBinding(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.SetProjectBinding(r.Context(), p, r.PathValue("id"), b); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	id := r.PathValue("id")
+	h.confirm(w, r, h.Service.CheckBinding(r.Context(), p, id, b), BindingScope(id, string(b.Role)),
+		func(w http.ResponseWriter, r *http.Request) {
+			if err := h.Service.SetProjectBinding(r.Context(), p, id, b); err != nil {
+				h.fail(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 }
 
 func (h *Handler) resetGlobalBinding(w http.ResponseWriter, r *http.Request) {
@@ -348,11 +378,15 @@ func (h *Handler) resetGlobalBinding(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.ResetGlobalBinding(r.Context(), p, domain.Role(r.PathValue("role"))); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	role := domain.Role(r.PathValue("role"))
+	h.confirm(w, r, h.Service.CheckResetBinding(r.Context(), p, app.GlobalScope, role), BindingScope(app.GlobalScope, string(role)),
+		func(w http.ResponseWriter, r *http.Request) {
+			if err := h.Service.ResetGlobalBinding(r.Context(), p, role); err != nil {
+				h.fail(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 }
 
 func (h *Handler) resetProjectBinding(w http.ResponseWriter, r *http.Request) {
@@ -360,9 +394,13 @@ func (h *Handler) resetProjectBinding(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.ResetProjectBinding(r.Context(), p, r.PathValue("id"), domain.Role(r.PathValue("role"))); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	id, role := r.PathValue("id"), domain.Role(r.PathValue("role"))
+	h.confirm(w, r, h.Service.CheckResetBinding(r.Context(), p, id, role), BindingScope(id, string(role)),
+		func(w http.ResponseWriter, r *http.Request) {
+			if err := h.Service.ResetProjectBinding(r.Context(), p, id, role); err != nil {
+				h.fail(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
 }

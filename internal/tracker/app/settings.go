@@ -223,6 +223,24 @@ func (s *Service) UseYouTrack(ctx context.Context, a projects.Actor, projectID s
 	})
 }
 
+// CheckUseYouTrack answers UseYouTrack's refusals (not allowed, active agent tasks) without switching the tracker
+// (KIN-452: linking a project asks for a step-up only after them).
+func (s *Service) CheckUseYouTrack(ctx context.Context, a projects.Actor, projectID string) error {
+	return s.inTx(ctx, func(ctx context.Context) error {
+		p, err := s.open(ctx, a, projectID)
+		if err != nil {
+			return err
+		}
+		if !p.access.CanManageTracker() {
+			return domain.ErrForbidden
+		}
+		if p.settings.Provider == domain.ProviderYouTrack {
+			return nil
+		}
+		return s.checkNoActiveTasks(ctx, projectID)
+	})
+}
+
 func (s *Service) checkNoActiveTasks(ctx context.Context, projectID string) error {
 	if s.Workflow == nil {
 		return domain.ErrWorkflowUnavailable

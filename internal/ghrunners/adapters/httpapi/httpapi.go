@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
 
@@ -627,13 +628,28 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	v, err := h.Service.SetPolicy(r.Context(), p, r.PathValue("id"), req.Policy, app.Budget(req.Budget))
-	if err != nil {
-		h.fail(w, err)
-		return
+	id := r.PathValue("id")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SetPolicy(r.Context(), p, id, req.Policy, app.Budget(req.Budget))
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
 	}
-	httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	weakens, err := h.Service.CheckPolicy(r.Context(), p, id, req.Policy, app.Budget(req.Budget)) // KIN-452
+	switch {
+	case err != nil:
+		h.fail(w, err)
+	case !weakens: // tightening or capacity only
+		set(w, r)
+	default:
+		h.guard(func(*http.Request) string { return PolicyScope(id) }, http.HandlerFunc(set)).ServeHTTP(w, r)
+	}
 }
+
+// PolicyScope is the step-up scope of a resource policy that weakens node id's protection (KIN-452).
+func PolicyScope(id string) string { return "ghrunners_policy:" + stepupscope.Target(id) }
 
 // BudgetView is a node's CI capacity, what its runners are given and what is left (negative: oversubscribed).
 type BudgetView struct {
@@ -752,12 +768,33 @@ func (h *Handler) setCriticalApps(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	if err := h.Service.SetCriticalApps(r.Context(), p, r.PathValue("id"), req.CriticalApps); err != nil {
+	id := r.PathValue("id")
+	set := func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.SetCriticalApps(r.Context(), p, id, req.CriticalApps); err != nil {
+			h.fail(w, err)
+			return
+		}
+		h.writeModes(w, r, p)
+	}
+	if req.CriticalApps { // marking protects the machine: never asks
+		set(w, r)
+		return
+	}
+	marked, err := h.Service.CheckCriticalApps(r.Context(), p, id) // KIN-452: refusals before the step-up
+	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	h.writeModes(w, r, p)
+	if !marked { // nothing to clear
+		set(w, r)
+		return
+	}
+	h.guard(func(*http.Request) string { return CriticalAppsScope(id) }, http.HandlerFunc(set)).ServeHTTP(w, r)
 }
+
+// CriticalAppsScope is the step-up scope of clearing the "critical applications" mark of node id (KIN-452): without
+// the mark host-socket runners may be deployed next to the machine's other applications.
+func CriticalAppsScope(id string) string { return "ghrunners_critical_apps:" + stepupscope.Target(id) }
 
 // ScheduleView is a node's schedule (null: always on) and its policy after a host boot (KIN-216).
 type ScheduleView struct {

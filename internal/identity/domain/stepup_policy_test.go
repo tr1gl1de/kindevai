@@ -172,3 +172,44 @@ func TestApprovalGrantReuseByRisk(t *testing.T) {
 		}
 	}
 }
+
+// KIN-452: the remaining security settings. Policy-like settings (which CLI runs, when YouTrack starts agents) are
+// sensitive in the autonomy family; anything that grants access, secrets or trust is dangerous and single use.
+func TestStepUpRegistryRemainingSettings(t *testing.T) {
+	t.Parallel()
+	for action, want := range map[string]struct {
+		tier   domain.StepUpTier
+		family string
+	}{
+		"network_profile":         {domain.TierDangerous, "network_profile"},
+		"network_profile_delete":  {domain.TierDangerous, "network_profile_delete"},
+		"network_assignment":      {domain.TierDangerous, "network_assignment"},
+		"invitation_create":       {domain.TierDangerous, "invitation_create"},
+		"invitation_revoke":       {domain.TierDangerous, "invitation_revoke"},
+		"youtrack_bind":           {domain.TierDangerous, "youtrack_bind"},
+		"youtrack_user_link":      {domain.TierDangerous, "youtrack_user_link"},
+		"youtrack_user_unlink":    {domain.TierDangerous, "youtrack_user_unlink"},
+		"board_access":            {domain.TierDangerous, "board_access"},
+		"ghrunners_critical_apps": {domain.TierDangerous, "ghrunners_critical_apps"},
+		"maintenance":             {domain.TierDangerous, "maintenance"},
+		"telegram":                {domain.TierDangerous, "telegram"},
+		"agent_switch":            {domain.TierSensitive, "autonomy"},
+		"agent_resume":            {domain.TierDangerous, "agent_resume"},
+		"ghrunners_policy":        {domain.TierSensitive, "autonomy"},
+		"agent_binding":           {domain.TierSensitive, "autonomy"},
+		"youtrack_trigger":        {domain.TierSensitive, "autonomy"},
+		"youtrack_autoplan":       {domain.TierSensitive, "autonomy"},
+		"youtrack_states":         {domain.TierSensitive, "autonomy"},
+	} {
+		tier, ok := domain.StepUpActionTier(action)
+		if !ok || tier != want.tier {
+			t.Errorf("%s tier = %q (registered %v), want %q", action, tier, ok, want.tier)
+		}
+		if got := domain.StepUpScope(action + ":x").Family(); got != want.family {
+			t.Errorf("%s family = %q, want %q", action, got, want.family)
+		}
+	}
+	if _, ok := domain.StepUpActionTier("emergency_stop"); ok {
+		t.Error("the emergency stop is a safety brake: it must never have a step-up scope")
+	}
+}

@@ -192,6 +192,20 @@ policies and merging without CI are *sensitive*: one confirmation covers further
 session for 5 minutes. An L3 approval is dangerous and bound to that approval and plan hash, so a replanned or another
 L3 plan always asks again. Rejecting a plan, and approving one at L0/L1, needs no confirmation.
 
+KIN-452 adds the remaining security settings, asking only when a change loosens something:
+- *Dangerous:* creating, changing or deleting a network profile and changing which profile applies; creating and
+  revoking an invitation; linking a project to a YouTrack project, linking or unlinking a YouTrack login, showing a
+  YouTrack board to all project members; clearing a machine's "critical applications" mark; switching maintenance
+  mode off; unlinking Telegram from your account; turning an AI CLI on again for all projects (this is how an
+  emergency stop is lifted).
+- *Sensitive* (the autonomy family, so one confirmation also covers the risk policy and autonomy): turning an AI CLI
+  on in a project, changing or resetting a role's CLI binding, a machine's resource policy that weakens its
+  protection (a suspend or critical threshold raised or turned off), and a project's YouTrack trigger tag, automatic
+  planning (when turned on) and state map.
+- *Never asked:* the emergency stop (a safety brake), turning a CLI off, switching maintenance mode on, closing a
+  board, turning automatic planning off, unlinking a project from YouTrack, a stricter resource policy, and capacity
+  settings (the YouTrack poll interval, a runner's parallel steps).
+
 `cmd/ai-platform/stepup_routes_test.go` lists every state-changing route as guarded or not. A new route fails the
 tests until it is classified.
 

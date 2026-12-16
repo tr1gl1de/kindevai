@@ -20,6 +20,8 @@ type InvitationsHandler struct {
 	Logger  *slog.Logger
 	// Telegram validates initData sent when the invitation is accepted in the Mini App (optional).
 	Telegram *app.TelegramService
+	// StepUp guards creating and revoking invitations (KIN-451/452); nil: both are refused.
+	StepUp *StepUpHandler
 }
 
 // InvitationView is an invitation as listed for the Owner (never the token or its hash).
@@ -142,13 +144,29 @@ func (h *InvitationsHandler) create(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	v, token, err := h.Service.Create(r.Context(), p, in.ProjectID, in.Role, in.TTLHours)
-	if err != nil {
-		h.fail(w, err)
-		return
+	h.confirm(w, r, h.Service.CheckCreate(r.Context(), p, in.ProjectID, in.Role, in.TTLHours), InvitationCreateScope(in.ProjectID),
+		func(w http.ResponseWriter, r *http.Request) {
+			v, token, err := h.Service.Create(r.Context(), p, in.ProjectID, in.Role, in.TTLHours)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			httpx.WriteJSON(w, http.StatusCreated, CreateInvitationResult{Invitation: invitationView(v), Token: token})
+		})
+}
+
+// confirm runs next after a fresh step-up for scope once check (the use case's own refusals) lets the request
+// through, so a refusal never asks for or uses up a grant; without a step-up handler it refuses (fail closed).
+func (h *InvitationsHandler) confirm(w http.ResponseWriter, r *http.Request, check error, scope string, next http.HandlerFunc) {
+	switch {
+	case check != nil:
+		h.fail(w, check)
+	case h.StepUp == nil:
+		writeStepUpUnavailable(w)
+	default:
+		h.StepUp.RequireStepUp(func(*http.Request) string { return scope }, next).ServeHTTP(w, r)
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusCreated, CreateInvitationResult{Invitation: invitationView(v), Token: token})
 }
 
 func (h *InvitationsHandler) revoke(w http.ResponseWriter, r *http.Request) {
@@ -156,11 +174,14 @@ func (h *InvitationsHandler) revoke(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.Revoke(r.Context(), p, r.PathValue("id")); err != nil {
-		h.fail(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
+	id := r.PathValue("id")
+	h.confirm(w, r, h.Service.CheckRevoke(r.Context(), p, id), InvitationRevokeScope(id), func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.Revoke(r.Context(), p, id); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 }
 
 func (h *InvitationsHandler) limited(w http.ResponseWriter, r *http.Request) bool {

@@ -76,9 +76,12 @@ type env struct {
 	asked  atomic.Int64 // step-ups the handlers asked for (a refusal before the step-up asks for none)
 }
 
-// guardedActions are the step-up actions of KIN-441 that the default fake confirms.
+// guardedActions are the step-up actions of KIN-441 and KIN-452 that the default fake confirms.
 var guardedActions = map[string]bool{"integration_secret": true, "integration_remove": true, "repository_remove": true,
-	"repository_add": true, "repository_update": true}
+	"repository_add": true, "repository_update": true,
+	// KIN-452: the YouTrack settings.
+	"youtrack_bind": true, "youtrack_trigger": true, "youtrack_autoplan": true, "youtrack_states": true,
+	"youtrack_user_link": true, "youtrack_user_unlink": true, "board_access": true}
 
 // stepUp is the default fake step-up of the test env.
 func (e *env) stepUp(scope func(*http.Request) string, next http.Handler) http.Handler {

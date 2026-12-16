@@ -102,6 +102,8 @@ type Trackers interface {
 	UsesYouTrack(ctx context.Context, projectID string) (bool, error)
 	// UseYouTrack makes YouTrack the project's tracker; domain.ErrActiveTasks while agent tasks are active.
 	UseYouTrack(ctx context.Context, actor auth.Principal, projectID string) error
+	// CheckUseYouTrack answers UseYouTrack's refusals without switching (KIN-452: they come before the step-up).
+	CheckUseYouTrack(ctx context.Context, actor auth.Principal, projectID string) error
 }
 
 // YouTrackProbe tests a YouTrack connection. It reports failures as a result with a stable code and a short
@@ -527,6 +529,69 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 		return ProjectIntegrations{}, err
 	}
 	return s.projectIntegrations(ctx, p)
+}
+
+// BindLoosening is what a BindYouTrackProject request would loosen (KIN-452): BindNew links the project to a
+// (different) YouTrack project, whose issues then start agents; BindOpensBoard only shows the board to the project's
+// members; BindNothing unlinks, keeps or narrows.
+type BindLoosening int
+
+const (
+	BindNothing BindLoosening = iota
+	BindNew
+	BindOpensBoard
+)
+
+// CheckBindYouTrackProject answers BindYouTrackProject's own refusals (not the Owner, unknown project, invalid short
+// name or access, a YouTrack project that is unknown or still being listed) without changing anything, and says what
+// the request would loosen, so the HTTP layer asks for the matching step-up only after them (KIN-452).
+func (s *Service) CheckBindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName, access string) (BindLoosening, error) {
+	acc, err := domain.NewBoardAccess(access)
+	if err != nil {
+		return BindNothing, err
+	}
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return BindNothing, err
+	}
+	if shortName == "" {
+		return BindNothing, nil
+	}
+	sn, err := domain.NewShortName(shortName)
+	if err != nil {
+		return BindNothing, err
+	}
+	old, err := s.Store.ProjectYouTrack(ctx, p.ID)
+	if err != nil {
+		return BindNothing, fmt.Errorf("loading youtrack binding: %w", err)
+	}
+	if old != sn {
+		switch link, err := s.youtrackLink(ctx, sn); {
+		case err != nil:
+			return BindNothing, err
+		case link == domain.LinkMissing:
+			return BindNothing, domain.ErrYouTrackProjectUnknown
+		case link == domain.LinkPending:
+			return BindNothing, domain.ErrYouTrackProjectsPending
+		}
+		if s.Trackers != nil {
+			if err := s.Trackers.CheckUseYouTrack(ctx, actor, p.ID); err != nil {
+				return BindNothing, err
+			}
+		}
+		return BindNew, nil
+	}
+	if access == "" || acc != domain.BoardForMembers {
+		return BindNothing, nil
+	}
+	cur, err := s.Store.BoardAccess(ctx, p.ID)
+	if err != nil {
+		return BindNothing, err
+	}
+	if cur == domain.BoardForMembers {
+		return BindNothing, nil
+	}
+	return BindOpensBoard, nil
 }
 
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack

@@ -322,6 +322,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	ghr := wireGHRunners(inst, msg, audit, integ, hub, channel, gateway, stepUp.HTTP.RequireStepUp, logger) // KIN-214
 	modules = append(modules, term.HTTP, gateway, prov, ghr.HTTP)
+	wireSettingsStepUp(modules, stepUp.HTTP) // KIN-452 the remaining security settings
+
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first

@@ -24,6 +24,13 @@ func (f *trackers) UsesYouTrack(_ context.Context, projectID string) (bool, erro
 	return !f.local[projectID], nil
 }
 
+func (f *trackers) CheckUseYouTrack(context.Context, auth.Principal, string) error {
+	if f.active {
+		return domain.ErrActiveTasks
+	}
+	return nil
+}
+
 func (f *trackers) UseYouTrack(_ context.Context, _ auth.Principal, projectID string) error {
 	if f.active {
 		return domain.ErrActiveTasks

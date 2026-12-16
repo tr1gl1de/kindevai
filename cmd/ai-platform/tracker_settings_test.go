@@ -83,6 +83,9 @@ func TestNewProjectUsesTheBuiltInBoardUntilYouTrackIsLinked(t *testing.T) {
 		t.Fatalf("link with an active task = %q", refused.Error)
 	}
 	do("POST", "/api/tasks/"+created.Task.ID+"/cancel", `{"reason":"not needed"}`, 200, nil)
+	// KIN-452: the active task above was refused before the step-up; linking itself needs one.
+	do("PUT", path+"/integrations/youtrack", `{"shortName":"WEB"}`, 403, nil)
+	do("POST", "/api/auth/step-up", `{"method":"password","scope":"youtrack_bind:`+p.ID+`","password":"correct horse battery"}`, 200, nil)
 	do("PUT", path+"/integrations/youtrack", `{"shortName":"WEB"}`, 200, nil)
 	do("GET", path+"/tracker", "", 200, &s)
 	if s.Provider != "youtrack" {

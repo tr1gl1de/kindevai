@@ -525,6 +525,10 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 		if err := r.save(x.Journal, func(rec *domain.Record) {
 			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, a.Chat()
 			rec.Resumed, rec.ResumeMissed = a.Resume != "" && !cmd.ResumeMissed, cmd.ResumeMissed
+			if !cmd.RuleFiles.Empty() {
+				rf := cmd.RuleFiles
+				rec.RuleFiles = &rf
+			}
 			if r.outbox != "" {
 				rec.OutputsToken = a.OutputsToken.Reveal()
 			}
@@ -828,6 +832,9 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	rep := &protocol.AgentReport{Session: r.ident(res.Session, 128), Model: r.ident(res.Model, 128),
 		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs),
 		ResumeMissed: r.record().ResumeMissed}
+	if rf := r.record().RuleFiles; rf != nil {
+		rep.Rules, rep.RulesMore = ruleFilesReport(*rf)
+	}
 	if res.Failure == nil {
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
@@ -844,6 +851,22 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 		body.ResetsAt = f.ResetsAt.UnixMilli()
 	}
 	return protocol.EventFailed, body
+}
+
+// ruleFilesReport is the report's list of rule files (KIN-437), bounded again: the journal is the runner's own, but
+// the protocol's limits are checked where they are sent.
+func ruleFilesReport(rf domain.RuleFiles) ([]protocol.RuleFile, int) {
+	var out []protocol.RuleFile
+	more := rf.More
+	for _, f := range rf.Files {
+		if len(out) == protocol.MaxRuleFiles {
+			more++
+			continue
+		}
+		out = append(out, protocol.RuleFile{Source: string(f.Source), Kind: f.Kind,
+			Path: domain.Truncate(f.Path, protocol.MaxRuleFilePath), SHA256: f.SHA256})
+	}
+	return out, more
 }
 
 // fitResult cuts the final answer until the execution.completed body fits the channel's limit (escaped control

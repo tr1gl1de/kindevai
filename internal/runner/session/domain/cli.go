@@ -71,6 +71,17 @@ type AgentRequest struct {
 	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo, the machine's settings in the CLI's HOME).
 	Repo  RepoRules
 	Rules AgentRules
+	// What the CLI loads besides its own user settings (KIN-437), set by the adapter: Ext are the operator's hooks and
+	// MCP servers the run may use (the runner's opt-in cut by the floor, AgentExtensions.For); MCPConfig is Claude's
+	// file of the operator's MCP servers ("" none) and CodexMCPServers the machine's Codex servers to switch off when
+	// Ext.MCP is off. RepoMemory loads the repository's CLAUDE.md and .claude/rules into Claude (an added directory:
+	// its settings stay unread); SkillsPlugin is the directory of the repository's skills, sanitised, as a Claude
+	// plugin ("" none).
+	Ext             AgentExtensions
+	MCPConfig       string
+	CodexMCPServers []string
+	RepoMemory      bool
+	SkillsPlugin    string
 }
 
 var (

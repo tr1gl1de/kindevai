@@ -65,6 +65,16 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err := writePrompt(req.PromptFile, prompt); err != nil {
 		return app.AgentCommand{}, err
 	}
+	if req.Agent == domain.AgentClaude { // the repository's skills, sanitised, outside the worktree (KIN-437)
+		plugin := filepath.Join(dir, SkillsPluginDir)
+		ok, err := BuildSkillsPlugin(req.Workdir, plugin)
+		if err != nil {
+			return app.AgentCommand{}, err
+		}
+		if ok {
+			req.SkillsPlugin = plugin
+		}
+	}
 	c, err := a.Command(req, p)
 	if err != nil {
 		return app.AgentCommand{}, err
@@ -73,7 +83,7 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)

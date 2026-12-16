@@ -102,11 +102,32 @@ type AttemptView struct {
 	Model      string     `json:"model,omitempty"`
 	CLIVersion string     `json:"cliVersion,omitempty"`
 	Usage      *UsageView `json:"usage,omitempty"`
+	// Rules are the files the CLI loaded as rules (KIN-437): the repository's and the runner machine's, by path and
+	// hash, never their content; RulesMore counts those left out.
+	Rules     []RuleFileView `json:"rules,omitempty"`
+	RulesMore int            `json:"rulesMore,omitempty"`
 	// The review loop (KIN-35): the attempt's role and fix round, and an implementer's test evidence status
 	// (passed, failed, missing, not_configured).
 	Role       string `json:"role,omitempty"`
 	Round      int    `json:"round"`
 	TestStatus string `json:"testStatus,omitempty"`
+}
+
+// RuleFileView is a rule file of an attempt (KIN-437): source repository | machine, kind memory | rule | skill |
+// settings | mcp.
+type RuleFileView struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+func ruleFilesView(fs []domain.RuleFile) []RuleFileView {
+	var out []RuleFileView
+	for _, f := range fs {
+		out = append(out, RuleFileView(f))
+	}
+	return out
 }
 
 // ReviewLoopView is a step's implementation and review loop (KIN-35): its phase, fix round, the runner holding its
@@ -723,7 +744,8 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 				State: string(a.State), Error: a.Error, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
 				WorkStartedAt: a.WorkStart, WorkEndedAt: a.WorkEnd, WorkStatus: string(st), WorkMs: d.Milliseconds(),
 				Session: a.Report.Session, Model: a.Report.Model, CLIVersion: a.Report.Version, Usage: usageView(a.Report.Usage),
-				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus()})
+				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus(), Rules: ruleFilesView(a.Report.Rules),
+				RulesMore: a.Report.RulesMore})
 			total.Add(a.Report.Usage)
 		}
 		v.Steps = append(v.Steps, sv)

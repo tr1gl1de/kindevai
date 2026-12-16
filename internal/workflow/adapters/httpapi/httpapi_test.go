@@ -215,7 +215,8 @@ func TestTaskTimeEventsAndRetryAPI(t *testing.T) {
 			}
 		}
 		if err := svc.RecordAgentReport(ctx, s.ID, "r1", s.Fence, domain.AgentReport{Session: "sess-" + strconv.Itoa(i),
-			Version: "2.1.0", Usage: domain.AgentUsage{InputTokens: 100, OutputTokens: 10, CostUSD: 0.25, Turns: 2}}); err != nil {
+			Version: "2.1.0", Usage: domain.AgentUsage{InputTokens: 100, OutputTokens: 10, CostUSD: 0.25, Turns: 2},
+			Rules: []domain.RuleFile{{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md"}}, RulesMore: 1}); err != nil {
 			t.Fatal(err)
 		}
 		if err := svc.FailStepAt(ctx, s.ID, "r1", s.Fence, "exit 1", at.Add(1500*time.Millisecond)); err != nil {
@@ -231,6 +232,11 @@ func TestTaskTimeEventsAndRetryAPI(t *testing.T) {
 	}
 	if a.Session != "sess-1" || a.CLIVersion != "2.1.0" || a.Usage == nil || a.Usage.InputTokens != 100 || a.Usage.Turns != 2 {
 		t.Fatalf("attempt usage %+v %+v", a, a.Usage)
+	}
+	// KIN-437: the rule files the CLI loaded, by path and hash.
+	if len(a.Rules) != 1 || a.Rules[0] != (RuleFileView{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md"}) ||
+		a.RulesMore != 1 {
+		t.Fatalf("attempt rules %+v more %d", a.Rules, a.RulesMore)
 	}
 	if u := d.Execution.Usage; u == nil || u.InputTokens != 200 || u.OutputTokens != 20 || u.CostUSD != 0.5 || u.Turns != 4 {
 		t.Fatalf("execution usage %+v", u)

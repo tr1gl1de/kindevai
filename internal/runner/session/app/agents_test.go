@@ -28,6 +28,7 @@ type fakeAgents struct {
 	result    domain.AgentResult
 	err       error // Prepare fails
 	followErr error // Follow fails
+	rules     domain.RuleFiles
 }
 
 func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error) {
@@ -42,7 +43,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
 	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
-		Timeout: req.Timeout}, nil
+		Timeout: req.Timeout, RuleFiles: f.rules}, nil
 }
 
 type fakeFollower struct {
@@ -586,4 +587,39 @@ func TestRepositoryRulesReachTheAgentRequest(t *testing.T) {
 		t.Fatalf("request repo %+v rules %+v", got.Repo, got.Rules)
 	}
 	l.proc(0).end(domain.Exit{})
+}
+
+// AC (KIN-437): the attempt's report names the rule files the CLI loaded (source, kind, path, hash; no content),
+// whether the run succeeded or failed.
+func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
+	t.Parallel()
+	for _, fail := range []bool{false, true} {
+		x, l, _, ev, ag := newCLIExecutor()
+		h := strings.Repeat("a", 64)
+		ag.rules = domain.RuleFiles{Files: []domain.RuleFile{
+			{Source: domain.SourceRepository, Kind: domain.RuleMemory, Path: "CLAUDE.md", SHA256: h},
+			{Source: domain.SourceMachine, Kind: domain.RuleSkill, Path: "~/.claude/skills/x/SKILL.md"},
+		}, More: 3}
+		if fail {
+			ag.result.Failure = &domain.AgentFailure{Code: domain.FailureCLI, Message: "boom"}
+		}
+		if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+			t.Fatal(err)
+		}
+		l.proc(0).end(domain.Exit{})
+		kind := protocol.EventCompleted
+		if fail {
+			kind = protocol.EventFailed
+		}
+		waitFor(t, kind, func() bool { return len(ev.ofKind(kind)) == 1 })
+		var body struct{ Agent *protocol.AgentReport }
+		if err := json.Unmarshal([]byte(ev.ofKind(kind)[0].body), &body); err != nil {
+			t.Fatal(err)
+		}
+		want := []protocol.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
+			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"}}
+		if body.Agent == nil || !slices.Equal(body.Agent.Rules, want) || body.Agent.RulesMore != 3 {
+			t.Fatalf("fail=%v: report %+v", fail, body.Agent)
+		}
+	}
 }

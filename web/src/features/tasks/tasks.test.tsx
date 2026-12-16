@@ -356,6 +356,38 @@ describe("task detail", () => {
     await expectAccessible(container);
   });
 
+  it("lists the rule files the attempt's CLI loaded, by source, kind and path, without their content (KIN-437)", async () => {
+    const base = detail();
+    const sha = "ab".repeat(32);
+    const ruled = detail({
+      execution: { ...base.execution!,
+        steps: [step({ attempts: [{ number: 1, runnerId: "r1", fence: 1, state: "SUCCEEDED", startedAt: "2026-11-24T10:00:00Z",
+          finishedAt: "2026-11-24T10:00:30Z", agent: "claude", workStartedAt: null, workEndedAt: null, workStatus: "none", workMs: 0,
+          session: "sess-1", rules: [
+            { source: "repository", kind: "memory", path: "CLAUDE.md", sha256: sha },
+            { source: "machine", kind: "skill", path: "~/.claude/skills/review/SKILL.md" },
+          ], rulesMore: 2 }] })] },
+    });
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/tasks/t1", () => json(ruled)),
+      http.get("/api/approvals", () => json([])),
+      http.get("/api/tasks/t1/steps/s1/attempts/1/events", () => json({ events: [], next: 0, more: false })),
+    );
+    const { container } = await renderApp("/tasks/t1?tab=steps");
+    const user = userEvent.setup();
+    const attempts = await screen.findByRole("list", { name: "Attempts of step backend" });
+    await user.click(within(attempts).getByText("Attempt 1"));
+    const list = within(attempts).getByRole("list", { name: "Rule files" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Repository · memory · CLAUDE.md");
+    expect(within(items[0]!).getByText("CLAUDE.md")).toHaveAttribute("title", `SHA-256 ${sha}`);
+    expect(items[1]).toHaveTextContent("Runner machine · skill · ~/.claude/skills/review/SKILL.md");
+    expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
   it("shows a step's implementation and review loop: phase, handoff, test evidence and the verdict's findings (KIN-35)", async () => {
     const base = detail();
     const reviewed = detail({

@@ -1332,6 +1332,18 @@ export interface Attempt {
   role?: "implementer" | "reviewer" | "publisher";
   round?: number;
   testStatus?: TestStatus;
+  /** The files the CLI loaded as rules (KIN-437): paths and hashes, never their content; rulesMore counts the rest. */
+  rules?: RuleFile[];
+  rulesMore?: number;
+}
+
+/** A file an attempt's AI CLI loaded as rules (KIN-437). */
+export interface RuleFile {
+  source: "repository" | "machine";
+  kind: "memory" | "rule" | "skill" | "settings" | "mcp";
+  /** Repository-relative, or under "~/" on the runner. */
+  path: string;
+  sha256?: string;
 }
 
 /** Test evidence of an implementation, measured by the runner (KIN-35). */

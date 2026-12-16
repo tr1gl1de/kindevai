@@ -283,7 +283,11 @@ func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string
 }
 
 func agentReport(r protocol.AgentReport) workflow.AgentReport {
-	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result}
+	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result,
+		RulesMore: r.RulesMore}
+	for _, f := range r.Rules { // KIN-437: bounded and checked by the workflow domain
+		out.Rules = append(out.Rules, workflow.RuleFile{Source: f.Source, Kind: f.Kind, Path: f.Path, SHA256: f.SHA256})
+	}
 	if u := r.Usage; u != nil {
 		out.Usage = workflow.AgentUsage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
 			CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, CostUSD: u.CostUSD, Turns: u.Turns}

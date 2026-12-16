@@ -128,6 +128,55 @@ func readHomeFiles(home string, dataDirs []string) []homeFile {
 		}
 		out = append(out, homeFile{rel: rel, data: b, mode: fi.Mode().Perm() | 0o600})
 	}
+	budget := homeRules{files: domain.MaxHomeRuleFiles, bytes: domain.MaxHomeRuleBytes}
+	for _, rel := range domain.CLIHomeRuleDirs {
+		out = budget.walk(out, home, realHome, rel, dataDirs, 0)
+	}
+	return out
+}
+
+// homeRules is what is left of the bounds of the machine's rules copied into the sandbox (KIN-437).
+type homeRules struct{ files, bytes int }
+
+// keyDirs are directories of keys a rules directory's symlink must never bring into the sandbox.
+var keyDirs = []string{".ssh", ".gnupg", ".aws", ".kube", ".docker"}
+
+// walk adds the regular files below home/rel (a rules or skills directory), depth first in name order. A symlink is
+// followed (dotfile managers link skills) when it resolves inside HOME, outside the runner's data directory and any
+// directory of keys; anything else, or what exceeds the bounds, is skipped.
+func (b *homeRules) walk(out []homeFile, home, realHome, rel string, dataDirs []string, depth int) []homeFile {
+	r, err := filepath.EvalSymlinks(filepath.Join(home, rel))
+	if err != nil || !within(r, realHome) || withinAny(r, dataDirs) {
+		return out
+	}
+	for _, k := range keyDirs {
+		if within(r, filepath.Join(realHome, k)) {
+			return out
+		}
+	}
+	fi, err := os.Stat(r)
+	switch {
+	case err != nil:
+	case fi.Mode().IsRegular():
+		if b.files <= 0 || fi.Size() > domain.MaxHomeRuleFile || fi.Size() > int64(b.bytes) {
+			return out
+		}
+		data, err := os.ReadFile(r) //nolint:gosec // G304: the operator's own rules file
+		if err != nil || len(data) > b.bytes {
+			return out
+		}
+		b.files--
+		b.bytes -= len(data)
+		out = append(out, homeFile{rel: rel, data: data, mode: fi.Mode().Perm()&0o755 | 0o600})
+	case fi.IsDir() && depth < 6:
+		entries, err := os.ReadDir(r)
+		if err != nil {
+			return out
+		}
+		for _, e := range entries {
+			out = b.walk(out, home, realHome, filepath.Join(rel, e.Name()), dataDirs, depth+1)
+		}
+	}
 	return out
 }
 

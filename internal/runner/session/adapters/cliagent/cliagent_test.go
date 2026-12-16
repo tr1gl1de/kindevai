@@ -144,6 +144,16 @@ func runCLI(t *testing.T, a *Adapter, req domain.AgentRequest, p domain.Permissi
 	return r
 }
 
+// hasPair reports whether argv has flag followed by value somewhere.
+func hasPair(argv []string, flag, value string) bool {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == flag && argv[i+1] == value {
+			return true
+		}
+	}
+	return false
+}
+
 // args is the argv the adapter builds for req in permission mode p.
 func args(t *testing.T, a *Adapter, req domain.AgentRequest, p domain.Permissions) []string {
 	t.Helper()
@@ -167,7 +177,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}
+		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--add-dir", f.workdir}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -192,12 +202,17 @@ func TestResumeArgs(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		d    Dialect
-		want []string
+		want func(workdir string) []string
 	}{
-		{Claude{}, []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--model", "sonnet", "--resume", "sess-1"}},
-		{Codex{}, []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "--model", "sonnet",
-			"resume", "sess-1", "-"}},
+		{Claude{}, func(wd string) []string {
+			return []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+				"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config", "--add-dir", wd,
+				"--model", "sonnet", "--resume", "sess-1"}
+		}},
+		{Codex{}, func(string) []string {
+			return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "features.hooks=false",
+				"--model", "sonnet", "resume", "sess-1", "-"}
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.d.Name(), func(t *testing.T) {
@@ -205,8 +220,8 @@ func TestResumeArgs(t *testing.T) {
 			f := newFixture(t)
 			req := f.request(c.d.Name())
 			req.Resume, req.Model = "sess-1", "sonnet"
-			if got := args(t, f.adapter(c.d), req, domain.PermissionsSafe); !slices.Equal(got, c.want) {
-				t.Fatalf("argv = %q, want %q", got, c.want)
+			if got, want := args(t, f.adapter(c.d), req, domain.PermissionsSafe), c.want(f.workdir); !slices.Equal(got, want) {
+				t.Fatalf("argv = %q, want %q", got, want)
 			}
 		})
 	}
@@ -220,7 +235,7 @@ func TestCodexRun(t *testing.T) {
 	if ok, reason := r.res.Outcome(); !ok || r.res.Session != "0199a213-81c0-7800-8aa1-bbab2a035a53" {
 		t.Fatalf("result = %+v (%s)", r.res, reason)
 	}
-	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-c", "features.hooks=false", "-"}
 	if got := strings.Fields(f.recorded("argv")); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -519,7 +534,7 @@ func TestAttachmentArgs(t *testing.T) {
 		return r
 	}
 	claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsSafe)
-	if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != att || slices.Contains(claude, img1) {
+	if !hasPair(claude, "--add-dir", att) || slices.Contains(claude, img1) {
 		t.Fatalf("claude argv %q", claude)
 	}
 	codex := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsSafe)
@@ -548,7 +563,7 @@ func TestOutputsArgs(t *testing.T) {
 	}
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsBypass} {
 		claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), p)
-		if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != out {
+		if !hasPair(claude, "--add-dir", out) {
 			t.Fatalf("claude argv %q", claude)
 		}
 	}
@@ -559,7 +574,7 @@ func TestOutputsArgs(t *testing.T) {
 	if got := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsReadOnly); slices.Contains(got, out) {
 		t.Fatalf("read-only claude argv %q", got)
 	}
-	if got := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsReadOnly); slices.Contains(got, "-c") {
+	if got := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsReadOnly); strings.Contains(strings.Join(got, " "), "writable_roots") {
 		t.Fatalf("read-only codex argv %q", got)
 	}
 }
@@ -575,7 +590,7 @@ func TestReadDirsAreNeverEditable(t *testing.T) {
 	rule := `{"disableAllHooks":true,"permissions":{"deny":["Edit(/` + dir + `/**)"]}}`
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly} {
 		argv := args(t, f.adapter(Claude{}, "true"), r, p)
-		if i := slices.Index(argv, "--add-dir"); i < 0 || argv[i+1] != dir || !slices.Contains(argv, rule) {
+		if !hasPair(argv, "--add-dir", dir) || !slices.Contains(argv, rule) {
 			t.Errorf("%s: %q", p, argv)
 		}
 	}

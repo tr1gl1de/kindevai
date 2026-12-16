@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
@@ -61,19 +61,52 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       ? t(`taskChat.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
       : errorMessage(t, err));
   };
-  const send = (text: string) => {
+  // One request key per question being sent (KIN-397): kept while the same text is tried again after a lost answer
+  // or a server error, so the server gives the first question back instead of a second; new after a success or when
+  // the text changes.
+  const sending = useRef<{ text: string; key: string } | null>(null);
+  // Set at once, before React shows the mutation as pending: a double click or a second Enter sends nothing more. After a
+  // success it is lifted only once the history shows what was sent (the button that sent it is gone by then).
+  const busy = useRef(false);
+  useEffect(() => {
+    busy.current = false;
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a new history is the signal; nothing of it is read
+  }, [chat]);
+  /** `fromComposer`: the draft is cleared once the question is taken; "Ask again" leaves a draft alone. */
+  const send = (text: string, fromComposer = true) => {
+    if (busy.current || ask.isPending) return;
     if ([...text].length > chat.maxMessageChars) { // characters, as the server counts
       setFailed(t("taskChat.limits.message_too_long", { limit: chat.maxMessageChars }));
       box.current?.focus();
       return;
     }
     setFailed(undefined);
-    ask.mutate({ text, requestKey: newRequestKey() }, { onSuccess: () => setDraft(""), onError: fail });
+    if (sending.current?.text !== text) sending.current = { text, key: newRequestKey() };
+    busy.current = true;
+    ask.mutate({ text, requestKey: sending.current.key }, {
+      onSuccess: () => {
+        sending.current = null;
+        if (fromComposer) setDraft("");
+      },
+      onError: (err) => {
+        busy.current = false;
+        fail(err);
+      },
+    });
+  };
+  const sendAgain = (messageId: string) => {
+    if (busy.current || retry.isPending) return;
+    busy.current = true;
+    setFailed(undefined);
+    retry.mutate(messageId, { onError: (err) => {
+      busy.current = false;
+      fail(err);
+    } });
   };
 
   const lastQuestion = [...chat.messages].reverse().find((m) => m.role === "user");
   const lastAnswer = chat.messages.at(-1)?.role === "assistant" ? chat.messages.at(-1) : undefined;
-  const idle = !active && !ask.isPending;
+  const idle = !active && !ask.isPending && !retry.isPending;
   const shown: ChatMessage[] = chat.messages.map((m) => {
     if (m.role === "assistant") {
       const question = chat.messages.find((x) => x.id === m.replyTo);
@@ -85,7 +118,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
           <>
             <AnswerFacts m={m} />
             <MessageActions text={m.text}
-              onRetry={m === lastAnswer && idle && chat.canAsk && question ? () => send(question.text) : undefined} />
+              onRetry={m === lastAnswer && idle && chat.canAsk && question ? () => send(question.text, false) : undefined} />
           </>
         ),
       };
@@ -95,7 +128,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       author: "user",
       text: m.text,
       error: m.turn && <TurnState turn={m.turn} retrying={retry.isPending}
-        onRetry={chat.canAsk && idle ? () => { setFailed(undefined); retry.mutate(m.id, { onError: fail }); } : undefined} />,
+        onRetry={chat.canAsk && idle ? () => sendAgain(m.id) : undefined} />,
       actions: m === lastQuestion && idle && chat.canAsk ? (
         <MessageActions text={m.text} onEdit={() => {
           setDraft(m.text);

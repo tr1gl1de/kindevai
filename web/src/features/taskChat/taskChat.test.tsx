@@ -13,7 +13,8 @@ import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, fill } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
-import { gather } from "./api";
+import { ApiError } from "../../api/client";
+import { gather, LIVE_POLL_MS, liveDelay, MAX_LIVE_BACKOFF_MS } from "./api";
 import { TaskChat } from "./TaskChat";
 
 const base = "/api/tasks/t1/chat";
@@ -174,6 +175,116 @@ describe("task chat (KIN-421)", () => {
     await show();
     expect(await screen.findByText("Waiting for a machine to answer…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+});
+
+describe("task chat review (KIN-421 phase 2)", () => {
+  it("one question per submission: a double Enter sends one POST; a failed try keeps its key, new text gets a new one", async () => {
+    const keys: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get(base, () => json(chat())),
+      http.post(`${base}/messages`, async ({ request }) => {
+        const body = (await request.json()) as { text: string; requestKey: string };
+        keys.push(body.requestKey);
+        if (keys.length === 1) return HttpResponse.json({ error: "internal", message: "x" }, { status: 500 });
+        if (keys.length === 2) await held;
+        const q = question(turn("QUEUED"), { text: body.text });
+        return json({ message: q, wait: null }, 202);
+      }),
+    );
+    await show();
+    const user = userEvent.setup();
+    const box = await screen.findByRole("textbox", { name: "Your question to the agent" });
+    await fill(user, box, "Why?");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toBeInTheDocument(); // the server failed: the text stays
+    expect(box).toHaveValue("Why?");
+    await user.keyboard("{Enter}{Enter}");
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toBe(keys[0]); // the same submission tried again
+    release();
+    await waitFor(() => expect(box).toHaveValue(""));
+    expect(keys).toHaveLength(2); // the second Enter sent nothing
+    await fill(user, box, "And how?");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("asks a finished answer's question again once, keeps the draft and says when the hourly cap is reached", async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get(base, () => json(chat({ messages: [question(turn("ANSWERED")), answer] }))),
+      http.post(`${base}/messages`, async ({ request }) => {
+        asked.push(((await request.json()) as { text: string }).text);
+        return HttpResponse.json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 120 }, { status: 429 });
+      }),
+    );
+    await show();
+    const user = userEvent.setup();
+    const box = await screen.findByRole("textbox", { name: "Your question to the agent" });
+    await fill(user, box, "A draft");
+    await user.dblClick(await screen.findByRole("button", { name: "Retry answer" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You reached the limit of 30 messages an hour. Try again in 2 min.");
+    expect(asked).toEqual(["Why is the cache here?"]);
+    expect(box).toHaveValue("A draft");
+  });
+
+  it("a FAILED question is sent again with the server's retry, not as a new question", async () => {
+    let retried = 0;
+    let asked = 0;
+    server.use(
+      http.get(base, () => json(retried
+        ? chat({ messages: [question(turn("QUEUED", { number: 2 }))], active: turn("QUEUED", { number: 2 }) })
+        : chat({ messages: [question(turn("FAILED"))] }))),
+      http.post(`${base}/messages/m1/retry`, () => {
+        retried += 1;
+        return json({ message: question(turn("QUEUED", { number: 2 })), wait: null }, 202);
+      }),
+      http.post(`${base}/messages`, () => {
+        asked += 1;
+        return json({}, 202);
+      }),
+    );
+    await show();
+    const user = userEvent.setup();
+    await user.dblClick(await screen.findByRole("button", { name: "Send again" }));
+    await waitFor(() => expect(retried).toBe(1));
+    expect(await screen.findByText("Waiting for a machine to answer…")).toBeInTheDocument();
+    expect(retried).toBe(1);
+    expect(asked).toBe(0);
+  });
+
+  it("backs off after a refused live read and goes on once it is allowed again", async () => {
+    const running = question(turn("RUNNING"));
+    let n = 0;
+    server.use(
+      http.get(base, () => json(chat({ messages: [running], active: running.turn! }))),
+      http.get(`${base}/turns/c1/live`, () => {
+        n += 1;
+        if (n === 1) return HttpResponse.json({ error: "rate_limited", message: "x" }, { status: 429 });
+        return json<TaskChatLive>({ turn: turn("RUNNING"), answer: { state: "text", text: "Later.", from: 0, next: 6 },
+          thinking: { state: "off", from: 0, next: 0, active: false } });
+      }),
+    );
+    await show();
+    expect(await screen.findByText("Later.")).toBeInTheDocument();
+    expect(n).toBe(2);
+  });
+
+  it("liveDelay: once a second, doubling after failures up to 10 s or Retry-After, none once ended or not allowed", () => {
+    const limited = new ApiError(429, "rate_limited");
+    expect(liveDelay(false, null, 0)).toBe(LIVE_POLL_MS);
+    expect(liveDelay(false, limited, 1)).toBe(2000);
+    expect(liveDelay(false, limited, 2)).toBe(4000);
+    expect(liveDelay(false, limited, 6)).toBe(MAX_LIVE_BACKOFF_MS);
+    expect(liveDelay(false, new ApiError(429, "rate_limited", undefined, undefined, { retryAfterSec: 7 }), 1)).toBe(7000);
+    expect(liveDelay(false, new Error("network"), 1)).toBe(2000);
+    expect(liveDelay(false, new ApiError(404, "not_found"), 1)).toBe(false);
+    expect(liveDelay(false, new ApiError(403, "forbidden"), 1)).toBe(false);
+    expect(liveDelay(true, null, 0)).toBe(false);
   });
 });
 

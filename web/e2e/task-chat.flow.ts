@@ -14,6 +14,30 @@ async function openTask(page: import("@playwright/test").Page, shell: "ide" | "c
   await expect(page.getByRole("heading", { level: 1, name: TASK })).toBeVisible();
   await page.getByRole("tab", { name: "Ask the agent" }).click();
   await expect(page).toHaveURL(/[?&]tab=chat/);
+  await composerUnclipped(page);
+}
+
+/**
+ * The chat column has the view's height: once it is scrolled into view the composer is whole on the screen, nothing
+ * (the status line, the phone's tab bar) lies over its bottom, and the Send/Stop button can be pressed.
+ */
+async function composerUnclipped(page: import("@playwright/test").Page) {
+  const composer = page.locator("form.composer");
+  await composer.scrollIntoViewIfNeeded();
+  const box = await composer.boundingBox();
+  const view = page.viewportSize();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(view!.height);
+  const covered = await composer.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const points = [[r.left + 8, r.bottom - 4], [r.left + r.width / 2, r.bottom - 4], [r.right - 8, r.bottom - 4]];
+    return points.filter(([x, y]) => !el.contains(document.elementFromPoint(x!, y!))).length;
+  });
+  expect(covered).toBe(0);
+  // The list and the composer share the column: the list starts above the composer, inside the screen.
+  const log = await page.getByRole("log", { name: "Chat with the agent" }).boundingBox();
+  expect(log!.y + log!.height).toBeLessThanOrEqual(box!.y + 1);
 }
 
 async function askAndWatch(page: import("@playwright/test").Page, question: string) {
@@ -38,8 +62,7 @@ test("ask the agent about a task in the workbench: the answer streams in and is 
   await signIn(page);
   await openTask(page, "ide");
   await askAndWatch(page, "What is left on this task?");
-  // The chat column takes the view's height: the composer is on the screen without scrolling the page.
-  await expect(page.getByRole("textbox", { name: "Your question to the agent" })).toBeInViewport();
+  await composerUnclipped(page);
   await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
 });
 
@@ -48,6 +71,7 @@ test("ask the agent on the classic task page on a phone", async ({ page }) => {
   await signIn(page);
   await openTask(page, "classic");
   await askAndWatch(page, "Why does it settle in the merchant's currency?");
+  await composerUnclipped(page);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390); // no horizontal scroll at phone width
 });

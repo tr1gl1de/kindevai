@@ -359,3 +359,48 @@ describe("MessageActions", () => {
     await expectAccessible(container);
   });
 });
+
+// KIN-430: what the plan chat and the workbench talk need of the same parts.
+describe("the shared chat in the plan discussion and the talk (KIN-430)", () => {
+  it("names who wrote a message, shows a line about it, words given as they are, what is under them and a notice", async () => {
+    const messages: ChatMessage[] = [
+      { id: "1", author: "user", authorName: "A colleague", meta: <span>About revision 1</span>, text: "Split it",
+        under: <ul aria-label="Attachments"><li>notes.md</li></ul> },
+      { id: "2", author: "agent", text: "**raw**", body: <p>Words without code</p> },
+      { id: "3", author: "notice", text: "Revision 2", body: <p>Revision 2 was created.</p> },
+    ];
+    const { container } = await renderWithI18n(<MessageList label="Chat" messages={messages} />);
+    const [theirs, answer, notice] = within(screen.getByRole("log", { name: "Chat" })).getAllByRole("article");
+    expect(theirs).toHaveAccessibleName("A colleague");
+    expect(within(theirs!).getByText("About revision 1")).toBeInTheDocument();
+    expect(within(theirs!).getByRole("list", { name: "Attachments" })).toBeInTheDocument();
+    expect(answer).toHaveTextContent("Words without code");
+    expect(answer).not.toHaveTextContent("raw");
+    expect(notice).toHaveAccessibleName("Notice");
+    expect(notice).toHaveClass("message-notice");
+    expect(notice).toHaveTextContent("Revision 2 was created.");
+    await expectAccessible(container);
+  });
+
+  it("sends an empty text when files may go alone, and describes the attach button with its limits", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn<(text: string) => void>();
+    await renderWithI18n(<Box onSend={onSend} sendEmpty attachments={{ onFiles: () => {}, hint: "Up to 5 files" }} />);
+    expect(screen.getByLabelText("Attach files")).toHaveAccessibleDescription("Up to 5 files");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(onSend).toHaveBeenCalledWith("");
+  });
+
+  it("keeps Send plain on a page whose main button is its next step (KIN-277)", async () => {
+    const { unmount } = await renderWithI18n(<Box />);
+    expect(screen.getByRole("button", { name: "Send" })).toHaveClass("primary");
+    unmount();
+    await renderWithI18n(<Box quiet />);
+    expect(screen.getByRole("button", { name: "Send" })).not.toHaveClass("primary");
+  });
+
+  it("calls a notice so in Russian", async () => {
+    await renderWithI18n(<MessageList label="Чат" messages={[{ id: "n", author: "notice", text: "x" }]} />, "ru");
+    expect(screen.getByRole("article")).toHaveAccessibleName("Уведомление");
+  });
+});

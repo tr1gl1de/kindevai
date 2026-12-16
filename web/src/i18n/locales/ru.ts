@@ -4547,7 +4547,7 @@ export const ru: Messages = {
     diffLink: "Изменения с ревизии {{n}}",
     planLink: "Открыть ревизию {{n}}",
     composerLabel: "Сообщение для ИИ",
-    composerHint: "Ctrl+Enter — отправить. ИИ видит текущую ревизию плана и это обсуждение.",
+    composerHint: "Enter — отправить, Shift+Enter — новая строка. ИИ видит текущую ревизию плана и это обсуждение.",
     counter: "{{n}} / {{max}}",
     required: "Сначала напишите сообщение или прикрепите файл.",
     attachments: {
@@ -5877,6 +5877,7 @@ export const ru: Messages = {
     attach: "Прикрепить файлы",
     you: "Вы",
     agent: "Агент",
+    notice: "Уведомление",
     jumpToLatest: "К последнему сообщению",
     answering: "Агент отвечает…",
     answered: "Ответ готов: {{text}}",

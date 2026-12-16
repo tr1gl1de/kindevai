@@ -6,13 +6,7 @@
 .discussion.card {
   margin-top: var(--space-16);
 }
-.discussion-log {
-  margin-bottom: var(--space-8);
-}
-.discussion-list {
-  display: grid;
-  gap: var(--space-12);
-}
+/* The thread's messages on the task's timeline (MessageItem); the discussion itself is the shared chat (KIN-430). */
 .discussion-msg {
   min-width: 0;
   padding: var(--space-12);
@@ -66,13 +60,6 @@
   padding: var(--space-16);
   border: 1px dashed var(--border);
   border-radius: var(--radius);
-}
-.discussion-composer textarea {
-  width: 100%;
-  resize: vertical;
-}
-.discussion-actions {
-  justify-content: space-between;
 }
 .discussion-counter {
   color: var(--muted);

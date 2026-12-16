@@ -4550,7 +4550,7 @@ export const en = {
     diffLink: "Changes since revision {{n}}",
     planLink: "Open revision {{n}}",
     composerLabel: "Message to the AI",
-    composerHint: "Ctrl+Enter sends. The AI sees the current plan revision and this discussion.",
+    composerHint: "Enter sends, Shift+Enter starts a new line. The AI sees the current plan revision and this discussion.",
     counter: "{{n}} / {{max}}",
     required: "Write a message or attach a file first.",
     attachments: {
@@ -5880,6 +5880,7 @@ export const en = {
     attach: "Attach files",
     you: "You",
     agent: "Agent",
+    notice: "Notice",
     jumpToLatest: "Jump to latest",
     answering: "The agent is answering…",
     answered: "Answer ready: {{text}}",

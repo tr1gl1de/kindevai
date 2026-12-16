@@ -306,20 +306,14 @@
 .wb-decision {
   max-width: 75ch;
 }
-/* On its own screen (a phone, the Mini App) the field stays at the bottom, above the tab bar, as in a messenger. */
-.wb-talk-screen form {
-  position: sticky;
-  bottom: calc(var(--bottom-bar) + var(--safe-bottom) + var(--space-8));
-  z-index: var(--z-raised);
-  padding-block: var(--space-8);
-  border-top: 1px solid var(--border);
-  background: var(--bg);
+/* KIN-430: on its own screen (a phone, the Mini App) the talk is a chat column of the view's height (less the breadcrumbs
+   and the heading above it), the composer at its bottom, above the tab bar, as in a messenger; never less than usable. */
+.wb-talk-screen .chat-column {
+  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 9rem);
+  min-block-size: 22rem;
 }
-/* A short window (a phone held sideways, the keyboard open) keeps the field in the flow: it never covers the rest. */
-@media (max-height: 480px) {
-  .wb-talk-screen form {
-    position: static;
-  }
+.wb-talk-screen .chat-column > .muted {
+  flex: 1 1 auto;
 }
 
 /* KIN-399: the workbench made narrower than 1024 px while it runs: one column, the sections at the bottom. */

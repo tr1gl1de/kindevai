@@ -171,13 +171,13 @@ describe("plan discussion on the task page", () => {
     expect(screen.getByText("No messages yet. Ask the AI to change or explain the plan.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(box).toHaveAccessibleDescription(/Write a message or attach a file first/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Write a message or attach a file first/);
     expect(box).toHaveFocus();
 
     await fill(user, box, "This message is far too long");
     expect(screen.getByText("28 / 20")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(box).toHaveAccessibleDescription(/longer than 20 characters/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/longer than 20 characters/);
     expect(posted).toBeUndefined();
     expect(box).toHaveValue("This message is far too long");
 
@@ -369,6 +369,91 @@ describe("plan discussion in the approval center", () => {
     expect(alert).toHaveTextContent("Revision 1 is no longer current");
     const open = await within(alert).findByRole("link", { name: "Review revision 2" });
     expect(open).toHaveAttribute("href", "/approvals/a2");
+  });
+});
+
+// KIN-430: the plan discussion is built from the shared chat parts (ui/MessageList, ui/Composer), as the task chat is.
+describe("plan discussion as a chat (KIN-430)", () => {
+  const stale = approval({ id: "a1", planRevision: 1, planHash: H("a") });
+  function approvalPage(th: DiscussionThread | (() => DiscussionThread)) {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a1", () => json<ApprovalDetail>({ approval: stale,
+        task: { id: "t1", title: "Add login", state: "AWAITING_APPROVAL", planRevision: 2 }, revision: rev(1, H("a")), previous: null,
+        changes: [], related: [stale, approval()], canDecide: true })),
+      http.get("/api/tasks/t1/discussion", () => json(typeof th === "function" ? th() : th)),
+    );
+  }
+
+  it("shows the thread as a chat: the person's words, the answer as Markdown, the new revision as a notice, actions on each", async () => {
+    approvalPage(answered);
+    const { container } = await renderApp("/approvals/a1");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const log = await within(panel).findByRole("log", { name: "Messages" });
+    const [question, answer, notice] = within(log).getAllByRole("article", { name: /^(You|AI · Claude Code · sonnet|Notice)$/ });
+    expect(question).toHaveTextContent("Split the API step in two");
+    expect(within(question!).getByText("About revision 1")).toBeInTheDocument();
+    expect(within(question!).getByText("Answered")).toBeInTheDocument();
+    expect(within(answer!).getByText("Two steps").tagName).toBe("STRONG");
+    expect(within(answer!).getByText("Proposed plan (JSON)")).toBeInTheDocument();
+    expect(within(notice!).getByRole("article", { name: "Revision 2" })).toBeInTheDocument();
+    expect(within(question!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+    expect(within(answer!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("sends with Enter, keeps Shift+Enter for a new line, and puts the last question back to edit", async () => {
+    let posted: unknown;
+    const state = { th: answered };
+    approvalPage(() => state.th);
+    server.use(http.post("/api/tasks/t1/discussion/messages", async ({ request }) => {
+      posted = await request.json();
+      state.th = thread({ ...answered, used: 2, inFlight: true,
+        messages: [...answered.messages, msg({ id: "m7", planRevision: 2, text: "And\nthe docs", status: "PENDING" })] });
+      return json(msg({ id: "m7", planRevision: 2, text: "And\nthe docs", status: "PENDING" }), 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    const log = within(panel).getByRole("log", { name: "Messages" });
+    await user.click(within(log).getByRole("button", { name: "Edit and resend" }));
+    expect(box).toHaveValue("Split the API step in two");
+    expect(box).toHaveFocus();
+    await user.clear(box);
+    await user.type(box, "And{Shift>}{Enter}{/Shift}the docs");
+    expect(posted).toBeUndefined();
+    await user.keyboard("{Enter}");
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(posted).toEqual({ text: "And\nthe docs" });
+    expect(box).toHaveValue("");
+    expect(await within(log).findByText("Waiting for a machine")).toBeInTheDocument();
+    // While a question waits, nothing is put back to edit.
+    expect(within(log).queryByRole("button", { name: "Edit and resend" })).not.toBeInTheDocument();
+  });
+
+  it("folds what the AI thinks into the answer being written, and offers no edit to a reader", async () => {
+    server.use(http.get("/api/tasks/t1/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: true })));
+    approvalPage(thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })], running: { stepId: "planner_r1", fence: 3, agent: "claude" } }));
+    await renderApp("/approvals/a1");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const log = await within(panel).findByRole("log", { name: "Messages" });
+    const answering = await within(log).findByRole("article", { name: "AI" });
+    expect(answering).toHaveAttribute("aria-busy", "true");
+    expect(within(answering).getByText("thinking now")).toBeInTheDocument();
+    expect(within(log).queryByRole("button", { name: "Edit and resend" })).not.toBeInTheDocument();
+  });
+
+  it("is a chat in Russian too", async () => {
+    approvalPage(answered);
+    const { container } = await renderApp("/approvals/a1", "ru");
+    const panel = await screen.findByRole("region", { name: "Обсуждение плана" });
+    const log = await within(panel).findByRole("log", { name: "Сообщения" });
+    expect(within(log).getByRole("article", { name: "Уведомление" })).toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "Сообщение для ИИ" })).toBeInTheDocument();
+    expect(within(panel).getByText(/Enter — отправить/)).toBeInTheDocument();
+    await expectAccessible(container);
   });
 });
 

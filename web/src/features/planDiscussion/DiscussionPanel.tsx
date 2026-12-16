@@ -1,12 +1,14 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
-import { TextAreaField } from "../../ui/Field";
+import { Composer } from "../../ui/Composer";
+import { MessageActions } from "../../ui/MessageActions";
+import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Spinner } from "../../ui/Spinner";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -18,11 +20,10 @@ import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
-import { AttachmentPicker, MessageAttachments, useDraftAttachments } from "./Attachments";
+import { DraftFiles, filesHint, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { plainText } from "./plainText";
 import { Markdown } from "../../ui/Markdown";
 import "./planDiscussion.css";
-import { useHighlightNew } from "../../ui/useHighlightNew";
 import { agentLabel } from "../../ui/labels";
 
 export interface DiscussionPanelProps {
@@ -43,7 +44,10 @@ export interface DiscussionPanelProps {
 
 /**
  * The plan discussion with the AI (KIN-44 over the KIN-43 API): the thread, the state of each message, revisions the
- * answers created and a composer for the Owner and project admins. Message texts are untrusted and shown as text.
+ * answers created and a composer for the Owner and project admins. KIN-430: built from the shared chat parts (KIN-429)
+ * as the task chat is — the list scrolls inside a column of bounded height, the composer at its bottom (Enter sends),
+ * the AI's thinking folded over the answer being written, Copy on every message and Edit on the last question.
+ * Message texts are untrusted: the person's are text, the AI's Markdown through ui/Markdown.
  */
 export function DiscussionPanel({ taskId, currentRevision, canManage, approvals, level = 3, focusLatest, plain }: DiscussionPanelProps) {
   const { t } = useTranslation();
@@ -87,7 +91,7 @@ function useFocusLatest(root: RefObject<HTMLElement | null>, ready: boolean) {
     // The user is already typing or choosing something (the thread loaded late): leave their focus alone.
     if (document.activeElement?.matches("input, textarea, select, [contenteditable='true']")) return;
     const target =
-      root.current.querySelector<HTMLElement>(".discussion-list > li:last-child") ??
+      root.current.querySelector<HTMLElement>(".message-list-content > .message:last-child") ??
       root.current.querySelector<HTMLElement>("h2, h3");
     if (!target) return;
     if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1"); // focusable by script only
@@ -126,26 +130,129 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
+  const [draft, setDraft] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
   const retryable = retryableId(th);
-  const logLabel = t("planDiscussion.messages");
-  const listRef = useRef<HTMLOListElement>(null);
-  useHighlightNew(listRef, th.messages.map((m) => m.id));
+  const lastQuestion = [...th.messages].reverse().find((m) => m.role === "user");
+  // A question may be put back to edit while nothing waits for the AI (the server takes one at a time).
+  const editable = th.canWrite && !th.inFlight && !th.messages.some(isOpen) ? lastQuestion : undefined;
+  // The question back in the composer, to change and send anew; the field takes the focus once it shows the text.
+  const [edits, setEdits] = useState(0);
+  useEffect(() => {
+    if (edits) box.current?.focus();
+  }, [edits]);
+  const edit = (text: string) => {
+    setDraft(text);
+    setEdits((n) => n + 1);
+  };
+  const shown = th.messages.map((m) => chatMessage(t, m, {
+    level, taskId, currentRevision, approvals, plain,
+    mine: m.author === me.data?.id,
+    retryable: m.id === retryable,
+    canDeleteFiles: th.canDeleteAttachments,
+    onEdit: m === editable ? () => edit(m.text) : undefined,
+  }));
+  // The answer being written: what the AI thinks, folded over it (KIN-371).
+  const answering = th.messages.find((m) => m.role === "user" && m.status === "DELIVERED");
+  if (answering) {
+    shown.push({
+      id: `answering-${answering.id}`,
+      author: "agent",
+      authorName: t("planDiscussion.authorAI"),
+      text: "",
+      streaming: true,
+      activity: th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />,
+    });
+  }
   return (
-    <>
+    <div className="chat-column discussion-chat">
       {th.messages.length === 0 ? (
         // KIN-188: a chat nobody can write in says only why (in the footer).
         th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
-        <div role="log" aria-label={logLabel} className="discussion-log">
-          <ol ref={listRef} className="plain-list discussion-list">
-            {th.messages.map((m) => (
-              <MessageItem key={m.id} level={level} m={m} mine={m.author === me.data?.id} taskId={taskId} retryable={m.id === retryable} plain={plain}
-                currentRevision={currentRevision} approvals={approvals} canDeleteFiles={th.canDeleteAttachments} />
-            ))}
-          </ol>
-        </div>
+        <MessageList label={t("planDiscussion.messages")} messages={shown} />
       )}
-      <ThreadFooter taskId={taskId} th={th} canManage={canManage} />
+      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={{ value: draft, set: setDraft, ref: box }} thinking={false} />
+    </div>
+  );
+}
+
+/** What a message of the thread is in the shared chat list. */
+function chatMessage(t: TFunction, m: DiscussionMessage, o: {
+  level: 2 | 3;
+  taskId: string;
+  currentRevision: number;
+  approvals?: Approval[];
+  plain?: boolean;
+  mine: boolean;
+  retryable: boolean;
+  canDeleteFiles?: boolean;
+  onEdit?: () => void;
+}): ChatMessage {
+  if (m.role === "system") {
+    let body: ReactNode;
+    if (m.notice === "revision_created" && m.revision) {
+      body = <RevisionCard level={o.level} taskId={o.taskId} revision={m.revision} currentRevision={o.currentRevision} approvals={o.approvals} at={m.createdAt} />;
+    } else if (m.notice === "conflict_resolved" || m.notice === "conflict_stopped") {
+      body = <ConflictNotice m={m} />;
+    } else {
+      body = <p className="card warn">{noticeText(t, m)}</p>;
+    }
+    return { id: m.id, author: "notice", text: noticeText(t, m), body };
+  }
+  const files = (m.attachments?.length ?? 0) + (m.artifacts?.length ?? 0) > 0 ? (
+    <>
+      {m.attachments && m.attachments.length > 0 && <MessageAttachments taskId={o.taskId} files={m.attachments} canDelete={o.canDeleteFiles} />}
+      {m.artifacts && m.artifacts.length > 0 && <MessageArtifacts taskId={o.taskId} files={m.artifacts} />}
+    </>
+  ) : undefined;
+  const words = o.plain ? plainText(m.text, t("planDiscussion.codeLeftOut")) : m.text;
+  if (m.role === "assistant") {
+    const author = [t("planDiscussion.authorAI"), m.agent && agentLabel(t, m.agent), m.model].filter(Boolean).join(" · ");
+    return {
+      id: m.id,
+      author: "agent",
+      authorName: author,
+      text: m.text,
+      meta: <MessageMeta author={author} m={m} />,
+      body: o.plain ? <p className="discussion-text">{words}</p> : <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />,
+      under: files,
+      actions: m.text ? <MessageActions text={m.text} /> : undefined,
+    };
+  }
+  const author = o.mine ? t("planDiscussion.authorYou") : t("planDiscussion.authorOther");
+  return {
+    id: m.id,
+    author: "user",
+    authorName: author,
+    text: m.text,
+    meta: <MessageMeta author={author} m={m} />,
+    body: o.plain ? words : undefined,
+    under: files,
+    error: m.status === "FAILED" && (m.reason || o.retryable) ? (
+      <>
+        {m.reason && <p className="field-error">{m.reason}</p>}
+        {o.retryable && <RetryButton taskId={o.taskId} id={m.id} />}
+      </>
+    ) : undefined,
+    actions: m.text ? <MessageActions text={m.text} onEdit={o.onEdit} /> : undefined,
+  };
+}
+
+/** Over a message: who wrote it and when, the revision it is about, and a question's state. */
+function MessageMeta({ author, m }: { author: string; m: DiscussionMessage }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <strong>{author}</strong>
+      <RelativeTime iso={m.createdAt} className="muted" />
+      <Badge>{t("planDiscussion.aboutRevision", { n: m.planRevision })}</Badge>
+      {m.role === "user" && (
+        <Badge className={`discussion-status status-${m.status}`}>
+          {isOpen(m) && <Spinner size="sm" />}
+          {t(`planDiscussion.status.${m.status}`)}
+        </Badge>
+      )}
     </>
   );
 }
@@ -154,7 +261,15 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
  * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
  * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
  */
-export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: DiscussionThread; canManage?: boolean }) {
+export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: {
+  taskId: string;
+  th: DiscussionThread;
+  canManage?: boolean;
+  /** The text being written, when the screen puts a question back to edit (otherwise the composer keeps its own). */
+  draft?: Draft;
+  /** Show what the AI thinks here; off where the list shows it over the answer being written. */
+  thinking?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <>
@@ -164,9 +279,9 @@ export function ThreadFooter({ taskId, th, canManage }: { taskId: string; th: Di
           <Spinner size="sm" /> {t("planDiscussion.inFlight")}
         </p>
       )}
-      {th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
+      {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
-        <Composer taskId={taskId} th={th} />
+        <PlanComposer taskId={taskId} th={th} draft={draft} />
       ) : (
         <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
@@ -390,81 +505,86 @@ function LimitAlert({ hit }: { hit: LimitHit }) {
 
 const chars = (s: string) => [...s].length;
 
-function Composer({ taskId, th }: { taskId: string; th: DiscussionThread }) {
-  const { t } = useTranslation();
+/** The composer's text, kept by the screen. */
+interface Draft {
+  value: string;
+  set: (value: string) => void;
+  ref: RefObject<HTMLTextAreaElement | null>;
+}
+
+/**
+ * The plan chat's composer: ui/Composer (Enter sends, Shift+Enter starts a line) with the files of the message, the
+ * characters counted against the limit, and why a message could not go — the limit it hit, with when to continue.
+ */
+function PlanComposer({ taskId, th, draft }: { taskId: string; th: DiscussionThread; draft?: Draft }) {
+  const { t, i18n } = useTranslation();
   const notify = useNotify();
   const post = usePostMessage(taskId);
-  const [text, setText] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [own, setOwn] = useState("");
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const text = draft ? draft.value : own;
+  const setText = draft ? draft.set : setOwn;
+  const ref = draft ? draft.ref : ownRef;
   const [error, setError] = useState<LimitHit | string>();
-  const ref = useRef<HTMLTextAreaElement>(null);
+  // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
+  const busy = useRef(false);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
   const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
 
-  const fieldError = (v: string) => {
-    const n = chars(v.trim());
-    if (n === 0 && att.ids.length === 0) return t("planDiscussion.required");
-    if (n > max) return t("planDiscussion.limits.message_too_long", { limit: max });
-    return undefined;
-  };
-  const invalid = submitted && !att.busy && !att.failed ? fieldError(text) : undefined;
-
-  const submit = (e?: FormEvent) => {
-    e?.preventDefault();
-    if (post.isPending) return;
-    setSubmitted(true);
+  const send = (value: string) => {
+    if (busy.current || post.isPending) return;
     setError(undefined);
-    if (!att.busy && !att.failed && fieldError(text)) {
-      ref.current?.focus();
-      return;
-    }
     if (att.busy || att.failed) {
       setError(t(att.busy ? "planDiscussion.attachments.stillUploading" : "planDiscussion.attachments.removeFailedFirst"));
       return;
     }
+    const wrong = !value && att.ids.length === 0 ? t("planDiscussion.required")
+      : chars(value) > max ? t("planDiscussion.limits.message_too_long", { limit: max }) : undefined;
+    if (wrong) {
+      setError(wrong);
+      ref.current?.focus();
+      return;
+    }
     const ids = att.ids;
-    post.mutate({ text: text.trim(), attachments: ids }, {
+    busy.current = true;
+    post.mutate({ text: value, attachments: ids }, {
       onSuccess: () => {
+        busy.current = false;
         setText("");
         att.sent(ids);
-        setSubmitted(false);
         notify(t("planDiscussion.sent"));
       },
-      onError: (err) => setError(limitHit(err) ?? errorMessage(t, err)),
+      onError: (err) => {
+        busy.current = false;
+        setError(limitHit(err) ?? errorMessage(t, err));
+      },
     });
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
   };
 
   return (
-    <form noValidate className="discussion-composer" onSubmit={submit}>
-      <FormAlert message={invalid ? t("form.summary", { count: 1 }) : typeof error === "string" ? error : undefined} />
-      {typeof error === "object" && <LimitAlert hit={error} />}
-      <TextAreaField
+    <div className="stack">
+      {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
+      <Composer
         ref={ref}
         label={t("planDiscussion.composerLabel")}
-        hint={t("planDiscussion.composerHint")}
-        error={invalid}
-        rows={4}
         value={text}
-        onKeyDown={onKeyDown}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
+        onSend={send}
+        sendEmpty
+        quiet // KIN-277: the page's one main button is its next step (or the decision)
+        hint={
+          <>
+            <span className={`discussion-counter${count > max ? " over" : ""}`}>{t("planDiscussion.counter", { n: count, max })}</span>{" "}
+            {t("planDiscussion.composerHint")}
+          </>
+        }
+        attachments={th.attachmentLimits ? {
+          onFiles: att.add,
+          hint: filesHint(t, th.attachmentLimits, i18n.language),
+          children: <DraftFiles items={att.items} onRemove={att.remove} disabled={post.isPending} />,
+        } : undefined}
       />
-      {th.attachmentLimits && (
-        <AttachmentPicker items={att.items} onAdd={att.add} onRemove={att.remove} limits={th.attachmentLimits}
-          disabled={post.isPending} />
-      )}
-      <div className="row discussion-actions">
-        <span className={`discussion-counter${count > max ? " over" : ""}`}>
-          {t("planDiscussion.counter", { n: count, max })}
-        </span>
-        {/* KIN-277: the page's one main button is its next step (or the decision), so this one is plain. */}
-        <Button type="submit" loading={post.isPending} loadingText={t("planDiscussion.sending")}>
-          {t("planDiscussion.send")}
-        </Button>
-      </div>
-    </form>
+    </div>
   );
 }

@@ -4692,6 +4692,8 @@ export const en = {
       user_password_reset: "Resetting a user’s password",
       member_role: "Changing a project member",
       approval: "Approving a plan",
+      approval_critical: "Approving a critical (L3) plan",
+      repository_update: "Changing a repository of a project",
       autonomy: "Changing the autonomy level",
       autonomy_task: "Changing the autonomy level of a task",
       risk_policy: "Changing the risk policy",

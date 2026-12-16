@@ -4689,6 +4689,8 @@ export const ru: Messages = {
       user_password_reset: "Сброс пароля пользователя",
       member_role: "Изменение участника проекта",
       approval: "Одобрение плана",
+      approval_critical: "Одобрение критического плана (L3)",
+      repository_update: "Изменение репозитория проекта",
       autonomy: "Изменение самостоятельности",
       autonomy_task: "Изменение самостоятельности задачи",
       risk_policy: "Изменение политики рисков",

@@ -17,15 +17,22 @@ export async function fetchConfirmed(request: APIRequestContext, url: string, at
 }
 
 /**
- * KIN-442: answers the panel's step-up prompt with the password whenever it opens in front of a flow (adding a runner,
- * approving it, an L2/L3 approval, a repository, members, integration secrets). Playwright checks for it before every
- * action and auto-waiting assertion, so a flow reads as the presenter clicks it.
+ * KIN-442: answers the panel's step-up prompt with the password each time it opens in front of a flow (adding a runner,
+ * approving it, an L2/L3 approval, a repository, members, integration secrets). It follows the panel's own requests: each
+ * 403 step_up_required the page receives is answered in its prompt, so a flow that then waits on the API (expect.poll)
+ * sees the change too. The prompt is modal, so the flow's next click waits until it has closed.
  */
 export async function confirmStepUps(page: Page, password: string) {
   const dialog = page.getByRole("alertdialog", { name: /Confirm it’s you|Подтвердите, что это вы/ });
-  await page.addLocatorHandler(dialog, async (d) => {
-    await d.getByLabel(/^(Your password|Ваш пароль)$/).fill(password);
-    await d.getByRole("button", { name: /^(Confirm with password|Подтвердить паролем)$/ }).click();
-    await expect(d).toBeHidden();
+  let queue = Promise.resolve();
+  page.on("response", (res) => {
+    if (res.status() !== 403 || new URL(res.url()).pathname.startsWith("/api/auth/step-up")) return;
+    queue = queue.then(async () => {
+      const body = (await res.json().catch(() => ({}))) as { error?: string; methods?: unknown[] };
+      if (body.error !== "step_up_required" || !body.methods?.length) return;
+      await dialog.getByLabel(/^(Your password|Ваш пароль)$/).fill(password);
+      await dialog.getByRole("button", { name: /^(Confirm with password|Подтвердить паролем)$/ }).click();
+      await expect(dialog).toBeHidden();
+    }).catch(() => {}); // the page closed meanwhile; a prompt left open fails the flow's own next step
   });
 }

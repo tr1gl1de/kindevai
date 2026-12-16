@@ -749,3 +749,26 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     await expectAccessible(container);
   });
 });
+
+// KIN-463: every composer shows what to write (placeholder) while the hidden label keeps the accessible name; the counter
+// is its own element, apart from the hint.
+describe("plan discussion composer cue", () => {
+  it.each([
+    ["en", "Message to the AI", "Write your message to the AI", "Over the limit"],
+    ["ru", "Сообщение для ИИ", "Напишите сообщение для ИИ", "Превышен лимит"],
+  ] as const)("names the field, shows a placeholder and a separate counter (%s)", async (lng, name, placeholder, over) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ limits: { ...limits, maxMessageChars: 5 } }));
+    await renderApp("/tasks/t1", lng);
+    const box = await screen.findByRole("textbox", { name });
+    expect(box).toHaveAttribute("placeholder", placeholder);
+    const counter = box.closest("form")!.querySelector(".composer-counter") as HTMLElement;
+    expect(counter).toHaveTextContent("0 / 5");
+    expect(counter).not.toHaveClass("over");
+    expect(counter.closest(".composer-hint")).toBeNull();
+    expect(box.closest("form")!.querySelector(".composer-hint")).not.toContainElement(counter);
+    await userEvent.type(box, "abcdefg");
+    expect(counter).toHaveClass("over");
+    expect(counter).toHaveTextContent(over);
+  });
+});

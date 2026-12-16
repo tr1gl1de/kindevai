@@ -61,14 +61,6 @@
   border: 1px dashed var(--border);
   border-radius: var(--radius);
 }
-.discussion-counter {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.discussion-counter.over {
-  color: var(--danger);
-  font-weight: 600;
-}
 
 /* KIN-408: the Owner's limits as sliders, one under another; two columns where there is room. */
 .limit-sliders {

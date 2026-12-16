@@ -240,6 +240,21 @@
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
+.composer-counter {
+  flex: none;
+  margin-inline-end: var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Over the limit: colour, weight and a text for a screen reader (not colour alone). */
+.composer-counter.over {
+  color: var(--danger);
+  font-weight: 600;
+  text-decoration: underline wavy;
+  text-underline-offset: 0.2em;
+}
 .composer-send {
   margin-left: auto;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */

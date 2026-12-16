@@ -39,6 +39,23 @@ for (const s of screens) {
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
 
       if (s.name === "overview") {
+        // KIN-433: compact density only where a mouse and keyboard are; touch emulation and the Mini App keep 44 px, and a
+        // nested warn card keeps its own surface.
+        const probe = await page.evaluate(() => {
+          const frame = document.querySelector("[data-density]") as HTMLElement;
+          const host = document.createElement("div");
+          host.className = "card";
+          host.innerHTML = '<div class="card card-section warn" id="density-probe"></div><div class="card card-section" id="density-plain"></div>';
+          frame.append(host);
+          const bg = (id: string) => getComputedStyle(document.getElementById(id)!).backgroundColor;
+          const result = { controlH: getComputedStyle(frame).getPropertyValue("--control-h").trim(), warn: bg("density-probe"), plain: bg("density-plain"),
+            warnToken: (() => { const t = document.createElement("div"); t.className = "warn-surface"; frame.append(t); const c = getComputedStyle(t).backgroundColor; t.remove(); return c; })() };
+          host.remove();
+          return result;
+        });
+        expect.soft(probe.controlH, "--control-h").toBe(variant.mobile || variant.miniApp ? "44px" : "32px");
+        expect.soft(probe.warn, "nested warn card keeps its background").toBe(probe.warnToken);
+        if (!variant.mobile && !variant.miniApp) expect.soft(probe.plain, "flattened section has no surface").toBe("rgba(0, 0, 0, 0)");
         // KIN-271: the whole menu and the project tree fit a 1440×900 screen; the sidebar has nothing to scroll.
         const hidden = await page.evaluate(() => {
           const nav = document.querySelector(".sidebar");

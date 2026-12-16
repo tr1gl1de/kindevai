@@ -22,4 +22,4 @@ Rules:
 - Atoms read `--control-h`, `--control-pad`, `--card-pad` and `--stack-gap`, never a bare step, for these.
 - The gallery has a Density switch (Comfortable / Compact).
 - The signed-in frames (`.shell`, `.workbench`) carry `data-density="compact"` (KIN-433); sign-in, setup and the Mini App stay comfortable.
-- In compact a card inside a card is flattened to a section of its parent: a divider, no second frame (`cards.css`).
+- Opt-in: a card inside a card marked `card-section` becomes, in compact only (same media gate), a section of its parent: a divider, no frame, no lift; a tone like `warn` keeps its surface (`cards.css`).

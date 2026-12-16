@@ -451,7 +451,7 @@ function RevisionCard({ level, taskId, revision, currentRevision, approvals, at,
   const replaced = revision < currentRevision;
   const H = level === 2 ? "h3" : "h4";
   return (
-    <article aria-labelledby={titleId} className={`card discussion-revision${replaced ? "" : " discussion-revision-current"}`}>
+    <article aria-labelledby={titleId} className={`card discussion-revision${replaced ? "" : " discussion-revision-current"}${level === 3 && replaced ? " card-section" : ""}`}>
       <H id={titleId}>{t("planDiscussion.revisionTitle", { n: revision })}</H>
       <p>{t("planDiscussion.revisionCreated", { n: revision })}</p>
       {replaced ? (

@@ -69,12 +69,12 @@ describe("business IDE layout", () => {
     localStorage.clear();
   });
 
-  it("KIN-433: the panel screens opt in to compact density (tokens apply only on a mouse-and-keyboard device)", async () => {
+  it("KIN-433: the classic shell frame opts in to compact density (the tokens decide where it applies)", async () => {
     restore = stubViewport(1440);
     ideServer();
     await renderApp("/projects");
-    await waitFor(() => expect(document.querySelector(".shell, .workbench")).not.toBeNull());
-    expect(document.querySelector(".shell, .workbench")).toHaveAttribute("data-density", "compact");
+    await waitFor(() => expect(document.querySelector(".shell")).not.toBeNull());
+    expect(document.querySelector(".shell")).toHaveAttribute("data-density", "compact");
   });
 
   it("at 1440 px shows the projects → tasks tree, the page and the context panel with the task's runner", async () => {

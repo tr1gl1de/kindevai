@@ -265,6 +265,18 @@ describe("motion", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("flattens a nested card only on opt-in, behind the compact gate, and keeps a tone (KIN-433)", () => {
+    const rulesOf = all.filter((r) => r.selector.includes("card-section"));
+    expect(rulesOf.length).toBeGreaterThan(0);
+    for (const r of rulesOf) {
+      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
+      expect(r.selector).toContain(":not(.warn)");
+      expect(r.decls.transform).toBe("none");
+    }
+    expect(all.some((r) => /\.card \.card(,|$)/.test(r.selector))).toBe(false);
+  });
+
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
     expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);

@@ -339,3 +339,71 @@ func TestRuleFilesReported(t *testing.T) {
 		t.Errorf("codex rule files\n got %+v\nwant %+v", ccmd.RuleFiles.Files, cwant)
 	}
 }
+
+// codexProjects is the value of the one `-c projects=…` of a Codex command line ("" none; more than one fails).
+func codexProjects(t *testing.T, argv []string) string {
+	t.Helper()
+	v := ""
+	for i, x := range argv {
+		if x == "-c" && i+1 < len(argv) && strings.HasPrefix(argv[i+1], "projects") {
+			if v != "" {
+				t.Fatalf("projects overridden twice: %q", argv)
+			}
+			v = strings.TrimPrefix(argv[i+1], "projects=")
+		}
+	}
+	return v
+}
+
+// AC (KIN-426): Codex treats the worktree as an untrusted project in every mode, whatever the operator's config.toml
+// trusts — checked with Codex 0.178.0: a trusted project's .codex/config.toml starts its MCP servers on the host and
+// its .codex/rules let commands out of Codex's sandbox (read-only included). The worktree's path as given and resolved
+// are both named, quoted as TOML basic strings.
+func TestCodexNeverTrustsTheWorktree(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	link := filepath.Join(t.TempDir(), `we"ird\ws`)
+	if err := os.Symlink(f.workdir, link); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(f.workdir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(link)
+	want := `{"` + quoted + `"={trust_level="untrusted"},"` + real + `"={trust_level="untrusted"}}`
+	putFile(t, f.home, ".codex/config.toml", "[projects.\""+real+"\"]\ntrust_level = \"trusted\"\n")
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		r := f.request(domain.AgentCodex)
+		r.Workdir = link
+		argv := args(t, f.adapter(Codex{}), r, p)
+		if got := codexProjects(t, argv); got != want {
+			t.Errorf("%s: projects=%s, want %s", p, got, want)
+		}
+		if i := slices.Index(argv, "-"); i != len(argv)-1 || slices.Index(argv, "resume") >= 0 {
+			t.Errorf("%s: %q", p, argv)
+		}
+	}
+	// The dialect alone (no adapter) names the worktree as given.
+	if got := codexProjects(t, Codex{}.Args(f.request(domain.AgentCodex), domain.PermissionsSafe)); got != `{"`+f.workdir+`"={trust_level="untrusted"}}` {
+		t.Errorf("dialect: %s", got)
+	}
+}
+
+// tomlString quotes any path as a TOML basic string: quotes, backslashes and control characters escaped, brackets and
+// other runes kept as they are.
+func TestTomlString(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		`/plain/path`:        `"/plain/path"`,
+		`/a"b\c`:             `"/a\"b\\c"`,
+		"/ws/проект/日本]":     `"/ws/проект/日本]"`,
+		"/x]=[y":             `"/x]=[y"`,
+		"/tab\there\nnl\x7f": `"/tab\u0009here\u000Anl\u007F"`,
+		"/\x00null":          `"/\u0000null"`,
+	} {
+		if got := tomlString(in); got != want {
+			t.Errorf("tomlString(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

@@ -87,6 +87,7 @@ type wiringFixture struct {
 	events func() ([]string, []protocol.Failure)
 	ran    string // the file the fake CLI writes its arguments to
 	data   string // the runner's data directory
+	home   string // the CLI's HOME (the runner user's)
 }
 
 // newWiringFixture wires an executor exactly like the daemon (newExecutor + wireAgents) with a fake `claude` on
@@ -101,6 +102,12 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 // newNetworkFixture is newWiringFixture with the whole network configuration, the address the machine seems to have and
 // the rest of the fake CLI's script.
 func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, address func() string, script string) *wiringFixture {
+	t.Helper()
+	return newAgentFixture(t, sessiondomain.AgentClaude, n, supported, address, script)
+}
+
+// newAgentFixture is newNetworkFixture with a fake of the given CLI (claude or codex) on PATH.
+func newAgentFixture(t *testing.T, agent string, n protocol.NetworkConfig, supported bool, address func() string, script string) *wiringFixture {
 	t.Helper()
 	d, err := datadir.Open(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
@@ -117,15 +124,21 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 		t.Fatal(err)
 	}
 	bin, home := t.TempDir(), t.TempDir()
-	ran := filepath.Join(t.TempDir(), "claude-args")
+	ran := filepath.Join(t.TempDir(), agent+"-args")
 	script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + ran + "\n" + script + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // executable fake CLI
+	if err := os.WriteFile(filepath.Join(bin, agent), []byte(script), 0o700); err != nil { //nolint:gosec // executable fake CLI
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (configstore.File{Path: networkConfigPath(d)}).Save(
@@ -137,7 +150,7 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 	strict.Boxes = boxes
 	x := newExecutor(ch, d.Path(), exe, nil, logger)
 	lookPath := func(name string) (string, error) {
-		if name == "claude" {
+		if name == agent {
 			return filepath.Join(bin, name), nil
 		}
 		return "", exec.ErrNotFound
@@ -171,7 +184,7 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 		}
 		return kinds, fails
 	}
-	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path()}
+	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path(), home: home}
 }
 
 func cliAssign(bypass bool) sessiondomain.Assignment {

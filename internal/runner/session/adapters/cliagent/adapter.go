@@ -126,8 +126,17 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if req.MemoryDir != "" {
 		env = append(env, ClaudeMemoryEnv)
 	}
+	operatorCodex := codexHomeOf(home, env)
+	if req.CodexHome != "" && a.Dialect.Name() == domain.AgentCodex {
+		if err := buildCodexHome(req.CodexHome, operatorCodex, req.Ext.Hooks, req.Confined); err != nil {
+			return Command{}, err
+		}
+		env = append(env, "CODEX_HOME="+req.CodexHome) // the last one wins
+	}
 	if p == domain.PermissionsBypass && a.Dialect.Name() == domain.AgentCodex && !req.Rules.Codex.Empty() && a.Logger != nil {
-		a.Logger.Warn("the repository's Codex settings are not applied in the permission bypass (until KIN-426)",
+		// The bypass turns Codex's own sandbox off, so there is nothing its sandbox_mode or network_access could narrow:
+		// the strict egress sandbox confines the run instead (KIN-426).
+		a.Logger.Warn("the repository's Codex sandbox settings do not apply in the permission bypass (the strict egress sandbox confines it)",
 			"sandboxMode", req.Rules.Codex.SandboxMode, "networkOff", req.Rules.Codex.NetworkAccess != nil)
 	}
 	args := a.Dialect.Args(req, p)
@@ -138,7 +147,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		}
 	}
 	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir,
-		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, codexHomeOf(home, env))}, nil
+		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex)}, nil
 }
 
 // envValue is the value of key in env, the last one when it is set more than once (as exec passes it).

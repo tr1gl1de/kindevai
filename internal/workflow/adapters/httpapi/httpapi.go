@@ -666,7 +666,7 @@ type CancelRequest struct {
 }
 
 // Register adds the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks", h.list)
 	mux.HandleFunc("POST /api/tasks", h.create)
 	mux.HandleFunc("GET /api/tasks/{id}", h.get)

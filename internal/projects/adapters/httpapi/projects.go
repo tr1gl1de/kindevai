@@ -53,7 +53,7 @@ type SetMemberRequest struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects", h.list)
 	mux.HandleFunc("POST /api/projects", h.create)
 	mux.HandleFunc("GET /api/projects/{id}", h.get)

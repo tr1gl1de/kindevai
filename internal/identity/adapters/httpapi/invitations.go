@@ -70,7 +70,7 @@ type InvitationPreviewView struct {
 }
 
 // Register mounts the routes. Preview and accept are public (see publicAPI).
-func (h *InvitationsHandler) Register(mux *http.ServeMux) {
+func (h *InvitationsHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/invitations", h.list)
 	mux.HandleFunc("POST /api/invitations", h.create)
 	mux.HandleFunc("POST /api/invitations/{id}/revoke", h.revoke)

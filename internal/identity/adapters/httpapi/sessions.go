@@ -45,7 +45,7 @@ type RevokeOthersResult struct {
 }
 
 // Register mounts the routes.
-func (h *SessionsHandler) Register(mux *http.ServeMux) {
+func (h *SessionsHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/sessions", h.list)
 	mux.HandleFunc("DELETE /api/auth/sessions/{id}", h.revoke)
 	mux.HandleFunc("POST /api/auth/sessions/revoke-others", h.revokeOthers)

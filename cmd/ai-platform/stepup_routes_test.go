@@ -1,22 +1,19 @@
 package main
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
-// KIN-441: every state-changing route of the Control Plane is either guarded by a step-up (guardedRoutes) or
+// KIN-441, KIN-461: every state-changing route of the Control Plane is either guarded by a step-up (guardedRoutes) or
 // explicitly allowed without one (unguardedRoutes, with the reason). A new POST/PUT/PATCH/DELETE route, or one
-// registered without a method, fails TestEveryStateChangingRouteIsClassified until someone decides which it is.
+// registered without a method, fails TestEveryStateChangingRouteIsClassified (which reads the routes off the served Control Plane's live mux) until someone decides which it is.
 
 // guardedRoutes ask for a step-up (always, or under the condition named).
 var guardedRoutes = map[string]string{
@@ -204,10 +201,10 @@ var unguardedRoutes = map[string]string{
 	"POST /api/telegram/link/preview":                         "routine",
 	"POST /api/telegram/login":                                "routine",
 	"POST /api/webhooks/github":                               "routine",
-	"POST {EnrollPath}":                                       "routine",
-	"POST {WebhookPath}":                                      "routine",
-	"POST {{app}.SharePath}{token}":                           "routine",
-	"POST {{protocol}.OutputsPath}":                           "routine",
+	"POST /api/runners/enroll":                                "routine",
+	"POST /api/webhooks/youtrack":                             "routine",
+	"POST /s/{token}":                                         "routine",
+	"POST /runner/outputs":                                    "routine",
 	"PUT /api/ghrunners/{id}/schedule":                        "routine",
 	"PUT /api/integrations/youtrack/intake":                   "poll interval only: no access, secrets or trust (KIN-452)",
 	"PUT /api/notifications/preferences":                      "routine",
@@ -218,151 +215,116 @@ var unguardedRoutes = map[string]string{
 	"PUT /api/runners/{id}/schedule":                          "routine",
 }
 
-// stateChangingRoutes walks the Control Plane sources (not tests, not the runner daemon or the fake YouTrack server)
-// and returns every route pattern registered with HandleFunc/Handle that is not a GET or HEAD: "METHOD /path", "/path"
-// without a method, and a pattern built from a constant as "METHOD {Name}". A pattern the walker cannot read — a
-// function call, an index, a variable as the whole pattern — is returned as "{?}…" / "{Name}…" so that
-// TestEveryStateChangingRouteIsClassified fails on it instead of silently skipping a route (KIN-445).
-//
-// A path-only pattern ("/api/auth/login") is registered for every method; such routes are the sign-in, setup and
-// static endpoints that must answer before a session (and so before any step-up) exists, and each restricts its
-// methods itself (httpx.Allow). They are listed in unguardedRoutes with that reason; a new one still fails the
-// classification until someone lists it.
-// routeWalkerSkips are the directories under internal/ whose routes are not the Control Plane's: the runner daemon
-// and the fake YouTrack server used by tests and demos.
-var routeWalkerSkips = []string{"runner", "integrations/adapters/youtrack/youtracktest"}
+// The routes each served Control Plane registered, by data directory (KIN-461): serve hands the list of its own
+// server to routesServed, so a test reads only the table of the server it started, whatever else runs in parallel.
+var servedRoutes sync.Map // data dir -> []string
 
-func stateChangingRoutes(t *testing.T, root string) map[string]string {
-	t.Helper()
-	var render func(ast.Expr) string
-	render = func(e ast.Expr) string {
-		switch x := e.(type) {
-		case *ast.BasicLit:
-			s, _ := strconv.Unquote(x.Value)
-			return s
-		case *ast.BinaryExpr:
-			return render(x.X) + render(x.Y)
-		case *ast.Ident:
-			return "{" + x.Name + "}"
-		case *ast.SelectorExpr:
-			return "{" + render(x.X) + "." + x.Sel.Name + "}"
+func init() {
+	routesServed = func(dataDir string, patterns []string) { servedRoutes.Store(dataDir, patterns) }
+}
+
+// stateChangingRoutes keeps every pattern that is not a GET or HEAD: any other method (POST, PUT, PATCH, DELETE,
+// but also OPTIONS, CONNECT, TRACE or a custom one) and a pattern without a method, which answers every method. A path-only
+// pattern is registered for the sign-in, setup and static endpoints that must answer before a session (and so before
+// any step-up) exists, and each restricts its methods itself (httpx.Allow); they are listed in unguardedRoutes with that
+// reason, and a new one still fails the classification until someone lists it.
+func stateChangingRoutes(patterns []string) []string {
+	var out []string
+	for _, p := range patterns {
+		if method, _, found := strings.Cut(p, " "); !found || (method != "GET" && method != "HEAD") {
+			out = append(out, p)
 		}
-		return "{?}"
 	}
-	found := map[string]string{}
-	fset := token.NewFileSet()
+	return out
+}
+
+// Every route the Control Plane registers, in the default and in the demo mode, is classified and every listed route is
+// registered: a route added by a helper, a computed pattern or code outside internal/ cannot slip past.
+func TestEveryStateChangingRouteIsClassified(t *testing.T) {
+	t.Parallel()
+	for name, serveWith := range map[string]func(t *testing.T) (dir string, extra []string){
+		"default": func(t *testing.T) (string, []string) { return t.TempDir(), nil },
+		"demo":    func(t *testing.T) (string, []string) { return seededDemo(t), []string{"--demo-pace", "5ms"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir, extra := serveWith(t)
+			_, stop := startServe(t, dir, extra...)
+			stop()
+			v, ok := servedRoutes.Load(dir)
+			if !ok {
+				t.Fatalf("the server of %s did not report its routes", dir)
+			}
+			found := stateChangingRoutes(v.([]string))
+			if len(found) < 150 { // guards the recording itself
+				t.Fatalf("found only %d state-changing routes", len(found))
+			}
+			registered := map[string]bool{}
+			for _, route := range found {
+				registered[route] = true
+				_, g := guardedRoutes[route]
+				_, u := unguardedRoutes[route]
+				switch {
+				case g && u:
+					t.Errorf("route %q is listed as guarded and as unguarded", route)
+				case !g && !u:
+					t.Errorf("state-changing route %q is registered but not classified: guard it with a step-up and add it to "+
+						"guardedRoutes, or add it to unguardedRoutes with the reason", route)
+				}
+			}
+			for _, list := range []map[string]string{guardedRoutes, unguardedRoutes} {
+				for _, route := range slices.Sorted(maps.Keys(list)) {
+					if !registered[route] {
+						t.Errorf("listed route %q is no longer registered: remove it", route)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestStateChangingRoutesAreEveryMethodButReads(t *testing.T) {
+	t.Parallel()
+	got := stateChangingRoutes([]string{"GET /a", "HEAD /b", "POST /c", "OPTIONS /d", "TRACE /e", "CONNECT /f", "PROPFIND /g", "/h"})
+	want := []string{"POST /c", "OPTIONS /d", "TRACE /e", "CONNECT /f", "PROPFIND /g", "/h"}
+	if !slices.Equal(got, want) {
+		t.Errorf("state-changing routes = %v, want %v", got, want)
+	}
+}
+
+// muxAllowlist are the places that may create their own http.ServeMux: the Control Plane's router, and the fake YouTrack
+// server used by tests and demos. A second router in the Control Plane would register routes the recording never sees.
+var muxAllowlist = []string{"internal/server/server.go", "internal/integrations/adapters/youtrack/youtracktest/serve/main.go"}
+
+func TestNoServeMuxOutsideTheServer(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		rel, _ := filepath.Rel(root, path)
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			// testdata is never compiled; the other two are not the Control Plane's routes.
-			rel, _ := filepath.Rel(root, path)
-			if d.Name() == "testdata" || slices.Contains(routeWalkerSkips, filepath.ToSlash(rel)) {
+			if d.Name() == "node_modules" || d.Name() == ".git" || d.Name() == "worktrees" || rel == "web" || rel == "bin" {
 				return filepath.SkipDir
 			}
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || slices.Contains(muxAllowlist, rel) {
+			return nil
+		}
+		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			c, ok := n.(*ast.CallExpr)
-			if !ok || len(c.Args) != 2 {
-				return true
-			}
-			if s, ok := c.Fun.(*ast.SelectorExpr); !ok || (s.Sel.Name != "HandleFunc" && s.Sel.Name != "Handle") {
-				return true
-			}
-			route := render(c.Args[0])
-			method, _, _ := strings.Cut(route, " ")
-			computed := strings.HasPrefix(route, "{") // the method and path are not literal: cannot be classified
-			if computed || strings.HasPrefix(route, "/") || slices.Contains([]string{"POST", "PUT", "PATCH", "DELETE"}, method) {
-				found[route] = fset.Position(c.Pos()).String()
-			}
-			return true
-		})
+		if strings.Contains(string(b), "http.NewServeMux(") || strings.Contains(string(b), "http.DefaultServeMux") {
+			t.Errorf("%s makes its own ServeMux: routes registered there are invisible to TestEveryStateChangingRouteIsClassified; "+
+				"register through server.Module instead (or add it to muxAllowlist with the reason)", rel)
+		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	return found
-}
-
-func TestEveryStateChangingRouteIsClassified(t *testing.T) {
-	t.Parallel()
-	found := stateChangingRoutes(t, filepath.Join("..", "..", "internal"))
-	if len(found) < 150 { // guards the walker itself
-		t.Fatalf("found only %d state-changing routes", len(found))
-	}
-	for route, where := range found {
-		_, g := guardedRoutes[route]
-		_, u := unguardedRoutes[route]
-		switch {
-		case g && u:
-			t.Errorf("route %q is listed as guarded and as unguarded", route)
-		case !g && !u:
-			t.Errorf("state-changing route %q (%s) is not classified: guard it with a step-up and add it to guardedRoutes, "+
-				"or add it to unguardedRoutes with the reason", route, where)
-		}
-	}
-	for _, list := range []map[string]string{guardedRoutes, unguardedRoutes} {
-		for _, route := range slices.Sorted(maps.Keys(list)) {
-			if _, ok := found[route]; !ok {
-				t.Errorf("listed route %q no longer exists: remove it", route)
-			}
-		}
-	}
-}
-
-// The walker sees a new state-changing route in each shape a handler registers one, and skips reads.
-func TestRouteWalkerFindsNewRoutes(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	src := `package x
-
-import (
-	"fmt"
-	"net/http"
-)
-
-const Path = "/api/x/hook"
-
-func register(mux *http.ServeMux, h http.HandlerFunc) {
-	mux.HandleFunc("GET /api/x", h)
-	mux.HandleFunc("DELETE /api/x/{id}", h)
-	mux.Handle("/api/x/any", h)
-	mux.HandleFunc("POST "+Path, h)
-	mux.HandleFunc(fmt.Sprintf("POST /api/x/%s", "y"), h)
-	mux.HandleFunc(pattern(), h)
-}
-
-func pattern() string { return "PUT /api/x/z" }
-`
-	if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// Only the exact skipped directories are left out: a helper package named like a test helper is walked.
-	for sub, route := range map[string]string{"helpertest": "DELETE /api/helper", "runner": "DELETE /api/daemon"} {
-		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		src := "package y\n\nimport \"net/http\"\n\nfunc r(mux *http.ServeMux, h http.HandlerFunc) { mux.HandleFunc(\"" + route + "\", h) }\n"
-		if err := os.WriteFile(filepath.Join(dir, sub, "y.go"), []byte(src), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	found := stateChangingRoutes(t, dir)
-	for _, r := range []string{"DELETE /api/x/{id}", "/api/x/any", "POST {Path}", "{?}", "DELETE /api/helper"} {
-		if _, ok := found[r]; !ok {
-			t.Errorf("walker missed %q: %v", r, found)
-		}
-	}
-	if _, ok := found["DELETE /api/daemon"]; ok || len(found) != 5 { // both computed patterns render as "{?}"
-		t.Errorf("walker found %v, want the four state-changing routes and the computed one, not the runner's", found)
 	}
 }

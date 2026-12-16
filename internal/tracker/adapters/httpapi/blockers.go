@@ -102,7 +102,7 @@ type BlockerSummaryView struct {
 }
 
 // Register mounts the route.
-func (h *BlockersHandler) Register(mux *http.ServeMux) {
+func (h *BlockersHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/blockers", h.list)
 }
 

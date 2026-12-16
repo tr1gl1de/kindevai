@@ -28,7 +28,7 @@ type Handler struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/board", h.board)
 	mux.HandleFunc("POST /api/projects/{id}/issues", h.write(h.createIssue))
 	mux.HandleFunc("GET /api/projects/{id}/tracker", h.settings)

@@ -55,7 +55,7 @@ type PostAgentNoteRequest struct {
 	RequestKey string `json:"requestKey,omitempty"`
 }
 
-func (h *Handler) registerAgentNotes(mux *http.ServeMux) {
+func (h *Handler) registerAgentNotes(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/notes", h.agentNotes)
 	mux.HandleFunc("POST /api/tasks/{id}/notes", h.postAgentNote)
 }

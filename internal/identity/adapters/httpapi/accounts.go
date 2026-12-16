@@ -53,7 +53,7 @@ type RemovePasswordRequest struct {
 }
 
 // Register mounts the routes.
-func (h *AccountsHandler) Register(mux *http.ServeMux) {
+func (h *AccountsHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/auth/password", h.changePassword)
 	mux.HandleFunc("DELETE /api/auth/password", h.removePassword)
 	mux.HandleFunc("GET /api/users", h.list)

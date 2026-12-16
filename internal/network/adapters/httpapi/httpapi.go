@@ -133,7 +133,7 @@ type TestJSON struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/network/profiles", h.listProfiles)
 	mux.HandleFunc("POST /api/network/profiles", h.createProfile)
 	mux.HandleFunc("PUT /api/network/profiles/{id}", h.updateProfile)

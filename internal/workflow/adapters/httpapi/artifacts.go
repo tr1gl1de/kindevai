@@ -80,7 +80,7 @@ func artifactGroups(list []domain.Artifact) []ArtifactGroupView {
 	return out
 }
 
-func (h *Handler) registerArtifacts(mux *http.ServeMux) {
+func (h *Handler) registerArtifacts(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts", h.listArtifacts)
 	mux.HandleFunc("GET /api/tasks/{id}/artifacts/{art}", h.downloadArtifact)
 	mux.HandleFunc("DELETE /api/tasks/{id}/artifacts/{art}", h.deleteArtifact)

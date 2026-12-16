@@ -38,7 +38,7 @@ type AuthMethodsView struct {
 }
 
 // Register mounts the route.
-func (h *MethodsHandler) Register(mux *http.ServeMux) {
+func (h *MethodsHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/auth/methods", h.methods)
 }
 

@@ -230,7 +230,7 @@ type BoardAccessRequest struct {
 }
 
 // Register mounts the routes.
-func (h *BoardHandler) Register(mux *http.ServeMux) {
+func (h *BoardHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/board", h.board)
 	mux.HandleFunc("PUT /api/projects/{id}/youtrack/board/access", h.access)
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/board/refresh", h.refresh)

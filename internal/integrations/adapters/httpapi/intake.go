@@ -130,7 +130,7 @@ type RunRequest struct {
 }
 
 // Register mounts the routes.
-func (h *IntakeHandler) Register(mux *http.ServeMux) {
+func (h *IntakeHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/integrations/youtrack/intake", h.settings)
 	mux.HandleFunc("PUT /api/integrations/youtrack/intake", h.putInterval)
 	mux.HandleFunc("PUT /api/integrations/youtrack/webhook", h.putWebhook)

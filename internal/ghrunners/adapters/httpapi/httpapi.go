@@ -46,7 +46,7 @@ type Handler struct {
 }
 
 // Register adds the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/github/repositories", h.repositories)
 	mux.HandleFunc("POST /api/github/repositories/refresh", h.refresh)
 	mux.HandleFunc("GET /api/ghrunners", h.list)

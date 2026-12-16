@@ -109,7 +109,7 @@ func view(u domain.User) UserView {
 }
 
 // Register mounts the routes.
-func (h *AuthHandler) Register(mux *http.ServeMux) {
+func (h *AuthHandler) Register(mux httpx.Router) {
 	mux.Handle("/api/auth/login", httpx.Allow([]string{http.MethodPost}, h.login))
 	mux.Handle("/api/auth/logout", httpx.Allow([]string{http.MethodPost}, h.logout))
 	mux.Handle("/api/auth/me", httpx.Allow([]string{http.MethodGet}, h.me))

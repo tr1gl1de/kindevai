@@ -82,7 +82,7 @@ type ETAView struct {
 }
 
 // Register adds the route.
-func (h *QueuesHandler) Register(mux *http.ServeMux) {
+func (h *QueuesHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/agent-queues", h.get)
 }
 

@@ -65,7 +65,7 @@ type ManifestReturn struct {
 	State string `json:"state"`
 }
 
-func (h *Handler) registerManifest(mux *http.ServeMux) {
+func (h *Handler) registerManifest(mux httpx.Router) {
 	mux.HandleFunc("GET /api/integrations/github/manifest", h.manifest)
 	mux.HandleFunc("POST /api/integrations/github/manifest", h.startManifest)
 	mux.HandleFunc("DELETE /api/integrations/github/manifest", h.cancelManifest)

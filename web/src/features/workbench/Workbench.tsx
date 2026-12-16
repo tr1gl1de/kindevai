@@ -105,7 +105,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   });
 
   return (
-    <div ref={frame} className="workbench" data-narrow={narrow || undefined} data-left={showLeft || undefined} data-right={showRight || undefined}>
+    <div ref={frame} data-density="compact" className="workbench" data-narrow={narrow || undefined} data-left={showLeft || undefined} data-right={showRight || undefined}>
       <a className="skip-link" href="#main">
         {t("app.skipToContent")}
       </a>

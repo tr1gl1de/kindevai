@@ -79,6 +79,22 @@ describe("ComboboxField", () => {
     expect(screen.getByRole("combobox", { name: "Repository" })).toHaveFocus();
   });
 
+  it("finds by what the person reads, never by the value behind it", async () => {
+    await renderWithI18n(
+      <ComboboxField label="Repository" options={[{ value: "repo-7f3a", label: "acme/shop" }]} value={undefined} onValueChange={() => {}}
+        placeholder="Choose a repository" searchLabel="Find a repository" emptyText="No repository matches." />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "Repository" }));
+    const search = await screen.findByRole("combobox", { name: "Find a repository" });
+    await user.type(search, "7f3a");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(screen.getByText("No repository matches.")).toBeInTheDocument();
+    await user.clear(search);
+    await user.type(search, "shop");
+    expect(screen.getByRole("option", { name: "acme/shop" })).toBeInTheDocument();
+  });
+
   it("marks an error on the field and reads it before the hint, which stays", async () => {
     await renderWithI18n(<Pick error="Choose a repository." />);
     const box = screen.getByRole("combobox", { name: "Repository" });

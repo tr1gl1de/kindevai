@@ -1,7 +1,7 @@
 import * as RadixCheckbox from "@radix-ui/react-checkbox";
 import * as RadixRadio from "@radix-ui/react-radio-group";
 import * as RadixSwitch from "@radix-ui/react-switch";
-import { useId, type MouseEvent, type ReactNode, type Ref } from "react";
+import { createContext, use, useId, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Icon } from "./Icon";
 import { doneIcon } from "./icons";
 
@@ -128,6 +128,9 @@ export function Switch(p: Toggle) {
   );
 }
 
+/** Set by RadioGroup: a Radio without it would fail deep inside Radix with a name of Radix's. */
+const InRadioGroup = createContext(false);
+
 /**
  * One of a few (KIN-434, Radix radio group): the question as a legend, its hint and error, then the Radio options. Tab
  * reaches the chosen option, the arrow keys move and choose (WAI-ARIA APG radio group). `ref` takes the focus after a
@@ -153,37 +156,44 @@ export function RadioGroup<V extends string>({ legend, hideLegend, hint, error, 
 }) {
   const id = useId();
   return (
-    <RadixRadio.Root asChild name={name} value={value ?? ""} onValueChange={(v) => onValueChange(v as V)} disabled={disabled} required={required}>
-      <fieldset
-        // No tabIndex of ours: Radix makes the group one Tab stop that hands the focus to the chosen option, which is where
-        // the focus after a failed save goes too (WAI: the first wrong field).
-        ref={ref}
-        className={["field-group", layout && `field-group-${layout}`, className].filter(Boolean).join(" ")}
-        aria-labelledby={`${id}-legend`}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
-      >
-        <legend id={`${id}-legend`} className={hideLegend ? "visually-hidden" : undefined}>
-          {legend}
-        </legend>
-        {error && (
-          <p id={`${id}-error`} className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-        {hint && (
-          <p id={`${id}-hint`} className="field-hint">
-            {hint}
-          </p>
-        )}
-        {children}
-      </fieldset>
-    </RadixRadio.Root>
+    <InRadioGroup value>
+      <RadixRadio.Root asChild name={name} value={value ?? ""} onValueChange={(v) => onValueChange(v as V)} disabled={disabled} required={required}>
+        <fieldset
+          // No tabIndex of ours: Radix makes the group one Tab stop that hands the focus to the chosen option, which is where
+          // the focus after a failed save goes too (WAI: the first wrong field).
+          ref={ref}
+          className={["field-group", layout && `field-group-${layout}`, className].filter(Boolean).join(" ")}
+          aria-labelledby={`${id}-legend`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={[error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+        >
+          <legend id={`${id}-legend`} className={hideLegend ? "visually-hidden" : undefined}>
+            {legend}
+          </legend>
+          {/* No role="alert": the group's description reads it already, like ui/Field (a form's summary is the alert). */}
+          {error && (
+            <p id={`${id}-error`} className="field-error">
+              {error}
+            </p>
+          )}
+          {hint && (
+            <p id={`${id}-hint`} className="field-hint">
+              {hint}
+            </p>
+          )}
+          {children}
+        </fieldset>
+      </RadixRadio.Root>
+    </InRadioGroup>
   );
 }
 
-/** An option of a RadioGroup; `value` is what the group gets when it is chosen. */
+/**
+ * An option of a RadioGroup; `value` is what the group gets when it is chosen. Only inside a RadioGroup, which holds the
+ * value and the keyboard: alone it throws at render. A yes/no without a group is a Checkbox or a Switch.
+ */
 export function Radio(p: Common & { value: string }) {
+  if (!use(InRadioGroup)) throw new Error("ui/Radio must be inside a ui/RadioGroup, which holds its value (KIN-434)");
   const [wiring, wrap] = useLine("check", p);
   return wrap(
     <RadixRadio.Item {...boxProps(p)} {...wiring} value={p.value} className="radio">

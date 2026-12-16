@@ -107,6 +107,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
   const run = useRunIssue(projectId, issue.id);
   const [repository, setRepository] = useState("");
   const [agent, setAgent] = useState("");
+  const agentGroup = useRef<HTMLFieldSetElement>(null);
   const [wrong, setWrong] = useState<{ repository?: string; agent?: string; form?: string }>({});
   // One key for this form's run (KIN-397): a retry after a lost answer gets the task the first try started.
   const [requestKey] = useState(newRequestKey);
@@ -121,9 +122,12 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
       notify(t(r.active ? "youtrackIssues.runActive" : r.planned ? "youtrackIssues.runStarted" : "youtrackIssues.runWaits", { key: issue.id }));
       onClose();
     } catch (e) {
-      if (isApiError(e, "validation") && e.field === "repository") setWrong({ repository: t("youtrackIssues.repositoryGone") });
+      // A field that went wrong: the count in the form's alert, the reason next to the field (ux.md, GOV.UK / WAI).
+      const summary = t("form.summary", { count: 1 });
+      if (isApiError(e, "validation") && e.field === "repository") setWrong({ repository: t("youtrackIssues.repositoryGone"), form: summary });
       else if (isApiError(e, "validation") && e.field === "agent") {
-        setWrong({ agent: t("youtrackIssues.agentGone") });
+        setWrong({ agent: t("youtrackIssues.agentGone"), form: summary });
+        agentGroup.current?.focus(); // hands the focus to an option, which reads the reason as its group's description
         void choices.refetch();
       } else setWrong({ form: isApiError(e, "planner_unavailable") ? t("issue.err_planner") : errorMessage(t, e) });
     }
@@ -144,7 +148,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
       {choices.isPending ? (
         <Skeleton variant="text" />
       ) : choices.isSuccess ? (
-        <RadioGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent} name="agent"
+        <RadioGroup legend={t("youtrackIssues.tool")} hint={t("youtrackIssues.toolHint")} error={wrong.agent} name="agent" ref={agentGroup}
           value={chosen || PROJECT_DEFAULT} onValueChange={(v) => setAgent(v === PROJECT_DEFAULT ? "" : v)}>
           <Radio value={PROJECT_DEFAULT}>
             {t("youtrackIssues.toolDefault")}

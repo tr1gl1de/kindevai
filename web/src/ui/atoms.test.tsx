@@ -244,6 +244,22 @@ describe("RadioGroup", () => {
     expect(screen.getByRole("button", { name: "After" })).toHaveFocus();
   });
 
+  it("says a Radio outside a RadioGroup is a mistake, by name", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(renderWithI18n(<Radio value="a">A</Radio>)).rejects.toThrow("ui/Radio must be inside a ui/RadioGroup");
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("reads its error once: as the description, not as an alert too", async () => {
+    await renderWithI18n(
+      <RadioGroup legend="Mode" error="Choose a mode." value={undefined} onValueChange={() => {}}>
+        <Radio value="a">A</Radio>
+      </RadioGroup>,
+    );
+    expect(screen.getByRole("radiogroup", { name: "Mode" })).toHaveAccessibleDescription("Choose a mode.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("says what is wrong with the answer; focusing it after a failed save puts the focus on its option", async () => {
     const ref = createRef<HTMLFieldSetElement>();
     await renderWithI18n(

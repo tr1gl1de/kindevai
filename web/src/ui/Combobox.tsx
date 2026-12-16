@@ -1,10 +1,13 @@
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "cmdk";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList, defaultFilter } from "cmdk";
 import { useId, useState } from "react";
 import { BareButton } from "./Button";
 import { Field, type Measure } from "./Field";
 import { Icon } from "./Icon";
 import { openIcon } from "./icons";
 import { Popover } from "./Popover";
+
+/** Typing finds an option by its label and hint only: its value is an id the person never sees. */
+const byWords = (_value: string, search: string, keywords?: string[]) => defaultFilter((keywords ?? []).join(" "), search);
 
 export interface ComboboxOption<V extends string> {
   value: V;
@@ -68,7 +71,7 @@ export function ComboboxField<V extends string>({ label, hint, error, measure, i
           }
         >
           {/* cmdk names its search by the label of the Command. */}
-          <Command label={searchLabel} vimBindings={false} defaultValue={value} loop>
+          <Command label={searchLabel} vimBindings={false} defaultValue={value} loop filter={byWords}>
             <CommandInput className="combobox-search" placeholder={searchLabel} />
             <CommandList className="combobox-list">
               <CommandEmpty className="combobox-empty">{emptyText}</CommandEmpty>

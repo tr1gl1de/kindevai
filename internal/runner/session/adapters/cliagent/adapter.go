@@ -5,8 +5,10 @@ package cliagent
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +59,8 @@ type Config struct {
 type Adapter struct {
 	Dialect Dialect
 	Config  Config
+	// Logger gets the adapter's warnings (repository rules a mode cannot apply); nil: not logged.
+	Logger *slog.Logger
 }
 
 // Installed returns the adapter with the CLI's binary as it is now; ok false when there is none. Only an absolute path
@@ -99,7 +103,40 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Path: a.Config.Binary, Args: a.Dialect.Args(req, p), Env: env, Dir: req.Workdir}, nil
+	// KIN-424: the repository's rules as the CLI gets them, intersected with the machine settings the CLI loads itself:
+	// read now (an allow line the operator has since withdrawn is not kept) with the very HOME and CODEX_HOME of the
+	// CLI's environment, the last value of each winning as it does for the process (the sandbox copies the same files).
+	home := envValue(env, "HOME")
+	if !filepath.IsAbs(home) { // never a path relative to the runner's working directory
+		home = a.Config.Home
+	}
+	req.Rules = domain.EffectiveRules(req.Repo, domain.ReadMachineSettings(ReadMachineFiles(home, env)))
+	if err := req.Rules.Check(); err != nil {
+		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
+	}
+	if p == domain.PermissionsBypass && a.Dialect.Name() == domain.AgentCodex && !req.Rules.Codex.Empty() && a.Logger != nil {
+		a.Logger.Warn("the repository's Codex settings are not applied in the permission bypass (until KIN-426)",
+			"sandboxMode", req.Rules.Codex.SandboxMode, "networkOff", req.Rules.Codex.NetworkAccess != nil)
+	}
+	args := a.Dialect.Args(req, p)
+	for _, x := range args { // never truncated: a deny line that does not fit fails the attempt
+		if len(x) > domain.MaxCLIArg {
+			return Command{}, fmt.Errorf("%w: the repository's agent settings do not fit on the command line (%d bytes)",
+				domain.ErrInvalidAgentRequest, len(x))
+		}
+	}
+	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir}, nil
+}
+
+// envValue is the value of key in env, the last one when it is set more than once (as exec passes it).
+func envValue(env []string, key string) string {
+	v := ""
+	for _, kv := range env {
+		if x, ok := strings.CutPrefix(kv, key+"="); ok {
+			v = x
+		}
+	}
+	return v
 }
 
 // check validates the request against the adapter's configuration.

@@ -549,3 +549,7 @@ func TestAttemptThinkingAPI(t *testing.T) {
 		t.Fatalf("ended: %d %+v, forgotten %d", c, v, live.forgotten)
 	}
 }
+
+func (logOf) AttemptTail(context.Context, string, int64, int) ([]app.AttemptEvent, error) {
+	return nil, nil
+}

@@ -109,6 +109,9 @@ type Assignment struct {
 	Reads      []ReadRef
 	ReadsEpoch uint64 // of the project when the assignment arrived (KIN-345)
 	Readable   Reads
+	// RepoRules are the repository's sanitised agent settings, read from the base's head (KIN-423; set by the executor
+	// before the launch): the CLI gets them intersected with the machine's settings (KIN-424).
+	RepoRules RepoRules
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

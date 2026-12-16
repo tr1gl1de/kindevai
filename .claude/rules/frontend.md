@@ -35,3 +35,15 @@ paths:
   do in the page. A new tab names its own (`TabItem.icon`, `Tab icon`).
 - reactbits.dev is an example of the look only. Its licence (MIT + Commons Clause) forbids redistributing the components,
   ported versions included, and this repo is public: never copy, port or install them.
+
+## Design skill and precedence (KIN-475, owner 17.12.2026)
+- Every new or reshaped UI component, screen and chat is designed with the skill `frontend-design:frontend-design`
+  (load it before writing the markup and CSS). Atoms first (`web/src/ui`), then a visual baseline.
+- Precedence, stated once (it covers `ux.md`, `docs/brand` and KB `KIN-A-25`):
+  1. Fixed, never changed by the skill: the brand **colours** (palette and colour tokens) and the brand **concept**
+     (`docs/brand`, KB `KIN-A-25`).
+  2. Everything else (layout, composition, typography, spacing, motion, component details) follows the skill. Where the
+     skill and `ux.md` / the brand text disagree on these, the skill wins; change the non-colour tokens and the docs to
+     match, never hard-code a value in a component.
+  3. Non-negotiable even over the skill: accessibility (WCAG 2.2 AA, axe), EN + RU strings, sanitised untrusted agent
+     output, no foreign brands, logos or assets, and the layering rules above.

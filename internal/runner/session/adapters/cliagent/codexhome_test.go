@@ -15,8 +15,8 @@ import (
 
 // AC (KIN-426 review): every Codex run gets its own CODEX_HOME in the attempt's state directory — the operator's
 // config.toml without its `projects` table (no path is trusted, so no repository's .codex config or rules load, not by
-// an exact path, an ancestor or a main clone), links to the login, the sessions and the operator's own rules, and their
-// hooks.json only when the operator opted in. Nothing of it lies in the worktree.
+// an exact path, an ancestor or a main clone), links to the login and the operator's own rules, a sessions directory of
+// its own (KIN-455), and their hooks.json only when the operator opted in. Nothing of it lies in the worktree.
 func TestCodexRunsWithTheAttemptsOwnHome(t *testing.T) {
 	t.Parallel()
 	for _, hooks := range []bool{false, true} {
@@ -45,13 +45,21 @@ func TestCodexRunsWithTheAttemptsOwnHome(t *testing.T) {
 		if err != nil || strings.Contains(string(b), "projects") || !strings.Contains(string(b), "[mcp_servers.docs]") {
 			t.Errorf("config.toml %q %v", b, err)
 		}
-		for _, n := range []string{"auth.json", "sessions", "AGENTS.md", "skills"} {
+		for _, n := range []string{"auth.json", "AGENTS.md", "skills"} {
 			if l, err := os.Readlink(filepath.Join(own, n)); err != nil || l != filepath.Join(op, n) {
 				t.Errorf("%s -> %q %v", n, l, err)
 			}
 		}
-		if fi, err := os.Stat(filepath.Join(op, "sessions")); err != nil || !fi.IsDir() {
-			t.Errorf("the operator's sessions directory was not made: %v", err)
+		// KIN-455: exactly these entries; the sessions are the attempt's own, a real directory, never a link.
+		want := []string{"AGENTS.md", "auth.json", "config.toml", "sessions", "skills"}
+		if hooks {
+			want = []string{"AGENTS.md", "auth.json", "config.toml", "hooks.json", "sessions", "skills"}
+		}
+		if got := entries(t, own); !slices.Equal(got, want) {
+			t.Errorf("hooks=%v: the attempt's home holds %v, want %v", hooks, got, want)
+		}
+		if fi, err := os.Lstat(filepath.Join(own, "sessions")); err != nil || !fi.IsDir() || len(entries(t, filepath.Join(own, "sessions"))) != 0 {
+			t.Errorf("the attempt has no empty sessions directory of its own: %v", err)
 		}
 		if _, err := os.Lstat(filepath.Join(own, "hooks.json")); (err == nil) != hooks {
 			t.Errorf("hooks=%v: hooks.json %v", hooks, err)

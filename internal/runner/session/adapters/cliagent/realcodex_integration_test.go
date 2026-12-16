@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
 
@@ -213,8 +214,24 @@ func TestRealCodexNeverTrustsTheRepository(t *testing.T) {
 	}
 }
 
-// AC (KIN-426 review): a run with the attempt's own CODEX_HOME writes its session where the operator's sessions are, so
-// a later attempt (a chat turn) resumes it with its own CODEX_HOME, and the login is the operator's.
+// threadOf is the thread id of the first event of a Codex --json run, "" when it did not start one.
+func threadOf(out string) string {
+	var first struct {
+		Type     string `json:"type"`
+		ThreadID string `json:"thread_id"`
+	}
+	_ = json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &first)
+	if first.Type != "thread.started" {
+		return ""
+	}
+	return first.ThreadID
+}
+
+// AC (KIN-426 review, KIN-455) against the real Codex: every run has a CODEX_HOME of its own whose sessions directory
+// holds only the session it resumes. An attempt's rollout (its session_meta names its id) is kept in the task's store
+// when it ends, never in the operator's sessions, so the next attempt of the task resumes it across attempt homes, with
+// the operator's login. A session of another task is neither listed in the attempt's home nor resumed there: the run
+// starts a fresh session instead of failing.
 func TestRealCodexResumesAcrossAttemptHomes(t *testing.T) {
 	t.Parallel()
 	bin, node := realCodex(t)
@@ -229,32 +246,53 @@ func TestRealCodexResumesAcrossAttemptHomes(t *testing.T) {
 	a := &Adapter{Dialect: Codex{}, Config: Config{Binary: bin, Home: home,
 		Path: "/usr/bin:/bin:" + filepath.Dir(bin) + ":" + filepath.Dir(node), Env: []string{"FAKE_KEY=sk-test"}}}
 	g := &Agents{Adapters: map[string]*Adapter{domain.AgentCodex: a}}
-	thread := ""
-	for i, resume := range []bool{false, true} {
-		req := domain.AgentRequest{Agent: domain.AgentCodex, Workdir: work, Timeout: time.Minute}
-		if resume {
-			req.Resume = thread
-		}
-		state := filepath.Join(root, fmt.Sprint("state", i))
+	r := &Resume{Store: &SessionStore{Root: filepath.Join(root, "store")}, Agents: g, Index: filepath.Join(root, "index")}
+	g.Sessions = r
+	n := 0
+	run := func(task, resume string) (string, string) {
+		n++
+		state := filepath.Join(root, fmt.Sprint("state", n))
 		if err := os.MkdirAll(state, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		cmd, err := g.Prepare(state, req, "hello", domain.PermissionsReadOnly)
+		cmd, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentCodex, Workdir: work, Resume: resume,
+			Project: "P", Task: task, Timeout: time.Minute}, "hello", domain.PermissionsReadOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
 		out := runCodex(t, cmd.Path, cmd.Args, cmd.Env, cmd.Dir)
-		var first struct {
-			Type     string `json:"type"`
-			ThreadID string `json:"thread_id"`
+		if !strings.Contains(out, `"turn.completed"`) || cmd.ResumeMissed != (resume != "" && task != "T1") {
+			t.Fatalf("run %d (missed %v): %s", n, cmd.ResumeMissed, out)
 		}
-		_ = json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &first)
-		if first.Type != "thread.started" || !strings.Contains(out, `"turn.completed"`) || resume && first.ThreadID != thread {
-			t.Fatalf("run %d: %s", i, out)
-		}
-		thread = first.ThreadID
+		r.Remember(app.SessionQuery{Project: "P", Task: task, Agent: domain.AgentCodex, Session: threadOf(out), Dir: state,
+			Workdir: work})
+		return threadOf(out), filepath.Join(state, CodexHomeDir)
 	}
-	if entries, err := os.ReadDir(filepath.Join(home, ".codex", "sessions")); err != nil || len(entries) == 0 {
-		t.Errorf("no session in the operator's sessions: %v", err)
+	first, _ := run("T1", "")
+	if first == "" || codexRollout(filepath.Join(root, "store", "P", "T1", "codex"), first) == "" {
+		t.Fatalf("the attempt's rollout was not kept in the task's store (thread %q)", first)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".codex", "sessions")); err == nil {
+		t.Error("an attempt wrote to the operator's sessions")
+	}
+	other, _ := run("T2", "")
+	again, own := run("T1", first)
+	if again != first {
+		t.Fatalf("the task's session was not resumed: %q, want %q", again, first)
+	}
+	if got := sessionFiles(t, own); len(got) != 1 || !strings.Contains(got[0], first) {
+		t.Errorf("the resuming attempt's home lists %v", got)
+	}
+	if other == "" {
+		t.Fatal("the other task's attempt did not run")
+	}
+	stolen, own := run("T3", other) // another task's session: not copied, a fresh session runs
+	if stolen == "" || stolen == other {
+		t.Errorf("another task's session %s was resumed", other)
+	}
+	for _, f := range sessionFiles(t, own) {
+		if strings.Contains(f, other) || strings.Contains(f, first) {
+			t.Errorf("the attempt's home lists %s", f)
+		}
 	}
 }

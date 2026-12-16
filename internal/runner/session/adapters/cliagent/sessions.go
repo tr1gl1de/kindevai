@@ -109,23 +109,33 @@ func (s *SessionStore) Prepare(project, task, agent string) (Store, error) {
 		return Store{}, errors.New("session store: no project or task")
 	}
 	s.maybeSweep()
+	source, err := s.use(project, task, agent)
+	if err != nil {
+		return Store{}, err
+	}
+	notice, err := s.shrink(filepath.Dir(source))
+	if err != nil {
+		return Store{}, err
+	}
+	return Store{Source: source, Rel: d.SessionDir(), Notice: notice}, nil
+}
+
+// use creates (or reuses) the store of agent for task of project, marks the task's store as used now and returns its
+// directory.
+func (s *SessionStore) use(project, task, agent string) (string, error) {
 	taskDir := filepath.Join(s.Root, storeName(project), storeName(task))
 	source := filepath.Join(taskDir, agent)
 	// Every level owner-only and no symlink (EnsureDir refuses one): the runner binds exactly this directory.
 	for _, dir := range []string{s.Root, filepath.Dir(taskDir), taskDir, source} {
 		if err := secfile.EnsureDir(dir); err != nil {
-			return Store{}, fmt.Errorf("session store: %w", err)
+			return "", fmt.Errorf("session store: %w", err)
 		}
 	}
 	now := s.now()
 	if err := os.Chtimes(taskDir, now, now); err != nil {
-		return Store{}, fmt.Errorf("session store: %w", err)
+		return "", fmt.Errorf("session store: %w", err)
 	}
-	notice, err := s.shrink(taskDir)
-	if err != nil {
-		return Store{}, err
-	}
-	return Store{Source: source, Rel: d.SessionDir(), Notice: notice}, nil
+	return source, nil
 }
 
 type sessionFile struct {

@@ -280,7 +280,7 @@ func TestTokenBudgetNeverBlocksTheFollower(t *testing.T) {
 	}
 }
 
-// KIN-418: an attempt's session is remembered for the task's chat turns (with the directory it ran in); a chat turn's
+// KIN-418: an attempt's session is remembered for the task's chat turns (with the directories it ran in); a chat turn's
 // session is not, and what the turn left in the CLI's session directory is removed when it ends.
 func TestSessionsAreRememberedAndChatLeftoversForgotten(t *testing.T) {
 	t.Parallel()
@@ -294,8 +294,12 @@ func TestSessionsAreRememberedAndChatLeftoversForgotten(t *testing.T) {
 	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
 	remembered, forgot := s.state()
 	if len(remembered) != 1 || len(forgot) != 0 || remembered[0].Session != "sess-1" || remembered[0].Task != "T1" ||
-		remembered[0].Workdir != "/work/S1-1/work" {
+		remembered[0].Workdir != "/work/S1-1/work" || remembered[0].Dir != "/work/S1-1" {
 		t.Fatalf("remembered %+v forgot %+v", remembered, forgot)
+	}
+	// KIN-455: the run knows its task (a Codex run gets only its task's session) and where its state directory is.
+	if p := ag.prepared[0]; p.Project != "P1" || p.Task != "T1" {
+		t.Fatalf("prepared %+v", p)
 	}
 	a := chatAssignment(domain.AgentClaude)
 	a.Step, a.Resume = "TURN1", "sess-1"
@@ -325,5 +329,44 @@ func TestPurgeForgetsTheTasksSessions(t *testing.T) {
 	defer r.mu.Unlock()
 	if !slices.Equal(r.tasks, []string{"P1/T1"}) {
 		t.Fatalf("forgot %v", r.tasks)
+	}
+}
+
+// KIN-455: an attempt stopped on purpose (a cancel: SIGTERM, the CLI ends) still has its session remembered, so its
+// Codex rollout is kept for the task and the next attempt can continue it.
+func TestCancelledAttemptsSessionIsRemembered(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, _ := newCLIExecutor()
+	s := &fakeResumable{found: true}
+	x.Resumable = s
+	l.termExit = true
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentCodex)); err != nil {
+		t.Fatal(err)
+	}
+	x.Cancel("S1", 1, protocol.CancelCancelled)
+	waitFor(t, "failed", func() bool { return len(ev.ofKind(protocol.EventFailed)) == 1 })
+	remembered, _ := s.state()
+	if len(remembered) != 1 || remembered[0].Session != "sess-1" || remembered[0].Dir != "/work/S1-1" {
+		t.Fatalf("remembered %+v", remembered)
+	}
+}
+
+// KIN-455: an attempt (not a chat turn) whose CLI adapter finds no session of the task to resume — Codex's home gets
+// only kept sessions — runs a fresh session and reports the miss instead of failing.
+func TestNonChatResumeTheAdapterMissedIsReported(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	ag.missed = true
+	a := cliAssignment(domain.AgentCodex)
+	a.Resume = "sess-0"
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	var done protocol.Completed
+	_ = json.Unmarshal([]byte(ev.ofKind(protocol.EventCompleted)[0].body), &done)
+	if done.Agent == nil || !done.Agent.ResumeMissed {
+		t.Fatalf("completed %+v", done.Agent)
 	}
 }

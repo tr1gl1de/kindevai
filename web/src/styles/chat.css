@@ -157,11 +157,13 @@
   border-radius: 0 0 var(--radius) var(--radius); /* KIN-431: concentric with the frame */
 }
 
-/* The composer: one surface at the bottom of the column, above the phone's keyboard (ui/Composer sets the inset). */
+/* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list
+   above it scrolls). On a phone ui/Composer keeps the keyboard's height in --keyboard-inset: the composer lifts by that
+   margin and the list gives up the room, so nothing is pinned over the conversation. */
 .composer {
   --keyboard-inset: 0px;
-  position: sticky;
-  bottom: var(--keyboard-inset);
+  flex: none;
+  margin-bottom: var(--keyboard-inset);
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -169,7 +171,6 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg); /* KIN-431: the message surface */
   background: var(--surface);
-  z-index: var(--z-raised);
 }
 .composer:focus-within {
   outline: 2px solid var(--focus);

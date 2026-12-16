@@ -40,6 +40,9 @@ type AgentRequest struct {
 	PromptFile string
 	// Resume is the native session id to continue; empty starts a new session.
 	Resume string
+	// Project and Task are the task the run belongs to (KIN-455): a CLI whose session directory is the attempt's own
+	// (Codex) gets a copy of the session it resumes only when an attempt of this task ran it. Never on the command line.
+	Project, Task string
 	// Model is the CLI's model name or alias; empty: the CLI's default.
 	Model string
 	// BypassPermissions asks for the CLI's permission bypass (only granted inside the strict-egress sandbox).

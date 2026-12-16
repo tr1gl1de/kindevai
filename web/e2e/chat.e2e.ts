@@ -105,6 +105,19 @@ test("the list stays where the reader scrolled to, and Jump to latest brings the
   expect(errors).toEqual([]);
 });
 
+test("the composer stays under the list in its column, even when the column runs past the screen", async ({ page, errors }, info) => {
+  test.skip(!["mobile-light-en", "desktop-light-en"].includes(info.project.name), "one phone and one desktop");
+  await open(page, info.project.metadata as Variant);
+  const chat = page.locator(".gallery-chat").first();
+  // The column's top in view, its bottom below the screen: a composer pinned to the screen would cover the list.
+  await chat.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 40));
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 400 });
+  const list = (await chat.getByRole("log").boundingBox())!;
+  const composer = (await chat.locator(".composer").boundingBox())!;
+  expect(composer.y).toBeGreaterThanOrEqual(list.y + list.height - 1);
+  expect(errors).toEqual([]);
+});
+
 test("on a phone the chat fits 320 px, its targets are 44 px, and axe finds nothing", async ({ page, errors }, info) => {
   test.skip(!["mobile-light-en", "mobile-dark-ru"].includes(info.project.name), "checked on phones");
   const variant = info.project.metadata as Variant;

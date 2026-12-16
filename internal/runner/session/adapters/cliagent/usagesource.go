@@ -39,7 +39,8 @@ var (
 // CodexRollout reads the Codex CLI's last rate limits from its newest session rollout
 // ($CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl, CODEX_HOME ~/.codex unless the operator's env sets it). Only
 // the runner's own CLI home is read: sandboxed attempts keep their sessions in the agent-writable session store,
-// which is never trusted for this. No CLI runs and no tokens are spent.
+// which is never trusted for this. Attempts on the host write no rollout here either (KIN-455: their rollouts are kept
+// in the task's store), so what is read is the operator's own Codex use. No CLI runs and no tokens are spent.
 type CodexRollout struct {
 	Home string
 	Env  []string

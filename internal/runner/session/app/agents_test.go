@@ -29,6 +29,7 @@ type fakeAgents struct {
 	err       error // Prepare fails
 	followErr error // Follow fails
 	rules     domain.RuleFiles
+	missed    bool // the adapter found no session to resume (KIN-455: Codex) and runs a fresh one
 }
 
 func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error) {
@@ -43,7 +44,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
 	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
-		Timeout: req.Timeout, RuleFiles: f.rules}, nil
+		Timeout: req.Timeout, RuleFiles: f.rules, ResumeMissed: f.missed && req.Resume != ""}, nil
 }
 
 type fakeFollower struct {

@@ -147,7 +147,7 @@ export const shots: Shot[] = [
     screen: visual("integrations-github-new"),
     act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
-    marks: [at("githubConnect.account", (s, t) => s.getByRole("group", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
+    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
   },
   {
     key: "github-install",

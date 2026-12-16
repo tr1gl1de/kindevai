@@ -128,7 +128,7 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	}
 	operatorCodex := codexHomeOf(home, env)
 	if req.CodexHome != "" && a.Dialect.Name() == domain.AgentCodex {
-		if err := buildCodexHome(req.CodexHome, operatorCodex, req.Ext.Hooks, req.Confined); err != nil {
+		if err := buildCodexHome(req.CodexHome, operatorCodex, req.Ext.Hooks); err != nil {
 			return Command{}, err
 		}
 		env = append(env, "CODEX_HOME="+req.CodexHome) // the last one wins

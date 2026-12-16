@@ -159,31 +159,24 @@ func TestResumeCopyKeepsTheStoreWithinItsQuota(t *testing.T) {
 	}
 }
 
-// KIN-418 AC: Codex finds a recorded rollout by id in the dated directories, in CODEX_HOME when the operator set one; a
-// turn's own fresh rollout is removed when it ends, the attempt's never.
+// KIN-418 AC: Codex finds a recorded rollout by id in the dated directories of the task's store (KIN-455: on the host
+// too, never in the operator's CODEX_HOME); a rollout that is there but not recorded is not resumable, and the
+// attempt's rollout stays when a turn ends (a turn's own rollout is in its own CODEX_HOME).
 func TestCodexSessionIsFoundByID(t *testing.T) {
 	t.Parallel()
-	f := newResumeFixture(t)
-	rollout := filepath.Join(f.codex, "sessions/2026/12/15/rollout-2026-12-15T10-00-00-0199a-b2.jsonl")
-	write(t, rollout, "{}\n")
-	q := app.SessionQuery{Project: "P1", Task: "T1", Agent: domain.AgentCodex, Session: "0199a-b2", Dir: t.TempDir()}
-	if f.r.Resumable(q) {
+	f := newCodexSessionsFixture(t)
+	write(t, rolloutAt(f.base("T1"), "2026/12/14", "0199a-b1"), meta("0199a-b1", ""))
+	if f.resumable("T1", "0199a-b1", false) {
 		t.Fatal("an unrecorded rollout is resumable")
 	}
-	f.r.Remember(app.SessionQuery{Project: "P1", Task: "T1", Agent: domain.AgentCodex, Session: "0199a-b2", Workdir: "/ws/a"})
-	if !f.r.Resumable(q) {
+	f.attempt(t, "T1", "", "0199a-b2", "2026/12/15", meta("0199a-b2", ""), false)
+	if !f.resumable("T1", "0199a-b2", false) {
 		t.Fatal("the rollout was not found")
 	}
-	q.Resumed = true
-	f.r.Forget(q)
-	if !regularFile(rollout) {
+	f.r.Forget(app.SessionQuery{Project: "P1", Task: "T1", Agent: domain.AgentCodex, Session: "0199a-b2", Resumed: true,
+		Dir: t.TempDir()})
+	if !regularFile(rolloutAt(f.base("T1"), "2026/12/15", "0199a-b2")) {
 		t.Fatal("the attempt's rollout was removed")
-	}
-	fresh := filepath.Join(f.codex, "sessions/2026/12/16/rollout-2026-12-16T10-00-00-0199c-d4.jsonl")
-	write(t, fresh, "{}\n")
-	f.r.Forget(app.SessionQuery{Project: "P1", Task: "T1", Agent: domain.AgentCodex, Session: "0199c-d4", Dir: t.TempDir()})
-	if regularFile(fresh) {
-		t.Fatal("the turn's fresh rollout stayed")
 	}
 }
 

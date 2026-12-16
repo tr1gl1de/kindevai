@@ -71,6 +71,18 @@ without root:
   Each Codex run therefore gets a `CODEX_HOME` of the attempt's own whose `config.toml` is the machine's without its
   `projects` table, and the worktree is also named untrusted on the command line. A project's `notify`, profiles and
   model providers are not applied by Codex even when it is trusted (tested too).
+- **A Codex run sees only its task's sessions.** The `sessions` folder of the attempt's `CODEX_HOME` is its own, not
+  the machine's `~/.codex/sessions` (which holds every task's sessions and the operator's own). It holds only the
+  session the run continues, copied in when an earlier attempt of the same task ran it on this runner; another task's
+  session cannot be continued there, and one the runner does not keep is not continued: a fresh session starts with
+  the task's context. When an attempt ends, the runner copies its session — only that file, only when its first line
+  names that session, never a symlink, within the store's quota — into the task's session store in the runner's data
+  directory, with or without the strict sandbox, so the next attempt and a chat can continue it. Agents never write to
+  `~/.codex/sessions`: your own sessions and the usage limits read from them stay yours, and you cannot `codex resume`
+  an agent's session from your own CLI. A chat's own session is not kept. In the strict sandbox the agent's HOME shows
+  the task's store and nothing of the host's. The run's `config.toml` is the machine's: paths it names
+  (`model_instructions_file`, `notify`, …) still lead to the operator's files. Outside the strict sandbox Codex's own
+  sandbox can still read files of the runner's user, `~/.codex` included: only the strict sandbox hides them.
 - **What is tested, and how.** A hostile repository (settings with `allow`, hooks, `env`, MCP servers,
   `bypassPermissions`, extra directories, `apiKeyHelper` and plugins; `.mcp.json`; agents with MCP servers; skills with
   tool grants, hooks, scripts and shell injections; `CLAUDE.md`, rules and `AGENTS.md` linked out of the worktree; a
@@ -169,9 +181,9 @@ plan chat). It shows what Claude Code or Codex says about its thinking.
 
 !!! warning "What Kindevai does not control"
     Claude Code and Codex keep their own session files on the machine, to continue a conversation, and thoughts can be in
-    them. From its own store for the strict sandbox the runner deletes a task's sessions after the task has finished.
-    Without the strict sandbox they are in the `~/.claude` or `~/.codex` of the runner's user and stay as long as the CLI
-    keeps them. Logs recorded by older versions may hold thoughts until their [retention](configuration.md) ends.
+    them. From its own store the runner deletes a task's sessions after the task has finished: those of the strict
+    sandbox, and Codex's from every run. Claude Code's sessions without the strict sandbox are in the `~/.claude` of the
+    runner's user and stay as long as the CLI keeps them. Logs recorded by older versions may hold thoughts until their [retention](configuration.md) ends.
 
 To switch it off for the whole installation, start the Control Plane with `KINDEV_LIVE_THINKING=false`.
 

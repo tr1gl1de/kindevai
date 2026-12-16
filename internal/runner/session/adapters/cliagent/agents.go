@@ -30,6 +30,16 @@ type Agents struct {
 	// Usage receives the CLI limit windows seen in an attempt's output (KIN-141), apart from its events: observing
 	// them never changes the attempt. Nil: not observed.
 	Usage func(limits.Snapshot)
+	// Sessions copies the Codex session a run resumes into the attempt's own CODEX_HOME (KIN-455, *Resume); nil: a
+	// Codex run resumes nothing.
+	Sessions CodexSeeder
+}
+
+// CodexSeeder copies a session of the task's attempts into an attempt's CODEX_HOME.
+type CodexSeeder interface {
+	// SeedCodex copies the rollout of session into home's sessions directory when an attempt of project/task ran it
+	// on this runner (in the same kind of run: confined or not); false when there is none to copy.
+	SeedCodex(project, task, session string, confined bool, home string) bool
 }
 
 var _ app.Agents = (*Agents)(nil)
@@ -77,11 +87,25 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err != nil {
 		return app.AgentCommand{}, err
 	}
+	missed := false
+	if req.CodexHome != "" && req.Resume != "" &&
+		(g.Sessions == nil || !g.Sessions.SeedCodex(req.Project, req.Task, req.Resume, req.Confined, req.CodexHome)) {
+		// KIN-455: the home gets only the session it resumes, one of the task's kept ones. None (another runner's, one
+		// kept before this runner had a store for it): Codex would end at once, so a fresh session runs from the
+		// context the prompt holds.
+		req.Resume, missed = "", true
+		if err := writePrompt(req.PromptFile, prompt+app.ChatFreshNote); err != nil {
+			return app.AgentCommand{}, err
+		}
+		if c, err = a.Command(req, p); err != nil {
+			return app.AgentCommand{}, err
+		}
+	}
 	if err := makeThoughtsPipe(dir); err != nil {
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, ResumeMissed: missed}
 	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
 		cmd.Env = append(append([]string{}, cmd.Env...), env...)
 	}

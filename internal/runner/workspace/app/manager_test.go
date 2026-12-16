@@ -21,6 +21,7 @@ type fakeGit struct {
 	syncErr  error
 	changes  []domain.Change
 	removed  []string
+	messages []string // of the snapshot commits
 	// gate, when set, holds every fetch until it is closed (or the fetch's context ends); started gets the
 	// repository of each fetch as it begins.
 	gate    chan struct{}
@@ -62,6 +63,9 @@ func (g *fakeGit) AddWorktree(_ context.Context, mirror, dir, branch, baseSHA st
 
 func (g *fakeGit) Snapshot(_ context.Context, admin, dir, msg string) (string, error) {
 	g.log("snapshot")
+	g.mu.Lock()
+	g.messages = append(g.messages, msg)
+	g.mu.Unlock()
 	return "head-sha", nil
 }
 
@@ -550,5 +554,32 @@ func TestFinishDoesNotWaitForAFetchOfTheRepository(t *testing.T) {
 	close(g.gate)
 	if err := <-fetching; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Acceptance (KIN-438): work the agent left uncommitted is committed with the neutral message of the assignment (the
+// step's title), as one bounded line; an assignment of an older Control Plane gets a neutral default. Neither names
+// the platform.
+func TestTheSnapshotCommitHasTheAssignmentsNeutralMessage(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ given, want string }{
+		{"KIN-7: Build the form", "KIN-7: Build the form"},
+		{"KIN-7: Build\nthe\u202e form\x00 " + strings.Repeat("x", 300), "KIN-7: Build the form x"},
+		{"", domain.DefaultCommitMessage},
+		{" \n\t", domain.DefaultCommitMessage},
+	} {
+		m, g, _, _ := newManager()
+		r := req()
+		r.CommitMessage = c.given
+		if _, err := m.Prepare(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Finish(t.Context(), "st1", 1); err != nil {
+			t.Fatal(err)
+		}
+		if len(g.messages) != 1 || !strings.HasPrefix(g.messages[0], c.want) || len([]rune(g.messages[0])) > domain.MaxCommitMessage ||
+			strings.ContainsAny(g.messages[0], "\n\u202e\x00") || strings.Contains(strings.ToLower(g.messages[0]), "kindevai") {
+			t.Errorf("%q: snapshot messages %q", c.given, g.messages)
+		}
 	}
 }

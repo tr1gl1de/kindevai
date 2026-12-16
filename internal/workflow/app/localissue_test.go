@@ -156,7 +156,7 @@ func TestLocalCardTaskWritesBackThroughTheIssueRef(t *testing.T) {
 		t.Fatalf("write-back refs %v", refs)
 	}
 	tk, _ = e.repo.Task(t.Context(), task.ID)
-	if pr := pullRequestFor(tk, domain.GitArtifact{}); !strings.HasPrefix(pr.Title, "DEMO-3: Login") {
+	if pr := pullRequestFor(tk, nil, domain.GitArtifact{}); !strings.HasPrefix(pr.Title, "DEMO-3: Login") {
 		t.Fatalf("PR title %q", pr.Title)
 	}
 	s.pub = Publication{Pending: 1}

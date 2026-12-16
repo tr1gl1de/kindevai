@@ -100,6 +100,8 @@ type WorkspaceRequest struct {
 	BranchHead string
 	// Merge: merge the head of Base into the work branch and leave the conflicts to the CLI (KIN-389).
 	Merge bool
+	// CommitMessage is the message of the commit of work the CLI leaves uncommitted (KIN-438).
+	CommitMessage string
 	// Progress gets the preparation's phases (protocol.Preparing*) as it reaches them (KIN-71).
 	Progress func(phase string)
 	// Settings gets the repository's sanitised agent settings read from the base's head (KIN-423), before Prepare
@@ -324,7 +326,8 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
 			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
 			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
-			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge}
+			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
+			CommitMessage: a.CommitMessage}
 		for _, f := range a.Attachments {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
@@ -1138,7 +1141,7 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 	if x.Workspaces != nil {
 		dir, prep, err = x.Workspaces.Prepare(ctx, WorkspaceRequest{Step: a.Step, Fence: a.Fence, Task: a.Task,
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
-			Merge: a.Merge, Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
+			Merge: a.Merge, CommitMessage: a.CommitMessage, Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
 	}
 	if err == nil && len(a.Reads) > 0 {
 		progress.set(protocol.PreparingFetching)

@@ -72,7 +72,8 @@ func TestAssignIsAcknowledgedWhileTheWorkspaceIsPrepared(t *testing.T) {
 func assignCommand(t *testing.T, a domain.Assignment) protocol.Command {
 	t.Helper()
 	b, err := json.Marshal(protocol.Assign{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
-		Project: a.Project, Repository: a.Repository, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base})
+		Project: a.Project, Repository: a.Repository, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
+		CommitMessage: a.CommitMessage})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,4 +269,26 @@ func TestKillAllStopsPreparingAttempts(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("KillAll waited for the preparation")
 	}
+}
+
+// KIN-438: the assignment's neutral commit message reaches the workspace, which commits the work the agent leaves
+// uncommitted with it.
+func TestTheAssignmentsCommitMessageReachesTheWorkspace(t *testing.T) {
+	t.Parallel()
+	x, l, _, _ := newExecutor(domain.Policy{})
+	ws := &fakeWorkspaces{}
+	x.Workspaces = ws
+	a := repoAssignment()
+	a.CommitMessage = "KIN-7: Build the form"
+	if err := x.Command(t.Context(), assignCommand(t, a)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ws.mu.Lock()
+	got := ws.reqs[0].CommitMessage
+	ws.mu.Unlock()
+	if got != "KIN-7: Build the form" {
+		t.Fatalf("workspace request commit message %q", got)
+	}
+	x.KillAll()
 }

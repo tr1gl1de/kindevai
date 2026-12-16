@@ -151,6 +151,8 @@ type Meta struct {
 	MergeInto string   `json:"mergeInto,omitempty"`
 	PreMerge  string   `json:"preMerge,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
+	// CommitMessage is the message of the commit of work the agent left uncommitted (KIN-438, domain.CommitMessage).
+	CommitMessage string `json:"commitMessage,omitempty"`
 }
 
 // Store is the workspace layout under the runner data dir (adapters/fsstore).
@@ -182,6 +184,9 @@ type Request struct {
 	// Merge: merge the base's head into the branch after checking it out (a conflict resolution's implementer,
 	// KIN-389); the conflicts are left in the worktree and the base's head becomes the attempt's base.
 	Merge bool
+	// CommitMessage is the neutral message of the commit of work the agent leaves uncommitted (KIN-438): untrusted,
+	// bounded by domain.CommitMessage.
+	CommitMessage string
 	// Progress, when set, gets the preparation's phases (Phase*) as it reaches them.
 	Progress func(phase string)
 }
@@ -382,7 +387,8 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, err
 	}
 	meta := Meta{Step: r.Step, Fence: r.Fence, Repository: r.Repository, Branch: branch, Base: r.Base,
-		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly}
+		Mirror: mirror, Dir: dir, Admin: admin, ReadOnly: r.ReadOnly,
+		CommitMessage: domain.CommitMessage(r.CommitMessage)}
 	var merged *MergeReport
 	if r.Merge && r.ReadOnly {
 		_ = m.removeWorktree(mirror, dir)
@@ -580,9 +586,6 @@ func (m *Manager) Diff(ctx context.Context, step string, fence int64, from, to s
 	return m.Git.Patch(ctx, meta.Admin, from, to, limit)
 }
 
-// SnapshotMessage is the commit message of work an attempt left uncommitted.
-const SnapshotMessage = "kindevai: uncommitted changes at the end of attempt %s/%d"
-
 // Finish reports what the attempt changed and removes its worktree (the branch keeps the work). It returns nil
 // for an attempt without a workspace or one already finished. On an error the worktree is kept (never delete
 // work that was not saved to the branch).
@@ -617,7 +620,7 @@ func (m *Manager) Finish(ctx context.Context, step string, fence int64) (*Result
 	if meta.ReadOnly {
 		head, err = m.Git.Head(ctx, meta.Admin)
 	} else {
-		head, err = m.Git.Snapshot(ctx, meta.Admin, meta.Dir, fmt.Sprintf(SnapshotMessage, step, fence))
+		head, err = m.Git.Snapshot(ctx, meta.Admin, meta.Dir, domain.CommitMessage(meta.CommitMessage))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("saving the attempt's work to %s: %w", meta.Branch, err)

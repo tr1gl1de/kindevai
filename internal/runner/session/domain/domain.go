@@ -98,6 +98,9 @@ type Assignment struct {
 	// Merge: a conflict resolution's implementer (KIN-389): the workspace merges the head of Base into the work
 	// branch before the CLI starts and leaves the conflicts to it.
 	Merge bool
+	// CommitMessage is the neutral message of the commit of work the CLI leaves uncommitted (KIN-438; untrusted, the
+	// workspace bounds it).
+	CommitMessage string
 	// Attachments are the plan chat message's files (KIN-124): downloaded before the CLI starts.
 	Attachments []AttachmentRef
 	// Delivered is where they were put (set by the executor before the launch).

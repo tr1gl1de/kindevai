@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
+import type { APIRequestContext, APIResponse, Page } from "@playwright/test";
 
 /**
  * Sends a request in the signed-in session; a 403 step_up_required (KIN-441: tokens, secrets, accounts, member roles,
@@ -18,21 +18,24 @@ export async function fetchConfirmed(request: APIRequestContext, url: string, at
 
 /**
  * KIN-442: answers the panel's step-up prompt with the password each time it opens in front of a flow (adding a runner,
- * approving it, an L2/L3 approval, a repository, members, integration secrets). It follows the panel's own requests: each
- * 403 step_up_required the page receives is answered in its prompt, so a flow that then waits on the API (expect.poll)
- * sees the change too. The prompt is modal, so the flow's next click waits until it has closed.
+ * approving it, an L2/L3 approval, repositories, members, integration secrets). It watches the page by itself, so a flow
+ * that then waits on the API (expect.poll) sees the change too; the prompt is modal, so the flow's next click waits until
+ * it has closed. Each prompt is a new element: the next one is answered once the previous one has gone.
  */
 export async function confirmStepUps(page: Page, password: string) {
   const dialog = page.getByRole("alertdialog", { name: /Confirm it’s you|Подтвердите, что это вы/ });
-  let queue = Promise.resolve();
-  page.on("response", (res) => {
-    if (res.status() !== 403 || new URL(res.url()).pathname.startsWith("/api/auth/step-up")) return;
-    queue = queue.then(async () => {
-      const body = (await res.json().catch(() => ({}))) as { error?: string; methods?: unknown[] };
-      if (body.error !== "step_up_required" || !body.methods?.length) return;
-      await dialog.getByLabel(/^(Your password|Ваш пароль)$/).fill(password);
-      await dialog.getByRole("button", { name: /^(Confirm with password|Подтвердить паролем)$/ }).click();
-      await expect(dialog).toBeHidden();
-    }).catch(() => {}); // the page closed meanwhile; a prompt left open fails the flow's own next step
-  });
+  const answer = async () => {
+    while (!page.isClosed()) {
+      try {
+        await dialog.waitFor({ state: "visible", timeout: 0 });
+        const prompt = await dialog.elementHandle({ timeout: 5_000 });
+        await dialog.getByLabel(/^(Your password|Ваш пароль)$/).fill(password, { timeout: 10_000 });
+        await dialog.getByRole("button", { name: /^(Confirm with password|Подтвердить паролем)$/ }).click({ timeout: 10_000 });
+        await prompt?.waitForElementState("hidden", { timeout: 30_000 });
+      } catch {
+        // the page closed, or the prompt went away by itself: look again while the page lives
+      }
+    }
+  };
+  void answer(); // ends with the page; a prompt left open fails the flow's own next step
 }

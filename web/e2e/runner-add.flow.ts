@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
-import { confirmStepUps } from "./support/stepUp";
+import { confirmStepUps, fetchConfirmed } from "./support/stepUp";
 
 // KIN-266: "Add machine" on a real server (playwright.demo.config.ts) with the real ai-runner binary: the command with
 // this panel's address, the token copied from the dialog, the machine appearing, its approval, and online. The runner is
@@ -96,6 +96,6 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   await expect(page.getByRole("button", { name: "Confirm or skip" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
   const id = new URL(page.url()).pathname.split("/").at(-1)!;
-  const revoked = await page.request.post(`/api/runners/${id}/revoke`, { headers: { Origin: new URL(page.url()).origin } });
+  const revoked = await fetchConfirmed(page.request, new URL(page.url()).origin, `/api/runners/${id}/revoke`, { method: "POST" }, DEMO_PASSWORD);
   expect(revoked.ok()).toBe(true);
 });

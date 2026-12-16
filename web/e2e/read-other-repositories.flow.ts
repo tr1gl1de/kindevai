@@ -162,7 +162,7 @@ test("an agent reads the project's other repositories and can do nothing else wi
   expect(github.gitUses.filter((u) => u.repository !== WEB)).toEqual([]);
 
   // Turning it on needs the Owner's password again, for this project.
-  const refused = await fetch("PUT", access, { enabled: true });
+  const refused = await page.request.fetch(panel.url + access, { method: "PUT", data: { enabled: true }, headers: { Origin: panel.url } }); // unconfirmed
   expect(refused.status()).toBe(403);
   expect(((await refused.json()) as { error: string }).error).toBe("step_up_required");
   await call("POST", "/api/auth/step-up", { method: "password", scope: `read_access:${shop}`, password: PASSWORD });

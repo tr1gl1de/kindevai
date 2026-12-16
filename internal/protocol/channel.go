@@ -176,6 +176,18 @@ type Assign struct {
 	// Merge asks a conflict resolution's implementer (KIN-389, merge.go) to merge the head of Base into the step's work
 	// branch (continued from BranchHead) before the CLI starts. Only for a runner that advertised CapabilityMerge.
 	Merge bool `json:"merge,omitempty"`
+	// CommitMessage is the neutral message (the step's title) of the commit of work the agent leaves uncommitted
+	// (KIN-438); the agent writes its own commits. Untrusted: the runner keeps one bounded line of it.
+	CommitMessage string `json:"commitMessage,omitempty"`
+	// BotIdentity is the GitHub App's bot as a commit identity (KIN-438), added right before sending: the runner's
+	// commit identity when its operator set none and has no git identity of their own.
+	BotIdentity *GitIdentity `json:"botIdentity,omitempty"`
+}
+
+// GitIdentity is a git author/committer.
+type GitIdentity struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).

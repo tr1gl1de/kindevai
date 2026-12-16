@@ -79,6 +79,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
 		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles}
+	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
+		cmd.Env = append(append([]string{}, cmd.Env...), env...)
+	}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)

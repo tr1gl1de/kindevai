@@ -38,7 +38,7 @@ func TestLeaksFindsCopiesOfAttachmentsInTheWork(t *testing.T) {
 	}
 	write(t, filepath.Join(e.wt, "docs", "in", "notes.env"), secret)
 	write(t, filepath.Join(e.wt, "same-size.txt"), "API_KEY=do-not-commiX\n")
-	head, err := e.git.Snapshot(ctx, admin, e.wt, "work")
+	head, err := e.git.Snapshot(ctx, admin, e.wt, "work", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}

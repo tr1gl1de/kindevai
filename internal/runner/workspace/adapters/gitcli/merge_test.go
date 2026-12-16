@@ -73,7 +73,7 @@ func TestMergeLeavesConflictsAndConcludesTheResolution(t *testing.T) {
 	if got, err := e.git.Unresolved(ctx, admin, e.wt, []string{"README.md"}); err != nil || len(got) != 0 {
 		t.Fatalf("unresolved after the edit %v %v", got, err)
 	}
-	if err := e.git.ConcludeMerge(ctx, admin, e.wt, "Merge dev into feature/KIN-1--s1"); err != nil {
+	if err := e.git.ConcludeMerge(ctx, admin, e.wt, "Merge dev into feature/KIN-1--s1", testWho); err != nil {
 		t.Fatal(err)
 	}
 	head, _ := e.git.Head(ctx, admin)
@@ -122,7 +122,7 @@ func TestCleanMergeConcludes(t *testing.T) {
 	if err != nil || len(conflicts) != 0 || !e.git.Merging(ctx, admin) {
 		t.Fatalf("conflicts %v err %v", conflicts, err)
 	}
-	if err := e.git.ConcludeMerge(ctx, admin, e.wt, "Merge dev"); err != nil {
+	if err := e.git.ConcludeMerge(ctx, admin, e.wt, "Merge dev", testWho); err != nil {
 		t.Fatal(err)
 	}
 	head, _ := e.git.Head(ctx, admin)
@@ -145,7 +145,7 @@ func TestBinaryConflictIsMarked(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(e.wt, "logo.png"), "PNG\x00ours")
-	if _, err := e.git.Snapshot(ctx, admin, e.wt, "logo"); err != nil {
+	if _, err := e.git.Snapshot(ctx, admin, e.wt, "logo", testWho); err != nil {
 		t.Fatal(err)
 	}
 	tip := advanceDev(t, e, "dev logo", map[string]string{"logo.png": "PNG\x00theirs"})
@@ -181,7 +181,7 @@ func TestDeletedFileResolvesAModifyDeleteConflict(t *testing.T) {
 	// The branch changes old.txt while dev deletes it.
 	remote := strings.TrimPrefix(e.git.URL("acme/api"), "file://")
 	write(t, filepath.Join(e.wt, "old.txt"), "changed on the branch\n")
-	before, err := e.git.Snapshot(ctx, admin, e.wt, "change old")
+	before, err := e.git.Snapshot(ctx, admin, e.wt, "change old", testWho)
 	if err != nil {
 		t.Fatal(err)
 	}

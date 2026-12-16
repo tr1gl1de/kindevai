@@ -510,3 +510,22 @@ func TestFollowObservesEveryEventForTheTokenBudget(t *testing.T) {
 		t.Fatalf("result usage %+v", res.Usage)
 	}
 }
+
+// Review of KIN-438: the CLI's own git commits are by the attempt's commit identity.
+func TestTheCLIsCommitsAreByTheCommitIdentity(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	g := agentsFor(f, Claude{})
+	who := domain.GitIdentity{Name: "Ann Operator", Email: "ann@example.com"}
+	cmd, err := g.Prepare(t.TempDir(), domain.AgentRequest{Agent: domain.AgentClaude, Workdir: f.workdir, Timeout: time.Minute,
+		Identity: who}, "x", domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kv := range []string{"GIT_AUTHOR_NAME=Ann Operator", "GIT_AUTHOR_EMAIL=ann@example.com",
+		"GIT_COMMITTER_NAME=Ann Operator", "GIT_COMMITTER_EMAIL=ann@example.com"} {
+		if !slices.Contains(cmd.Env, kv) {
+			t.Errorf("env lacks %s: %v", kv, cmd.Env)
+		}
+	}
+}

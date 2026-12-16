@@ -13,6 +13,7 @@ func (g *githubAPI) OpenPullRequest(_ context.Context, tok domain.Secret, owner,
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, "pr "+owner+"/"+name+" "+in.Head+"->"+in.Base+" "+tok.Reveal())
+	g.prBody = in.Body
 	return domain.PullRequestRef{Number: 5, URL: "https://github.com/" + owner + "/" + name + "/pull/5", Base: in.Base}, nil
 }
 
@@ -85,6 +86,9 @@ func TestOpenPullRequestTargetsTheIntegrationBranch(t *testing.T) {
 	}
 	if last := e.api.calls[len(e.api.calls)-1]; last != "pr acme/api feature/t1--s1->dev ghs_token-for-api" {
 		t.Fatalf("call %q", last)
+	}
+	if e.api.prBody != domain.SignPullText("T", "B") { // KIN-438: signed, so a later round may replace it
+		t.Fatalf("body %q", e.api.prBody)
 	}
 	calls := len(e.api.calls)
 	for name, bad := range map[string]app.PullRequestInput{

@@ -122,3 +122,22 @@ func TestDecideDocsDedupesAndCaps(t *testing.T) {
 		t.Fatalf("mention kept: %q", c)
 	}
 }
+
+// Review of KIN-438: the platform's tracker comments carry no product branding.
+func TestIssueCommentsAreUnbranded(t *testing.T) {
+	t.Parallel()
+	for _, c := range []string{
+		PlanComment(PlanNote{Revision: 1, Summary: "x", Risk: RiskL0, Steps: 1}),
+		FinalComment(FinalNote{State: TaskCompleted}),
+	} {
+		if strings.Contains(strings.ToLower(c), "kindevai") {
+			t.Errorf("comment %q", c)
+		}
+	}
+	if c := PlanComment(PlanNote{Revision: 3, Summary: "x", Risk: RiskL1, Steps: 2}); !strings.HasPrefix(c, "**Plan revision 3** (risk L1, 2 steps) is accepted.") {
+		t.Errorf("plan comment %q", c)
+	}
+	if c := FinalComment(FinalNote{State: TaskFailed, Reason: "boom"}); !strings.HasPrefix(c, "**Task FAILED**: boom.") {
+		t.Errorf("final comment %q", c)
+	}
+}

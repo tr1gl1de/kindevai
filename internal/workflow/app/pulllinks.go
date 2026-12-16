@@ -138,7 +138,7 @@ func pullRequestLinks(arts []domain.GitArtifact, self int, repos []domain.Reposi
 	here := visibility(arts[self])
 	private := here != nil && !*here
 	var b strings.Builder
-	b.WriteString("This task changes several repositories. Kindevai merges its pull requests in this order, once CI is green on all of them:\n\n")
+	b.WriteString("This task changes several repositories. Its pull requests are merged in this order, once CI is green on all of them:\n\n")
 	hidden := 0
 	for i, a := range arts {
 		v := visibility(a)

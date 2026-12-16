@@ -114,6 +114,9 @@ type Assignment struct {
 	// MaxTokens is a chat turn's token budget (KIN-419; 0: none). Role RoleChat and a budget go only to a runner that
 	// advertised execution.assign.chat (protocol.Assign.Sendable).
 	MaxTokens int64
+	// CommitMessage is the neutral message of the commit of work a step's agent leaves uncommitted (KIN-438:
+	// domain.WorkTitle; the agent writes its own commits).
+	CommitMessage string
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -583,7 +586,8 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads, req.Notes...), Reads: others}
+		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads, req.Notes...), Reads: others,
+		CommitMessage: domain.WorkTitle(t, ps.Title)}
 	switch {
 	case !st.Review:
 	case st.Phase == domain.PhasePublish:

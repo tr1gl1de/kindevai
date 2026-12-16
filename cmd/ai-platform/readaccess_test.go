@@ -38,7 +38,8 @@ func TestReadsAreFilledWhenAnAssignmentIsSent(t *testing.T) {
 	fail := func(err error) func() (integrationsapp.CheckoutSource, error) {
 		return func() (integrationsapp.CheckoutSource, error) { return integrationsapp.CheckoutSource{}, err }
 	}
-	src := readSources{fakeSources: fakeSources{"p1 acme/api": {Branch: "dev", Token: own}}, read: map[string]func() (integrationsapp.CheckoutSource, error){
+	src := readSources{fakeSources: fakeSources{"p1 acme/api": {Branch: "dev", Token: own, BotName: "acme-dev[bot]",
+		BotEmail: "acme-dev[bot]@users.noreply.github.com"}}, read: map[string]func() (integrationsapp.CheckoutSource, error){
 		"p1 acme/lib": func() (integrationsapp.CheckoutSource, error) {
 			return integrationsapp.CheckoutSource{Branch: "next", Token: tok}, nil
 		},
@@ -60,7 +61,9 @@ func TestReadsAreFilledWhenAnAssignmentIsSent(t *testing.T) {
 		stored := assignCmd(t, protocol.Assign{Step: "s", Fence: 1, Project: "p1", Repository: "acme/api", Adapter: adapter, Reads: reads})
 		b, err := ch.Prepare(t.Context(), runner, stored)
 		var got protocol.Assign
-		if err != nil || json.Unmarshal(b, &got) != nil || got.Base != "dev" || got.Credential.Token != "ghs_own" {
+		if err != nil || json.Unmarshal(b, &got) != nil || got.Base != "dev" || got.Credential.Token != "ghs_own" ||
+			got.BotIdentity == nil || got.BotIdentity.Name != "acme-dev[bot]" { // KIN-438: the runner's fallback identity
+
 			t.Fatalf("%s %v", b, err)
 		}
 		return got

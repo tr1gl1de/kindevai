@@ -183,7 +183,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         value={value}
         placeholder={placeholder}
         enterKeyHint="send"
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={[counter && `${id}-counter`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -206,10 +206,14 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
           </>
         )}
         {counter && (
-          <span className={overLimit ? "composer-counter over" : "composer-counter"}>
-            {counter}
-            {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
-          </span>
+          <>
+            <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
+              {counter}
+              {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
+            </span>
+            {/* Polite, and only when the state flips (the text changes then), not on every keystroke. */}
+            <span role="status" className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</span>
+          </>
         )}
         {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}
         {streaming && onStop ? (

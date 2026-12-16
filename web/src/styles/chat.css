@@ -231,6 +231,11 @@
   line-height: 1.5;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
+/* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */
+.composer-text::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 /* The composer's own frame shows the focus. */
 .composer-text:focus-visible {
   outline: none;

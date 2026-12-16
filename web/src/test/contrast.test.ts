@@ -321,3 +321,14 @@ describe("form control accent", () => {
     expect(resolve("var(--control)", [rawThemes.dark], TELEGRAM_PALETTES["Telegram dark"]!.params)).toBe("#5288c1");
   });
 });
+
+// KIN-463: a placeholder is a visible cue, so it takes the --muted token (checked above against every surface) at full opacity.
+describe("composer placeholder", () => {
+  it("uses --muted, not the browser default", () => {
+    const rule = rules(css).find((r) => r.selector === ".composer-text::placeholder");
+    expect(rule, "chat.css has no .composer-text::placeholder rule").toBeDefined();
+    const decl = Object.fromEntries(declarations(rule!.body));
+    expect(decl.color).toBe("var(--muted)");
+    expect(decl.opacity).toBe("1");
+  });
+});

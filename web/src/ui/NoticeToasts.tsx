@@ -1,7 +1,6 @@
 import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { DURATION } from "./motion/motion";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
 
 /**
@@ -40,7 +39,13 @@ export default function NoticeToasts({ shown, announcer, remove }: { shown: Noti
   }, [count]);
 
   // Radix pauses on the pointer over its viewport's wrapper (and on focus inside it itself); that never gets one here.
+  // Not on mount: nothing was hovered yet, and a leave without an enter is noise.
+  const first = useRef(true);
   useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
     ref.current?.parentElement?.dispatchEvent(new Event(hovered ? "pointermove" : "pointerleave"));
   }, [hovered]);
 
@@ -58,7 +63,7 @@ export default function NoticeToasts({ shown, announcer, remove }: { shown: Noti
       {shown.map((n) => (
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
-      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" />
+      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")} />
     </Toast.Provider>
   );
 }
@@ -71,15 +76,38 @@ function NoticeItem({ notice, onAction, onFocus, onGone }: {
 }) {
   const { id, message, action } = notice;
   const [leaving, setLeaving] = useState(false);
+  const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (!leaving) return;
-    // It fades out with its message still in it (KIN-161).
-    const timer = setTimeout(() => onGone(id), DURATION.base);
-    return () => clearTimeout(timer);
+    // It fades out with its message still in it (KIN-161) and goes when that animation ends: one clock, the browser's.
+    // With reduced motion (or no animation API) there is none, so it goes at once.
+    const running = ref.current?.getAnimations?.() ?? [];
+    let gone = false;
+    const done = () => {
+      if (!gone) onGone(id);
+    };
+    if (!running.length) done();
+    else void Promise.allSettled(running.map((a) => a.finished)).then(done);
+    return () => {
+      gone = true;
+    };
   }, [leaving, id, onGone]);
   return (
-    // Polite ("background"): only the new message is read, without interrupting the user.
-    <Toast.Root className="notice" type="background" duration={action ? ACTION_MS : VISIBLE_MS} open={!leaving} onOpenChange={(open) => !open && setLeaving(true)}>
+    // Polite ("background"): only the new message is read, without interrupting the user. Without an action there is
+    // nothing to do in it, so it is no Tab stop (and the focus in it would hold it on screen). Escape closes it only
+    // from inside the viewport: elsewhere it closes a dialog or a popover, and the notice announced there stays.
+    <Toast.Root
+      ref={ref}
+      className="notice"
+      type="background"
+      tabIndex={action ? 0 : -1}
+      duration={action ? ACTION_MS : VISIBLE_MS}
+      open={!leaving}
+      onOpenChange={(open) => !open && setLeaving(true)}
+      onEscapeKeyDown={(e) => {
+        if (!ref.current?.parentElement?.contains(document.activeElement)) e.preventDefault();
+      }}
+    >
       <Toast.Description className="notice-text">{message}</Toast.Description>
       {action && (
         <Toast.Action altText={action.label} asChild>

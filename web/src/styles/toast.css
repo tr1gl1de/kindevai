@@ -50,6 +50,13 @@
     transform: translateY(var(--notice-shift, 8px));
   }
 }
+/* Touch has no hover to cover things with, and a notice can be swiped away (Radix): it takes pointer events there. */
+@media (pointer: coarse) {
+  .notice {
+    pointer-events: auto;
+    translate: var(--radix-toast-swipe-move-x, 0) 0;
+  }
+}
 .notices-host {
   display: contents;
 }

@@ -1,8 +1,19 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, createContext, lazy, Suspense, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { MAX, type Notice, type NoticeAction } from "./noticeRules";
 
 const NoticeToasts = lazy(() => import("./NoticeToasts"));
+
+/** A chunk that fails to load (offline, a redeploy) costs the notices only, never the app around them. */
+class NoticesBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 type Notify = (message: string, options?: { action?: NoticeAction }) => void;
 
@@ -63,10 +74,12 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   const shown = region === id ? notices : [];
   return (
     <span ref={setAnnouncer} className="notices-host">
-      {announcer && (
-        <Suspense fallback={null}>
-          <NoticeToasts shown={shown} announcer={announcer} remove={remove} />
-        </Suspense>
+      {announcer && shown.length > 0 && (
+        <NoticesBoundary>
+          <Suspense fallback={null}>
+            <NoticeToasts shown={shown} announcer={announcer} remove={remove} />
+          </Suspense>
+        </NoticesBoundary>
       )}
     </span>
   );

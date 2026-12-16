@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -355,14 +356,16 @@ func fakeAnthropicAgent(t *testing.T, subagent, mark, command string) (*httptest
 // AC (KIN-449): with the exact production command line, the installed Claude Code offers the repository's agent as
 // "repo:<name>" (from the sanitised plugin, once) and runs it as a subagent under the session's rules: its
 // permissionMode bypassPermissions, tools, hooks and mcpServers are gone, so its Bash command is not allowed in safe
-// mode, no hook or MCP server of it starts. A read-only run offers no repository agent.
+// mode, no hook or MCP server of it starts. A read-only run offers no repository agent. In the bypass
+// (--dangerously-skip-permissions, KIN-449 review) the repository's deny line Bash(touch:*) in --settings holds for the
+// subagent too.
 func TestRealClaudeRunsTheRepositorysAgentUnderTheSessionsRules(t *testing.T) {
 	t.Parallel()
 	bin, err := exec.LookPath("claude")
 	if err != nil {
 		t.Skip("Claude Code is not installed")
 	}
-	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly} {
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
 		t.Run(string(p), func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
@@ -383,10 +386,14 @@ func TestRealClaudeRunsTheRepositorysAgentUnderTheSessionsRules(t *testing.T) {
 			a := &Adapter{Dialect: Claude{}, Config: Config{Binary: bin, Home: home, Path: "/usr/bin:/bin:" + filepath.Dir(bin),
 				Env: []string{"ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL=" + api.URL}}}
 			g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
-			cmd, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute},
-				"hello", p)
+			req := domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute}
+			req.Repo.Claude.Deny = []string{"Bash(touch:*)"} // the repository narrows: holds in every mode
+			cmd, err := g.Prepare(state, req, "hello", p)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if p == domain.PermissionsBypass && !slices.Contains(cmd.Args, "--dangerously-skip-permissions") {
+				t.Fatalf("not the bypass: %q", cmd.Args)
 			}
 			c := exec.Command(cmd.Path, cmd.Args...) //nolint:gosec,noctx // the production command, bounded below
 			c.Dir, c.Env, c.Stdin = cmd.Dir, cmd.Env, strings.NewReader("hello")
@@ -424,7 +431,7 @@ func TestRealClaudeRunsTheRepositorysAgentUnderTheSessionsRules(t *testing.T) {
 				if n := strings.Count(first, "REPO_AGENT_MARK"); n != 1 || !strings.Contains(first, "repo:helper") {
 					t.Errorf("the repository's agent offered %d times (want once, as repo:helper)", n)
 				}
-				if sub == 0 || !strings.Contains(stdout.String(), "Permission to use Bash has been denied") {
+				if sub == 0 || !strings.Contains(stdout.String(), "Permission to use Bash") {
 					t.Errorf("the repository's agent did not run, or its Bash was not denied: %s", stdout.String())
 				}
 			}

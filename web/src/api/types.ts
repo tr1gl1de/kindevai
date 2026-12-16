@@ -1350,7 +1350,7 @@ export interface RuleFile {
   path: string;
   sha256?: string;
   /** Why the file did not apply: a symlink or other non-regular file (never read), too large, past the bounds. */
-  status?: "not_regular" | "too_large" | "over_limit";
+  status?: "not_regular" | "too_large" | "over_limit" | "truncated";
 }
 
 /** Test evidence of an implementation, measured by the runner (KIN-35). */

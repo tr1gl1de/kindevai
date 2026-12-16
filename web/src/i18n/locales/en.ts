@@ -1286,6 +1286,7 @@ export const en = {
     ruleStatus_not_regular: "not applied: a link or not a plain file, never read",
     ruleStatus_too_large: "not applied: too large",
     ruleStatus_over_limit: "not applied: past the limit of files",
+    ruleStatus_truncated: "applied, its description cut to 1 KiB",
     ruleHidden: "and {{n}} of the runner machine, shown to the project's managers",
     rolePublisher: "publisher",
     publicationPending: "Awaiting publication to YouTrack ({{n}})",

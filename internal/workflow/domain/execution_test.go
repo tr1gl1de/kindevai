@@ -754,10 +754,11 @@ func TestRecordAgentReportKeepsRepositoryAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := RuleFile{Source: "repository", Kind: "agent", Path: ".claude/agents/helper.md", SHA256: strings.Repeat("c", 64)}
-	if !e.RecordAgentReport(id, "r1", l.Fence, AgentReport{Session: "s", Rules: []RuleFile{f}}) {
+	cut := RuleFile{Source: "repository", Kind: "agent", Path: ".claude/agents/long.md", Status: "truncated"} // applied, cut
+	if !e.RecordAgentReport(id, "r1", l.Fence, AgentReport{Session: "s", Rules: []RuleFile{f, cut}}) {
 		t.Fatal("not recorded")
 	}
-	if got := e.StepByKey("backend").Attempts[0].Report; len(got.Rules) != 1 || got.Rules[0] != f || got.RulesMore != 0 {
+	if got := e.StepByKey("backend").Attempts[0].Report; len(got.Rules) != 2 || got.Rules[0] != f || got.Rules[1] != cut || got.RulesMore != 0 {
 		t.Fatalf("rules %+v more %d", got.Rules, got.RulesMore)
 	}
 }

@@ -1283,6 +1283,7 @@ export const ru: Messages = {
     ruleStatus_not_regular: "не применён: ссылка или не обычный файл, не читается",
     ruleStatus_too_large: "не применён: слишком большой",
     ruleStatus_over_limit: "не применён: сверх предела числа файлов",
+    ruleStatus_truncated: "применён, описание сокращено до 1 КиБ",
     ruleHidden: "и ещё {{n}} с машины раннера — их видят управляющие проектом",
     rolePublisher: "публикация",
     publicationPending: "Ожидает публикации в YouTrack ({{n}})",

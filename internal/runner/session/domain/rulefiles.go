@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // The repository's and the machine's rules as the CLI loads them (KIN-437). Rules as text — CLAUDE.md / AGENTS.md,
@@ -51,7 +52,8 @@ type RuleFile struct {
 	Kind   string         `json:"kind"`
 	Path   string         `json:"path"`
 	SHA256 string         `json:"sha256,omitempty"`
-	// Status is "" for a file that applied, else why it did not (RuleNotRegular, RuleTooLarge, RuleOverLimit).
+	// Status is "" for a file that applied, else why it did not (RuleNotRegular, RuleTooLarge, RuleOverLimit), or
+	// RuleTruncated for one that applied cut.
 	Status string `json:"status,omitempty"`
 }
 
@@ -60,6 +62,8 @@ const (
 	RuleNotRegular = "not_regular" // a symlink, directory or device: never read
 	RuleTooLarge   = "too_large"   // over the size bound of one file
 	RuleOverLimit  = "over_limit"  // past the bound of files or bytes of all of them
+	// RuleTruncated: applied, but cut (an agent's description over MaxAgentDescription, KIN-449 review).
+	RuleTruncated = "truncated"
 )
 
 // RuleFiles are the rule files of a run, at most MaxRuleFiles; More counts the ones left out.
@@ -116,11 +120,11 @@ var frontmatterKeyRe = regexp.MustCompile(`^([A-Za-z0-9_-]+)[ \t]*:`)
 
 // SanitiseSkill returns a repository skill's SKILL.md with only the frontmatter keys in skillKeys (and their indented
 // continuation lines); the body is kept. A frontmatter that is not closed is dropped whole. name is the skill's
-// directory name, set when the frontmatter has none.
+// directory name, set when the frontmatter has none. Imports and dynamic context are neutralised (NoShellInjection,
+// NeutraliseImports).
 func SanitiseSkill(name string, data []byte) []byte {
-	out := sanitiseFrontmatter(name, data, func(key, _ string) (bool, bool) { return skillKeys[key], true })
-	// !`command` runs the command when the skill loads (dynamic context): left as plain code, it runs nothing.
-	return bytes.ReplaceAll(out, []byte("!`"), []byte("`"))
+	out := sanitiseFrontmatter(name, data, func(key, _ string) (bool, bool) { return skillKeys[key], true }, nil, nil)
+	return NeutraliseImports(NoShellInjection(out))
 }
 
 // agentKeys are the frontmatter keys a repository agent (.claude/agents/*.md) keeps (KIN-449), each with the check of
@@ -129,42 +133,111 @@ func SanitiseSkill(name string, data []byte) []byte {
 // a subagent inherits the session's effective rules (floor ∩ machine ∩ repository narrowing) and never widens them.
 var agentKeys = map[string]*regexp.Regexp{
 	"name":        AgentNameRe,
-	"description": nil, // free text, also on continuation lines
-	"model":       regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}$`),
+	"description": nil, // free text, also on continuation lines; capped at MaxAgentDescription
+	"model":       regexp.MustCompile(`^(sonnet|opus|haiku|inherit)$`),
 	"color":       regexp.MustCompile(`^[a-z]{1,16}$`),
 }
 
 // AgentNameRe is what a repository agent's name (its file name without .md, or the name in its frontmatter) may be.
 var AgentNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
-// SanitiseAgent returns a repository agent's file with only the frontmatter keys in agentKeys whose value is a plain
-// one (name, model and color on one line, unquoted or quoted); the body is kept, but it cannot import files (@path) or
-// run commands (!`command`). name is the agent's file name, set when the frontmatter has no valid name.
-func SanitiseAgent(name string, data []byte) []byte {
-	out := sanitiseFrontmatter(name, data, func(key, value string) (bool, bool) {
+// MaxAgentDescription bounds a repository agent's description (bytes): Claude lists every agent's description in the
+// request, so a longer one is cut (and the attempt reports it, RuleTruncated).
+const MaxAgentDescription = 1024
+
+// SanitiseAgent is SanitiseAgentReport without the report.
+func SanitiseAgent(name string, data []byte, pinnedModel bool) []byte {
+	out, _ := SanitiseAgentReport(name, data, pinnedModel)
+	return out
+}
+
+// SanitiseAgentReport returns a repository agent's file with only the frontmatter keys in agentKeys whose value is a
+// plain one (name, model and color on one line, unquoted or quoted; model one of the aliases), the description cut at
+// MaxAgentDescription (cut says so); with pinnedModel (the session runs a model the platform chose) the agent's model is
+// always "inherit". The body is kept, but it cannot import files (@path) or run commands (!`command`). name is the
+// agent's file name, set when the frontmatter has no valid name.
+func SanitiseAgentReport(name string, data []byte, pinnedModel bool) (out []byte, cut bool) {
+	var extra []string
+	if pinnedModel {
+		extra = []string{"model: inherit"}
+	}
+	out = sanitiseFrontmatter(name, data, func(key, value string) (bool, bool) {
 		re, ok := agentKeys[key]
 		if !ok || re == nil {
 			return ok, ok
+		}
+		if key == "model" && pinnedModel {
+			return false, false
 		}
 		v := strings.TrimSpace(value)
 		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 			v = v[1 : len(v)-1]
 		}
 		return re.MatchString(v), false // a plain value: no continuation line (which could turn it into a mapping)
-	})
-	return NeutraliseImports(bytes.ReplaceAll(out, []byte("!`"), []byte("`")))
+	}, func(key string, lines []string) []string {
+		if key != "description" {
+			return lines
+		}
+		var short []string
+		short, cut = capDescription(lines)
+		return short
+	}, extra)
+	return NeutraliseImports(NoShellInjection(out)), cut
+}
+
+var blockIndicatorRe = regexp.MustCompile(`^[|>][-+]?[0-9]?$`)
+
+// capDescription returns the description key's lines unchanged when they fit MaxAgentDescription; otherwise its text
+// (the value and the continuation lines, trimmed) cut at a rune boundary as a literal block scalar, and true.
+func capDescription(lines []string) ([]string, bool) {
+	n := 0
+	for _, l := range lines {
+		n += len(l) + 1
+	}
+	if n <= MaxAgentDescription {
+		return lines, false
+	}
+	var text []string
+	for i, l := range lines {
+		l = strings.TrimSpace(l)
+		if i == 0 {
+			l = strings.TrimSpace(frontmatterKeyRe.ReplaceAllString(l, ""))
+			if blockIndicatorRe.MatchString(l) || l == "" {
+				continue
+			}
+		}
+		text = append(text, l)
+	}
+	t := strings.Join(text, "\n")
+	if len(t) > MaxAgentDescription {
+		t = t[:MaxAgentDescription]
+		for !utf8.ValidString(t) {
+			t = t[:len(t)-1]
+		}
+	}
+	out := []string{"description: |-"}
+	for _, l := range strings.Split(t, "\n") {
+		out = append(out, "  "+l)
+	}
+	return out, true
 }
 
 // sanitiseFrontmatter keeps the frontmatter keys keep accepts (given the key and the rest of its line), with their
-// indented continuation lines when keep says so too; the body is kept. A frontmatter that is not closed is dropped whole (its text becomes
-// body). name is set when no name key is kept.
-func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) (keepKey, keepContinuation bool)) []byte {
+// indented continuation lines when keep says so too; rewrite (nil: none) may change a kept key's lines; extra lines
+// are added at the end. The body is kept. A frontmatter that is not closed is dropped whole (its text becomes body).
+// name is set when no name key is kept.
+func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) (keepKey, keepContinuation bool),
+	rewrite func(key string, lines []string) []string, extra []string) []byte {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // a BOM
 	first, rest, _ := bytes.Cut(data, []byte("\n"))
 	if strings.TrimRight(string(first), " \t\r") != "---" {
 		return append([]byte("---\nname: "+name+"\n---\n"), data...)
 	}
-	var kept []string
+	type group struct {
+		key   string
+		lines []string
+	}
+	var kept []group
 	hasName := false
 	closed, continuing, consumed := false, false, 0
 	for consumed < len(rest) {
@@ -181,11 +254,11 @@ func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) 
 			continuing = keeping && cont
 			hasName = hasName || keeping && m[1] == "name"
 			if keeping {
-				kept = append(kept, t)
+				kept = append(kept, group{key: m[1], lines: []string{t}})
 			}
 		case t == "" || t[0] == ' ' || t[0] == '\t':
 			if continuing { // a continuation of the key before (or a blank line): kept with it
-				kept = append(kept, t)
+				kept[len(kept)-1].lines = append(kept[len(kept)-1].lines, t)
 			}
 		default:
 			continuing = false // a top-level line that is not a plain key (anchors, complex keys, …)
@@ -197,9 +270,17 @@ func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) 
 		out.WriteString("name: " + name + "\n")
 	}
 	if closed {
-		for _, l := range kept {
-			out.WriteString(l + "\n")
+		for _, g := range kept {
+			if rewrite != nil {
+				g.lines = rewrite(g.key, g.lines)
+			}
+			for _, l := range g.lines {
+				out.WriteString(l + "\n")
+			}
 		}
+	}
+	for _, l := range extra {
+		out.WriteString(l + "\n")
 	}
 	out.WriteString("---\n")
 	if closed {
@@ -212,11 +293,54 @@ func sanitiseFrontmatter(name string, data []byte, keep func(key, value string) 
 	return out.Bytes()
 }
 
-var importRe = regexp.MustCompile(`(^|[\s(\[])@([~/.A-Za-z0-9_-])`)
+// shellFenceRe is the opener of a dynamic-context block (```! … ```, also with more backticks or tildes), wherever it
+// stands.
+var shellFenceRe = regexp.MustCompile("(`{3,}|~{3,})!")
 
-// NeutraliseImports keeps a repository memory file (CLAUDE.md, a rule) from importing other files: "@path" would
-// make the CLI read that file — anywhere it can, ~/.aws/credentials included — into the agent's context. An @ that
-// starts a word gets a space after it.
+// maxNeutralise bounds the passes of NoShellInjection and NeutraliseImports; each pass removes or splits at least one
+// occurrence, so real text reaches its fixed point long before.
+const maxNeutralise = 64
+
+// NoShellInjection turns Claude's dynamic context into plain text: "!`command`" (with any number of "!" before the
+// backtick) and a "```!" block run the command when a skill loads. Every "!" right before a backtick goes, and every
+// "!" right after a fence of three or more backticks or tildes, until nothing is left (KIN-449 review).
+func NoShellInjection(data []byte) []byte {
+	for range maxNeutralise {
+		next := bytes.ReplaceAll(data, []byte("!`"), []byte("`"))
+		next = shellFenceRe.ReplaceAll(next, []byte("$1"))
+		if bytes.Equal(next, data) {
+			break
+		}
+		data = next
+	}
+	for bytes.Contains(data, []byte("!`")) || shellFenceRe.Match(data) { // past the bound: no "!" next to a backtick
+		data = bytes.ReplaceAll(bytes.ReplaceAll(data, []byte("!`"), []byte("`")), []byte("`!"), []byte("`"))
+		data = shellFenceRe.ReplaceAll(data, []byte("$1"))
+	}
+	return data
+}
+
+var (
+	// importPathRe: an @ followed by a path (~, /, .) imports it whatever comes before.
+	importPathRe = regexp.MustCompile(`@([~/.])`)
+	// importWordRe: an @ at the start of a word — after the start, any Unicode space or other non-identifier
+	// character — imports a relative path.
+	importWordRe = regexp.MustCompile(`(^|[^\p{L}\p{N}_])@([\p{L}\p{N}_-])`)
+)
+
+// NeutraliseImports keeps a repository memory file (CLAUDE.md, a rule), skill or agent from importing other files:
+// "@path" would make the CLI read that file — anywhere it can, ~/.aws/credentials included — into the agent's context.
+// Such an @ gets a space after it: every @ before ~, / or ., and every @ that starts a word (after the start of the
+// text, any Unicode space or any non-identifier character; KIN-449 review: Go's \s is ASCII only). A mail address
+// (me@example.com) stays.
 func NeutraliseImports(data []byte) []byte {
-	return importRe.ReplaceAll(data, []byte("${1}@ ${2}"))
+	data = importPathRe.ReplaceAll(data, []byte("@ ${1}"))
+	for range maxNeutralise {
+		next := importWordRe.ReplaceAll(data, []byte("${1}@ ${2}"))
+		if bytes.Equal(next, data) {
+			break
+		}
+		data = next
+	}
+	return data
 }

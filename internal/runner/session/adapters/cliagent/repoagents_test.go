@@ -113,3 +113,59 @@ func TestClaudeRepositoryAgentsBounds(t *testing.T) {
 		t.Fatalf("copied through the link: %q", got)
 	}
 }
+
+// KIN-449 review: when the session pins a model, every repository agent inherits it; a description over
+// MaxAgentDescription is cut and the attempt reports the file as applied but truncated.
+func TestClaudeRepositoryAgentsModelAndDescription(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	putFile(t, f.workdir, ".claude/agents/fast.md", "---\ndescription: d\nmodel: haiku\n---\nb\n")
+	putFile(t, f.workdir, ".claude/agents/long.md", "---\ndescription: "+strings.Repeat("x", domain.MaxAgentDescription+10)+"\n---\nb\n")
+	g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: f.adapter(Claude{})}}
+	for _, model := range []string{"", "opus"} {
+		state := t.TempDir()
+		req := f.request(domain.AgentClaude)
+		req.Model = model
+		cmd, err := g.Prepare(state, req, "p", domain.PermissionsSafe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(filepath.Join(state, SkillsPluginDir, "agents/fast.md"))
+		want := "model: haiku\n"
+		if model != "" {
+			want = "model: inherit\n"
+		}
+		if !strings.Contains(string(b), want) || strings.Count(string(b), "model:") != 1 {
+			t.Errorf("model %q: %q", model, b)
+		}
+		status := map[string]string{}
+		for _, r := range cmd.RuleFiles.Files {
+			if r.Kind == domain.RuleAgent {
+				status[r.Path] = r.Status
+				if r.SHA256 == "" {
+					t.Errorf("%s: no hash", r.Path)
+				}
+			}
+		}
+		if want := map[string]string{".claude/agents/fast.md": "", ".claude/agents/long.md": domain.RuleTruncated}; fmt.Sprint(status) != fmt.Sprint(want) {
+			t.Errorf("reported %v, want %v", status, want)
+		}
+		if b, _ := os.ReadFile(filepath.Join(state, SkillsPluginDir, "agents/long.md")); len(b) > domain.MaxAgentDescription+64 {
+			t.Errorf("long description kept: %d bytes", len(b))
+		}
+	}
+}
+
+// KIN-449 review: the agents directory is read in batches and the listing stops at its bound, sorted.
+func TestRepoAgentsStopsAtTheBound(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for i := range 6 * maxRepoAgents {
+		putFile(t, f.workdir, fmt.Sprintf(".claude/agents/a%03d.md", i), "x")
+		putFile(t, f.workdir, fmt.Sprintf(".claude/agents/n%03d.txt", i), "x")
+	}
+	got := repoAgents(f.workdir)
+	if len(got) != 2*maxRepoAgents || !slices.IsSorted(got) {
+		t.Fatalf("listed %d: %q", len(got), got)
+	}
+}

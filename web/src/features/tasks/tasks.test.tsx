@@ -368,6 +368,7 @@ describe("task detail", () => {
             { source: "machine", kind: "skill", path: "~/.claude/skills/review/SKILL.md" },
             { source: "repository", kind: "rule", path: ".claude/rules/aws.md", status: "not_regular" },
             { source: "repository", kind: "agent", path: ".claude/agents/reviewer.md", sha256: sha },
+            { source: "repository", kind: "agent", path: ".claude/agents/long.md", sha256: sha, status: "truncated" },
           ], rulesMore: 2, machineRulesHidden: 1 }] })] },
     });
     server.use(
@@ -388,6 +389,7 @@ describe("task detail", () => {
     expect(items[1]).toHaveTextContent("Runner machine · skill · ~/.claude/skills/review/SKILL.md");
     expect(items[2]).toHaveTextContent("Repository · rule · .claude/rules/aws.md · not applied: a link or not a plain file, never read");
     expect(items[3]).toHaveTextContent("Repository · subagent · .claude/agents/reviewer.md"); // KIN-449
+    expect(items[4]).toHaveTextContent("Repository · subagent · .claude/agents/long.md · applied, its description cut to 1 KiB");
     expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
     expect(within(attempts).getByText("and 1 of the runner machine, shown to the project's managers")).toBeInTheDocument();
     await expectAccessible(container);

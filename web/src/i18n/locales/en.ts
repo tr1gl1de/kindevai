@@ -1123,6 +1123,7 @@ export const en = {
     noteReading: "Given to the agent with {{step}}: it reads it as it starts.",
     noteRead: "Read by the agent: {{step}}, attempt {{n}}.",
     noteLabel: "Message to the agent",
+    notePlaceholder: "Write a note for the agent",
     noteHint: "At most {{max}} characters. The agent reads it at the start of its next attempt; there is no answer at once.",
     noteEmpty: "Write the message.",
     noteTooLong: "The message is longer than {{max}} characters.",
@@ -4618,6 +4619,7 @@ export const en = {
     diffLink: "Changes since revision {{n}}",
     planLink: "Open revision {{n}}",
     composerLabel: "Message to the AI",
+    composerPlaceholder: "Write your message to the AI",
     composerHint: "Enter sends, Shift+Enter starts a new line. The AI sees the current plan revision and this discussion.",
     counter: "{{n}} / {{max}}",
     required: "Write a message or attach a file first.",
@@ -5960,6 +5962,7 @@ export const en = {
     },
   },
   chat: {
+    overLimit: "Over the limit",
     code: "Code",
     copyCode: "Copy code",
     copyMessage: "Copy message",

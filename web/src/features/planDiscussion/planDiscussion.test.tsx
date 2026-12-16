@@ -749,3 +749,34 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     await expectAccessible(container);
   });
 });
+
+// KIN-463: every composer shows what to write (placeholder) while the hidden label keeps the accessible name; the counter
+// is its own element, apart from the hint.
+describe("plan discussion composer cue", () => {
+  it.each([
+    ["en", "Message to the AI", "Write your message to the AI", "Over the limit"],
+    ["ru", "Сообщение для ИИ", "Напишите сообщение для ИИ", "Превышен лимит"],
+  ] as const)("names the field, shows a placeholder and a separate counter (%s)", async (lng, name, placeholder, over) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ limits: { ...limits, maxMessageChars: 5 } }));
+    await renderApp("/tasks/t1", lng);
+    const box = await screen.findByRole("textbox", { name });
+    expect(box).toHaveAttribute("placeholder", placeholder);
+    const form = box.closest("form")!;
+    const counter = within(form).getByText("0 / 5", { selector: ".composer-counter" });
+    expect(counter).toHaveClass("composer-counter");
+    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    const status = within(form).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(counter).not.toHaveClass("over");
+    expect(counter.closest(".composer-hint")).toBeNull();
+    expect(box.closest("form")!.querySelector(".composer-hint")).not.toContainElement(counter);
+    await userEvent.type(box, "abcdefg");
+    expect(counter).toHaveClass("over");
+    expect(counter).toHaveTextContent(over);
+    expect(status).toHaveTextContent(over);
+    await userEvent.clear(box);
+    expect(counter).not.toHaveClass("over");
+    expect(status).toBeEmptyDOMElement();
+  });
+});

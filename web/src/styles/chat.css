@@ -231,6 +231,11 @@
   line-height: 1.5;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
+/* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */
+.composer-text::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
 /* The composer's own frame shows the focus. */
 .composer-text:focus-visible {
   outline: none;
@@ -239,6 +244,21 @@
   flex: 1 1 12rem;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
+}
+.composer-counter {
+  flex: none;
+  margin-inline-end: var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* Over the limit: colour, weight and a text for a screen reader (not colour alone). */
+.composer-counter.over {
+  color: var(--danger);
+  font-weight: 600;
+  text-decoration: underline wavy;
+  text-underline-offset: 0.2em;
 }
 .composer-send {
   margin-left: auto;

@@ -42,9 +42,10 @@ export interface ComposerAttachments {
  * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
  * the height of the view; the composer is never pinned over the conversation.
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
- * chat; `placeholder` may show an example.
+ * chat; so every composer gives a `placeholder` that says what to write (KIN-463: a visible cue that the label alone,
+ * hidden, does not give). The `counter` is a separate element from the `hint`, with a gap, in tabular figures.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, attachments, sendEmpty, quiet, sending, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, over: overLimit, attachments, sendEmpty, quiet, sending, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -55,6 +56,9 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   placeholder?: string;
   /** One short sentence under the text: what the agent can see, what it cannot do. */
   hint?: ReactNode;
+  /** The length against its limit ("12 / 4000"), its own element beside the hint; `over`: the limit is passed. */
+  counter?: string;
+  over?: boolean;
   attachments?: ComposerAttachments;
   /** An empty text is sent too (`onSend("")`): the screen sends files without words or says what is missing. */
   sendEmpty?: boolean;
@@ -179,7 +183,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         value={value}
         placeholder={placeholder}
         enterKeyHint="send"
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={[counter && `${id}-counter`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -199,6 +203,16 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
               {t("chat.attach")}
             </label>
             {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
+          </>
+        )}
+        {counter && (
+          <>
+            <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
+              {counter}
+              {overLimit && <span className="visually-hidden"> {t("chat.overLimit")}</span>}
+            </span>
+            {/* Polite, and only when the state flips (the text changes then), not on every keystroke. */}
+            <output className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</output>
           </>
         )}
         {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}

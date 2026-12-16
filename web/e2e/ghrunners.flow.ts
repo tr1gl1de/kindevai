@@ -312,7 +312,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const stop = page.getByRole("alertdialog", { name: "Stop 2 runners?" });
   for (const r of seeded) await expect(stop.getByText(r.name)).toBeVisible();
   await stop.getByRole("button", { name: "Stop selected", exact: true }).click();
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => seeded.some((s) => s.id === r.id) && r.manualOff).length).toBe(2);
   await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Operation running: Stopping");
 
@@ -330,7 +330,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const off = all.find((r) => r.id === "demoghbuild2aaaf")!;
   await pick([off]);
   await bulk("Start selected", "Start 1 runner?");
-  await expect(page.getByText("1 runner: request sent.")).toBeVisible();
+  await expect(notice(page, "1 runner: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).find((r) => r.id === off.id)?.manualOff).toBe(false);
 
   // Force-stop needs a step-up: two of the runners the deploy tests created.
@@ -339,7 +339,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(forced);
   await bulk("Force-stop selected", "Force-stop 2 runners?");
   await confirmStepUp(page);
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => forced.some((f) => f.id === r.id) && r.manualOff).length).toBe(2);
 
   // Remove the others: a step-up, then they are being removed.
@@ -347,6 +347,6 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(removed);
   await bulk("Remove selected", `Remove ${removed.length} runners?`);
   await confirmStepUp(page);
-  await expect(page.getByText(`${removed.length} runners: request sent.`)).toBeVisible();
+  await expect(notice(page, `${removed.length} runners: request sent.`)).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => removed.some((d) => d.id === r.id) && r.desired !== "removed").length).toBe(0);
 });

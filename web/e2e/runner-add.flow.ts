@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { notice } from "./support/flow";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 import { confirmStepUps, fetchConfirmed } from "./support/stepUp";
 
@@ -49,7 +50,7 @@ test("add a runner: copy the command, paste the token, approve, online", async (
   const dialog = page.getByRole("dialog", { name: "Add machine" });
 
   await dialog.getByRole("button", { name: "Copy command" }).click();
-  await expect(page.getByText("Copied to the clipboard.")).toBeVisible();
+  await expect(notice(page, "Copied to the clipboard.")).toBeVisible();
   const command = await clipboard(page);
   expect(command).toContain(`install.sh | sh -s -- runner --server ${baseURL}`);
   await dialog.getByRole("button", { name: "Copy token" }).click();

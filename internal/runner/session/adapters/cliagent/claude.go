@@ -105,7 +105,7 @@ func (Claude) Args(r domain.AgentRequest, p domain.Permissions) []string {
 	if r.MemoryDir != "" { // a copy of the repository's CLAUDE.md and .claude/rules (with ClaudeMemoryEnv), nothing else
 		args = append(args, "--add-dir", r.MemoryDir)
 	}
-	if r.SkillsPlugin != "" { // the repository's skills, sanitised
+	if r.SkillsPlugin != "" { // the repository's skills and agents, sanitised
 		args = append(args, "--plugin-dir", r.SkillsPlugin)
 	}
 	for _, d := range r.AddDirs { // the attachments (KIN-124): the attempt's own copies, outside the worktree

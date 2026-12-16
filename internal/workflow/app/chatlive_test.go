@@ -43,7 +43,7 @@ func (l *liveChat) Answer(step string, fence, after int64) (ChatAnswerText, bool
 func (l *liveChat) Forget(string, int64) { l.mu.Lock(); l.forgotten++; l.mu.Unlock() }
 
 // KIN-420 AC: while a turn runs, anyone who may read the task sees its answer as it is written and its thinking apart
-// (in memory only); a stranger sees nothing; once the turn ends the live text is gone and the stored answer stands.
+// (in memory only); a stranger sees nothing; once the turn ends no live text is shown and the stored answer stands.
 func TestTaskChatLiveStreamsTheAnswerWhileTheTurnRuns(t *testing.T) {
 	t.Parallel()
 	e := newChatEnv()
@@ -106,8 +106,8 @@ func TestTaskChatLiveStreamsTheAnswerWhileTheTurnRuns(t *testing.T) {
 		got.Turn.State != domain.ChatAnswered {
 		t.Fatalf("answered: %+v %v", got, err)
 	}
-	if live.forgotten == 0 {
-		t.Fatal("the live windows of an ended turn are kept")
+	if live.forgotten != 0 {
+		t.Fatal("reading an ended turn forgot live windows (the turn's end event and the TTL do)")
 	}
 	if as := e.answers(task.ID); len(as) != 1 || as[0].Text != "The table keeps history." {
 		t.Fatalf("stored answers %+v", as)

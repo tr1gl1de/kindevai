@@ -42,7 +42,7 @@ type ChatLive struct {
 
 // TaskChatLive returns the turn of the task with its answer after the position `after` and its thinking after
 // thinkingAfter, for anyone who sees the task (domain.ErrNotFound otherwise, also for a turn of another task). Once the
-// turn is not RUNNING both are ThinkingEnded and the windows are dropped: the stored chat (TaskChat) is the answer.
+// turn is not RUNNING both are ThinkingEnded and nothing live is shown: the stored chat (TaskChat) is the answer.
 // Nothing is recorded and nothing is called outside the process.
 func (s *Service) TaskChatLive(ctx context.Context, p auth.Principal, taskID, turnID string, after, thinkingAfter int64) (ChatLive, error) {
 	if err := s.taskChatOn(); err != nil {
@@ -82,11 +82,8 @@ func (s *Service) TaskChatLive(ctx context.Context, p auth.Principal, taskID, tu
 		}
 		if s.Thinking != nil {
 			out.Thinking.State = ThinkingEnded
-			if c.Fence > 0 {
-				s.Thinking.Forget(c.StepID(), c.Fence)
-			}
 		}
-		return out, nil
+		return out, nil // the windows go with the turn's end event or its silence: reading changes nothing
 	}
 	if s.Answers != nil {
 		out.Answer.State = ThinkingNone

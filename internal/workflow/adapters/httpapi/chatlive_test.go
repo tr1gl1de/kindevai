@@ -2,9 +2,12 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
@@ -91,5 +94,44 @@ func TestTaskChatLiveAPI(t *testing.T) {
 	if code := call(t, srv, "member", http.MethodGet, path, "", &v); code != http.StatusOK || v.Turn.State != "ANSWERED" ||
 		v.Answer.State != "ended" || v.Answer.Text != "" || v.Thinking.State != "ended" {
 		t.Fatalf("answered: %d %+v", code, v)
+	}
+}
+
+// KIN-420: polling the live answer faster than the limit allows is refused per user (429); another user is not held up.
+func TestTaskChatLiveIsRateLimited(t *testing.T) {
+	t.Parallel()
+	_, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Discussion, svc.Chats = repo, repo
+	svc.Access = access{"member": {"p1": "member"}, "guest": {"p1": ""}}
+	now := time.Unix(1000, 0)
+	mux := http.NewServeMux()
+	(&Handler{Service: svc, LiveLimiter: ratelimit.New(ratelimit.Config{Burst: 2, Every: time.Second, MaxKeys: 10},
+		func() time.Time { return now })}).Register(mux)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{UserID: r.Header.Get("X-User")}))
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	task, err := svc.CreateTask(t.Context(), "p1", "Chat", "", "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posted TaskChatPostedView
+	if code := call(t, srv, "member", http.MethodPost, "/api/tasks/"+task.ID+"/chat/messages", `{"text":"Why?"}`, &posted); code != http.StatusAccepted {
+		t.Fatalf("ask: %d", code)
+	}
+	path := "/api/tasks/" + task.ID + "/chat/turns/" + posted.Message.Turn.ID + "/live"
+	for i, want := range []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests} {
+		if code := call(t, srv, "member", http.MethodGet, path, "", nil); code != want {
+			t.Fatalf("poll %d: %d", i, code)
+		}
+	}
+	if code := call(t, srv, "guest", http.MethodGet, path, "", nil); code != http.StatusOK {
+		t.Fatalf("another user: %d", code)
+	}
+	now = now.Add(time.Second)
+	if code := call(t, srv, "member", http.MethodGet, path, "", nil); code != http.StatusOK {
+		t.Fatalf("a second later: %d", code)
 	}
 }

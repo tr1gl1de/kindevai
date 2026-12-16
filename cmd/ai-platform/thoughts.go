@@ -9,17 +9,25 @@ import (
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
 )
 
-// wireThoughts shows the thinking of running attempts (KIN-371): runners send it live (the grant "thinking"), it is held
-// in memory until the attempt ends, and the task API serves it to whoever may see the attempt's log. A chat turn's answer
-// while it is written comes the same way (KIN-420) and is served to whoever may read the task. Not called
-// (--live-thinking=false): runners are not granted it and do not ask the CLIs for it; a chat answer then shows when it
-// is complete.
-func wireThoughts(wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel, logger *slog.Logger) {
-	live := &runnersapp.LiveThoughts{Check: runnerExecutions{wf}.CheckAttempt}
-	maps.Copy(gw.Messages, runnersgw.ThoughtsMessages(live, logger))
+// wireThoughts shows the thinking of running attempts (KIN-371) and, apart from it, the chat turns' answers while they
+// are written (KIN-420): runners send each live only with its grant ("thinking", "answer"), it is held in memory until
+// the attempt ends, and the task API serves the thinking to whoever may see the attempt's log and a chat answer to
+// whoever may read the task. Without the thinking (--live-thinking=false) the CLIs are not asked for its summary and the
+// API says "off"; without answers (--live-answer=false) a chat answer shows when it is complete.
+func wireThoughts(wf *workflowapp.Service, gw *runnersgw.Handler, ch *runnersapp.Channel, logger *slog.Logger, thinking, answers bool) {
+	if !thinking && !answers {
+		return
+	}
+	live := &runnersapp.LiveThoughts{Check: runnerExecutions{wf}.CheckAttempt, Chat: chat}
 	ch.AttemptEnded = live.End
-	wf.Thinking = workflowThinking{live}
-	wf.Answers = workflowThinking{live}
+	if thinking {
+		maps.Copy(gw.Messages, runnersgw.ThoughtsMessages(live, logger))
+		wf.Thinking = workflowThinking{live}
+	}
+	if answers {
+		maps.Copy(gw.Messages, runnersgw.AnswerMessages(live, logger))
+		wf.Answers = workflowThinking{live}
+	}
 }
 
 // Answer is the chat turn's answer while it is written (KIN-420).

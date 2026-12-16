@@ -64,6 +64,9 @@ type AgentRequest struct {
 	// ShowThinking asks the CLI for a readable summary of its thinking (KIN-371). It changes neither the model nor its
 	// effort; the thinking goes to AgentFollow.OnThought only.
 	ShowThinking bool
+	// StreamAnswer asks the CLI to print its answer while it writes it (KIN-420, a chat turn whose answer is shown live);
+	// the pieces go to AgentFollow.OnThought only, the output keeps the complete text.
+	StreamAnswer bool
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool

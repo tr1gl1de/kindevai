@@ -68,3 +68,14 @@ func TestAnswerReachesTheRunnerWhileItIsWritten(t *testing.T) {
 	noFileHolds(t, state, thoughtMarker)
 	noFileHolds(t, state, "text_delta")
 }
+
+// KIN-420: streaming a chat answer asks Claude for partial messages but not for the thinking's summary.
+func TestStreamAnswerArgs(t *testing.T) {
+	t.Parallel()
+	r := domain.AgentRequest{Agent: domain.AgentClaude, StreamAnswer: true}
+	args := Claude{}.Args(r, domain.PermissionsReadOnly)
+	joined := strings.Join(args, " ")
+	if !strings.Contains(joined, "--include-partial-messages") || strings.Contains(joined, "showThinkingSummaries") {
+		t.Fatalf("args %q", args)
+	}
+}

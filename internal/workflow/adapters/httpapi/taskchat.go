@@ -89,7 +89,8 @@ type ChatLiveAnswerView struct {
 
 // ChatLiveView is GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the turn, the answer as
 // it is written and the thinking apart (fold it), live only. Once the turn is not RUNNING both are "ended" and the
-// stored answer in GET /api/tasks/{id}/chat is the one that counts.
+// stored answer in GET /api/tasks/{id}/chat is the one that counts. Clients poll at most once a second (the runner
+// sends about once a second); faster polling per user is refused with 429 rate_limited.
 type ChatLiveView struct {
 	Turn     ChatTurnView       `json:"turn"`
 	Answer   ChatLiveAnswerView `json:"answer"`
@@ -99,6 +100,10 @@ type ChatLiveView struct {
 func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
 	p, ok := principal(w, r)
 	if !ok {
+		return
+	}
+	if h.LiveLimiter != nil && !h.LiveLimiter.Allow(p.UserID) {
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "poll the live answer at most once a second")
 		return
 	}
 	after, ok := nonNegative(w, "after", r.URL.Query().Get("after"))

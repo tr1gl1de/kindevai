@@ -156,6 +156,8 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusConflict, "telegram_already_linked", "a Telegram account is already linked")
 	case errors.Is(err, domain.ErrLastSignInMethod):
 		e(http.StatusConflict, "last_sign_in_method", "this is your only way to sign in: add another one first")
+	case errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo): // KIN-443
+		e(http.StatusConflict, "passkey_only_needs_two", "passkey-only sign-in needs at least two passkeys: add another passkey or keep the password")
 	case errors.Is(err, domain.ErrLinkInvalid):
 		e(http.StatusNotFound, "link_invalid", "invalid link request")
 	case errors.Is(err, domain.ErrLinkExpired):

@@ -357,6 +357,8 @@ func (h *PasskeysHandler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteJSON(w, http.StatusForbidden, httpx.ErrorBody{Error: "reauth_failed", Message: "password is wrong", Field: "password"})
 	case errors.Is(err, domain.ErrLastSignInMethod):
 		httpx.WriteError(w, http.StatusConflict, "last_sign_in_method", "this is the account's last way to sign in")
+	case errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo): // KIN-443
+		httpx.WriteError(w, http.StatusConflict, "passkey_only_needs_two", "passkey-only sign-in needs at least two passkeys: add another passkey or keep the password")
 	default:
 		h.logger().Error("passkeys", "err", err)
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")

@@ -16,6 +16,9 @@ var (
 	ErrRecoveryUsed    = errors.New("recovery link already used")
 	ErrRecoveryRevoked = errors.New("recovery link replaced by a newer one")
 	ErrRecoveryExpired = errors.New("recovery link expired")
+	// ErrRecoveryPasswordRequired: the Owner still has a password, so recovery must replace it; enrolling a passkey
+	// instead is for passwordless (passkey-only) Owners (KIN-443), else a leaked password would survive recovery.
+	ErrRecoveryPasswordRequired = errors.New("the Owner has a password: recovery sets a new one")
 )
 
 // RecoveryTTL is how long an Owner recovery link works.
@@ -51,6 +54,14 @@ func NewRecoveryToken(rnd io.Reader) (string, []byte, error) {
 // HashRecoveryToken is the lookup key for a presented token.
 func HashRecoveryToken(plain string) []byte {
 	h := sha256.Sum256([]byte(plain))
+	return h[:]
+}
+
+// RecoveryChallengeBinding is what a passkey registration challenge issued on the recovery page is bound to in
+// place of a session hash (KIN-443): only the holder of this link can finish it, and it can never pass as a
+// session-bound challenge (a different hash input than any session token or the stored token hash).
+func RecoveryChallengeBinding(plain string) []byte {
+	h := sha256.Sum256([]byte("kindevai/owner-recovery/passkey\x00" + plain))
 	return h[:]
 }
 

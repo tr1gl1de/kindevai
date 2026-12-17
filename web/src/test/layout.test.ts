@@ -300,6 +300,12 @@ describe("motion", () => {
     expect(r?.decls["grid-template-columns"]).toBe("1fr");
   });
 
+  it("keeps the compact settings row divider on hover (KIN-469)", () => {
+    const r = all.find((x) => x.selector.includes(".settings-list.card-rows > li:hover"));
+    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+    expect(r?.decls["border-color"]).toBe("var(--border)");
+  });
+
   it("stacks the machine load meters as rows only in compact density, behind the gate (KIN-468)", () => {
     const r = all.find((x) => x.selector.includes(".machine-tiles.card-rows"));
     expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");

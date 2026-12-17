@@ -115,6 +115,6 @@
     grid-template-columns: 1fr;
   }
   :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows > li:hover {
-    border-color: transparent;
+    border-color: var(--border);
   }
 }

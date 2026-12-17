@@ -172,7 +172,7 @@ function streaming(turn: TaskChatTurn, live: LiveAnswer | undefined, thinkingTit
     text: live?.answer ?? "",
     streaming: true,
     activity: thinking ? (
-      <ActivityFold title={thinkingTitle} summary={lastLine} live={live?.thinkingActive}>
+      <ActivityFold title={thinkingTitle} summary={lastLine} status={live?.thinkingActive ? "running" : undefined}>
         <p className="task-chat-thinking">{thinking}</p>
       </ActivityFold>
     ) : undefined,

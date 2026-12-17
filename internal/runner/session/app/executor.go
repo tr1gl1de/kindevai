@@ -13,7 +13,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -347,8 +346,6 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
 		}
-		// KIN-425: the Owner's approvals of widening lines, applied only to the settings file with their exact hash.
-		as.SettingsApprovals = settingsApprovals(a.SettingsApprovals)
 		for _, f := range a.ForbiddenFiles { // KIN-229
 			as.ForbiddenFiles = append(as.ForbiddenFiles, domain.FileDigest{SHA256: f.SHA256, Size: f.Size})
 		}
@@ -549,10 +546,6 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 				rf := cmd.RuleFiles
 				rec.RuleFiles = &rf
 			}
-			if !cmd.Settings.Empty() { // KIN-425
-				s := cmd.Settings
-				rec.Settings = &s
-			}
 			if r.outbox != "" {
 				rec.OutputsToken = a.OutputsToken.Reveal()
 			}
@@ -631,7 +624,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
-		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules, Approvals: a.SettingsApprovals,
+		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
 		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories()}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
@@ -873,9 +866,6 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	if rf := r.record().RuleFiles; rf != nil {
 		rep.Rules, rep.RulesMore = ruleFilesReport(*rf)
 	}
-	if st := r.record().Settings; st != nil {
-		rep.Settings = settingsReport(*st, r.mask)
-	}
 	if res.Failure == nil {
 		rep.TrackerActions = r.trackerActions // KIN-478: only a run that completed asks for tracker actions
 		rep.Decision = r.decision             // KIN-480: … and for a decision
@@ -894,40 +884,6 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 		body.ResetsAt = f.ResetsAt.UnixMilli()
 	}
 	return protocol.EventFailed, body
-}
-
-// settingsApprovals are the assignment's approvals of widening lines (KIN-425), bounded; what they apply to is decided
-// by domain.EffectiveRules against the file the runner read itself.
-func settingsApprovals(in []protocol.SettingsApproval) []domain.SettingsApproval {
-	var out []domain.SettingsApproval
-	for _, a := range in[:min(len(in), protocol.MaxSettingsApprovals)] {
-		out = append(out, domain.SettingsApproval{Path: a.Path, SHA256: a.SHA256,
-			Allow: slices.Clone(a.Allow[:min(len(a.Allow), protocol.MaxApprovedLines)])})
-	}
-	return out
-}
-
-// settingsReport is the report's agent settings (KIN-425); the domain bounded it already (MaxReportLines, MaxReportLine).
-// Every line is masked like the attempt's output (a rule may hold a token: a curl header, an env assignment); a masked
-// line no longer matches the file, so the Control Plane never offers it for approval.
-func settingsReport(s domain.SettingsReport, mask func(string) string) *protocol.AgentSettings {
-	lines := func(ls []string) []string {
-		var out []string
-		for _, l := range ls {
-			out = append(out, mask(l))
-		}
-		return out
-	}
-	layer := func(l domain.SettingsLayer) protocol.SettingsLayer {
-		return protocol.SettingsLayer{Allow: lines(l.Allow), Deny: lines(l.Deny), Ask: lines(l.Ask), CodexSandbox: l.CodexSandbox,
-			CodexNetwork: l.CodexNetwork}
-	}
-	out := &protocol.AgentSettings{Repo: layer(s.Repo), Machine: layer(s.Machine), Dropped: lines(s.Dropped),
-		Approved: lines(s.Approved), More: s.More, Mode: string(s.Mode)}
-	for _, f := range s.RepoFiles {
-		out.RepoFiles = append(out.RepoFiles, protocol.SettingsFile{Path: f.Path, SHA256: f.SHA256})
-	}
-	return out
 }
 
 // ruleFilesReport is the report's list of rule files (KIN-437), bounded again: the journal is the runner's own, but

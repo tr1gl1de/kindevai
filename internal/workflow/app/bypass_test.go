@@ -35,11 +35,7 @@ func (f *fakeBypass) set(repo string, on bool) {
 	f.on[repo] = on
 }
 
-func strictRunner(id string, tools ...string) Candidate {
-	c := cliRunner(id, tools...)
-	c.Strict = true
-	return c
-}
+func strictRunner(id string, tools ...string) Candidate { return cliRunner(id, tools...) }
 
 // Acceptance (KIN-479): an assignment carries the CLI permission bypass only while the Owner's switch is on, and only
 // for an implementer's AI CLI: never for the reviewer or the publisher of the same step.

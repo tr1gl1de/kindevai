@@ -39,8 +39,9 @@ type RunnerCheck struct {
 	DecidedAt time.Time
 }
 
-// Skips reports whether the runner's AI CLIs start without the check: unless the Owner turned it on, it is off.
-func (m CheckMode) Skips() bool { return m != CheckOn }
+// Skips reports whether the runner's AI CLIs start without the check: unless the Owner turned it on, it is off. An unknown
+// (corrupt) mode is not a skip: it stays blocked.
+func (m CheckMode) Skips() bool { return m == CheckSkip || m == CheckLegacy || m == CheckUndecided }
 
 // NewCheckMode validates a decision the Owner may take.
 func NewCheckMode(s string) (CheckMode, error) {

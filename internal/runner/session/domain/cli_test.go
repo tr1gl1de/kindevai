@@ -70,8 +70,8 @@ func TestChoosePermissionsBypassWithoutSandbox(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ChoosePermissions(c.bypass, c.strict); got != c.want {
-				t.Fatalf("ChoosePermissions(%v, %v) = %q; want %q", c.bypass, c.strict, got, c.want)
+			if got := ChoosePermissions(c.bypass); got != c.want {
+				t.Fatalf("ChoosePermissions(%v) = %q; want %q", c.bypass, got, c.want)
 			}
 		})
 	}

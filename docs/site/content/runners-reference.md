@@ -158,8 +158,8 @@ A Linux system service runs as
 
 ## Strict egress sandbox (Linux, WSL2) { #sandbox }
 
-The CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed **only** inside the sandbox.
-It needs kernel 5.12+, `nft` and unprivileged user namespaces. Ubuntu 24.04 restricts those:
+The CLI permission bypass (`--dangerously-skip-permissions` and the like) is allowed with or without the sandbox (the sandbox is optional; a strict profile you assign must still verify).
+The sandbox needs kernel 5.12+, `nft` and unprivileged user namespaces. Ubuntu 24.04 restricts those:
 
 ```bash
 echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kindevai-userns.conf

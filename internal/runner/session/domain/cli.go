@@ -209,10 +209,8 @@ const (
 
 // ChoosePermissions decides the run's permission mode (KIN-513, KB KIN-A-21): the bypass whenever the owner asked
 // for it, with or without the strict-egress sandbox (the sandbox is an optional extra; a sandbox the owner did
-// enable is enforced elsewhere, fail-closed, whatever the permission mode). strictEgress is informational only:
-// it never downgrades or refuses the bypass. A reviewer's read-only mode is applied by the caller afterwards.
-func ChoosePermissions(bypass, strictEgress bool) Permissions {
-	_ = strictEgress
+// enable is enforced elsewhere, fail-closed, whatever the permission mode). A reviewer's read-only mode is applied by the caller afterwards.
+func ChoosePermissions(bypass bool) Permissions {
 	if bypass {
 		return PermissionsBypass
 	}

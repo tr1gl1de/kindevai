@@ -615,7 +615,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	if x.Agents == nil {
 		return AgentCommand{}, fmt.Errorf("%w: %s", ErrNoAgent, a.Adapter)
 	}
-	perms := domain.ChoosePermissions(a.BypassPermissions, sandbox != nil)
+	perms := domain.ChoosePermissions(a.BypassPermissions)
 	if a.ReadOnly() {
 		perms = domain.PermissionsReadOnly // a reviewer only reads, whatever else was asked (KIN-35)
 	}

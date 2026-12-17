@@ -108,15 +108,14 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err != nil {
 		return Command{}, err
 	}
-	// KIN-424: the repository's rules as the CLI gets them, intersected with the machine settings the CLI loads itself:
-	// read now (an allow line the operator has since withdrawn is not kept) with the very HOME and CODEX_HOME of the
-	// CLI's environment, the last value of each winning as it does for the process (the sandbox copies the same files).
+	// KIN-424, KIN-509: the repository's rules apply as they are. The machine's settings are read (with the very HOME and
+	// CODEX_HOME of the CLI's environment, the last value of each winning as for the process) only for the extensions.
 	home := envValue(env, "HOME")
 	if !filepath.IsAbs(home) { // never a path relative to the runner's working directory
 		home = a.Config.Home
 	}
 	machine := domain.ReadMachineSettings(ReadMachineFiles(home, env))
-	req.Rules = domain.EffectiveRules(req.Repo, machine)
+	req.Rules = domain.EffectiveRules(req.Repo)
 	if err := req.Rules.Check(); err != nil {
 		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
 	}

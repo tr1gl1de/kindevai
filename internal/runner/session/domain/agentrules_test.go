@@ -19,8 +19,7 @@ func TestEffectiveRulesApplyRepoRulesAsTheyAre(t *testing.T) {
 		},
 		Codex: CodexRules{SandboxMode: CodexReadOnly, NetworkAccess: ptr(false)},
 	}
-	machine := MachineRules{Claude: ClaudeRules{Allow: []string{"Bash(npm test:*)"}, Deny: []string{"Bash(sudo:*)"}}}
-	got := EffectiveRules(repo, machine)
+	got := EffectiveRules(repo)
 	if !slices.Equal(got.Claude.Allow, repo.Claude.Allow) {
 		t.Errorf("allow = %q, want %q", got.Claude.Allow, repo.Claude.Allow)
 	}
@@ -35,24 +34,13 @@ func TestEffectiveRulesApplyRepoRulesAsTheyAre(t *testing.T) {
 	}
 }
 
-// The machine's own hooks and settings do not change what the repository's rules say (they are loaded by the CLI).
-func TestEffectiveRules_MachineHooksStillMerged(t *testing.T) {
-	t.Parallel()
-	repo := RepoRules{Claude: ClaudeRules{Deny: []string{"Bash(rm:*)"}}}
-	a := EffectiveRules(repo, MachineRules{})
-	b := EffectiveRules(repo, MachineRules{Claude: ClaudeRules{Allow: []string{"Read"}, Deny: []string{"Bash(sudo:*)"}}})
-	if !slices.Equal(a.Claude.Deny, b.Claude.Deny) || !slices.Equal(a.Claude.Allow, b.Claude.Allow) {
-		t.Errorf("machine settings changed the repository's rules: %+v vs %+v", a, b)
-	}
-}
-
 // Codex never gets a sandbox wider than read-only nor network on, whatever the repository says.
 func TestEffectiveRulesCodexNeverWidens(t *testing.T) {
 	t.Parallel()
 	modes := []string{"", CodexReadOnly, CodexWorkspaceWrite, CodexDangerFullAccess, "Read-Only"}
 	for _, rm := range modes {
 		for _, rn := range []*bool{nil, ptr(false), ptr(true)} {
-			got := EffectiveRules(RepoRules{Codex: CodexRules{SandboxMode: rm, NetworkAccess: rn}}, MachineRules{})
+			got := EffectiveRules(RepoRules{Codex: CodexRules{SandboxMode: rm, NetworkAccess: rn}})
 			if want := map[bool]string{true: CodexReadOnly}[rm == CodexReadOnly]; got.Codex.SandboxMode != want {
 				t.Errorf("repo %q: sandbox %q", rm, got.Codex.SandboxMode)
 			}

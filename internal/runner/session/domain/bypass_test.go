@@ -60,7 +60,7 @@ func TestRepoSettingsCannotDisableOwnerSandbox(t *testing.T) {
 	repo := RepoRules{Claude: ClaudeRules{Allow: []string{"Bash", "WebFetch", "Write(/etc/**)"}},
 		Codex: CodexRules{SandboxMode: CodexDangerFullAccess, NetworkAccess: ptr(true)}}
 	r := AgentRequest{Agent: AgentCodex, Workdir: "/w", PromptFile: "/p/prompt", Timeout: MaxAgentTimeout, Confined: true,
-		Rules: EffectiveRules(repo, MachineRules{})}
+		Rules: EffectiveRules(repo)}
 	if err := r.Check(); err != nil {
 		t.Fatal(err)
 	}

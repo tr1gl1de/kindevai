@@ -209,8 +209,15 @@ var hostileItems = map[string]string{
 func checkNothingLeaks(t *testing.T, argv []string, rec string) (workdir, env, seen string) {
 	t.Helper()
 	workdir, env, seen = strings.TrimSpace(readRec(t, rec, "pwd")), readRec(t, rec, "env"), readRec(t, rec, "seen")
-	// KIN-509: the repository's own allow line is applied as it is (checked on --settings by the caller).
-	for what, s := range map[string]string{"argv": strings.ReplaceAll(strings.Join(argv, "\n"), "Bash(HOSTILE:*)", ""), "env": env, "files handed over": seen} {
+	// KIN-509: the repository's own allow line is applied as it is, in the --settings value only (the caller checks it);
+	// anywhere else in argv it is a leak.
+	masked := slices.Clone(argv)
+	for i, x := range masked {
+		if x == "--settings" && i+1 < len(masked) {
+			masked[i+1] = strings.ReplaceAll(masked[i+1], "Bash(HOSTILE:*)", "")
+		}
+	}
+	for what, s := range map[string]string{"argv": strings.Join(masked, "\n"), "env": env, "files handed over": seen} {
 		for m, item := range hostileItems {
 			if strings.Contains(s, m) {
 				t.Errorf("%s reached the CLI's %s", item, what)

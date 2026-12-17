@@ -84,7 +84,7 @@ type AgentRequest struct {
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
 	// Repo are the repository's sanitised agent settings, read from the base's head (KIN-423); Rules are what the CLI
-	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo, the machine's settings in the CLI's HOME).
+	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo; the machine's settings in the CLI's HOME).
 	Repo  RepoRules
 	Rules AgentRules
 	// What the CLI loads besides its own user settings (KIN-437), set by the adapter: Ext are the operator's hooks and

@@ -26,8 +26,8 @@ const MaxCLIArg = 120 << 10
 func (r AgentRules) Empty() bool { return r.Claude.Empty() && r.Codex.Empty() }
 
 // EffectiveRules are the repository's sanitised rules, applied as they are (see AgentRules). The machine's settings are
-// not folded in: the CLI loads them itself, and they only add to what the repository sets.
-func EffectiveRules(repo RepoRules, _ MachineRules) AgentRules {
+// not an input: the CLI loads them itself from its HOME and they merge there with what the repository sets.
+func EffectiveRules(repo RepoRules) AgentRules {
 	out := AgentRules{Claude: ClaudeRules{Allow: slices.Clone(repo.Claude.Allow), Deny: slices.Clone(repo.Claude.Deny),
 		Ask: slices.Clone(repo.Claude.Ask)}}
 	if repo.Codex.SandboxMode == CodexReadOnly {
@@ -41,8 +41,7 @@ func EffectiveRules(repo RepoRules, _ MachineRules) AgentRules {
 }
 
 // Check refuses rules that could widen: an invalid rule, more than MaxSettingsRules in a list, a Codex sandbox other
-// than read-only, network access on. It does not know the machine's settings (that allow lines are granted already is
-// EffectiveRules') nor the permission mode: the size of what a CLI gets is bounded where its arguments are built
+// than read-only, network access on. It does not know the permission mode: the size of what a CLI gets is bounded where its arguments are built
 // (MaxCLIArg). Lists are checked in allow, deny, ask order, so the error is the same every time.
 func (r AgentRules) Check() error {
 	for _, l := range []struct {

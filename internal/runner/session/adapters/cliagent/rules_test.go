@@ -130,9 +130,9 @@ func TestCodexAppliesRepositoryRules(t *testing.T) {
 	}
 }
 
-// AC (KIN-424, the machine layer): the adapter intersects the repository's rules with the machine settings in the
-// CLI's own HOME: an allow line the operator granted is kept, others are dropped; deny and ask always pass.
-func TestAdapterIntersectsWithTheMachineSettings(t *testing.T) {
+// AC (KIN-424, KIN-509): the repository's rules reach the CLI as they are, whatever the machine settings in the CLI's own
+// HOME say; deny and ask always pass.
+func TestAdapterAppliesRepoRulesWhateverTheMachineSettings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	if err := os.MkdirAll(filepath.Join(f.home, ".claude"), 0o700); err != nil {
@@ -291,4 +291,35 @@ func TestAdapterAppliesRepoAllowLinesAsTheyAre(t *testing.T) {
 		}
 	}
 
+}
+
+// KIN-509: permissive repository settings change nothing of what the owner enabled: a confined run gets the same
+// environment (sandbox and proxy) and the same safe-mode flags with or without them, for Claude and for Codex.
+func TestPermissiveRepoSettingsLeaveAConfinedRunAsItWas(t *testing.T) {
+	t.Parallel()
+	for _, d := range []Dialect{Claude{}, Codex{}} {
+		f := newFixture(t)
+		writeFile(t, f.home, ".claude/.credentials.json")
+		writeFile(t, f.home, ".codex/auth.json")
+		plain := f.request(d.Name())
+		plain.Confined = true
+		wide := plain
+		wide.Repo = domain.RepoRules{Claude: domain.ClaudeRules{Allow: []string{"Bash", "WebFetch", "Write(/etc/**)"}},
+			Codex: domain.CodexRules{SandboxMode: domain.CodexDangerFullAccess, NetworkAccess: ptrBool(true)}}
+		a, err := f.adapter(d).Command(plain, domain.PermissionsSafe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := f.adapter(d).Command(wide, domain.PermissionsSafe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(a.Env, b.Env) {
+			t.Errorf("%s: env changed by repository settings", d.Name())
+		}
+		argv := strings.Join(b.Args, " ")
+		if strings.Contains(argv, "dangerously") || strings.Contains(argv, "danger-full-access") || strings.Contains(argv, "bypass") {
+			t.Errorf("%s: widened: %s", d.Name(), argv)
+		}
+	}
 }

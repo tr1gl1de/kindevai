@@ -187,7 +187,7 @@ type Assign struct {
 	// widening lines of the repository's agent settings file (KIN-425),
 	// added right before sending: the runner applies one only to the file it read from Base's head when the path and
 	// the SHA-256 are exactly these, and only for allow lines that file has. Never trusted from the repository; an
-	// older runner ignores them (nothing widens). At most MaxSettingsApprovals.
+	// runner since KIN-509 ignores them. At most MaxSettingsApprovals.
 	SettingsApprovals []SettingsApproval `json:"settingsApprovals,omitempty"`
 }
 

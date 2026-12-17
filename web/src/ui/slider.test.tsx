@@ -2,6 +2,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Slider } from "./Slider";
@@ -238,5 +239,26 @@ describe("Slider", () => {
   it("describes the scale on the range too", async () => {
     await renderWithI18n(<Harness initial={10} />);
     expect(range()).toHaveAccessibleDescription("From 1 to 60 min.");
+  });
+
+  it("KIN-414: a unit given as a function of the figure follows plural rules at the scale ends; a string unit stays as is", async () => {
+    const plural = (n: number) => (n === 1 ? "char" : "chars");
+    await renderWithI18n(<Harness label="Length" unit={plural} min={1} max={5} initial={3} defaultValue={3} />);
+    const hint = document.getElementById(range("Length").getAttribute("aria-describedby")?.split(" ").find((x) => x.endsWith("-scale")) ?? "");
+    expect(hint?.textContent).toContain("1");
+    expect(hint?.textContent).toContain("5 chars");
+    expect(range("Length")).toHaveAttribute("aria-valuetext", "3 chars");
+  });
+
+  it("KIN-414: RU 1 шаг / 2 шага / 5 шагов", async () => {
+    function Steps({ initial }: { initial: number }) {
+      const { t } = useTranslation();
+      return <Harness label="Шаги" unit={(n) => t("ui.units.steps", { count: n })} min={1} max={5} initial={initial} defaultValue={1} />;
+    }
+    for (const [n, word] of [[1, "шаг"], [2, "шага"], [5, "шагов"]] as const) {
+      const { unmount } = await renderWithI18n(<Steps initial={n} />, "ru");
+      expect(range("Шаги")).toHaveAttribute("aria-valuetext", `${n} ${word}`);
+      unmount();
+    }
   });
 });

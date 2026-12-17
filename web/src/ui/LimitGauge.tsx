@@ -1,3 +1,4 @@
+import { unitText, type Unit } from "./unit";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { numberFormat } from "./intl";
@@ -19,7 +20,7 @@ export function LimitGauge({ label, value: rawValue, limit: rawLimit, unit, form
   /** null, undefined or not finite when unknown; 0 or less: no limit. */
   limit: number | null | undefined;
   /** Short unit after the figures, from `ui.units.*` (callers translate it). */
-  unit?: string;
+  unit?: Unit;
   /** How a figure reads, unit included, for use and limit alike; default: the number, the unit after the limit. */
   format?: (n: number) => string;
   thresholds?: { warning?: number; danger?: number };
@@ -29,7 +30,7 @@ export function LimitGauge({ label, value: rawValue, limit: rawLimit, unit, form
   const { t, i18n } = useTranslation();
   const figure = (n: number) => numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(n);
   /** A figure with its unit; `bare` leaves the unit to the limit that follows ("12 of 60 msg"). */
-  const fmt = (n: number, bare = false) => (format ? format(n) : unit && !bare ? `${figure(n)} ${unit}` : figure(n));
+  const fmt = (n: number, bare = false) => (format ? format(n) : unit && !bare ? `${figure(n)} ${unitText(unit, n)}` : figure(n));
   const value = known(rawValue);
   const limit = known(rawLimit);
   const limited = limit !== null && limit > 0;

@@ -7,6 +7,7 @@ import { Input } from "./Input";
 import { numberFormat } from "./intl";
 import { Segmented } from "./Segmented";
 import { Spinner } from "./Spinner";
+import { unitText, type Unit } from "./unit";
 
 /** The nearest value from min to max that lies on a step counted from min. */
 export function snap(n: number, min: number, max: number, step: number): number {
@@ -35,8 +36,8 @@ const valid = (n: number, min: number, max: number, step: number) => Number.isFi
  */
 export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 1, value: rawValue, defaultValue, onChange, onCommit, valueText, marker, presets, hint, error, pending, disabled: rawDisabled }: {
   label: string;
-  /** Short unit after the figure, from `ui.units.*` (callers translate it). */
-  unit?: string;
+  /** Short unit after the figure, from `ui.units.*` (callers translate it); a function of the figure for plural forms. */
+  unit?: Unit;
   min: number;
   max: number;
   step?: number;
@@ -74,7 +75,7 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
   const disabled = rawDisabled || broken;
   const fmt = (n: number) => numberFormat(i18n.language).format(n);
   /** A figure as the number field takes it, with the unit. */
-  const raw = (n: number) => (unit ? `${fmt(n)} ${unit}` : fmt(n));
+  const raw = (n: number) => (unit ? `${fmt(n)} ${unitText(unit, n)}` : fmt(n));
   const text = valueText ?? raw;
   const shown = snap(Number.isFinite(rawValue) ? rawValue : min, min, max, step);
   const reset = defaultValue === undefined || !Number.isFinite(defaultValue) ? undefined : snap(defaultValue, min, max, step);
@@ -224,7 +225,7 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
         />
         {unit && (
           <span className="slider-unit" aria-hidden="true">
-            {unit}
+            {unitText(unit, shown)}
           </span>
         )}
         <span id={`${id}-scale`} className="visually-hidden">

@@ -3,6 +3,7 @@
 package cliagent
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -229,5 +230,111 @@ func TestPinnedGitNeverReadsTheWorktreeFromElsewhere(t *testing.T) {
 	other := filepath.Join(r.root, "tmp", "repo", ".git")
 	if out, err := r.git(r.work, []string{"GIT_DIR=" + other}, "log", "--format=%s"); err != nil || out != "scratch commit" {
 		t.Errorf("a caller's GIT_DIR: %q %v", out, err)
+	}
+}
+
+// AC (KIN-488 review): the git found on the runner's PATH may be invisible where the CLI runs (the strict sandbox shows
+// only system directories: a git in ~/bin or linuxbrew): the pinned git then runs the next git on the PATH, never
+// itself, and stays pinned.
+func TestPinnedGitFallsBackWhenTheFoundGitIsGone(t *testing.T) {
+	t.Parallel()
+	sys, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	r := newPinnedRepo(t)
+	home := filepath.Join(r.root, "homebin")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sys, filepath.Join(home, "git")); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(r.root, "state2")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env, err := pinGit(state, r.work, r.admin, []string{"PATH=" + home + ":" + filepath.Dir(sys) + ":/usr/bin:/bin", "HOME=" + r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script, _ := os.ReadFile(filepath.Join(state, GitPinDir, "git"))
+	if !strings.Contains(string(script), home) {
+		t.Fatalf("the first git on the PATH was not chosen: %s", script)
+	}
+	if err := os.RemoveAll(home); err != nil { // invisible from where the CLI runs
+		t.Fatal(err)
+	}
+	r.env = env
+	putFile(t, r.work, ".git", "gitdir: /nonexistent\n") // only the pinned git still reads the repository
+	if got := r.must(t, filepath.Join(r.work, "sub"), "rev-parse", "HEAD"); got != r.head {
+		t.Errorf("HEAD %q, want %q", got, r.head)
+	}
+	r.env = []string{"PATH=" + filepath.Join(state, GitPinDir), "HOME=" + r.root} // no git at all: 127, no loop
+	if out, err := r.git(r.work, nil, "--version"); err == nil || !strings.Contains(out, "not found") {
+		t.Errorf("without a git: %q %v", out, err)
+	} else if ee := (*exec.ExitError)(nil); !errors.As(err, &ee) || ee.ExitCode() != 127 {
+		t.Errorf("exit %v", err)
+	}
+}
+
+// AC (KIN-488 review): a symlink planted where the pinned git goes (the state directory is reused for the same
+// step and fence) is replaced, never followed: the script is not written into the directory it names.
+func TestPinnedGitReplacesAPlantedSymlink(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	r := newPinnedRepo(t)
+	state := filepath.Join(r.root, "state2")
+	target := filepath.Join(r.work, "planted")
+	for _, d := range []string{state, target} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(target, filepath.Join(state, GitPinDir)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pinGit(state, r.work, r.admin, []string{"PATH=/usr/bin:/bin"}); err != nil {
+		t.Fatal(err)
+	}
+	if es, _ := os.ReadDir(target); len(es) > 0 {
+		t.Errorf("written through the symlink: %v", es)
+	}
+	fi, err := os.Lstat(filepath.Join(state, GitPinDir))
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("pin directory %v %v", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(state, GitPinDir, "git")); err != nil {
+		t.Error(err)
+	}
+}
+
+// AC (KIN-488 review): a worktree named through a symlinked directory stays pinned (the script compares resolved
+// paths, as pwd -P gives them).
+func TestPinnedGitThroughASymlinkedWorktreePath(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	r := newPinnedRepo(t)
+	link := filepath.Join(r.root, "link")
+	if err := os.Symlink(r.root, link); err != nil {
+		t.Fatal(err)
+	}
+	viaLink := filepath.Join(link, filepath.Base(r.work))
+	state := filepath.Join(r.root, "state2")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env, err := pinGit(state, viaLink, r.admin, []string{"PATH=/usr/bin:/bin", "HOME=" + r.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.env = env
+	putFile(t, r.work, ".git", "gitdir: /nonexistent\n")
+	if got := r.must(t, filepath.Join(viaLink, "sub"), "rev-parse", "--show-prefix"); got != "sub/" {
+		t.Errorf("prefix %q", got)
 	}
 }

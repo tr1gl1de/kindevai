@@ -3,7 +3,6 @@
 package cliagent
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,36 +28,51 @@ import (
 // GitPinDir is the directory of the pinned git in the attempt's state directory.
 const GitPinDir = "git-pin"
 
-// gitPinScript is the pinned git; its %[n]s are single-quoted shell words: 1 the real git, 2 the worktree with its
-// symlinks resolved (pwd -P gives the same form), 3 the administrative directory.
+// gitPinScript is the pinned git; its %[n]s are single-quoted shell words: 1 the real git found on the runner's PATH, 2
+// the worktree with its symlinks resolved (pwd -P gives the same form), 3 the administrative directory, 4 the script's
+// own directory. Where 1 is not visible (the strict sandbox shows only system directories) it runs the next git on the
+// PATH, never itself.
 const gitPinScript = `#!/bin/sh
 # The agent's git (kindevai runner, KIN-488): the attempt's worktree reads its repository from the mirror's
 # administrative directory, never through its .git file.
-if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec %[1]s "$@"; fi
+g=%[1]s
+if [ ! -f "$g" ] || [ ! -x "$g" ]; then # not visible where the CLI runs (the sandbox): the next git on the PATH
+	g=
+	set -f
+	IFS=:
+	for p in $PATH; do
+		case $p in /*) ;; *) continue ;; esac
+		if [ "$p" != %[4]s ] && [ -f "$p/git" ] && [ -x "$p/git" ]; then g=$p/git; break; fi
+	done
+	unset IFS
+	set +f
+	if [ -z "$g" ]; then echo "git: not found" >&2; exit 127; fi
+fi
+if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec "$g" "$@"; fi
 skip=
 for a in "$@"; do
 	if [ -n "$skip" ]; then skip=; continue; fi
 	case $a in
-	-C | --git-dir* | --work-tree*) exec %[1]s "$@" ;;
+	-C | --git-dir* | --work-tree*) exec "$g" "$@" ;;
 	-c | --namespace | --super-prefix | --config-env | --attr-source) skip=1 ;;
 	-*) ;;
-	init | clone) exec %[1]s "$@" ;;
+	init | clone) exec "$g" "$@" ;;
 	*) break ;;
 	esac
 done
-d=$(pwd -P 2>/dev/null) || exec %[1]s "$@"
+d=$(pwd -P 2>/dev/null) || exec "$g" "$@"
 case "$d/" in
 %[2]s/*) ;;
-*) exec %[1]s "$@" ;;
+*) exec "$g" "$@" ;;
 esac
 while [ "$d" != %[2]s ]; do
-	if [ -e "$d/.git" ]; then exec %[1]s "$@"; fi
+	if [ -e "$d/.git" ]; then exec "$g" "$@"; fi
 	d=${d%%/*}
 done
 GIT_DIR=%[3]s
 GIT_WORK_TREE=%[2]s
 export GIT_DIR GIT_WORK_TREE
-exec %[1]s "$@"
+exec "$g" "$@"
 `
 
 // shellQuote is s as one single-quoted shell word.
@@ -77,10 +91,15 @@ func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolving the worktree: %w", err)
 	}
-	if err := os.Mkdir(bin, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+	// A state directory reused for the same step and fence may hold anything at bin (it is writable inside the
+	// sandbox): removed, never followed (RemoveAll removes a symlink itself, not what it names).
+	if err := os.RemoveAll(bin); err != nil {
 		return nil, fmt.Errorf("creating the pinned git: %w", err)
 	}
-	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir))
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		return nil, fmt.Errorf("creating the pinned git: %w", err)
+	}
+	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir), shellQuote(bin))
 	if err := writeFileAtomic(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		return nil, fmt.Errorf("writing the pinned git: %w", err)
 	}

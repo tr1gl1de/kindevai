@@ -101,6 +101,8 @@ export const handlers = [
     json({ messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
       canWrite: false, inFlight: false, used: 0, hasSession: false }),
   ),
+  // KIN-481: the agent asked nothing unless a test says otherwise.
+  http.get("/api/tasks/:id/decisions", () => json({ decisions: [], canAnswer: false })),
   // KIN-135: the artifacts panel on the task page; no files unless a test says otherwise.
   http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
   // KIN-133: external share links are off unless a test says otherwise.

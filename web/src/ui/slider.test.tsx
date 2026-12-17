@@ -253,9 +253,9 @@ describe("Slider", () => {
   it("KIN-414: RU 1 шаг / 2 шага / 5 шагов", async () => {
     function Steps({ initial }: { initial: number }) {
       const { t } = useTranslation();
-      return <Harness label="Шаги" unit={(n) => t("ui.units.steps", { count: n })} min={1} max={5} initial={initial} defaultValue={1} />;
+      return <Harness label="Шаги" unit={(n) => t("ui.units.steps", { count: n })} min={1} max={30} initial={initial} defaultValue={1} />;
     }
-    for (const [n, word] of [[1, "шаг"], [2, "шага"], [5, "шагов"]] as const) {
+    for (const [n, word] of [[1, "шаг"], [2, "шага"], [5, "шагов"], [11, "шагов"], [21, "шаг"], [22, "шага"], [25, "шагов"]] as const) {
       const { unmount } = await renderWithI18n(<Steps initial={n} />, "ru");
       expect(range("Шаги")).toHaveAttribute("aria-valuetext", `${n} ${word}`);
       unmount();

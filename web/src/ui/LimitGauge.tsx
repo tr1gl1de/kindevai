@@ -1,8 +1,8 @@
-import { unitText, type Unit } from "./unit";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { numberFormat } from "./intl";
 import { Meter, meterTone } from "./Meter";
+import { unitText, type Unit } from "./unit";
 
 /**
  * The current use against its limit (KIN-407): a Meter whose figure says "12 of 60 msg (20%)". The tone comes from the

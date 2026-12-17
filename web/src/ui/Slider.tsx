@@ -1,4 +1,3 @@
-import { unitText, type Unit } from "./unit";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
@@ -8,6 +7,7 @@ import { Input } from "./Input";
 import { numberFormat } from "./intl";
 import { Segmented } from "./Segmented";
 import { Spinner } from "./Spinner";
+import { unitText, type Unit } from "./unit";
 
 /** The nearest value from min to max that lies on a step counted from min. */
 export function snap(n: number, min: number, max: number, step: number): number {

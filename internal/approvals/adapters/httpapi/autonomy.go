@@ -41,9 +41,11 @@ type AutonomySwitches struct {
 // AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
 type AutonomySettingView struct {
 	AutonomySwitches
-	Preset string     `json:"preset"`
-	SetBy  string     `json:"setBy"`
-	SetAt  *time.Time `json:"setAt"`
+	Preset string `json:"preset"`
+	// Level is the two-level reading of the switches (KIN-511): review | full | custom (a legacy combination).
+	Level string     `json:"level"`
+	SetBy string     `json:"setBy"`
+	SetAt *time.Time `json:"setAt"`
 }
 
 // RepositoryAutonomyView is a repository: own is null when the project's setting applies.
@@ -148,7 +150,7 @@ type AskMeRequest struct {
 
 func settingView(s domain.AutonomySetting) AutonomySettingView {
 	v := AutonomySettingView{AutonomySwitches: AutonomySwitches{Start: s.Start, Merge: s.Merge,
-		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass, AutoDecide: s.AutoDecide}, Preset: string(s.Preset()), SetBy: s.By}
+		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass, AutoDecide: s.AutoDecide}, Preset: string(s.Preset()), Level: string(s.Level()), SetBy: s.By}
 	if !s.At.IsZero() {
 		v.SetAt = &s.At
 	}

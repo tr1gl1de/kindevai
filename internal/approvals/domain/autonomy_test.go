@@ -122,3 +122,70 @@ func TestAutoDecideIsOffByDefaultAndTheStrictestRepositoryDecides(t *testing.T) 
 		t.Fatal("the strictest repository does not decide")
 	}
 }
+
+// KIN-511: two levels in plain words, read off the same stored switches.
+func TestLevelMapping(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		a    Autonomy
+		want Level
+	}{
+		{"zero is review", Autonomy{}, LevelReview},
+		{"start only is review", Autonomy{Start: true}, LevelReview},
+		{"start+merge+release is full", Autonomy{Start: true, Merge: true, ReleasePR: true}, LevelFull},
+		{"legacy dev is custom", Autonomy{Start: true, Merge: true}, LevelCustom},
+		{"merge without start is custom", Autonomy{Merge: true}, LevelCustom},
+		{"release only is custom", Autonomy{ReleasePR: true}, LevelCustom},
+	} {
+		if got := c.a.Level(); got != c.want {
+			t.Errorf("%s: level = %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLevelIgnoresBypassAndRequireCI(t *testing.T) {
+	t.Parallel()
+	for _, base := range []Autonomy{{}, {Start: true}, {Start: true, Merge: true, ReleasePR: true}, {Start: true, Merge: true}} {
+		want := base.Level()
+		for _, x := range []Autonomy{{Bypass: true}, {RequireCI: true}, {AutoDecide: true}, {Bypass: true, RequireCI: true, AutoDecide: true}} {
+			b := base
+			b.Bypass, b.RequireCI, b.AutoDecide = x.Bypass, x.RequireCI, x.AutoDecide
+			if got := b.Level(); got != want {
+				t.Errorf("%+v: level = %s, want %s", b, got, want)
+			}
+		}
+	}
+}
+
+func TestLevelSwitchesRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, l := range []Level{LevelReview, LevelFull} {
+		if got := LevelSwitches(l).Level(); got != l {
+			t.Errorf("%s round-trips to %s", l, got)
+		}
+	}
+	if s := LevelSwitches(LevelReview); !s.Start || s.Merge || s.ReleasePR {
+		t.Errorf("review switches = %+v", s)
+	}
+	if s := LevelSwitches(LevelFull); !s.Start || !s.Merge || !s.ReleasePR {
+		t.Errorf("full switches = %+v", s)
+	}
+}
+
+func TestForOverrideAndStrictestStillDecide(t *testing.T) {
+	t.Parallel()
+	p := ProjectAutonomy{
+		Project:      AutonomySetting{Autonomy: LevelSwitches(LevelFull), At: time.Unix(1, 0)},
+		Repositories: map[string]AutonomySetting{"acme/lab": {Autonomy: LevelSwitches(LevelReview), At: time.Unix(2, 0)}},
+	}
+	if got := p.For("acme/site").Level(); got != LevelFull {
+		t.Errorf("project level = %s", got)
+	}
+	if got := p.For("acme/LAB").Level(); got != LevelReview {
+		t.Errorf("override level = %s", got)
+	}
+	if got := p.For("acme/site", "acme/lab").Level(); got != LevelReview {
+		t.Errorf("strictest level = %s", got)
+	}
+}

@@ -118,6 +118,26 @@ describe("plan revision page", () => {
     expect(within(plan).getByText("internal/api")).toBeInTheDocument();
   });
 
+  it("shows the revision's steps with the plan view: in dependency order, summary as Markdown (KIN-410)", async () => {
+    const plan = rev(3, "Login with **2FA** <script>x</script>", [
+      step("web", "Web form", ["web/**"], { dependsOn: ["api"] }),
+      step("api", "API", ["internal/api"]),
+    ], []);
+    server.use(
+      http.get("/api/auth/me", () => json(member)), task,
+      http.get("/api/tasks/t1/revisions/3", () => json<RevisionDiff>({ ...diff32, revision: plan, previous: null, changes: [] })),
+    );
+    const { container } = await renderApp("/tasks/t1/plan/revisions/3");
+    const region = await screen.findByRole("region", { name: "Steps of revision 3" });
+    const list = within(region).getByRole("list", { name: "Steps in order" });
+    const items = within(list).getAllByRole("listitem", { name: "" }).filter((li) => li.parentElement === list);
+    expect(items[0]).toHaveTextContent("API");
+    expect(items[1]).toHaveTextContent("Web form");
+    expect(within(region).getByText("2FA").tagName).toBe("STRONG");
+    expect(container.querySelector("script")).toBeNull();
+    expect(within(region).queryByRole("table")).toBeNull();
+  });
+
   it("explains a missing revision and links back to the task", async () => {
     revisions();
     await renderApp("/tasks/t1/plan/revisions/9");

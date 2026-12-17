@@ -6,7 +6,7 @@ import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../a
 import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { MarkdownView } from "../artifacts/markdown";
+import { Markdown } from "../../ui/Markdown";
 import { TaskStateBadge } from "../tasks/badges";
 import { PlanView } from "../tasks/PlanView";
 import { StateBadge } from "./badges";
@@ -64,7 +64,7 @@ export function Request({ text }: { text?: string }) {
   if (!text) return null;
   return (
     <Card title={t("approvals.requestTitle")}>
-      <MarkdownView text={text} />
+      <Markdown text={text} />
     </Card>
   );
 }

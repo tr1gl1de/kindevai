@@ -14,6 +14,7 @@ import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { authorLabel } from "../../ui/labels";
 import { PlanRepositories } from "./PlanRepositories";
+import { PlanView } from "./PlanView";
 
 const shortHash = (h: string) => h.slice(0, 12);
 
@@ -296,60 +297,15 @@ function ChangedStep({ stepKey, title, changes }: { stepKey: string; title: stri
 function Steps({ revision: r }: { revision: PlanRevision }) {
   const { t } = useTranslation();
   const titleId = useId();
-  const impact = (["contracts", "migrations", "tests", "docs"] as const).filter((k) => r.plan[k].length > 0);
   return (
     <section aria-labelledby={titleId} className="page-section">
       <h2 id={titleId}>{t("planRevision.stepsTitle", { n: r.number })}</h2>
-      <p className="plan-summary">{r.plan.summary}</p>
       {(r.plan.repositories?.length ?? 0) > 1 && (
         <dl className="details">
           <PlanRepositories repositories={r.plan.repositories} steps={r.plan.steps} />
         </dl>
       )}
-      {impact.length > 0 && (
-        <dl className="details">
-          {impact.map((k) => (
-            <div key={k} className="diff-field">
-              <dt>{t(`tasks.impact_${k}`)}</dt>
-              <dd>
-                <Paths items={r.plan[k]} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {r.plan.steps.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t("approvals.colStep")}</th>
-                <th scope="col">{t("approvals.colRepository")}</th>
-                <th scope="col">{t("approvals.colScope")}</th>
-                <th scope="col">{t("approvals.colDepends")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.plan.steps.map((s) => (
-                <tr key={s.key}>
-                  <td>
-                    {s.title} <code>{s.key}</code>
-                    {s.role === "reviewer" && <> · {t("tasks.role_reviewer")}</>}
-                  </td>
-                  <td>
-                    <code>{s.repository}</code>
-                    {!!s.reads?.length && <div className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</div>}
-                  </td>
-                  <td>
-                    <Paths items={s.scope} />
-                  </td>
-                  <td>{s.dependsOn.join(", ") || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <PlanView plan={r.plan} />
     </section>
   );
 }

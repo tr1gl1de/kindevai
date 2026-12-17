@@ -101,6 +101,37 @@ const INLINE: Components = {
 
 const PLUGINS = [remarkGfm];
 
+/** Nesting a reader can follow: deeper list/quote markers and indentation are flattened (KIN-410). */
+const MAX_NESTING = 8;
+const MAX_INDENT = 64;
+const MARKERS = /^(?:[ \t]*(?:[-*+]|\d{1,9}[.)]|>)(?:[ \t]+|$)){9,}/;
+const MARKER = /^[ \t]*(?:[-*+]|\d{1,9}[.)]|>)(?:[ \t]+|$)/;
+
+/**
+ * The text is untrusted: "- - - - … y" nests a list per marker, which costs quadratic time and overflows the stack of
+ * the parser's tree walkers. Lines keep at most MAX_NESTING container markers and MAX_INDENT columns of indentation.
+ */
+export function limitNesting(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      let rest = line;
+      if (MARKERS.test(rest)) {
+        let kept = "";
+        for (let i = 0; i < MAX_NESTING; i++) {
+          const m = MARKER.exec(rest)!;
+          kept += m[0];
+          rest = rest.slice(m[0].length);
+        }
+        // What is left is text: its own markers are dropped so they cannot nest further.
+        rest = kept + rest.replace(/^(?:[ \t]*(?:[-*+]|\d{1,9}[.)]|>)(?:[ \t]+|$))+/, "");
+      }
+      const lead = /^[ \t]*/.exec(rest)![0];
+      return lead.length > MAX_INDENT ? " ".repeat(MAX_INDENT) + rest.slice(lead.length) : rest;
+    })
+    .join("\n");
+}
+
 /**
  * A one-line text that begins like a list ("1. Add X", "2) Then", "- note") is a title, not a list: its marker is
  * escaped so the number or dash stays (a list in inline mode would lose it).
@@ -116,7 +147,7 @@ export const escapeListStart = (text: string) =>
 export function Markdown({ text, inline, fold }: { text: string; inline?: boolean; fold?: Record<string, string> }) {
   const body = (
     <ReactMarkdown remarkPlugins={PLUGINS} urlTransform={safeUrl} components={inline ? INLINE : blockComponents(fold)}>
-      {inline ? escapeListStart(text) : text}
+      {limitNesting(inline ? escapeListStart(text) : text)}
     </ReactMarkdown>
   );
   return inline ? <span className="md md-inline">{body}</span> : <div className="md">{body}</div>;

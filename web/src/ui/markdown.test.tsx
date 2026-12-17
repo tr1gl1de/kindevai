@@ -2,7 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
-import { Markdown, safeUrl } from "./Markdown";
+import { Markdown, limitNesting, safeUrl } from "./Markdown";
 
 describe("Markdown", () => {
   it("renders headings, lists, emphasis, inline code, code blocks, tables and links", async () => {
@@ -114,6 +114,53 @@ describe("Markdown", () => {
     expect(fold).not.toHaveAttribute("open");
     expect(within(fold as HTMLElement).getByText('{"summary":"x"}')).toBeInTheDocument();
     expect(screen.getByText("make test").closest("details")).toBeNull();
+  });
+});
+
+describe("Markdown security (moved from the retired MarkdownView, KIN-410)", () => {
+  it("never runs scripts or event handlers of raw HTML", async () => {
+    const w = window as unknown as { pwned?: boolean };
+    const { container } = await renderWithI18n(
+      <Markdown text={'<script>window.pwned = true</script>\n\n<img src=x onerror="window.pwned=true">\n\n<b>bold?</b>'} />,
+    );
+    expect(container.querySelector("script, img, b, iframe")).toBeNull();
+    expect(container.textContent).toContain("<script>window.pwned = true</script>");
+    expect(w.pwned).toBeUndefined();
+  });
+
+  it("links only http(s) and mailto, opening safely; other schemes and images stay text", async () => {
+    const { container } = await renderWithI18n(
+      <Markdown text={"[site](https://example.com) [bad](javascript:alert(1)) [mail](mailto:a@b.c) ![pic](https://x/y.png)"} />,
+    );
+    const site = screen.getByRole("link", { name: "site" });
+    expect(site).toHaveAttribute("href", "https://example.com");
+    expect(site).toHaveAttribute("rel", "noopener noreferrer");
+    expect(site).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "mail" })).toHaveAttribute("href", "mailto:a@b.c");
+    expect(screen.queryByRole("link", { name: "bad" })).toBeNull();
+    expect(container.textContent).toContain("bad");
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("pic");
+  });
+
+  it("renders a megabyte of pathological lines quickly and keeps snake_case words intact", async () => {
+    const evil = [`# a${" ".repeat(200_000)}x`, `${"- ".repeat(50_000)}y`, `---${" -".repeat(100_000)}z`,
+      `#${" ".repeat(9_000)}x`, `${"[".repeat(1_999)}`, `${"_a".repeat(4_000)}`, `${" ".repeat(9_000)}-x`].join("\n");
+    const start = performance.now();
+    await renderWithI18n(<Markdown text={`${evil}\n\nuse my_var_name here`} />);
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(screen.getByText(/my_var_name/)).toBeInTheDocument();
+  });
+});
+
+describe("limitNesting", () => {
+  it("leaves ordinary nested lists and quotes alone and flattens absurd nesting without crashing", async () => {
+    const ok = "- a\n  - b\n    - c\n\n> q\n> > r";
+    expect(limitNesting(ok)).toBe(ok);
+    const { container } = await renderWithI18n(<Markdown text={`${"> ".repeat(50_000)}deep\n\n${"- ".repeat(50_000)}tail`} />);
+    expect(container).toHaveTextContent("deep");
+    expect(container).toHaveTextContent("tail");
+    expect(container.querySelectorAll("ul ul ul ul ul ul ul ul ul ul").length).toBe(0);
   });
 });
 

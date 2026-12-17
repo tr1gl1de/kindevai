@@ -197,12 +197,14 @@ describe("machine page: hardware and load", () => {
     const usage = await screen.findByRole("region", { name: "Actual usage" });
     expect(await within(usage).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "37% · 16 cores");
     expect(within(usage).getByRole("progressbar", { name: "Disk /" })).toBeInTheDocument();
+    expect(within(usage).getByRole("progressbar", { name: "Memory" })).toHaveAttribute("aria-valuetext", expect.stringContaining("24 GiB of 64 GiB"));
     await expectAccessible(container);
     await userEvent.setup().click(await screen.findByRole("tab", { name: "GitHub runners · 1" }));
     const limits = await screen.findByRole("region", { name: "Allocated to CI workloads" });
     expect(await within(limits).findByRole("progressbar", { name: "CPU allocated" })).toHaveAttribute("aria-valuetext", "4 of 8 cores (50%)");
     expect(within(limits).getByRole("progressbar", { name: "CI workloads use of the allocation, CPU" })).toBeInTheDocument();
     expect(within(limits).getByText(/2 runners/)).toBeInTheDocument();
+    expect(within(limits).getByRole("progressbar", { name: "Memory allocated" })).toHaveAttribute("aria-valuetext", expect.stringContaining("16 GiB of 32 GiB"));
     await expectAccessible(container);
   });
 
@@ -214,6 +216,7 @@ describe("machine page: hardware and load", () => {
     expect(within(inv).getByText("8 cores, 16 threads")).toBeInTheDocument();
     expect(within(inv).getByText("27.3.1")).toBeInTheDocument();
     expect(within(inv).getByText("eth0")).toBeInTheDocument();
+    expect(within(inv).getByText("64 GiB")).toBeInTheDocument(); // KIN-415: RAM reconciles with the GiB limits
   });
 
   it("says when the node never sent metrics instead of showing zeros", async () => {
@@ -230,6 +233,7 @@ describe("machine page: hardware and load", () => {
     const row = await screen.findByRole("row", { name: /kindevai-build-01-1/ });
     expect(within(row).getByText("Suspended")).toBeInTheDocument();
     expect(within(row).getByText("Low memory")).toBeInTheDocument();
+    expect(within(row).getByText("2 CPU · 8 GiB")).toBeInTheDocument(); // KIN-415
     // KIN-219: each runner opens its GitHub runner page; the card opens the GitHub runners list filtered to the server.
     expect(within(row).getByRole("link", { name: "kindevai-build-01-1" })).toHaveAttribute("href", expect.stringMatching(/^\/github-runners\/[^/?]+$/));
     expect(screen.getByRole("link", { name: "Manage GitHub runners" })).toHaveAttribute("href", "/github-runners?server=r1");
@@ -242,8 +246,10 @@ describe("machine page: hardware and load", () => {
     expect(await within(pol).findByText("Default policy")).toBeInTheDocument();
     expect(within(pol).getByText(/^Any of these for 1 min:/)).toBeInTheDocument();
     expect(within(pol).getAllByRole("listitem").map((li) => li.textContent)).toEqual(
-      expect.arrayContaining(["CPU above 90%", "Free memory below 15%", "CPU below 60%"]),
+      expect.arrayContaining(["CPU above 90%", "Free memory below 15%", "CPU below 60%", "Free memory below 2 GiB"]),
     );
+    expect(within(pol).getByText("20 GiB")).toBeInTheDocument(); // minimum free disk
+    expect(await screen.findByText("8 CPU · 32 GiB")).toBeInTheDocument(); // CI budget
     const reasons = screen.getByRole("region", { name: "Automatic restrictions" });
     expect(await within(reasons).findByText("Low memory")).toBeInTheDocument();
     expect(within(reasons).getByText("Suspend")).toBeInTheDocument();
@@ -254,7 +260,10 @@ describe("machine page: hardware and load", () => {
     await renderApp("/machines/r1?tab=work", "ru");
     expect(await screen.findByRole("region", { name: "Фактическое потребление" })).toBeInTheDocument();
     await userEvent.setup().click(await screen.findByRole("tab", { name: "Раннеры GitHub · 1" }));
-    expect(await screen.findByRole("region", { name: "Выделено CI-нагрузкам" })).toBeInTheDocument();
+    const limits = await screen.findByRole("region", { name: "Выделено CI-нагрузкам" });
+    await waitFor(() =>
+      expect(within(limits).getAllByRole("progressbar").map((b) => (b.getAttribute("aria-valuetext") ?? "").replace(/[\u00a0\u202f]/g, " "))).toContain("16 ГиБ из 32 ГиБ (50 %)"),
+    );
   });
 });
 

@@ -365,6 +365,17 @@ export const screens: Screen[] = [
       await box.scrollIntoViewIfNeeded();
     },
   },
+  // KIN-482: when the agent asks to decide, the agent's recommended option is taken; what still waits is said under it.
+  {
+    name: "project-autonomy-decide",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    open: async (page) => {
+      await page.locator(".autonomy > .section-head button").click();
+      const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
+      await take.click();
+      await take.scrollIntoViewIfNeeded();
+    },
+  },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.

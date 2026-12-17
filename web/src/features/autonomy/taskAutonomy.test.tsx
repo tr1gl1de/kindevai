@@ -67,4 +67,17 @@ describe("agent autonomy on the task page", () => {
     await user.click(screen.getByRole("checkbox", { name: "Ask me about this task" }));
     expect(await screen.findByRole("alertdialog", { name: /confirm/i })).toBeInTheDocument();
   });
+
+  it("lists the agent's recommended option taken for its question, in English and Russian (KIN-482)", async () => {
+    setup({ actions: [{ action: "decision", planRevision: 1, repository: "acme/web", at: "2026-12-17T10:00:00Z", enabledBy: "max",
+      enabledAt: "2026-12-17T09:00:00Z" }] });
+    const { container, unmount } = await renderApp("/tasks/t1");
+    const done = await screen.findByRole("region", { name: "Done without your approval" });
+    expect(within(done).getByRole("listitem")).toHaveTextContent(
+      /The agent asked for a decision and took the option it recommended: acme\/web.*allowed by the project's setting of max/);
+    await expectAccessible(container);
+    unmount();
+    await renderApp("/tasks/t1", "ru");
+    expect(await screen.findByText(/Агент спросил о решении и взял вариант, который сам советовал: acme\/web/)).toBeInTheDocument();
+  });
 });

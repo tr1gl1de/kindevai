@@ -390,3 +390,54 @@ func TestPurgeTaskNotices(t *testing.T) {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
 }
+
+// KIN-482 AC: a decision that waits reaches the task's owners as one Telegram message with the question and a button
+// that opens the task (Mini App) and its page in the browser.
+func TestADecisionNoticeLinksToTheTask(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.svc.People = fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100}}
+	f.svc.PublicURL = "https://ai.example.com"
+	if err := f.svc.NotifyTaskEvent(t.Context(), event("T1", "dec1", domain.TaskEvent{Kind: domain.TaskEventDecision,
+		Question: "SQLite or files?"})); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.flushAfterWindow(t); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
+	m := f.out.sent(t)[0]
+	if !strings.Contains(m.Text, "asks for your decision") || !strings.Contains(m.Text, "SQLite or files?") ||
+		m.StartParam != "task_T1" || m.WebURL != "https://ai.example.com/tasks/T1#chat" {
+		t.Fatalf("message %+v", m)
+	}
+}
+
+// KIN-482 review: a decision reaches only who may answer it: the Owners, the project's admins and the participant the
+// workflow names (the member who started the task while they may start agents), never a creator it does not name.
+func TestADecisionNoticeReachesOnlyWhoMayAnswer(t *testing.T) {
+	t.Parallel()
+	for _, named := range []bool{false, true} {
+		f := newFixture()
+		f.svc.People = fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100, "admin": 200, "member": 300}}
+		e := event("T1", "dec1", domain.TaskEvent{Kind: domain.TaskEventDecision, Question: "q"})
+		if named {
+			e.Participants = []string{"member"}
+		}
+		if err := f.svc.NotifyTaskEvent(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		f.flushAfterWindow(t)
+		var chats []int64
+		for _, m := range f.out.sent(t) {
+			chats = append(chats, m.ChatID)
+		}
+		slices.Sort(chats)
+		want := []int64{100, 200}
+		if named {
+			want = append(want, 300)
+		}
+		if !slices.Equal(chats, want) {
+			t.Fatalf("named %v: chats %v, want %v", named, chats, want)
+		}
+	}
+}

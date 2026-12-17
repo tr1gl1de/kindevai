@@ -7,12 +7,14 @@ import (
 
 // Agent autonomy (KIN-291, KB KIN-A-20): what the Owner lets the platform do without asking, per project and, where
 // set, per repository. The zero value asks, which is the behaviour of every project without a setting. It never lifts
-// the independent review, a red CI, the approved file scope, the sandbox or the network checks, and there is no
+// the independent review, a red CI, the sandbox or the network checks, and there is no
 // setting for merging or pushing to main/master: the platform cannot do that at all, only open a pull request there.
+// Since KIN-514 nothing is asked before a start (only a task's "ask me" and a pause hold it) and files beyond the plan
+// scope do not stop a step; the risk of the files really changed gates the merge into dev instead.
 
 // Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
 type Autonomy struct {
-	Start bool // run a plan without the Owner's approval
+	Start bool // vestigial: stored and read, but ignored for starts since KIN-514 (a start is never asked about)
 	Merge bool // merge into the integration branch without the Owner's approval
 	// RequireCI never merges a repository that has no CI at all (KIN-436). Off, such a repository is merged like after
 	// a green CI once the merge is allowed; a red, running or configured-but-silent check always holds the merge.

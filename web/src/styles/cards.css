@@ -166,3 +166,36 @@
     box-shadow: none;
   }
 }
+
+/* KIN-466: opt-in. A list of cards (`card-list card-rows`: blockers, the inbox) reads as rows in compact density (the same gate): no frame
+   per item, a divider between them, no lift. A tone (warn) keeps its own surface. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .card-rows {
+    gap: 0;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn) {
+    background: transparent;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    padding: var(--stack-gap) 0;
+    transform: none;
+    box-shadow: none;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn):first-child {
+    border-top-width: 0;
+  }
+  /* A tone keeps its frame, so it keeps the gap around it too. */
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card.warn {
+    margin-block: var(--stack-gap);
+  }
+  /* A row has no frame to hold the ring: it is drawn inside the row, in the usual focus colour. */
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:focus-visible {
+    outline-offset: -3px;
+    border-radius: var(--radius-sm);
+  }
+  /* KIN-466: the dashboard's tiles do not lift in compact density (rows over tiles, nothing to hover-animate). */
+  :root:not([data-tg]) [data-density="compact"] .cards > .card:hover {
+    transform: none;
+    box-shadow: none;
+  }
+}

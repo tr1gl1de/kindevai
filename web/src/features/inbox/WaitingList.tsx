@@ -52,7 +52,7 @@ export function WaitingList({ items, owner, level = 2 }: { items: WaitingItem[];
   });
   return (
     <>
-      <ul className="card-list inbox-list arrivals" ref={both}>
+      <ul className="card-list card-rows inbox-list arrivals" ref={both}>
         {items.map((item) => (
           <Item key={item.key} item={item} owner={owner} level={level} tools={tools} />
         ))}

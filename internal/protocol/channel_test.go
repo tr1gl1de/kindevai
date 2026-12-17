@@ -154,3 +154,21 @@ func TestMaximalForbiddenFilesFitTheChannel(t *testing.T) {
 		t.Fatalf("a maximal publish assignment is %d bytes > %d", len(b), MaxBodyBytes)
 	}
 }
+
+// KIN-509: an Assign from an older control plane that carries settingsApprovals, and a report with or without a settings
+// part, still decode: the runner ignores the approvals and no longer sends settings.
+func TestDeprecatedSettingsFieldsAreTolerated(t *testing.T) {
+	t.Parallel()
+	var a Assign
+	if err := json.Unmarshal([]byte(`{"step":"S","settingsApprovals":[{"path":".claude/settings.json","sha256":"x","allow":["Bash"]}],"unknown":1}`), &a); err != nil {
+		t.Fatal(err)
+	}
+	var plain Assign
+	if err := json.Unmarshal([]byte(`{"step":"S"}`), &plain); err != nil || plain.SettingsApprovals != nil {
+		t.Fatalf("absent approvals: %v %+v", err, plain)
+	}
+	var rep AgentReport
+	if err := json.Unmarshal([]byte(`{"result":"ok"}`), &rep); err != nil || rep.Settings != nil {
+		t.Fatalf("absent settings: %v %+v", err, rep)
+	}
+}

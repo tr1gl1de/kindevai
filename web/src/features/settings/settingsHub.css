@@ -59,7 +59,7 @@
   }
   .settings-nav {
     position: sticky;
-    top: calc(var(--header) + var(--space-24));
+    top: var(--space-24); /* inside the page's own scroll (KIN-505), no header above it */
     align-self: start;
     margin: 0;
   }

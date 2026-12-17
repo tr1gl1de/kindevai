@@ -83,6 +83,27 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     expect(within(card).getByRole("listitem", { name: "Alter in place" })).toHaveTextContent("Chosen");
   });
 
+  it("sends the owner's own words as `text`; the closed card shows them as text", async () => {
+    restore = stubViewport(1440);
+    const list: AgentDecisions = { canAnswer: true, decisions: [decision()] };
+    serve(list);
+    const answers: unknown[] = [];
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", async ({ request }) => {
+      answers.push(await request.json());
+      list.decisions = [decision({ state: "answered", answerText: "<b>Neither</b>", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" })];
+      list.canAnswer = false;
+      return json(list.decisions[0]);
+    }));
+    await renderApp("/tasks/t1");
+    const card = await within(await panel()).findByRole("region", { name: "The agent asks you to choose" });
+    await userEvent.type(within(card).getByRole("textbox", { name: "Or answer in your own words" }), "<b>Neither</b>");
+    await userEvent.click(within(card).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(answers).toEqual([{ text: "<b>Neither</b>" }]));
+    await waitFor(() => expect(within(card).queryByRole("textbox")).toBeNull());
+    expect(within(card).getByText("<b>Neither</b>")).toBeInTheDocument();
+    expect(within(card).getByText(/You answered/)).toBeInTheDocument();
+  });
+
   it("a confirmation: the platform's buttons in the reader's language, neither one pre-selected", async () => {
     restore = stubViewport(1440);
     serve({ canAnswer: true, decisions: [decision({ kind: "confirm", question: "Drop the table bills_old?", recommended: "deny",

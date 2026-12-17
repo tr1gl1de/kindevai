@@ -71,9 +71,41 @@ describe("layout", () => {
     expect(decl(":root", "--header")).toBe("64px");
     expect(decl(".topbar", "min-height")).toBe("var(--header)");
     expect(decl(".sidebar", "display", DESKTOP)).toBe("flex");
-    expect(decl(".sidebar", "align-self", DESKTOP)).toBe("start");
-    // Sticky header: focus and anchors land below it (WCAG 2.4.11).
-    expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
+    expect(decl(".sidebar", "overflow-y", DESKTOP)).toBe("auto");
+  });
+
+  // KIN-505: the window never scrolls on a desktop: the frame is one screen tall and only its panes scroll, so the page
+  // cannot scroll past its content into an empty area (e2e/page-scroll.e2e.ts measures it in a browser).
+  it("keeps the frame one screen tall from 1024 px and scrolls the page, the sidebar and the panel inside it", () => {
+    expect(decl(".shell", "height", DESKTOP)).toBe("calc(100dvh - var(--safe-top) - var(--safe-bottom))");
+    expect(decl(".shell", "min-height", DESKTOP)).toBe("0");
+    expect(decl(".shell", "overflow", DESKTOP)).toBe("hidden");
+    expect(decl(".shell", "grid-template-rows", DESKTOP)).toBe("auto minmax(0, 1fr)");
+    expect(decl(".content", "overflow-y", DESKTOP)).toBe("auto");
+    // A visually hidden live region or any other absolutely placed part of the page scrolls with it, inside the pane,
+    // instead of standing at its place in the page and stretching the window (it did: 1437 px on a 900 px screen).
+    expect(decl(".content", "position", DESKTOP)).toBe("relative");
+    expect(decl(".shell", "position", DESKTOP)).toBe("relative");
+    expect(decl(".sidebar", "align-self", DESKTOP)).toBe("stretch");
+    expect(decl(".sidebar", "max-height", DESKTOP)).toBeUndefined();
+    // Nothing is measured against the old page height any more.
+    expect(decl("html", "scroll-padding-top", DESKTOP)).toBeUndefined();
+  });
+
+  // KIN-505 review: a bar that sticks to the bottom of the page sticks to the bottom of the pane from 1024 px. The pane
+  // already ends above the safe area (the frame is shortened by it) and there is no tab bar: the inset is not added twice.
+  it("sticks bottom bars to the pane's own bottom from 1024 px", () => {
+    expect([".form-footer.sticky", ".gh-bulkbar"].map((bar) => decl(bar, "bottom", DESKTOP))).toEqual(["0", "0"]);
+    expect(decl(".form-footer.sticky", "padding-bottom", DESKTOP)).toBe("var(--space-12)");
+  });
+
+  // KIN-505 review: on a very short window (a phone on its side with a desktop width) or on paper the page flows and the
+  // window scrolls as before, instead of a pane a few lines tall or a page cut at the frame's bottom.
+  it("lets the page flow again on very short windows and in print", () => {
+    const SHORT = "@media print, (min-width: 1024px) and (max-height: 479.98px)";
+    expect(decl(".shell", "height", SHORT)).toBe("auto");
+    expect(decl(".shell", "overflow", SHORT)).toBe("visible");
+    expect(decl(".content", "overflow-y", SHORT)).toBe("visible");
   });
 
   // KIN-157: language, theme and sign-out live in the user menu, so the header is one 64 px row on phones too.
@@ -85,6 +117,10 @@ describe("layout", () => {
 
   it("keeps the content within 1600 px and long text within 75 letters a line", () => {
     expect(decl(".content", "max-width")).toBe("var(--width-list)");
+    // From 1024 px the page scrolls across the whole centre (the wheel works over its margins, the scrollbar is at the
+    // edge), and the padding keeps the same 1600 px column.
+    expect(decl(".content", "max-width", DESKTOP)).toBe("none");
+    expect(decl(".content", "padding-inline", DESKTOP)).toBe("max(var(--space-32), calc((100% - var(--width-list)) / 2 + var(--space-32)))");
     expect(decl(".content p", "max-width")).toBe("var(--width-text)");
     expect(decl(":root", "--width-list")).toBe("1600px");
     expect(decl(":root", "--width-text")).toBe("55ch");
@@ -106,7 +142,6 @@ describe("phones and the Telegram Mini App", () => {
     }
     expect(decl("body", "padding")).toBe("var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left)");
     expect(decl(".notices", "bottom")).toBe("calc(var(--space-16) + var(--safe-bottom) + var(--bottom-bar))");
-    expect(decl("html", "scroll-padding-top", DESKTOP)).toBe("var(--header)");
   });
 
   it("makes standalone links and disclosures at least 44 px tall on touch screens and phones", () => {
@@ -170,10 +205,10 @@ describe("business IDE layout", () => {
     expect(decl(column, "grid-template-columns")).toBe("var(--sidebar) minmax(0, 1fr) var(--context-panel)");
     expect(decl(column, "grid-template-areas")).toBe('"header header header" "sidebar main panel"');
     expect(decl(".shell", "grid-template-areas", DESKTOP)).toBe('"header header" "sidebar main"');
-    // The panel scrolls on its own under the sticky header.
-    expect(decl(`${column} .context-panel`, "position")).toBe("sticky");
-    expect(decl(`${column} .context-panel`, "top")).toBe("var(--header)");
-    expect(decl(`${column} .context-panel`, "max-height")).toBe("calc(100vh - var(--header))");
+    // The panel is the column's full height and scrolls on its own (KIN-505: the frame is one screen tall).
+    expect(decl(`${column} .context-panel`, "position")).toBeUndefined();
+    expect(decl(`${column} .context-panel`, "align-self")).toBe("stretch");
+    expect(decl(`${column} .context-panel`, "max-height")).toBeUndefined();
     expect(decl(".context-panel", "overflow-y")).toBe("auto");
   });
 

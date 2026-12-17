@@ -3378,6 +3378,8 @@ export interface AgentDecision {
   state: AgentDecisionState;
   /** The option id answered. */
   answer?: string;
+  /** KIN-515: the owner's answer in their own words instead of an option: plain text, render as text. */
+  answerText?: string;
   /** The user id who answered. */
   answeredBy?: string;
   /** Why it expired or was cancelled: "runner_lost" or a server sentence. */

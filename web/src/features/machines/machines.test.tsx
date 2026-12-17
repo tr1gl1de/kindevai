@@ -171,6 +171,7 @@ describe("what a machine still needs, on its first tab", () => {
     );
     const { container } = await renderApp("/machines/r1");
     const load = await screen.findByRole("region", { name: "Load" });
+    expect(within(load).getByRole("progressbar", { name: "Disk /data" }).closest("ul")).toHaveClass("card-rows"); // meters are rows in compact density (KIN-468)
     // The main disk and the one that is filling up; the rest is on the Work tab.
     expect(within(load).getAllByRole("progressbar").map((b) => b.getAttribute("aria-label") ?? b.getAttribute("aria-labelledby") ?? "")).toHaveLength(5);
     expect(within(load).getByRole("progressbar", { name: "Disk /data" })).toBeInTheDocument();

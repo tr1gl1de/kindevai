@@ -92,7 +92,7 @@ function Load({ q }: { q: MetricsQuery }) {
         <p className="muted">{t("machines.noMetrics")}</p>
       ) : (
         <>
-          <ul className="plain-list machine-tiles">
+          <ul className="plain-list machine-tiles card-rows">
             <li className="card">
               <UsageMeter label={t("servers.cpu")} percent={cpuPercent(m)} detail={m.cpu ? t("servers.coresCount", { count: m.cpu.cores }) : undefined} stale={d.stale} />
             </li>

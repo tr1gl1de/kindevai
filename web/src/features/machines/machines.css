@@ -77,6 +77,12 @@
 .machine-tiles .meter {
   margin: 0;
 }
+/* KIN-468: in compact density the load meters are rows (card-rows in cards.css), one under another, not a grid of tiles. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .machine-tiles.card-rows {
+    grid-template-columns: 1fr;
+  }
+}
 .machine-load > p {
   margin: var(--space-8) 0 0;
 }

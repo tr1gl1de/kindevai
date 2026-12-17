@@ -14,7 +14,8 @@
     "kind": "tool_use",
     "session": "6e7f0a1b-2c3d-4e5f-8a9b-0c1d2e3f4a5b",
     "tool": "Edit",
-    "input": "{\"file_path\":\"/work/a.go\",\"old_string\":\"a\",\"new_string\":\"b\"}"
+    "input": "{\"file_path\":\"/work/a.go\",\"old_string\":\"a\",\"new_string\":\"b\"}",
+    "toolId": "t1"
   },
   {
     "kind": "usage",
@@ -28,6 +29,12 @@
       "turns": 0,
       "durationMs": 0
     }
+  },
+  {
+    "kind": "tool_result",
+    "session": "6e7f0a1b-2c3d-4e5f-8a9b-0c1d2e3f4a5b",
+    "text": "The file /work/a.go has been updated.",
+    "toolId": "t1"
   },
   {
     "kind": "retrying",

@@ -374,6 +374,8 @@ type DiscussionThread struct {
 	CanDeleteAttachments bool
 	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
 	Artifacts map[string][]domain.Artifact
+	// Tools are the tool calls of the turn that wrote each of the newest MaxToolTurns answers (KIN-497), by answer id.
+	Tools map[string]domain.ToolCalls
 }
 
 // RunningAttempt names a running attempt and its AI CLI.
@@ -436,6 +438,40 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 	}
 	if out.Artifacts, err = s.answerArtifacts(ctx, t.ID, out.Messages); err != nil {
 		return out, err
+	}
+	if out.Tools, err = s.answerTools(ctx, out.Messages); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// answerTools are the tool calls of the turns that wrote the newest MaxToolTurns answers (KIN-497), by answer id.
+func (s *Service) answerTools(ctx context.Context, msgs []domain.DiscussionMessage) (map[string]domain.ToolCalls, error) {
+	if s.Tools == nil || s.Planning == nil {
+		return nil, nil
+	}
+	out := map[string]domain.ToolCalls{}
+	seen := 0
+	for i := len(msgs) - 1; i >= 0 && seen < MaxToolTurns; i-- {
+		m := msgs[i]
+		if m.Role != domain.RoleAssistant || m.RunID == "" {
+			continue
+		}
+		seen++
+		run, err := s.Planning.PlanningRun(ctx, m.RunID)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		c, err := s.toolCalls(ctx, run.StepID(), run.Fence, false)
+		if err != nil {
+			return nil, err
+		}
+		if c != nil {
+			out[m.ID] = *c
+		}
 	}
 	return out, nil
 }

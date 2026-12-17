@@ -917,7 +917,7 @@ func (s *demoSeeder) plan(taskID string, t demoTask) error {
 	return s.playPlanner(taskID, session, string(plan), time.Duration(3+s.rng.IntN(6))*time.Minute)
 }
 
-func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Duration) error {
+func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Duration, tools ...protocol.AgentEvent) error {
 	as, err := s.schedulePlanner(s.online[0])
 	if err != nil {
 		return err
@@ -928,6 +928,9 @@ func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Durat
 		}
 		ex := runnerExecutions{s.wf}
 		if err := ex.StartAttempt(s.ctx, a.Runner, a.StepID, a.Fence, s.clk.Now(), a.Agent); err != nil {
+			return err
+		}
+		if err := s.recordTools(a.Runner, a.StepID, a.Fence, work, tools); err != nil {
 			return err
 		}
 		s.clk.Add(work)
@@ -946,6 +949,33 @@ func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Durat
 	return s.poll()
 }
 
+// recordTools records the attempt's tool calls as its runner would send them (KIN-497), spread over its work time.
+func (s *demoSeeder) recordTools(runnerID, step string, fence int64, work time.Duration, tools []protocol.AgentEvent) error {
+	repo := runnersdb.New(s.inst.DB)
+	for i, ev := range tools {
+		body, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		at := s.clk.Now().Add(work * time.Duration(i+1) / time.Duration(len(tools)+1))
+		if err := repo.RecordEvent(s.ctx, runners.AttemptEvent{RunnerID: runnerID, Step: step, Fence: fence, AttemptSeq: int64(i + 1),
+			Kind: protocol.EventAgent, Body: body, Outcome: runners.OutcomeApplied, RunnerAt: at, ReceivedAt: at}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chatTools are what the planner looked at before it answered the plan chat.
+var chatTools = []protocol.AgentEvent{
+	{Kind: "tool_use", ID: "toolu_d1", Tool: "Read", Input: `{"file_path":"docs/kms-key-policy.md"}`},
+	{Kind: "tool_result", ID: "toolu_d1", Text: "# KMS key policy\n\n- Data key per merchant, rotated every 90 days\n- Decrypt only from the payments-api role"},
+	{Kind: "tool_use", ID: "toolu_d2", Tool: "Grep", Input: `{"pattern":"fingerprint","path":"internal/cards"}`},
+	{Kind: "tool_result", ID: "toolu_d2", Text: "internal/cards/lookup.go:31: byFingerprint(ctx, fp)\ninternal/cards/store.go:88: WHERE fingerprint = ?"},
+	{Kind: "tool_use", ID: "toolu_d3", Tool: "Bash", Input: `{"command":"go test ./internal/cards/...","description":"Run the card tests"}`},
+	{Kind: "tool_result", ID: "toolu_d3", Text: "ok  \tgithub.com/acme/payments/internal/cards\t0.412s"},
+}
+
 // chat holds a short plan discussion with an attached note.
 func (s *demoSeeder) chat(taskID string) error {
 	s.clk.Add(14 * time.Minute)
@@ -961,7 +991,7 @@ func (s *demoSeeder) chat(taskID string) error {
 	answer := "Yes. The migration adds a blind index (HMAC of the fingerprint with a separate key) first and backfills it; " +
 		"lookups switch to the index before the clear-text column is encrypted, so duplicate-card detection keeps " +
 		"working throughout. The data key per merchant from your policy fits: rotation re-encrypts lazily on read."
-	return s.playPlanner(taskID, fmt.Sprintf("0b7c%04d-5d1e-4c7a-9f3e-%012d", s.sessions, s.sessions), answer, 2*time.Minute)
+	return s.playPlanner(taskID, fmt.Sprintf("0b7c%04d-5d1e-4c7a-9f3e-%012d", s.sessions, s.sessions), answer, 2*time.Minute, chatTools...)
 }
 
 // approve approves the task's pending approval of scope as the Owner.

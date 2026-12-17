@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -100,5 +101,46 @@ func TestAttemptLogTailReadsTheNewestEvents(t *testing.T) {
 	evs, err := app.AttemptLog{Repo: r}.Tail(ctx, "s1", 1, 300)
 	if err != nil || len(evs) != 300 || evs[0].AttemptSeq != n-299 || evs[299].AttemptSeq != n || evs[299].Kind != "execution.failed" {
 		t.Fatalf("tail %d %v", len(evs), err)
+	}
+}
+
+// KIN-497: the chats read an attempt's newest tool calls and results: only applied execution.agent events of those
+// kinds, in order, at most limit of them, masked again.
+func TestAttemptLogToolsReadsTheNewestToolEvents(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	seq := int64(0)
+	rec := func(step, kind, outcome string, body string) {
+		t.Helper()
+		seq++
+		var b []byte
+		if body != "" {
+			b = []byte(body)
+		}
+		if err := r.RecordEvent(ctx, domain.AttemptEvent{RunnerID: "r1", Step: step, Fence: 1, AttemptSeq: seq, Kind: kind,
+			Body: b, Outcome: outcome, RunnerAt: t0.Add(time.Duration(seq) * time.Second), ReceivedAt: t0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec("s1", "execution.agent", domain.OutcomeApplied, `{"kind":"tool_use","id":"t0","tool":"Read"}`)
+	for i := range 5 {
+		rec("s1", "execution.output", domain.OutcomeApplied, `{"stream":"stdout","offset":0,"data":"x"}`)
+		rec("s1", "execution.agent", domain.OutcomeApplied, `{"kind":"text","text":"hm"}`)
+		rec("s1", "execution.agent", domain.OutcomeApplied, `{"kind":"tool_use","id":"t`+string(rune('1'+i))+`","tool":"Bash"}`)
+		rec("s1", "execution.agent", domain.OutcomeApplied, `{"kind":"tool_result","id":"t`+string(rune('1'+i))+`","text":"token=ghp_Ab1Cd2Ef3Gh4Ij5Kl6Mn7"}`)
+	}
+	rec("s1", "execution.agent", domain.OutcomeRejected, `{"kind":"tool_use","id":"x","tool":"Bash"}`)
+	rec("s2", "execution.agent", domain.OutcomeApplied, `{"kind":"tool_use","id":"y","tool":"Bash"}`)
+	evs, err := app.AttemptLog{Repo: r}.Tools(ctx, "s1", 1, 4)
+	if err != nil || len(evs) != 4 {
+		t.Fatalf("tools %d %v", len(evs), err)
+	}
+	if !strings.Contains(string(evs[0].Body), `"id":"t4"`) || !strings.Contains(string(evs[3].Body), `"kind":"tool_result"`) || !strings.Contains(string(evs[3].Body), `"id":"t5"`) ||
+		!evs[3].RunnerAt.After(evs[0].RunnerAt) {
+		t.Fatalf("tools %s … %s", evs[0].Body, evs[3].Body)
+	}
+	if strings.Contains(string(evs[3].Body), "ghp_") {
+		t.Fatalf("not masked: %s", evs[3].Body)
 	}
 }

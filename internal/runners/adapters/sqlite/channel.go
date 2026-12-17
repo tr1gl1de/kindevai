@@ -261,6 +261,32 @@ func (r *Repository) LastAttemptEvents(ctx context.Context, step string, fence i
 	return out, rows.Err()
 }
 
+// LastToolEvents returns the attempt's newest limit applied tool calls and results (KIN-497), in order. The (step_id,
+// fence) index bounds the scan to the attempt's own events; only execution.agent bodies are decoded.
+func (r *Repository) LastToolEvents(ctx context.Context, step string, fence int64, limit int) ([]domain.AttemptEvent, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT runner_id, attempt_seq, kind, body, reason, runner_at,
+		received_at FROM runner_attempt_events WHERE step_id = ? AND fence = ? AND outcome = 'applied' AND kind = ?
+		AND body IS NOT NULL AND json_valid(CAST(body AS TEXT))
+		AND json_extract(CAST(body AS TEXT), '$.kind') IN ('tool_use', 'tool_result')
+		ORDER BY attempt_seq DESC LIMIT ?`, step, fence, protocol.EventAgent, limit)
+	if err != nil {
+		return nil, fmt.Errorf("reading the attempt's tool events: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.AttemptEvent
+	for rows.Next() {
+		e := domain.AttemptEvent{Step: step, Fence: fence, Outcome: domain.OutcomeApplied}
+		var runnerAt, receivedAt int64
+		if err := rows.Scan(&e.RunnerID, &e.AttemptSeq, &e.Kind, &e.Body, &e.Reason, &runnerAt, &receivedAt); err != nil {
+			return nil, fmt.Errorf("reading tool event: %w", err)
+		}
+		e.RunnerAt, e.ReceivedAt = time.UnixMilli(runnerAt).UTC(), time.UnixMilli(receivedAt).UTC()
+		out = append(out, e)
+	}
+	slices.Reverse(out)
+	return out, rows.Err()
+}
+
 // AttemptEvents returns the applied events of the attempt (step, fence) after the attempt_seq cursor, in order.
 func (r *Repository) AttemptEvents(ctx context.Context, step string, fence, after int64, limit int) ([]domain.AttemptEvent, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT runner_id, attempt_seq, kind, body, reason, runner_at,

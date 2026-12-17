@@ -132,6 +132,7 @@ type codexLine struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Item *struct {
+		ID      string          `json:"id"`
 		Type    string          `json:"type"`
 		Text    string          `json:"text"`
 		Command string          `json:"command"`
@@ -139,6 +140,10 @@ type codexLine struct {
 		Server  string          `json:"server"`
 		Tool    string          `json:"tool"`
 		Query   string          `json:"query"`
+		// KIN-497: how the item ended
+		Output   string `json:"aggregated_output"`
+		ExitCode *int   `json:"exit_code"`
+		Status   string `json:"status"`
 	} `json:"item"`
 	Usage *struct {
 		Input  int64 `json:"input_tokens"`
@@ -162,7 +167,9 @@ func (p *codexParser) Parse(line []byte) []domain.AgentEvent {
 		return ev(domain.AgentEvent{Kind: domain.EventSession})
 	case "item.started":
 		if l.Item != nil && l.Item.Type == "command_execution" {
-			return ev(tool("command", l.Item.Command))
+			e := tool("command", l.Item.Command)
+			e.ToolID = domain.Truncate(l.Item.ID, 128)
+			return ev(e)
 		}
 	case "item.completed":
 		return p.item(l)
@@ -195,22 +202,31 @@ func (p *codexParser) item(l codexLine) []domain.AgentEvent {
 	if l.Item == nil {
 		return nil
 	}
+	it := l.Item
+	id := domain.Truncate(it.ID, 128)
+	// KIN-497: the end of a tool item is its result; failed when Codex says so or the command exited non-zero.
+	result := domain.AgentEvent{Kind: domain.EventToolResult, Session: p.session, ToolID: id,
+		Failed: it.Status == "failed" || it.ExitCode != nil && *it.ExitCode != 0}
 	var e domain.AgentEvent
-	switch l.Item.Type {
+	switch it.Type {
 	case "agent_message":
-		p.last = l.Item.Text
-		e = domain.AgentEvent{Kind: domain.EventText, Text: domain.Truncate(l.Item.Text, domain.MaxEventText)}
+		p.last = it.Text
+		e = domain.AgentEvent{Kind: domain.EventText, Session: p.session, Text: domain.Truncate(it.Text, domain.MaxEventText)}
+		return []domain.AgentEvent{e}
+	case "command_execution": // reported as a call when it started
+		result.Text = domain.Truncate(it.Output, domain.MaxEventText) // cut to MaxToolOutput once masked (the executor)
+		return []domain.AgentEvent{result}
 	case "file_change":
-		e = tool("file_change", string(l.Item.Changes))
+		e = tool("file_change", string(it.Changes))
 	case "mcp_tool_call":
-		e = tool("mcp:"+l.Item.Server+"/"+l.Item.Tool, "")
+		e = tool("mcp:"+it.Server+"/"+it.Tool, "")
 	case "web_search":
-		e = tool("web_search", l.Item.Query)
-	default: // reasoning, command_execution (reported when it started), todo_list, …
+		e = tool("web_search", it.Query)
+	default: // reasoning, todo_list, …
 		return nil
 	}
-	e.Session = p.session
-	return []domain.AgentEvent{e}
+	e.Session, e.ToolID = p.session, id
+	return []domain.AgentEvent{e, result}
 }
 
 func tool(name, input string) domain.AgentEvent {

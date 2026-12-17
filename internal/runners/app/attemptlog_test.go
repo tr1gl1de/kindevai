@@ -44,3 +44,7 @@ func TestAttemptLogRedactsStoredOutput(t *testing.T) {
 func (storedLog) LastAttemptEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
 	return nil, nil
 }
+
+func (storedLog) LastToolEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
+	return nil, nil
+}

@@ -13,7 +13,8 @@ import (
 //	claude -p --output-format stream-json --verbose <permissions> [--model M] [--resume ID]   (prompt on stdin)
 //
 // Safe mode is `--permission-mode acceptEdits --setting-sources user`: edits in the working directory are allowed,
-// anything that would prompt (shell commands, network tools) is denied in print mode, and the repository's own
+// read-only git commands are allowed (KIN-476, gitreadonly.go), anything else that would prompt (shell commands,
+// network tools) is denied in print mode, and the repository's own
 // .claude/settings*.json are not loaded, so untrusted repository settings can neither allow tools nor run hooks on
 // the host. The bypass is `--dangerously-skip-permissions`, only inside the strict-egress sandbox, with the same
 // `--setting-sources user` (KIN-423). Every mode adds `--strict-mcp-config`: MCP servers come only from the command
@@ -38,7 +39,9 @@ type Claude struct{}
 // hooks), the copies of other repositories in ReadDirs cannot be edited (KIN-329; an "Edit" rule covers every tool
 // that writes files), and the repository's effective rules apply (KIN-424): its deny lines after the platform's, its
 // ask lines, and in safe mode the allow lines the machine already grants (read-only and the bypass take none: a
-// reviewer gains nothing from them, the bypass ignores them). Deny rules hold in the bypass too.
+// reviewer gains nothing from them, the bypass ignores them). Deny rules hold in the bypass too. Safe mode also gets
+// the platform's read-only git (KIN-476): its allow lines first and its deny lines before the repository's, so the
+// repository can only narrow it.
 func safeSettings(r domain.AgentRequest, p domain.Permissions) string {
 	type perms struct {
 		Allow []string `json:"allow,omitempty"`
@@ -54,6 +57,10 @@ func safeSettings(r domain.AgentRequest, p domain.Permissions) string {
 	var ps perms
 	for _, d := range r.ReadDirs {
 		ps.Deny = append(ps.Deny, "Edit(/"+d+"/**)") // "//path": an absolute path
+	}
+	if p == domain.PermissionsSafe { // read-only git (KIN-476, gitreadonly.go)
+		ps.Allow = append(ps.Allow, safeGitAllow...)
+		ps.Deny = append(ps.Deny, safeGitDeny...)
 	}
 	ps.Deny = append(ps.Deny, r.Rules.Claude.Deny...)
 	ps.Ask = append(ps.Ask, r.Rules.Claude.Ask...)

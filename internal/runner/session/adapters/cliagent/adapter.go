@@ -128,6 +128,9 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if req.MemoryDir != "" {
 		env = append(env, ClaudeMemoryEnv)
 	}
+	if a.Dialect.Name() == domain.AgentClaude && p != domain.PermissionsBypass { // KIN-476: git runs no configured program
+		env = append(env, safeGitEnv()...)
+	}
 	operatorCodex := codexHomeOf(home, env)
 	if req.CodexHome != "" && a.Dialect.Name() == domain.AgentCodex {
 		if err := buildCodexHome(req.CodexHome, operatorCodex, req.Ext.Hooks); err != nil {

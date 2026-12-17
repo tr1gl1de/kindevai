@@ -313,6 +313,9 @@ const DecisionStale = "the step no longer waits for this decision (the task was 
 // decisionWaits reports whether the request's step still waits for it (its execution runs, the step is WAITING for the
 // decision of this attempt).
 func (s *Service) decisionWaits(ctx context.Context, d domain.Decision) (bool, error) {
+	if d.Planning() {
+		return s.planningDecisionWaits(ctx, d)
+	}
 	e, err := s.Repo.ExecutionByStep(ctx, d.StepID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return false, nil
@@ -371,6 +374,9 @@ func (s *Service) AnswerDecisionInChat(ctx context.Context, p auth.Principal, de
 		}
 		if d.State != domain.DecisionOpen {
 			return id, "", nil // answered, expired or cancelled: the answer says how
+		}
+		if d.Planning() {
+			return "", "", ErrAnswerInApp // KIN-518: answered in the plan discussion in the app
 		}
 		e, err := s.Repo.Execution(ctx, d.ExecutionID)
 		if err != nil {
@@ -448,7 +454,12 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 			out = d
 			return err
 		}
-		if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+		if d.Planning() {
+			// KIN-518: the answer goes back into the plan discussion as the owner's next message (untrusted data to the planner).
+			if _, _, err := s.postMessage(ctx, p, t.ID, planningAnswerText(d), "", true); err != nil {
+				return err
+			}
+		} else if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
 			return e.ResumeDecided(d.StepID, now)
 		}); err != nil {
 			return err
@@ -522,6 +533,9 @@ func (s *Service) checkAnswer(ctx context.Context, p auth.Principal, taskID, dec
 	if d.State != domain.DecisionOpen {
 		return "", nil
 	}
+	if d.Planning() {
+		return domain.RiskL0, nil // KIN-518: nothing runs and no plan changes on this answer: no step-up
+	}
 	e, err := s.Repo.Execution(ctx, d.ExecutionID)
 	if err != nil {
 		return "", err
@@ -542,6 +556,10 @@ func (s *Service) expireDecision(ctx context.Context, d *domain.Decision, now ti
 		return err
 	}
 	msg := "the agent's decision request was " + d.Reason
+	if d.Planning() { // the plan discussion simply goes on without an answer
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionExpired, ProjectID: d.ProjectID,
+			Subject: auditSubjectTaskPrefix + d.TaskID, Details: map[string]string{"decision": d.ID, "step": d.StepKey}})
+	}
 	if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
 		if st := e.Step(d.StepID); st == nil || e.State != domain.ExecutionRunning {
 			return nil
@@ -685,4 +703,65 @@ func (s *Service) DecisionOpen(ctx context.Context, decisionID string) (bool, er
 		return false, err
 	}
 	return d.State == domain.DecisionOpen && s.now().Before(d.ExpiresAt), nil
+}
+
+// DecisionReplaced is why an open planning request is cancelled when the planner offers new options.
+const DecisionReplaced = "the planner offered new options"
+
+// planningDecisionWaits: a request of the plan discussion (KIN-518) waits while the task's plan may still change and
+// its turn is the task's latest one, finished: a newer message or answer made it stale.
+func (s *Service) planningDecisionWaits(ctx context.Context, d domain.Decision) (bool, error) {
+	if s.Planning == nil {
+		return false, nil
+	}
+	t, err := s.Repo.Task(ctx, d.TaskID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || discussable(t) != nil {
+		return false, err
+	}
+	run, err := s.Planning.LatestPlanningRun(ctx, d.TaskID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil && run.StepID() == d.StepID && run.State == domain.PlanningSucceeded, err
+}
+
+// planningDecisionAsked stores the options a plan discussion answer offered (KIN-518) as an open request of the
+// answering turn, in the completion's transaction: the ids come from the run as the Control Plane knows it, never
+// from the agent's block. An earlier open request of the task is replaced; the same turn completing twice stores one.
+func (s *Service) planningDecisionAsked(ctx context.Context, t domain.Task, run *domain.PlanningRun, req domain.DecisionRequest,
+	now time.Time) error {
+	earlier, err := s.Decisions.TaskDecisions(ctx, t.ID, MaxTaskDecisions)
+	if err != nil {
+		return err
+	}
+	for _, o := range earlier {
+		if o.Planning() && (o.StepID != run.StepID() || o.Fence != run.Fence) && o.Cancel(DecisionReplaced, now) {
+			if err := s.saveClosed(ctx, o); err != nil {
+				return err
+			}
+		}
+	}
+	d := domain.NewDecision(s.NewID(), domain.DecisionRef{TaskID: t.ID, ProjectID: t.ProjectID, ExecutionID: run.StepID(),
+		StepID: run.StepID(), StepKey: plannerStepKey, Fence: run.Fence, RunnerID: run.RunnerID, Agent: run.Agent,
+		Session: run.Session}, req, now, s.decisionTTL())
+	created, err := s.Decisions.CreateDecision(ctx, d)
+	if err != nil || !created {
+		return err
+	}
+	return s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(run.RunnerID, ""), Kind: KindDecisionRequested, ProjectID: t.ProjectID,
+		Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
+			"kind": string(req.Kind)}})
+}
+
+// planningAnswerText is the owner's message that carries the answer to the planner: the platform's words, the option's
+// id and label or the owner's own text (all of it data in the prompt's untrusted block).
+func planningAnswerText(d domain.Decision) string {
+	if d.Text != "" {
+		return "Answer to your question (in my own words): " + d.Text
+	}
+	o, _ := d.Request.Option(d.Choice)
+	return fmt.Sprintf("Answer to your question: I choose %q (%s).", o.ID, o.Label)
 }

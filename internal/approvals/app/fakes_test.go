@@ -75,6 +75,16 @@ func (r *memRepo) Save(_ context.Context, a domain.Approval) error {
 	return nil
 }
 
+func (r *memRepo) Refresh(_ context.Context, a domain.Approval) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if old, ok := r.approvals[a.ID]; ok && old.State == domain.StatePending {
+		old.Risk, old.Findings = a.Risk, a.Findings
+		r.approvals[a.ID] = old
+	}
+	return nil
+}
+
 func (r *memRepo) ForTask(_ context.Context, taskID string) ([]domain.Approval, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -138,7 +148,8 @@ type fakeWorkflow struct {
 	holdMsgs  []string
 	resumed   []string
 	cancelled []string
-	revoked   []string // projects whose permission bypass was revoked (KIN-479)
+	changed   map[string][]ChangedFiles // by task: what the agents really changed (KIN-514)
+	revoked   []string                  // projects whose permission bypass was revoked (KIN-479)
 }
 
 func newFakeWorkflow() *fakeWorkflow {
@@ -420,3 +431,18 @@ func (f *fakeFacts) Repositories(context.Context, string) ([]RepositoryFact, err
 	return f.repos, nil
 }
 func (f *fakeFacts) ExternalTracker(context.Context, string) (bool, error) { return f.external, nil }
+
+func (w *fakeWorkflow) setHead(task, head string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	cf := w.changed[task]
+	for i := range cf {
+		cf[i].Head = head
+	}
+}
+
+func (w *fakeWorkflow) ChangedFiles(_ context.Context, taskID string, _ int) ([]ChangedFiles, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.changed[taskID], nil
+}

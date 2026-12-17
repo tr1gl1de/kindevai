@@ -96,8 +96,9 @@ func TestCrossProjectIsolationOfEveryScopedEndpoint(t *testing.T) {
 		t.Fatalf("created task %v, repository %q", created, repo)
 	}
 	p, tk := "/api/projects/"+beta, "/api/tasks/"+task
-	// Every Beta plan needs the Owner's approval, so the plan stays open for the discussion until approved.
+	// The Owner holds the Beta task (ask me), so the plan stays open for the discussion until approved.
 	owner.must(200, "PUT", p+"/risk-policy", `{"rules":[{"category":"paths","risk":"L2","patterns":["**"]}]}`)
+	owner.must(200, "PUT", tk+"/autonomy", `{"askMe":true}`) // KIN-514: only "ask me" holds a start
 	owner.must(202, "POST", tk+"/mock-run", `{"scenario":"success"}`)
 	msg, _ := owner.must(202, "POST", tk+"/discussion/messages", `{"text":"Why this step?"}`)["id"].(string)
 	pending := func() map[string]map[string]any {

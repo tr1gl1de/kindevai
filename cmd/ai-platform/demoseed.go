@@ -868,6 +868,11 @@ func (s *demoSeeder) story(t demoTask) error {
 		return s.poll()
 	}
 	s.clk.Add(time.Duration(2+s.rng.IntN(20)) * time.Minute)
+	if t.End == demoEndApproval { // KIN-514: only "ask me" makes a plan wait for the Owner before it starts
+		if _, err := s.apv.SetAskMe(s.ctx, s.owner, id, true); err != nil {
+			return err
+		}
+	}
 	if err := s.plan(id, t); err != nil {
 		return err
 	}

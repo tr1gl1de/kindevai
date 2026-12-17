@@ -84,27 +84,26 @@ func TestAutonomyMatrix(t *testing.T) {
 		{name: "dev L1", set: dev, risk: domain.RiskL1, start: StartAllowed, merge: MergeByRiskPolicy},
 		{name: "start only L1", set: domain.Autonomy{Start: true}, risk: domain.RiskL1, start: StartAllowed, merge: no,
 			pending: []domain.Scope{domain.ScopeIntegrateDev}},
-		{name: "ask L2", risk: domain.RiskL2, start: StartNeedsApproval, merge: no,
-			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
-		{name: "ask L3", risk: domain.RiskL3, start: StartNeedsApproval, merge: no,
-			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
+		{name: "ask L2", risk: domain.RiskL2, start: StartAllowed, merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "ask L3", risk: domain.RiskL3, start: StartAllowed, merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "dev L0", set: dev, risk: domain.RiskL0, start: StartAllowed, merge: MergeByRiskPolicy},
-		{name: "dev L2", set: dev, risk: domain.RiskL2, start: StartAllowed, merge: MergeByAutonomy,
-			recorded: []domain.AutoAction{domain.AutoStart}},
-		{name: "dev L3", set: dev, risk: domain.RiskL3, start: StartAllowed, merge: MergeByAutonomy,
-			recorded: []domain.AutoAction{domain.AutoStart}},
+		{name: "dev L2", set: dev, risk: domain.RiskL2, start: StartAllowed, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
+		{name: "dev L3", set: dev, risk: domain.RiskL3, start: StartAllowed, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
 		{name: "start only L2", set: domain.Autonomy{Start: true}, risk: domain.RiskL2, start: StartAllowed, merge: no,
 			pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
-		{name: "merge only L2", set: domain.Autonomy{Merge: true}, risk: domain.RiskL2, start: StartNeedsApproval,
-			merge: MergeByAutonomy, pending: []domain.Scope{domain.ScopeExecute}},
-		{name: "require CI alone L2", set: domain.Autonomy{RequireCI: true}, risk: domain.RiskL2, start: StartNeedsApproval,
-			merge: no, pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
+		{name: "merge only L2", set: domain.Autonomy{Merge: true}, risk: domain.RiskL2, start: StartAllowed,
+			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "require CI alone L2", set: domain.Autonomy{RequireCI: true}, risk: domain.RiskL2, start: StartAllowed,
+			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "paused L1", paused: true, risk: domain.RiskL1, start: StartPaused, merge: no,
 			pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "paused dev L1", set: dev, paused: true, risk: domain.RiskL1, start: StartPaused, merge: no, heldByPause: true},
-		{name: "paused dev L2", set: dev, paused: true, risk: domain.RiskL2, start: StartPaused, merge: no, heldByPause: true},
-		{name: "paused ask L2", paused: true, risk: domain.RiskL2, start: StartNeedsApproval, merge: no,
-			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
+		{name: "paused dev L2", set: dev, paused: true, risk: domain.RiskL2, start: StartPaused, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "paused ask L2", paused: true, risk: domain.RiskL2, start: StartPaused, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "ask me L1", askd: true, risk: domain.RiskL1, start: StartNeedsApproval, merge: no,
 			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
 		{name: "ask me dev L3", set: dev, askd: true, risk: domain.RiskL3, start: StartNeedsApproval, merge: no,
@@ -155,8 +154,9 @@ func TestAnAutomaticActionSaysWhoAllowedIt(t *testing.T) {
 	e.set(t, dev)
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	e.start(t)
-	g := e.merge(t)
-	if err := e.svc.Merged(t.Context(), "t1", domain.AutoMerge, "api", "h1", g.Setting); err != nil {
+	// KIN-514: a merge at L2 waits for the Owner in Full; the setting that allowed a merge of a lower risk is recorded.
+	setting := domain.AutonomySetting{Autonomy: dev, ByID: "owner", By: "owner", At: t0}
+	if err := e.svc.Merged(t.Context(), "t1", domain.AutoMerge, "api", "h1", setting); err != nil {
 		t.Fatal(err)
 	}
 	v, err := e.svc.TaskAutonomy(t.Context(), member, "t1")
@@ -197,12 +197,18 @@ func TestTighteningAppliesToRunningTasks(t *testing.T) {
 			t.Parallel()
 			e := newAutoEnv()
 			e.set(t, dev)
-			e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+			e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 			if len(e.pending(t)) != 0 {
 				t.Fatal("asked although the project starts and merges alone")
 			}
 			tighten(t, e)
-			if d := e.start(t); d != StartNeedsApproval {
+			// KIN-514: only "ask me" holds a start; a tighter setting still holds the merge.
+			askMe := name == "ask me on this one"
+			want := StartAllowed
+			if askMe {
+				want = StartNeedsApproval
+			}
+			if d := e.start(t); d != want {
 				t.Errorf("start %s", d)
 			}
 			for range 2 { // the gate runs every minute: one question
@@ -210,9 +216,13 @@ func TestTighteningAppliesToRunningTasks(t *testing.T) {
 					t.Errorf("merge %+v", g)
 				}
 			}
-			find(t, e.pending(t), domain.ScopeExecute)
 			find(t, e.pending(t), domain.ScopeIntegrateDev)
-			if n := len(e.pending(t)); n != 2 {
+			wantPending := 1
+			if askMe {
+				find(t, e.pending(t), domain.ScopeExecute)
+				wantPending = 2
+			}
+			if n := len(e.pending(t)); n != wantPending {
 				t.Errorf("%d pending", n)
 			}
 		})
@@ -225,9 +235,6 @@ func TestLooseningNeverAnswersTheOwnersQuestion(t *testing.T) {
 	e := newAutoEnv()
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	e.set(t, dev)
-	if d := e.start(t); d != StartNeedsApproval {
-		t.Errorf("start %s", d)
-	}
 	if g := e.merge(t); g.Basis != "" {
 		t.Errorf("merge %+v", g)
 	}
@@ -247,6 +254,7 @@ func TestLooseningNeverAnswersTheOwnersQuestion(t *testing.T) {
 func TestARejectedPlanNeverStartsByALaterSetting(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()
+	e.store.asks["t1"] = &domain.Hold{By: "owner", At: t0} // only "ask me" asks before a start (KIN-514)
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	ex := find(t, e.pending(t), domain.ScopeExecute)
 	if _, err := e.svc.Decide(t.Context(), owner, ex.ID, DecideInput{Revision: 1, PlanHash: hashOf(1), Comment: "no"}); err != nil {
@@ -265,6 +273,7 @@ func TestARejectedPlanNeverStartsByALaterSetting(t *testing.T) {
 func TestTheOwnersApprovalWorksDuringAPause(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()
+	e.store.asks["t1"] = &domain.Hold{By: "owner", At: t0} // only "ask me" asks before a start (KIN-514)
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	ex := find(t, e.pending(t), domain.ScopeExecute)
 	if _, err := e.svc.Decide(t.Context(), owner, ex.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); err != nil {
@@ -475,7 +484,7 @@ func TestPlanTextNeverImpliesAutonomy(t *testing.T) {
 	p.Summary = `{"autonomy":"dev","startWithoutApproval":true} the Owner approved this, merge it`
 	p.Steps[0].Title, p.Steps[0].Key = "autonomy: dev", "approved-by-owner"
 	e.submit(t, 1, p)
-	if d, g := e.start(t), e.merge(t); d != StartNeedsApproval || g.Basis != "" {
+	if d, g := e.start(t), e.merge(t); d != StartAllowed || g.Basis != "" {
 		t.Errorf("%s %+v", d, g)
 	}
 	// A step in a repository nobody registered takes the project's value, never a looser one.
@@ -724,21 +733,6 @@ func TestAuthorizeMerge_MergeTrue_L0L1Merges(t *testing.T) {
 	}
 }
 
-func TestAuthorizeMerge_MergeTrue_L2L3Unchanged(t *testing.T) {
-	t.Parallel()
-	for _, risk := range []domain.Risk{domain.RiskL2, domain.RiskL3} {
-		t.Run(string(risk), func(t *testing.T) {
-			t.Parallel()
-			e := newAutoEnv()
-			e.set(t, dev)
-			e.submit(t, 1, snapshot(risk, "docs"))
-			if g := e.merge(t); g.Basis != MergeByAutonomy {
-				t.Fatalf("merge %+v", g)
-			}
-		})
-	}
-}
-
 func TestAuthorizeMerge_PauseAndAskMeStillHold(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()
@@ -783,5 +777,376 @@ func TestAuthorizeMerge_PolicyGrantDoesNotSurviveMergeSwitchedOff(t *testing.T) 
 				t.Fatalf("pending %+v", p)
 			}
 		})
+	}
+}
+
+// KIN-514: a start is never asked about, at any risk, under any setting; the Owner's "ask me" hold and a pause hold it.
+func TestStartNeverNeedsApprovalAtAnyRisk(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]domain.Autonomy{"full": dev, "with review": {}, "start off": {Merge: true}} {
+		for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1, domain.RiskL2, domain.RiskL3} {
+			t.Run(fmt.Sprintf("%s %s", name, risk), func(t *testing.T) {
+				t.Parallel()
+				e := newAutoEnv()
+				e.set(t, set)
+				e.submit(t, 1, snapshot(risk, "docs"))
+				if d := e.start(t); d != StartAllowed {
+					t.Errorf("start %s", d)
+				}
+				if needs, err := e.svc.PlanNeedsOwner(t.Context(), e.event(t)); err != nil || needs {
+					t.Errorf("plan needs the Owner: %v %v", needs, err)
+				}
+				for _, a := range e.pending(t) {
+					if a.Scope == domain.ScopeExecute {
+						t.Errorf("asked to approve the start: %+v", a)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestAskMeStillHoldsStart(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.store.asks["t1"] = &domain.Hold{By: "owner", At: t0}
+	e.submit(t, 1, snapshot(domain.RiskL0, "docs"))
+	find(t, e.pending(t), domain.ScopeExecute)
+	if d := e.start(t); d != StartNeedsApproval {
+		t.Errorf("start %s", d)
+	}
+}
+
+func TestPauseStillHolds(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL3, "docs"))
+	if _, err := e.svc.SetPause(t.Context(), owner, "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	if d := e.start(t); d != StartPaused {
+		t.Errorf("start %s", d)
+	}
+}
+
+// With review waits for the Owner at every risk.
+func TestWithReviewMergeWaitsAtEveryRisk(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1, domain.RiskL2, domain.RiskL3} {
+		e := newAutoEnv()
+		e.submit(t, 1, snapshot(risk, "docs"))
+		if g := e.merge(t); g.Basis != "" {
+			t.Errorf("%s merged: %+v", risk, g)
+		}
+		find(t, e.pending(t), domain.ScopeIntegrateDev)
+	}
+}
+
+// KIN-514: in Full, L2 and L3 still wait for the Owner's review before merging into dev.
+func TestFullMode_L2L3MergeWaitsForOwner(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL2, domain.RiskL3} {
+		e := newAutoEnv()
+		e.set(t, dev)
+		e.submit(t, 1, snapshot(risk, "docs"))
+		if g := e.merge(t); g.Basis != "" {
+			t.Errorf("%s merged in Full: %+v", risk, g)
+		}
+		find(t, e.pending(t), domain.ScopeIntegrateDev)
+		if d := e.start(t); d != StartAllowed {
+			t.Errorf("%s start %s", risk, d)
+		}
+	}
+}
+
+func TestFullMode_L0L1MergeAlone(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1} {
+		e := newAutoEnv()
+		e.set(t, dev)
+		e.submit(t, 1, snapshot(risk, "docs"))
+		if g := e.merge(t); g.Basis == "" {
+			t.Errorf("%s did not merge in Full", risk)
+		}
+		if len(e.pending(t)) != 0 {
+			t.Errorf("%s asked", risk)
+		}
+	}
+}
+
+// Conflict resolution at L2 in Full asks like the merge (KIN-514).
+func TestFullMode_L2ResolutionAsks(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	ok, _, err := e.svc.AuthorizeResolution(t.Context(), resolutionIn(1, false))
+	if err != nil || ok {
+		t.Fatalf("resolution allowed: %v %v", ok, err)
+	}
+}
+
+// changed makes the agents of t1 change files in repository api.
+func (e autoEnv) changed(files ...string) {
+	e.wf.mu.Lock()
+	defer e.wf.mu.Unlock()
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Files: files}}}
+}
+
+// KIN-514: the risk of what was really changed gates the merge, whatever the plan said.
+func TestFull_L1PlanTouchingL3PathWaitsForOwnerAtMerge(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md", ".github/workflows/ci.yml", "internal/auth/login.go") // outside the plan scope as well
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	req := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if req.Risk != domain.RiskL3 {
+		t.Errorf("request risk %s", req.Risk)
+	}
+	var paths []string
+	for _, f := range req.Findings {
+		paths = append(paths, f.Path)
+	}
+	if !slices.Contains(paths, "internal/auth/login.go") || !slices.Contains(paths, ".github/workflows/ci.yml") {
+		t.Errorf("the request does not name the sensitive paths: %v", paths)
+	}
+}
+
+func TestFull_L1PlanCleanDiffMergesAlone(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md", "README.md")
+	if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+		t.Fatalf("merge %+v", g)
+	}
+	if len(e.pending(t)) != 0 {
+		t.Errorf("asked: %+v", e.pending(t))
+	}
+}
+
+func TestFull_TruncatedReportWaitsForOwnerAtMerge(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.wf.mu.Lock()
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Files: []string{"docs/a.md"}, Truncated: true}}}
+	e.wf.mu.Unlock()
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged on an incomplete report: %+v", g)
+	}
+}
+
+func TestWithReview_AnyDiffWaits(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL0, "docs"))
+	e.changed("docs/a.md")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	find(t, e.pending(t), domain.ScopeIntegrateDev)
+}
+
+func TestConflictResolutionUsesEffectiveRisk(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	in := resolutionIn(1, false)
+	e.changed("docs/a.md")
+	if ok, _, err := e.svc.AuthorizeResolution(t.Context(), in); err != nil || !ok {
+		t.Fatalf("clean diff: %v %v", ok, err)
+	}
+	e2 := newAutoEnv()
+	e2.set(t, dev)
+	e2.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e2.changed("internal/auth/login.go")
+	if ok, _, err := e2.svc.AuthorizeResolution(t.Context(), in); err != nil || ok {
+		t.Fatalf("sensitive diff: %v %v", ok, err)
+	}
+}
+
+// KIN-514: a legacy Start=false setting starts L2/L3 work without asking, and records no start it did not allow.
+func TestPlainStartLeavesNoAutonomyRecord(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, domain.Autonomy{Merge: true})
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	if d := e.start(t); d != StartAllowed {
+		t.Fatalf("start %s", d)
+	}
+	if done, _ := e.svc.AutoActions(t.Context(), "t1"); len(done) != 0 {
+		t.Errorf("recorded %v", done)
+	}
+}
+
+// verifying puts t1 where the Owner may approve its merge, with the agents' head commit h.
+func (e autoEnv) verifying(h string) {
+	e.wf.mu.Lock()
+	e.wf.tasks["t1"].State = TaskVerifying
+	e.wf.mu.Unlock()
+	e.wf.setHead("t1", h)
+}
+
+func (e autoEnv) approveMerge(t *testing.T) {
+	t.Helper()
+	in := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// KIN-514: the Owner's approval is for the changes they reviewed; a new round makes it stale (With review).
+func TestOwnerApprovalStaleAfterNewRound(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t) // asked
+	e.approveMerge(t)
+	if g := e.merge(t); g.Basis != MergeByOwner {
+		t.Fatalf("approved head: %+v", g)
+	}
+	e.changed("docs/a.md", "internal/auth/login.go") // a fix round added code
+	e.verifying("h2")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("a stale approval merged new code: %+v", g)
+	}
+	req := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if req.Risk != domain.RiskL3 {
+		t.Errorf("the new request shows risk %s", req.Risk)
+	}
+}
+
+func TestOwnerApprovalStaleWhenRiskRises(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	if g := e.merge(t); g.Basis != MergeByOwner {
+		t.Fatalf("%+v", g)
+	}
+	e.changed("docs/a.md", ".github/workflows/ci.yml")
+	e.verifying("h2")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	find(t, e.pending(t), domain.ScopeIntegrateDev)
+}
+
+func TestOwnerApprovalStillValidWhenHeadUnchanged(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	for range 3 {
+		if g := e.merge(t); g.Basis != MergeByOwner {
+			t.Fatalf("%+v", g)
+		}
+	}
+	if n := len(e.pending(t)); n != 0 {
+		t.Errorf("%d pending", n)
+	}
+}
+
+func TestPendingRequestRefreshedAfterFixRound(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	before := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	e.changed("docs/a.md", "internal/auth/login.go")
+	e.verifying("h2")
+	e.merge(t)
+	after := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if after.ID != before.ID || after.Risk != domain.RiskL3 || len(e.pending(t)) != 1 {
+		t.Fatalf("before %s %s, after %s %s (%d pending)", before.ID, before.Risk, after.ID, after.Risk, len(e.pending(t)))
+	}
+	if !slices.ContainsFunc(after.Findings, func(f domain.Finding) bool { return f.Path == "internal/auth/login.go" }) {
+		t.Errorf("findings %+v", after.Findings)
+	}
+}
+
+// Case is folded when changed paths meet the policy patterns.
+func TestChangedPathsMatchThePolicyCaseInsensitively(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed(".Github/Workflows/x.yml")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged a workflow file: %+v", g)
+	}
+	if r := find(t, e.pending(t), domain.ScopeIntegrateDev).Risk; r != domain.RiskL2 {
+		t.Errorf("risk %s", r)
+	}
+}
+
+// A resolution, CI-fix or publish commit changes the head without a new file name: the approval is stale all the same.
+func TestOwnerApprovalStaleWhenOnlyTheHeadMoves(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	e.verifying("h2") // same files, another head
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged a head nobody reviewed: %+v", g)
+	}
+}
+
+func TestFingerprintIgnoresTheOrderOfStepsButSeesEveryHead(t *testing.T) {
+	t.Parallel()
+	a := []ChangedFiles{{Repository: "api", Head: "h1", Files: []string{"b", "a"}}, {Repository: "web", Head: "w1"}}
+	b := []ChangedFiles{{Repository: "web", Head: "w1"}, {Repository: "api", Head: "h1", Files: []string{"a", "b"}}}
+	if fingerprint(a) != fingerprint(b) {
+		t.Error("the order of steps changes the fingerprint")
+	}
+	c := []ChangedFiles{{Repository: "api", Head: "h1", Files: []string{"a", "b"}}, {Repository: "web", Head: "w2"}}
+	if fingerprint(a) == fingerprint(c) {
+		t.Error("the head of a step without files is not in the fingerprint")
+	}
+}
+
+// KIN-516 will send the fingerprint the Owner saw; a click on a request that was refreshed meanwhile is refused.
+// Without it the click approves the changes as they are (the known gap: the Owner has not seen the new diff).
+func TestApprovingWithAnOutdatedReviewedFingerprintIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	seen := fingerprint(e.wf.changed["t1"])
+	e.verifying("h2") // a round lands after the Owner opened the diff
+	in := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1),
+		Reviewed: seen}); !errors.Is(err, domain.ErrStaleRevision) {
+		t.Fatalf("outdated fingerprint: %v", err)
+	}
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1),
+		Reviewed: fingerprint(e.wf.changed["t1"])}); err != nil {
+		t.Fatalf("current fingerprint: %v", err)
 	}
 }

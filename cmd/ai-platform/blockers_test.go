@@ -103,7 +103,7 @@ func newBlockersEnv(t testing.TB) *blockersEnv {
 	}
 	projectsSvc := &projectsapp.Service{Repo: projectsdb.New(d), Users: userDirectory{identitydb.NewUserRepository(d)}}
 	e.apv = &approvalsapp.Service{Repo: approvalsdb.New(d), Projects: approvalProjects{projectsSvc}, Tx: tx, Audit: nopAudit{},
-		Outbox: nopOutbox{}, Now: time.Now, NewID: newID}
+		Outbox: nopOutbox{}, Now: time.Now, NewID: newID, Autonomy: approvalsdb.New(d)}
 	hooks := approvalswf.Hooks{Svc: e.apv}
 	wfRepo := workflowdb.New(d)
 	e.wf = &workflowapp.Service{Repo: wfRepo, Planning: wfRepo, ChangeSets: wfRepo, Tx: tx, Projects: blockerRepos{}, Policy: hooks,
@@ -228,6 +228,10 @@ func TestBlockersEndToEnd(t *testing.T) {
 		t.Fatalf("planning: %v", got)
 	}
 
+	// KIN-514: only the Owner's "ask me" makes a plan wait for the approval.
+	if _, err := e.apv.SetAskMe(ctx, blockerOwner, taskID, true); err != nil {
+		t.Fatal(err)
+	}
 	plan := workflow.Plan{Risk: workflow.RiskL2, MaxParallel: 1, Summary: "s", Steps: []workflow.PlanStep{{Key: "api",
 		Title: "API", Repository: "api", Scope: []string{"src/"}}}}
 	rev, err := e.wf.SubmitPlan(ctx, taskID, plan, "planner:codex")

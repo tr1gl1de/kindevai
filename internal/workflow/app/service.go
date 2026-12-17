@@ -251,9 +251,6 @@ type Service struct {
 	Tools ToolLog
 	// ToolCache keeps finished attempts' tool calls (KIN-497); nil: they are read every time.
 	ToolCache *ToolCache
-	// AgentSettingsSeen receives the agent settings an attempt's runner reported, with the step's project and
-	// repository (KIN-425, the agent settings context; called from the runner channel's adapter); nil: not kept.
-	AgentSettingsSeen func(ctx context.Context, projectID, repository, runnerID string, s protocol.AgentSettings)
 	// TrackerActionsSeen receives the tracker actions an attempt's agent asked for (KIN-477, the integrations context),
 	// with the step's task, project and repository as the Control Plane knows them; nil: not taken.
 	TrackerActionsSeen func(ctx context.Context, run TrackerRun, raw []byte) error

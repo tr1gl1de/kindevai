@@ -33,7 +33,6 @@ import "./projects.css";
 const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
 
 const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").then((m) => ({ default: m.ReadAccessPanel }))); // KIN-329
-const AgentSettingsPanel = lazy(() => import("../agents/AgentSettingsPanel").then((m) => ({ default: m.AgentSettingsPanel }))); // KIN-425
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
 const TABS = ["overview", "members", "repositories", "tracker", "autonomy", "risk-policy", "agents"] as const;
@@ -131,9 +130,6 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
         return (
           <>
             <ProjectAgentsPanel projectId={p.id} />
-            <Suspense fallback={<Loading />}>
-              <AgentSettingsPanel projectId={p.id} />
-            </Suspense>
           </>
         );
     }

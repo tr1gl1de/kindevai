@@ -1025,7 +1025,8 @@ export interface AutonomyHold {
   by: string;
   at: string;
 }
-export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** cli_permission_bypass (KIN-479) is never listed by the server: the page adds it when the bypass is switched on. */
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker" | "cli_permission_bypass";
 /** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
 export interface ProjectAutonomy {
   project: AutonomySetting;

@@ -62,7 +62,27 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     await fill(user, within(confirm).getByLabelText(/password/i), "correct horse battery");
     await user.keyboard("{Enter}");
     await expectStatus(/Agent autonomy saved/);
-    expect(puts.at(-1)).toEqual({ project: { ...pickOff, bypassPermissions: true }, repositories: {}, acknowledged: ["public_repository"] });
+    expect(puts.at(-1)).toEqual({ project: { ...pickOff, bypassPermissions: true }, repositories: {}, acknowledged: ["public_repository", "cli_permission_bypass"] });
+  });
+
+  it("always asks to confirm its own warning, also where nothing else is exposed (KIN-479 review)", async () => {
+    const puts = setup({ ...base, exposures: [] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    const form = await screen.findByRole("dialog");
+    await user.click(within(form).getByRole("checkbox", { name: /Full autonomy/ }));
+    expect(within(form).getByRole("list", { name: "What full autonomy means" })).toHaveTextContent(/Switching it off stops/);
+    await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
+    const warning = await screen.findByRole("alertdialog");
+    expect(warning).toHaveTextContent(/without permission prompts/);
+    expect(puts).toEqual([]);
+    await user.click(within(warning).getByRole("button", { name: "I understand, turn it on" }));
+    const confirm = await screen.findByRole("alertdialog", { name: /confirm/i });
+    await fill(user, within(confirm).getByLabelText(/password/i), "correct horse battery");
+    await user.keyboard("{Enter}");
+    await expectStatus(/Agent autonomy saved/);
+    expect(puts.at(-1)?.acknowledged).toEqual(["cli_permission_bypass"]);
   });
 
   it("shows that it is on, and reads naturally in Russian", async () => {

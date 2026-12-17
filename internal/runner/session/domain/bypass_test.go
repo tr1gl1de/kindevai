@@ -23,3 +23,17 @@ func TestAReviewerAskingForTheBypassIsRefused(t *testing.T) {
 		t.Fatalf("a reviewer asking for the bypass: %v", err)
 	}
 }
+
+// KIN-479 review: the bypass is allowed for an implementer only (an allowlist): a planner, an empty role or any role the
+// runner does not know asking for it is refused.
+func TestOnlyAnImplementerMayAskForTheBypass(t *testing.T) {
+	t.Parallel()
+	for role, ok := range map[string]bool{RoleImplementer: true, "planner": false, "": false, "deployer": false} {
+		a := valid()
+		cli(AgentClaude, func(a *Assignment) { a.Role, a.BypassPermissions = role, true })(&a)
+		err := CheckAssignment(a, Policy{})
+		if ok && err != nil || !ok && !errors.Is(err, ErrInvalidAssignment) {
+			t.Errorf("role %q: %v", role, err)
+		}
+	}
+}

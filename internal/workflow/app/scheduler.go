@@ -126,7 +126,28 @@ type Assignment struct {
 // PermissionGate is the Owner's full-autonomy switch (KIN-479, the approvals context): whether an implementer's AI CLI
 // working on the task in the repository runs with its permission prompts off. Asked in the scheduler's transaction.
 type PermissionGate interface {
-	MayBypassPermissions(ctx context.Context, taskID, repository string) (bool, error)
+	// MayBypassPermissions: every one of the repositories (the step's and those it may read) allows the bypass.
+	MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error)
+}
+
+// DetailStrictRunner is why a step with the CLI permission bypass waits (KIN-479).
+const DetailStrictRunner = "full autonomy of the AI CLI is on: waiting for a runner with a strict network profile, " +
+	"whose sandbox the platform verified"
+
+// bypassFor asks the Owner's switch, before routing, whether the step's next attempt carries the permission bypass:
+// only a routed implementer attempt (not a review or a publish), for its repository and every repository it may read
+// (the strictest decides, KIN-479).
+func (s *Service) bypassFor(ctx context.Context, routed bool, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step) (bool, error) {
+	if s.Permissions == nil || !routed || ps.StepRole() != domain.StepRoleImplementer ||
+		st.Phase == domain.PhaseReview || st.Phase == domain.PhasePublish {
+		return false, nil
+	}
+	repos := append([]string{ps.Repository}, plan.ReadsOf(ps)...)
+	on, err := s.Permissions.MayBypassPermissions(ctx, t.ID, repos)
+	if err != nil {
+		return false, fmt.Errorf("permission bypass of %s: %w", ps.Repository, err)
+	}
+	return on, nil
 }
 
 // bypassable reports an assignment that may carry the permission bypass: an implementer's AI CLI. A planner, a
@@ -218,6 +239,9 @@ const (
 	CancelReasonScopeExceeded = "scope_exceeded"
 	// CancelReasonAgentStopped: the Owner's emergency stop of the attempt's AI CLI (KIN-33).
 	CancelReasonAgentStopped = "agent_stopped"
+	// CancelReasonBypassRevoked: the Owner switched the AI CLI's permission bypass off (KIN-479); the step runs again
+	// without it.
+	CancelReasonBypassRevoked = "bypass_revoked"
 )
 
 // Wait details shown with a task BLOCKED for a runner.
@@ -379,8 +403,20 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if st.MergesBase() { // KIN-389: only a runner that merges the integration branch resolves a conflict
 				stepCands = slices.DeleteFunc(slices.Clone(cands), func(c Candidate) bool { return !c.Merges })
 			}
-			c, choice, reason, ok, err := s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held)
+			bypass, err := s.bypassFor(ctx, routed, t, rev.Plan(), ps, st)
 			if err != nil {
+				return err
+			}
+			var c Candidate
+			var choice domain.AgentChoice
+			var reason domain.Reason
+			ok := false
+			if bypass { // KIN-479: only a runner that grants it; any other would refuse the attempt again and again
+				stepCands = slices.DeleteFunc(slices.Clone(stepCands), func(c Candidate) bool { return !c.Strict })
+			}
+			if bypass && len(stepCands) == 0 {
+				reason = domain.Reason{Code: domain.WaitRunner, Detail: DetailStrictRunner}
+			} else if c, choice, reason, ok, err = s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held); err != nil {
 				return err
 			}
 			if !ok {
@@ -436,11 +472,8 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 					return err
 				}
 			}
-			if s.Permissions != nil && bypassable(a) { // KIN-479: the Owner's switch only, read when it is assigned
-				if a.BypassPermissions, err = s.Permissions.MayBypassPermissions(ctx, t.ID, a.Repository); err != nil {
-					return fmt.Errorf("permission bypass of %s: %w", a.Repository, err)
-				}
-			}
+			a.BypassPermissions = bypass && bypassable(a) // KIN-479: the Owner's switch only, read before routing
+			st.Bypass = a.BypassPermissions
 			if err := s.Dispatcher.Assign(ctx, c.ID, a); err != nil {
 				return fmt.Errorf("queueing the assignment: %w", err)
 			}
@@ -655,7 +688,7 @@ func executionEqual(a, b domain.Execution) bool {
 			x.CIRound != y.CIRound || x.CIFeedback != y.CIFeedback || x.ConflictRound != y.ConflictRound ||
 			x.Resolving != y.Resolving || x.ResolveFrom != y.ResolveFrom || !slices.Equal(x.Conflicts, y.Conflicts) ||
 			x.ConflictStop != y.ConflictStop || x.ConflictAllowed != y.ConflictAllowed || x.ConflictBeyond != y.ConflictBeyond ||
-			!reflect.DeepEqual(x.Resolved, y.Resolved) {
+			!reflect.DeepEqual(x.Resolved, y.Resolved) || x.Bypass != y.Bypass {
 			return false
 		}
 	}
@@ -997,6 +1030,66 @@ func (s *Service) cancelReleased(ctx context.Context, before, after *domain.Exec
 		}
 	}
 	return nil
+}
+
+// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that no longer may have it (KIN-479:
+// the Owner switched it off, paused the project or held a task): each held step whose claim carries it is asked about
+// anew and, refused, taken from its runner — claimed ones return to READY, running ones are cancelled without using the
+// retry budget — and the runner gets an execution.cancel (bypass_revoked) in the same transaction. The next pass
+// assigns them again without the bypass. It joins the caller's transaction.
+func (s *Service) RevokeBypass(ctx context.Context, projectID string) error {
+	if s.Permissions == nil {
+		return nil
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		ids, err := s.Repo.RunningExecutions(ctx)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			var released []domain.AgentReleased
+			err := s.updateExecutionByID(ctx, id, func(ctx context.Context, e *domain.Execution, now time.Time) error {
+				if !slices.ContainsFunc(e.Steps, func(st domain.Step) bool { return st.Bypass && st.Holding() }) {
+					return nil
+				}
+				t, err := s.Repo.Task(ctx, e.TaskID)
+				if err != nil || t.ProjectID != projectID {
+					return err
+				}
+				rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+				if err != nil {
+					return err
+				}
+				plan := rev.Plan()
+				for _, ps := range plan.Steps {
+					st := e.StepByKey(ps.Key)
+					if st == nil || !st.Bypass || !st.Holding() {
+						continue
+					}
+					on, err := s.Permissions.MayBypassPermissions(ctx, t.ID, append([]string{ps.Repository}, plan.ReadsOf(ps)...))
+					if err != nil {
+						return fmt.Errorf("permission bypass of %s: %w", ps.Repository, err)
+					}
+					if on {
+						continue
+					}
+					if r, ok := e.TakeBypass(st.ID, "the Owner switched the AI CLI's permission bypass off", now); ok {
+						released = append(released, r)
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				return fmt.Errorf("revoking the permission bypass in execution %s: %w", id, err)
+			}
+			for _, r := range released {
+				if err := s.Dispatcher.Cancel(ctx, r.RunnerID, r.StepID, r.Fence, CancelReasonBypassRevoked); err != nil {
+					return fmt.Errorf("queueing the cancel of step %s: %w", r.StepID, err)
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // StopAgent is the Owner's emergency stop of an AI CLI (KIN-33): every attempt running (or claimed) with it is taken

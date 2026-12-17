@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
+import type { AutonomyExposure, AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
 import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
@@ -240,11 +240,19 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   };
   const loosening =
     loosens(a.project, next.project) || a.repositories.some((r) => loosens(r.inForce, next.repositories[r.repository] ?? next.project));
+  // KIN-479: switching the CLI permission bypass on always has its own warning, whatever else the project exposes.
+  const gainsBypass =
+    (!!next.project.bypassPermissions && !a.project.bypassPermissions) ||
+    a.repositories.some((r) => !!(next.repositories[r.repository] ?? next.project).bypassPermissions && !r.inForce.bypassPermissions);
+  const warnings: AutonomyExposure[] = [
+    ...(loosening ? a.exposures.map((e) => e.code) : []),
+    ...(gainsBypass ? (["cli_permission_bypass"] as const) : []),
+  ];
 
   async function put() {
     setError(undefined);
     try {
-      await save.mutateAsync({ ...next, acknowledged: loosening ? a.exposures.map((e) => e.code) : [] });
+      await save.mutateAsync({ ...next, acknowledged: warnings });
       notify(t("autonomy.saved"));
       onDone();
     } catch (err) {
@@ -255,7 +263,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   }
 
   function submit() {
-    if (loosening && a.exposures.length > 0) setWarning(true);
+    if (warnings.length > 0) setWarning(true);
     else void put();
   }
 
@@ -294,27 +302,28 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       {warning && (
         <ConfirmDialog
           title={t("autonomy.warnTitle")}
-          text={t("autonomy.warnText")}
+          text={t(warnings.some((w) => w !== "cli_permission_bypass") ? "autonomy.warnText" : "autonomy.warnTextBypass")}
           confirmLabel={t("autonomy.warnConfirm")}
           cancelLabel={t("autonomy.cancel")}
           busy={save.isPending}
           onConfirm={() => void put()}
           onCancel={() => setWarning(false)}
         >
-          <Exposures a={a} />
+          <Exposures a={a} bypass={gainsBypass} />
         </ConfirmDialog>
       )}
     </>
   );
 }
 
-function Exposures({ a }: { a: ProjectAutonomy }) {
+function Exposures({ a, bypass }: { a: ProjectAutonomy; bypass?: boolean }) {
   const { t } = useTranslation();
   return (
     <ul>
       {a.exposures.map((e) => (
         <li key={e.code}>{t(`autonomy.warn_${e.code}`, { repositories: e.repositories.join(", ") })}</li>
       ))}
+      {bypass && <li>{t("autonomy.warn_cli_permission_bypass")}</li>}
     </ul>
   );
 }
@@ -359,7 +368,7 @@ function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
             <strong>{t("autonomy.bypassMeans")}</strong>
           </p>
           <ul aria-labelledby={id}>
-            {(["sandbox", "refused", "steer", "readOnly", "steps"] as const).map((k) => (
+            {(["sandbox", "refused", "steer", "readOnly", "revoke", "steps"] as const).map((k) => (
               <li key={k}>{t(`autonomy.bypassMeans_${k}`)}</li>
             ))}
           </ul>

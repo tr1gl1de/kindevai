@@ -241,7 +241,7 @@ func CheckAssignment(a Assignment, p Policy) error {
 	if err := checkChat(a); err != nil {
 		return err
 	}
-	if err := checkReadOnlyBypass(a); err != nil {
+	if err := checkBypassRole(a); err != nil {
 		return err
 	}
 	if err := checkTokenBudget(a); err != nil {

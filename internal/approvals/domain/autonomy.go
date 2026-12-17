@@ -145,4 +145,7 @@ const (
 	ExposurePublicRepository  Exposure = "public_repository"
 	ExposureUnknownVisibility Exposure = "unknown_visibility" // not read from GitHub yet
 	ExposureExternalTracker   Exposure = "external_tracker"   // YouTrack: the platform does not know who may write there
+	// ExposureCLIPermissionBypass is the warning of switching the AI CLI's permission bypass on (KIN-479): always
+	// confirmed, whatever else the project exposes.
+	ExposureCLIPermissionBypass Exposure = "cli_permission_bypass"
 )

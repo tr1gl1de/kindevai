@@ -153,6 +153,10 @@ func TestBypassSwitchNeedsTheOwnersStepUpAndIsStored(t *testing.T) {
 		t.Fatalf("unconfirmed warnings: %d %v", w.Code, out)
 	}
 	body["acknowledged"] = []string{"public_repository"}
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusConflict {
+		t.Fatalf("the bypass warning unconfirmed: %d %v", w.Code, out) // KIN-479 review: its own warning
+	}
+	body["acknowledged"] = []string{"public_repository", "cli_permission_bypass"}
 	if w, _ := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusForbidden {
 		t.Fatalf("without a step-up: %d", w.Code)
 	}
@@ -171,5 +175,34 @@ func TestBypassSwitchNeedsTheOwnersStepUpAndIsStored(t *testing.T) {
 	if p["bypassPermissions"] != true || p["preset"] != "ask" || r["own"].(map[string]any)["bypassPermissions"] != true ||
 		r["inForce"].(map[string]any)["bypassPermissions"] != true {
 		t.Fatalf("stored %v", out)
+	}
+}
+
+type privateFacts struct{}
+
+func (privateFacts) Repositories(context.Context, string) ([]app.RepositoryFact, error) {
+	private := false
+	return []app.RepositoryFact{{Name: "api", Public: &private}}, nil
+}
+func (privateFacts) ExternalTracker(context.Context, string) (bool, error) { return false, nil }
+
+// KIN-479 review: in a project that exposes nothing, switching the bypass on still needs its own warning confirmed.
+func TestTheBypassWarningIsNeededWithoutOtherExposures(t *testing.T) {
+	t.Parallel()
+	s, grants := autonomyStack(t)
+	s.apv.Facts = privateFacts{}
+	const path = "/api/projects/p1/autonomy"
+	if _, out := s.do(t, "owner", http.MethodGet, path, nil); len(out["exposures"].([]any)) != 0 {
+		t.Fatalf("exposures %v", out["exposures"])
+	}
+	body := map[string]any{"project": map[string]any{"bypassPermissions": true}}
+	grants["autonomy:p1"] = true
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusConflict || out["error"] != "warnings_unconfirmed" {
+		t.Fatalf("%d %v", w.Code, out)
+	}
+	body["acknowledged"] = []string{"cli_permission_bypass"}
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusOK ||
+		out["project"].(map[string]any)["bypassPermissions"] != true {
+		t.Fatalf("%d %v", w.Code, out)
 	}
 }

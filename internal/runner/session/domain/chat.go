@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -42,11 +43,15 @@ func checkChat(a Assignment) error {
 	return nil
 }
 
-// checkReadOnlyBypass refuses a reviewer that asks for the permission bypass (KIN-479): a read-only run never gets it
-// and the Control Plane never asks for it, so it is not downgraded silently either.
-func checkReadOnlyBypass(a Assignment) error {
-	if a.Role == RoleReviewer && a.BypassPermissions {
-		return bad("reviewer asks for the permission bypass")
+// RoleImplementer is the platform role of an implementer attempt, the only one that may ask for the bypass (KIN-479).
+const RoleImplementer = "implementer"
+
+// checkBypassRole allows the permission bypass for an implementer only (KIN-479): a reviewer, a planner, a chat turn, an
+// empty or an unknown role asking for it is a bug or an attack, refused rather than downgraded silently. The Control
+// Plane has named the implementer role on every CLI assignment since KIN-33, before it ever set the bypass.
+func checkBypassRole(a Assignment) error {
+	if a.BypassPermissions && a.Role != RoleImplementer {
+		return bad("permission bypass for role " + strconv.Quote(a.Role))
 	}
 	return nil
 }

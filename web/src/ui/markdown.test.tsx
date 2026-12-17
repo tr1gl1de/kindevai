@@ -2,7 +2,8 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
-import { Markdown, limitNesting, safeUrl } from "./Markdown";
+import { Markdown, safeUrl } from "./Markdown";
+import { boundMarkdown } from "./markdownLimits";
 
 describe("Markdown", () => {
   it("renders headings, lists, emphasis, inline code, code blocks, tables and links", async () => {
@@ -153,14 +154,100 @@ describe("Markdown security (moved from the retired MarkdownView, KIN-410)", () 
   });
 });
 
-describe("limitNesting", () => {
-  it("leaves ordinary nested lists and quotes alone and flattens absurd nesting without crashing", async () => {
+const timed = async (text: string, props: { inline?: boolean } = {}) => {
+  const start = performance.now();
+  const r = await renderWithI18n(<Markdown text={text} {...props} />);
+  return { ms: performance.now() - start, container: r.container };
+};
+
+describe("boundMarkdown", () => {
+  it("leaves ordinary nested lists, quotes and fenced code alone", () => {
     const ok = "- a\n  - b\n    - c\n\n> q\n> > r";
-    expect(limitNesting(ok)).toBe(ok);
-    const { container } = await renderWithI18n(<Markdown text={`${"> ".repeat(50_000)}deep\n\n${"- ".repeat(50_000)}tail`} />);
-    expect(container).toHaveTextContent("deep");
-    expect(container).toHaveTextContent("tail");
-    expect(container.querySelectorAll("ul ul ul ul ul ul ul ul ul ul").length).toBe(0);
+    expect(boundMarkdown(ok)).toBe(ok);
+    const code = "```sh\n" + " ".repeat(100) + "x\n- - - - - - - - - - - - y\n>>>>>>>>>>>>>>>>>> z\n```";
+    expect(boundMarkdown(code)).toBe(code);
+    const tilde = "~~~\n" + "- ".repeat(40) + "y\n~~~\n- - - - - - - - - - - - y";
+    expect(boundMarkdown(tilde)!.split("\n")[1]).toBe("- ".repeat(40) + "y");
+    expect(boundMarkdown(tilde)!.split("\n")[3]).not.toBe("- - - - - - - - - - - - y");
+  });
+
+  it("counts a quote marker without a following space and tab-separated markers", async () => {
+    for (const text of [">".repeat(5000) + "x", ">".repeat(50_000) + "x", "-\t>".repeat(20_000) + "x", "1. ".repeat(50_000) + "y"]) {
+      const { ms, container } = await timed(text);
+      expect(ms).toBeLessThan(3000);
+      expect(container).toHaveTextContent(/[xy]/);
+    }
+  });
+
+  it("scans markers in linear time (no overlapping whitespace backtracking)", () => {
+    const start = performance.now();
+    boundMarkdown(Array(8).fill("-" + " ".repeat(30)).join("") + "x");
+    boundMarkdown(Array(8).fill("-" + " ".repeat(40)).join("") + "\u0001");
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("keeps fenced code as written, and copies the original", async () => {
+    const code = " ".repeat(100) + "wide\n- - - - - - - - - - - - y";
+    const { container } = await renderWithI18n(<Markdown text={"```\n" + code + "\n```"} />);
+    expect(container.querySelector("pre code")?.textContent).toBe(code + "\n");
+  });
+});
+
+describe("Markdown budgets", () => {
+  it("shows a very long line as plain text and keeps the rest formatted", async () => {
+    const line = "*a".repeat(5000);
+    const { container } = await timed(`**bold**\n\n${line}`);
+    expect(container.querySelector("strong")?.textContent).toBe("bold");
+    expect(container.textContent).toContain(line);
+    expect(container.querySelectorAll("em").length).toBe(0);
+  });
+
+  it("shows a text over the size budget as plain text in a block", async () => {
+    const big = `# Title\n\n${"word ".repeat(30_000)}`;
+    const { container } = await timed(big);
+    expect(container.querySelector("h3")).toBeNull();
+    expect(container.querySelector("pre.md-plain")?.textContent).toBe(big);
+  });
+
+  it("stays fast when inline constructs pile up, and the cost grows no faster than the input", async () => {
+    const cases: Record<string, (n: number) => string> = {
+      links: (n) => "[a".repeat(n) + "](x)".repeat(n),
+      emphasis: (n) => "*_".repeat(n) + "a",
+      stars: (n) => "*a".repeat(n),
+      backticks: (n) => Array.from({ length: n }, (_, i) => "`".repeat(i % 40 + 1)).join(" "),
+    };
+    for (const [name, make] of Object.entries(cases)) {
+      const small = await timed(make(2000));
+      const large = await timed(make(50_000));
+      expect(large.ms, name).toBeLessThan(5000);
+      expect(large.ms, name).toBeLessThan(Math.max(1000, small.ms * 12));
+    }
+  });
+});
+
+describe("Markdown line breaks", () => {
+  it("keeps a single newline as a line break when asked", async () => {
+    const { container } = await renderWithI18n(<Markdown breaks text={"a\nb"} />);
+    expect(container.querySelectorAll("br").length).toBe(1);
+    const plain = await renderWithI18n(<Markdown text={"a\nb"} />);
+    expect(plain.container.querySelectorAll("br").length).toBe(0);
+  });
+});
+
+describe("safeUrl on encoded schemes", () => {
+  it("never links an entity-encoded or autolinked script scheme", async () => {
+    const text = "[a](&#106;avascript:alert(1)) [b](&#x6A;avascript:alert(1)) [c](jav&#x09;ascript:alert(1)) <javascript:alert(1)> javascript:alert(1)";
+    const { container } = await renderWithI18n(<Markdown text={text} />);
+    for (const a of container.querySelectorAll("[href]")) expect(a.getAttribute("href")).toMatch(/^(https?:|mailto:)/);
+    expect(safeUrl("&#106;avascript:alert(1)")).toBe("");
+  });
+
+  it("links a bare https address and a www address safely", async () => {
+    const { container } = await renderWithI18n(<Markdown text={"see https://example.com/a and www.example.org"} />);
+    for (const a of container.querySelectorAll("a")) {
+      expect(a.getAttribute("href")).toMatch(/^https?:\/\//);
+      expect(a).toHaveAttribute("rel", "noopener noreferrer");
+    }
   });
 });
 

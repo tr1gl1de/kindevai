@@ -90,7 +90,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
           }}
         />
       ) : (
-        <Markdown text={c.body} />
+        <Markdown breaks text={c.body} />
       )}
       {mode === "delete" && (
         <ConfirmDialog

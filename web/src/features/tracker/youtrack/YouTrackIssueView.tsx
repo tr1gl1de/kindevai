@@ -33,7 +33,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       >
         {detail ? (
           <>
-            {detail.description.trim() ? <Markdown text={detail.description} /> : <p className="muted">{t("issue.noDescription")}</p>}
+            {detail.description.trim() ? <Markdown breaks text={detail.description} /> : <p className="muted">{t("issue.noDescription")}</p>}
             {detail.descriptionCut && <p className="muted small">{t("youtrackIssues.textCut")}</p>}
           </>
         ) : page.loading ? (
@@ -152,7 +152,7 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
                   </span>
                   {c.restricted && <Badge>{t("youtrackIssues.restricted")}</Badge>}
                 </p>
-                <Markdown text={c.text} />
+                <Markdown breaks text={c.text} />
                 {c.cut && <p className="muted small">{t("youtrackIssues.textCut")}</p>}
               </li>
             ))}

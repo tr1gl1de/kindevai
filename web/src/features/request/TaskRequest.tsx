@@ -23,7 +23,7 @@ export function TaskRequest({ d }: { d: TaskDetail }) {
   const card = d.task.issue?.provider === "local" ? d.task.issue.key : undefined;
   const files = d.files ?? [];
   if (!d.description && files.length === 0 && !d.canAddFiles) return null;
-  const text = d.description && <Markdown text={d.description} />;
+  const text = d.description && <Markdown breaks text={d.description} />;
   return (
     <Card title={t("request.text")} className="page-section request-shown">
       {text && (d.description!.length > LONG && d.task.state !== "CREATED" ? (

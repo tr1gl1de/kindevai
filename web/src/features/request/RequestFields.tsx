@@ -123,7 +123,7 @@ function What({ form: { values, set, errors, register }, fixed }: { form: Reques
       {shown ? (
         <section className="request-preview" aria-label={t("request.text")}>
           <p className="request-label">{t("request.text")}</p>
-          {values.text.trim() ? <Markdown text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
+          {values.text.trim() ? <Markdown breaks text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
         </section>
       ) : (
         <TextAreaField

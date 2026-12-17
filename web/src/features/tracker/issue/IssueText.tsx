@@ -50,7 +50,7 @@ export function IssueText({ issue }: { issue: IssueDetail }) {
       {editing ? (
         <Editor issue={issue} onClose={close} />
       ) : issue.description.trim() ? (
-        <Markdown text={issue.description} />
+        <Markdown breaks text={issue.description} />
       ) : (
         <p className="muted">{t("issue.noDescription")}</p>
       )}
@@ -171,7 +171,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
       />
       {preview ? (
         <section className="issue-preview" aria-label={t("issue.preview")}>
-          {text.trim() ? <Markdown text={text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
+          {text.trim() ? <Markdown breaks text={text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
         </section>
       ) : (
         <TextAreaField

@@ -64,7 +64,7 @@ export function Request({ text }: { text?: string }) {
   if (!text) return null;
   return (
     <Card title={t("approvals.requestTitle")}>
-      <Markdown text={text} />
+      <Markdown breaks text={text} />
     </Card>
   );
 }

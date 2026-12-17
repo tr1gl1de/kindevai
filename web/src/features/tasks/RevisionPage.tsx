@@ -14,6 +14,7 @@ import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { authorLabel } from "../../ui/labels";
 import { PlanRepositories } from "./PlanRepositories";
+import { Markdown } from "../../ui/Markdown";
 import { PlanView } from "./PlanView";
 
 const shortHash = (h: string) => h.slice(0, 12);
@@ -305,7 +306,8 @@ function Steps({ revision: r }: { revision: PlanRevision }) {
           <PlanRepositories repositories={r.plan.repositories} steps={r.plan.steps} />
         </dl>
       )}
-      <PlanView plan={r.plan} />
+      <Markdown breaks text={r.plan.summary} />
+      <PlanView plan={r.plan} header={false} />
     </section>
   );
 }

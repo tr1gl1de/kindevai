@@ -254,7 +254,7 @@ function Changes({ d, previous }: { d: RevisionDiff; previous: PlanRevision }) {
       )}
       {added.length > 0 && (
         <Group title={t("planRevision.stepsAdded", { count: added.length })}>
-          <ul className="plain-list diff-steps">
+          <ul className="plain-list diff-steps card-rows">
             {added.map((s) => (
               <StepSummary key={s.key} s={s} />
             ))}
@@ -263,7 +263,7 @@ function Changes({ d, previous }: { d: RevisionDiff; previous: PlanRevision }) {
       )}
       {removed.length > 0 && (
         <Group title={t("planRevision.stepsRemoved", { count: removed.length })}>
-          <ul className="plain-list diff-steps">
+          <ul className="plain-list diff-steps card-rows">
             {removed.map((s) => (
               <StepSummary key={s.key} s={s} />
             ))}

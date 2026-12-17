@@ -117,6 +117,9 @@ type Assignment struct {
 	// RepoRules are the repository's sanitised agent settings, read from the base's head (KIN-423; set by the executor
 	// before the launch): the CLI gets them intersected with the machine's settings (KIN-424).
 	RepoRules RepoRules
+	// GitDir is the worktree's administrative directory (KIN-488; set by the executor before the launch, "" without a
+	// workspace): Claude's git is pinned to it.
+	GitDir string
 	// SettingsApprovals are the Owner's approvals of a repository settings file's widening lines (KIN-425): they apply
 	// only to the file read into RepoRules with exactly their hash.
 	SettingsApprovals []SettingsApproval

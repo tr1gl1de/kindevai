@@ -73,14 +73,20 @@ func TestSessionWorkspacesOnARealRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rules sessiondomain.RepoRules
+	var gitDir string
 	dir, prep, err := ws.Prepare(t.Context(), sessionapp.WorkspaceRequest{Step: "s1", Fence: 1, Task: "KIN-9",
 		Repository: "acme/api", Base: "dev", Token: sessiondomain.NewSecret(""),
-		Settings: func(r sessiondomain.RepoRules) { rules = r }})
+		Settings: func(r sessiondomain.RepoRules) { rules = r }, GitDir: func(d string) { gitDir = d }})
 	if err != nil || prep.Branch != "feature/KIN-9--s1" || len(prep.Instructions) != 2 || prep.Instructions[1].Path != "AGENTS.md" {
 		t.Fatalf("%+v %v", prep, err)
 	}
 	if !slices.Equal(rules.Claude.Deny, []string{"Bash(rm:*)"}) {
 		t.Fatalf("repository rules %+v", rules)
+	}
+	// KIN-488: the worktree's administrative directory, the one its .git file names, reaches the executor.
+	gitfile, _ := os.ReadFile(filepath.Join(dir, ".git"))
+	if !filepath.IsAbs(gitDir) || strings.TrimSpace(string(gitfile)) != "gitdir: "+gitDir {
+		t.Fatalf("git dir %q, .git %q", gitDir, gitfile)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -31,9 +31,13 @@
   --success: #28734d; /* 5.3 / 5.7 / 5.0:1 */
   --info: #255a91; /* 6.6 / 7.1 / 6.2:1 */
   /* KIN-269: the scales. A sheet names a token, never a number (stylelint.config.mjs). */
+  /* KIN-470 (KIN-431): the radius follows the size of the element; Material's shape scale and Apple's concentric corners
+     are the sources (.claude/rules/ux.md). A corner inside another is the outer radius less the gap between them. */
+  --radius-xs: 4px; /* the smallest: checkbox, chip */
   --radius-sm: 6px; /* inside a control: menu items, tooltips, inline code */
-  --radius: 10px; /* controls */
-  --radius-lg: 16px; /* cards */
+  --radius: 10px; /* controls (the medium tier) */
+  --radius-lg: 16px; /* cards, popovers, messages */
+  --radius-xl: 24px; /* the largest: dialogs and sheets */
   --radius-full: 999px; /* pills, dots, avatars */
   --space-4: 4px;
   --space-8: 8px;
@@ -212,6 +216,11 @@
   :root:not([data-tg]) [data-density="compact"],
   :root:not([data-tg])[data-density="compact"] {
     --control-h: 32px;
+    --radius-xs: 3px;
+    --radius-sm: 5px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 18px;
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);
     --stack-gap: var(--space-8);

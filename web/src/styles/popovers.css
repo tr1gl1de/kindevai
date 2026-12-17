@@ -52,7 +52,7 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  /* A large surface: the large radius (owner 16.12, KIN-432); KIN-431 swaps in the size tiers. */
+  /* A large surface: the large tier (KIN-470). */
   border-radius: var(--radius-lg);
 }
 
@@ -66,7 +66,7 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm); /* a small control: the small radius; KIN-431 swaps in the size tiers */
+  border-radius: var(--radius-sm); /* a small control: the small tier (KIN-470) */
 }
 
 /* One of many, found by typing (KIN-434, web/src/ui/Combobox.tsx). The field looks like the other fields; the panel is

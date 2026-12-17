@@ -6,7 +6,7 @@
   margin: auto;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-lg); /* a large surface: the large radius (owner 16.12, KIN-432); KIN-431 brings size tiers */
+  border-radius: var(--radius-xl); /* the largest surface: the largest tier (KIN-470) */
   background: var(--bg);
   color: var(--text);
   overflow: hidden auto;
@@ -134,7 +134,7 @@
     max-width: 100%;
     max-height: calc(100dvh - var(--space-48) - var(--safe-top));
     margin-bottom: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     animation-name: sheet-in;
   }
   .dialog[data-leaving] {

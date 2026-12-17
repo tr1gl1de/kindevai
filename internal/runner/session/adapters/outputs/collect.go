@@ -63,6 +63,12 @@ func Collect(ctx context.Context, src, dst string, lim domain.OutputLimits) (dom
 		return c, fmt.Errorf("opening the outbox: %w", err)
 	}
 	defer func() { _ = root.Close() }()
+	// KIN-478: not an artifact, read by the runner; looked up by name, so a crowded outbox cannot hide it.
+	switch why := collectTrackerActions(root, out); why {
+	case "", trackerAbsent:
+	default:
+		c.Skip(domain.TrackerActionsFile, why)
+	}
 	names, over, err := readNames(root, lim.Entries)
 	if err != nil {
 		return c, fmt.Errorf("reading the outbox: %w", err)
@@ -74,6 +80,9 @@ func Collect(ctx context.Context, src, dst string, lim domain.OutputLimits) (dom
 	for _, name := range names {
 		if err := ctx.Err(); err != nil {
 			return c, err
+		}
+		if name == domain.TrackerActionsFile { // collected above
+			continue
 		}
 		if !domain.ValidOutputName(name) {
 			c.Skip(name, domain.SkipName)

@@ -579,7 +579,21 @@ describe("project risk policy", () => {
     http.get("/api/integrations/youtrack", () => json({ configured: false })),
   ];
 
-  it("lets the Owner edit the rules", async () => {
+  it("says in plain words what each category needs, with the with-review note", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      ...projectHandlers,
+      http.get("/api/projects/p1/risk-policy", () => json(policy)),
+    );
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    expect(await within(section).findByText("Changes in “Sign-in and security” need your extra approval at risk L3 or higher.")).toBeInTheDocument();
+    expect(within(section).getByText("Changes in “Paths” need your extra approval at risk L2 or higher.")).toBeInTheDocument();
+    expect(within(section).getByText(/With review always asks/i)).toBeInTheDocument();
+    expect(within(section).queryByText("**/auth/**")).not.toBeInTheDocument();
+  });
+
+  it("lets the Owner change only the risk; the stored patterns go back unchanged", async () => {
     let body: unknown;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -587,31 +601,24 @@ describe("project risk policy", () => {
       http.get("/api/projects/p1/risk-policy", () => json(policy)),
       http.put("/api/projects/p1/risk-policy", async ({ request }) => {
         body = await request.json();
-        const b = body as { rules: RiskPolicy["rules"] };
-        if (b.rules[0]!.patterns.includes("../x")) return json({ error: "validation", message: "pattern_format", field: "rules[0].patterns" }, 422);
-        return json({ custom: true, rules: b.rules });
+        return json({ custom: true, rules: (body as { rules: RiskPolicy["rules"] }).rules });
       }),
     );
     await renderApp("/projects/p1/risk-policy");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
-    expect(within(section).getByText("**/auth/**")).toBeInTheDocument(); // what is set is read without opening the form
-    await user.click(within(section).getByRole("button", { name: "Change the rules" }));
+    await user.click(await within(section).findByRole("button", { name: "Change the rules" }));
     const dialog = screen.getByRole("dialog", { name: "Risk policy" });
-    const paths = within(dialog).getByLabelText("Paths: patterns");
-    await user.clear(paths);
-    await user.type(paths, "billing/**{enter}../x");
-    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
-    expect(await within(dialog).findByText(/relative path pattern/i)).toBeInTheDocument();
-    expect(paths).toHaveAttribute("aria-invalid", "true");
-
-    await user.clear(paths);
-    await fill(user, paths, "billing/**");
-    await user.selectOptions(within(dialog).getByLabelText("Paths: minimum risk"), "L3");
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // no free-form rule editor
+    const select = within(dialog).getByLabelText("Paths: minimum risk");
+    select.focus();
+    await user.keyboard("{ArrowDown}");
+    await user.selectOptions(select, "L3");
     await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
     await expectStatus("Risk policy saved.");
-    expect((body as { rules: RiskPolicy["rules"] }).rules[0]).toEqual({ category: "paths", risk: "L3", patterns: ["billing/**"] });
+    const rules = (body as { rules: RiskPolicy["rules"] }).rules;
+    expect(rules[0]).toEqual({ category: "paths", risk: "L3", patterns: [".github/workflows/**"] });
+    expect(rules.slice(1)).toEqual(policy.rules.slice(1));
   });
 
   it("is read-only for a project admin", async () => {
@@ -623,7 +630,8 @@ describe("project risk policy", () => {
     );
     const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
+    expect(await within(section).findByText(/Changes in “Paths”/)).toBeInTheDocument();
+    expect(within(section).getByText("Only the Owner can change the policy.")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Change the rules" })).not.toBeInTheDocument();
     await expectAccessible(container);
   });

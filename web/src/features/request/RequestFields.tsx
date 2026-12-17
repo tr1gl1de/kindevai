@@ -7,7 +7,7 @@ import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { LimitGauge } from "../../ui/LimitGauge";
-import { MarkdownView } from "../artifacts/markdown";
+import { Markdown } from "../../ui/Markdown";
 import { limitBytes } from "../planDiscussion/Attachments";
 import { RepositoryField } from "../tasks/RepositoryField";
 import { fileError, pastedFiles } from "./files";
@@ -123,7 +123,7 @@ function What({ form: { values, set, errors, register }, fixed }: { form: Reques
       {shown ? (
         <section className="request-preview" aria-label={t("request.text")}>
           <p className="request-label">{t("request.text")}</p>
-          {values.text.trim() ? <MarkdownView text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
+          {values.text.trim() ? <Markdown breaks text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
         </section>
       ) : (
         <TextAreaField

@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import { boundMarkdown } from "./markdownLimits";
 import { CodeBlock } from "./CodeBlock";
 import { ExternalLink } from "./ExternalLink";
 
@@ -100,6 +102,7 @@ const INLINE: Components = {
 };
 
 const PLUGINS = [remarkGfm];
+const PLUGINS_BREAKS = [remarkGfm, remarkBreaks];
 
 /**
  * A one-line text that begins like a list ("1. Add X", "2) Then", "- note") is a title, not a list: its marker is
@@ -111,12 +114,18 @@ export const escapeListStart = (text: string) =>
 /**
  * Untrusted Markdown in the brand's type (styles/markdown.css). `inline`: a one-line text (a step's title, an item of a
  * list) keeps its emphasis, code and links but no blocks. `fold`: fenced blocks of these languages are folded under the
- * given label (the plan's JSON in a chat answer: no raw JSON in the owner's view).
+ * given label (the plan's JSON in a chat answer: no raw JSON in the owner's view). `breaks`: a single newline is a line
+ * break (cards, comments, requests: texts people type), as the retired parser did.
  */
-export function Markdown({ text, inline, fold }: { text: string; inline?: boolean; fold?: Record<string, string> }) {
+export function Markdown({ text, inline, fold, breaks }: { text: string; inline?: boolean; fold?: Record<string, string>; breaks?: boolean }) {
+  // Over the budgets the text is shown as it is (KIN-410); inline texts (a title) keep their line on one line.
+  const bounded = boundMarkdown(inline ? escapeListStart(text) : text);
+  if (bounded === undefined) {
+    return inline ? <span className="md md-inline">{text}</span> : <pre className="md md-plain">{text}</pre>;
+  }
   const body = (
-    <ReactMarkdown remarkPlugins={PLUGINS} urlTransform={safeUrl} components={inline ? INLINE : blockComponents(fold)}>
-      {inline ? escapeListStart(text) : text}
+    <ReactMarkdown remarkPlugins={breaks ? PLUGINS_BREAKS : PLUGINS} urlTransform={safeUrl} components={inline ? INLINE : blockComponents(fold)}>
+      {bounded}
     </ReactMarkdown>
   );
   return inline ? <span className="md md-inline">{body}</span> : <div className="md">{body}</div>;

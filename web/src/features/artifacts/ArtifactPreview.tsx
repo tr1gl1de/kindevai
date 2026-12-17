@@ -11,7 +11,7 @@ import { parseCsv } from "./csv";
 import { DeleteArtifactButton } from "./DeleteArtifact";
 import { DownloadLink, kindName, ShareButton } from "./FileCard";
 import { KindIcon, previewKind } from "./kinds";
-import { MarkdownView } from "./markdown";
+import { Markdown } from "../../ui/Markdown";
 import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -130,7 +130,7 @@ function Loaded({ taskId, a, kind }: { taskId: string; a: Artifact; kind: "markd
   if (load.state === "image") return <img src={load.url} alt={a.name} className="artifact-image" />;
   const cut = a.size > TEXT_PREVIEW_BYTES && <p className="muted small">{t("artifacts.truncated")}</p>;
   let view: ReactNode;
-  if (kind === "markdown") view = <MarkdownView text={load.text} />;
+  if (kind === "markdown") view = <Markdown text={load.text} />;
   else if (kind === "csv") view = <CsvTable text={load.text} cut={a.size > TEXT_PREVIEW_BYTES} />;
   else {
     view = (

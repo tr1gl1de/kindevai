@@ -78,7 +78,12 @@ func TestAutonomyMatrix(t *testing.T) {
 		pending      []domain.Scope // asked when the plan is accepted
 		recorded     []domain.AutoAction
 	}{
-		{name: "ask L1", risk: domain.RiskL1, start: StartAllowed, merge: MergeByRiskPolicy},
+		// KIN-508: the risk policy never merges where the Owner chose review (Merge off, also the unsaved default).
+		{name: "ask L0", risk: domain.RiskL0, start: StartAllowed, merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "ask L1", risk: domain.RiskL1, start: StartAllowed, merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "dev L1", set: dev, risk: domain.RiskL1, start: StartAllowed, merge: MergeByRiskPolicy},
+		{name: "start only L1", set: domain.Autonomy{Start: true}, risk: domain.RiskL1, start: StartAllowed, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "ask L2", risk: domain.RiskL2, start: StartNeedsApproval, merge: no,
 			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
 		{name: "ask L3", risk: domain.RiskL3, start: StartNeedsApproval, merge: no,
@@ -94,7 +99,9 @@ func TestAutonomyMatrix(t *testing.T) {
 			merge: MergeByAutonomy, pending: []domain.Scope{domain.ScopeExecute}},
 		{name: "require CI alone L2", set: domain.Autonomy{RequireCI: true}, risk: domain.RiskL2, start: StartNeedsApproval,
 			merge: no, pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
-		{name: "paused L1", paused: true, risk: domain.RiskL1, start: StartPaused, merge: no, heldByPause: true},
+		{name: "paused L1", paused: true, risk: domain.RiskL1, start: StartPaused, merge: no,
+			pending: []domain.Scope{domain.ScopeIntegrateDev}},
+		{name: "paused dev L1", set: dev, paused: true, risk: domain.RiskL1, start: StartPaused, merge: no, heldByPause: true},
 		{name: "paused dev L2", set: dev, paused: true, risk: domain.RiskL2, start: StartPaused, merge: no, heldByPause: true},
 		{name: "paused ask L2", paused: true, risk: domain.RiskL2, start: StartNeedsApproval, merge: no,
 			pending: []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}},
@@ -505,14 +512,17 @@ func TestRequireCIOfOneRepositoryHoldsForThePlan(t *testing.T) {
 	}
 }
 
-// KIN-436, owner's intent: "if there are no CI checks, the agent merges by itself". A project that never saved an
-// autonomy setting merges an L0 plan by the risk policy, and a repository without CI no longer holds it.
-func TestL0MergeWithoutSavedSettingMergesWithoutCI(t *testing.T) {
+// KIN-436 and KIN-508: a repository without CI no longer holds a merge, but a project that never saved an autonomy
+// setting still asks the Owner for the merge of an L0 plan (review is the default); with Merge on the policy merges.
+func TestL0MergeWithoutSavedSettingAsksTheOwnerButNeedsNoCI(t *testing.T) {
 	t.Parallel()
 	e := newAutoEnv()
 	e.submit(t, 1, snapshot(domain.RiskL0, "README.md"))
-	if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+	if g := e.merge(t); g.Basis != "" || g.Paused {
 		t.Fatalf("merge %+v", g)
+	}
+	if p := e.pending(t); len(p) != 1 || p[0].Scope != domain.ScopeIntegrateDev {
+		t.Fatalf("pending %+v", p)
 	}
 	by, ok, err := e.svc.MayMergeWithoutCI(t.Context(), "t1", "api")
 	if err != nil || !ok || by.By != "" {
@@ -674,5 +684,104 @@ func TestTurningTheBypassOffRevokesItsAttempts(t *testing.T) {
 	}
 	if !slices.Equal(e.wf.revoked, []string{"p1", "p1", "p1"}) {
 		t.Fatalf("pause and ask me: %v", e.wf.revoked)
+	}
+}
+
+// Acceptance (KIN-508): L0/L1 follow the Owner's review choice; Merge on lets the risk policy merge them.
+func TestAuthorizeMerge_ReviewSettingAsksOwnerForL0AndL1(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1} {
+		t.Run(string(risk), func(t *testing.T) {
+			t.Parallel()
+			e := newAutoEnv()
+			e.set(t, domain.Autonomy{Start: true})
+			e.submit(t, 1, snapshot(risk, "docs"))
+			if g := e.merge(t); g.Basis != "" || g.Paused {
+				t.Fatalf("merge %+v", g)
+			}
+			if p := e.pending(t); len(p) != 1 || p[0].Scope != domain.ScopeIntegrateDev {
+				t.Fatalf("pending %+v", p)
+			}
+		})
+	}
+}
+
+func TestAuthorizeMerge_MergeTrue_L0L1Merges(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1} {
+		t.Run(string(risk), func(t *testing.T) {
+			t.Parallel()
+			e := newAutoEnv()
+			e.set(t, dev)
+			e.submit(t, 1, snapshot(risk, "docs"))
+			if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+				t.Fatalf("merge %+v", g)
+			}
+			if p := e.pending(t); len(p) != 0 {
+				t.Fatalf("pending %+v", p)
+			}
+		})
+	}
+}
+
+func TestAuthorizeMerge_MergeTrue_L2L3Unchanged(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL2, domain.RiskL3} {
+		t.Run(string(risk), func(t *testing.T) {
+			t.Parallel()
+			e := newAutoEnv()
+			e.set(t, dev)
+			e.submit(t, 1, snapshot(risk, "docs"))
+			if g := e.merge(t); g.Basis != MergeByAutonomy {
+				t.Fatalf("merge %+v", g)
+			}
+		})
+	}
+}
+
+func TestAuthorizeMerge_PauseAndAskMeStillHold(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	if _, err := e.svc.SetPause(t.Context(), owner, "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	if g := e.merge(t); g.Basis != "" || !g.Paused {
+		t.Fatalf("paused: %+v", g)
+	}
+	e2 := newAutoEnv()
+	e2.set(t, dev)
+	e2.store.asks["t1"] = &domain.Hold{By: "owner", At: t0}
+	e2.submit(t, 1, snapshot(domain.RiskL0, "docs"))
+	if g := e2.merge(t); g.Basis != "" || g.Paused {
+		t.Fatalf("ask me: %+v", g)
+	}
+}
+
+// KIN-508: a policy grant made while Merge was on does not outlive the switch; with Merge off the Owner is asked.
+func TestAuthorizeMerge_PolicyGrantDoesNotSurviveMergeSwitchedOff(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1} {
+		t.Run(string(risk), func(t *testing.T) {
+			t.Parallel()
+			e := newAutoEnv()
+			e.set(t, dev)
+			e.submit(t, 1, snapshot(risk, "docs"))
+			if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+				t.Fatalf("Merge on: %+v", g)
+			}
+			all, _ := e.repo.ForTask(t.Context(), "t1")
+			if g := find(t, all, domain.ScopeIntegrateDev); g.Approver != domain.PolicyApprover {
+				t.Fatalf("no policy grant: %+v", g)
+			}
+			e.set(t, domain.Autonomy{Start: true})
+			if g := e.merge(t); g.Basis != "" || g.Paused {
+				t.Fatalf("Merge off: %+v", g)
+			}
+			if p := e.pending(t); len(p) != 1 || p[0].Scope != domain.ScopeIntegrateDev {
+				t.Fatalf("pending %+v", p)
+			}
+		})
 	}
 }

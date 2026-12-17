@@ -583,6 +583,7 @@ func (e *acceptanceEnv) completed(t *testing.T, taskID string) {
 func TestAcceptanceL0IssueIsMergedIntoDev(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 2)
+	e.autonomy(t, approvals.Autonomy{Merge: true}) // KIN-508: the risk policy merges only where Merge is on
 	task := e.issueTask(t, workflow.RiskL0)
 	if task.State != workflow.TaskReady {
 		t.Fatalf("L0 plan: %s", task.State)
@@ -679,6 +680,7 @@ func TestAcceptanceDevMovedBeforeTheMergeBlocksTheTask(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newAcceptanceEnv(t, 0)
+			e.autonomy(t, approvals.Autonomy{Merge: true}) // KIN-508
 			task := e.issueTask(t, workflow.RiskL0)
 			e.implementAndPublish(t, task.ID)
 			e.gh.set(func(f *acceptGitHub) {

@@ -166,9 +166,22 @@ func TestPlanAcceptedRequestsApprovalsByRisk(t *testing.T) {
 			t.Fatal("L2 integrate_dev must wait for the Owner")
 		}
 	})
-	t.Run("L1", func(t *testing.T) {
+	t.Run("L1 asks the Owner without a Merge setting (KIN-508)", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv()
+		e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+		p := e.pending(t)
+		if len(p) != 1 || p[0].Scope != domain.ScopeIntegrateDev {
+			t.Fatalf("L1 pending = %+v", p)
+		}
+		if g, _ := e.svc.AuthorizeMerge(t.Context(), "t1"); g.Basis != "" {
+			t.Fatal("L1 must wait for the Owner when the project reviews merges")
+		}
+	})
+	t.Run("L1", func(t *testing.T) {
+		t.Parallel()
+		e := newAutoEnv()
+		e.set(t, dev)
 		e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 		if p := e.pending(t); len(p) != 0 {
 			t.Fatalf("L1 pending = %+v", p)
@@ -628,7 +641,8 @@ func TestVerifyingWithAPendingMergeApprovalNotifiesTheOwner(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0], in.ID) || !strings.Contains(sent[0], `"scope":"integrate_dev"`) {
 		t.Fatalf("notifications %v", sent)
 	}
-	l1 := newEnv()
+	l1 := newAutoEnv() // Merge on: the risk policy merges L1, nobody is asked
+	l1.set(t, dev)
 	l1.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 	if err := l1.svc.TaskVerifying(t.Context(), "t1", 1); err != nil || len(l1.outbox.msgs) != 0 {
 		t.Fatalf("L1: %v %+v", err, l1.outbox.msgs)

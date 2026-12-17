@@ -47,7 +47,8 @@ func TestAMembersTaskAsksTheOwnerUnlessPermitted(t *testing.T) {
 		{"ask L3", domain.Autonomy{}, false, domain.RiskL3, StartNeedsApproval, "", both},
 		{"full L1", all, false, domain.RiskL1, StartNeedsApproval, "", both},
 		{"full L3", all, false, domain.RiskL3, StartNeedsApproval, "", both},
-		{"permit, ask L1", domain.Autonomy{}, true, domain.RiskL1, StartAllowed, MergeByAutonomy, nil},
+		{"permit, ask L1", domain.Autonomy{}, true, domain.RiskL1, StartAllowed, "", []domain.Scope{domain.ScopeIntegrateDev}},
+		{"permit, dev L1", dev, true, domain.RiskL1, StartAllowed, MergeByAutonomy, nil},
 		{"permit, ask L2", domain.Autonomy{}, true, domain.RiskL2, StartNeedsApproval, "", both},
 		{"permit, full L3", all, true, domain.RiskL3, StartAllowed, MergeByAutonomy, nil},
 	} {

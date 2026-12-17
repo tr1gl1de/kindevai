@@ -405,10 +405,11 @@ export const shots: Shot[] = [
     screen: { path: () => "/approvals" },
     act: async (page, t) => {
       await page.getByRole("link", { name: `(${t("approvals.scope_execute")}: Encrypt card fingerprints at rest)` }).click();
-      await page.getByRole("button", { name: start(visibleName(t("approvals.approve"))) }).waitFor();
+      // KIN-524: a start request is an old record now: the page says so and offers no buttons.
+      await page.getByRole("note").filter({ hasText: t("approvals.legacyStart") }).waitFor();
     },
     crop: (page, t) => page.getByRole("region", { name: start(visibleName(t("approvals.subject_plan"))) }),
-    marks: [button("approvals.approve"), button("approvals.ask"), at("approvals.rejectShort", (s, t) => s.getByRole("button", { name: start(t("approvals.rejectShort")) }))],
+    marks: [at("approvals.legacyStart", (s, t) => s.getByRole("note").filter({ hasText: t("approvals.legacyStart") }))],
   },
   {
     key: "task-done",

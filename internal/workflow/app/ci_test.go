@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -431,6 +432,9 @@ func TestExhaustedCIFixBudgetBlocksTheTask(t *testing.T) {
 	e.ci.set("h1", CIStatus{State: domain.CIFailed, Detail: "lint (failure)"})
 	for i := range domain.MaxCIFixRounds {
 		e.ciEvent(t, a, "red"+string(rune('a'+i)))
+		if d := e.audit.last(KindCIFixStarted).Details; d["round"] != strconv.Itoa(i+1) {
+			t.Fatalf("round %d recorded as %v", i+1, d)
+		}
 		for _, answer := range []string{`{"summary":"again"}`, approve} {
 			e.schedule(t)
 			e.disp.takeAssigned()

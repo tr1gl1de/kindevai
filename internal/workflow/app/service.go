@@ -474,6 +474,58 @@ func (s *Service) Execution(ctx context.Context, id string) (domain.Execution, e
 	return s.Repo.Execution(ctx, id)
 }
 
+// ChangedFiles is what the agents really changed for the plan revision of a task: per repository the union of the
+// files every attempt of the revision's steps reported (KIN-514). Truncated: a report listed fewer files than it
+// counted, so the list is incomplete.
+type ChangedFiles struct {
+	Repository string
+	Files      []string
+	Truncated  bool
+	Head       string // the head commit of the step's latest attempt that reported one
+}
+
+// TaskChangedFiles returns the changed files of the latest execution when it runs plan revision revision; nothing
+// before the task has an execution of that revision. Besides the steps it lists the head of every pull request
+// artifact of the execution (an entry without files): a conflict-resolution, CI-fix or publish commit moves the
+// head the merge would take, so the Owner's approval must notice it (KIN-514).
+func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error) {
+	e, err := s.Repo.LatestExecution(ctx, taskID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && e.PlanRevision != revision {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []ChangedFiles
+	for _, st := range e.Steps {
+		cf := ChangedFiles{Repository: st.Repository}
+		for _, a := range st.Attempts {
+			cf.Files = append(cf.Files, a.Files...)
+			cf.Truncated = cf.Truncated || a.FilesTotal > len(a.Files)
+			if a.HeadSHA != "" {
+				cf.Head = a.HeadSHA
+			}
+		}
+		slices.Sort(cf.Files)
+		cf.Files = slices.Compact(cf.Files)
+		if len(cf.Files) > 0 || cf.Truncated || cf.Head != "" {
+			out = append(out, cf)
+		}
+	}
+	if s.ChangeSets != nil {
+		arts, err := s.ChangeSets.TaskArtifacts(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range arts {
+			if a.ExecutionID == e.ID && a.HeadSHA != "" {
+				out = append(out, ChangedFiles{Repository: a.Repository, Head: a.HeadSHA})
+			}
+		}
+	}
+	return out, nil
+}
+
 // updateTask loads the task, applies fn and saves it in one transaction.
 func (s *Service) updateTask(ctx context.Context, id string, fn func(ctx context.Context, t *domain.Task, now time.Time) error) (domain.Task, error) {
 	var t domain.Task

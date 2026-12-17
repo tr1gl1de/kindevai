@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 // Git pinned to the worktree's administrative directory (KIN-488), the third layer of Claude's git outside the bypass
@@ -158,23 +159,42 @@ func lookPathIn(path, name, skip string) string {
 }
 
 // writeFileAtomic writes b to p through a temporary file in the same directory.
+//
+// The file is executed right after (the pinned git, the ssh wrapper). A process forked by another goroutine while the
+// write descriptor is open inherits it until its own exec, and executing the file meanwhile fails with ETXTBSY
+// ("text file busy", golang/go#22315). Holding the fork lock for reading from create to close keeps every fork out of
+// that window, so no child ever holds the descriptor.
 func writeFileAtomic(p string, b []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")
+	name, err := writeTemp(filepath.Dir(p), b, perm)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = os.Remove(name) }() //nolint:gosec // our own temp file in the target directory
+	return os.Rename(name, p)              //nolint:gosec // our own temp file, the caller's target
+}
+
+func writeTemp(dir string, b []byte, perm os.FileMode) (string, error) {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return "", err
+	}
 	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }()
-	if _, err := tmp.Write(b); err != nil {
+	fail := func(err error) (string, error) {
 		_ = tmp.Close()
-		return err
+		_ = os.Remove(name)
+		return "", err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		return fail(err)
 	}
 	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
+		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		_ = os.Remove(name)
+		return "", err
 	}
-	return os.Rename(name, p)
+	return name, nil
 }

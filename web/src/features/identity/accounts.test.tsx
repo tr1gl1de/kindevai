@@ -28,11 +28,8 @@ describe("forced password change", () => {
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
     await expectAccessible(container);
     await fill(user, screen.getByLabelText("Current (temporary) password"), "temp-pass-12345");
+    expect(screen.queryByLabelText(/repeat/i)).not.toBeInTheDocument();
     await fill(user, screen.getByLabelText("New password"), "carol's own phrase");
-    await fill(user, screen.getByLabelText("Repeat new password"), "carol's own phrase!");
-    await user.click(screen.getByRole("button", { name: "Save password" }));
-    expect(screen.getByLabelText("Repeat new password")).toHaveAccessibleDescription(/do not match/i);
-    await user.type(screen.getByLabelText("Repeat new password"), "{Backspace}");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Projects" })).toBeInTheDocument();
     expect(body).toEqual({ currentPassword: "temp-pass-12345", newPassword: "carol's own phrase" });
@@ -47,7 +44,6 @@ describe("forced password change", () => {
     const user = userEvent.setup();
     await fill(user, await screen.findByLabelText("Current (temporary) password"), "nope");
     await fill(user, screen.getByLabelText("New password"), "a brand new phrase");
-    await fill(user, screen.getByLabelText("Repeat new password"), "a brand new phrase");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     expect(await screen.findByLabelText("Current (temporary) password")).toHaveAccessibleDescription(/current password is wrong/i);
   });
@@ -141,7 +137,6 @@ describe("change password from the menu", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Security" })).toBeInTheDocument();
     await fill(user, screen.getByLabelText("Current password"), "correct horse battery");
     await fill(user, screen.getByLabelText("New password"), "an even better phrase");
-    await fill(user, screen.getByLabelText("Repeat new password"), "an even better phrase");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     await expectStatus("Password changed. Other sessions were signed out.");
   });
@@ -191,7 +186,6 @@ describe("first password of a passwordless account (KIN-170)", () => {
     expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
     await expectAccessible(container);
     await fill(user, screen.getByLabelText("New password"), "my first real phrase");
-    await fill(user, screen.getByLabelText("Repeat new password"), "my first real phrase");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
     expect(dialog).toHaveAccessibleDescription(/Setting a password for your account/);
@@ -213,7 +207,6 @@ describe("first password of a passwordless account (KIN-170)", () => {
     const user = userEvent.setup();
     expect(await screen.findByRole("heading", { level: 2, name: "Задать пароль" })).toBeInTheDocument();
     await fill(user, screen.getByLabelText("Новый пароль"), "мой первый пароль");
-    await fill(user, screen.getByLabelText("Повторите новый пароль"), "мой первый пароль");
     await user.click(screen.getByRole("button", { name: "Сохранить пароль" }));
     // KIN-442: no way to confirm, so no prompt: the form says what to do.
     expect(await screen.findByRole("alert")).toHaveTextContent(/Привяжите Telegram/);
@@ -232,7 +225,6 @@ describe("first password of a passwordless account (KIN-170)", () => {
     await renderApp("/account/password");
     const user = userEvent.setup();
     await fill(user, await screen.findByLabelText("New password"), "my first real phrase");
-    await fill(user, screen.getByLabelText("Repeat new password"), "my first real phrase");
     await user.click(screen.getByRole("button", { name: "Save password" }));
     expect(await screen.findByText(/already has a password/)).toBeInTheDocument();
     expect(await screen.findByLabelText("Current password")).toBeInTheDocument();

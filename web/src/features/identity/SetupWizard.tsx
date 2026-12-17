@@ -15,7 +15,7 @@ import { keys, useCompleteSetup, useLogin } from "./api";
 import { newPassword } from "./accountPassword";
 import { AuthLayout } from "./AuthLayout";
 
-const fields = ["token", "login", "password", "passwordRepeat", "platformName"] as const;
+const fields = ["token", "login", "password", "platformName"] as const;
 type F = (typeof fields)[number];
 
 const loginRe = /^[a-z0-9][a-z0-9._-]{2,63}$/;
@@ -28,7 +28,7 @@ export function SetupWizard() {
   const login = useLogin();
   const notify = useNotify();
   const { errors, show, clear, register } = useFieldErrors(fields);
-  const [values, setValues] = useState<Record<F, string>>({ token: "", login: "", password: "", passwordRepeat: "", platformName: "" });
+  const [values, setValues] = useState<Record<F, string>>({ token: "", login: "", password: "", platformName: "" });
   // Announced once per submit (role="alert"); field details live in each field's description.
   const [formError, setFormError] = useState<string>();
   const fieldErrors = (e: FieldErrors<F>) => {
@@ -51,7 +51,6 @@ export function SetupWizard() {
     if (pwLen < 12) e.password = t("validation.password_too_short");
     else if (pwLen > 256) e.password = t("validation.password_too_long");
     else if (values.password.toLowerCase() === lg) e.password = t("validation.password_equals_login");
-    if (values.password !== values.passwordRepeat) e.passwordRepeat = t("validation.password_mismatch");
     const name = values.platformName.trim();
     if (!name || [...name].length > 80) e.platformName = t("validation.platform_name_format");
     return e;
@@ -144,16 +143,6 @@ export function SetupWizard() {
           {...newPassword}
           value={values.password}
           onChange={set("password")}
-        />
-        <PasswordField
-          ref={register("passwordRepeat")}
-          id="new-password-repeat"
-          name="new-password-repeat"
-          label={t("setup.passwordRepeat")}
-          error={errors.passwordRepeat}
-          {...newPassword}
-          value={values.passwordRepeat}
-          onChange={set("passwordRepeat")}
         />
         <TextField
           ref={register("platformName")}

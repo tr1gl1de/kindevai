@@ -95,10 +95,7 @@ describe("accept invitation page", () => {
 
     await fill(user, screen.getByLabelText("Login"), "taken");
     await fill(user, screen.getByLabelText("Password"), "dave's long password");
-    await fill(user, screen.getByLabelText("Repeat password"), "dave's long passwor");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(screen.getByLabelText("Repeat password")).toHaveAccessibleDescription(/do not match/i);
-    await user.type(screen.getByLabelText("Repeat password"), "d"); // completes the mismatched value in place
+    expect(screen.queryByLabelText(/repeat/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByLabelText("Login")).toHaveAccessibleDescription(/already taken/i);
     expect(screen.getByLabelText("Password")).toHaveValue("dave's long password"); // nothing typed is lost

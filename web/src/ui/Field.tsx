@@ -1,4 +1,6 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "./Button";
 import { Input, Select, TextArea } from "./Input";
 
 interface Common {
@@ -63,9 +65,39 @@ export const TextField: (p: Omit<InputProps, "type"> & { type?: TextType }) => R
  * The password of a Kindevai account, and nothing else (KIN-383). Its form names the account too. `id` and `name` stay
  * the same between visits, so that password managers recognise the field.
  */
-export const PasswordField = (p: Omit<InputProps, "type"> & { id: string; name: string; autoComplete: "current-password" | "new-password" }) => (
-  <AnyField {...p} type="password" />
-);
+export function PasswordField({ label, hint, error, keepHint, measure, id, ref, ...input }: Omit<InputProps, "type"> & {
+  id: string;
+  name: string;
+  autoComplete: "current-password" | "new-password";
+}) {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(false);
+  const own = useRef<HTMLInputElement | null>(null);
+  // A rejected submit hides the password again (KIN-357): the next look at it is a deliberate one.
+  useEffect(() => {
+    const form = own.current?.form;
+    const hide = () => setShown(false);
+    form?.addEventListener("submit", hide);
+    return () => form?.removeEventListener("submit", hide);
+  }, []);
+  const attach = (el: HTMLInputElement | null) => {
+    own.current = el;
+    if (typeof ref === "function") ref(el);
+    else if (ref) ref.current = el;
+  };
+  return (
+    <Field {...{ label, hint, error, keepHint, measure, id }}>
+      {(c) => (
+        <div className="secret-input">
+          <Input {...c} {...input} ref={attach} type={shown ? "text" : "password"} />
+          <Button aria-pressed={shown} aria-controls={c.id} onClick={() => setShown(!shown)}>
+            {t(shown ? "ui.hidePassword" : "ui.showPassword")}
+          </Button>
+        </div>
+      )}
+    </Field>
+  );
+}
 
 /** Labelled select; its hint stays beside an error. */
 export function SelectField({ label, hint, error, measure, id, ...select }: Common & SelectHTMLAttributes<HTMLSelectElement> & { children: ReactNode; ref?: Ref<HTMLSelectElement> }) {

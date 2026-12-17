@@ -15,7 +15,11 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
-const evidence = "0123456789abcdef0123456789abcdef01234567"
+const (
+	evidence = "0123456789abcdef0123456789abcdef01234567" // "KIN-7: …", on dev
+	other8   = "89abcdef0123456789abcdef0123456789abcdef" // "KIN-8: …", on dev
+	unmerged = "fedcba9876543210fedcba9876543210fedcba98" // not on dev (yet)
+)
 
 type trackerStore struct {
 	mu     sync.Mutex
@@ -44,14 +48,14 @@ func (s *trackerStore) TrackerAction(_ context.Context, key string) (domain.Trac
 	return r, nil
 }
 
-func (s *trackerStore) MarkTrackerAction(_ context.Context, key string, st domain.TrackerActionStatus, reason string, _ time.Time) error {
+func (s *trackerStore) MarkTrackerAction(_ context.Context, key string, st domain.TrackerActionStatus, reason string, at time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.recs[key]
 	if !ok {
 		return domain.ErrNotFound
 	}
-	r.Status, r.Reason = st, reason
+	r.Status, r.Reason, r.UpdatedAt = st, reason, at
 	s.recs[key] = r
 	return nil
 }
@@ -61,11 +65,23 @@ func (s *trackerStore) CountTaskTrackerActions(_ context.Context, taskID string)
 	defer s.mu.Unlock()
 	n := 0
 	for _, r := range s.recs {
-		if r.TaskID == taskID && r.Status != domain.TrackerRejected {
+		if r.TaskID == taskID {
 			n++
 		}
 	}
 	return n, nil
+}
+
+func (s *trackerStore) WaitingTrackerActions(_ context.Context, before time.Time, limit int) ([]domain.TrackerActionRecord, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []domain.TrackerActionRecord
+	for _, r := range s.recs {
+		if r.Status == domain.TrackerPending && r.Reason == domain.AwaitingMerge && r.UpdatedAt.Before(before) && len(out) < limit {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (s *trackerStore) StateMap(_ context.Context, projectID string) (domain.StateMap, error) {
@@ -109,20 +125,25 @@ func (y *trackerIssues) BoardIssue(_ context.Context, _ string, _ domain.Secret,
 }
 
 type commits struct {
-	on    map[string]bool // "project|repo|sha"
-	err   error
-	asked []string
+	on       map[string]bool   // "project|repo|sha" on the integration branch
+	messages map[string]string // sha → message
+	err      error
+	asked    []string
 }
 
-func (c *commits) ContainsCommit(_ context.Context, projectID, fullName, sha string) (string, bool, error) {
+func (c *commits) CommitEvidence(_ context.Context, projectID, fullName, sha string, withMessage bool) (app.CommitEvidence, error) {
 	c.asked = append(c.asked, projectID+"|"+fullName+"|"+sha)
 	if c.err != nil {
-		return "", false, c.err
+		return app.CommitEvidence{}, c.err
 	}
 	if fullName != "acme/shop" {
-		return "", false, domain.ErrNotFound
+		return app.CommitEvidence{}, domain.ErrNotFound
 	}
-	return "dev", c.on[projectID+"|"+fullName+"|"+sha], nil
+	ev := app.CommitEvidence{Branch: "dev", OnBranch: c.on[projectID+"|"+fullName+"|"+sha]}
+	if withMessage {
+		ev.Message = c.messages[sha]
+	}
+	return ev, nil
 }
 
 type trackerWrites struct{ writes []string }
@@ -145,6 +166,24 @@ type trackerEnv struct {
 	writes  *trackerWrites
 	q       *queue
 	audit   *auditLog
+	clock   *clock
+}
+
+type clock struct {
+	mu sync.Mutex
+	at time.Time
+}
+
+func (c *clock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.at
+}
+
+func (c *clock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
 }
 
 func newTrackerEnv() trackerEnv {
@@ -158,18 +197,20 @@ func newTrackerEnv() trackerEnv {
 			"KIN-7": {ID: "KIN-7", Project: "KIN", State: "Develop", Updated: 1}, "KIN-8": {ID: "KIN-8", Project: "KIN", State: "Review", Updated: 1},
 			"KIN-9": {ID: "SHOP-3", Project: "SHOP", State: "Develop", Updated: 1}, // moved to another project
 		}},
-		commits: &commits{on: map[string]bool{"p1|acme/shop|" + evidence: true}},
-		writes:  &trackerWrites{},
-		q:       &queue{},
-		audit:   &auditLog{},
+		commits: &commits{on: map[string]bool{"p1|acme/shop|" + evidence: true, "p1|acme/shop|" + other8: true},
+			messages: map[string]string{evidence: "KIN-7: add the endpoint", other8: "KIN-8: fix the review findings\n\nKIN-9 too"}},
+		writes: &trackerWrites{},
+		q:      &queue{},
+		audit:  &auditLog{},
+		clock:  &clock{at: time.Unix(1700000000, 0)},
 	}
 	e.t = &app.TrackerActions{Connection: ytConn{bindings: map[string]string{"p1": "KIN", "p2": "SHOP"}}, Store: e.store,
 		Issues: e.issues, Commits: e.commits, Writer: e.writes, Outbox: e.q, Audit: e.audit, Tx: tx{},
-		Now: func() time.Time { return time.Unix(1700000000, 0) }}
+		Now: e.clock.now}
 	return e
 }
 
-var run1 = app.TrackerRun{TaskID: "t1", StepID: "s1", Fence: 3, RunnerID: "r1", ProjectID: "p1", Repository: "acme/shop"}
+var run1 = app.TrackerRun{TaskID: "t1", StepID: "s1", Fence: 3, RunnerID: "r1", ProjectID: "p1", Repository: "acme/shop", OwnIssue: "KIN-7"}
 
 func report(actions ...string) []byte {
 	return []byte(`{"version":1,"actions":[` + strings.Join(actions, ",") + `]}`)
@@ -260,13 +301,13 @@ func TestTrackerActionsAreIdempotent(t *testing.T) {
 // KIN-477 AC1+AC2: every check that fails rejects the action with its reason, audited; nothing is written.
 func TestTrackerActionsRejectWithReason(t *testing.T) {
 	t.Parallel()
-	other := strings.Repeat("f", 40)
 	cases := map[string]string{
-		`{"kind":"close","issue":"KIN-7","commit":"` + other + `"}`:                      "commit_not_on_branch",
+		`{"kind":"close","issue":"KIN-8","commit":"` + evidence + `"}`:                   "commit_not_referencing_issue",
+		`{"kind":"comment","issue":"KIN-8","text":"x"}`:                                  "commit_required",
 		`{"kind":"stage","issue":"KIN-7","stage":"Backlog","commit":"` + evidence + `"}`: "stage_not_allowed",
-		`{"kind":"stage","issue":"KIN-8","stage":"Develop","commit":"` + evidence + `"}`: "backward_refused",
+		`{"kind":"stage","issue":"KIN-8","stage":"Develop","commit":"` + other8 + `"}`:   "backward_refused",
 		`{"kind":"close","issue":"KIN-404","commit":"` + evidence + `"}`:                 "issue_not_found",
-		`{"kind":"comment","issue":"KIN-9","text":"x"}`:                                  "other_project",
+		`{"kind":"comment","issue":"KIN-9","text":"x","commit":"` + other8 + `"}`:        "other_project",
 		`{"kind":"comment","issue":"SHOP-1","text":"x"}`:                                 "other_project",
 		`{"kind":"comment","issue":"KIN-7","text":"x","assignee":"me"}`:                  "unknown_field",
 	}
@@ -347,36 +388,154 @@ func TestTrackerActionsCannotLeaveTheRunsProject(t *testing.T) {
 	}
 }
 
-// KIN-477 AC1: size and count bounds per report and per task; an unbound project takes no actions.
+// KIN-477 AC1 + review findings 2 and 7: size and count bounds per report and per task. A report of too many actions is
+// one record; rejections count toward the task's bound; past the bound one record says so and nothing more is stored or
+// audited, while an action stored before still reports its own state.
 func TestTrackerActionsBounds(t *testing.T) {
 	t.Parallel()
 	e := newTrackerEnv()
 	ctx := t.Context()
-	for i := range domain.MaxTaskTrackerActions / domain.MaxTrackerActions {
-		var items []string
-		for j := range domain.MaxTrackerActions {
-			items = append(items, fmt.Sprintf(`{"kind":"comment","issue":"KIN-7","text":"n%d-%d"}`, i, j))
-		}
-		if _, err := e.t.Submit(ctx, run1, report(items...)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, err := e.t.Submit(ctx, run1, report(`{"kind":"comment","issue":"KIN-7","text":"one more"}`))
-	if err != nil || out[0].Reason != "task_limit" {
-		t.Fatalf("over the task's limit = %+v %v", out, err)
-	}
 	big := report(`{"kind":"comment","issue":"KIN-7","text":"` + strings.Repeat("a", domain.MaxTrackerActionsBytes) + `"}`)
-	if out, err = e.t.Submit(ctx, run1, big); err != nil || out[0].Reason != "too_large" {
+	if out, err := e.t.Submit(ctx, run1, big); err != nil || out[0].Reason != "too_large" {
 		t.Fatalf("too large = %+v %v", out, err)
+	}
+	var many []string
+	for i := range domain.MaxTrackerActions + 1 {
+		many = append(many, fmt.Sprintf(`{"kind":"bogus","issue":"KIN-7","text":"n%d"}`, i))
+	}
+	if out, err := e.t.Submit(ctx, run1, report(many...)); err != nil || len(out) != 1 || out[0].Reason != "too_many" {
+		t.Fatalf("too many = %+v %v", out, err)
 	}
 	unbound := run1
 	unbound.ProjectID = "p9"
-	if out, err = e.t.Submit(ctx, unbound, report(`{"kind":"comment","issue":"KIN-7","text":"x"}`)); err != nil ||
+	if out, err := e.t.Submit(ctx, unbound, report(`{"kind":"comment","issue":"KIN-7","text":"x"}`)); err != nil ||
 		out[0].Reason != "not_bound" {
 		t.Fatalf("unbound = %+v %v", out, err)
 	}
+	first, err := e.t.Submit(ctx, run1, report(`{"kind":"comment","issue":"KIN-7","text":"kept"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; ; i++ { // rejected ones fill the bound too
+		var items []string
+		for j := range domain.MaxTrackerActions {
+			items = append(items, fmt.Sprintf(`{"kind":"comment","issue":"OTHER-%d","text":"n%d"}`, i*100+j+1, j))
+		}
+		out, err := e.t.Submit(ctx, run1, report(items...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out[len(out)-1].Reason == "task_limit" {
+			break
+		}
+		if i > domain.MaxTaskTrackerActions {
+			t.Fatal("no task limit")
+		}
+	}
+	if n, _ := e.store.CountTaskTrackerActions(ctx, "t1"); n != domain.MaxTaskTrackerActions+1 {
+		t.Fatalf("%d records, want the bound and one limit record", n)
+	}
+	audits := len(e.audit.kinds())
+	out, err := e.t.Submit(ctx, run1, report(`{"kind":"comment","issue":"KIN-7","text":"one more"}`,
+		`{"kind":"comment","issue":"KIN-7","text":"kept"}`))
+	if err != nil || out[0].Reason != "task_limit" || out[1].Status != domain.TrackerPending || out[1].Key != first[0].Key {
+		t.Fatalf("over the bound = %+v %v", out, err)
+	}
+	if n, _ := e.store.CountTaskTrackerActions(ctx, "t1"); n != domain.MaxTaskTrackerActions+1 || len(e.audit.kinds()) != audits {
+		t.Fatalf("stored or audited past the bound: %d records, %d audits (was %d)", n, len(e.audit.kinds()), audits)
+	}
 	if out, err = e.t.Submit(ctx, run1, nil); err != nil || out != nil {
 		t.Fatalf("no report = %+v %v", out, err)
+	}
+}
+
+// KIN-477 review finding 2: the same refusal again (a redelivered report, a later attempt) is neither stored nor audited
+// again; a duplicate within a report is not stored.
+func TestTrackerActionsSameRefusalOnce(t *testing.T) {
+	t.Parallel()
+	e := newTrackerEnv()
+	r := report(`{"kind":"comment","issue":"OTHER-1","text":"x"}`, `{"kind":"comment","issue":"OTHER-1","text":"x"}`)
+	for range 3 {
+		out, err := e.t.Submit(t.Context(), run1, r)
+		if err != nil || out[0].Reason != "other_project" || out[1].Reason != "duplicate" {
+			t.Fatalf("out = %+v %v", out, err)
+		}
+	}
+	if n, _ := e.store.CountTaskTrackerActions(t.Context(), "t1"); n != 1 || len(e.audit.kinds()) != 1 {
+		t.Fatalf("%d records, audit %v", n, e.audit.kinds())
+	}
+}
+
+// KIN-477 review finding 1: the task's own issue may be named with any evidence of the step's repository; another issue
+// of the project only with a commit whose message (as GitHub has it, never as the report says) names that issue.
+func TestTrackerActionsOtherIssueNeedsACommitNamingIt(t *testing.T) {
+	t.Parallel()
+	e := newTrackerEnv()
+	out, err := e.t.Submit(t.Context(), run1, report(
+		`{"kind":"close","issue":"KIN-8","commit":"`+other8+`","text":"verified: KIN-8 is done"}`,
+		`{"kind":"close","issue":"KIN-8","commit":"`+evidence+`","text":"KIN-8 says the text, not the commit"}`,
+		`{"kind":"comment","issue":"KIN-7","text":"own issue, no commit"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deliverAll(t)
+	got := []string{}
+	for i := range out {
+		r := outcome(t, e, out, i)
+		got = append(got, string(r.Status)+":"+r.Reason)
+	}
+	if !slices.Equal(got, []string{"applied:", "rejected:commit_not_referencing_issue", "applied:"}) {
+		t.Fatalf("outcomes = %v", got)
+	}
+}
+
+// KIN-477 review finding 4: an honest close citing the step's own commit before its pull request is merged waits; the
+// sweep checks it again and applies it once the commit is on the integration branch; one that never gets there is
+// rejected after MaxEvidenceWait.
+func TestTrackerActionsWaitForTheMerge(t *testing.T) {
+	t.Parallel()
+	e := newTrackerEnv()
+	ctx := t.Context()
+	e.commits.messages[unmerged] = "KIN-7: add it"
+	out, err := e.t.Submit(ctx, run1, report(`{"kind":"close","issue":"KIN-7","commit":"`+unmerged+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deliverAll(t)
+	if r := outcome(t, e, out, 0); r.Status != domain.TrackerPending || r.Reason != domain.AwaitingMerge || len(e.writes.writes) != 0 {
+		t.Fatalf("before the merge = %+v, writes %q", r, e.writes.writes)
+	}
+	if n, err := e.t.Recheck(ctx); err != nil || n != 0 {
+		t.Fatalf("recheck too early = %d %v", n, err)
+	}
+	e.clock.add(domain.TrackerRecheckEvery + time.Second)
+	e.commits.on["p1|acme/shop|"+unmerged] = true // merged
+	if n, err := e.t.Recheck(ctx); err != nil || n != 1 {
+		t.Fatalf("recheck = %d %v", n, err)
+	}
+	if err := e.t.HandleTrackerAction(ctx, deliveries(e.q, 1)[1]); err != nil {
+		t.Fatal(err)
+	}
+	if r := outcome(t, e, out, 0); r.Status != domain.TrackerApplied || len(e.writes.writes) != 2 {
+		t.Fatalf("after the merge = %+v, writes %q", r, e.writes.writes)
+	}
+
+	e2 := newTrackerEnv()
+	e2.commits.messages[unmerged] = "KIN-7: add it"
+	out, err = e2.t.Submit(ctx, run1, report(`{"kind":"close","issue":"KIN-7","commit":"`+unmerged+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e2.deliverAll(t)
+	e2.clock.add(domain.MaxEvidenceWait + time.Minute)
+	if n, err := e2.t.Recheck(ctx); err != nil || n != 1 {
+		t.Fatalf("recheck = %d %v", n, err)
+	}
+	if err := e2.t.HandleTrackerAction(ctx, deliveries(e2.q, 1)[1]); err != nil {
+		t.Fatal(err)
+	}
+	if r := outcome(t, e2, out, 0); r.Status != domain.TrackerRejected || r.Reason != "commit_not_on_branch" {
+		t.Fatalf("expired = %+v", r)
 	}
 }
 
@@ -424,7 +583,7 @@ func TestTrackerActionsRetryAndDead(t *testing.T) {
 func TestTrackerActionsUnchanged(t *testing.T) {
 	t.Parallel()
 	e := newTrackerEnv()
-	out, err := e.t.Submit(t.Context(), run1, report(`{"kind":"stage","issue":"KIN-8","stage":"review","commit":"`+evidence+`"}`))
+	out, err := e.t.Submit(t.Context(), run1, report(`{"kind":"stage","issue":"KIN-8","stage":"review","commit":"`+other8+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,9 +18,10 @@ import (
 
 // wireWriteBack turns on the YouTrack write-back (KIN-38): task changes of YouTrack issues become outbox writes
 // (comments, mapped states, Knowledge Base sections) delivered as the integration user, the documentation decisions
-// are stored, and the comments link to the task page on the first --public-url origin. Call it before msg.start.
+// are stored, and the comments link to the task page on the first --public-url origin. It returns the agents' tracker
+// actions (KIN-477), whose Recheck the caller runs periodically. Call it before msg.start.
 func wireWriteBack(wf *workflowapp.Service, inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule,
-	publicURL string) {
+	publicURL string) *integrationsapp.TrackerActions {
 	repo := integrationsdb.New(inst.DB)
 	s := &integrationsapp.IssueSync{Connection: integ.Service, Client: &youtrack.Client{}, Outbox: msg.Outbox, Store: repo,
 		Tx: db.Transactor{DB: inst.DB}, Now: time.Now}
@@ -29,7 +30,7 @@ func wireWriteBack(wf *workflowapp.Service, inst *bootstrap.Installation, msg *m
 	// KIN-108: a write whose message dies outside HandleWrite fails (code "dead") with its alert; a retry reopens it.
 	msg.Outbox.OnDead(integrationsapp.TopicYouTrackWrite, s.HandleDead)
 	msg.Outbox.OnRetry(integrationsapp.TopicYouTrackWrite, s.HandleRetried)
-	wireTrackerActions(wf, inst, msg, integ, s) // KIN-477: the agents' tracker actions go through this write-back
+	return wireTrackerActions(wf, inst, msg, integ, s) // KIN-477: the agents' tracker actions go through this write-back
 }
 
 // taskLinkBase is the first origin of --public-url ("" when none or malformed; main validates the flag).

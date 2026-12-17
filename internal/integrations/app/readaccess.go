@@ -136,21 +136,30 @@ func (s *GitHubService) ReadSource(ctx context.Context, projectID, fullName stri
 	return s.source(ctx, projectID, fullName, s.API.ReadToken)
 }
 
-// ContainsCommit implements app.CommitChecker (KIN-477): whether the integration branch of the project's repository
-// fullName contains sha, asked with a token that can read that one repository. domain.ErrNotFound for a repository that
-// is not registered in this project, domain.ErrNotInstalled when the App cannot read it. It does not depend on the
-// project's read-access switch: that one is about runners fetching other repositories.
-func (s *GitHubService) ContainsCommit(ctx context.Context, projectID, fullName, sha string) (string, bool, error) {
+// CommitEvidence implements app.CommitChecker (KIN-477): whether the integration branch of the project's repository
+// fullName contains sha and, when asked, the commit's message (bounded), read with a token that can read that one
+// repository. domain.ErrNotFound for a repository that is not registered in this project, domain.ErrNotInstalled when
+// the App cannot read it. It does not depend on the project's read-access switch: that one is about runners fetching
+// other repositories.
+func (s *GitHubService) CommitEvidence(ctx context.Context, projectID, fullName, sha string, withMessage bool) (CommitEvidence, error) {
 	src, err := s.source(ctx, projectID, fullName, s.API.ReadToken)
 	if err != nil {
-		return "", false, err
+		return CommitEvidence{}, err
 	}
 	if src.Token.IsZero() {
-		return src.Branch, false, domain.ErrNotInstalled
+		return CommitEvidence{}, domain.ErrNotInstalled
 	}
 	owner, name, _ := strings.Cut(fullName, "/")
-	ok, err := s.API.ContainsCommit(ctx, src.Token, owner, name, src.Branch, sha)
-	return src.Branch, ok, err
+	ev := CommitEvidence{Branch: src.Branch}
+	if withMessage {
+		msg, ok, err := s.API.CommitMessage(ctx, src.Token, owner, name, sha)
+		if err != nil || !ok {
+			return ev, err // unknown commit: not on any branch, no message
+		}
+		ev.Message = clip(msg, domain.MaxTrackerCommitMessage)
+	}
+	ev.OnBranch, err = s.API.ContainsCommit(ctx, src.Token, owner, name, src.Branch, sha)
+	return ev, err
 }
 
 // mintFunc mints an installation token restricted to one repository.

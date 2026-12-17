@@ -1120,6 +1120,7 @@ func (i StepInfo) PlanStep() (domain.PlanStep, bool) {
 // TrackerRun is the attempt tracker actions come from (KIN-477).
 type TrackerRun struct {
 	TaskID, StepID, RunnerID, ProjectID, Repository string
+	OwnIssue                                        string // the task's own YouTrack issue, "" for none
 	Fence                                           int64
 }
 

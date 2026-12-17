@@ -12,7 +12,7 @@ import (
 
 // This file implements app.TrackerActionStore (KIN-477).
 
-const trackerColumns = `key, task_id, step_id, fence, runner_id, project_id, repository, kind, position, issue_id, stage,
+const trackerColumns = `key, task_id, step_id, fence, runner_id, project_id, repository, own_issue, kind, position, issue_id, stage,
 	commit_sha, text, status, reason, created_at, updated_at`
 
 // SaveTrackerAction stores an action and reports whether it is new to be checked: a key that is pending or applied is
@@ -20,11 +20,11 @@ const trackerColumns = `key, task_id, step_id, fence, runner_id, project_id, rep
 func (r *Repository) SaveTrackerAction(ctx context.Context, rec domain.TrackerActionRecord) (bool, error) {
 	a := rec.Action
 	res, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO tracker_actions(`+trackerColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(key) DO UPDATE SET step_id = excluded.step_id, fence = excluded.fence, runner_id = excluded.runner_id,
 			position = excluded.position, status = excluded.status, reason = excluded.reason, updated_at = excluded.updated_at
 		WHERE tracker_actions.status = 'rejected'`,
-		rec.Key, rec.TaskID, rec.StepID, rec.Fence, rec.RunnerID, rec.ProjectID, rec.Repository, string(a.Kind), a.Index, a.Issue,
+		rec.Key, rec.TaskID, rec.StepID, rec.Fence, rec.RunnerID, rec.ProjectID, rec.Repository, rec.OwnIssue, string(a.Kind), a.Index, a.Issue,
 		a.Stage, a.Commit, a.Text, string(rec.Status), rec.Reason, ts(rec.CreatedAt), ts(rec.UpdatedAt))
 	if err != nil {
 		return false, fmt.Errorf("saving tracker action: %w", err)
@@ -52,10 +52,10 @@ func (r *Repository) MarkTrackerAction(ctx context.Context, key string, s domain
 	return affected(res, err, "saving tracker action")
 }
 
-// CountTaskTrackerActions counts the task's actions that were not rejected (the per-task bound).
+// CountTaskTrackerActions counts the task's stored actions, rejected ones included (the per-task bound).
 func (r *Repository) CountTaskTrackerActions(ctx context.Context, taskID string) (int, error) {
 	var n int
-	err := r.conn(ctx).QueryRowContext(ctx, `SELECT count(*) FROM tracker_actions WHERE task_id = ? AND status <> 'rejected'`,
+	err := r.conn(ctx).QueryRowContext(ctx, `SELECT count(*) FROM tracker_actions WHERE task_id = ?`,
 		taskID).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("counting tracker actions: %w", err)
@@ -63,10 +63,20 @@ func (r *Repository) CountTaskTrackerActions(ctx context.Context, taskID string)
 	return n, nil
 }
 
+// WaitingTrackerActions lists pending actions awaiting a merge that were last looked at before the time, oldest first.
+func (r *Repository) WaitingTrackerActions(ctx context.Context, before time.Time, limit int) ([]domain.TrackerActionRecord, error) {
+	return r.trackerList(ctx, `SELECT `+trackerColumns+` FROM tracker_actions WHERE status = 'pending' AND reason = ?
+		AND updated_at < ? ORDER BY updated_at, key LIMIT ?`, domain.AwaitingMerge, ts(before), limit)
+}
+
 // TaskTrackerActions lists the task's actions, oldest first.
 func (r *Repository) TaskTrackerActions(ctx context.Context, taskID string) ([]domain.TrackerActionRecord, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT `+trackerColumns+` FROM tracker_actions WHERE task_id = ?
+	return r.trackerList(ctx, `SELECT `+trackerColumns+` FROM tracker_actions WHERE task_id = ?
 		ORDER BY created_at, position, key LIMIT 500`, taskID)
+}
+
+func (r *Repository) trackerList(ctx context.Context, q string, args ...any) ([]domain.TrackerActionRecord, error) {
+	rows, err := r.conn(ctx).QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing tracker actions: %w", err)
 	}
@@ -86,7 +96,7 @@ func scanTracker(s interface{ Scan(...any) error }) (domain.TrackerActionRecord,
 	var rec domain.TrackerActionRecord
 	var kind, status, created, updated string
 	a := &rec.Action
-	err := s.Scan(&rec.Key, &rec.TaskID, &rec.StepID, &rec.Fence, &rec.RunnerID, &rec.ProjectID, &rec.Repository, &kind, &a.Index,
+	err := s.Scan(&rec.Key, &rec.TaskID, &rec.StepID, &rec.Fence, &rec.RunnerID, &rec.ProjectID, &rec.Repository, &rec.OwnIssue, &kind, &a.Index,
 		&a.Issue, &a.Stage, &a.Commit, &a.Text, &status, &rec.Reason, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return rec, err

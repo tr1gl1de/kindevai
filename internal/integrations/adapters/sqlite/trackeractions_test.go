@@ -11,7 +11,7 @@ import (
 
 func trackerRecord(key, task string, status domain.TrackerActionStatus) domain.TrackerActionRecord {
 	return domain.TrackerActionRecord{Key: key, TaskID: task, StepID: "s1", Fence: 2, RunnerID: "r1", ProjectID: "p1",
-		Repository: "acme/shop", Action: domain.TrackerAction{Index: 1, Kind: domain.TrackerComment, Issue: "KIN-1", Text: "hi"},
+		Repository: "acme/shop", OwnIssue: "KIN-1", Action: domain.TrackerAction{Index: 1, Kind: domain.TrackerComment, Issue: "KIN-1", Text: "hi"},
 		Status: status, CreatedAt: t0, UpdatedAt: t0}
 }
 
@@ -57,8 +57,20 @@ func TestTrackerActionsStore(t *testing.T) {
 	if _, err := r.SaveTrackerAction(ctx, trackerRecord("k3", "t2", domain.TrackerPending)); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := r.CountTaskTrackerActions(ctx, "t1"); err != nil || n != 1 {
-		t.Fatalf("count (rejected ones do not count) = %d %v", n, err)
+	if n, err := r.CountTaskTrackerActions(ctx, "t1"); err != nil || n != 2 {
+		t.Fatalf("count (rejected ones count too) = %d %v", n, err)
+	}
+	if got.OwnIssue != "KIN-1" {
+		t.Fatalf("own issue = %q", got.OwnIssue)
+	}
+	if err := r.MarkTrackerAction(ctx, "k3", domain.TrackerPending, domain.AwaitingMerge, t0); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := r.WaitingTrackerActions(ctx, t0.Add(time.Second), 10); err != nil || len(w) != 1 || w[0].Key != "k3" {
+		t.Fatalf("waiting = %+v %v", w, err)
+	}
+	if w, err := r.WaitingTrackerActions(ctx, t0, 10); err != nil || len(w) != 0 {
+		t.Fatalf("waiting before = %+v %v", w, err)
 	}
 	list, err := r.TaskTrackerActions(ctx, "t1")
 	if err != nil || len(list) != 2 {

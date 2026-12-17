@@ -47,7 +47,7 @@ func TestServedTrackerActionsAreStoredAndEnqueued(t *testing.T) {
 	wireWriteBack(wf, inst, msg, integ, "")
 	raw := []byte(`{"version":1,"actions":[{"kind":"comment","issue":"KIN-7","text":"found it"},
 		{"kind":"comment","issue":"OTHER-1","text":"elsewhere"}]}`)
-	run := workflowapp.TrackerRun{TaskID: "T1", StepID: "S1", RunnerID: "r1", ProjectID: "p1", Repository: "acme/app", Fence: 2}
+	run := workflowapp.TrackerRun{TaskID: "T1", StepID: "S1", RunnerID: "r1", ProjectID: "p1", Repository: "acme/app", OwnIssue: "KIN-7", Fence: 2}
 	for range 2 { // a redelivered report does nothing twice
 		if err := wf.TrackerActionsSeen(ctx, run, raw); err != nil {
 			t.Fatal(err)

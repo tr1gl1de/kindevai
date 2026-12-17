@@ -286,7 +286,7 @@ func (r runnerExecutions) trackerActions(ctx context.Context, runnerID, step str
 		return attemptError(err)
 	}
 	return r.wf.TrackerActionsSeen(ctx, workflowapp.TrackerRun{TaskID: info.Task.ID, StepID: step, RunnerID: runnerID, Fence: fence,
-		ProjectID: info.Task.ProjectID, Repository: info.Step.Repository}, raw)
+		ProjectID: info.Task.ProjectID, Repository: info.Step.Repository, OwnIssue: info.Task.YouTrackIssue}, raw)
 }
 
 // settingsSeen hands the agent settings the runner reported (KIN-425) to the agent settings context with the step's

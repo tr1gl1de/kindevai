@@ -56,8 +56,16 @@ type githubAPI struct {
 	conv          domain.AppConversion
 	convErr       error
 	made          domain.BranchCreation
-	during        func()          // runs while a conversion is "on the wire"
-	contains      map[string]bool // KIN-477: "owner/name@branch:sha" on the branch
+	during        func()            // runs while a conversion is "on the wire"
+	contains      map[string]bool   // KIN-477: "owner/name@branch:sha" on the branch
+	messages      map[string]string // KIN-477: "owner/name:sha" → commit message
+}
+
+func (g *githubAPI) CommitMessage(_ context.Context, _ domain.Secret, owner, name, sha string) (string, bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	m, ok := g.messages[owner+"/"+name+":"+sha]
+	return m, ok, nil
 }
 
 func (g *githubAPI) ContainsCommit(_ context.Context, tok domain.Secret, owner, name, branch, sha string) (bool, error) {

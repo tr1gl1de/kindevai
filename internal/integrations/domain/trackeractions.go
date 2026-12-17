@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,13 +40,20 @@ const (
 	TrackerRejected TrackerActionStatus = "rejected" // Reason says why
 )
 
+// AwaitingMerge is the reason of a pending action whose evidence commit is not on the integration branch yet (the
+// step's pull request is not merged): it is checked again until MaxEvidenceWait after it was asked for.
+const AwaitingMerge = "awaiting_merge"
+
 // Bounds of a report.
 const (
-	TrackerActionsVersion  = 1
-	MaxTrackerActionsBytes = 16 << 10
-	MaxTrackerActions      = 10 // per report
-	MaxTaskTrackerActions  = 50 // per task, all reports together
-	MaxTrackerText         = 4 << 10
+	TrackerActionsVersion   = 1
+	MaxTrackerActionsBytes  = 16 << 10
+	MaxTrackerActions       = 10 // per report
+	MaxTaskTrackerActions   = 50 // stored per task, rejected ones included, all reports together
+	MaxTrackerCommitMessage = 4 << 10
+	MaxEvidenceWait         = 7 * 24 * time.Hour
+	TrackerRecheckEvery     = 10 * time.Minute
+	MaxTrackerText          = 4 << 10
 )
 
 // TrackerAction is one action of a report. Rejected is the stable reason it is refused ("" while it stands).
@@ -103,7 +111,7 @@ func strict(raw []byte, v any) error {
 }
 
 // ParseTrackerActions reads a report for the project whose YouTrack short name is shortName. A report that is not
-// well formed is a ValidationError (field trackerActions, code too_large | malformed | version); otherwise every
+// well formed is a ValidationError (field trackerActions, code too_large | malformed | version | too_many); otherwise every
 // action comes back, the ones that cannot stand with their Rejected reason.
 func ParseTrackerActions(raw []byte, shortName string) ([]TrackerAction, error) {
 	if len(raw) > MaxTrackerActionsBytes {
@@ -116,19 +124,18 @@ func ParseTrackerActions(raw []byte, shortName string) ([]TrackerAction, error) 
 	if r.Version == nil || *r.Version != TrackerActionsVersion {
 		return nil, invalid("trackerActions", "version")
 	}
+	if len(r.Actions) > MaxTrackerActions {
+		return nil, invalid("trackerActions", "too_many")
+	}
 	out := make([]TrackerAction, 0, len(r.Actions))
 	seen := map[string]bool{}
 	for i, item := range r.Actions {
 		a := parseTrackerAction(item, shortName)
 		a.Index = i
-		switch {
-		case a.Rejected != "":
-		case i >= MaxTrackerActions:
-			a.Rejected = "too_many"
-		case seen[a.Key("")]:
+		if k := a.Key(""); seen[k] {
 			a.Rejected = "duplicate"
-		default:
-			seen[a.Key("")] = true
+		} else {
+			seen[k] = true
 		}
 		out = append(out, a)
 	}
@@ -197,14 +204,16 @@ func (a *TrackerAction) check(shortName string) string {
 
 // TrackerTransition decides a close or stage action against the issue as YouTrack has it now: the target state, or
 // why not. Only the states the project maps its task states to may be set (the Owner chose them for the platform);
-// close is the COMPLETED one. A resolved issue is not reopened, and when the board's columns are known a move goes
-// forward only. "unchanged": the issue is there already, nothing is written. A comment always passes.
+// close is the COMPLETED one. A resolved issue is not reopened. A stage move fails closed: both states must be on the
+// board's columns and the move must go forward; a resolved column other than the COMPLETED mapping is never a stage
+// target. "unchanged": the issue is there already, nothing is written. A comment always passes.
 func TrackerTransition(a TrackerAction, cur BoardIssue, m StateMap, s BoardSchema) (target, code string) {
+	completed := m["COMPLETED"]
 	switch a.Kind {
 	case TrackerComment:
 		return "", ""
 	case TrackerClose:
-		if target = m["COMPLETED"]; target == "" {
+		if target = completed; target == "" {
 			return "", "close_not_mapped"
 		}
 	case TrackerStage:
@@ -222,11 +231,19 @@ func TrackerTransition(a TrackerAction, cur BoardIssue, m StateMap, s BoardSchem
 	if strings.EqualFold(cur.State, target) || a.Kind == TrackerClose && cur.Resolved {
 		return "", "unchanged"
 	}
-	from, to := columnIndex(s, cur.State), columnIndex(s, target)
-	if cur.Resolved && (to < 0 || !s.Columns[to].Resolved) {
+	if cur.Resolved {
 		return "", "reopen_refused"
 	}
-	if from >= 0 && to >= 0 && to < from {
+	if a.Kind == TrackerClose {
+		return target, ""
+	}
+	from, to := columnIndex(s, cur.State), columnIndex(s, target)
+	switch {
+	case from < 0 || to < 0:
+		return "", "transition_unknown"
+	case s.Columns[to].Resolved && !strings.EqualFold(target, completed):
+		return "", "stage_not_allowed"
+	case to < from:
 		return "", "backward_refused"
 	}
 	return target, ""
@@ -238,8 +255,11 @@ func columnIndex(s BoardSchema, state string) int {
 	})
 }
 
-// TrackerNote is the comment an applied action posts on its issue: who asked (the agent of the task), what was
-// done, the evidence, and the agent's own words (untrusted text, already masked).
+// TrackerNote is the comment an applied action posts on its issue: a fixed header written by the platform (who asked,
+// what was done, the evidence; every value checked or the Control Plane's own) and the agent's words as literal text in
+// a code block. The agent's text is untrusted: control and format characters (bidi overrides included) are dropped,
+// backticks become ˋ so the block cannot be closed, and @ becomes ＠ so nobody is mentioned; inside the block no
+// image, link, HTML or heading takes effect.
 func TrackerNote(a TrackerAction, taskID, branch, target string) string {
 	var b strings.Builder
 	b.WriteString("Agent of task " + taskID + ": ")
@@ -258,10 +278,49 @@ func TrackerNote(a TrackerAction, taskID, branch, target string) string {
 		}
 	}
 	b.WriteString(".")
-	if a.Text != "" {
-		b.WriteString("\n\n" + a.Text)
+	if text := literalText(a.Text); text != "" {
+		b.WriteString("\n```text\n" + text + "\n```")
 	}
 	return b.String()
+}
+
+func literalText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r == '`':
+			return 'ˋ'
+		case r == '@':
+			return '＠'
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError:
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Trim(s, "\n")
+}
+
+// CommitReferences reports whether a commit message names the issue by its exact id, as a token of its own
+// ("KIN-12: …", "fixes KIN-12"): not inside a longer id ("KIN-123", "XKIN-12"). The id is case-sensitive.
+func CommitReferences(message, issueID string) bool {
+	for i := 0; ; {
+		j := strings.Index(message[i:], issueID)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(issueID)
+		before := start == 0 || !idRune(rune(message[start-1]))
+		after := end == len(message) || message[end] < '0' || message[end] > '9'
+		if before && after {
+			return true
+		}
+		i = start + 1
+	}
+}
+
+func idRune(r rune) bool {
+	return r == '-' || r == '_' || r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'
 }
 
 // TrackerActionRecord is an action as the Control Plane keeps it: the run it came from (as the Control Plane knows it,
@@ -274,9 +333,12 @@ type TrackerActionRecord struct {
 	RunnerID   string
 	ProjectID  string
 	Repository string // "owner/name" of the step
+	OwnIssue   string // the task's own YouTrack issue ("" for none): the one issue an action may name without a commit that names it
 	Action     TrackerAction
 	Status     TrackerActionStatus
-	Reason     string // why it was rejected, or "unchanged" for an applied action that changed nothing
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	// Reason is why it was rejected, "unchanged" for an applied action that changed nothing, or AwaitingMerge for a
+	// pending one whose commit is not on the integration branch yet.
+	Reason    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

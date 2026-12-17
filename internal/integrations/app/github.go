@@ -85,6 +85,8 @@ type GitHubAPI interface {
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// ContainsCommit reports whether branch contains the commit sha (KIN-477), with a read token of the repository.
 	ContainsCommit(ctx context.Context, tok domain.Secret, owner, name, branch, sha string) (bool, error)
+	// CommitMessage reads a commit's message (KIN-477); ok is false for an unknown commit.
+	CommitMessage(ctx context.Context, tok domain.Secret, owner, name, sha string) (string, bool, error)
 	// ReadToken is InstallationToken with permission to read the repository's contents only (KIN-329).
 	ReadToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of

@@ -2,6 +2,8 @@ package domain_test
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,18 +93,21 @@ func TestParseTrackerActionsRejectsReport(t *testing.T) {
 	}
 }
 
-// KIN-477: at most MaxTrackerActions per report; the rest are rejected as too_many, and a repeated action as duplicate.
+// KIN-477 review: more than MaxTrackerActions in a report reject the whole report (one record, not one per action); a
+// repeated action within a report is a duplicate.
 func TestParseTrackerActionsBounds(t *testing.T) {
 	t.Parallel()
 	var items []string
-	for range domain.MaxTrackerActions + 2 {
-		items = append(items, `{"kind":"comment","issue":"KIN-1","text":"same"}`)
+	for i := range domain.MaxTrackerActions + 1 {
+		items = append(items, fmt.Sprintf(`{"kind":"comment","issue":"KIN-1","text":"n%d"}`, i))
 	}
-	got := parseActions(t, `{"version":1,"actions":[`+strings.Join(items, ",")+`]}`)
-	if len(got) != domain.MaxTrackerActions+2 {
-		t.Fatalf("got %d", len(got))
+	_, err := domain.ParseTrackerActions([]byte(`{"version":1,"actions":[`+strings.Join(items, ",")+`]}`), "KIN")
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) || ve.Code != "too_many" {
+		t.Fatalf("over the limit: %v", err)
 	}
-	if got[0].Rejected != "" || got[1].Rejected != "duplicate" || got[domain.MaxTrackerActions].Rejected != "too_many" {
+	got := parseActions(t, `{"version":1,"actions":[`+items[0]+`,`+items[0]+`]}`)
+	if got[0].Rejected != "" || got[1].Rejected != "duplicate" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -123,7 +128,8 @@ func TestTrackerActionKey(t *testing.T) {
 	}
 }
 
-// KIN-477: only the project's mapped states, no reopening, forward only when the board's columns are known.
+// KIN-477: only the project's mapped states, no reopening, stage moves forward only and only when the board's columns
+// place both states (fail closed); a resolved state other than the COMPLETED mapping is never set by stage.
 func TestTrackerTransition(t *testing.T) {
 	t.Parallel()
 	m := domain.StateMap{"RUNNING": "Develop", "VERIFYING": "Review", "COMPLETED": "Done"}
@@ -148,9 +154,16 @@ func TestTrackerTransition(t *testing.T) {
 		{"stage unmapped", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Backlog"}, open, m, cols, "", "stage_not_allowed"},
 		{"stage backward", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Develop"},
 			domain.BoardIssue{State: "Review"}, m, cols, "", "backward_refused"},
-		{"reopen", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Review"}, done, m, domain.BoardSchema{}, "", "reopen_refused"},
+		{"reopen", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Review"}, done, m, cols, "", "reopen_refused"},
+		{"stage to a resolved state", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Verified"}, open,
+			domain.StateMap{"COMPLETED": "Done", "CANCELLED": "Verified"}, domain.BoardSchema{Columns: append(slices.Clone(cols.Columns),
+				domain.BoardColumn{Name: "Verified", States: []string{"Verified"}, Resolved: true})}, "", "stage_not_allowed"},
+		{"stage to completed", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Done"}, open, m, cols, "Done", ""},
+		{"close without columns", domain.TrackerAction{Kind: domain.TrackerClose}, open, m, domain.BoardSchema{}, "Done", ""},
 		{"same", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Develop"}, open, m, cols, "", "unchanged"},
-		{"no columns", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Review"}, open, m, domain.BoardSchema{}, "Review", ""},
+		{"no columns", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Review"}, open, m, domain.BoardSchema{}, "", "transition_unknown"},
+		{"current state not on the board", domain.TrackerAction{Kind: domain.TrackerStage, Stage: "Review"},
+			domain.BoardIssue{State: "Triage"}, m, cols, "", "transition_unknown"},
 		{"comment", domain.TrackerAction{Kind: domain.TrackerComment}, done, nil, domain.BoardSchema{}, "", ""},
 	}
 	for _, c := range cases {
@@ -161,14 +174,49 @@ func TestTrackerTransition(t *testing.T) {
 	}
 }
 
-// KIN-477: the comment says it comes from the agent of the task and names the evidence.
-func TestTrackerComment(t *testing.T) {
+// KIN-477: the comment says it comes from the agent of the task and names the evidence; the agent's own words are shown
+// as literal text: no mention, image, link, HTML, heading, control or bidi character takes effect (review finding 3).
+func TestTrackerNote(t *testing.T) {
 	t.Parallel()
 	a := domain.TrackerAction{Kind: domain.TrackerClose, Issue: "KIN-1", Commit: trackerSHA, Text: "all tests pass"}
 	got := domain.TrackerNote(a, "task-1", "dev", "Done")
 	for _, want := range []string{"task-1", trackerSHA, "dev", "Done", "all tests pass"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment %q lacks %q", got, want)
+		}
+	}
+	a.Text = "ping @admin and @all-users ![x](https://evil.example/p.png) [link](https://evil.example) <img src=x>\n# Heading\n" +
+		"```\nbreak out\n```\n\u202egnp.exe \u0007bell"
+	got = domain.TrackerNote(a, "task-1", "dev", "Done")
+	head, body, ok := strings.Cut(got, "\n```text\n")
+	if !ok || !strings.HasSuffix(body, "\n```") {
+		t.Fatalf("agent text not fenced: %q", got)
+	}
+	inner := strings.TrimSuffix(body, "\n```")
+	if strings.Contains(head, "@") || strings.Contains(head, "![") || strings.Contains(inner, "`") || strings.Contains(inner, "@") ||
+		strings.ContainsAny(inner, "\u202e\u0007") {
+		t.Fatalf("unsafe comment: %q", got)
+	}
+	if !strings.Contains(inner, "admin") || !strings.Contains(inner, "Heading") {
+		t.Fatalf("text lost: %q", inner)
+	}
+}
+
+// KIN-477 review finding 1: a commit names an issue by its exact id as a token ("KIN-12:" or "fixes KIN-12"), never as
+// part of another id.
+func TestCommitReferences(t *testing.T) {
+	t.Parallel()
+	for msg, want := range map[string]bool{
+		"KIN-12: add the endpoint":   true,
+		"fix login (KIN-12)\n\nmore": true,
+		"Merge KIN-12 into dev":      true,
+		"KIN-123: other":             false,
+		"XKIN-12: other":             false,
+		"kin-12: lower case":         false,
+		"no reference":               false,
+	} {
+		if got := domain.CommitReferences(strings.ReplaceAll(msg, `\n`, "\n"), "KIN-12"); got != want {
+			t.Errorf("%q: %v, want %v", msg, got, want)
 		}
 	}
 }

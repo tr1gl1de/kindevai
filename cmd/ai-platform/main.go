@@ -281,11 +281,11 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		return err
 	}
 
-	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
-	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)              // KIN-37 CI fix loop, policy-gated merge into dev
-	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
-	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
+	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel)       // KIN-131 agent artifacts
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)                // KIN-36 push, change set, pull request into dev
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)                    // KIN-37 CI fix loop, policy-gated merge into dev
+	tracker := wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
+	intake.planWith(apv.Workflow)                                        // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc) // KIN-31 strict steps only on verified runners, KIN-289 egress address check
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
@@ -344,7 +344,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()     // KIN-52
 		logKeptAttachments(ctx, apv.Workflow, logger)                          // KIN-297
 		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments,
-			apv.Workflow.SweepSessions)() // KIN-123, KIN-250, KIN-239
+			apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck))() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge)
 		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)() // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online
 		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so

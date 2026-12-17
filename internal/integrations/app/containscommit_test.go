@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
@@ -17,21 +18,23 @@ func TestContainsCommitStaysInsideTheProject(t *testing.T) {
 	ctx := t.Context()
 	e.addRepo(t, "p1", "acme", "api")
 	e.addRepo(t, "p2", "acme", "secret")
-	if _, _, err := e.gh.ContainsCommit(ctx, "p1", "acme/api", "abc"); !errors.Is(err, domain.ErrNotInstalled) {
+	if _, err := e.gh.CommitEvidence(ctx, "p1", "acme/api", "abc", false); !errors.Is(err, domain.ErrNotInstalled) {
 		t.Fatalf("not installed: %v", err)
 	}
 	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7, DefaultBranch: "dev"}}
 	e.deliver(t, app.TopicRepositorySync)
 	e.api.contains = map[string]bool{"acme/api@dev:abc": true}
-	branch, ok, err := e.gh.ContainsCommit(ctx, "p1", "acme/api", "abc")
-	if err != nil || !ok || branch != "dev" {
-		t.Fatalf("on dev = %q %v %v", branch, ok, err)
+	e.api.messages = map[string]string{"acme/api:abc": "KIN-12: add it\n\n" + strings.Repeat("x", domain.MaxTrackerCommitMessage)}
+	ev, err := e.gh.CommitEvidence(ctx, "p1", "acme/api", "abc", true)
+	if err != nil || !ev.OnBranch || ev.Branch != "dev" || !strings.HasPrefix(ev.Message, "KIN-12: add it") ||
+		len(ev.Message) > domain.MaxTrackerCommitMessage {
+		t.Fatalf("on dev = %+v %v", ev, err)
 	}
-	if _, ok, err := e.gh.ContainsCommit(ctx, "p1", "acme/api", "def"); err != nil || ok {
-		t.Fatalf("elsewhere = %v %v", ok, err)
+	if ev, err := e.gh.CommitEvidence(ctx, "p1", "acme/api", "def", true); err != nil || ev.OnBranch || ev.Message != "" {
+		t.Fatalf("unknown commit = %+v %v", ev, err)
 	}
 	for _, name := range []string{"acme/secret", "acme/unregistered", ""} {
-		if _, _, err := e.gh.ContainsCommit(ctx, "p1", name, "abc"); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := e.gh.CommitEvidence(ctx, "p1", name, "abc", false); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("%q: %v", name, err)
 		}
 	}

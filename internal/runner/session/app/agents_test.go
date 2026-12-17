@@ -619,6 +619,26 @@ func TestWorktreeGitDirReachesTheAgentRequest(t *testing.T) {
 	}
 }
 
+// AC (KIN-495): the CLI request names the project's repositories — the attempt's and every one it may read, copied or
+// not — so a tool's git gets the operator's credentials only for them.
+func TestProjectRepositoriesReachTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	a.Reads = []domain.ReadRef{{Repository: "acme/lib"}, {Repository: "acme/docs", Missing: "no_access"}, {Repository: "acme/app"}}
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	got := ag.prepared[0].GitRepositories
+	ag.mu.Unlock()
+	if want := []string{"acme/app", "acme/docs", "acme/lib"}; !slices.Equal(got, want) {
+		t.Errorf("repositories %q, want %q", got, want)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
 // AC (KIN-437): the attempt's report names the rule files the CLI loaded (source, kind, path, hash; no content),
 // whether the run succeeded or failed.
 func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {

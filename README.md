@@ -1200,6 +1200,14 @@ that name at the end of each attempt (only its own, never a published one), and 
 else (`Co-authored-by`, `Signed-off-by`, `Reviewed-by`, `Acked-by`) are dropped; the AI vendor's own no-reply credit
 stays.
 
+**Git credentials of the agent's tools** (KIN-495): a dependency installer you allow in Claude's safe mode (`npm ci`,
+`go mod download`) gets your git credential helpers and ssh only for the project's repositories and the URL prefixes in
+`--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, comma-separated, e.g. `https://git.corp.example/`); any other git
+URL gets none of them (no `~/.netrc` either, for git found on `PATH`), and nothing else of your `~/.gitconfig`
+applies. It does not cover code the installer runs itself (install scripts) or a tool's own `git -c` (details in
+the security page). `--agent-git-credentials operator`
+(`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) turns the scope off.
+
 The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.
 To turn them on for one runner, add the flags to its `ai-runner run` command line (the `ExecStart=` of its systemd
 unit, then `systemctl daemon-reload` and a restart) or set the variables in its environment:

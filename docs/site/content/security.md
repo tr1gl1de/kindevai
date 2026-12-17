@@ -77,9 +77,21 @@ without root:
   through a git the runner puts first on the agent's `PATH`) also read no system or global git configuration (none of
   the operator's `~/.gitconfig`), ignore the operator's `GIT_PAGER`, `GIT_EXTERNAL_DIFF` and `GIT_CONFIG_PARAMETERS` and
   reach no remote (`protocol.allow=never`, no ssh). A dependency installer you allow in the safe mode (`npm ci`,
-  `go mod download`) keeps your git configuration so it can fetch git dependencies with your credential helper — and
-  therefore also fetches, with your credentials, any git URL the agent writes into a manifest. Allow such a command
-  only where those credentials reach nothing beyond what the project may read. The attempt's commit identity still
+  `go mod download`) still fetches git dependencies, but with **scoped git credentials**: the runner gives every
+  program of the run its own global git configuration (`GIT_CONFIG_GLOBAL` in the attempt's state directory) whose only
+  credential helper and ssh command pass a request on to yours (credential helpers, `~/.git-credentials`, ssh keys)
+  only for the project's repositories on the runner's git host and the URL prefixes you list with
+  `--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, e.g. `https://git.corp.example/,git@github.com:acme/`). A git
+  URL the agent writes into a manifest outside them gets none of your credential helpers, and over ssh it is refused
+  (`GIT_SSH_COMMAND` points at the runner's ssh, so a tool that sets its own only when unset, as npm does, keeps it).
+  Nothing else of your `~/.gitconfig` applies to those programs (no `url.insteadOf`, `http.extraHeader`, includes), a
+  repository the agent creates cannot add a helper or ssh command of its own, and git found on the agent's `PATH` runs
+  with a `HOME` of the runner's, so your `~/.netrc` is not read. With a `--git-base-url` that is no https/http URL
+  (e.g. `file://`), only `--agent-git-allow` gets credentials and the runner logs a warning. **Not covered:** code an
+  allowed installer runs itself (install scripts) can read your files, `~/.netrc` included; a tool's own
+  `git -c credential.helper=…` beats the scope; a git started by absolute path (not through `PATH`) still reads
+  `~/.netrc`. `--agent-git-credentials operator`
+  (`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) restores your own configuration for every URL. The attempt's commit identity still
   comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its own sandbox in the safe mode and needs no
   list.
 - **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`

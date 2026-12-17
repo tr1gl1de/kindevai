@@ -377,6 +377,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 		"let the AI CLIs start this machine's own MCP servers (Claude's user-scope servers in ~/.claude.json, Codex's "+
 			"config.toml) in tasks that may edit; never in read-only runs; the repository's .mcp.json never starts "+
 			"(default $KINDEV_RUNNER_AGENT_MCP)")
+	// KIN-495: the operator's git credentials for the tools of Claude's safe mode, scoped to the project's repositories.
+	gitCredsMode := fs.String("agent-git-credentials", os.Getenv("KINDEV_RUNNER_AGENT_GIT_CREDENTIALS"),
+		"scoped (default): programs the AI CLI runs in safe mode (npm ci, go mod download) get a git configuration of "+
+			"the runner's that passes on your credential helpers and ssh only for the project's repositories and "+
+			"--agent-git-allow; operator: your ~/.gitconfig and ssh for every URL, one the agent wrote into a manifest "+
+			"included (default $KINDEV_RUNNER_AGENT_GIT_CREDENTIALS)")
+	gitAllow := fs.String("agent-git-allow", os.Getenv("KINDEV_RUNNER_AGENT_GIT_ALLOW"),
+		"comma-separated URL prefixes (https://git.corp.example/, git@github.com:acme/) whose git dependencies may use "+
+			"your credentials besides the project's repositories (default $KINDEV_RUNNER_AGENT_GIT_ALLOW)")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
@@ -484,6 +493,15 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ownCLIs, onPATH := cliDir(home), look
 	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
+	gitWarning := ""
+	if agents.GitCredentials, gitWarning, err = agentGitCredentials(*gitCredsMode, *gitAllow, *gitBaseURL); err != nil {
+		return err
+	}
+	if gitWarning != "" {
+		logger.Warn(gitWarning)
+	}
+	logger.Info("git credentials of the AI CLIs' tools", "operator", agents.GitCredentials.Operator,
+		"allow", agents.GitCredentials.Allow)
 	for _, a := range agents.Adapters {
 		a.Logger = logger         // KIN-424: repository rules a mode cannot apply
 		a.Config.Extensions = ext // KIN-437: the operator's hooks and MCP servers

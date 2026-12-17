@@ -68,6 +68,9 @@ type AgentRequest struct {
 	// GitDir is the worktree's administrative directory in the runner's mirror (KIN-488; "" none: Workdir is no git
 	// worktree of the platform's). Claude runs outside the bypass get git pinned to it (GIT_DIR, GIT_WORK_TREE).
 	GitDir string
+	// GitRepositories are the project's "owner/name" repositories (KIN-495): the attempt's and the ones it reads. In
+	// safe mode a tool's git gets the operator's credentials only for them and the runner's allowlist.
+	GitRepositories []string
 	// Identity is the attempt's commit identity (KIN-438): the CLI's git commits are by it (GIT_AUTHOR_*,
 	// GIT_COMMITTER_*); zero: git's own.
 	Identity GitIdentity
@@ -161,6 +164,9 @@ func (r AgentRequest) Check() error {
 	}
 	if r.GitDir != "" && (!argPath(r.GitDir, false) || Within(r.GitDir, r.Workdir) || Within(r.Workdir, r.GitDir)) {
 		return badRequest("git directory")
+	}
+	if !validGitRepositories(r.GitRepositories) {
+		return badRequest("git repositories")
 	}
 	if len(r.Images) > MaxAttachments {
 		return badRequest("images")

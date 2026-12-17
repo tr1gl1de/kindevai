@@ -68,6 +68,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [away, setAway] = useState(false);
+  const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
   const seen = useRef<Map<string, boolean> | null>(null);
   const sayLater = useRef<number>(undefined);
@@ -129,9 +130,11 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls must take the keyboard (WCAG 2.1.1, axe scrollable-region-focusable)
         tabIndex={0}
         className="message-list"
+        data-scrolled={scrolled || undefined}
         onScroll={({ currentTarget: el }) => {
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);
+          setScrolled(el.scrollTop > 0);
         }}
       >
         <div ref={content} className="message-list-content">

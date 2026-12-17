@@ -136,11 +136,16 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
         // box (a message action near its bottom edge) gets no scroll and may stay under the floating jump button.
         onFocus={({ currentTarget: list, target }) => {
           const jump = list.parentElement?.querySelector(".message-list-jump");
-          if (!jump || target === list) return;
+          // A mouse click never moves the list; only keyboard focus does.
+          if (!jump || target === list || !(target instanceof Element) || !target.matches(":focus-visible")) return;
           const item = target.getBoundingClientRect();
           const b = jump.getBoundingClientRect();
+          const top = list.getBoundingClientRect().top;
+          // A target taller than the free area above the button cannot clear it: leave it to the browser.
+          if (item.height > b.top - top) return;
           if (item.left < b.right && item.right > b.left && item.bottom > b.top && item.top < b.bottom) {
-            list.scrollBy({ top: item.bottom - b.top + 1 });
+            // Never more than brings its top to the list's top edge: its ring stays visible.
+            list.scrollBy({ top: Math.min(item.bottom - b.top + 1, item.top - top) });
             // At the very end the jump button goes away now, not when the scroll event arrives.
             following.current = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_PX;
             setAway(!following.current);

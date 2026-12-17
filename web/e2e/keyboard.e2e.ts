@@ -69,7 +69,10 @@ for (const name of walks) {
     expect((await stop(page))?.what, "the first stop").toContain("skip-link");
     const bad: string[] = [];
     let stops = 1;
+    let sawJump = false;
     for (; stops < 250; stops++) {
+      // The overlap check proves something only if the button was there at some point of the walk.
+      sawJump ||= (await page.locator(".message-list-jump").count()) > 0;
       await page.keyboard.press("Tab");
       const at = await stop(page);
       if (!at) break; // past the last control: the browser's own
@@ -77,6 +80,8 @@ for (const name of walks) {
       if (wrong.length) bad.push(`${at.what}: ${wrong.join(", ")}`);
     }
     expect(bad).toEqual([]);
+    // On the phone the approval chat overflows its box; on the wide screen it fits.
+    if (name === "approval" && info.project.name === "mobile-dark-ru") expect(sawJump, "the jump button showed during the walk").toBe(true);
     expect(stops, "the walk ends").toBeLessThan(250);
     expect(stops, "controls on the page").toBeGreaterThan(8);
   });

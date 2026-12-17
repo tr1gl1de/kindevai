@@ -38,5 +38,6 @@ The bigger the element, the bigger the radius; a corner inside another is the ou
 | `--radius-full` | pill | pill | badges, tags, dots, avatars |
 
 - Compact tiers follow the same media gate as the density tokens; a sheet names a token, never a number.
-- A card inside a card: `max(var(--radius-sm), calc(var(--radius-lg) - var(--card-pad)))`.
+- A card inside a card: `--radius-sm`. The concentric value (`--radius-lg` less `--card-pad`) is 0 in both densities, and a square frame in a round one looks wrong, so the small tier is the floor.
+- Known limit: a dialog is portaled to `document.body`, outside any `data-density` container, so it keeps the comfortable radii (as it keeps `--control-h`); popovers, menus and tooltips mount in the host and follow the container.
 - A corner inside the composer or another frame: `calc(outer - gap)` (`chat.css`).

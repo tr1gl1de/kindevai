@@ -45,8 +45,19 @@ describe("radius scale by size (KIN-470)", () => {
     expect(rule("dialog.css", ".dialog")).toContain("var(--radius-xl)");
   });
 
-  it("makes a card inside a card concentric: the outer radius less the padding, never below the small radius", () => {
-    expect(rule("cards.css", ".card .card")).toContain("max(var(--radius-sm), calc(var(--radius-lg) - var(--card-pad)))");
+  it("gives a card inside a card the small tier: --radius-lg less --card-pad is 0 in both densities, so that is the floor", () => {
+    expect(rule("cards.css", ".card .card").trim()).toBe("border-radius: var(--radius-sm);");
+    const comfy = tokens.split("@media")[0]!;
+    expect(px(comfy, "--radius-lg") - px(comfy, "--space-16")).toBe(0); // --card-pad is --space-16 (comfortable)
+    expect(px(compact, "--radius-lg") - px(comfy, "--space-12")).toBe(0); // --card-pad is --space-12 (compact)
+  });
+
+  it("keeps the composer's inner corners concentric: --radius-lg less the composer padding (--space-8)", () => {
+    const composer = rule("chat.css", ".composer");
+    expect(composer).toContain("border-radius: var(--radius-lg)");
+    expect(composer).toContain("padding: var(--space-8)");
+    expect(rule("chat.css", ".composer-text")).toContain("calc(var(--radius-lg) - var(--space-8))");
+    expect(rule("chat.css", ".composer-send")).toContain("calc(var(--radius-lg) - var(--space-8))");
   });
 
   it("keeps the focus ring inside the tier of its control: a card in rows rings with the small radius", () => {

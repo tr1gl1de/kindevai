@@ -141,6 +141,13 @@ textarea:disabled {
 .card .form-footer.sticky {
   background: var(--surface);
 }
+/* KIN-505: from 1024 px the page scrolls inside the frame's pane, which already ends above the safe area. */
+@media (min-width: 1024px) {
+  .form-footer.sticky {
+    bottom: 0;
+    padding-bottom: var(--space-12);
+  }
+}
 .form-dirty {
   display: inline-flex;
   align-items: center;

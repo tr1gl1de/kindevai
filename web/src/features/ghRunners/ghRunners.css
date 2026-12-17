@@ -29,6 +29,12 @@
   border-top: 1px solid var(--border-strong);
   background: var(--bg);
 }
+/* KIN-505: from 1024 px the page scrolls inside the frame's pane, which already ends above the safe area. */
+@media (min-width: 1024px) {
+  .gh-bulkbar {
+    bottom: 0;
+  }
+}
 .gh-bulkbar > * {
   margin: 0;
   max-width: 100%;

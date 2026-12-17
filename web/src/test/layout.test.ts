@@ -92,6 +92,22 @@ describe("layout", () => {
     expect(decl("html", "scroll-padding-top", DESKTOP)).toBeUndefined();
   });
 
+  // KIN-505 review: a bar that sticks to the bottom of the page sticks to the bottom of the pane from 1024 px. The pane
+  // already ends above the safe area (the frame is shortened by it) and there is no tab bar: the inset is not added twice.
+  it("sticks bottom bars to the pane's own bottom from 1024 px", () => {
+    expect([".form-footer.sticky", ".gh-bulkbar"].map((bar) => decl(bar, "bottom", DESKTOP))).toEqual(["0", "0"]);
+    expect(decl(".form-footer.sticky", "padding-bottom", DESKTOP)).toBe("var(--space-12)");
+  });
+
+  // KIN-505 review: on a very short window (a phone on its side with a desktop width) or on paper the page flows and the
+  // window scrolls as before, instead of a pane a few lines tall or a page cut at the frame's bottom.
+  it("lets the page flow again on very short windows and in print", () => {
+    const SHORT = "@media print, (min-width: 1024px) and (max-height: 479.98px)";
+    expect(decl(".shell", "height", SHORT)).toBe("auto");
+    expect(decl(".shell", "overflow", SHORT)).toBe("visible");
+    expect(decl(".content", "overflow-y", SHORT)).toBe("visible");
+  });
+
   // KIN-157: language, theme and sign-out live in the user menu, so the header is one 64 px row on phones too.
   it("keeps the header in one row at every width", () => {
     expect(decl(".topbar", "flex-wrap")).toBe("nowrap");

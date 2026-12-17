@@ -71,6 +71,17 @@
     padding-inline: max(var(--space-32), calc((100% - var(--width-list)) / 2 + var(--space-32)));
   }
 }
+/* KIN-505: a very short window (a phone on its side with a desktop width) would leave the pane a few lines tall, and
+   paper would cut the page at the frame's bottom: there the page flows and the window scrolls, as on a phone. */
+@media print, (min-width: 1024px) and (max-height: 479.98px) {
+  .shell {
+    height: auto;
+    overflow: visible;
+  }
+  .content {
+    overflow-y: visible;
+  }
+}
 /* KIN-179: the sidebar is one screen tall. With a fine pointer its rows are compact (WCAG 2.5.8 asks 24 px; phones
    and touch screens keep --tap), so every project of the tree shows on a 900 px tall screen. */
 @media (min-width: 1024px) and (pointer: fine) {

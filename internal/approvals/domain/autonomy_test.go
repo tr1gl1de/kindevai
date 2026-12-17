@@ -72,3 +72,31 @@ func TestOwnersAnswersAreNotThePolicys(t *testing.T) {
 		}
 	}
 }
+
+// KIN-479: the CLI permission bypass is off by default, is no level of the presets, and of several repositories the
+// strictest decides: all of them must allow it.
+func TestBypassIsOffByDefaultAndTheStrictestRepositoryDecides(t *testing.T) {
+	t.Parallel()
+	if (Autonomy{}).Bypass {
+		t.Fatal("the zero value bypasses")
+	}
+	if got := (Autonomy{Start: true, Merge: true, Bypass: true}).Preset(); got != PresetDev {
+		t.Fatalf("preset with the bypass = %s, want dev", got)
+	}
+	if got := (Autonomy{Bypass: true}).Preset(); got != PresetAsk {
+		t.Fatalf("bypass alone = %s, want ask", got)
+	}
+	p := ProjectAutonomy{
+		Project:      AutonomySetting{Autonomy: Autonomy{Bypass: true}, At: time.Unix(1, 0)},
+		Repositories: map[string]AutonomySetting{"acme/lab": {Autonomy: Autonomy{}, At: time.Unix(2, 0)}},
+	}
+	if !p.For("acme/site").Bypass {
+		t.Fatal("the project's bypass does not apply to a repository without its own setting")
+	}
+	if p.For("acme/site", "acme/LAB").Bypass || p.For("acme/lab").Bypass {
+		t.Fatal("a repository that does not allow the bypass got it")
+	}
+	if (ProjectAutonomy{}).For().Bypass {
+		t.Fatal("no repository bypasses")
+	}
+}

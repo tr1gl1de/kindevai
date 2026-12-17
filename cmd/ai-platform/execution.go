@@ -164,12 +164,13 @@ func (w workflowRunners) Candidates(ctx context.Context, projectID string) ([]wo
 func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool) []workflowapp.Candidate {
 	out := make([]workflowapp.Candidate, 0, len(cs))
 	for _, c := range cs {
-		if !c.StrictEgress && isStrict(c.ID) {
+		strict := isStrict(c.ID)
+		if !c.StrictEgress && strict {
 			continue
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
 			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers,
-			Merges: c.Merges, Chats: c.Chats})
+			Merges: c.Merges, Chats: c.Chats, Strict: strict}) // KIN-479: only these get the permission bypass
 	}
 	return out
 }
@@ -246,7 +247,9 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, // the review loop (KIN-35)
 		BranchHead: a.BranchHead,                                        // a CI fix round continues the published branch (KIN-106)
 		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second), // a conflict resolution merges dev first (KIN-389)
-		MaxTokens: a.MaxTokens, CommitMessage: a.CommitMessage} // a chat turn's token cap (KIN-419); KIN-438
+		MaxTokens: a.MaxTokens, CommitMessage: a.CommitMessage, // a chat turn's token cap (KIN-419); KIN-438
+		// KIN-479: the Owner's switch, for an implementer only (the runner refuses it outside the strict sandbox)
+		BypassPermissions: a.BypassPermissions && a.Role == workflowdomain.StepRoleImplementer}
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
@@ -262,6 +265,7 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead, body.Merge = "", "", "", "", false
+		body.BypassPermissions = false          // the mock agent has no permissions to bypass
 		body.Attachments, body.Reads = nil, nil // only a CLI reads attachments (KIN-124) and other repositories (KIN-329)
 	}
 	return body

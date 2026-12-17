@@ -138,6 +138,7 @@ type fakeWorkflow struct {
 	holdMsgs  []string
 	resumed   []string
 	cancelled []string
+	revoked   []string // projects whose permission bypass was revoked (KIN-479)
 }
 
 func newFakeWorkflow() *fakeWorkflow {
@@ -208,6 +209,13 @@ func (w *fakeWorkflow) ResumeStep(_ context.Context, stepID string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.resumed = append(w.resumed, stepID)
+	return nil
+}
+
+func (w *fakeWorkflow) RevokeBypass(_ context.Context, projectID string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.revoked = append(w.revoked, projectID)
 	return nil
 }
 

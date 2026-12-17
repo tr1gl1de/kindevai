@@ -71,6 +71,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
 		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
+		Permissions:  hooks,                                       // KIN-479 the Owner's CLI permission bypass switch
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,

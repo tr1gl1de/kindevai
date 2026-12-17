@@ -24,7 +24,8 @@ var (
 	ErrInvalidAgentRequest = errors.New("invalid agent request")
 	// ErrBypassWithoutSandbox: the permission bypass was asked for outside the verified strict-egress sandbox (owner
 	// decision 24.11.2026, KB KIN-A-21: the CLI is refused, never run on the host with the bypass).
-	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox")
+	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox " +
+		"(give this runner a strict network profile, or switch the project's CLI permission bypass off)")
 )
 
 // MaxAgentTimeout bounds one CLI run.

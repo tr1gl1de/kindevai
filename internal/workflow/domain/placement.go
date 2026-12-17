@@ -37,6 +37,9 @@ type RunnerCandidate struct {
 	// Chats: its agent runs task chat turns read-only with a token cap (KIN-418, execution.assign.chat); a chat turn
 	// is never sent to another runner (KIN-419).
 	Chats bool
+	// Strict: the runner's network profile for the project is strict and its sandbox verified (KIN-31), so it grants
+	// the AI CLI's permission bypass (KIN-479); a step that carries the bypass goes to such a runner only.
+	Strict bool
 }
 
 // DiskLevel ranks a runner's disk for placement (KB KIN-A-26 levels; critical excludes the runner instead).

@@ -122,6 +122,9 @@ type Workflow interface {
 	HoldStep(ctx context.Context, stepID, runnerID string, fence int64, msg string) error
 	ResumeStep(ctx context.Context, stepID string) error // only a step held for approval
 	CancelTask(ctx context.Context, taskID, reason string) error
+	// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that may no longer have it
+	// (KIN-479), in the caller's transaction.
+	RevokeBypass(ctx context.Context, projectID string) error
 }
 
 // ProjectRef is a project visible to a user, with their role ("owner" for the platform Owner).

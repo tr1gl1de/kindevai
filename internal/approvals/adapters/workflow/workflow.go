@@ -74,6 +74,11 @@ func (p Port) ApprovePlan(ctx context.Context, taskID string, n int, hash string
 	return translate(err)
 }
 
+// RevokeBypass takes the permission bypass from the project's attempts that may no longer have it (KIN-479).
+func (p Port) RevokeBypass(ctx context.Context, projectID string) error {
+	return translate(p.Svc.RevokeBypass(ctx, projectID))
+}
+
 func (p Port) RejectPlan(ctx context.Context, taskID string, n int, hash string) error {
 	_, err := p.Svc.RejectPlan(ctx, taskID, n, hash)
 	return translate(err)
@@ -172,6 +177,11 @@ func (h Hooks) MayOpenReleasePR(ctx context.Context, taskID, repository string) 
 		return nil, err
 	}
 	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// MayBypassPermissions implements the workflow's PermissionGate (KIN-479): the Owner's CLI permission bypass switch.
+func (h Hooks) MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error) {
+	return h.Svc.MayBypassPermissions(ctx, taskID, repositories)
 }
 
 // ReleasePROpened records the pull request into main/master.

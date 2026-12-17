@@ -65,6 +65,13 @@ without root:
   the same rule or the whole tool. For Codex only `sandbox_mode = "read-only"` and `network_access = false` are taken,
   and only in the safe mode: the Codex permission bypass turns Codex's own sandbox off, so they have nothing to narrow
   there (the runner logs a warning; the strict sandbox confines the run).
+- **Read-only git in the safe mode.** Claude's safe mode refuses shell commands, so the platform allows only
+  `git log`, `git show`, `git diff`, `git status`, `git rev-parse` and the listing forms of `git branch`. Its deny rules
+  refuse, in any git command, `--output`, `--ext-diff`, `--textconv`, `--no-index`, the global `-c`, `-C`, `--git-dir`,
+  `--work-tree`, `--exec-path`, shell expansions (`$`, backticks, brace lists) and `git push`, `git commit`,
+  `git config`; a compound command runs only when every part is allowed. Deny rules beat every allow rule, the
+  machine's included, and the repository's own rules can only narrow this further. Codex runs commands inside its own
+  sandbox in the safe mode and needs no list.
 - **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`
   when the machine's `config.toml` trusts that path or the main clone of a worktree; such a project could start MCP
   servers on the host and let commands out of Codex's sandbox (checked with Codex 0.178.0, in a read-only chat too).

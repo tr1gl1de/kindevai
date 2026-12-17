@@ -442,12 +442,12 @@ export const screens: Screen[] = [
       path: /^\/api\/tasks\/[^/]+\/tracker-actions$/,
       json: async () => {
         const sha = "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0";
-        const at = "2026-12-17T09:40:00Z";
+        const when = "2026-12-17T09:40:00Z";
         return {
           actions: [
-            { kind: "close", issue: "KIN-412", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "rejected", reason: "commit_not_referencing_issue", createdAt: at, updatedAt: at },
-            { kind: "stage", issue: "KIN-413", stage: "In Review", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "pending", reason: "awaiting_merge", createdAt: at, updatedAt: at },
-            { kind: "comment", issue: "KIN-414", text: "Invoice export now streams rows; see the commit for the benchmark.", status: "applied", createdAt: at, updatedAt: at },
+            { kind: "close", issue: "KIN-412", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "rejected", reason: "commit_not_referencing_issue", createdAt: when, updatedAt: when },
+            { kind: "stage", issue: "KIN-413", stage: "In Review", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "pending", reason: "awaiting_merge", createdAt: when, updatedAt: when },
+            { kind: "comment", issue: "KIN-414", text: "Invoice export now streams rows; see the commit for the benchmark.", status: "applied", createdAt: when, updatedAt: when },
           ],
         };
       },

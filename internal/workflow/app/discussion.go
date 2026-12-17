@@ -97,6 +97,13 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 // PostMessageKeyed is PostMessage with the request key of the draft (KIN-430; "": none): while the key counts, a retry
 // of the same submission gets the message the first try stored (replayed) instead of a second one, before any limit.
 func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string, attachments ...string) (domain.DiscussionMessage, bool, error) {
+	return s.postMessage(ctx, p, taskID, text, requestKey, false, attachments...)
+}
+
+// postMessage is PostMessageKeyed; decisionAnswer marks the owner's answer to the planner's own question (KIN-518):
+// it does not count toward the task's message limit, while the hourly limit still applies.
+func (s *Service) postMessage(ctx context.Context, p auth.Principal, taskID, text, requestKey string, decisionAnswer bool,
+	attachments ...string) (domain.DiscussionMessage, bool, error) {
 	if err := s.discussionOn(); err != nil {
 		return domain.DiscussionMessage{}, false, err
 	}
@@ -151,6 +158,9 @@ func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, taskID
 		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
+		}
+		if decisionAnswer {
+			n = 0
 		}
 		if err := lim.Check(inFlight, n, recent, now); errors.As(err, &le) {
 			refused = le
@@ -739,7 +749,16 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 	if m.DeliveredAt != nil {
 		work = now.Sub(*m.DeliveredAt)
 	}
-	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, text, run.Usage, work, run.ID, now)
+	// KIN-518: options the answer offers become a decision card; the block itself is not repeated in the answer.
+	offer, offered, oerr := domain.DiscussionOptions(text)
+	if offered && oerr == nil && s.Decisions == nil {
+		oerr = errors.New("decision requests are not configured") // the block stays in the answer: nothing else shows the options
+	}
+	shown := text
+	if offered && oerr == nil {
+		shown = domain.WithoutOptionsBlock(text)
+	}
+	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, shown, run.Usage, work, run.ID, now)
 	if err := s.Discussion.CreateMessage(ctx, &ans); err != nil {
 		return err
 	}
@@ -754,6 +773,17 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 		}
 		n := domain.NewNotice(s.NewID(), m, t.PlanRevision, notice, wording.text, created, now)
 		if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+			return err
+		}
+	}
+	if offered {
+		if oerr != nil {
+			n := domain.NewNotice(s.NewID(), m, t.PlanRevision, domain.NoticeOptionsRejected,
+				"the offered options were not accepted: "+oerr.Error(), 0, now)
+			if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+				return err
+			}
+		} else if err := s.planningDecisionAsked(ctx, t, run, offer, now); err != nil {
 			return err
 		}
 	}

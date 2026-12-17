@@ -115,17 +115,17 @@ export function DecisionCard({ heading, context, question, options, recommended,
             const held = !!sending && !busy;
             return (
               <BareButton key={o.id} className="decision-option" aria-busy={busy || undefined} aria-disabled={held || busy || undefined}
-                // The name is the label and the mark "Recommended"; the detail is the description.
-                aria-labelledby={o.id === recommended ? `${id}-l-${o.id} ${id}-r` : `${id}-l-${o.id}`}
-                aria-describedby={o.detail ? `${id}-d-${o.id}` : undefined}
+                // The name is all the visible text, in reading order: label, detail, mark "Recommended" (WCAG 2.5.3, KIN-500).
+                aria-labelledby={[`${id}-l-${o.id}`, o.detail && `${id}-d-${o.id}`, o.id === recommended && `${id}-r`].filter(Boolean).join(" ")}
                 onClick={() => {
                   if (!sending) onAnswer(o.id);
                 }}>
                 <span className="decision-option-ring" aria-hidden="true">{busy && <Spinner size="sm" />}</span>
                 <span className="decision-option-text">
                   <span id={`${id}-l-${o.id}`} className="decision-option-label">{o.label}</span>
-                  {o.detail && <span id={`${id}-d-${o.id}`} className="decision-option-detail">{o.detail}</span>}
-                </span>
+                  {/* A space between the words: the visible text then reads as the name does (axe label-content-name-mismatch). */}
+                  {o.detail && <>{" "}<span id={`${id}-d-${o.id}`} className="decision-option-detail">{o.detail}</span></>}
+                </span>{" "}
                 {marks(o)}
               </BareButton>
             );

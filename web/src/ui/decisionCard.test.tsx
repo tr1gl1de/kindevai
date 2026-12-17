@@ -20,8 +20,8 @@ describe("DecisionCard", () => {
     const user = userEvent.setup();
     const { container } = await renderWithI18n(card({ onAnswer }));
     const group = screen.getByRole("group", { name: "Which migration path?" });
-    const copy = within(group).getByRole("button", { name: "Copy to a new table Recommended" });
-    expect(copy).toHaveAccessibleDescription("Slower, no lock.");
+    // KIN-500: the name holds all the visible text (label, detail, mark), so a voice user can say what they see.
+    const copy = within(group).getByRole("button", { name: "Copy to a new table Slower, no lock. Recommended" });
     const alter = within(group).getByRole("button", { name: "Alter in place" });
     for (const b of [copy, alter]) {
       expect(b).not.toHaveAttribute("aria-pressed");

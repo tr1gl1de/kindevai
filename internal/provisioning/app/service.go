@@ -58,6 +58,7 @@ type live struct {
 	actor   auth.Principal
 	confirm chan struct{}
 	cancel  context.CancelFunc
+	release func() // frees the target and the running slot; once, before the final status is visible
 }
 
 func (s *Service) init() {
@@ -224,6 +225,12 @@ func (s *Service) Start(ctx context.Context, actor auth.Principal, t domain.Targ
 	s.audit(ctx, actor, KindStarted, "provisioning_job:"+j.ID, map[string]string{"target": t.String(), "auth": string(c.Method)})
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	l := &live{id: j.ID, target: t, job: j, actor: actor, confirm: make(chan struct{}, 1), cancel: cancel}
+	l.release = sync.OnceFunc(func() {
+		s.mu.Lock()
+		delete(s.live, l.id)
+		s.mu.Unlock()
+		<-s.sem
+	})
 	s.mu.Lock()
 	s.live[j.ID] = l
 	s.mu.Unlock()
@@ -245,10 +252,7 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 			clear(x)
 		}
 		l.cancel()
-		s.mu.Lock()
-		delete(s.live, id)
-		s.mu.Unlock()
-		<-s.sem
+		l.release()
 		s.notify(id)
 	}()
 	fail := func(code string, err error) {
@@ -398,6 +402,9 @@ func (s *Service) update(ctx context.Context, l *live, fn func(*domain.Job) erro
 	if err := fn(&next); err != nil {
 		l.mu.Unlock()
 		return false
+	}
+	if next.Status.Final() {
+		l.release() // whoever sees the final status may start the next job for this target at once
 	}
 	err := s.Jobs.SaveJob(ctx, next)
 	if err == nil {

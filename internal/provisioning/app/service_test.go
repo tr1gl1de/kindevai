@@ -510,3 +510,25 @@ func TestOwnerOnlyAndPublicURL(t *testing.T) {
 		t.Fatalf("no public URL: %v", err)
 	}
 }
+
+// KIN-522: once a job reports its final status, the same target can be provisioned again at once — the slot is
+// released before the final status becomes visible, not a moment after (the integration test flaked on it).
+func TestFinishedJobFreesItsTargetBeforeItReportsFinal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.confirmKey(t)
+	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_ci_workloads=yes\nagent_docker_access=yes\nagent_enrolled=yes", 1)
+	f.net.preflight = strings.Replace(f.net.preflight, "missing=git\n", "", 1)
+	for range 200 {
+		j, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+		if err != nil {
+			t.Fatalf("start right after the previous job succeeded: %v", err)
+		}
+		waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
+		if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{}); err != nil {
+			t.Fatal(err)
+		}
+		waitFinal(t, f.svc, j.ID)
+	}
+	f.svc.Wait()
+}

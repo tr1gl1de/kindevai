@@ -190,7 +190,7 @@ func newAgentFixture(t *testing.T, agent string, n protocol.NetworkConfig, suppo
 func cliAssign(bypass bool) sessiondomain.Assignment {
 	return sessiondomain.Assignment{Step: "S1", Fence: 1, Execution: "E1", Task: "T1", Project: "P1",
 		Repository: "acme/app", Adapter: sessiondomain.AgentClaude, Prompt: "Fix the bug", Model: "sonnet",
-		BypassPermissions: bypass}
+		Role: sessiondomain.RoleImplementer, BypassPermissions: bypass} // KIN-479: only an implementer may ask for the bypass
 }
 
 func (f *wiringFixture) waitEnd(t *testing.T) ([]string, []protocol.Failure) {

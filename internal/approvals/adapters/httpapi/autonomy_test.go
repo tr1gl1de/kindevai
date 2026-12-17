@@ -136,3 +136,73 @@ func TestAutonomyAcceptsTheDeprecatedMergeWithoutCi(t *testing.T) {
 		})
 	}
 }
+
+// Acceptance (KIN-479): the CLI permission bypass is off by default and switched on by the Owner only, with a fresh
+// step-up and the warnings confirmed; it is stored for the project and a repository and read back.
+func TestBypassSwitchNeedsTheOwnersStepUpAndIsStored(t *testing.T) {
+	t.Parallel()
+	s, grants := autonomyStack(t)
+	const path = "/api/projects/p1/autonomy"
+	_, out := s.do(t, "owner", http.MethodGet, path, nil)
+	if out["project"].(map[string]any)["bypassPermissions"] != false {
+		t.Fatalf("default %v", out)
+	}
+	body := map[string]any{"project": map[string]any{"bypassPermissions": true},
+		"repositories": map[string]any{"api": map[string]any{"start": true, "bypassPermissions": true}}}
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusConflict {
+		t.Fatalf("unconfirmed warnings: %d %v", w.Code, out)
+	}
+	body["acknowledged"] = []string{"public_repository"}
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusConflict {
+		t.Fatalf("the bypass warning unconfirmed: %d %v", w.Code, out) // KIN-479 review: its own warning
+	}
+	body["acknowledged"] = []string{"public_repository", "cli_permission_bypass"}
+	if w, _ := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusForbidden {
+		t.Fatalf("without a step-up: %d", w.Code)
+	}
+	grants["autonomy:p1"] = true
+	if w, _ := s.do(t, "alice", http.MethodPut, path, body); w.Code != http.StatusForbidden {
+		t.Fatalf("a project admin: %d", w.Code)
+	}
+	grants["autonomy:p1"] = true
+	w, out := s.do(t, "owner", http.MethodPut, path, body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %v", w.Code, out)
+	}
+	_, out = s.do(t, "owner", http.MethodGet, path, nil)
+	p := out["project"].(map[string]any)
+	r := out["repositories"].([]any)[0].(map[string]any)
+	if p["bypassPermissions"] != true || p["preset"] != "ask" || r["own"].(map[string]any)["bypassPermissions"] != true ||
+		r["inForce"].(map[string]any)["bypassPermissions"] != true {
+		t.Fatalf("stored %v", out)
+	}
+}
+
+type privateFacts struct{}
+
+func (privateFacts) Repositories(context.Context, string) ([]app.RepositoryFact, error) {
+	private := false
+	return []app.RepositoryFact{{Name: "api", Public: &private}}, nil
+}
+func (privateFacts) ExternalTracker(context.Context, string) (bool, error) { return false, nil }
+
+// KIN-479 review: in a project that exposes nothing, switching the bypass on still needs its own warning confirmed.
+func TestTheBypassWarningIsNeededWithoutOtherExposures(t *testing.T) {
+	t.Parallel()
+	s, grants := autonomyStack(t)
+	s.apv.Facts = privateFacts{}
+	const path = "/api/projects/p1/autonomy"
+	if _, out := s.do(t, "owner", http.MethodGet, path, nil); len(out["exposures"].([]any)) != 0 {
+		t.Fatalf("exposures %v", out["exposures"])
+	}
+	body := map[string]any{"project": map[string]any{"bypassPermissions": true}}
+	grants["autonomy:p1"] = true
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusConflict || out["error"] != "warnings_unconfirmed" {
+		t.Fatalf("%d %v", w.Code, out)
+	}
+	body["acknowledged"] = []string{"cli_permission_bypass"}
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusOK ||
+		out["project"].(map[string]any)["bypassPermissions"] != true {
+		t.Fatalf("%d %v", w.Code, out)
+	}
+}

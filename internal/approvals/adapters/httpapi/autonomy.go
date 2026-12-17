@@ -30,6 +30,9 @@ type AutonomySwitches struct {
 	// RequireCI: never merge a repository without CI checks (KIN-436); off, one without any is merged like after green CI.
 	RequireCI bool `json:"requireCi"`
 	ReleasePR bool `json:"releasePr"`
+	// BypassPermissions: an implementer's AI CLI runs with its permission prompts off, granted by the runner only
+	// inside the verified strict-egress sandbox (KIN-479).
+	BypassPermissions bool `json:"bypassPermissions"`
 }
 
 // AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
@@ -80,10 +83,12 @@ type AutonomySwitchesInput struct {
 	RequireCI      *bool `json:"requireCi"`
 	MergeWithoutCI *bool `json:"mergeWithoutCi"` // Deprecated: KIN-436, use requireCi.
 	ReleasePR      bool  `json:"releasePr"`
+	// BypassPermissions left out is off: a page loaded before KIN-479 switches the bypass off, never on.
+	BypassPermissions bool `json:"bypassPermissions"`
 }
 
 func (s AutonomySwitchesInput) domain() domain.Autonomy {
-	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR}
+	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR, Bypass: s.BypassPermissions}
 	switch {
 	case s.RequireCI != nil:
 		a.RequireCI = *s.RequireCI
@@ -136,7 +141,8 @@ type AskMeRequest struct {
 }
 
 func settingView(s domain.AutonomySetting) AutonomySettingView {
-	v := AutonomySettingView{AutonomySwitches: AutonomySwitches(s.Autonomy), Preset: string(s.Preset()), SetBy: s.By}
+	v := AutonomySettingView{AutonomySwitches: AutonomySwitches{Start: s.Start, Merge: s.Merge,
+		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass}, Preset: string(s.Preset()), SetBy: s.By}
 	if !s.At.IsZero() {
 		v.SetAt = &s.At
 	}

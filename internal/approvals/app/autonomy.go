@@ -311,6 +311,52 @@ func (s *Service) MayOpenReleasePR(ctx context.Context, taskID, repository strin
 	return st.setting, true, nil
 }
 
+// MayBypassPermissions reports whether an implementer's AI CLI working on the task runs with its permission prompts off
+// (KIN-479): every one of repositories (the one it works on and those it may read) must allow it, the strictest
+// decides. Only the Owner's switch turns it on; a pause, the task's "ask me" or a member's task the Owner decides keep
+// it off. The runner still grants it only inside the verified strict-egress sandbox and refuses the attempt elsewhere.
+func (s *Service) MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error) {
+	if s.Autonomy == nil || len(repositories) == 0 {
+		return false, nil
+	}
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return false, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repositories...)
+	if err != nil {
+		return false, err
+	}
+	return st.setting.Bypass && !st.askMe && !st.paused, nil
+}
+
+// bypassLost reports a scope whose permission bypass old allowed and next does not: the project, or a repository
+// by its own setting or the project's.
+func bypassLost(old, next domain.ProjectAutonomy) bool {
+	if old.Project.Bypass && !next.Project.Bypass {
+		return true
+	}
+	for _, key := range unionKeys(old.Repositories, next.Repositories) {
+		if old.For(key).Bypass && !next.For(key).Bypass {
+			return true
+		}
+	}
+	return false
+}
+
+// bypassGained reports a scope (the project, or a repository by its setting in force) whose bypass next switches on.
+func bypassGained(v AutonomyView, next domain.ProjectAutonomy) bool {
+	if next.Project.Bypass && !v.Project.Bypass {
+		return true
+	}
+	for _, r := range v.Repositories {
+		if next.For(r.Repository).Bypass && !r.InForce.Bypass {
+			return true
+		}
+	}
+	return false
+}
+
 // ReleasePROpened records, in the workflow's transaction, the pull request into main/master with the task's merge.
 func (s *Service) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by domain.AutonomySetting) error {
 	ev, err := s.currentPlan(ctx, taskID)
@@ -533,6 +579,10 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 				missing = append(missing, e.Code)
 			}
 		}
+		// KIN-479: the bypass has its own warning, whatever else the project exposes.
+		if bypassGained(v, next) && !slices.Contains(in.Acknowledged, domain.ExposureCLIPermissionBypass) {
+			missing = append(missing, domain.ExposureCLIPermissionBypass)
+		}
 		if len(missing) > 0 {
 			return old, next, &ExposureError{Missing: missing}
 		}
@@ -540,14 +590,16 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	return old, next, nil
 }
 
-// more reports a switch that is on in b and off in a, or CI that a requires and b does not.
+// more reports a switch that is on in b and off in a (the CLI permission bypass too), or CI that a requires and b does
+// not.
 func more(a, b domain.Autonomy) bool {
 	return b.Start && !a.Start || b.Merge && !a.Merge || a.RequireCI && !b.RequireCI ||
-		b.ReleasePR && !a.ReleasePR
+		b.ReleasePR && !a.ReleasePR || b.Bypass && !a.Bypass
 }
 
 // SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
-// action from now on, also of running tasks; approvals already requested stay with the Owner.
+// action from now on, also of running tasks; approvals already requested stay with the Owner. A permission bypass
+// switched off (KIN-479) is also taken back from attempts already given it: they are cancelled and run again without.
 func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID string, in AutonomyInput) (AutonomyView, error) {
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		old, next, err := s.nextAutonomy(ctx, p, projectID, in)
@@ -587,8 +639,14 @@ func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID s
 		if err := s.Autonomy.SetMemberPermit(ctx, projectID, next.MemberPermit); err != nil {
 			return fmt.Errorf("saving the members' permit: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
-			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: d}); err != nil {
+			return err
+		}
+		if bypassLost(old, next) { // KIN-479: attempts given the bypass that no longer may have it are taken back now
+			return s.Workflow.RevokeBypass(ctx, projectID)
+		}
+		return nil
 	})
 	if err != nil {
 		return AutonomyView{}, err
@@ -630,6 +688,9 @@ func describe(a *domain.AutonomySetting) string {
 	if a.ReleasePR {
 		on = append(on, "pull request into main")
 	}
+	if a.Bypass {
+		on = append(on, "CLI permission bypass in the sandbox")
+	}
 	if len(on) == 0 {
 		return "ask"
 	}
@@ -657,8 +718,11 @@ func (s *Service) SetPause(ctx context.Context, p auth.Principal, projectID stri
 		if err := s.Autonomy.SetPause(ctx, projectID, hold); err != nil {
 			return fmt.Errorf("saving autonomy pause: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: projectID,
-			Subject: "project:" + projectID})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: projectID,
+			Subject: "project:" + projectID}); err != nil || !paused {
+			return err
+		}
+		return s.Workflow.RevokeBypass(ctx, projectID) // KIN-479: a pause also takes the permission bypass back
 	})
 	if err != nil {
 		return AutonomyView{}, err
@@ -745,8 +809,11 @@ func (s *Service) SetAskMe(ctx context.Context, p auth.Principal, taskID string,
 		if err := s.Autonomy.SetAskMe(ctx, taskID, hold); err != nil {
 			return fmt.Errorf("saving the task's autonomy: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: t.ProjectID,
-			Subject: "task:" + taskID})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: t.ProjectID,
+			Subject: "task:" + taskID}); err != nil || !on {
+			return err
+		}
+		return s.Workflow.RevokeBypass(ctx, t.ProjectID) // KIN-479: "ask me" also takes the permission bypass back
 	})
 	if err != nil {
 		return TaskAutonomyView{}, err

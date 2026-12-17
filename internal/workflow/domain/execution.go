@@ -277,6 +277,9 @@ type Step struct {
 	ConflictBeyond  bool
 	// Resolved is the latest published resolution's account (nil before one, or while a round runs).
 	Resolved *ResolvedWork
+	// Bypass: the current claim was sent with the AI CLI's permission bypass (KIN-479); TakeBypass takes it back when
+	// the Owner switches the bypass off.
+	Bypass bool
 }
 
 // WaitingForNetwork is what the UI shows as WAITING_FOR_NETWORK.
@@ -474,6 +477,7 @@ func (e *Execution) ClaimWith(stepID, runnerID string, agent AgentChoice, now ti
 	s.Fence++
 	s.RunnerID, s.LeaseExpiresAt = runnerID, &exp
 	s.Agent, s.Model = agent.Agent, agent.Model
+	s.Bypass = false // the scheduler sets it for this claim (KIN-479)
 	return Lease{StepID: s.ID, RunnerID: runnerID, Fence: s.Fence, ExpiresAt: exp}, nil
 }
 
@@ -785,6 +789,25 @@ func (e *Execution) ReleaseAgent(agent, msg string, now time.Time) []AgentReleas
 		s.WaitReason = WaitAgent
 	}
 	return out
+}
+
+// TakeBypass takes a step whose claim carries the AI CLI's permission bypass from its runner, because the bypass was
+// switched off (KIN-479). A CLAIMED step returns to READY; a RUNNING one or an UNKNOWN attempt is cancelled with msg —
+// not the step's fault, so the retry budget stays — and the step is READY again for the scheduler, which asks about
+// the bypass anew. The token is released, so later reports of the old attempt are stale. ok is false when the step
+// holds nothing with the bypass.
+func (e *Execution) TakeBypass(stepID, msg string, now time.Time) (AgentReleased, bool) {
+	s := e.Step(stepID)
+	if e.State != ExecutionRunning || s == nil || !s.Bypass || !s.Holding() {
+		return AgentReleased{}, false
+	}
+	out := AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence}
+	if s.State != StepClaimed {
+		s.finishAttempt(AttemptCancelled, reasonText(msg), now)
+	}
+	s.move(StepReady)
+	s.RunnerID, s.Bypass = "", false
+	return out, true
 }
 
 // HoldForApproval stops a CLAIMED or RUNNING step whose runner reported changes beyond the approved scope: the

@@ -38,9 +38,10 @@ func (r plannerRouter) Route(_ context.Context, _, role, _ string) (workflowapp.
 }
 
 type onePool struct {
-	mu   sync.Mutex
-	ids  []string
-	noAI bool // KIN-289: the Owner has not confirmed the runners' public IPv4
+	mu     sync.Mutex
+	ids    []string
+	noAI   bool // KIN-289: the Owner has not confirmed the runners' public IPv4
+	strict bool // KIN-479: the runners run under a strict, verified network profile
 }
 
 func (p *onePool) Candidates(context.Context, string) ([]workflowapp.Candidate, error) {
@@ -48,7 +49,8 @@ func (p *onePool) Candidates(context.Context, string) ([]workflowapp.Candidate, 
 	defer p.mu.Unlock()
 	var out []workflowapp.Candidate
 	for _, id := range p.ids {
-		out = append(out, workflowapp.Candidate{ID: id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true, NoAI: p.noAI})
+		out = append(out, workflowapp.Candidate{ID: id, Tools: []string{"git", "claude", "codex"}, DiskHeavyAllowed: true, NoAI: p.noAI,
+			Strict: p.strict})
 	}
 	return out, nil
 }

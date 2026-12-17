@@ -260,11 +260,14 @@ type Service struct {
 	// DecisionTTL is how long a request waits for the owner (domain.DefaultDecisionTTL when zero).
 	Decisions   DecisionRepository
 	DecisionTTL time.Duration
-	Tx          TxRunner
-	Now         func() time.Time
-	NewID       func() string
-	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
-	MaxAttempts int           // DefaultMaxAttempts when zero
+	// DecisionNotices is told when a request that waited for the owner closes (KIN-498: its Telegram messages lose
+	// their option buttons and say how it ended); nil: not told.
+	DecisionNotices DecisionNotifier
+	Tx              TxRunner
+	Now             func() time.Time
+	NewID           func() string
+	LeaseTTL        time.Duration // DefaultLeaseTTL when zero
+	MaxAttempts     int           // DefaultMaxAttempts when zero
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool

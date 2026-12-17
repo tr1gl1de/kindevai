@@ -525,3 +525,28 @@ func TestGHRunnerAlertsAreDeduplicatedAndCleared(t *testing.T) {
 		t.Fatalf("foreign key: %v", err)
 	}
 }
+
+// KIN-498: a closed decision request edits its remembered messages; a malformed event is permanent.
+func TestDecisionClosedEditsItsMessages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.h.Svc.DecisionMessages = e.repo
+	if err := e.repo.TrackDecisionMessage(t.Context(), app.DecisionMessage{Key: "m1", DecisionID: "D1", UserID: "u1",
+		Chat: 7, Payload: app.SendPayload{ChatID: 7, Text: "x"}, CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	for _, payload := range []string{`{`, `{"state":"answered"}`, `{"decisionId":"D1","state":"nope"}`} {
+		err := e.h.DecisionClosed(t.Context(), messaging.Delivery{Topic: "telegram.decision_closed", Payload: []byte(payload)})
+		if !messaging.IsPermanent(err) {
+			t.Fatalf("%s: err = %v, want permanent", payload, err)
+		}
+	}
+	ok := map[string]any{"decisionId": "D1", "taskId": "T1", "state": "answered", "label": "A", "by": "owner",
+		"channel": "telegram", "at": time.Now().UTC().Format(time.RFC3339)}
+	if err := e.deliver(t, e.h.DecisionClosed, "telegram.decision_closed", ok); err != nil {
+		t.Fatal(err)
+	}
+	if m, err := e.repo.DecisionMessage(t.Context(), "m1"); err != nil || m.ClosedAt == nil {
+		t.Fatalf("message %+v %v", m, err)
+	}
+}

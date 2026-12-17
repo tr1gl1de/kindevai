@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
@@ -21,6 +22,8 @@ const (
 	Adapter           = "telegram"
 	TopicTaskEvent    = "telegram.task_event"
 	TopicTaskFinished = "telegram.task_finished"
+	// TopicDecisionClosed: a decision request that waited for the owner closed (KIN-498).
+	TopicDecisionClosed = "telegram.decision_closed"
 )
 
 // Event is the payload's event: numbers and codes only, a finished task's summary (KIN-390) and a decision request's
@@ -37,6 +40,27 @@ type Event struct {
 	Artifacts   []string `json:"artifacts,omitempty"` // KIN-134: the artifact ids, for the bot to send the files
 	Summary     string   `json:"summary,omitempty"`   // KIN-390: the agent's words for the person, plain text only
 	Question    string   `json:"question,omitempty"`  // KIN-482: the agent's decision question, plain text only
+	// KIN-498: the request, its options (the agent's labels, defanged) and whether a chat may offer them as buttons.
+	DecisionID string   `json:"decisionId,omitempty"`
+	Options    []Option `json:"options,omitempty"`
+	InChat     bool     `json:"inChat,omitempty"`
+}
+
+// Option is a decision request's option as a chat shows it.
+type Option struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// ClosedPayload is the outbox event of TopicDecisionClosed: how the request ended (KIN-498).
+type ClosedPayload struct {
+	DecisionID string    `json:"decisionId"`
+	TaskID     string    `json:"taskId"`
+	State      string    `json:"state"`           // answered, expired, cancelled
+	Label      string    `json:"label,omitempty"` // answered: the chosen option's label, defanged
+	By         string    `json:"by,omitempty"`    // answered: the login of who answered
+	Channel    string    `json:"channel,omitempty"`
+	At         time.Time `json:"at"`
 }
 
 // Payload is the outbox event: ids, the title (the handler clips it for the chat) and the event.
@@ -64,16 +88,37 @@ func Key(taskID string, e app.TaskEvent) string {
 
 // TaskEvent enqueues the event.
 func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent) error {
+	ev := Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
+		Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
+		Summary: plaintext.Defang(e.Summary), Question: plaintext.Defang(e.Question)}
+	if d := e.Decision; d != nil {
+		ev.DecisionID, ev.InChat = d.ID, d.InChat
+		for _, o := range d.Options {
+			ev.Options = append(ev.Options, Option{ID: o.ID, Label: plaintext.Defang(o.Label)})
+		}
+	}
 	b, err := json.Marshal(Payload{TaskID: t.ID, ProjectID: t.ProjectID, Title: t.Title, CreatedBy: t.CreatedBy,
-		Event: Event{Kind: string(e.Kind), PullRequest: e.PullRequest, Base: e.Base, Revision: e.Revision, Reason: e.Reason,
-			Count: e.Count, Names: e.Names, Auto: e.Auto, Artifacts: e.Artifacts,
-			Summary: plaintext.Defang(e.Summary), Question: plaintext.Defang(e.Question)}, Participants: e.Participants})
+		Event: ev, Participants: e.Participants})
 	if err != nil {
 		return err
 	}
 	if err := n.Outbox.Enqueue(ctx, messaging.Message{Adapter: Adapter, Topic: TopicTaskEvent, Key: Key(t.ID, e),
 		Payload: b}); err != nil {
 		return fmt.Errorf("enqueueing task notification: %w", err)
+	}
+	return nil
+}
+
+// DecisionClosed enqueues the closing of a request, once per request.
+func (n Notifier) DecisionClosed(ctx context.Context, e app.DecisionClosed) error {
+	b, err := json.Marshal(ClosedPayload{DecisionID: e.DecisionID, TaskID: e.TaskID, State: string(e.State),
+		Label: plaintext.Defang(e.Label), By: e.By, Channel: e.Channel, At: e.At.UTC()})
+	if err != nil {
+		return err
+	}
+	if err := n.Outbox.Enqueue(ctx, messaging.Message{Adapter: Adapter, Topic: TopicDecisionClosed,
+		Key: "decision/" + e.DecisionID + "/closed", Payload: b}); err != nil {
+		return fmt.Errorf("enqueueing decision closing: %w", err)
 	}
 	return nil
 }

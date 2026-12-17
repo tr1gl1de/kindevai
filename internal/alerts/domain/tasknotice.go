@@ -99,6 +99,11 @@ type TaskEvent struct {
 	Summary string `json:"summary,omitempty"`
 	// Question is the agent's decision question (KIN-482): untrusted like Summary, rendered by questionBlock.
 	Question string `json:"question,omitempty"`
+	// KIN-498: the decision request, its options (the agent's untrusted labels) and whether its message may offer them
+	// as buttons (a choice on an L0/L1 plan; otherwise the owner answers in the app).
+	DecisionID string           `json:"decisionId,omitempty"`
+	Options    []DecisionOption `json:"options,omitempty"`
+	InChat     bool             `json:"inChat,omitempty"`
 }
 
 // maxSummary and maxQuestion bound the summary and a decision's question in one message, in characters; maxMessage
@@ -194,12 +199,16 @@ func (g NoticeGroup) Events() []TaskEvent {
 	return out
 }
 
-// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice.
+// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice. A decision
+// request is a group of its own (KIN-498): its message carries its option buttons and is edited when it closes.
 func GroupNotices(ns []TaskNotice) []NoticeGroup {
 	var out []NoticeGroup
-	at := map[[2]string]int{}
+	at := map[[3]string]int{}
 	for _, n := range ns {
-		k := [2]string{n.UserID, n.TaskID}
+		k := [3]string{n.UserID, n.TaskID, ""}
+		if n.Event.Kind == TaskEventDecision && n.Event.DecisionID != "" {
+			k[2] = n.Event.DecisionID
+		}
 		i, ok := at[k]
 		if !ok {
 			i = len(out)
@@ -309,6 +318,10 @@ func eventLine(l Language, e TaskEvent) string {
 		return pick("Merge conflict with dev: "+why+". Open the task to choose: let the agent resolve it anyway, or do it yourself.",
 			"Конфликт слияния с dev: "+why+". Откройте задачу и выберите: пусть агент всё же разрешит его, или сделайте это сами.")
 	case TaskEventDecision:
+		if e.InChat && len(e.Options) > 0 { // KIN-498: the options are buttons under the message
+			return pick("The agent asks for your decision: choose an option below or open the task.",
+				"Агент просит вашего решения: выберите вариант ниже или откройте задачу.") + questionBlock(l, e.Question)
+		}
 		return pick("The agent asks for your decision: open the task to answer.",
 			"Агент просит вашего решения: откройте задачу, чтобы ответить.") + questionBlock(l, e.Question)
 	case TaskEventCardBlocked:

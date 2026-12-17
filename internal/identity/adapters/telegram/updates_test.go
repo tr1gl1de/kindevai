@@ -213,3 +213,61 @@ func TestPollOnceReadsAFullBatchOfLongMessages(t *testing.T) {
 		t.Fatalf("over the limit: %v", err)
 	}
 }
+
+// KIN-498: callbacks of another feature's buttons are routed to its inbox topic through the same single reader;
+// others are still confirmed and skipped.
+func TestPollOnceRoutesOtherCallbacksToTheirTopic(t *testing.T) {
+	t.Parallel()
+	api := &botAPI{batches: []string{`[
+		{"update_id":10,"callback_query":{"id":"cb1","from":{"id":501},"data":"dq:abc:1:xyz"}},
+		{"update_id":11,"callback_query":{"id":"cb2","from":{"id":501},"data":"other:1"}}]`}}
+	in := &inbox{}
+	p := newPoller(t, api, in)
+	p.AddRoute(telegram.Route{Topic: "telegram.decision_callback",
+		Match:   func(d string) bool { return strings.HasPrefix(d, "dq:") },
+		Pending: func(context.Context) (bool, error) { return false, nil }})
+	if err := p.PollOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.events) != 1 || in.events[0].Topic != "telegram.decision_callback" || in.events[0].DeliveryID != "callback:cb1" {
+		t.Fatalf("events %+v", in.events)
+	}
+	var cb telegram.Callback
+	if err := json.Unmarshal(in.events[0].Payload, &cb); err != nil || cb.TelegramID != 501 || cb.Data != "dq:abc:1:xyz" {
+		t.Fatalf("payload %s", in.events[0].Payload)
+	}
+	if len(api.answered) != 1 || api.answered[0] != "cb1" {
+		t.Fatalf("answered %v", api.answered)
+	}
+}
+
+// KIN-498: the poller also polls while a route has something pending (a decision message with buttons is open).
+func TestRunPollsWhileARouteIsPending(t *testing.T) {
+	t.Parallel()
+	api := &botAPI{}
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+	p := telegram.NewPoller(telegram.PollerConfig{
+		Token:   func(context.Context) (string, error) { return token, nil },
+		Pending: func(context.Context) (bool, error) { return false, nil },
+		Inbox:   &inbox{}, APIBase: srv.URL, Client: srv.Client(),
+	})
+	polled := make(chan struct{})
+	var once sync.Once
+	p.AddRoute(telegram.Route{Topic: "t", Match: func(string) bool { return false },
+		Pending: func(context.Context) (bool, error) {
+			api.mu.Lock()
+			n := len(api.queries)
+			api.mu.Unlock()
+			if n > 0 {
+				once.Do(func() { close(polled) })
+			}
+			return true, nil
+		}})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { p.Run(ctx); close(done) }()
+	<-polled
+	cancel()
+	<-done
+}

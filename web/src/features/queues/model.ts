@@ -5,7 +5,7 @@ import type { AgentQueues, IssuePriority, QueueItem, QueueRunnerAvailability, Qu
 export const WAIT_REASONS = [
   "no_compatible_runner", "runners_busy", "runner_offline", "runner_disabled", "pinned_runner_busy",
   "pinned_runner_offline", "pinned_runner_disabled", "runner_lost", "execution_limit", "no_agent", "cli_limit",
-  "network", "approval", "ci", "planning_context", "paused",
+  "network", "approval", "ci", "decision", "planning_context", "paused",
 ] as const satisfies readonly QueueWaitReason[];
 
 export const RUNNER_AVAILABILITY = ["online", "offline", "disabled", "pending", "revoked"] as const satisfies readonly QueueRunnerAvailability[];

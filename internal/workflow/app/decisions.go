@@ -1,0 +1,425 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// Decision requests (KIN-480, domain/decision.go): the step of an agent that asked the owner waits; the owner answers
+// with one of the offered options and the next claim of the step resumes the agent's CLI session with the answer.
+
+// DecisionRepository stores decision requests in the caller's transaction.
+type DecisionRepository interface {
+	// CreateDecision stores a new request; created is false when its attempt (step, fence) already has one.
+	CreateDecision(ctx context.Context, d domain.Decision) (created bool, err error)
+	SaveDecision(ctx context.Context, d domain.Decision) error
+	// Decision returns the request with id; domain.ErrNotFound.
+	Decision(ctx context.Context, id string) (domain.Decision, error)
+	// TaskDecisions returns the task's newest limit requests, newest first.
+	TaskDecisions(ctx context.Context, taskID string, limit int) ([]domain.Decision, error)
+	// StepDecisions returns the step's newest limit requests, oldest first.
+	StepDecisions(ctx context.Context, stepID string, limit int) ([]domain.Decision, error)
+	// OpenDecisions returns at most limit open requests, the soonest to expire first.
+	OpenDecisions(ctx context.Context, limit int) ([]domain.Decision, error)
+}
+
+// Audit kinds of decision requests.
+const (
+	KindDecisionRequested = "workflow.decision_requested" // the runner's agent asked (actor: the runner)
+	KindDecisionAnswered  = "workflow.decision_answered"  // the owner answered
+	KindDecisionExpired   = "workflow.decision_expired"   // nobody answered in time: the step failed
+	KindDecisionCancelled = "workflow.decision_cancelled" // the runner holding its session was lost: the step starts over
+)
+
+// DecisionRunnerLost is why a request is cancelled when the runner that held its session and branch is released.
+const DecisionRunnerLost = "runner_lost"
+
+// MaxTaskDecisions bounds the requests a task lists; maxStepDecisions those an attempt's prompt carries.
+const (
+	MaxTaskDecisions = 50
+	maxStepDecisions = 10
+)
+
+// ErrDecisionsUnavailable: decision requests are not configured in this process.
+var ErrDecisionsUnavailable = errors.New("workflow: decision requests not configured")
+
+func (s *Service) decisionTTL() time.Duration {
+	if s.DecisionTTL > 0 {
+		return s.DecisionTTL
+	}
+	return domain.DefaultDecisionTTL
+}
+
+// decisionAsked stores the request of the attempt (step, fence) that just paused its step, in the report's transaction.
+// Without a decision store the step cannot be answered: it fails with the reason instead of waiting for nothing.
+func (s *Service) decisionAsked(ctx context.Context, e *domain.Execution, stepID, runnerID string, fence int64, now time.Time) error {
+	st := e.Step(stepID)
+	if st == nil {
+		return nil
+	}
+	req, ok := st.PendingDecision(fence)
+	if !ok {
+		return nil
+	}
+	if s.Decisions == nil {
+		return e.FailUndecided(stepID, "the agent asked for a decision, but decision requests are not configured", now)
+	}
+	t, err := s.Repo.Task(ctx, e.TaskID)
+	if err != nil {
+		return err
+	}
+	a := st.Attempts[len(st.Attempts)-1]
+	d := domain.NewDecision(s.NewID(), domain.DecisionRef{TaskID: t.ID, ProjectID: t.ProjectID, ExecutionID: e.ID, StepID: st.ID,
+		StepKey: st.Key, Fence: fence, RunnerID: runnerID, Agent: a.Agent, Session: a.Report.Session}, req, now, s.decisionTTL())
+	// One open request per step: an earlier one still open cannot be answered any more (its attempt is over).
+	earlier, err := s.Decisions.StepDecisions(ctx, st.ID, maxStepDecisions)
+	if err != nil {
+		return err
+	}
+	for _, o := range earlier {
+		if o.Fence != fence && o.Cancel(DecisionStale, now) {
+			if err := s.Decisions.SaveDecision(ctx, o); err != nil {
+				return err
+			}
+		}
+	}
+	created, err := s.Decisions.CreateDecision(ctx, d)
+	if err != nil || !created {
+		return err
+	}
+	return s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(runnerID, ""), Kind: KindDecisionRequested, ProjectID: t.ProjectID,
+		Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": st.Key,
+			"kind": string(req.Kind)}})
+}
+
+// DecisionsOf is a task's decision requests (newest first) and whether the caller may answer an open one.
+type DecisionsOf struct {
+	Decisions []domain.Decision
+	CanAnswer bool
+}
+
+// TaskDecisions lists the task's decision requests to anyone who sees the task (domain.ErrNotFound otherwise). An open
+// request whose step no longer waits for it (the task was cancelled, the run failed) is shown cancelled: the sweep
+// closes it.
+func (s *Service) TaskDecisions(ctx context.Context, p auth.Principal, taskID string) (DecisionsOf, error) {
+	if s.Decisions == nil {
+		return DecisionsOf{}, ErrDecisionsUnavailable
+	}
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return DecisionsOf{}, err
+	}
+	v, err := s.visible(ctx, p)
+	if err != nil {
+		return DecisionsOf{}, err
+	}
+	if _, ok := v[t.ProjectID]; !ok {
+		return DecisionsOf{}, domain.ErrNotFound
+	}
+	ds, err := s.Decisions.TaskDecisions(ctx, t.ID, MaxTaskDecisions)
+	if err != nil {
+		return DecisionsOf{}, err
+	}
+	out := DecisionsOf{Decisions: ds}
+	open := false
+	for i := range out.Decisions {
+		d := &out.Decisions[i]
+		if d.State != domain.DecisionOpen {
+			continue
+		}
+		waits, err := s.decisionWaits(ctx, *d)
+		if err != nil {
+			return DecisionsOf{}, err
+		}
+		if !waits {
+			d.Cancel(DecisionStale, s.now())
+			continue
+		}
+		if d.Expire(s.now()) { // shown as it is; the sweep or an answer fails the step
+			continue
+		}
+		open = true
+	}
+	out.CanAnswer = open && s.mayWork(ctx, p, t) == nil
+	return out, nil
+}
+
+// DecisionStale is why a request whose step no longer waits for it is cancelled.
+const DecisionStale = "the step no longer waits for this decision (the task was cancelled or its run ended)"
+
+// decisionWaits reports whether the request's step still waits for it (its execution runs, the step is WAITING for the
+// decision of this attempt).
+func (s *Service) decisionWaits(ctx context.Context, d domain.Decision) (bool, error) {
+	e, err := s.Repo.ExecutionByStep(ctx, d.StepID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	st := e.Step(d.StepID)
+	if e.State != domain.ExecutionRunning || st == nil {
+		return false, nil
+	}
+	_, ok := st.PendingDecision(d.Fence)
+	return ok, nil
+}
+
+// AnswerDecisionAs records the answer of someone who may work on the task to its open request: option must be one of
+// the request's options (domain.ErrDecisionOption). The same answer again changes nothing (changed false); another
+// answer, or any to a closed request, is domain.ErrDecisionClosed. The step returns to READY and its next claim resumes
+// the agent's session with the answer. A request whose step no longer waits for it is closed as cancelled.
+func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Decision, bool, error) {
+	if s.Decisions == nil {
+		return domain.Decision{}, false, ErrDecisionsUnavailable
+	}
+	var out domain.Decision
+	changed := false
+	var refused error
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		changed, refused = false, nil
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if err := s.mayWork(ctx, p, t); err != nil {
+			return err
+		}
+		d, err := s.Decisions.Decision(ctx, decisionID)
+		if err != nil {
+			return err
+		}
+		if d.TaskID != t.ID {
+			return domain.ErrNotFound
+		}
+		now := s.now()
+		if !d.Request.Offered(option) {
+			return domain.ErrDecisionOption
+		}
+		if d.State == domain.DecisionOpen {
+			waits, err := s.decisionWaits(ctx, d)
+			if err != nil {
+				return err
+			}
+			switch {
+			case !waits: // closed now (kept), refused to the caller
+				d.Cancel(DecisionStale, now)
+				if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+					return err
+				}
+			case !now.Before(d.ExpiresAt): // the sweep has not run yet
+				if err := s.expireDecision(ctx, &d, now); err != nil {
+					return err
+				}
+			}
+			if d.State != domain.DecisionOpen {
+				out, refused = d, fmt.Errorf("%w: %s", domain.ErrDecisionClosed, d.State)
+				return nil
+			}
+		}
+		if changed, err = d.Answer(option, p.UserID, now); err != nil || !changed {
+			out = d
+			return err
+		}
+		if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+			return e.ResumeDecided(d.StepID, now)
+		}); err != nil {
+			return err
+		}
+		if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+			return err
+		}
+		out = d
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDecisionAnswered, ProjectID: t.ProjectID,
+			Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": d.StepKey, "option": option}})
+	})
+	if err == nil && refused != nil {
+		return out, false, refused
+	}
+	return out, changed, err
+}
+
+// CheckAnswerDecisionAs refuses an answer before a step-up (an unknown task or request, a caller who may not work on the
+// task, an option the request does not offer) and returns the risk of the plan the request's run executes, "" when the
+// request is not open (the answer itself says why, or repeats an answer). An L2 answer needs the step-up of an approval,
+// an L3 answer a single-use one (KIN-480 review): the owner's choice steers the agent like an approval does.
+// AnswerDecisionAs checks everything again in its transaction.
+func (s *Service) CheckAnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Risk, error) {
+	if s.Decisions == nil {
+		return "", ErrDecisionsUnavailable
+	}
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mayWork(ctx, p, t); err != nil {
+		return "", err
+	}
+	d, err := s.Decisions.Decision(ctx, decisionID)
+	if err != nil {
+		return "", err
+	}
+	if d.TaskID != t.ID {
+		return "", domain.ErrNotFound
+	}
+	if !d.Request.Offered(option) {
+		return "", domain.ErrDecisionOption
+	}
+	if d.State != domain.DecisionOpen {
+		return "", nil
+	}
+	e, err := s.Repo.Execution(ctx, d.ExecutionID)
+	if err != nil {
+		return "", err
+	}
+	rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+	if err != nil {
+		return "", err
+	}
+	return rev.Risk(), nil
+}
+
+// expireDecision closes an open request past its expiry and fails its step (the task fails with the reason), audited.
+func (s *Service) expireDecision(ctx context.Context, d *domain.Decision, now time.Time) error {
+	if !d.Expire(now) {
+		return nil
+	}
+	if err := s.Decisions.SaveDecision(ctx, *d); err != nil {
+		return err
+	}
+	msg := "the agent's decision request was " + d.Reason
+	if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+		if st := e.Step(d.StepID); st == nil || e.State != domain.ExecutionRunning {
+			return nil
+		} else if _, ok := st.PendingDecision(d.Fence); !ok {
+			return nil
+		}
+		return e.FailUndecided(d.StepID, msg, now)
+	}); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	return s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionExpired, ProjectID: d.ProjectID,
+		Subject: auditSubjectTaskPrefix + d.TaskID, Details: map[string]string{"decision": d.ID, "step": d.StepKey}})
+}
+
+// SweepDecisions closes the open requests that are past their expiry (their steps fail) or whose step no longer waits
+// for them (cancelled). It returns how many expired; one pass takes at most sweepBatch requests.
+func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
+	if s.Decisions == nil {
+		return 0, nil
+	}
+	open, err := s.Decisions.OpenDecisions(ctx, sweepBatch)
+	if err != nil {
+		return 0, err
+	}
+	expired := 0
+	var failed []error
+	for _, d := range open {
+		err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+			d, err := s.Decisions.Decision(ctx, d.ID)
+			if err != nil || d.State != domain.DecisionOpen {
+				return err
+			}
+			now := s.now()
+			waits, err := s.decisionWaits(ctx, d)
+			if err != nil {
+				return err
+			}
+			if !waits {
+				d.Cancel(DecisionStale, now)
+				return s.Decisions.SaveDecision(ctx, d)
+			}
+			if now.Before(d.ExpiresAt) {
+				return nil
+			}
+			expired++
+			return s.expireDecision(ctx, &d, now)
+		})
+		if err != nil {
+			failed = append(failed, fmt.Errorf("closing decision request %s: %w", d.ID, err))
+		}
+	}
+	return expired, errors.Join(failed...)
+}
+
+// stepAnswers are the answered requests of the step (oldest first, at most maxStepDecisions) an implementation's
+// prompt carries; none without a decision store.
+func (s *Service) stepAnswers(ctx context.Context, st *domain.Step) ([]domain.Decision, error) {
+	if s.Decisions == nil {
+		return nil, nil
+	}
+	ds, err := s.Decisions.StepDecisions(ctx, st.ID, maxStepDecisions)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ds, func(d domain.Decision) bool { return d.State != domain.DecisionAnswered }), nil
+}
+
+// decisionsCarried gives the first claim after an answer, on the runner that holds the asking attempt's session, the
+// session to resume (a claim that lapsed before its attempt started passes it on). The answers themselves are in the
+// prompt (stepAssignment). A reviewer or publisher resumes nothing.
+func (s *Service) decisionsCarried(ctx context.Context, st *domain.Step, a *Assignment, answers []domain.Decision, runnerID string, fence int64) error {
+	if s.Decisions == nil || len(answers) == 0 || a.Role == domain.StepRoleReviewer || a.Role == domain.StepRolePublisher {
+		return nil
+	}
+	last := answers[len(answers)-1]
+	started := slices.ContainsFunc(st.Attempts, func(at domain.Attempt) bool { return at.Fence == last.ResumedFence })
+	if last.ResumedFence != 0 && started {
+		return nil
+	}
+	if runnerID == last.RunnerID {
+		a.Resume = last.Session
+	}
+	last.ResumedFence = fence
+	return s.Decisions.SaveDecision(ctx, last)
+}
+
+// waitingDecisions are the (step, fence) of e's steps waiting for a decision.
+func waitingDecisions(e *domain.Execution) map[string]int64 {
+	out := map[string]int64{}
+	for _, st := range e.Steps {
+		if st.State == domain.StepWaiting && st.WaitReason == domain.WaitDecision && len(st.Attempts) > 0 {
+			out[st.ID] = st.Attempts[len(st.Attempts)-1].Fence
+		}
+	}
+	return out
+}
+
+// decisionsLost cancels, audited, the open requests of the steps that waited for a decision before a runner release
+// and no longer do: the runner holding their session and branch is gone, the steps start over.
+func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, after *domain.Execution, now time.Time) error {
+	if s.Decisions == nil {
+		return nil
+	}
+	still := waitingDecisions(after)
+	for stepID, fence := range before {
+		if still[stepID] == fence {
+			continue
+		}
+		ds, err := s.Decisions.StepDecisions(ctx, stepID, maxStepDecisions)
+		if err != nil {
+			return err
+		}
+		for _, d := range ds {
+			if d.Fence != fence || !d.Cancel(DecisionRunnerLost, now) {
+				continue
+			}
+			if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+				return err
+			}
+			if err := s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionCancelled, ProjectID: d.ProjectID,
+				Subject: auditSubjectTaskPrefix + d.TaskID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
+					"reason": DecisionRunnerLost}}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

@@ -433,7 +433,8 @@ func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) ||
-		!slices.Contains(cmd.Env, domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile)) { // KIN-478
+		!slices.Contains(cmd.Env, domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile)) || // KIN-478
+		!slices.Contains(cmd.Env, domain.DecisionRequestEnv+"="+filepath.Join(outbox, domain.DecisionRequestFile)) { // KIN-480
 		t.Fatalf("command %+v", cmd)
 	}
 	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs",

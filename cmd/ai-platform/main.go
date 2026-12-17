@@ -344,7 +344,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()     // KIN-52
 		logKeptAttachments(ctx, apv.Workflow, logger)                          // KIN-297
 		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments,
-			apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck))() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge)
+			apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck), apv.Workflow.SweepDecisions)() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge), KIN-480 (expired decision requests)
 		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)() // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online
 		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so

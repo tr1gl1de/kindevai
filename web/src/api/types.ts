@@ -3323,3 +3323,44 @@ export interface EffectiveAgentSettings {
   }[];
   runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];
 }
+
+/** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
+export interface AgentDecisionOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export type AgentDecisionKind = "choice" | "confirm";
+export type AgentDecisionState = "open" | "answered" | "expired" | "cancelled";
+
+/**
+ * One decision request of an agent (KIN-480): `choice` offers 2–6 options, `confirm` the platform's confirm and deny.
+ * The question, labels and details are the agent's untrusted text: render as plain text only.
+ */
+export interface AgentDecision {
+  id: string;
+  stepId: string;
+  stepKey: string;
+  fence: number;
+  kind: AgentDecisionKind;
+  question: string;
+  options: AgentDecisionOption[];
+  recommended?: string;
+  state: AgentDecisionState;
+  /** The option id answered. */
+  answer?: string;
+  /** The user id who answered. */
+  answeredBy?: string;
+  /** Why it expired or was cancelled: "runner_lost" or a server sentence. */
+  reason?: string;
+  createdAt: string;
+  expiresAt: string;
+  closedAt?: string;
+}
+
+/** GET /api/tasks/{id}/decisions: newest first; canAnswer when the caller may answer an open one. */
+export interface AgentDecisions {
+  decisions: AgentDecision[];
+  canAnswer: boolean;
+}

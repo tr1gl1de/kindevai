@@ -792,12 +792,12 @@ ai-runner fingerprint                                    # compare with the runn
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
   permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
-  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — but only on a
-  runner with a strict network profile whose sandbox the platform verified; any other runner refuses the attempt with the
-  reason and never falls back to a weaker mode. Reviewers, planners and chats still only read, the repository's deny rules
+  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — with or without
+  the strict network sandbox (KIN-513: the sandbox is an optional extra; without one the CLI has the runner user's
+  rights on the host, so enable it only for repositories you trust). Where the Owner did assign a strict network profile
+  the sandbox must still verify, otherwise the attempt is refused (fail-closed). Reviewers, planners and chats still only read, the repository's deny rules
   still hold, and a pause, "ask me" or a member's task the Owner decides keep it off; every repository the attempt works on
-  or reads must allow it. With it on, the step goes only to a runner with a strict network profile and otherwise waits with
-  the reason. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
+  or reads must allow it. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
   (`bypass_revoked`, no retry used) and run again without it. Switching it on is the Owner's, with its own warning
   (`cli_permission_bypass`) besides the project's, a step-up and an audit entry; nothing in a task, a repository or an
   agent's output can turn it on.
@@ -873,8 +873,8 @@ ai-runner fingerprint                                    # compare with the runn
   runner's PATH with the runner user's HOME (its local login) and a clean environment, as `ai-runner agent-exec` in the
   attempt's process group: the prompt/context package is a file in the attempt's state directory (outside the
   worktree) read on stdin, the CLI's output goes to files there (read on after a runner restart, nothing is sent
-  twice) and the timeout (default 2 h) holds without the runner. The permission bypass is granted only inside the
-  verified strict egress sandbox (KIN-31), refused elsewhere. The CLI's typed events (session, text, tool use, result,
+  twice) and the timeout (default 2 h) holds without the runner. The permission bypass is the Owner's switch (implementers only); a strict egress
+  sandbox (KIN-31) is optional and, when assigned, must verify. The CLI's typed events (session, text, tool use, result,
   failure) appear in the attempt's log; its usage (tokens, cost, turns), native session id and CLI version are stored
   per attempt and shown next to the agent time. A usage limit or logout (`cli_limit`) parks the step and BLOCKs the task
   (reason `cli_limit`, an alert) until the limit resets (30 min when the CLI names no time) — or at once on another permitted CLI or runner,

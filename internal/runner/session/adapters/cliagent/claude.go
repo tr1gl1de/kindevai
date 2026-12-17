@@ -16,7 +16,7 @@ import (
 // read-only git commands are allowed (KIN-476, gitreadonly.go), anything else that would prompt (shell commands,
 // network tools) is denied in print mode, and the repository's own
 // .claude/settings*.json are not loaded, so untrusted repository settings can neither allow tools nor run hooks on
-// the host. The bypass is `--dangerously-skip-permissions`, only inside the strict-egress sandbox, with the same
+// the host. The bypass is `--dangerously-skip-permissions`, the Owner's switch (sandbox optional, KIN-513), with the same
 // `--setting-sources user` (KIN-423). Every mode adds `--strict-mcp-config`: MCP servers come only from the command
 // line, never from the repository's .mcp.json or an agent's frontmatter. The repository's settings reach every mode only
 // as effective rules in the --settings JSON (KIN-424, safeSettings). The repository's CLAUDE.md, .claude/rules and

@@ -223,31 +223,76 @@ func TestCLICancelIsReportedAsBefore(t *testing.T) {
 	}
 }
 
-func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
+// KIN-513: no network profile (no sandbox) is not an error; the owner's bypass runs the implementer's CLI on the host.
+func TestBypassImplementerWithoutProfile(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox != nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// The bypass inside a verified sandbox is unchanged.
+func TestBypassImplementerInTheSandbox(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{box: &fakeSandbox{}}
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox == nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// KIN-513: a strict profile whose sandbox is not verified refuses the attempt (fail-closed); the bypass never
+// downgrades that, the CLI never starts.
+func TestStrictProfileFailClosed(t *testing.T) {
 	t.Parallel()
 	x, l, _, ev, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{err: errors.New("strict_egress_unsupported: unsupported on darwin")}
 	a := cliAssignment(domain.AgentClaude)
-	a.BypassPermissions, a.Role = true, domain.RoleImplementer // KIN-479: only an implementer may ask for it
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
 	if err := x.Assign(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	if l.count() != 0 || len(ag.prepared) != 0 {
-		t.Fatal("the CLI ran with the bypass outside the sandbox")
+		t.Fatal("the CLI ran although its required sandbox was not verified")
 	}
-	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") ||
-		!strings.Contains(f.body, "strict network profile") { // KIN-479: the reason says what to do
-		t.Fatalf("last event %+v", f)
+	if f := failure(t, ev.last()); f.Code != protocol.FailureNetwork {
+		t.Fatalf("failure %+v, want code network", f)
 	}
+}
 
-	x2, l2, _, _, ag2 := newCLIExecutor()
-	x2.Egress = &fakeConfiner{box: &fakeSandbox{}}
-	if err := x2.Assign(t.Context(), a); err != nil {
-		t.Fatal(err)
+// KIN-513: a reviewer and a planner never get the bypass, even when asked: refused before anything runs.
+func TestReadOnlyNeverBypasses(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{domain.RoleReviewer, "planner", ""} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			x, l, _, _, ag := newCLIExecutor()
+			a := cliAssignment(domain.AgentClaude)
+			a.Role, a.BypassPermissions = role, true
+			if role == domain.RoleReviewer {
+				a.Base, a.DiffBase, a.DiffHead, a.TestCommand = "dev", "abc1", "def2", ""
+			}
+			if err := x.Assign(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			if l.count() != 0 || len(ag.prepared) != 0 {
+				t.Fatalf("role %q ran with the bypass asked", role)
+			}
+		})
 	}
-	if len(ag2.perms) != 1 || ag2.perms[0] != domain.PermissionsBypass || l2.launched[0].Sandbox == nil {
-		t.Fatalf("perms %v", ag2.perms)
-	}
-	l2.proc(0).end(domain.Exit{})
 }
 
 // KIN-285: a CLI removed after the Control Plane chose this runner does not fail the task. The attempt is held with a

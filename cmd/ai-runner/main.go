@@ -612,7 +612,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 
 // wireAgents gives the executor its AI CLIs (KIN-79) and the strict egress sandboxes (KIN-31): the one path an
 // execution.assign takes to a CLI. A strict attempt runs only as the command of a verified sandbox (Confine fails
-// closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
+// closed, the CLI never starts on the host), and the permission bypass is the Owner's switch, confined or not (KIN-513)
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
 // (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
 // attempt that is not confined is refused (KIN-213). Outside the sandbox exits checks the public address before a CLI

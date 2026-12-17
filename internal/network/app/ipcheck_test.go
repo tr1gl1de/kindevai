@@ -56,8 +56,9 @@ func (e *env) report(t *testing.T, runner, check, v4 string) {
 func TestConfirmingTheAddressCreatesTheRunnersProfile(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	if g := e.gate(t, "r1", true); !g.Blocked {
-		t.Fatal("a new runner gets AI work before the Owner chose")
+	// KIN-513: the IPv4 check is OFF unless the Owner turned it on: a new runner gets AI work at once.
+	if g := e.gate(t, "r1", true); g.Blocked {
+		t.Fatal("a new runner is held by an IPv4 check the Owner never turned on")
 	}
 	e.report(t, "r1", protocol.IPCheckUndecided, "203.0.113.7")
 	v := e.set(t, "r1", "check", "203.0.113.7", false)

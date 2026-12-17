@@ -51,6 +51,8 @@ export function useAnswerDecision(taskId: string) {
       api<AgentDecision>("POST", `${path(taskId)}/${encodeURIComponent(decision)}/answer`, text !== undefined ? { text } : { option }),
     onSuccess: (d) =>
       qc.setQueryData<AgentDecisions>(key(taskId), (old) => old && { ...old, decisions: old.decisions.map((x) => (x.id === d.id ? d : x)) }),
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: key(taskId) }), qc.invalidateQueries({ queryKey: taskKeys.one(taskId) })]),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: key(taskId) }), qc.invalidateQueries({ queryKey: taskKeys.one(taskId) }),
+      // KIN-518: an answer to the planner's options is the owner's next message of the plan discussion.
+      qc.invalidateQueries({ queryKey: ["plan-discussion"] })]),
   });
 }

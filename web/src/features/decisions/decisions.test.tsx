@@ -221,6 +221,31 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     await expectAccessible(container);
   });
 
+  // KIN-518: options the planner offers in the plan discussion are a card in the planning stage, plain text, answered the same way.
+  it("shows the planner's options as a card while the plan is discussed; a press posts to the decision endpoint", async () => {
+    restore = stubViewport(1440);
+    const list: AgentDecisions = { canAnswer: true, decisions: [decision({ id: "pd1", stepId: "planner_run1", stepKey: "planner", question: "<i>Which</i> store?",
+      options: [{ id: "sqlite", label: "<b>SQLite</b>" }, { id: "files", label: "Files" }] })] };
+    serve(list);
+    const ready: TaskDetail = { ...detail, task: { ...detail.task, state: "READY" }, execution: null } as TaskDetail;
+    server.use(http.get("/api/tasks/t1", () => json(ready)));
+    const answers: unknown[] = [];
+    server.use(http.post("/api/tasks/t1/decisions/pd1/answer", async ({ request }) => {
+      answers.push(await request.json());
+      return json({ ...list.decisions[0], state: "answered", answer: "files", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" });
+    }));
+    localStorage.removeItem("kindevai.shell");
+    const { container } = await renderApp("/tasks/t1");
+    const card = await screen.findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
+    expect(within(card).getByText("<i>Which</i> store?")).toBeInTheDocument();
+    expect(within(card).getByText("Plan discussion")).toBeInTheDocument();
+    expect(card.querySelector("b, i")).toBeNull();
+    expect(within(card).getByRole("textbox")).toBeInTheDocument();
+    await expectAccessible(container);
+    await userEvent.click(within(card).getByRole("button", { name: "Files" }));
+    await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
+  });
+
   it("announces nothing for the requests that were there when the talk opened (review)", async () => {
     restore = stubViewport(1440);
     serve({ canAnswer: true, decisions: [decision(), decision({ id: "d0", state: "answered", answer: "copy", answeredBy: owner.id,

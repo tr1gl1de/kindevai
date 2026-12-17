@@ -1800,6 +1800,7 @@ export type DiscussionNotice =
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";

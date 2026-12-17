@@ -739,7 +739,13 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 	if m.DeliveredAt != nil {
 		work = now.Sub(*m.DeliveredAt)
 	}
-	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, text, run.Usage, work, run.ID, now)
+	// KIN-518: options the answer offers become a decision card; the block itself is not repeated in the answer.
+	offer, offered, oerr := domain.DiscussionOptions(text)
+	shown := text
+	if offered && oerr == nil {
+		shown = domain.WithoutOptionsBlock(text)
+	}
+	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, shown, run.Usage, work, run.ID, now)
 	if err := s.Discussion.CreateMessage(ctx, &ans); err != nil {
 		return err
 	}
@@ -754,6 +760,20 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 		}
 		n := domain.NewNotice(s.NewID(), m, t.PlanRevision, notice, wording.text, created, now)
 		if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+			return err
+		}
+	}
+	if offered {
+		if oerr == nil && s.Decisions == nil {
+			oerr = errors.New("decision requests are not configured")
+		}
+		if oerr != nil {
+			n := domain.NewNotice(s.NewID(), m, t.PlanRevision, domain.NoticeOptionsRejected,
+				"the offered options were not accepted: "+oerr.Error(), 0, now)
+			if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+				return err
+			}
+		} else if err := s.planningDecisionAsked(ctx, t, run, offer, now); err != nil {
 			return err
 		}
 	}

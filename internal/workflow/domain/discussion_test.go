@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -225,5 +226,48 @@ func TestMessageCancelStateMachine(t *testing.T) {
 	m := DiscussionMessage{ID: "m", Status: MessageCancelled}
 	if err := m.Resend("r2", now); err != nil || m.Status != MessagePending {
 		t.Fatalf("resend: %v %s", err, m.Status)
+	}
+}
+
+func optionsBlock(body string) string { return "Two ways.\n\n```decision\n" + body + "\n```\n" }
+
+const planOptions = `{"version":1,"kind":"choice","question":"Which store?","options":[{"id":"sqlite","label":"SQLite"},` +
+	`{"id":"files","label":"Files","detail":"No locking."}],"recommended":"sqlite"}`
+
+func TestDiscussionOptions_ParsesBoundedChoice(t *testing.T) {
+	t.Parallel()
+	req, found, err := DiscussionOptions(optionsBlock(planOptions))
+	if err != nil || !found || req.Kind != DecisionChoice || len(req.Options) != 2 || req.Recommended != "sqlite" {
+		t.Fatalf("got %+v %v %v", req, found, err)
+	}
+	if _, found, err := DiscussionOptions("Just prose, ```json {} ```"); found || err != nil {
+		t.Fatalf("no block: %v %v", found, err)
+	}
+	opts := func(n int) string {
+		var o []string
+		for i := range n {
+			o = append(o, fmt.Sprintf(`{"id":"o%d","label":"Option %d"}`, i, i))
+		}
+		return `{"version":1,"kind":"choice","question":"Q?","options":[` + strings.Join(o, ",") + `]}`
+	}
+	for name, body := range map[string]string{
+		"seven options":     opts(7),
+		"one option":        opts(1),
+		"unknown recommend": strings.Replace(planOptions, `"recommended":"sqlite"`, `"recommended":"nope"`, 1),
+		"huge label":        `{"version":1,"kind":"choice","question":"Q?","options":[{"id":"a","label":"` + strings.Repeat("x", 201) + `"},{"id":"b","label":"B"}]}`,
+		"control chars":     `{"version":1,"kind":"choice","question":"Q\u0007?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`,
+		"a confirmation":    `{"version":1,"kind":"confirm","question":"Sure?"}`,
+		"not json":          `use sqlite`,
+	} {
+		if _, found, err := DiscussionOptions(optionsBlock(body)); !found || !errors.Is(err, ErrDecisionInvalid) {
+			t.Errorf("%s: found=%v err=%v", name, found, err)
+		}
+	}
+	two := optionsBlock(planOptions) + optionsBlock(planOptions)
+	if _, found, err := DiscussionOptions(two); !found || !errors.Is(err, ErrDecisionInvalid) {
+		t.Errorf("two blocks: %v %v", found, err)
+	}
+	if got := WithoutOptionsBlock(optionsBlock(planOptions)); got != "Two ways." {
+		t.Errorf("stripped %q", got)
 	}
 }

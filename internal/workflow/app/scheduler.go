@@ -408,6 +408,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
 				return err
 			}
+			if err := s.decisionsCarried(ctx, st, &a, c.ID, l.Fence); err != nil { // KIN-480
+				return err
+			}
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err

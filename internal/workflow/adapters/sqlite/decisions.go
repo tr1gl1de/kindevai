@@ -1,0 +1,125 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/workflow/app"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// KIN-480: the agents' decision requests.
+
+var _ app.DecisionRepository = (*Repository)(nil)
+
+const decisionCols = `id, task_id, project_id, execution_id, step_id, step_key, fence, runner_id, agent, session, kind, question,
+	options, recommended, state, answer, answered_by, reason, created_at, expires_at, closed_at, resumed_fence`
+
+// CreateDecision stores a new request; created is false when its attempt (step, fence) already has one.
+func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (bool, error) {
+	opts, err := json.Marshal(d.Request.Options)
+	if err != nil {
+		return false, fmt.Errorf("encoding decision options: %w", err)
+	}
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO decision_requests(`+decisionCols+`)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(step_id, fence) DO NOTHING`,
+		d.ID, d.TaskID, d.ProjectID, d.ExecutionID, d.StepID, d.StepKey, d.Fence, d.RunnerID, d.Agent, d.Session,
+		string(d.Request.Kind), d.Request.Question, string(opts), d.Request.Recommended, string(d.State), d.Choice, d.AnsweredBy,
+		d.Reason, ts(d.CreatedAt), ts(d.ExpiresAt), nullTS(d.ClosedAt), d.ResumedFence)
+	switch {
+	case db.IsForeignKeyViolation(err):
+		return false, fmt.Errorf("task %s: %w", d.TaskID, domain.ErrNotFound)
+	case err != nil:
+		return false, fmt.Errorf("creating decision request: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("creating decision request: %w", err)
+	}
+	return n == 1, nil
+}
+
+// SaveDecision stores the request's state, answer and delivery; domain.ErrNotFound for an unknown id.
+func (r *Repository) SaveDecision(ctx context.Context, d domain.Decision) error {
+	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE decision_requests SET state = ?, answer = ?, answered_by = ?,
+		reason = ?, closed_at = ?, resumed_fence = ? WHERE id = ?`, string(d.State), d.Choice, d.AnsweredBy, d.Reason,
+		nullTS(d.ClosedAt), d.ResumedFence, d.ID)
+	if err != nil {
+		return fmt.Errorf("saving decision request %s: %w", d.ID, err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return fmt.Errorf("decision request %s: %w", d.ID, domain.ErrNotFound)
+	}
+	return nil
+}
+
+// Decision returns the request with id; domain.ErrNotFound.
+func (r *Repository) Decision(ctx context.Context, id string) (domain.Decision, error) {
+	ds, err := r.decisions(ctx, `WHERE id = ?`, id)
+	if err != nil {
+		return domain.Decision{}, err
+	}
+	if len(ds) == 0 {
+		return domain.Decision{}, fmt.Errorf("decision request %s: %w", id, domain.ErrNotFound)
+	}
+	return ds[0], nil
+}
+
+// TaskDecisions returns the task's newest limit requests, newest first.
+func (r *Repository) TaskDecisions(ctx context.Context, taskID string, limit int) ([]domain.Decision, error) {
+	return r.decisions(ctx, `WHERE task_id = ? ORDER BY created_at DESC, fence DESC LIMIT ?`, taskID, limit)
+}
+
+// StepDecisions returns the step's newest limit requests, oldest first.
+func (r *Repository) StepDecisions(ctx context.Context, stepID string, limit int) ([]domain.Decision, error) {
+	ds, err := r.decisions(ctx, `WHERE step_id = ? ORDER BY fence DESC LIMIT ?`, stepID, limit)
+	for i, j := 0, len(ds)-1; i < j; i, j = i+1, j-1 {
+		ds[i], ds[j] = ds[j], ds[i]
+	}
+	return ds, err
+}
+
+// OpenDecisions returns at most limit open requests, the soonest to expire first.
+func (r *Repository) OpenDecisions(ctx context.Context, limit int) ([]domain.Decision, error) {
+	return r.decisions(ctx, `WHERE state = 'open' ORDER BY expires_at, id LIMIT ?`, limit)
+}
+
+func (r *Repository) decisions(ctx context.Context, where string, args ...any) ([]domain.Decision, error) {
+	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+decisionCols+` FROM decision_requests `+where, args...)
+	if err != nil {
+		return nil, fmt.Errorf("reading decision requests: %w", err)
+	}
+	defer rows.Close()
+	var out []domain.Decision
+	for rows.Next() {
+		var d domain.Decision
+		var kind, state, opts, created, expires string
+		var closed sql.NullString
+		if err := rows.Scan(&d.ID, &d.TaskID, &d.ProjectID, &d.ExecutionID, &d.StepID, &d.StepKey, &d.Fence, &d.RunnerID, &d.Agent,
+			&d.Session, &kind, &d.Request.Question, &opts, &d.Request.Recommended, &state, &d.Choice, &d.AnsweredBy, &d.Reason,
+			&created, &expires, &closed, &d.ResumedFence); err != nil {
+			return nil, fmt.Errorf("reading decision request: %w", err)
+		}
+		d.Request.Kind, d.State = domain.DecisionKind(kind), domain.DecisionState(state)
+		if err := json.Unmarshal([]byte(opts), &d.Request.Options); err != nil {
+			return nil, fmt.Errorf("reading decision request %s options: %w", d.ID, err)
+		}
+		var err error
+		if d.CreatedAt, err = parseTS(created); err == nil {
+			if d.ExpiresAt, err = parseTS(expires); err == nil {
+				d.ClosedAt, err = parseNullTS(closed)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading decision request %s: %w", d.ID, err)
+		}
+		out = append(out, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading decision requests: %w", err)
+	}
+	return out, nil
+}

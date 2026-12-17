@@ -663,6 +663,16 @@ ai-runner fingerprint                                    # compare with the runn
   artifact: only a regular single-link file ≤ 16 KiB is collected, re-read without following links, checked against
   the Control Plane's bounds (strict JSON, version 1, ≤ 10 actions) and sent with a completed attempt's report; any
   other file is ignored with a `[tracker actions] ignored: <reason>` line in the attempt's output.
+  Decision requests (KIN-480): the agent works on its own; when it needs the owner to confirm an action or to choose
+  between options of the plan it writes `$KINDEV_DECISION_REQUEST` = `<outbox>/.decision-request.json`
+  (`{"version":1,"kind":"choice|confirm","question","options":[{"id","label","detail"}],"recommended"}`, ≤ 8 KiB,
+  collected and checked like the tracker actions file) and ends its run. The Control Plane checks it strictly (2–6
+  options, plain text, recommended among them), masks every string and pauses the step (`WAITING`, reason
+  `decision`) with the CLI session saved and the runner kept; an invalid request fails the attempt with the reason.
+  `GET /api/tasks/{id}/decisions` lists the requests; `POST /api/tasks/{id}/decisions/{decision}/answer`
+  `{"option":"<id>"}` (confirm/deny for a confirmation) answers one — only an offered option, idempotent, audited —
+  and the next attempt resumes the session (`--resume`) with the answer. Unanswered for 72 h, the request expires and
+  the step fails; a cancelled task cancels its request.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is

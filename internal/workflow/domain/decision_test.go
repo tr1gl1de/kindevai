@@ -1,0 +1,232 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+const choiceRequest = `{"version":1,"kind":"choice","question":"Which store?\nBoth work.","options":[` +
+	`{"id":"sqlite","label":"SQLite","detail":"one file"},{"id":"files","label":"Files"}],"recommended":"sqlite"}`
+
+// AC (KIN-480): the agent's request is parsed strictly and bounded; the agent's text is plain text only.
+func TestParseDecisionRequest(t *testing.T) {
+	t.Parallel()
+	r, err := ParseDecisionRequest([]byte(choiceRequest))
+	if err != nil || r.Kind != DecisionChoice || r.Question != "Which store?\nBoth work." || len(r.Options) != 2 ||
+		r.Options[0] != (DecisionOption{ID: "sqlite", Label: "SQLite", Detail: "one file"}) || r.Recommended != "sqlite" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	c, err := ParseDecisionRequest([]byte(`{"version":1,"kind":"confirm","question":"Drop the table?","recommended":"deny"}`))
+	if err != nil || c.Kind != DecisionConfirm || len(c.Options) != 2 || c.Options[0].ID != DecisionConfirmID ||
+		c.Options[1].ID != DecisionDenyID || c.Recommended != DecisionDenyID {
+		t.Fatalf("confirm %+v %v", c, err)
+	}
+	opt := func(id, label string) string { return `{"id":"` + id + `","label":"` + label + `"}` }
+	choice := func(opts ...string) string {
+		return `{"version":1,"kind":"choice","question":"q","options":[` + strings.Join(opts, ",") + `]}`
+	}
+	seven := make([]string, 7)
+	for i := range seven {
+		seven[i] = opt(string(rune('a'+i)), "x")
+	}
+	for name, in := range map[string]string{
+		"not json":            "pick sqlite",
+		"unknown field":       `{"version":1,"kind":"confirm","question":"q","step":"s9"}`,
+		"trailing":            `{"version":1,"kind":"confirm","question":"q"}{}`,
+		"version":             `{"version":2,"kind":"confirm","question":"q"}`,
+		"kind":                `{"version":1,"kind":"vote","question":"q"}`,
+		"no question":         `{"version":1,"kind":"confirm","question":"  "}`,
+		"long question":       `{"version":1,"kind":"confirm","question":"` + strings.Repeat("é", MaxDecisionQuestion+1) + `"}`,
+		"control char":        `{"version":1,"kind":"confirm","question":"a\u001b[31mred"}`,
+		"bidi override":       `{"version":1,"kind":"confirm","question":"a\u202eb"}`,
+		"confirm options":     `{"version":1,"kind":"confirm","question":"q","options":[{"id":"a","label":"x"}]}`,
+		"confirm recommended": `{"version":1,"kind":"confirm","question":"q","recommended":"yes"}`,
+		"one option":          choice(opt("a", "x")),
+		"seven options":       choice(seven...),
+		"duplicate id":        choice(opt("a", "x"), opt("a", "y")),
+		"bad id":              choice(opt("A b", "x"), opt("c", "y")),
+		"long id":             choice(opt(strings.Repeat("a", 33), "x"), opt("c", "y")),
+		"empty label":         choice(opt("a", " "), opt("c", "y")),
+		"long label":          choice(opt("a", strings.Repeat("x", MaxDecisionLabel+1)), opt("c", "y")),
+		"long detail":         choice(`{"id":"a","label":"x","detail":"`+strings.Repeat("d", MaxDecisionDetail+1)+`"}`, opt("c", "y")),
+		"option field":        choice(`{"id":"a","label":"x","run":"rm -rf /"}`, opt("c", "y")),
+		"not recommended":     `{"version":1,"kind":"choice","question":"q","options":[` + opt("a", "x") + `,` + opt("b", "y") + `],"recommended":"c"}`,
+		"too large":           choice(opt("a", "x"), opt("b", "y")) + strings.Repeat(" ", MaxDecisionBytes),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if r, err := ParseDecisionRequest([]byte(in)); !errors.Is(err, ErrDecisionInvalid) {
+				t.Fatalf("accepted %+v (%v)", r, err)
+			}
+		})
+	}
+}
+
+// decisionStep runs the step of a fresh execution on r1 and has its agent ask for a decision.
+func decisionStep(t *testing.T, c StepClaim, raw string) (Execution, string, int64) {
+	t.Helper()
+	e, id := reviewExecution(t)
+	f := runPhase(t, &e, id, "r1", c)
+	if !e.RecordAgentReport(id, "r1", f, AgentReport{Session: "sess-1", Result: "paused", Decision: []byte(raw)}) {
+		t.Fatal("report not recorded")
+	}
+	return e, id, f
+}
+
+// AC (KIN-480): a completed attempt that asks for a decision pauses its step for the owner: WAITING(decision), the
+// attempt does not use the retry budget, the runner holding its session and branch is kept, the review loop does not
+// go on; the CLI session is saved with the attempt.
+func TestADecisionRequestPausesTheStep(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]StepClaim{"review loop": implClaim, "plain step": {Agent: AgentChoice{Agent: "claude"}}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, id, f := decisionStep(t, c, choiceRequest)
+			if c.Review {
+				passTests(t, &e, id, "r1", f, 0)
+			}
+			if err := e.SucceedWithin(id, "r1", f, t0, 2); err != nil {
+				t.Fatal(err)
+			}
+			s := e.Step(id)
+			if s.State != StepWaiting || s.WaitReason != WaitDecision || s.RunnerID != "" || s.PinnedRunner != "r1" ||
+				s.Phase != PhaseImplement || e.State != ExecutionRunning {
+				t.Fatalf("step %+v", s)
+			}
+			a := s.Attempts[0]
+			if a.State != AttemptCancelled || a.Decision == nil || a.Decision.Kind != DecisionChoice || a.Report.Session != "sess-1" ||
+				s.countedAttempts() != 0 {
+				t.Fatalf("attempt %+v", a)
+			}
+			if req, ok := s.PendingDecision(f); !ok || req.Question != "Which store?\nBoth work." {
+				t.Fatalf("pending %+v %v", req, ok)
+			}
+			// The scheduler never runs it again on its own.
+			if err := e.ResumeDecided(id, t0); err != nil || s.State != StepReady {
+				t.Fatalf("resume: %v %s", err, s.State)
+			}
+		})
+	}
+}
+
+// AC (KIN-480): a request that breaks the rules fails the attempt with the reason (retried within the budget).
+func TestAnInvalidDecisionRequestFailsTheAttempt(t *testing.T) {
+	t.Parallel()
+	e, id, f := decisionStep(t, StepClaim{Agent: AgentChoice{Agent: "claude"}}, `{"version":1,"kind":"choice","question":"q"}`)
+	if err := e.SucceedWithin(id, "r1", f, t0, 2); err != nil {
+		t.Fatal(err)
+	}
+	s := e.Step(id)
+	if s.State != StepReady || s.Attempts[0].State != AttemptFailed ||
+		!strings.Contains(s.Attempts[0].Error, "invalid decision request") {
+		t.Fatalf("step %s attempt %+v", s.State, s.Attempts[0])
+	}
+}
+
+// KIN-480: only an implementation asks; a reviewer's request (it has no outbox) is ignored.
+func TestOnlyAnImplementationAsksForADecision(t *testing.T) {
+	t.Parallel()
+	e, id := reviewExecution(t)
+	f := runPhase(t, &e, id, "r1", implClaim)
+	passTests(t, &e, id, "r1", f, 0)
+	if err := e.SucceedWithin(id, "r1", f, t0, 2); err != nil {
+		t.Fatal(err)
+	}
+	f = runPhase(t, &e, id, "r1", implClaim)
+	e.RecordAgentReport(id, "r1", f, AgentReport{Result: `{"verdict":"approve","summary":"ok","findings":[]}`,
+		Decision: []byte(choiceRequest)})
+	if err := e.SucceedWithin(id, "r1", f, t0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.Step(id); s.State == StepWaiting || s.Attempts[1].Decision != nil {
+		t.Fatalf("reviewer paused the step: %+v", s)
+	}
+}
+
+// AC (KIN-480): unanswered in time, the step fails with the reason and the execution with it.
+func TestAnExpiredDecisionFailsTheStep(t *testing.T) {
+	t.Parallel()
+	e, id, f := decisionStep(t, StepClaim{Agent: AgentChoice{Agent: "claude"}}, choiceRequest)
+	if err := e.SucceedWithin(id, "r1", f, t0, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.FailUndecided(id, "no answer", t0); err != nil {
+		t.Fatal(err)
+	}
+	if s := e.Step(id); s.State != StepFailed || e.State != ExecutionFailed || !strings.Contains(e.Reason, "no answer") {
+		t.Fatalf("step %s execution %s %q", s.State, e.State, e.Reason)
+	}
+	if err := e.ResumeDecided(id, t0); err == nil {
+		t.Fatal("resumed a failed step")
+	}
+}
+
+func openDecision(t *testing.T) Decision {
+	t.Helper()
+	req, err := ParseDecisionRequest([]byte(choiceRequest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return NewDecision("d1", DecisionRef{TaskID: "t1", ProjectID: "p1", ExecutionID: "e1", StepID: "s1", StepKey: "impl",
+		Fence: 3, RunnerID: "r1", Agent: "claude", Session: "sess-1"}, req, t0, time.Hour)
+}
+
+// AC (KIN-480): an answer is one of the stored options; the same answer again changes nothing, another is refused; an
+// expired or cancelled request takes no answer.
+func TestDecisionAnswer(t *testing.T) {
+	t.Parallel()
+	d := openDecision(t)
+	if d.State != DecisionOpen || !d.ExpiresAt.Equal(t0.Add(time.Hour)) {
+		t.Fatalf("%+v", d)
+	}
+	if _, err := d.Answer("postgres", "u1", t0); !errors.Is(err, ErrDecisionOption) {
+		t.Fatalf("not offered: %v", err)
+	}
+	changed, err := d.Answer("files", "u1", t0.Add(time.Minute))
+	if err != nil || !changed || d.State != DecisionAnswered || d.Choice != "files" || d.AnsweredBy != "u1" || d.ClosedAt == nil {
+		t.Fatalf("%v %v %+v", changed, err, d)
+	}
+	if changed, err := d.Answer("files", "u2", t0.Add(2*time.Minute)); err != nil || changed || d.AnsweredBy != "u1" {
+		t.Fatalf("repeat: %v %v", changed, err)
+	}
+	if _, err := d.Answer("sqlite", "u1", t0); !errors.Is(err, ErrDecisionClosed) {
+		t.Fatalf("other answer: %v", err)
+	}
+	late := openDecision(t)
+	if _, err := late.Answer("files", "u1", t0.Add(time.Hour)); !errors.Is(err, ErrDecisionClosed) {
+		t.Fatalf("late: %v", err)
+	}
+	if !late.Expire(t0.Add(time.Hour)) || late.State != DecisionExpired || late.Expire(t0.Add(2*time.Hour)) {
+		t.Fatalf("expire %+v", late)
+	}
+	c := openDecision(t)
+	if !c.Cancel("task cancelled", t0) || c.State != DecisionCancelled || c.Reason != "task cancelled" {
+		t.Fatalf("cancel %+v", c)
+	}
+	if _, err := c.Answer("files", "u1", t0); !errors.Is(err, ErrDecisionClosed) {
+		t.Fatalf("cancelled: %v", err)
+	}
+	if early := openDecision(t); early.Expire(t0.Add(time.Minute)) {
+		t.Fatal("expired early")
+	}
+}
+
+// KIN-480: the resumed attempt's prompt carries the question and the chosen option, fenced as the agent's own text.
+func TestDecisionAnswerPrompt(t *testing.T) {
+	t.Parallel()
+	d := openDecision(t)
+	if _, err := d.Answer("files", "u1", t0); err != nil {
+		t.Fatal(err)
+	}
+	got := DecisionAnswersPrompt([]Decision{d})
+	for _, want := range []string{"Owner's decisions", "Which store?", "files", "Files", "Continue"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in %s", want, got)
+		}
+	}
+	if DecisionAnswersPrompt(nil) != "" {
+		t.Fatal("prompt without decisions")
+	}
+}

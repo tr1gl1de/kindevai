@@ -180,6 +180,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/tasks":                                         "routine",
 	"POST /api/tasks/{id}/artifacts/{art}/shares":             "routine",
 	"POST /api/tasks/{id}/cancel":                             "routine",
+	"POST /api/tasks/{id}/decisions/{decision}/answer":        "routine", // KIN-480: one of the agent's own options, widens no permission
 	"POST /api/tasks/{id}/chat/messages":                      "routine",
 	"POST /api/tasks/{id}/chat/messages/{msg}/cancel":         "routine",
 	"POST /api/tasks/{id}/chat/messages/{msg}/retry":          "routine",

@@ -109,17 +109,23 @@ func TrackerActionsPrompt(path string) string {
 // written with JSON escapes is masked too, and masking cannot break the JSON around it), re-encodes it and checks it
 // again (a mask may change its size).
 func MaskTrackerActions(raw []byte, mask func(string) string) (json.RawMessage, string) {
+	b, ok := maskJSON(raw, mask)
+	if !ok {
+		return nil, TrackerMalformed
+	}
+	return CheckTrackerActions(b)
+}
+
+// maskJSON decodes raw, applies mask to every string (object keys and values) and encodes it again.
+func maskJSON(raw []byte, mask func(string) string) ([]byte, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
 	if err := dec.Decode(&v); err != nil {
-		return nil, TrackerMalformed
+		return nil, false
 	}
 	b, err := json.Marshal(maskStrings(v, mask))
-	if err != nil {
-		return nil, TrackerMalformed
-	}
-	return CheckTrackerActions(b)
+	return b, err == nil
 }
 
 func maskStrings(v any, mask func(string) string) any {

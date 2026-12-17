@@ -99,6 +99,9 @@ type Attempt struct {
 	// runner reported it; Unresolved the conflicted paths it left unresolved.
 	MergedInto string
 	Unresolved []string
+	// The agent's decision request (KIN-480): checked, or why it was refused ("" none).
+	Decision      *DecisionRequest
+	DecisionError string
 }
 
 // AgentReport is an AI CLI run's report on one attempt (KIN-79, KB KIN-A-16).
@@ -115,6 +118,9 @@ type AgentReport struct {
 	RulesMore int
 	// ResumeMissed: a chat turn's session to resume was gone, the CLI answered in a fresh one (KIN-418, shown KIN-421).
 	ResumeMissed bool
+	// Decision is the agent's decision request as the runner sent it (KIN-480; untrusted, masked): checked onto the
+	// attempt (Attempt.Decision), never kept in the report.
+	Decision []byte
 }
 
 // RuleFile is a file an attempt's CLI loaded as rules (KIN-437): Source repository | machine, Kind memory | rule |
@@ -189,14 +195,23 @@ func (u *AgentUsage) Add(o AgentUsage) {
 // (a cancelled or superseded attempt still used tokens). It reports whether the attempt changed.
 func (e *Execution) RecordAgentReport(stepID, runnerID string, fence int64, r AgentReport) bool {
 	a := e.attemptFor(stepID, runnerID, fence)
-	if a == nil || a.Report.Equal(r) {
+	if a == nil {
 		return false
+	}
+	before := a.Decision != nil || a.DecisionError != ""
+	if a.Role == "" || a.Role == StepRoleImplementer { // KIN-480: only an implementation asks (it has the outbox)
+		a.recordDecision(r.Decision)
+	}
+	asked := !before && (a.Decision != nil || a.DecisionError != "")
+	r.Decision = nil
+	if a.Report.Equal(r) {
+		return asked
 	}
 	r.Session, r.Model, r.Version = cutUTF8(r.Session, 128), cutUTF8(r.Model, 128), cutUTF8(r.Version, 64)
 	r.Result = cutUTF8(r.Result, MaxAgentResult)
 	r.boundRules()
 	if a.Report.Equal(r) {
-		return false
+		return asked
 	}
 	a.Report = r
 	return true
@@ -377,6 +392,11 @@ func (e Execution) Clone() Execution {
 			s.Attempts[j].Tests = clonePtr(a.Tests)
 			s.Attempts[j].Files = slices.Clone(a.Files)
 			s.Attempts[j].Unresolved = slices.Clone(a.Unresolved)
+			if a.Decision != nil {
+				d := *a.Decision
+				d.Options = slices.Clone(d.Options)
+				s.Attempts[j].Decision = &d
+			}
 			s.Attempts[j].FinishedAt = clonePtr(a.FinishedAt)
 			s.Attempts[j].WorkStart, s.Attempts[j].WorkEnd = clonePtr(a.WorkStart), clonePtr(a.WorkEnd)
 		}
@@ -542,6 +562,10 @@ func (e *Execution) SucceedWithin(stepID, runnerID string, fence int64, now time
 	}
 	if !reportable(s) {
 		return invalidStep(s, "succeed")
+	}
+	if a := s.lastAttempt(); a != nil && s.decides(a) { // KIN-480: the agent asked the owner
+		e.holdForDecision(s, a, now, maxAttempts)
+		return nil
 	}
 	if s.Review && !e.finishPhase(s, now, maxAttempts) {
 		return nil

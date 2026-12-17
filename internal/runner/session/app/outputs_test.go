@@ -22,6 +22,16 @@ type fakeOutputs struct {
 	trackerW string        // why it could not be read
 	read     []string      // the directories it was read from
 	lost     string        // Return ends with this Lost
+	decision []byte        // the collected decision request (KIN-480)
+	decideW  string        // why it could not be read
+	decided  []string      // the directories it was read from
+}
+
+func (f *fakeOutputs) DecisionRequest(dir string) ([]byte, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.decided = append(f.decided, dir)
+	return f.decision, f.decideW
 }
 
 func (f *fakeOutputs) TrackerActions(dir string) ([]byte, string) {

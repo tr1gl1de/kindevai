@@ -23,3 +23,20 @@ Rules:
 - The gallery has a Density switch (Comfortable / Compact).
 - The signed-in frames (`.shell`, `.workbench`) carry `data-density="compact"` (KIN-433); sign-in, setup and the Mini App stay comfortable.
 - Opt-in: a card inside a card marked `card-section` becomes, in compact only (same media gate), a section of its parent: a divider, no frame, no lift; a tone like `warn` keeps its surface (`cards.css`).
+
+## Radius by size (KIN-470)
+
+The bigger the element, the bigger the radius; a corner inside another is the outer radius less the gap between them (concentric). Sources: Material shape scale, Apple HIG concentric corners.
+
+| Token | Comfortable | Compact | For |
+|---|---|---|---|
+| `--radius-xs` | 4 px | 3 px | checkbox, chip |
+| `--radius-sm` | 6 px | 5 px | menu items, tooltips, inline code, a focus ring on a row |
+| `--radius` | 10 px | 8 px | buttons, fields, controls |
+| `--radius-lg` | 16 px | 12 px | cards, popovers, messages, the composer |
+| `--radius-xl` | 24 px | 18 px | dialogs and sheets |
+| `--radius-full` | pill | pill | badges, tags, dots, avatars |
+
+- Compact tiers follow the same media gate as the density tokens; a sheet names a token, never a number.
+- A card inside a card: `max(var(--radius-sm), calc(var(--radius-lg) - var(--card-pad)))`.
+- A corner inside the composer or another frame: `calc(outer - gap)` (`chat.css`).

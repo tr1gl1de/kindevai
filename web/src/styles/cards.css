@@ -10,6 +10,10 @@
   border-radius: var(--radius-lg);
   padding: var(--card-pad);
 }
+/* KIN-470: a card inside a card is concentric: the outer radius less the padding between them, never below the small tier. */
+.card .card {
+  border-radius: max(var(--radius-sm), calc(var(--radius-lg) - var(--card-pad)));
+}
 /* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
 @media (hover: hover) {
   .cards > .card {

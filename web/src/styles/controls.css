@@ -28,9 +28,9 @@ input:where([type="checkbox"], [type="radio"]) {
   width: 20px;
   height: 20px;
 }
-/* A small control: the small radius (owner 16.12, KIN-432); KIN-431 swaps in the size tiers. */
+/* The smallest control: the smallest radius (KIN-470). */
 .checkbox {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-xs);
 }
 .radio {
   border-radius: var(--radius-full);

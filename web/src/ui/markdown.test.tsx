@@ -216,11 +216,11 @@ describe("Markdown budgets", () => {
       stars: (n) => "*a".repeat(n),
       backticks: (n) => Array.from({ length: n }, (_, i) => "`".repeat(i % 40 + 1)).join(" "),
     };
-    for (const [name, make] of Object.entries(cases)) {
+    for (const [, make] of Object.entries(cases)) {
       const small = await timed(make(2000));
       const large = await timed(make(50_000));
-      expect(large.ms, name).toBeLessThan(5000);
-      expect(large.ms, name).toBeLessThan(Math.max(1000, small.ms * 12));
+      expect(large.ms).toBeLessThan(5000);
+      expect(large.ms).toBeLessThan(Math.max(1000, small.ms * 12));
     }
   });
 });

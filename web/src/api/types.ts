@@ -1831,6 +1831,30 @@ export interface DiscussionMessage {
   attachments?: DiscussionAttachment[];
   /** Files the AI returned with an answer (KIN-131). */
   artifacts?: Artifact[];
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
+}
+
+/**
+ * One tool call of the agent (KIN-497): the tool, a one-line summary of its input (a command, a path), the input and
+ * output (bounded, masked). `status` is absent when the turn ended without a result; `durationMs` once it ended. Every
+ * string is the runner's untrusted text: render it as text only.
+ */
+export interface ToolCall {
+  id?: string;
+  tool: string;
+  summary?: string;
+  input?: string;
+  output?: string;
+  status?: "running" | "done" | "failed";
+  at: string;
+  durationMs?: number;
+}
+
+/** A turn's or an attempt's newest tool calls, oldest first; `earlier`: older ones were left out. */
+export interface ToolCalls {
+  calls: ToolCall[];
+  earlier?: boolean;
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -3259,6 +3283,8 @@ export interface TaskChatMessage {
   turn?: TaskChatTurn;
   /** KIN-421: the CLI could not resume its session and answered in a fresh one. */
   freshSession?: boolean;
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
 }
 
 /** Why the active turn is QUEUED; `detail` only for the Owner and the project's managers. */
@@ -3293,6 +3319,8 @@ export interface TaskChatLive {
   turn: TaskChatTurn;
   answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
   thinking: AttemptThinking;
+  /** KIN-497: the turn's tool calls so far. */
+  tools?: ToolCalls;
 }
 
 /** One layer of agent settings (KIN-425): Claude's permission lines, Codex's sandbox and network. */

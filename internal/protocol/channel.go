@@ -548,7 +548,8 @@ const (
 )
 
 // AgentEvent is the body of execution.agent: one typed event of the AI CLI (kind session | text | tool_use |
-// usage | result | failure | retrying).
+// tool_result | usage | result | failure | retrying). KIN-497: a tool_use and the tool_result that answers it share ID;
+// a result's output is Text and Failed says the tool reported an error.
 type AgentEvent struct {
 	Kind     string      `json:"kind"`
 	Session  string      `json:"session,omitempty"`
@@ -557,6 +558,8 @@ type AgentEvent struct {
 	Text     string      `json:"text,omitempty"`
 	Tool     string      `json:"tool,omitempty"`
 	Input    string      `json:"input,omitempty"`
+	ID       string      `json:"id,omitempty"`
+	Failed   bool        `json:"failed,omitempty"`
 	Usage    *AgentUsage `json:"usage,omitempty"`
 	Code     string      `json:"code,omitempty"` // failure: its code, cause and reset time
 	Cause    string      `json:"cause,omitempty"`

@@ -288,9 +288,34 @@ func (r workflowReconciler) Reconciled(ctx context.Context, runnerID string, res
 	return r.wf.ReconcileRunner(ctx, runnerID, reports)
 }
 
-// wireAttemptLog gives the task API (KIN-25) the attempts' recorded runner events.
+// wireAttemptLog gives the task API (KIN-25) the attempts' recorded runner events, and the chats their tool calls
+// (KIN-497: the same records, read in bounds).
 func wireAttemptLog(wf *workflowapp.Service, inst *bootstrap.Installation) {
-	wf.Log = workflowAttemptLog{log: runnersapp.AttemptLog{Repo: runnersdb.New(inst.DB)}}
+	l := workflowAttemptLog{log: runnersapp.AttemptLog{Repo: runnersdb.New(inst.DB)}}
+	wf.Log, wf.Tools = l, l
+}
+
+// AttemptTools decodes the attempt's newest tool calls and results (KIN-497); an unreadable body is left out. The
+// runner's text stays untrusted: the workflow bounds and cleans it.
+func (l workflowAttemptLog) AttemptTools(ctx context.Context, stepID string, fence int64, limit int) ([]workflowdomain.ToolEvent, error) {
+	evs, err := l.log.Tools(ctx, stepID, fence, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workflowdomain.ToolEvent, 0, len(evs))
+	for _, e := range evs {
+		var a protocol.AgentEvent
+		if e.Body == nil || json.Unmarshal(e.Body, &a) != nil {
+			continue
+		}
+		switch a.Kind {
+		case "tool_use":
+			out = append(out, workflowdomain.ToolEvent{ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
+		case "tool_result":
+			out = append(out, workflowdomain.ToolEvent{Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
+		}
+	}
+	return out, nil
 }
 
 var preparingPhases = []string{protocol.PreparingQueued, protocol.PreparingFetching, protocol.PreparingCheckout}

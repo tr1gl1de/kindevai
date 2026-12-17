@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
-import type { TaskChat, TaskChatLive, TaskChatPosted, TaskChatTurn } from "../../api/types";
+import type { TaskChat, TaskChatLive, TaskChatPosted, TaskChatTurn, ToolCalls } from "../../api/types";
 
 const keys = {
   chat: (taskId: string) => ["task-chat", taskId] as const,
@@ -66,6 +66,8 @@ export interface LiveAnswer {
   thinkingActive: boolean;
   /** The turn is no longer RUNNING: the stored answer counts. */
   ended: boolean;
+  /** KIN-497: the turn's tool calls as the newest read gave them (each read sends them whole). */
+  tools?: ToolCalls;
 }
 
 /** Adds a read to what was gathered: a part that does not follow on (the older text is gone) starts the text anew. */
@@ -89,6 +91,7 @@ export function gather(was: LiveAnswer | undefined, r: TaskChatLive): LiveAnswer
     thinkingOn: r.thinking.state !== "off",
     thinkingActive: r.thinking.active,
     ended: r.turn.state !== "RUNNING" || r.answer.state === "ended",
+    tools: r.tools,
   };
 }
 

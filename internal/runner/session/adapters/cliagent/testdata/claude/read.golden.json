@@ -9,7 +9,8 @@
     "kind": "tool_use",
     "session": "8bc06756-ac80-4061-889c-c0ee7d40571c",
     "tool": "Read",
-    "input": "{\"file_path\":\"/work/hello.txt\"}"
+    "input": "{\"file_path\":\"/work/hello.txt\"}",
+    "toolId": "toolu_01A71AgJigpEw3TDEJW25FMF"
   },
   {
     "kind": "usage",
@@ -23,6 +24,12 @@
       "turns": 0,
       "durationMs": 0
     }
+  },
+  {
+    "kind": "tool_result",
+    "session": "8bc06756-ac80-4061-889c-c0ee7d40571c",
+    "text": "1\tkindevai fixture\n2\t",
+    "toolId": "toolu_01A71AgJigpEw3TDEJW25FMF"
   },
   {
     "kind": "text",

@@ -11,6 +11,7 @@ import { numberFormat } from "../../ui/intl";
 import { MessageActions } from "../../ui/MessageActions";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
+import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
 import { newRequestKey } from "../request/requestKey";
@@ -114,6 +115,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
         id: m.id,
         author: "agent",
         text: m.text,
+        activity: m.tools ? <ToolCallList tools={m.tools} /> : undefined,
         actions: (
           <>
             <AnswerFacts m={m} />
@@ -162,7 +164,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
   );
 }
 
-/** The answer being written: what came so far, the thinking folded over it. */
+/** The answer being written: what came so far, the thinking and the tool calls (KIN-497) folded over it. */
 function streaming(turn: TaskChatTurn, live: LiveAnswer | undefined, thinkingTitle: string): ChatMessage {
   const thinking = live?.thinkingOn && live.thinking.trim() ? live.thinking : "";
   const lastLine = thinking.trimEnd().split("\n").at(-1) ?? "";
@@ -171,10 +173,15 @@ function streaming(turn: TaskChatTurn, live: LiveAnswer | undefined, thinkingTit
     author: "agent",
     text: live?.answer ?? "",
     streaming: true,
-    activity: thinking ? (
-      <ActivityFold title={thinkingTitle} summary={lastLine} status={live?.thinkingActive ? "running" : undefined}>
-        <p className="task-chat-thinking">{thinking}</p>
-      </ActivityFold>
+    activity: thinking || live?.tools ? (
+      <>
+        {thinking && (
+          <ActivityFold title={thinkingTitle} summary={lastLine} status={live?.thinkingActive ? "running" : undefined}>
+            <p className="task-chat-thinking">{thinking}</p>
+          </ActivityFold>
+        )}
+        <ToolCallList tools={live?.tools} />
+      </>
     ) : undefined,
   };
 }

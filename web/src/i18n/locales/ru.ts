@@ -6020,6 +6020,16 @@ export const ru: Messages = {
     inProgress: "идёт",
     output: "Вывод",
     step: { running: "В работе", done: "Готово", failed: "Ошибка" },
+    tools: {
+      list: "Вызовы инструментов",
+      input: "Вход",
+      noOutput: "Без вывода",
+      earlier: "Более ранние вызовы не показаны.",
+      used_one: "{{count}} вызов инструмента",
+      used_few: "{{count}} вызова инструментов",
+      used_many: "{{count}} вызовов инструментов",
+      used_other: "{{count}} вызова инструментов",
+    },
   },
   decisionCard: {
     recommended: "Рекомендуется",

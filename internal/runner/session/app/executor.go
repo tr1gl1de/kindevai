@@ -840,7 +840,7 @@ func (x *Executor) emitAgent(r *run, e domain.AgentEvent) {
 	}
 	pe := protocol.AgentEvent{Kind: string(e.Kind), Session: r.ident(e.Session, 128), Model: r.ident(e.Model, 128),
 		Version: r.ident(e.Version, 64), Text: domain.Truncate(r.mask(e.Text), protocol.MaxAgentText), Tool: r.ident(e.Tool, 128),
-		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), Usage: usage(e.Usage)}
+		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), ID: r.ident(e.ToolID, 128), Failed: e.Failed, Usage: usage(e.Usage)}
 	if f := e.Failure; f != nil {
 		pe.Code, pe.Cause, pe.Message = string(f.Code), r.ident(f.Cause, 32), domain.Truncate(r.mask(f.Message), domain.MaxErrorMessage)
 		if !f.ResetsAt.IsZero() {

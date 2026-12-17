@@ -189,7 +189,7 @@ func TestClaudeRun(t *testing.T) {
 		kinds = append(kinds, e.Kind)
 	}
 	if !slices.Equal(kinds, []domain.EventKind{domain.EventSession, domain.EventToolUse,
-		domain.EventUsage, domain.EventText, domain.EventUsage, domain.EventResult}) {
+		domain.EventUsage, domain.EventToolResult, domain.EventText, domain.EventUsage, domain.EventResult}) {
 		t.Fatalf("events = %v", kinds)
 	}
 	if want, _ := os.ReadFile("testdata/claude/read.jsonl"); r.stdout != string(want) {

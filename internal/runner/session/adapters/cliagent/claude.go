@@ -162,12 +162,7 @@ type claudeLine struct {
 	Message *struct {
 		ID      string        `json:"id"`
 		Usage   *claudeTokens `json:"usage"`
-		Content []struct {
-			Type  string          `json:"type"`
-			Text  string          `json:"text"`
-			Name  string          `json:"name"`
-			Input json.RawMessage `json:"input"`
-		} `json:"content"`
+		Content claudeContent `json:"content"`
 	} `json:"message"`
 	Error json.RawMessage `json:"error"` // assistant: "rate_limit", "authentication_failed", …; api_retry: a string too
 	// rate_limit_event
@@ -183,6 +178,49 @@ type claudeLine struct {
 	DurationMS int64         `json:"duration_ms"`
 	CostUSD    float64       `json:"total_cost_usd"`
 	Usage      *claudeTokens `json:"usage"`
+}
+
+// claudeContent is a message's content blocks; a user message may have a plain string instead (left empty here).
+type claudeContent []claudeBlock
+
+func (c *claudeContent) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		*c = nil
+		return nil
+	}
+	return json.Unmarshal(b, (*[]claudeBlock)(c))
+}
+
+type claudeBlock struct {
+	Type  string          `json:"type"`
+	ID    string          `json:"id"`
+	Text  string          `json:"text"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
+	// tool_result (KIN-497): the call it answers, its content (a string or text blocks), whether it failed
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"`
+	IsError   bool            `json:"is_error"`
+}
+
+// resultText is a tool_result block's output: its string, or its text blocks one per line (images and others left out).
+func (b claudeBlock) resultText() string {
+	var s string
+	if json.Unmarshal(b.Content, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(b.Content, &parts)
+	var out []string
+	for _, p := range parts {
+		if p.Type == "text" {
+			out = append(out, p.Text)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 type claudeTokens struct {
@@ -219,6 +257,8 @@ func (p *claudeParser) Parse(line []byte) []domain.AgentEvent {
 			evs = append(evs, domain.AgentEvent{Kind: domain.EventUsage, Session: l.SessionID, Usage: u})
 		}
 		return evs
+	case "user":
+		return claudeToolResults(l)
 	case "rate_limit_event":
 		if l.RateLimit != nil && l.RateLimit.Status == "rejected" {
 			f := &domain.AgentFailure{Code: domain.FailureCLILimit, Cause: domain.CauseRateLimit,
@@ -290,8 +330,23 @@ func claudeAssistant(l claudeLine) []domain.AgentEvent {
 			evs = append(evs, domain.AgentEvent{Kind: domain.EventText, Session: l.SessionID,
 				Text: domain.Truncate(c.Text, domain.MaxEventText)})
 		case "tool_use":
-			evs = append(evs, domain.AgentEvent{Kind: domain.EventToolUse, Session: l.SessionID,
+			evs = append(evs, domain.AgentEvent{Kind: domain.EventToolUse, Session: l.SessionID, ToolID: domain.Truncate(c.ID, 128),
 				Tool: domain.Truncate(c.Name, 128), Input: domain.Truncate(string(c.Input), domain.MaxToolInput)})
+		}
+	}
+	return evs
+}
+
+// claudeToolResults are the results a user message hands back to the model (KIN-497): one event per tool_result block.
+func claudeToolResults(l claudeLine) []domain.AgentEvent {
+	if l.Message == nil {
+		return nil
+	}
+	var evs []domain.AgentEvent
+	for _, c := range l.Message.Content {
+		if c.Type == "tool_result" && c.ToolUseID != "" {
+			evs = append(evs, domain.AgentEvent{Kind: domain.EventToolResult, Session: l.SessionID,
+				ToolID: domain.Truncate(c.ToolUseID, 128), Text: domain.Truncate(c.resultText(), domain.MaxToolOutput), Failed: c.IsError})
 		}
 	}
 	return evs

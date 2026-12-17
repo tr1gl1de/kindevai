@@ -725,3 +725,35 @@ func TestSettingsApprovalsReachTheRequestAndTheReportSaysWhatApplied(t *testing.
 		t.Errorf("a secret in the settings report: %s", b)
 	}
 }
+
+// KIN-497: a tool call and its result reach the Control Plane with the call's id, the result's output masked and
+// bounded, and whether the tool failed.
+func TestCLIToolResultsReachTheControlPlane(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	x.KnownSecrets = func() []string { return []string{"hunter2-proxy-pass"} }
+	ag.events = []domain.AgentEvent{
+		{Kind: domain.EventToolUse, ToolID: "toolu_1", Tool: "Bash", Input: `{"command":"env"}`},
+		{Kind: domain.EventToolResult, ToolID: "toolu_1", Text: "PASS=hunter2-proxy-pass " + strings.Repeat("x", 20<<10), Failed: true},
+	}
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	agent := ev.ofKind(protocol.EventAgent)
+	if len(agent) != 2 {
+		t.Fatalf("agent events %+v", agent)
+	}
+	var use, res protocol.AgentEvent
+	if json.Unmarshal([]byte(agent[0].body), &use) != nil || json.Unmarshal([]byte(agent[1].body), &res) != nil {
+		t.Fatal("unreadable events")
+	}
+	if use.Kind != "tool_use" || use.ID != "toolu_1" || use.Tool != "Bash" {
+		t.Fatalf("tool use %+v", use)
+	}
+	if res.Kind != "tool_result" || res.ID != "toolu_1" || !res.Failed || strings.Contains(res.Text, "hunter2-proxy-pass") ||
+		len(res.Text) > protocol.MaxAgentText+8 {
+		t.Fatalf("tool result not relayed, masked or bounded: %+v", res.Kind)
+	}
+}

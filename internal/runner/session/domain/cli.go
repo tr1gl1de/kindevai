@@ -230,19 +230,23 @@ func ChoosePermissions(bypass, strictEgress bool) (Permissions, error) {
 type EventKind string
 
 const (
-	EventSession  EventKind = "session"  // the native session started (id, model, CLI version)
-	EventText     EventKind = "text"     // assistant text
-	EventToolUse  EventKind = "tool_use" // the agent called a tool
-	EventUsage    EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
-	EventResult   EventKind = "result"   // the final result (text and the run's total usage)
-	EventFailure  EventKind = "failure"  // the CLI reported an error
-	EventRetrying EventKind = "retrying" // the CLI retries an API call
+	EventSession EventKind = "session"  // the native session started (id, model, CLI version)
+	EventText    EventKind = "text"     // assistant text
+	EventToolUse EventKind = "tool_use" // the agent called a tool
+	// EventToolResult is what a tool call gave back (KIN-497): ToolID names the call, Text is its output (bounded),
+	// Failed says the tool reported an error.
+	EventToolResult EventKind = "tool_result"
+	EventUsage      EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
+	EventResult     EventKind = "result"   // the final result (text and the run's total usage)
+	EventFailure    EventKind = "failure"  // the CLI reported an error
+	EventRetrying   EventKind = "retrying" // the CLI retries an API call
 )
 
 // Bounds of event fields: an event is a summary, the raw output is streamed separately.
 const (
 	MaxEventText    = 16 << 10
 	MaxToolInput    = 2 << 10
+	MaxToolOutput   = 2 << 10
 	MaxErrorMessage = 1 << 10
 )
 
@@ -254,7 +258,9 @@ type AgentEvent struct {
 	Version string        `json:"version,omitempty"`
 	Text    string        `json:"text,omitempty"`
 	Tool    string        `json:"tool,omitempty"`
-	Input   string        `json:"input,omitempty"` // the tool input as JSON, truncated
+	Input   string        `json:"input,omitempty"`  // the tool input as JSON, truncated
+	ToolID  string        `json:"toolId,omitempty"` // tool_use, tool_result: the call's id as the CLI gave it
+	Failed  bool          `json:"failed,omitempty"` // tool_result: the tool reported an error
 	Usage   *Usage        `json:"usage,omitempty"`
 	Failure *AgentFailure `json:"failure,omitempty"`
 }

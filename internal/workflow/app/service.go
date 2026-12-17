@@ -246,6 +246,8 @@ type Service struct {
 	Thinking LiveThinking
 	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.
 	Answers LiveAnswers
+	// Tools reads the agent's tool calls of an attempt for the chats (KIN-497); nil: not shown.
+	Tools ToolLog
 	// AgentSettingsSeen receives the agent settings an attempt's runner reported, with the step's project and
 	// repository (KIN-425, the agent settings context; called from the runner channel's adapter); nil: not kept.
 	AgentSettingsSeen func(ctx context.Context, projectID, repository, runnerID string, s protocol.AgentSettings)

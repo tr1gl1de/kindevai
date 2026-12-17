@@ -1,6 +1,8 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
+import { ToolCallList } from "../ui/ToolCalls";
+import type { ToolCalls } from "../api/types";
 import { DecisionCard } from "../ui/DecisionCard";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -104,6 +106,14 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.working}>
             <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold>
+          </Specimen>
+        </Part>
+        <Part name="ToolCalls">
+          <Specimen wide label={s.rest}>
+            <ToolCallList tools={galleryCalls(2)} />
+          </Specimen>
+          <Specimen wide label={s.working}>
+            <ToolCallList tools={galleryCalls(5, true)} />
           </Specimen>
         </Part>
         <Part name="DecisionCard">
@@ -450,4 +460,18 @@ export function Molecules({ s }: { s: Strings }) {
       </Group>
     </>
   );
+}
+
+/** A turn's tool calls as a CLI reports them (KIN-497): commands and paths are data, not interface words. */
+function galleryCalls(n: number, running = false): ToolCalls {
+  const at = "2026-12-01T09:00:00Z";
+  const all: ToolCalls["calls"] = [
+    { tool: "Read", summary: "docs/plan.md", input: '{"file_path":"docs/plan.md"}', output: "# Plan\n1. Retry with RetryAfter", status: "done", at, durationMs: 120 },
+    { tool: "Grep", summary: "RetryAfter", input: '{"pattern":"RetryAfter","path":"internal"}', output: "internal/alerts/send.go:42", status: "done", at, durationMs: 340 },
+    { tool: "Edit", summary: "internal/alerts/send.go", input: '{"file_path":"internal/alerts/send.go"}', status: "done", at, durationMs: 90 },
+    { tool: "Bash", summary: "go vet ./internal/alerts/...", input: '{"command":"go vet ./internal/alerts/..."}', output: "exit status 1", status: "failed", at, durationMs: 2100 },
+    { tool: "Bash", summary: "go test ./internal/alerts/...", input: '{"command":"go test ./internal/alerts/..."}', status: "running", at },
+  ];
+  const calls = all.slice(0, n);
+  return { calls: running ? calls : calls.map((c) => (c.status === "running" ? { ...c, status: "done", durationMs: 4200 } : c)) };
 }

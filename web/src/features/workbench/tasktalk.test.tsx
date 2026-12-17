@@ -83,6 +83,19 @@ describe("talk with the agent (KIN-394)", () => {
     await expectAccessible(container);
   });
 
+  it("shows what the agent runs now: the running attempt's tool calls under its turn (KIN-497)", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    server.use(http.get("/api/tasks/t1/steps/s1/attempts/2/tools", () => json({ calls: [
+      { tool: "Bash", summary: "go test ./billing/...", status: "running", at: "2026-12-15T10:03:00Z" },
+    ] })));
+    const { container } = await renderApp("/tasks/t1");
+    const panel = await talk();
+    const turn = await within(panel).findByRole("article", { name: "Agent" });
+    expect(await within(turn).findByRole("button", { name: /Bash.*In progress.*go test/ })).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
   it("says what is wrong with a message, beside the field and from the server", async () => {
     restore = stubViewport(1440);
     serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });

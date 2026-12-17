@@ -41,6 +41,8 @@ type ChatMessageView struct {
 	Turn      *ChatTurnView `json:"turn,omitempty"`
 	// FreshSession: an answer the CLI wrote in a fresh session, the one to resume being gone (KIN-421).
 	FreshSession bool `json:"freshSession,omitempty"`
+	// Tools are the tool calls of the turn that wrote an answer (KIN-497; the newest answers only).
+	Tools *ToolCallsView `json:"tools,omitempty"`
 }
 
 // ChatWaitView says why the active turn is QUEUED: no_runner | no_agent | cli_limit | busy.
@@ -97,6 +99,7 @@ type ChatLiveView struct {
 	Turn     ChatTurnView       `json:"turn"`
 	Answer   ChatLiveAnswerView `json:"answer"`
 	Thinking ThinkingView       `json:"thinking"`
+	Tools    *ToolCallsView     `json:"tools,omitempty"` // KIN-497: the turn's tool calls so far
 }
 
 func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
@@ -122,7 +125,7 @@ func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, ChatLiveView{Turn: *chatTurnView(l.Turn), Answer: ChatLiveAnswerView(l.Answer),
-		Thinking: ThinkingView(l.Thinking)}) // Cache-Control: no-store
+		Thinking: ThinkingView(l.Thinking), Tools: toolCallsPtr(l.Tools)}) // Cache-Control: no-store
 }
 
 // chatFail words the chat's own refusals; limits as the plan chat's; the rest as the task API's.
@@ -176,7 +179,9 @@ func (h *Handler) taskChat(w http.ResponseWriter, r *http.Request) {
 	out := TaskChatView{Messages: make([]ChatMessageView, 0, len(th.Messages)), Wait: chatWaitView(th.Wait, th.WaitDetail),
 		CanAsk: th.CanAsk, MaxMessageChars: th.Limits.MaxMessageChars}
 	for _, e := range th.Messages {
-		out.Messages = append(out.Messages, chatMessageView(e.Message, e.Turn))
+		v := chatMessageView(e.Message, e.Turn)
+		v.Tools = toolCallsPtr(e.Tools)
+		out.Messages = append(out.Messages, v)
 	}
 	if th.Active != nil {
 		out.Active = chatTurnView(*th.Active)

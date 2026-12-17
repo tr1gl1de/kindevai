@@ -62,9 +62,11 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     const opener = document.activeElement as HTMLElement | null;
     const start = latest.current.initialFocus;
     // KIN-489: the portal leaves the section that sets the density (data-density), so the dialog takes it from where it
-    // was opened. The tokens gate it to mouse-and-keyboard desktops; touch and the Mini App keep 44 px.
+    // was opened. The tokens gate it to mouse-and-keyboard desktops; touch and the Mini App keep 44 px. Copied once, at
+    // open: sections hard-code "compact" today, so it does not change while the dialog is up.
     // A dialog opened by a route (?new=1) has no opener: then the page's own section.
-    const density = (opener?.closest<HTMLElement>("[data-density]") ?? document.querySelector<HTMLElement>("[data-density]"))?.dataset.density;
+    const section = opener?.closest<HTMLElement>("[data-density]") ?? document.querySelector<HTMLElement>("[data-density]");
+    const density = section?.dataset.density;
     if (density) dialog.dataset.density = density;
     dialog.showModal();
     const first = start === "control" ? dialog.querySelector<HTMLElement>("input:enabled, button:enabled") : start?.current;

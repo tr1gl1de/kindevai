@@ -17,7 +17,8 @@ import (
 // item.started/completed with agent_message, command_execution, file_change, mcp_tool_call, web_search,
 // turn.completed with usage, turn.failed, error) follow the Codex CLI documentation of `codex exec`; the recorded
 // streams in testdata are hand-written to it. Safe mode is `--sandbox workspace-write` (Codex's own sandbox: writes
-// only in the workspace, no network; exec never asks for approval). The bypass is
+// only in the workspace, no network; exec never asks for approval, so read-only git already runs there and needs no
+// allow-list like Claude's, KIN-476). The bypass is
 // `--dangerously-bypass-approvals-and-sandbox`, only inside the strict-egress sandbox. `--full-auto` is not used. Read-only (a reviewer, KIN-35) is `--sandbox read-only`.
 // The repository's effective rules (KIN-424) narrow safe mode only: its sandbox_mode read-only and network_access false
 // become flags that override the CLI's own config files; the bypass, which turns Codex's sandbox off, ignores them (Adapter logs a warning).

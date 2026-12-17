@@ -268,9 +268,20 @@ func TestHostileRepositoryNeverWidensClaude(t *testing.T) {
 			if n != 1 || json.Unmarshal([]byte(raw), &s) != nil {
 				t.Fatalf("--settings %q ×%d", raw, n)
 			}
-			// The machine grants nothing, so no allow line of the repository survives; its deny and ask narrow in every mode.
-			if s.DisableAllHooks == nil || !*s.DisableAllHooks || len(s.Permissions.Allow) != 0 ||
-				!slices.Equal(s.Permissions.Deny, []string{"Bash(rm:*)"}) || !slices.Equal(s.Permissions.Ask, []string{"Bash(git push:*)"}) {
+			// The machine grants nothing, so no allow line of the repository survives; its deny and ask narrow in every mode,
+			// after the platform's read-only git lines of safe mode (KIN-476), the only allow lines there.
+			allow, deny := s.Permissions.Allow, s.Permissions.Deny
+			if m.name == "safe" {
+				platform := func(l string) bool { return strings.HasPrefix(l, "Bash(git ") }
+				if len(allow) == 0 || !slices.ContainsFunc(deny, platform) {
+					t.Errorf("safe: no read-only git: %s", raw)
+				}
+				allow = slices.DeleteFunc(slices.Clone(allow), platform)
+				deny = slices.DeleteFunc(slices.Clone(deny), platform)
+			}
+			if s.DisableAllHooks == nil || !*s.DisableAllHooks || len(allow) != 0 ||
+				!slices.Equal(deny, []string{"Bash(rm:*)"}) || s.Permissions.Deny[len(s.Permissions.Deny)-1] != "Bash(rm:*)" ||
+				!slices.Equal(s.Permissions.Ask, []string{"Bash(git push:*)"}) {
 				t.Errorf("settings %s", raw)
 			}
 			var keys map[string]json.RawMessage

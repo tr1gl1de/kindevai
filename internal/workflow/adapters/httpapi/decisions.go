@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -106,10 +107,42 @@ func (h *Handler) answerDecision(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	d, _, err := h.Service.AnswerDecisionAs(r.Context(), p, r.PathValue("id"), r.PathValue("decision"), req.Option)
-	if err != nil {
-		h.decisionsFail(w, err)
-		return
+	id, decision := r.PathValue("id"), r.PathValue("decision")
+	answer := func(w http.ResponseWriter, r *http.Request) {
+		d, _, err := h.Service.AnswerDecisionAs(r.Context(), p, id, decision, req.Option)
+		if err != nil {
+			h.decisionsFail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, decisionView(d))
 	}
-	httpx.WriteJSON(w, http.StatusOK, decisionView(d))
+	// KIN-480 review: the owner's choice steers the agent like an approval: on an L2 task it needs an approval's
+	// step-up, on an L3 task a single-use one bound to this request and option. A refusal comes first.
+	risk, err := h.Service.CheckAnswerDecisionAs(r.Context(), p, id, decision, req.Option)
+	switch {
+	case err != nil:
+		h.decisionsFail(w, err)
+	case risk != domain.RiskL2 && risk != domain.RiskL3:
+		answer(w, r)
+	case h.StepUp == nil: // fail closed
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+	default:
+		scope := DecisionScope(decision, req.Option)
+		if risk == domain.RiskL3 {
+			scope = DecisionL3Scope(decision, req.Option)
+		}
+		h.StepUp(func(*http.Request) string { return scope }, http.HandlerFunc(answer)).ServeHTTP(w, r)
+	}
+}
+
+// DecisionScope is the step-up scope of answering a decision request of an L2 task with option (sensitive, the
+// approvals' family: one confirmation covers the owner's approvals and answers for a few minutes).
+func DecisionScope(decisionID, option string) string {
+	return "decision:" + stepupscope.Target(decisionID, option)
+}
+
+// DecisionL3Scope is the step-up scope of answering a decision request of an L3 task (dangerous: single use, this
+// request and option only).
+func DecisionL3Scope(decisionID, option string) string {
+	return "decision_critical:" + stepupscope.Target(decisionID, option)
 }

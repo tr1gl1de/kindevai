@@ -671,8 +671,11 @@ ai-runner fingerprint                                    # compare with the runn
   `decision`) with the CLI session saved and the runner kept; an invalid request fails the attempt with the reason.
   `GET /api/tasks/{id}/decisions` lists the requests; `POST /api/tasks/{id}/decisions/{decision}/answer`
   `{"option":"<id>"}` (confirm/deny for a confirmation) answers one — only an offered option, idempotent, audited —
-  and the next attempt resumes the session (`--resume`) with the answer. Unanswered for 72 h, the request expires and
-  the step fails; a cancelled task cancels its request.
+  and the next attempt resumes the session (`--resume`) with the answer (the question fenced as untrusted text, the
+  answer quoted by the platform, within the prompt's bound). On an L2/L3 task the answer needs a step-up like an
+  approval (`decision`, single-use `decision_critical`). Unanswered for 72 h, the request expires and the step fails;
+  a cancelled task cancels its request; a released runner (it held the session) cancels it as `runner_lost` and the
+  step starts over.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is

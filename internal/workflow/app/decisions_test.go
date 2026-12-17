@@ -191,7 +191,7 @@ func TestDecisionRequestPausesAndTheAnswerResumesTheSession(t *testing.T) {
 	e.schedule(t)
 	a := e.disp.takeAssigned()
 	if len(a) != 1 || a[0].Resume != "sess-1" || a[0].Role != domain.StepRoleImplementer ||
-		!strings.Contains(a[0].Prompt, "Owner's decisions") || !strings.Contains(a[0].Prompt, "Answer: files — Files") {
+		!strings.Contains(a[0].Prompt, "owner's answers") || !strings.Contains(a[0].Prompt, `The owner chose "files" ("Files")`) {
 		t.Fatalf("resumed assignment %+v", a)
 	}
 	if _, ex := e.state(t, task.ID); ex.Steps[0].RunnerID != "r1" {
@@ -206,7 +206,7 @@ func TestDecisionRequestPausesAndTheAnswerResumesTheSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.schedule(t)
-	if a := e.disp.takeAssigned(); len(a) != 1 || a[0].Resume != "" || !strings.Contains(a[0].Prompt, "Answer: files") {
+	if a := e.disp.takeAssigned(); len(a) != 1 || a[0].Resume != "" || !strings.Contains(a[0].Prompt, `The owner chose "files"`) {
 		t.Fatalf("retry %+v", a)
 	}
 }
@@ -313,5 +313,36 @@ func TestQueueNamesTheDecisionWait(t *testing.T) {
 	t.Parallel()
 	if w, _ := (&replay{}).classify(domain.Reason{Code: domain.WaitDecision}, "p1", "r1"); w != WaitForDecision {
 		t.Fatalf("wait %q", w)
+	}
+}
+
+// KIN-480 review: a step waiting for a decision whose runner is released (it held the session and the branch) starts
+// over fresh: its request is cancelled (runner_lost, audited), the step runs again elsewhere without a session to
+// resume and without the answer; the agent may ask again.
+func TestReleasedRunnerCancelsTheDecision(t *testing.T) {
+	t.Parallel()
+	e, store, audit, task := decisionEnv(t)
+	ask(t, e, task.ID, askChoice)
+	ctx := t.Context()
+	got, _ := e.svc.TaskDecisions(ctx, decider, task.ID)
+	d := got.Decisions[0]
+	if err := e.svc.ReleaseRunner(ctx, "r1", ReleaseDisabled); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := store.Decision(ctx, d.ID)
+	if stored.State != domain.DecisionCancelled || stored.Reason != DecisionRunnerLost {
+		t.Fatalf("stored %+v", stored)
+	}
+	if a := audit.last(KindDecisionCancelled); a.Details["decision"] != d.ID || a.Details["reason"] != DecisionRunnerLost {
+		t.Fatalf("audit %+v", a)
+	}
+	if _, _, err := e.svc.AnswerDecisionAs(ctx, decider, task.ID, d.ID, "files"); !errors.Is(err, domain.ErrDecisionClosed) {
+		t.Fatalf("answer: %v", err)
+	}
+	e.pool.set("p1", cliRunner("r2", "claude", "codex"))
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || a[0].Resume != "" || strings.Contains(a[0].Prompt, "owner's answers") || a[0].Role != domain.StepRoleImplementer {
+		t.Fatalf("restart %+v", a)
 	}
 }

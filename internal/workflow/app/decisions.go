@@ -35,7 +35,11 @@ const (
 	KindDecisionRequested = "workflow.decision_requested" // the runner's agent asked (actor: the runner)
 	KindDecisionAnswered  = "workflow.decision_answered"  // the owner answered
 	KindDecisionExpired   = "workflow.decision_expired"   // nobody answered in time: the step failed
+	KindDecisionCancelled = "workflow.decision_cancelled" // the runner holding its session was lost: the step starts over
 )
+
+// DecisionRunnerLost is why a request is cancelled when the runner that held its session and branch is released.
+const DecisionRunnerLost = "runner_lost"
 
 // MaxTaskDecisions bounds the requests a task lists; maxStepDecisions those an attempt's prompt carries.
 const (
@@ -242,6 +246,46 @@ func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID
 	return out, changed, err
 }
 
+// CheckAnswerDecisionAs refuses an answer before a step-up (an unknown task or request, a caller who may not work on the
+// task, an option the request does not offer) and returns the risk of the plan the request's run executes, "" when the
+// request is not open (the answer itself says why, or repeats an answer). An L2 answer needs the step-up of an approval,
+// an L3 answer a single-use one (KIN-480 review): the owner's choice steers the agent like an approval does.
+// AnswerDecisionAs checks everything again in its transaction.
+func (s *Service) CheckAnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Risk, error) {
+	if s.Decisions == nil {
+		return "", ErrDecisionsUnavailable
+	}
+	t, err := s.Repo.Task(ctx, taskID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mayWork(ctx, p, t); err != nil {
+		return "", err
+	}
+	d, err := s.Decisions.Decision(ctx, decisionID)
+	if err != nil {
+		return "", err
+	}
+	if d.TaskID != t.ID {
+		return "", domain.ErrNotFound
+	}
+	if !d.Request.Offered(option) {
+		return "", domain.ErrDecisionOption
+	}
+	if d.State != domain.DecisionOpen {
+		return "", nil
+	}
+	e, err := s.Repo.Execution(ctx, d.ExecutionID)
+	if err != nil {
+		return "", err
+	}
+	rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+	if err != nil {
+		return "", err
+	}
+	return rev.Risk(), nil
+}
+
 // expireDecision closes an open request past its expiry and fails its step (the task fails with the reason), audited.
 func (s *Service) expireDecision(ctx context.Context, d *domain.Decision, now time.Time) error {
 	if !d.Expire(now) {
@@ -305,23 +349,27 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 	return expired, errors.Join(failed...)
 }
 
-// decisionsCarried adds the owner's answers to the step's requests to an implementation's assignment: the answers in
-// its prompt, and — for the first claim after an answer, on the runner that holds the asking attempt's session — the
-// session to resume (a claim that lapsed before its attempt started passes it on). A reviewer or publisher gets none.
-func (s *Service) decisionsCarried(ctx context.Context, st *domain.Step, a *Assignment, runnerID string, fence int64) error {
-	if s.Decisions == nil || a.Role == domain.StepRoleReviewer || a.Role == domain.StepRolePublisher {
-		return nil
+// stepAnswers are the answered requests of the step (oldest first, at most maxStepDecisions) an implementation's
+// prompt carries; none without a decision store.
+func (s *Service) stepAnswers(ctx context.Context, st *domain.Step) ([]domain.Decision, error) {
+	if s.Decisions == nil {
+		return nil, nil
 	}
 	ds, err := s.Decisions.StepDecisions(ctx, st.ID, maxStepDecisions)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	answered := slices.DeleteFunc(ds, func(d domain.Decision) bool { return d.State != domain.DecisionAnswered })
-	if len(answered) == 0 {
+	return slices.DeleteFunc(ds, func(d domain.Decision) bool { return d.State != domain.DecisionAnswered }), nil
+}
+
+// decisionsCarried gives the first claim after an answer, on the runner that holds the asking attempt's session, the
+// session to resume (a claim that lapsed before its attempt started passes it on). The answers themselves are in the
+// prompt (stepAssignment). A reviewer or publisher resumes nothing.
+func (s *Service) decisionsCarried(ctx context.Context, st *domain.Step, a *Assignment, answers []domain.Decision, runnerID string, fence int64) error {
+	if s.Decisions == nil || len(answers) == 0 || a.Role == domain.StepRoleReviewer || a.Role == domain.StepRolePublisher {
 		return nil
 	}
-	a.Prompt += domain.DecisionAnswersPrompt(answered)
-	last := answered[len(answered)-1]
+	last := answers[len(answers)-1]
 	started := slices.ContainsFunc(st.Attempts, func(at domain.Attempt) bool { return at.Fence == last.ResumedFence })
 	if last.ResumedFence != 0 && started {
 		return nil
@@ -331,4 +379,47 @@ func (s *Service) decisionsCarried(ctx context.Context, st *domain.Step, a *Assi
 	}
 	last.ResumedFence = fence
 	return s.Decisions.SaveDecision(ctx, last)
+}
+
+// waitingDecisions are the (step, fence) of e's steps waiting for a decision.
+func waitingDecisions(e *domain.Execution) map[string]int64 {
+	out := map[string]int64{}
+	for _, st := range e.Steps {
+		if st.State == domain.StepWaiting && st.WaitReason == domain.WaitDecision && len(st.Attempts) > 0 {
+			out[st.ID] = st.Attempts[len(st.Attempts)-1].Fence
+		}
+	}
+	return out
+}
+
+// decisionsLost cancels, audited, the open requests of the steps that waited for a decision before a runner release
+// and no longer do: the runner holding their session and branch is gone, the steps start over.
+func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, after *domain.Execution, now time.Time) error {
+	if s.Decisions == nil {
+		return nil
+	}
+	still := waitingDecisions(after)
+	for stepID, fence := range before {
+		if still[stepID] == fence {
+			continue
+		}
+		ds, err := s.Decisions.StepDecisions(ctx, stepID, maxStepDecisions)
+		if err != nil {
+			return err
+		}
+		for _, d := range ds {
+			if d.Fence != fence || !d.Cancel(DecisionRunnerLost, now) {
+				continue
+			}
+			if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+				return err
+			}
+			if err := s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionCancelled, ProjectID: d.ProjectID,
+				Subject: auditSubjectTaskPrefix + d.TaskID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
+					"reason": DecisionRunnerLost}}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -65,7 +65,7 @@ func TestServedDecisionRequestPausesAndResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := lastAssign(t, cp, runnerID)
-	if b.Step != a.Step || b.Fence <= a.Fence || b.Resume != "sess-7" || !strings.Contains(b.Prompt, "Answer: files — Files") {
+	if b.Step != a.Step || b.Fence <= a.Fence || b.Resume != "sess-7" || !strings.Contains(b.Prompt, `The owner chose "files" ("Files")`) {
 		t.Fatalf("resumed assign %+v", b)
 	}
 	var kinds int

@@ -742,6 +742,11 @@ func (e *Execution) releaseRunner(runnerID, msg string, now time.Time, maxAttemp
 		if s := &e.Steps[i]; s.PinnedRunner == runnerID && !s.Holding() && e.State == ExecutionRunning &&
 			(s.State == StepReady || s.State == StepWaiting) {
 			s.restartReview()
+			if s.State == StepWaiting && s.WaitReason == WaitDecision {
+				// KIN-480: the session and branch the decision was for are gone: the step starts fresh (the agent may ask
+				// again); the workflow cancels the request.
+				s.move(StepReady)
+			}
 		}
 	}
 	return out

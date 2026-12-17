@@ -273,6 +273,19 @@ describe("MessageList", () => {
     expect(log).toHaveFocus();
   });
 
+  it("fades the top edge only while something lies above it", async () => {
+    await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 1000, clientHeight: 300 });
+    expect(log).not.toHaveAttribute("data-scrolled");
+    log.scrollTop = 120;
+    fireEvent.scroll(log);
+    expect(log).toHaveAttribute("data-scrolled");
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(log).not.toHaveAttribute("data-scrolled");
+  });
+
   it("goes to the bottom when the person sends, even from above and with the answer already begun", async () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });

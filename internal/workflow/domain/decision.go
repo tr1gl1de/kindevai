@@ -195,11 +195,13 @@ type Decision struct {
 	Request    DecisionRequest
 	State      DecisionState
 	Choice     string // the option id answered
-	AnsweredBy string // user id
-	Reason     string // why it expired or was cancelled
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	ClosedAt   *time.Time
+	AnsweredBy string // user id; "" when Auto
+	// Auto: nobody answered, the platform took the agent's recommended option by the owner's setting (KIN-482).
+	Auto      bool
+	Reason    string // why it expired or was cancelled
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	ClosedAt  *time.Time
 	// ResumedFence is the claim that carried the answer and resumed the session (0: not yet).
 	ResumedFence int64
 }
@@ -227,6 +229,24 @@ func (d *Decision) Answer(option, by string, now time.Time) (changed bool, err e
 	at := now.UTC()
 	d.State, d.Choice, d.AnsweredBy, d.ClosedAt = DecisionAnswered, option, by, &at
 	return true, nil
+}
+
+// AutoDecidable reports a plan risk at which the agent's recommendation may stand for the owner's answer (KIN-482,
+// KB KIN-A-20): L0/L1 only, where the owner's own answer needs no step-up (L2/L3 do, KIN-480).
+func AutoDecidable(r Risk) bool { return r == RiskL0 || r == RiskL1 }
+
+// TakeRecommended answers the open request with the agent's recommended option because the owner's setting says so
+// (KIN-482): only a choice that has a recommendation, at a risk AutoDecidable allows, before the expiry. A confirmation
+// is never taken: confirming an action is the owner's. It reports whether it did.
+func (d *Decision) TakeRecommended(risk Risk, now time.Time) bool {
+	r := d.Request
+	if d.State != DecisionOpen || !now.Before(d.ExpiresAt) || !AutoDecidable(risk) || r.Kind != DecisionChoice ||
+		r.Recommended == "" || !r.Offered(r.Recommended) {
+		return false
+	}
+	at := now.UTC()
+	d.State, d.Choice, d.AnsweredBy, d.Auto, d.ClosedAt = DecisionAnswered, r.Recommended, "", true, &at
+	return true
 }
 
 // Expire closes an open request past its expiry; it reports whether it did.
@@ -350,6 +370,10 @@ func DecisionAnswersBlock(ds []Decision, budget int) string {
 			continue
 		}
 		answer := fmt.Sprintf("The owner chose %q (%q).\n", o.ID, o.Label)
+		if d.Auto {
+			answer = fmt.Sprintf("The owner did not answer: by the owner's setting your recommended option %q (%q) was taken.\n",
+				o.ID, o.Label)
+		}
 		entry := fence("decision", d.ID, d.Request.Question) + answer
 		if used+len(entry) > budget {
 			if len(parts) > 0 {

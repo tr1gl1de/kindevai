@@ -29,10 +29,14 @@ const (
 	// or stopped and asks a person (Reason: the ConflictStop… code).
 	EventConflictResolved TaskEventKind = "conflict_resolved"
 	EventConflictStopped  TaskEventKind = "conflict_stopped"
+	// EventDecision: the agent asked for a decision and the step waits for the owner (KIN-482; Seq: the request's id,
+	// Question: the agent's question).
+	EventDecision TaskEventKind = "decision"
 )
 
 // TaskEvent is one lifecycle event: numbers and codes only, never CLI output or other free text, except the summary
-// of a finished task (KIN-390): the agent's own words for the person, bounded and sent only as plain text.
+// of a finished task (KIN-390) and the question of a decision request (KIN-482): the agent's own words for the person,
+// bounded and sent only as plain text.
 type TaskEvent struct {
 	Kind TaskEventKind
 	// Seq makes the event unique for its task and kind (an aggregate version, a revision, a PR, an answer id): the
@@ -48,6 +52,7 @@ type TaskEvent struct {
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
 	Summary      string   // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
+	Question     string   // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
 }
 
 func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }

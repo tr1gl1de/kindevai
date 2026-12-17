@@ -1013,6 +1013,11 @@ export interface AutonomySwitches {
    * the verified strict-egress sandbox. Absent (an older server): off.
    */
   bypassPermissions?: boolean;
+  /**
+   * KIN-482: when the agent asks for a decision, take the option it recommends instead of waiting (L0/L1 choices only;
+   * a confirmation, an L2/L3 plan or a question without a recommendation still waits). Absent (an older server): off.
+   */
+  autoDecide?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
@@ -1056,7 +1061,7 @@ export interface MemberStarts {
 export interface MemberStartsNotice {
   projects: { id: string; name: string }[];
 }
-export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr" | "decision";
 /** GET/PUT /api/tasks/{id}/autonomy. */
 export interface TaskAutonomy {
   inForce: AutonomySetting;

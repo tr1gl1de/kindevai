@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -185,5 +186,63 @@ func TestAnsweringADecisionOfAnL2TaskNeedsStepUp(t *testing.T) {
 	var body map[string]string
 	if code := call(t, srvN, "owner", http.MethodPost, "/api/tasks/"+taskN.ID+"/decisions/"+idN+"/answer", `{"option":"a"}`, &body); code != http.StatusForbidden || body["error"] != "step_up_required" {
 		t.Fatalf("without a step-up service = %d %v", code, body)
+	}
+}
+
+// allowAll is the Owner's switch on for every repository (KIN-482).
+type allowAll struct{}
+
+func (allowAll) MayTakeRecommended(context.Context, string, []string) (*app.Allowance, error) {
+	return &app.Allowance{By: "owner"}, nil
+}
+func (allowAll) RecommendedTaken(context.Context, string, string, string, string, app.Allowance) error {
+	return nil
+}
+
+// KIN-482: a request answered with the agent's recommendation by the Owner's setting is shown as such: answered,
+// auto, by nobody.
+func TestATakenRecommendationIsShownAsAuto(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	svc.Decisions, svc.AutoDecide = svc.Repo.(*sqlite.Repository), allowAll{}
+	svc.Access = access{"owner": {"p1": app.RoleOwner}}
+	ctx := t.Context()
+	task, err := svc.CreateTask(ctx, "p1", "Decide", "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := domain.Plan{Summary: "S", Risk: domain.RiskL0, MaxParallel: 1, Steps: []domain.PlanStep{{Key: "a", Title: "A", Repository: "acme/app"}}}
+	if _, err := svc.StartAnalysis(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitPlan(ctx, task.ID, plan, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	e, err := svc.StartExecution(ctx, task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := e.Steps[0].ID
+	l, err := svc.Claim(ctx, id, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.StartStep(ctx, id, "r1", l.Fence); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"version":1,"kind":"choice","question":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}],"recommended":"b"}`
+	if err := svc.RecordAgentReport(ctx, id, "r1", l.Fence, domain.AgentReport{Session: "sess", Decision: []byte(raw)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CompleteStep(ctx, id, "r1", l.Fence); err != nil {
+		t.Fatal(err)
+	}
+	var seen map[string]any
+	if code := call(t, srv, "owner", http.MethodGet, "/api/tasks/"+task.ID+"/decisions", "", &seen); code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	d := seen["decisions"].([]any)[0].(map[string]any)
+	if d["state"] != "answered" || d["answer"] != "b" || d["auto"] != true || d["answeredBy"] != nil || seen["canAnswer"] != false {
+		t.Fatalf("view %v", seen)
 	}
 }

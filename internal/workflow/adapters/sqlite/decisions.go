@@ -16,7 +16,7 @@ import (
 var _ app.DecisionRepository = (*Repository)(nil)
 
 const decisionCols = `id, task_id, project_id, execution_id, step_id, step_key, fence, runner_id, agent, session, kind, question,
-	options, recommended, state, answer, answered_by, reason, created_at, expires_at, closed_at, resumed_fence`
+	options, recommended, state, answer, answered_by, reason, created_at, expires_at, closed_at, resumed_fence, auto`
 
 // CreateDecision stores a new request; created is false when its attempt (step, fence) already has one.
 func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (bool, error) {
@@ -25,10 +25,10 @@ func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (boo
 		return false, fmt.Errorf("encoding decision options: %w", err)
 	}
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO decision_requests(`+decisionCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(step_id, fence) DO NOTHING`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(step_id, fence) DO NOTHING`,
 		d.ID, d.TaskID, d.ProjectID, d.ExecutionID, d.StepID, d.StepKey, d.Fence, d.RunnerID, d.Agent, d.Session,
 		string(d.Request.Kind), d.Request.Question, string(opts), d.Request.Recommended, string(d.State), d.Choice, d.AnsweredBy,
-		d.Reason, ts(d.CreatedAt), ts(d.ExpiresAt), nullTS(d.ClosedAt), d.ResumedFence)
+		d.Reason, ts(d.CreatedAt), ts(d.ExpiresAt), nullTS(d.ClosedAt), d.ResumedFence, d.Auto)
 	switch {
 	case db.IsForeignKeyViolation(err):
 		return false, fmt.Errorf("task %s: %w", d.TaskID, domain.ErrNotFound)
@@ -45,8 +45,8 @@ func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (boo
 // SaveDecision stores the request's state, answer and delivery; domain.ErrNotFound for an unknown id.
 func (r *Repository) SaveDecision(ctx context.Context, d domain.Decision) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE decision_requests SET state = ?, answer = ?, answered_by = ?,
-		reason = ?, closed_at = ?, resumed_fence = ? WHERE id = ?`, string(d.State), d.Choice, d.AnsweredBy, d.Reason,
-		nullTS(d.ClosedAt), d.ResumedFence, d.ID)
+		reason = ?, closed_at = ?, resumed_fence = ?, auto = ? WHERE id = ?`, string(d.State), d.Choice, d.AnsweredBy, d.Reason,
+		nullTS(d.ClosedAt), d.ResumedFence, d.Auto, d.ID)
 	if err != nil {
 		return fmt.Errorf("saving decision request %s: %w", d.ID, err)
 	}
@@ -100,7 +100,7 @@ func (r *Repository) decisions(ctx context.Context, where string, args ...any) (
 		var closed sql.NullString
 		if err := rows.Scan(&d.ID, &d.TaskID, &d.ProjectID, &d.ExecutionID, &d.StepID, &d.StepKey, &d.Fence, &d.RunnerID, &d.Agent,
 			&d.Session, &kind, &d.Request.Question, &opts, &d.Request.Recommended, &state, &d.Choice, &d.AnsweredBy, &d.Reason,
-			&created, &expires, &closed, &d.ResumedFence); err != nil {
+			&created, &expires, &closed, &d.ResumedFence, &d.Auto); err != nil {
 			return nil, fmt.Errorf("reading decision request: %w", err)
 		}
 		d.Request.Kind, d.State = domain.DecisionKind(kind), domain.DecisionState(state)

@@ -29,6 +29,8 @@ const (
 	KindAutonomyMerged          = "autonomy.merged"
 	KindAutonomyMergedWithoutCI = "autonomy.merged_without_ci"
 	KindAutonomyReleasePR       = "autonomy.release_pr"
+	// KindAutonomyDecided: the agent's recommended option was taken for its decision request by the setting (KIN-482).
+	KindAutonomyDecided = "autonomy.decided"
 	// KindAutonomyCIDefaultChanged is written once per project by migration 0094 (KIN-436): a repository without CI
 	// checks is merged from now on; details requireCi names the scopes that keep requiring CI.
 	KindAutonomyCIDefaultChanged = "autonomy.ci_default_changed"
@@ -42,6 +44,7 @@ var autoActionKinds = map[domain.AutoAction]string{
 	domain.AutoMerge:          KindAutonomyMerged,
 	domain.AutoMergeWithoutCI: KindAutonomyMergedWithoutCI,
 	domain.AutoReleasePR:      KindAutonomyReleasePR,
+	domain.AutoDecision:       KindAutonomyDecided,
 }
 
 // AutonomyStore stores the autonomy settings; every method runs on the caller's transaction (db.Conn).
@@ -330,6 +333,47 @@ func (s *Service) MayBypassPermissions(ctx context.Context, taskID string, repos
 	return st.setting.Bypass && !st.askMe && !st.paused, nil
 }
 
+// MayTakeRecommended reports whether the agent's recommended option may be taken for the task's decision request
+// instead of waiting for the Owner (KIN-482), and the setting that allows it (nil: the Owner answers). Every one of
+// repositories (the step's and those it may read) must allow it, the strictest decides; a pause, the task's "ask me"
+// or a member's task the Owner decides keep the question with the Owner. The workflow checks the rest: a choice with
+// a recommendation on an L0/L1 plan only.
+func (s *Service) MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*domain.AutonomySetting, error) {
+	if s.Autonomy == nil || len(repositories) == 0 {
+		return nil, nil
+	}
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repositories...)
+	if err != nil || !st.setting.AutoDecide || st.askMe || st.paused {
+		return nil, err
+	}
+	return &st.setting, nil
+}
+
+// RecommendedTaken journals, in the workflow's transaction, the recommended option taken for the decision request
+// (action decision, its id as the head) with the setting that allowed it, and audits it.
+func (s *Service) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, by domain.AutonomySetting) error {
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if err := s.Autonomy.AddAutoAction(ctx, domain.AutoActionRecord{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID,
+		Revision: ev.Revision, Action: domain.AutoDecision, Repository: repository, Head: decisionID, EnabledBy: by.By,
+		EnabledAt: by.At, At: s.now()}); err != nil {
+		return fmt.Errorf("recording an automatic action: %w", err)
+	}
+	d := map[string]string{"planRevision": fmt.Sprint(ev.Revision), "risk": string(ev.Risk), "enabledBy": by.By,
+		"repository": repository, "decision": decisionID, "option": option}
+	if !by.At.IsZero() {
+		d["enabledAt"] = by.At.UTC().Format(time.RFC3339)
+	}
+	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindAutonomyDecided, ProjectID: ev.ProjectID,
+		Subject: "task:" + ev.TaskID, Details: d})
+}
+
 // bypassLost reports a scope whose permission bypass old allowed and next does not: the project, or a repository
 // by its own setting or the project's.
 func bypassLost(old, next domain.ProjectAutonomy) bool {
@@ -590,11 +634,11 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	return old, next, nil
 }
 
-// more reports a switch that is on in b and off in a (the CLI permission bypass too), or CI that a requires and b does
-// not.
+// more reports a switch that is on in b and off in a (the CLI permission bypass and taking the agent's recommendation
+// too), or CI that a requires and b does not.
 func more(a, b domain.Autonomy) bool {
 	return b.Start && !a.Start || b.Merge && !a.Merge || a.RequireCI && !b.RequireCI ||
-		b.ReleasePR && !a.ReleasePR || b.Bypass && !a.Bypass
+		b.ReleasePR && !a.ReleasePR || b.Bypass && !a.Bypass || b.AutoDecide && !a.AutoDecide
 }
 
 // SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
@@ -690,6 +734,9 @@ func describe(a *domain.AutonomySetting) string {
 	}
 	if a.Bypass {
 		on = append(on, "CLI permission bypass in the sandbox")
+	}
+	if a.AutoDecide {
+		on = append(on, "agent's recommended option on decisions")
 	}
 	if len(on) == 0 {
 		return "ask"

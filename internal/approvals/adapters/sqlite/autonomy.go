@@ -16,7 +16,7 @@ var _ app.AutonomyStore = (*Repository)(nil)
 
 // Autonomy loads the project's autonomy settings (KIN-291); the zero value when it has none.
 func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.ProjectAutonomy, error) {
-	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT repository, start, merge, require_ci, release_pr, bypass_permissions, COALESCE(set_by_id, ''), set_by, set_at
+	rows, err := r.conn(ctx).QueryContext(ctx, `SELECT repository, start, merge, require_ci, release_pr, bypass_permissions, auto_decide, COALESCE(set_by_id, ''), set_by, set_at
 		FROM agent_autonomy WHERE project_id = ?`, projectID)
 	if err != nil {
 		return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
@@ -26,7 +26,7 @@ func (r *Repository) Autonomy(ctx context.Context, projectID string) (domain.Pro
 	for rows.Next() {
 		var repo, at string
 		var s domain.AutonomySetting
-		if err := rows.Scan(&repo, &s.Start, &s.Merge, &s.RequireCI, &s.ReleasePR, &s.Bypass, &s.ByID, &s.By, &at); err != nil {
+		if err := rows.Scan(&repo, &s.Start, &s.Merge, &s.RequireCI, &s.ReleasePR, &s.Bypass, &s.AutoDecide, &s.ByID, &s.By, &at); err != nil {
 			return domain.ProjectAutonomy{}, fmt.Errorf("reading agent autonomy: %w", err)
 		}
 		if s.At, err = time.Parse(tsFormat, at); err != nil {
@@ -49,8 +49,9 @@ func (r *Repository) SaveAutonomy(ctx context.Context, projectID string, a domai
 	}
 	put := func(repo string, s domain.AutonomySetting) error {
 		_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO agent_autonomy(project_id, repository, start, merge, require_ci,
-			merge_without_ci, release_pr, bypass_permissions, set_by_id, set_by, set_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			projectID, repo, s.Start, s.Merge, s.RequireCI, !s.RequireCI, s.ReleasePR, s.Bypass,
+			merge_without_ci, release_pr, bypass_permissions, auto_decide, set_by_id, set_by, set_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			projectID, repo, s.Start, s.Merge, s.RequireCI, !s.RequireCI, s.ReleasePR, s.Bypass, s.AutoDecide,
 			nullStr(s.ByID), s.By, ts(s.At))
 		return err
 	}

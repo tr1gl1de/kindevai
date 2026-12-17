@@ -95,6 +95,7 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
     s.merge ? "alone_merge" : "alone_mergeLowRisk",
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
     ...(s.bypassPermissions ? (["alone_bypass"] as const) : []),
+    ...(s.autoDecide ? (["alone_autoDecide"] as const) : []),
   ] as const;
   return (
     <div className="autonomy-steps">
@@ -197,14 +198,17 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 interface Draft extends AutonomySwitches {
   mode: AutonomyPreset;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false };
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false };
 
 const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
-  bypassPermissions: !!s.bypassPermissions });
+  bypassPermissions: !!s.bypassPermissions, autoDecide: !!s.autoDecide });
 
-/** The draft as the API takes it. "Require CI" and the CLI permission bypass (KIN-479) belong to every mode. */
+/**
+ * The draft as the API takes it. "Require CI", the CLI permission bypass (KIN-479) and how the agent's questions are
+ * answered (KIN-482) belong to every mode.
+ */
 function switches(d: Draft): AutonomySwitches {
-  const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions };
+  const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions, autoDecide: !!d.autoDecide };
   if (d.mode === "ask") return { ...ASK, ...own };
   if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own };
   return { start: true, merge: true, releasePr: d.mode === "main", ...own };
@@ -292,6 +296,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
         </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
+        {d && <DecideField d={d} onChange={setD} />}
         {d && <BypassField d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
@@ -350,6 +355,25 @@ function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
 }
 
 /**
+ * What happens when the agent asks the owner to decide (KIN-482): a question of its own, two plain answers. The hint of
+ * each says where the answer comes from and what always still waits, so nobody reads "take" as "never ask".
+ */
+function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <RadioGroup layout="spaced" className="autonomy-question" legend={t("autonomy.decideLegend")} name={`${id}-decide`}
+      value={d.autoDecide ? "take" : "wait"} onValueChange={(v) => onChange({ ...d, autoDecide: v === "take" })}>
+      {(["wait", "take"] as const).map((v) => (
+        <Radio key={v} className="autonomy-choice" value={v} note={t(`autonomy.decideHint_${v}`)}>
+          <strong>{t(`autonomy.decide_${v}`)}</strong>
+        </Radio>
+      ))}
+    </RadioGroup>
+  );
+}
+
+/**
  * Full autonomy of the AI CLI (KIN-479): a question of its own, apart from which steps need you. Checked, it says at once
  * what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
  */
@@ -358,7 +382,7 @@ function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
   const id = useId();
   const on = !!d.bypassPermissions;
   return (
-    <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-bypass">
+    <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-question">
       <Checkbox checked={on} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
         {t("autonomy.switch_bypassPermissions")}
       </Checkbox>

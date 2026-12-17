@@ -33,6 +33,9 @@ type AutonomySwitches struct {
 	// BypassPermissions: an implementer's AI CLI runs with its permission prompts off, granted by the runner only
 	// inside the verified strict-egress sandbox (KIN-479).
 	BypassPermissions bool `json:"bypassPermissions"`
+	// AutoDecide: when the agent asks for a decision, take its recommended option instead of waiting (KIN-482; L0/L1
+	// choices only).
+	AutoDecide bool `json:"autoDecide"`
 }
 
 // AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
@@ -85,10 +88,13 @@ type AutonomySwitchesInput struct {
 	ReleasePR      bool  `json:"releasePr"`
 	// BypassPermissions left out is off: a page loaded before KIN-479 switches the bypass off, never on.
 	BypassPermissions bool `json:"bypassPermissions"`
+	// AutoDecide left out is off, like the bypass (KIN-482).
+	AutoDecide bool `json:"autoDecide"`
 }
 
 func (s AutonomySwitchesInput) domain() domain.Autonomy {
-	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR, Bypass: s.BypassPermissions}
+	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR, Bypass: s.BypassPermissions,
+		AutoDecide: s.AutoDecide}
 	switch {
 	case s.RequireCI != nil:
 		a.RequireCI = *s.RequireCI
@@ -142,7 +148,7 @@ type AskMeRequest struct {
 
 func settingView(s domain.AutonomySetting) AutonomySettingView {
 	v := AutonomySettingView{AutonomySwitches: AutonomySwitches{Start: s.Start, Merge: s.Merge,
-		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass}, Preset: string(s.Preset()), SetBy: s.By}
+		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass, AutoDecide: s.AutoDecide}, Preset: string(s.Preset()), SetBy: s.By}
 	if !s.At.IsZero() {
 		v.SetAt = &s.At
 	}

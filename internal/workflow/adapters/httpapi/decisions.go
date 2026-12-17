@@ -34,10 +34,12 @@ type DecisionView struct {
 	State       string               `json:"state"`
 	Answer      string               `json:"answer,omitempty"`
 	AnsweredBy  string               `json:"answeredBy,omitempty"`
-	Reason      string               `json:"reason,omitempty"`
-	CreatedAt   time.Time            `json:"createdAt"`
-	ExpiresAt   time.Time            `json:"expiresAt"`
-	ClosedAt    *time.Time           `json:"closedAt,omitempty"`
+	// Auto: nobody answered; the agent's recommended option was taken by the Owner's setting (KIN-482).
+	Auto      bool       `json:"auto"`
+	Reason    string     `json:"reason,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	ClosedAt  *time.Time `json:"closedAt,omitempty"`
 }
 
 // DecisionsView is GET /api/tasks/{id}/decisions: newest first; CanAnswer when the caller may answer an open one.
@@ -59,7 +61,7 @@ func (h *Handler) registerDecisions(mux httpx.Router) {
 func decisionView(d domain.Decision) DecisionView {
 	v := DecisionView{ID: d.ID, StepID: d.StepID, StepKey: d.StepKey, Attempt: d.Fence, Kind: string(d.Request.Kind),
 		Question: d.Request.Question, Recommended: d.Request.Recommended, State: string(d.State), Answer: d.Choice,
-		AnsweredBy: d.AnsweredBy, Reason: d.Reason, CreatedAt: d.CreatedAt, ExpiresAt: d.ExpiresAt, ClosedAt: d.ClosedAt,
+		AnsweredBy: d.AnsweredBy, Auto: d.Auto, Reason: d.Reason, CreatedAt: d.CreatedAt, ExpiresAt: d.ExpiresAt, ClosedAt: d.ClosedAt,
 		Options: make([]DecisionOptionView, 0, len(d.Request.Options))}
 	for _, o := range d.Request.Options {
 		v.Options = append(v.Options, DecisionOptionView(o))

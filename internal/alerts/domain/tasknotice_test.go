@@ -250,3 +250,29 @@ func TestFinishedTaskMessageCarriesTheSummary(t *testing.T) {
 		t.Fatalf("a failed task shows no summary: %q", got)
 	}
 }
+
+// KIN-482 AC: a decision waiting for the owner is a "needs input" message that says to open the task; the agent's
+// question is untrusted plain text: control and bidirectional characters dropped, links defanged, bounded.
+func TestADecisionMessageShowsTheQuestionAsBoundedPlainText(t *testing.T) {
+	t.Parallel()
+	if typ, ok := domain.TaskEventDecision.Type(); !ok || typ != domain.NotifyTaskNeedsInput {
+		t.Fatalf("type %q %v", typ, ok)
+	}
+	ev := domain.TaskEvent{Kind: domain.TaskEventDecision, Question: "Which store?\x00\u202e See evil.example/x or @someone_bot.\nSQLite or files?"}
+	en := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{ev})
+	if !strings.Contains(en, "The agent asks for your decision: open the task to answer.\nQuestion:\nWhich store? See […] or […].\nSQLite or files?") {
+		t.Fatalf("en = %q", en)
+	}
+	ru := domain.RenderTaskEvents(domain.LangRU, "Fix", "Shop", []domain.TaskEvent{ev})
+	if !strings.Contains(ru, "Агент просит вашего решения: откройте задачу, чтобы ответить.\nВопрос:\nWhich store?") {
+		t.Fatalf("ru = %q", ru)
+	}
+	long := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventDecision,
+		Question: strings.Repeat("я", 3000)}})
+	if n := len([]rune(long)); n > 700 || !strings.HasSuffix(long, "…") {
+		t.Fatalf("question not clipped: %d runes", n)
+	}
+	if none := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventDecision}}); strings.Contains(none, "Question") {
+		t.Fatalf("empty question: %q", none)
+	}
+}

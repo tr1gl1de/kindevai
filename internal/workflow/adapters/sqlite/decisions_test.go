@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -84,5 +85,44 @@ func TestDecisionsRoundTrip(t *testing.T) {
 	}
 	if err := repo.SaveDecision(ctx, domain.Decision{ID: "nope", State: domain.DecisionOpen}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("save missing: %v", err)
+	}
+}
+
+// KIN-482: a request answered with the agent's recommendation by the owner's setting is stored as such, on create and
+// on save; a person's answer is not.
+func TestTheTakenRecommendationIsStored(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	ctx := t.Context()
+	task, e := running(t, svc)
+	req := domain.DecisionRequest{Kind: domain.DecisionChoice, Question: "q", Recommended: "a",
+		Options: []domain.DecisionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}
+	ref := domain.DecisionRef{TaskID: task.ID, ProjectID: "p1", ExecutionID: e.ID, StepID: e.StepByKey("backend").ID,
+		StepKey: "backend", RunnerID: "r1"}
+	ref.Fence = 1
+	taken := domain.NewDecision("d1", ref, req, t0, time.Hour)
+	if !taken.TakeRecommended(domain.RiskL1, t0) {
+		t.Fatal("not taken")
+	}
+	if created, err := repo.CreateDecision(ctx, taken); err != nil || !created {
+		t.Fatalf("%v %v", created, err)
+	}
+	ref.Fence = 2
+	later := domain.NewDecision("d2", ref, req, t0, time.Hour)
+	if _, err := repo.CreateDecision(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	if !later.TakeRecommended(domain.RiskL0, t0) {
+		t.Fatal("not taken")
+	}
+	if err := repo.SaveDecision(ctx, later); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"d1", "d2"} {
+		if got, err := repo.Decision(ctx, id); err != nil || !got.Auto || got.Choice != "a" || got.AnsweredBy != "" {
+			t.Fatalf("%s: %+v %v", id, got, err)
+		}
 	}
 }

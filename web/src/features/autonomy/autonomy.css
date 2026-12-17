@@ -67,12 +67,13 @@
  * KIN-479: full autonomy of the AI CLI. Its own question in the dialog; once checked, what it means hangs from the box on
  * a warning rule, so the consequence reads as part of the choice rather than a separate notice.
  */
-.autonomy-bypass {
-  /* The legend sits on the rule: the title of a new question, not one more checkbox of the steps above. */
+.autonomy-question {
+  /* The legend sits on the rule: the title of a new question (how decisions are answered, KIN-482; how the CLI runs,
+     KIN-479), not one more choice of the steps above. */
   padding-top: var(--space-8);
   border-top: 1px solid var(--border);
 }
-.autonomy-bypass > legend {
+.autonomy-question > legend {
   padding-right: var(--space-8);
   font-weight: 700;
 }

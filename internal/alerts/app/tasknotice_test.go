@@ -390,3 +390,24 @@ func TestPurgeTaskNotices(t *testing.T) {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
 }
+
+// KIN-482 AC: a decision that waits reaches the task's owners as one Telegram message with the question and a button
+// that opens the task (Mini App) and its page in the browser.
+func TestADecisionNoticeLinksToTheTask(t *testing.T) {
+	t.Parallel()
+	f := newFixture()
+	f.svc.People = fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100}}
+	f.svc.PublicURL = "https://ai.example.com"
+	if err := f.svc.NotifyTaskEvent(t.Context(), event("T1", "dec1", domain.TaskEvent{Kind: domain.TaskEventDecision,
+		Question: "SQLite or files?"})); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.flushAfterWindow(t); n != 1 {
+		t.Fatalf("sent %d", n)
+	}
+	m := f.out.sent(t)[0]
+	if !strings.Contains(m.Text, "asks for your decision") || !strings.Contains(m.Text, "SQLite or files?") ||
+		m.StartParam != "task_T1" || m.WebURL != "https://ai.example.com/tasks/T1#chat" {
+		t.Fatalf("message %+v", m)
+	}
+}

@@ -74,6 +74,9 @@
   --shadow-lip: inset 0 calc(-1 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 16%, transparent);
   --shadow-lip-strong: inset 0 calc(-2 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 24%, transparent);
   --shadow-well: inset 0 1px 2px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
+  /* The frame of a floating layer: a hairline in light; in dark, where shadows do not show on the dark page,
+     the control boundary colour (redeclared in both dark blocks). */
+  --float-edge: var(--border);
   --shadow-float:
     0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
     0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
@@ -187,6 +190,7 @@
     --control: var(--tg-theme-button-color, #ffb928);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
+    --float-edge: var(--border-strong);
     --danger: #ff9aa5;
     --danger-text: #242420;
     --warn-bg: #2e2815;
@@ -228,6 +232,7 @@
   --control: var(--tg-theme-button-color, #ffb928);
   --border: #46463c;
   --border-strong: #88887b;
+  --float-edge: var(--border-strong);
   --danger: #ff9aa5;
   --danger-text: #242420;
   --warn-bg: #2e2815;

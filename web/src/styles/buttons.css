@@ -44,6 +44,9 @@
   font-weight: var(--weight-strong);
   box-shadow: var(--shadow-lip-strong);
 }
+.button.primary:active:not(:disabled) {
+  transform: translateY(calc(2 * var(--lip)));
+}
 .button.primary:hover:not(:disabled) {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
@@ -62,14 +65,12 @@
   color: var(--danger-text);
   border-color: var(--danger);
 }
-/* Quiet: no frame and no lip until the pointer comes. */
+/* Quiet: no fill and no lip; a text ghost keeps the frame (a word alone would read as a label). */
 .button.ghost {
   background: transparent;
-  border-color: transparent;
   box-shadow: none;
 }
 .button.ghost:hover:not(:disabled) {
-  border-color: transparent;
   background-color: var(--state-hover);
   background-image: none;
 }
@@ -124,7 +125,12 @@
 .icon-button {
   padding: var(--control-pad-icon);
 }
-/* A ghost icon button shows its frame under the pointer: an icon alone needs the 3:1 boundary to read as a button. */
-.button.ghost.icon-button:hover:not(:disabled) {
-  border-color: var(--border-strong);
+/* An icon ghost goes frameless only for a fine pointer and shows its frame under it; on touch it keeps the frame. */
+@media (hover: hover) and (pointer: fine) {
+  .button.ghost.icon-button {
+    border-color: transparent;
+  }
+  .button.ghost.icon-button:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
 }

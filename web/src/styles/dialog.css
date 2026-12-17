@@ -6,7 +6,7 @@
   max-height: calc(100dvh - 2 * var(--space-16));
   margin: auto;
   padding: 0;
-  border: 0;
+  border: 1px solid var(--float-edge);
   border-radius: var(--radius-xl); /* the largest surface: the largest tier (KIN-470) */
   background: var(--bg);
   color: var(--text);

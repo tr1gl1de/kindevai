@@ -135,6 +135,32 @@ describe.each(Object.entries(themes))("%s theme", (_, t) => {
   });
 });
 
+// KIN-485: a state badge (and a chosen segment) is tinted with its tone: color-mix(in srgb, <tone> var(--tint),
+// transparent) over the ground it sits on. Its words keep the text colour (4.5:1) and its icon the full tone (3:1) on
+// that tint, on every ground, in both themes. On a warning surface the text is --warn-text (blocks.css).
+const TINT = Number.parseFloat(/--tint:\s*([\d.]+)%/.exec(css)![1]!) / 100;
+function tinted(tone: string, ground: string): string {
+  const ch = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return `#${[1, 3, 5].map((i) => Math.round(ch(tone, i) * TINT + ch(ground, i) * (1 - TINT)).toString(16).padStart(2, "0")).join("")}`;
+}
+const TONES = ["--info", "--success", "--danger", "--warn-border", "--accent"];
+
+describe.each(Object.entries(themes))("%s theme, tinted badges (KIN-485)", (_, t) => {
+  it("declares a tint between 5 and 25 %", () => {
+    expect(TINT).toBeGreaterThanOrEqual(0.05);
+    expect(TINT).toBeLessThanOrEqual(0.25);
+  });
+  const cases = TONES.flatMap((tone) => SURFACES.map((ground) => [tone, ground] as const));
+  it.each(cases)("%s tint on %s keeps the text at 4.5:1", (tone, ground) => {
+    const text = ground === "--warn-bg" ? t["--warn-text"]! : t["--text"]!;
+    expect(ratio(text, tinted(t[tone]!, t[ground]!))).toBeGreaterThanOrEqual(TEXT);
+  });
+  // A chosen segment (--accent) has no icon; its ring is checked on the ground.
+  it.each(cases.filter(([tone]) => tone !== "--accent"))("%s tint on %s keeps the icon in the tone at 3:1", (tone, ground) => {
+    expect(ratio(t[tone]!, tinted(t[tone]!, t[ground]!))).toBeGreaterThanOrEqual(UI);
+  });
+});
+
 // Every `selector { declarations }` rule of a sheet, at any nesting depth.
 function rules(sheet: string): { selector: string; body: string }[] {
   return [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({

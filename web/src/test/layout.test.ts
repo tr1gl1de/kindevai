@@ -436,7 +436,54 @@ describe("atoms (KIN-485)", () => {
     expect(decl('.tab[aria-selected="true"]', "font-weight")).toBeUndefined();
   });
 
-  it("separates the facts of a row with a hairline, not a middle dot", () => {
-    expect(decl(".data-list-fact + .data-list-fact::before", "content")).toBe('""');
+  // Review of PR #558: the separator is the fact's own edge, so a wrapped fact never leaves it behind at a line's end.
+  it("separates the facts of a row with a hairline on the fact itself, not a middle dot", () => {
+    expect(find(".data-list-fact + .data-list-fact::before")).toEqual([]);
+    expect(decl(".data-list-fact + .data-list-fact", "border-inline-start")).toBe("1px solid var(--border)");
+    expect(decl(".data-list-fact + .data-list-fact", "padding-inline-start")).toBe("var(--space-8)");
+  });
+
+  it("keeps an invalid field visible in forced colours, where its danger ring is drawn in the system colour", () => {
+    const r = find('[aria-invalid="true"]:not(:focus-visible)', "@media (forced-colors: active)")[0]!;
+    expect(r.decls).toMatchObject({ outline: "1px solid CanvasText", "outline-offset": "-3px" });
+  });
+
+  it("gives a text box room above its first line, also in compact density", () => {
+    for (const sel of ["textarea", "select[multiple]", "select[size]"]) expect([sel, decl(sel, "padding-block")]).toEqual([sel, "var(--space-8)"]);
+  });
+
+  it("lets a one-line select size itself from its floor, never a fixed height that could clip its text", () => {
+    const sel = "select:where(:not([multiple])):where(:not([size]))";
+    expect(decl(sel, "height")).toBeUndefined();
+    expect([decl(sel, "min-height"), decl(sel, "padding-block"), decl(sel, "line-height")]).toEqual(["var(--control-h)", "0", "normal"]);
+  });
+
+  it("frames text ghost buttons always and icon ghosts where there is no fine pointer", () => {
+    expect(decl(".button.ghost", "border-color")).toBeUndefined(); // the --border-strong frame of .button stays
+    expect(find(".button.ghost.icon-button").some((r) => r.media === "" && r.decls["border-color"] === "transparent")).toBe(false);
+    expect(decl(".button.ghost.icon-button", "border-color", "@media (hover: hover) and (pointer: fine)")).toBe("transparent");
+  });
+
+  it("presses the primary key down by its whole 2 px lip", () => {
+    expect(decl(".button.primary:active:not(:disabled)", "transform")).toBe("translateY(calc(2 * var(--lip)))");
+  });
+
+  it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
+    expect(decl(":root", "--float-edge")).toBe("var(--border)");
+    for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
+      const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
+      expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
+    }
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--float-edge)"]);
+    // A transparent frame, which forced colours draw.
+    expect(decl(".tooltip", "border")).toBe("1px solid transparent");
+  });
+
+  it("leaves the chat composer's text at the body size and without a well (its frame is the composer)", () => {
+    expect([decl(".composer-text", "font-size"), decl(".composer-text", "line-height"), decl(".composer-text", "box-shadow")]).toEqual([
+      "var(--size-body)",
+      "var(--leading-body)",
+      "none",
+    ]);
   });
 });

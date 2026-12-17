@@ -52,7 +52,7 @@ func TestPinnedGitIsolatesOnlyTheReadOnlySubcommands(t *testing.T) {
 	}
 	base := append([]string{"PATH=" + fakeRealGit(t, root), "HOME=" + root}, safeGitEnv()...)
 	base = append(base, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=protocol.allow", "GIT_CONFIG_VALUE_0=always") // the caller's
-	env, err := pinGit(state, work, admin, base)
+	env, _, err := pinGit(state, work, admin, base)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,5 +165,66 @@ func TestToolsFetchGitDependenciesInSafeMode(t *testing.T) {
 	}
 	if es, _ := os.ReadDir(marks); len(es) > 0 {
 		t.Errorf("the operator's pager ran for the agent's git: %v", es)
+	}
+}
+
+// AC (KIN-494 review): a git directory without a git on the CLI's PATH pins nothing, so the isolation goes to the whole
+// environment as without a git directory (a git found later, e.g. through the operator's rc files, still gets it).
+func TestClaudeGitIsolatedWhenNothingIsPinned(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	a := f.adapter(Claude{})
+	a.Config.Path = t.TempDir() // no git
+	g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
+	req := f.request(domain.AgentClaude)
+	req.GitDir = filepath.Join(filepath.Dir(f.workdir), "mirror.git", "worktrees", "ws")
+	state := t.TempDir()
+	cmd, err := g.Prepare(state, req, "hello", domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(state, GitPinDir, "git")); err == nil {
+		t.Fatal("a pinned git was written")
+	}
+	want := isolatedGitEnv()
+	for _, kv := range want {
+		k, v, _ := strings.Cut(kv, "=")
+		if got := envValue(cmd.Env, k); got != v {
+			t.Errorf("%s = %q, want %q", k, got, v)
+		}
+	}
+}
+
+// AC (KIN-494 review): the operator's variables that name a program or configuration for git (GIT_PAGER,
+// GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS) do not reach the agent's read-only git; a tool's git keeps them.
+func TestPinnedGitDropsTheOperatorsGitVariables(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	work, admin, state := filepath.Join(root, "ws"), filepath.Join(root, "mirror.git", "worktrees", "ws"), filepath.Join(root, "state")
+	for _, d := range []string{work, admin, state} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vars := []string{"GIT_PAGER=touch x", "GIT_EXTERNAL_DIFF=touch y", "GIT_CONFIG_PARAMETERS='core.pager'='touch z'"}
+	env, pinned, err := pinGit(state, work, admin, append([]string{"PATH=" + fakeRealGit(t, root), "HOME=" + root}, vars...))
+	if err != nil || !pinned {
+		t.Fatalf("pinned %v: %v", pinned, err)
+	}
+	for _, c := range []struct {
+		sub  string
+		kept bool
+	}{{"diff", false}, {"log", false}, {"show", false}, {"fetch", true}, {"clone", true}} {
+		x := exec.Command(filepath.Join(state, GitPinDir, "git"), c.sub) //nolint:noctx // a bounded local script
+		x.Dir, x.Env = work, env
+		out, err := x.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v %s", c.sub, err, out)
+		}
+		for _, kv := range vars {
+			if got := strings.Contains(string(out), kv); got != c.kept {
+				t.Errorf("git %s: %s kept = %v", c.sub, kv, got)
+			}
+		}
 	}
 }

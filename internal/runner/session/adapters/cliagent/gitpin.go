@@ -62,6 +62,7 @@ for a in "$@"; do # the subcommand, after the global options and their values
 done
 case $sub in
 %[5]s) # the read-only git of safe mode: isolated wherever it runs (KIN-494, gitreadonly.go)
+	unset GIT_PAGER GIT_EXTERNAL_DIFF GIT_CONFIG_PARAMETERS
 	export %[6]s ;;
 esac
 if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec "$g" "$@"; fi
@@ -95,25 +96,26 @@ exec "$g" "$@"
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // pinGit writes the pinned git into dir/GitPinDir for the worktree workdir and its administrative directory gitDir
-// and puts it first on env's PATH. Without a git on that PATH there is nothing to pin: env is returned unchanged.
-func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
+// and puts it first on env's PATH; pinned says it did. Without a git on that PATH there is nothing to pin: env is
+// returned unchanged and the caller isolates the whole environment instead.
+func pinGit(dir, workdir, gitDir string, env []string) (_ []string, pinned bool, _ error) {
 	bin := filepath.Join(dir, GitPinDir)
 	path := envValue(env, "PATH")
 	real := lookPathIn(path, "git", bin)
 	if real == "" {
-		return env, nil
+		return env, false, nil
 	}
 	wt, err := filepath.EvalSymlinks(workdir)
 	if err != nil {
-		return nil, fmt.Errorf("resolving the worktree: %w", err)
+		return nil, false, fmt.Errorf("resolving the worktree: %w", err)
 	}
 	// A state directory reused for the same step and fence may hold anything at bin (it is writable inside the
 	// sandbox): removed, never followed (RemoveAll removes a symlink itself, not what it names).
 	if err := os.RemoveAll(bin); err != nil {
-		return nil, fmt.Errorf("creating the pinned git: %w", err)
+		return nil, false, fmt.Errorf("creating the pinned git: %w", err)
 	}
 	if err := os.Mkdir(bin, 0o700); err != nil {
-		return nil, fmt.Errorf("creating the pinned git: %w", err)
+		return nil, false, fmt.Errorf("creating the pinned git: %w", err)
 	}
 	isolated := make([]string, 0, len(isolatedGitEnv()))
 	for _, kv := range isolatedGitEnv() {
@@ -123,7 +125,7 @@ func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
 	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir), shellQuote(bin),
 		strings.Join(agentGitSubcommands, " | "), strings.Join(isolated, " "))
 	if err := writeFileAtomic(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
-		return nil, fmt.Errorf("writing the pinned git: %w", err)
+		return nil, false, fmt.Errorf("writing the pinned git: %w", err)
 	}
 	if path != "" {
 		path = bin + string(filepath.ListSeparator) + path
@@ -136,7 +138,7 @@ func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
 			out = append(out, kv)
 		}
 	}
-	return append(out, "PATH="+path), nil
+	return append(out, "PATH="+path), true, nil
 }
 
 // lookPathIn is the first executable regular file name in the absolute directories of path, skipping skip.

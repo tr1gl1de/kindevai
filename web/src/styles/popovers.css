@@ -13,16 +13,20 @@
   list-style: none;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   /* Concentric with its items (owner 16.12, KIN-432): outer = inner + padding. KIN-431 swaps in the size tiers. */
   border-radius: calc(var(--radius-sm) + var(--space-4));
+  /* KIN-485: it floats over the page, so it casts the floating shadow; the frame is a hairline. */
+  box-shadow: var(--shadow-float);
 }
 .menu-item {
   display: block;
   width: 100%;
   min-height: var(--control-h);
-  padding: var(--space-8) var(--space-12);
+  padding: var(--control-pad-y) var(--space-12);
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   text-align: left;
   color: inherit;
   background: none;
@@ -32,7 +36,10 @@
 }
 .menu-item:hover,
 .menu-item:focus {
-  background: var(--bg);
+  background: var(--state-hover);
+}
+.menu-item:active {
+  background: var(--state-press);
 }
 .menu-item.danger {
   color: var(--danger);
@@ -51,9 +58,10 @@
   padding: var(--space-12);
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   /* A large surface: the large tier (KIN-470). */
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
 }
 
 /* A short hint at the pointer and the focus (KIN-432, web/src/ui/Tooltip.tsx). */
@@ -63,10 +71,13 @@
   padding: var(--space-4) var(--space-8);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border-strong);
+  font-weight: var(--weight-label);
+  /* KIN-485: in reverse, so a hint never reads as one more panel of the page (the --bg on --text pair, 14:1). */
+  background: var(--text);
+  color: var(--bg);
+  border: 0;
   border-radius: var(--radius-sm); /* a small control: the small tier (KIN-470) */
+  box-shadow: var(--shadow-float);
 }
 
 /* One of many, found by typing (KIN-434, web/src/ui/Combobox.tsx). The field looks like the other fields; the panel is
@@ -78,14 +89,21 @@
   gap: var(--space-8);
   width: 100%;
   min-height: var(--control-h);
-  padding: var(--space-8) var(--space-12);
+  padding: var(--control-pad-y) var(--space-12);
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   text-align: left;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border-strong);
+  border: var(--control-border) solid var(--border-strong);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-well);
   cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-enter);
+}
+.combobox-trigger:hover:not(:disabled, [aria-invalid="true"]) {
+  border-color: var(--text);
 }
 /* A long name is cut at the end, the chevron stays. */
 .combobox-trigger > span {
@@ -95,7 +113,8 @@
   white-space: nowrap;
 }
 .combobox-trigger[aria-invalid="true"] {
-  border: 2px solid var(--danger);
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
 }
 .combobox-placeholder {
   color: var(--muted);
@@ -120,12 +139,14 @@
   justify-content: space-between;
   gap: var(--space-8);
   min-height: var(--control-h);
-  padding: var(--space-8) var(--space-12);
+  padding: var(--control-pad-y) var(--space-12);
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .combobox-option[data-selected="true"] {
-  background: var(--bg);
+  background-image: var(--state-hover-layer);
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }

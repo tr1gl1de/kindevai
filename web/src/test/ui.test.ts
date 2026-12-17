@@ -63,7 +63,7 @@ describe("shared components", () => {
   // KIN-333: what the gallery showed: a disabled field looked like a filled one, an icon button on a card had no hover.
   it("shows a disabled field and the hover of an icon button", () => {
     const base = strip(baseCss());
-    expect(base).toMatch(/\ninput:not\(\[type="checkbox"\], \[type="radio"\]\):disabled,\nselect:disabled,\ntextarea:disabled \{[^}]*opacity: 0\.6;/);
+    expect(base).toMatch(/\ninput:not\(\[type="checkbox"\], \[type="radio"\]\):disabled,\nselect:disabled,\ntextarea:disabled \{[^}]*opacity: var\(--disabled-opacity\);/);
     expect(base).toMatch(/\n\.button\.ghost\.icon-button:hover:not\(:disabled\) \{[^}]*border-color: var\(--border-strong\);/);
   });
 

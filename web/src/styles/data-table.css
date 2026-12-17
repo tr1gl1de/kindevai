@@ -26,9 +26,10 @@
 .linked-row {
   position: relative;
 }
+/* KIN-485: a veil of the text colour, which shows on a card as well as on the page. */
 .linked-row:hover,
 .linked-row:focus-within {
-  background: var(--surface);
+  background-color: var(--state-hover);
 }
 .row-link {
   font-weight: 600;
@@ -129,6 +130,7 @@ tr:has(+ .details-row-line) > td {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-well);
   padding: var(--space-12);
   overflow-wrap: anywhere;
 }
@@ -247,8 +249,15 @@ tr:has(+ .details-row-line) > td {
 .data-list-fact > div {
   display: inline;
 }
+/* KIN-485: facts part at a hairline, not at a middle dot. */
 .data-list-fact + .data-list-fact::before {
-  content: "\a0·\a0" / "";
+  content: "";
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  margin-inline: var(--space-8);
+  vertical-align: -0.125em;
+  background: var(--border-strong);
 }
 .data-list-below {
   position: relative;

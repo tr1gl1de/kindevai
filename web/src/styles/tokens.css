@@ -54,6 +54,43 @@
   --control-pad: var(--space-16);
   --card-pad: var(--space-16);
   --stack-gap: var(--space-16);
+  /* KIN-485 (skill frontend-design): a control's own text step and a padding derived from its height, so a control is
+     exactly --control-h tall in both densities (KIN-489: a 24 px line and 8 px padding kept compact controls at 42 px).
+     Redeclared in the compact block, where --control-h changes: a var() resolves where it is declared. */
+  --size-control: 16px;
+  --leading-control: 24px;
+  --control-border: 1px;
+  --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
+  --icon-control: 20px; /* the icon of a button, menu item or tab (ui/Icon) */
+  --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
+  /* A small button (ui/Button size="sm"): its own height where a mouse is the pointer, --control-h on touch. */
+  --control-h-sm: 32px;
+  --control-pad-y-sm: calc((var(--control-h-sm) - var(--leading-compact)) / 2 - var(--control-border));
+  /* KIN-485: depth says what it is. A key has a lip under it and goes down by it when pressed; a field is a well; only
+     what floats over the page (menu, popover, tooltip, dialog) casts a shadow; cards lie flat. The ink is the brand's
+     darkest colour in both themes, so no new colour enters: on the dark page shadows fade and the borders carry it. */
+  --shadow-ink: var(--terminal-bg);
+  --lip: 1px;
+  --shadow-lip: inset 0 calc(-1 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 16%, transparent);
+  --shadow-lip-strong: inset 0 calc(-2 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  --shadow-well: inset 0 1px 2px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
+  --shadow-float:
+    0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
+    0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
+     any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
+  --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --state-press: color-mix(in srgb, var(--text) 10%, transparent);
+  --state-hover-layer: linear-gradient(var(--state-hover), var(--state-hover));
+  --tint: 14%;
+  --disabled-opacity: 0.55;
+  /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
+  --weight-label: 600;
+  --weight-strong: 700;
+  --weight-heading: 800;
+  --tracking-h1: -0.02em;
+  --tracking-h2: -0.015em;
+  --tracking-h3: -0.01em;
   /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
      under Telegram's controls in full screen (webapp.ts followSafeArea). */
   --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
@@ -237,6 +274,12 @@
   :root:not([data-tg]) [data-density="compact"],
   :root:not([data-tg])[data-density="compact"] {
     --control-h: 32px;
+    --size-control: var(--size-compact);
+    --leading-control: var(--leading-compact);
+    --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
+    --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
+    --control-h-sm: 28px;
+    --control-pad-y-sm: calc((var(--control-h-sm) - var(--leading-compact)) / 2 - var(--control-border));
     --radius-xs: 3px;
     --radius-sm: 5px;
     --radius: 8px;

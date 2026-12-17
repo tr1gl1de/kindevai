@@ -428,7 +428,15 @@ type AgentReport struct {
 	// allow lines dropped and those applied by an approval, and the machine's permission lines. Bounded by the runner
 	// (MaxSettingsLines per list, MaxSettingsLine per line) and checked again by the Control Plane.
 	Settings *AgentSettings `json:"settings,omitempty"`
+	// TrackerActions is the agent's tracker actions file as the runner read it (KIN-477/KIN-478): JSON
+	// {"version":1,"actions":[{"kind":"close|stage|comment","issue":"KIN-7","stage":"…","commit":"<sha>","text":"…"}]},
+	// at most MaxTrackerActionsBytes. Untrusted: the Control Plane checks every action against the attempt's own project
+	// and repository before anything reaches the tracker.
+	TrackerActions json.RawMessage `json:"trackerActions,omitempty"`
 }
+
+// MaxTrackerActionsBytes bounds AgentReport.TrackerActions; a bigger file is not sent.
+const MaxTrackerActionsBytes = 16 << 10
 
 // AgentSettings is the settings part of an AgentReport.
 type AgentSettings struct {

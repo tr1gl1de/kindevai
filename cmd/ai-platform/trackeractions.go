@@ -39,7 +39,7 @@ func wireTrackerActions(wf *workflowapp.Service, inst *bootstrap.Installation, m
 		out := make([]workflowdomain.TrackerOutcome, 0, len(recs))
 		for _, r := range recs {
 			a := r.Action
-			out = append(out, workflowdomain.TrackerOutcome{StepID: r.StepID, Kind: string(a.Kind), Issue: a.Issue, Stage: a.Stage,
+			out = append(out, workflowdomain.TrackerOutcome{Key: r.Key, StepID: r.StepID, Kind: string(a.Kind), Issue: a.Issue, Stage: a.Stage,
 				Commit: a.Commit, Repository: r.Repository, Text: a.Text, Status: string(r.Status), Reason: r.Reason,
 				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
 		}

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -13,8 +14,8 @@ import (
 // as the workflow context needs it: to show on the task page and to tell the next attempt. Everything but Status and
 // Reason is the agent's own text (checked, but untrusted); Status is applied | rejected | pending.
 type TrackerOutcome struct {
-	StepID, Kind, Issue, Stage, Commit, Repository, Text, Status, Reason string
-	CreatedAt, UpdatedAt                                                 time.Time
+	Key, StepID, Kind, Issue, Stage, Commit, Repository, Text, Status, Reason string
+	CreatedAt, UpdatedAt                                                      time.Time
 }
 
 // trackerReasons are the reason codes the Control Plane writes (integrations KIN-477); the prompt names no other.
@@ -81,12 +82,30 @@ func trackerOutcomeEntry(o TrackerOutcome) string {
 	if o.Status == "pending" {
 		status = "waiting"
 	}
-	return fence("tracker-action", o.CreatedAt.UTC().Format("20060102T150405Z"), b.String()) +
+	id := o.Key
+	if id == "" {
+		id = o.StepID + "/" + o.CreatedAt.UTC().Format("20060102T150405Z") + "/" + o.Issue
+	}
+	return fence("tracker-action", id, b.String()) +
 		fmt.Sprintf("Platform: %s, reason code %s.\n", status, reason)
 }
 
+// CleanAgentText drops what hides or reorders text in the agent's words: control characters (a newline and a tab stay)
+// and format characters (bidi overrides, zero-width), and invalid UTF-8.
+func CleanAgentText(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError:
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func clipOneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(CleanAgentText(s)), " ")
 	if utf8.RuneCountInString(s) <= n {
 		return s
 	}

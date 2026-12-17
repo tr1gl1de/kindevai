@@ -30,3 +30,18 @@ func (s *Service) trackerOutcomes(ctx context.Context, taskID string) ([]domain.
 	}
 	return s.TrackerOutcomes(ctx, taskID)
 }
+
+// claimOutcomes reads the task's tracker outcomes for an attempt whose prompt carries them: an implementation or a step
+// outside the review loop (a reviewer or publisher claim reads nothing, which keeps the scheduler's transaction short).
+// A failed read is logged, with the task id and the error but no agent text, and the prompt goes out without the block:
+// it only helps the agent.
+func (s *Service) claimOutcomes(ctx context.Context, taskID string, st *domain.Step) []domain.TrackerOutcome {
+	if st.Review && st.Phase != domain.PhaseImplement {
+		return nil
+	}
+	out, err := s.trackerOutcomes(ctx, taskID)
+	if err != nil && s.Logger != nil {
+		s.Logger.Warn("tracker outcomes unreadable; the prompt goes out without them", "task", taskID, "error", err)
+	}
+	return out
+}

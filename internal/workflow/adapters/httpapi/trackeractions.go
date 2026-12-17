@@ -58,11 +58,12 @@ func (h *Handler) trackerActions(w http.ResponseWriter, r *http.Request) {
 }
 
 func trackerActionView(o domain.TrackerOutcome) TrackerActionView {
-	v := TrackerActionView{StepID: o.StepID, Kind: o.Kind, Issue: o.Issue, Stage: o.Stage, Commit: o.Commit, Text: o.Text,
+	clean := domain.CleanAgentText
+	v := TrackerActionView{StepID: o.StepID, Kind: clean(o.Kind), Issue: clean(o.Issue), Stage: clean(o.Stage), Commit: clean(o.Commit), Text: clean(o.Text),
 		Status: o.Status, Reason: o.Reason, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt}
-	if r := []rune(o.Text); len(r) > maxTrackerTextRunes {
+	if r := []rune(v.Text); len(r) > maxTrackerTextRunes {
 		v.Text, v.TextCut = string(r[:maxTrackerTextRunes]), true
 	}
-	v.CommitURL = domain.CommitURL(o.Repository, o.Commit)
+	v.CommitURL = domain.CommitURL(o.Repository, v.Commit)
 	return v
 }

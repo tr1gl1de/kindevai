@@ -54,3 +54,13 @@ func TestTrackerActionsAPI(t *testing.T) {
 		t.Fatalf("none: %d %+v", code, got)
 	}
 }
+
+// Review KIN-487: the agent's words lose bidi, zero-width and control characters before the cut.
+func TestTrackerActionViewCleansText(t *testing.T) {
+	t.Parallel()
+	v := trackerActionView(domain.TrackerOutcome{Kind: "cl\u202Eose", Issue: "KIN-\u200B5", Stage: "In\x00 Review",
+		Commit: "ab\u202Ec", Text: "x\u202Ey\u200Bz\x1b!\nok", Status: "rejected"})
+	if v.Kind != "close" || v.Issue != "KIN-5" || v.Stage != "In Review" || v.Commit != "abc" || v.Text != "xyz!\nok" {
+		t.Fatalf("%+v", v)
+	}
+}

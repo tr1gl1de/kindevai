@@ -30,6 +30,7 @@
 }
 .tracker-issue {
   white-space: nowrap;
+  overflow-wrap: normal;
   margin-left: var(--space-8);
 }
 .tracker-reason {

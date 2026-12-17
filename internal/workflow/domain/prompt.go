@@ -22,6 +22,13 @@ func StepPrompt(t Task, p Plan, s PlanStep, c PlanningContext, earlier []Earlier
 // share of the prompt before the plan is cut.
 func StepPromptDecided(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool, answers []Decision,
 	notes ...AgentNote) string {
+	return StepPromptTracked(t, p, s, c, earlier, reads, answers, nil, notes...)
+}
+
+// StepPromptTracked is StepPromptDecided with the task's tracker outcomes (KIN-487): the rejected and waiting actions
+// get a share of their own after the answers.
+func StepPromptTracked(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool, answers []Decision,
+	outcomes []TrackerOutcome, notes ...AgentNote) string {
 	var head, tail strings.Builder
 	head.WriteString("# Task\n" + fence("task", "title", t.Title))
 	if r := t.Issue(); !r.IsZero() {
@@ -40,6 +47,7 @@ func StepPromptDecided(t Task, p Plan, s PlanStep, c PlanningContext, earlier []
 	tail.WriteString("Work in the repository and keep the change minimal.\n" + commitRule)
 	tail.WriteString("\n## Output\nEnd with one JSON object as your final answer:\n" + stepAnswerSchema + "\n")
 	decided := DecisionAnswersBlock(answers, decisionsBudget(head.Len()+tail.Len()))
+	decided += TrackerOutcomesBlock(outcomes, min(maxTrackerOutcomesBytes, MaxPromptBytes-head.Len()-tail.Len()-len(decided)-minPlanRoom))
 	room := MaxPromptBytes - head.Len() - tail.Len() - len(decided)
 	coordination := coordinationBlock(p, earlier, reads, room/2)
 	return cutUTF8(head.String()+requestAndPlan(t, p, c, room-len(coordination))+coordination+decided+tail.String(), MaxPromptBytes)

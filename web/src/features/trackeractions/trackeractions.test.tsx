@@ -2,13 +2,14 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { screen, within } from "@testing-library/react";
 import { http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TrackerAction } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { en } from "../../i18n/locales/en";
 import { ru } from "../../i18n/locales/ru";
 import { json, server } from "../../test/msw";
 import { expectAccessible, renderWithI18n } from "../../test/render";
+import { TRACKER_ACTIONS_POLL_MS, trackerPollMs } from "./api";
 import { TRACKER_REASONS, TrackerActionsPanel } from "./TrackerActionsPanel";
 
 const sha = "a".repeat(40);
@@ -65,6 +66,32 @@ describe("tracker actions panel (KIN-487)", () => {
     for (const code of TRACKER_REASONS) {
       expect([code, (en.trackerActions as Record<string, string>)[`reason_${code}`]]).toEqual([code, expect.any(String)]);
       expect([code, (ru.trackerActions as Record<string, string>)[`reason_${code}`]]).toEqual([code, expect.any(String)]);
+    }
+  });
+
+  // Review: an action that waits for its merge is applied after the task stopped, so the list keeps being read.
+  it("keeps reading while the task works or an action is pending, and stops otherwise", () => {
+    expect(trackerPollMs({ live: true, pending: false })).toBe(TRACKER_ACTIONS_POLL_MS);
+    expect(trackerPollMs({ live: false, pending: true })).toBe(TRACKER_ACTIONS_POLL_MS);
+    expect(trackerPollMs({ live: false, pending: false })).toBe(false);
+  });
+
+  it("reads the list again while an action is pending although the task is not working", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let reads = 0;
+      server.use(http.get("/api/tasks/t1/tracker-actions", () => {
+        reads++;
+        return json({ actions: actions.slice(2) });
+      }));
+      const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+      await renderWithI18n(<QueryClientProvider client={client}><TrackerActionsPanel taskId="t1" live={false} /></QueryClientProvider>);
+      await screen.findByRole("region", { name: "Tracker actions" });
+      expect(reads).toBe(1);
+      await vi.advanceTimersByTimeAsync(TRACKER_ACTIONS_POLL_MS + 100);
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(1));
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

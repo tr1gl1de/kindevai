@@ -460,8 +460,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			// KIN-487: only the implementer's prompt carries them; a failed read leaves the prompt without (it only helps).
-			outcomes, _ := s.trackerOutcomes(ctx, t.ID)
+			outcomes := s.claimOutcomes(ctx, t.ID, st)
 			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req, answers, outcomes)
 			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
 				return err
@@ -649,7 +648,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPromptDecided(t, plan, ps, req.Context, earlier, reads, answers, req.Notes...), Reads: others,
+		Prompt: domain.StepPromptTracked(t, plan, ps, req.Context, earlier, reads, answers, outcomes, req.Notes...), Reads: others,
 		CommitMessage: domain.WorkTitle(t, ps.Title)}
 	switch {
 	case !st.Review:

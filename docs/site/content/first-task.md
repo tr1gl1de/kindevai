@@ -60,35 +60,28 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 | Level | What it usually is | What happens |
 |---|---|---|
 | **L0, L1** | Text, a small fix, tests | Work starts by itself |
-| **L2, L3** | Database, sign-in and security, automatic checks | It waits for the Owner |
+| **L2, L3** | Database, sign-in and security, automatic checks | The merge into dev waits for the Owner |
 
 ## 4. Approve { #approve }
 
-A plan that waits shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
+The agent starts on its own: it plans and codes without asking you. With review, what waits for you is the merge into dev. It
+shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
 
-![Decisions: 1 the menu item with the number of things that wait, 2 a plan that waits](shot:approvals)
+![Decisions: 1 the menu item with the number of things that wait, 2 a request that waits](shot:approvals)
 
 1. Open **Waiting for you → Decisions**.
-2. Find the task and click **Review and decide** next to **Run the plan**. Read what the agent wants to change and in which files.
+2. Find the task and click **Review and decide** next to **Merge into dev**. Read the pull requests, their checks and what the second agent said. Old requests to run a plan (**Run the plan**) are records only.
 
-The first card says what you decide: what will be done, every file the plan may change, by repository, the risk and why, and
-what happens after you approve. Beside it (on a phone, below it) stand what you asked for, the plan step by step and the plan
-chat. If the plan is a new revision, its changes come first, and files that were not in the last one are marked **new**.
+An old request to run a plan (from before the agent started on its own) stays readable but is no longer asked:
 
-![Your decision under what it applies to: 1 approve, 2 ask for changes, 3 reject](shot:approval)
+![An old plan request is a record: 1 the note that nothing is asked](shot:approval)
 
-Then answer:
+1. This request is no longer asked: the agent starts on its own. Kept here as a record.
 
-1. **Approve revision**: the agent starts to work.
-2. **Ask for changes**: write in the comment what to change. The planner answers in the plan chat and may propose a new
-   revision; it comes back to you for a new decision.
-3. **Reject**: write in the comment why. Nothing runs. A new plan has to be requested on the task page.
+**Merge into dev** is approved or rejected with a comment. Only the Owner decides; a project admin can read the request.
+Files outside the plan are listed for your information and stop nothing.
 
-The same page decides the other requests. **Merge into dev** shows the pull requests, their checks and what the second agent
-said. When a step stops because it changed files its plan does not name, the page lists these files; rejecting them cancels
-the task. Only the Owner decides; a project admin can read the request and write in the plan chat.
-
-A risky task asks twice: first **Run the plan**, later **Merge into dev**. Both are under the task; the second can be decided once CI and the review have passed. Should the agent not ask in this project? The
+The merge into dev can be decided once CI and the review have passed. Should the agent not ask in this project? The
 Owner can [let it work alone](autonomy.md).
 
 ## 5. Watch or do something else

@@ -101,8 +101,9 @@
 }
 .dialog-body {
   flex: 1 1 auto;
+  position: relative; /* holds what is absolutely placed inside (a visually hidden input), so it is clipped here, not by the dialog */
   min-height: 0; /* lets it shrink below its content: it is the part that scrolls */
-  overflow-y: auto;
+  overflow: hidden auto; /* sideways stays hidden, as the dialog's did: overflow-y alone would make x scroll too */
   overscroll-behavior: contain;
   min-width: 0;
   padding: var(--space-8) var(--space-24) var(--space-24);

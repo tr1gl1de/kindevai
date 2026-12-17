@@ -76,8 +76,9 @@ describe("approval center (owner)", () => {
     expect(reasons).toHaveTextContent("acme/apiStores the invoices");
     expect(reasons).toHaveTextContent("acme/webBilling page"); // no reason given: its steps
     expect(screen.getByText(/Reads: acme\/lib/)).toBeInTheDocument(); // KIN-329
-    const decide = screen.getByRole("button", { name: "Approve revision 2" });
-    expect(reasons.compareDocumentPosition(decide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // KIN-524: an old start request is a record: nothing to decide under it.
+    expect(screen.getByRole("note")).toHaveTextContent("no longer asked");
+    expect(screen.queryByRole("button", { name: "Approve revision 2" })).not.toBeInTheDocument();
   });
 
   it("does not list repositories for a plan in one", async () => {
@@ -85,7 +86,7 @@ describe("approval center (owner)", () => {
     d.revision.plan.repositories = [{ repository: "acme/api" }];
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(d)));
     await renderApp("/approvals/a2");
-    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeInTheDocument();
+    expect(await screen.findByRole("note")).toHaveTextContent("no longer asked");
     expect(screen.queryByText(/Repositories it changes/)).not.toBeInTheDocument();
   });
 
@@ -96,14 +97,14 @@ describe("approval center (owner)", () => {
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals", ({ request }) => {
         const state = new URL(request.url).searchParams.get("state");
-        if (state === "pending") return json(decided ? [integ] : [exec, integ]);
+        if (state === "pending") return json(decided ? [] : [exec, integ]);
         return json([exec, integ, old]);
       }),
-      http.get("/api/approvals/a2", () => json(detail(decided ? { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : exec, !decided))),
-      http.post("/api/approvals/a2/approve", async ({ request }) => {
+      http.get("/api/approvals/a3", () => json(detail(decided ? { ...integ, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : integ, !decided, "VERIFYING"))),
+      http.post("/api/approvals/a3/approve", async ({ request }) => {
         body = await request.json();
         decided = true;
-        return json({ ...exec, state: "approved", approver: "owner", comment: "migration reviewed" });
+        return json({ ...integ, state: "approved", approver: "owner", comment: "migration reviewed" });
       }),
     );
     const { container } = await renderApp("/approvals");
@@ -113,23 +114,22 @@ describe("approval center (owner)", () => {
     expect(within(nav).getByRole("link", { name: /^Decisions/ })).toHaveAttribute("aria-current", "page"); // the name carries the waiting count
     // KIN-274: the requests of one task are one entry, each with its own decision.
     const entry = await screen.findByRole("article", { name: "Add billing tables" });
-    expect(within(entry).getByText("Run the plan")).toBeInTheDocument();
+    expect(within(entry).getByText("Run the plan")).toBeInTheDocument(); // an old record, read-only on its page
     expect(within(entry).getAllByText("L2")).toHaveLength(2);
     expect(within(entry).getByText("Merge into dev")).toBeInTheDocument();
     expect(within(entry).queryByRole("button")).not.toBeInTheDocument();
     await expectAccessible(container);
 
-    await user.click(within(entry).getByRole("link", { name: "Review and decide (Run the plan: Add billing tables)" }));
+    await user.click(within(entry).getByRole("link", { name: /Merge into dev: Add billing tables/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
     expect(screen.getByText(/raised from L1 to L2/i)).toBeInTheDocument();
-    expect(screen.getByText("**/migrations/**")).toBeInTheDocument();
     const diff = screen.getByRole("region", { name: "Changes since revision 1" });
     expect(within(diff).getByText("Billing tables and API")).toBeInTheDocument();
     // A list says what came and what went, not the whole of it twice.
     expect(within(diff).getByText("internal/billing").tagName).toBe("INS");
     expect(within(diff).queryByText(/db\/migrations/)).not.toBeInTheDocument();
     const others = screen.getByRole("region", { name: "Other requests for this task" });
-    expect(within(others).getByText("Merge into dev, revision 2")).toBeInTheDocument();
+    expect(within(others).getByText("Run the plan, revision 1")).toBeInTheDocument();
     await expectAccessible(container);
 
     lookAtThePage();
@@ -154,14 +154,14 @@ describe("approval center (owner)", () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals", () => json([exec, integ])),
-      http.get("/api/approvals/a2", () => json(detail(exec, true))),
-      http.post("/api/approvals/a2/approve", () => {
+      http.get("/api/approvals/a3", () => json(detail(integ, true, "VERIFYING"))),
+      http.post("/api/approvals/a3/approve", () => {
         approved += 1;
-        return json({ approval: { ...exec, state: "approved" } });
+        return json({ approval: { ...integ, state: "approved" } });
       }),
     );
     try {
-      await renderApp("/approvals/a2", "en", { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" });
+      await renderApp("/approvals/a3", "en", { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" });
       await screen.findByRole("heading", { level: 3, name: "Your decision" });
       const main = () =>
         postEvent.mock.calls.filter(([t]) => t === "web_app_setup_main_button").map(([, d]) => JSON.parse(d) as unknown);
@@ -189,13 +189,13 @@ describe("approval center (owner)", () => {
     let calls = 0;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => json(detail(exec, true))),
-      http.post("/api/approvals/a2/reject", () => {
+      http.get("/api/approvals/a3", () => json(detail(integ, true, "VERIFYING"))),
+      http.post("/api/approvals/a3/reject", () => {
         calls++;
         return apiError(409, "stale_revision");
       }),
     );
-    await renderApp("/approvals/a2");
+    await renderApp("/approvals/a3");
     const user = userEvent.setup();
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     lookAtThePage();
@@ -211,6 +211,26 @@ describe("approval center (owner)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/Revision 2 is no longer current/i);
     expect(calls).toBe(1);
     expect(comment).toHaveValue("split the migration");
+  });
+
+  // KIN-524: starts never wait for a plan approval; old records stay readable and are never asked.
+  it("shows an old, decided ScopeExecute record read-only in history", async () => {
+    const decided: Approval = { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(decided, true))));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve|reject|ask/i })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", "no longer asked"],
+    ["ru", "больше не задаётся"],
+  ] as const)("asks nothing for a pending plan-start or out-of-plan request, only says so (%s)", async (lng, text) => {
+    const scope: Approval = { ...exec, id: "a9", reason: "scope_exceeded", stepKey: "backend", paths: ["web/app.ts"], findings: [] };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a9", () => json(detail(scope, true))));
+    await renderApp("/approvals/a9", lng);
+    expect(await screen.findByRole("note")).toHaveTextContent(text);
+    expect(screen.queryByRole("button", { name: /approve|reject|одобр|отклон/i })).not.toBeInTheDocument();
   });
 
   it("decides merging into dev only after verification", async () => {
@@ -242,9 +262,11 @@ describe("approval center (owner)", () => {
     );
     const { container } = await renderApp("/approvals/a9");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
-    const files = screen.getByRole("list", { name: "Files beyond the approved scope", hidden: true });
+    const files = screen.getByRole("list", { name: "Files outside the plan (for your information)", hidden: true });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
-    expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
+    expect(screen.getByText(/step backend changed files outside the plan/i)).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("no longer asked"); // information, no stop (KIN-524)
+    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -252,14 +274,14 @@ describe("approval center (owner)", () => {
   // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
   // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "The changes touch 2 files and folders: show", "1 new"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
-  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
+    ["en", "Run plan revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /only a record/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /лишь запись/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
+  ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);
     const request = await screen.findByRole("region", { name: title });
-    const approve = within(request).getByRole("button", { name: button });
-    expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
+    const approve = within(request).getByRole("note"); // KIN-524: a record, no buttons
+    expect(container.querySelectorAll("main .button.primary")).toHaveLength(0);
     const fold = within(request).getAllByText(count)[0]!;
     expect(within(fold).getByText(fresh)).toBeInTheDocument();
     const list = within(request).getByRole("list", { name: files, hidden: true });
@@ -311,14 +333,14 @@ describe("approval center (owner)", () => {
     let answer = () => {};
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => (writes.length === 0 ? json(detail(exec, true)) : apiError(500, "internal"))),
-      http.post("/api/approvals/a2/:what", async ({ params }) => {
+      http.get("/api/approvals/a3", () => (writes.length === 0 ? json(detail(integ, true, "VERIFYING")) : apiError(500, "internal"))),
+      http.post("/api/approvals/a3/:what", async ({ params }) => {
         writes.push(String(params.what));
         await new Promise<void>((resolve) => (answer = resolve));
-        return json({ ...exec, state: "approved" });
+        return json({ ...integ, state: "approved" });
       }),
     );
-    await renderApp("/approvals/a2");
+    await renderApp("/approvals/a3");
     const user = userEvent.setup();
     const approve = await screen.findByRole("button", { name: "Approve revision 2" });
     await user.click(approve);
@@ -338,8 +360,8 @@ describe("approval center (owner)", () => {
 
   it("offers no decision when the plan shown is not the one the request is about", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => json({ ...detail(exec, true), revision: rev(2, H1, "Another plan", ["."]) })));
-    await renderApp("/approvals/a2");
+      http.get("/api/approvals/a3", () => json({ ...detail(integ, true, "VERIFYING"), revision: rev(2, H1, "Another plan", ["."]) })));
+    await renderApp("/approvals/a3");
     expect(await screen.findByRole("alert")).toHaveTextContent(/no longer current/);
     expect(screen.queryByRole("button", { name: /revision 2/ })).not.toBeInTheDocument();
   });
@@ -349,7 +371,7 @@ describe("approval center (owner)", () => {
     const next: Approval = { ...integ, planRevision: 2 };
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => json(detail(exec, true, "VERIFYING"))),
+      http.get("/api/approvals/a2", () => json(detail({ ...integ, id: "a2" }, true, "VERIFYING"))),
       http.get("/api/approvals/a3", () => json(detail(next, true, "VERIFYING"))),
       http.post("/api/approvals/:id/:what", ({ params }) => {
         writes.push(`${String(params.id)} ${String(params.what)}`);
@@ -397,83 +419,12 @@ describe("the answers to a request", () => {
     return writes;
   };
 
-  it("asks the planner for changes with the comment, and decides nothing by it", async () => {
-    const writes = open(detail(exec, true));
-    const { container } = await renderApp("/approvals/a2");
-    const user = userEvent.setup();
-    const ask = await screen.findByRole("button", { name: "Ask for changes" });
-    expect(ask).toHaveAccessibleDescription(/comes back here for a new decision/);
-    expect(screen.getByRole("button", { name: "Reject revision 2" })).toHaveAccessibleDescription(/nothing runs/);
-    const comment = screen.getByLabelText("Comment");
-    await fill(user, comment, "split the migration");
-    await user.click(ask); // as the buttons appear: not meant
-    expect(writes).toEqual([]);
-    lookAtThePage();
-    await user.dblClick(ask);
-    await expectStatus("Sent to the planner.");
-    expect(writes).toEqual([{ at: "/api/tasks/t1/discussion/messages", body: { text: "split the migration" } }]);
-    expect(comment).toHaveValue("");
-    expect(document.activeElement).toHaveAttribute("aria-live", "polite"); // where "an answer is on its way" appears
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
-    await expectAccessible(container);
-  });
-
-  it("needs words to ask for changes, and keeps them when it fails", async () => {
-    open(detail(exec, true));
-    server.use(http.post("/api/tasks/t1/discussion/messages", () => apiError(500, "internal")));
-    await renderApp("/approvals/a2");
-    const user = userEvent.setup();
-    const ask = await screen.findByRole("button", { name: "Ask for changes" });
-    lookAtThePage();
-    await user.click(ask);
-    const comment = screen.getByLabelText("Comment");
-    expect(comment).toHaveFocus();
-    expect(comment).toHaveAccessibleDescription(/what to change in the plan/);
-    await fill(user, comment, "split the migration");
-    await user.click(screen.getByRole("button", { name: "Ask for changes" }));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(comment).toHaveValue("split the migration");
-  });
-
-  it("asks for nothing about a plan that was replaced meanwhile", async () => {
-    const d = detail(exec, true);
-    open({ ...d, task: { ...d.task, planRevision: 3 } });
-    await renderApp("/approvals/a2");
-    await screen.findByText("Ask the planner about the plan");
-    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
-  });
-
-  it("says that an answer is on its way instead of taking another question", async () => {
-    open(detail(exec, true), thread({ inFlight: true }));
-    await renderApp("/approvals/a2");
-    expect(await screen.findByText(/planner is working on an answer/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
-  });
-
-  it("offers changes for a plan only: a merge and files beyond the plan are approved or rejected", async () => {
+  it("offers no changes to ask for on a merge: it is approved or rejected", async () => {
     open(detail(integ, true, "VERIFYING"));
     await renderApp("/approvals/a3");
     const reject = await screen.findByRole("button", { name: "Reject revision 2" });
     expect(reject).toHaveAccessibleDescription(/nothing goes into dev/);
     expect(screen.queryByRole("button", { name: "Ask for changes" })).not.toBeInTheDocument();
-  });
-
-  it("tells someone who may not decide who does, and where to suggest changes", async () => {
-    open(detail(exec, false), thread(), alice);
-    await renderApp("/approvals/a2");
-    expect(await screen.findByText("You can suggest changes in the plan discussion.")).toBeInTheDocument();
-    for (const name of [/approve revision/i, /reject revision/i, /ask for changes/i]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["pending", /one more approval by the Owner/], ["approved", /without asking/], ["superseded", /autonomy settings/],
-  ] as const)("says what follows the approval when the merge is %s", async (state, text) => {
-    const d = detail(exec, true);
-    d.related = [exec, { ...integ, state }];
-    open(d);
-    await renderApp("/approvals/a2");
-    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("marks the files the last revision did not have", async () => {
@@ -527,8 +478,8 @@ describe("the answers to a request", () => {
 
 describe("approval center (project admin)", () => {
   it("shows the details read-only", async () => {
-    server.use(http.get("/api/auth/me", () => json(alice)), http.get("/api/approvals/a2", () => json(detail(exec, false))));
-    const { container } = await renderApp("/approvals/a2");
+    server.use(http.get("/api/auth/me", () => json(alice)), http.get("/api/approvals/a3", () => json(detail(integ, false, "VERIFYING"))));
+    const { container } = await renderApp("/approvals/a3");
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     expect(screen.getByText("The Owner decides: only the Owner can approve or reject.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /approve/i })).not.toBeInTheDocument();
@@ -656,15 +607,15 @@ describe("approval with step-up (KIN-442)", () => {
     let decided = false;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => json(detail(decided ? { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : exec, !decided))),
-      http.post("/api/approvals/a2/approve", () => {
-        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "sensitive", methods: ["password"] }, 403);
+      http.get("/api/approvals/a3", () => json(detail(decided ? { ...integ, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : integ, !decided, "VERIFYING"))),
+      http.post("/api/approvals/a3/approve", () => {
+        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: `approval:a3.${H2}`, tier: "sensitive", methods: ["password"] }, 403);
         decided = true;
-        return json({ ...exec, state: "approved", approver: "owner" });
+        return json({ ...integ, state: "approved", approver: "owner" });
       }),
-      http.post("/api/auth/step-up", () => (prompts++, json({ status: "granted", scope: `approval:a2.${H2}`, method: "password", expiresAt: "2026-11-24T10:05:00Z" }))),
+      http.post("/api/auth/step-up", () => (prompts++, json({ status: "granted", scope: `approval:a3.${H2}`, method: "password", expiresAt: "2026-11-24T10:05:00Z" }))),
     );
-    const { container } = await renderApp("/approvals/a2");
+    const { container } = await renderApp("/approvals/a3");
     const user = userEvent.setup();
     const approve = await screen.findByRole("button", { name: "Approve revision 2" });
     lookAtThePage();
@@ -683,10 +634,10 @@ describe("approval with step-up (KIN-442)", () => {
     let posts = 0;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
-      http.get("/api/approvals/a2", () => json(detail(exec, true))),
-      http.post("/api/approvals/a2/approve", () => (posts++, json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "dangerous", methods: ["password"] }, 403))),
+      http.get("/api/approvals/a3", () => json(detail(integ, true, "VERIFYING"))),
+      http.post("/api/approvals/a3/approve", () => (posts++, json({ error: "step_up_required", message: "confirm", scope: `approval:a3.${H2}`, tier: "dangerous", methods: ["password"] }, 403))),
     );
-    await renderApp("/approvals/a2");
+    await renderApp("/approvals/a3");
     const user = userEvent.setup();
     const approve = await screen.findByRole("button", { name: "Approve revision 2" });
     lookAtThePage();

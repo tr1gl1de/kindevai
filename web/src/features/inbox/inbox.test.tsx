@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import type { Alert, Approval, ApprovalDetail, Blocker, BlockerList, Me } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
-import { lookAtThePage } from "../../test/time";
 
 const alice: Me = { id: "u2", login: "alice", role: "user", mustChangePassword: false };
 const HASH = "2".repeat(64);
@@ -221,19 +220,18 @@ describe("deciding stays on the request's page", () => {
     expect(writes).toEqual([]);
   });
 
-  it("opens the request on a double press without deciding it, and shows what exactly would be approved", async () => {
+  // KIN-524: an old plan-start request opens read-only: the files are shown, nothing can be approved or rejected.
+  it("opens an old plan request on a double press as a record, with nothing to decide", async () => {
     const writes = serve({ alerts: [] });
     const user = userEvent.setup();
     await renderApp("/inbox");
     await user.dblClick(await screen.findByRole("link", { name: /^Review and decide \(Run the plan/ }));
-    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
-    const request = within(screen.getByRole("region", { name: "Run plan revision 2" }));
+    const request = within(await screen.findByRole("region", { name: "Run plan revision 2" }));
     expect(request.getByText("Files the plan may change")).toBeInTheDocument();
+    expect(request.getByRole("note")).toHaveTextContent("no longer asked");
+    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Details" })).getByText(HASH)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "Add billing tables" })).toBeInTheDocument();
-    expect(document.activeElement).not.toHaveAccessibleName(/approve/i); // Enter pressed again decides nothing
     await user.keyboard("{Enter}");
-    await user.click(approve); // KIN-277: the last tap of a burst, where the button has just appeared
     expect(writes).toEqual([]);
   });
 
@@ -255,24 +253,5 @@ describe("deciding stays on the request's page", () => {
     serve({ me: alice, approvals: [], holds: [], alerts: [] });
     await renderApp("/approvals");
     expect(await screen.findByText(/The Owner decides/)).toBeInTheDocument();
-  });
-
-  it("takes a decided request off the list and the counter at once", async () => {
-    let decided = false;
-    serve({ alerts: [] });
-    server.use(
-      http.get("/api/approvals", () => json(decided ? [] : [plan])),
-      http.get("/api/blockers", () => json(blockers(decided ? [] : [held]))),
-      http.post("/api/approvals/a1/approve", () => {
-        decided = true;
-        return json({ ...plan, state: "approved" });
-      }),
-    );
-    await renderApp("/approvals/a1");
-    await screen.findByRole("button", { name: "Approve revision 2" });
-    expect(await within(menu()).findByRole("link", { name: "Waiting 1 item" })).toBeInTheDocument();
-    lookAtThePage();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Approve revision 2" }));
-    expect(await within(menu()).findByRole("link", { name: "Waiting" })).toBeInTheDocument();
   });
 });

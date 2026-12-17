@@ -28,6 +28,12 @@ export const subject = (a: Approval) =>
   a.reason === "scope_exceeded" ? "scope" : a.reason === "conflict_resolved" ? "resolution" : a.scope === "execute" ? "plan" : "merge";
 
 /**
+ * A plan or files-beyond-the-plan request no longer gates a start (KIN-514): the agent starts on its own. Such a request
+ * exists only as an old record; it is shown, never asked (KIN-524).
+ */
+export const isLegacyStart = (a: Approval) => subject(a) === "plan" || subject(a) === "scope";
+
+/**
  * The decision (KIN-277, KIN-370), a security boundary: what will be done, in which repositories and files, how risky it is
  * and why, what happens after "Approve"; only then the ways to answer. Nothing of it is folded or shortened.
  */
@@ -66,10 +72,10 @@ export function ApprovalDecision({ review, onShowChanges }: { review: Review; on
       <Part title={t("approvals.risk")} className="approval-risk">
         <Risk a={a} />
       </Part>
-      {a.state === "pending" && (
+      {a.state === "pending" && !isLegacyStart(a) && (
         <Part title={t("approvals.afterTitle")}>
           <ul className="approval-after">
-            {after(d).map((key) => (
+            {after().map((key) => (
               <li key={key}>{t(`approvals.${key}`)}</li>
             ))}
           </ul>
@@ -92,15 +98,8 @@ const Part = ({ title, className, children }: { title: ReactNode; className?: st
   </div>
 );
 
-/** What follows "Approve", step by step, as far as it is known now. */
-function after(d: ApprovalDetail) {
-  const a = d.approval;
-  if (subject(a) === "scope") return ["after_scopeGoesOn", "after_scopeRest"] as const;
-  if (subject(a) === "merge" || subject(a) === "resolution") return ["after_mergeDev", "after_mergeMain"] as const;
-  const merge = d.related.find((r) => r.scope === "integrate_dev" && r.planRevision === a.planRevision);
-  return ["after_planStarts", "after_planReview",
-    merge?.state === "pending" ? "after_planAsks" : merge?.state === "approved" ? "after_planMerges" : "after_planPolicy"] as const;
-}
+/** What follows "Approve" on a merge, as far as it is known now. */
+const after = () => ["after_mergeDev", "after_mergeMain"] as const;
 
 /** A decided request leads with the decision and, where a newer plan took its place, the way there. */
 function Outcome({ d }: { d: ApprovalDetail }) {
@@ -252,6 +251,8 @@ function Decision({ review }: { review: Review }) {
   const a = d.approval;
   const [stale, setStale] = useState(false);
   if (a.state !== "pending") return stale ? <StaleRevision d={d} /> : null;
+  // An old start request is read-only: nothing waits for it (KIN-524).
+  if (isLegacyStart(a)) return <p className="muted" role="note">{t("approvals.legacyStart")}</p>;
   // Merging into dev is decided after verification: until then there is nothing to approve.
   if (a.scope === "integrate_dev" && d.task.state !== "VERIFYING") return <p className="warning">{t("approvals.integrateWait")}</p>;
   if (!d.canDecide) {

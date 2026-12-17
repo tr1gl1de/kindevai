@@ -93,6 +93,7 @@ export const HELPERS = [
   "markdownRefs",
   "syntax",
   "intl",
+  "unit",
   "labels",
   "theme",
   "useFirstLoad",

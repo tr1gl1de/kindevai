@@ -50,6 +50,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
           const m = d.metrics;
           const mem = m?.memory;
           const rate = (v: number) => t("servers.perSecond", { size: formatBytes(v, lng) });
+          const gib = t("ghPolicy.unitShort_gib");
           return (
             <>
               {!d.receivedAt ? (
@@ -69,14 +70,14 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
               <UsageMeter
                 label={t("servers.memory")}
                 percent={memoryPercent(m)}
-                detail={mem ? t("servers.usedOf", { used: formatBytes(mem.totalBytes - mem.availableBytes, lng), total: formatBytes(mem.totalBytes, lng) }) : undefined}
+                detail={mem ? t("servers.usedOf", { used: formatGib(mem.totalBytes - mem.availableBytes, lng, gib), total: formatGib(mem.totalBytes, lng, gib) }) : undefined}
                 stale={d.stale}
               />
               {mem && mem.swapTotalBytes > 0 && (
                 <UsageMeter
                   label={t("servers.swap")}
                   percent={shareOf(mem.swapUsedBytes, mem.swapTotalBytes)}
-                  detail={t("servers.usedOf", { used: formatBytes(mem.swapUsedBytes, lng), total: formatBytes(mem.swapTotalBytes, lng) })}
+                  detail={t("servers.usedOf", { used: formatGib(mem.swapUsedBytes, lng, gib), total: formatGib(mem.swapTotalBytes, lng, gib) })}
                   stale={d.stale}
                 />
               )}
@@ -85,7 +86,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
                   key={f.mount}
                   label={t("servers.diskMount", { mount: f.mount })}
                   percent={filesystemPercent(f)}
-                  detail={t("servers.freeOf", { free: formatBytes(f.availableBytes, lng), total: formatBytes(f.totalBytes, lng) })}
+                  detail={t("servers.freeOf", { free: formatGib(f.availableBytes, lng, gib), total: formatGib(f.totalBytes, lng, gib) })}
                   stale={d.stale}
                 />
               ))}
@@ -130,7 +131,7 @@ function pressureText(p: NodeMetricsSample["pressure"], t: TFunction, lng: strin
 
 /** A process group's share of the node (its cgroup): CPU percent and memory, "—" when not measured. */
 function sliceText(v: NodeMetricsSample["ai"], t: TFunction, lng: string) {
-  return v ? t("servers.sliceValue", { cpu: percentText(v.cpuPercent, lng), memory: formatBytes(v.memoryBytes, lng) }) : "—";
+  return v ? t("servers.sliceValue", { cpu: percentText(v.cpuPercent, lng), memory: formatGib(v.memoryBytes, lng, t("ghPolicy.unitShort_gib")) }) : "—";
 }
 
 /**
@@ -212,7 +213,7 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         size="compact"
         label={t("servers.workloadsMemory")}
         percent={memUse}
-        detail={w ? formatBytes(w.memoryBytes, lng) : undefined}
+        detail={w ? formatGib(w.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : undefined}
         stale={metrics?.stale}
       />
         </>
@@ -238,7 +239,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
                 items={[
                   { key: "cpu", label: t("servers.cpuModel"), value: hw?.cpuModel || "—" },
                   { key: "count", label: t("servers.cpuCount"), value: hw ? t("servers.coresThreads", { cores: hw.cores, threads: hw.threads }) : "—" },
-                  { key: "ram", label: t("servers.ram"), value: hw ? formatBytes(hw.memoryBytes, lng) : "—" },
+                  { key: "ram", label: t("servers.ram"), value: hw ? formatGib(hw.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : "—" },
                   { key: "os", label: t("servers.platform"), value: `${r.os}/${r.arch}` },
                   { key: "kernel", label: t("servers.kernel"), value: hw?.kernel || "—", mono: true },
                   { key: "cgroup", label: t("servers.cgroup"), value: hw ? (hw.cgroupV2 ? t("servers.yes") : t("servers.no")) : "—" },
@@ -251,7 +252,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
                 <ul className="server-plain-list">
                   {m.filesystems.map((f) => (
                     <li key={f.mount}>
-                      <code>{f.mount}</code> — {t("servers.freeOf", { free: formatBytes(f.availableBytes, lng), total: formatBytes(f.totalBytes, lng) })}
+                      <code>{f.mount}</code> — {t("servers.freeOf", { free: formatGib(f.availableBytes, lng, t("ghPolicy.unitShort_gib")), total: formatGib(f.totalBytes, lng, t("ghPolicy.unitShort_gib")) })}
                     </li>
                   ))}
                 </ul>

@@ -336,6 +336,21 @@ describe("ActivityFold in a chat", () => {
   });
 });
 
+describe("ActivityFold in a streaming message", () => {
+  it("stays open while the answer streams and after it ends under the same id", async () => {
+    const user = userEvent.setup();
+    const at = (text: string, streaming: boolean): ChatMessage[] => [
+      { id: "a", author: "agent", text, streaming, activity: <ActivityFold title="Thinking" status={streaming ? "running" : "done"}><p>{text}</p></ActivityFold> },
+    ];
+    const { rerender, i18n } = await renderWithI18n(<MessageList label="Chat" messages={at("one", true)} />);
+    await user.click(screen.getByRole("button", { name: /Thinking/ }));
+    const again = (next: ChatMessage[]) => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={next} /></I18nextProvider>);
+    again(at("one two", true));
+    again(at("one two three", false));
+    expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
 describe("MessageActions", () => {
   it("copies the message, edits and resends the question, retries the answer", async () => {
     const user = userEvent.setup();

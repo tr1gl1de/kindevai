@@ -80,18 +80,28 @@ function ChatDemo({ s }: { s: Strings }) {
   const stop = () => {
     window.clearInterval(timer.current);
     setStreaming(false);
-    setMessages((all) => all.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+    setMessages((all) => all.map((m) => (m.streaming ? { ...m, streaming: false, activity: thinkingOf(1, 1, false) } : m)));
+  };
+  /** The pretend agent's live thinking, folded over the answer: it grows with the words, its status ends with them. */
+  const thinkingOf = (part: number, whole: number, running: boolean) => {
+    const thoughts = s.chat.thinkingText.split(" ");
+    const said = thoughts.slice(0, Math.ceil((thoughts.length * part) / whole)).join(" ");
+    return (
+      <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status={running ? "running" : "done"}>
+        <p>{said}</p>
+      </ActivityFold>
+    );
   };
   const answer = (base: ChatMessage[]) => {
     const words = s.chat.reply.split(" ");
     const id = newId("answer");
     let shown = 0;
     setStreaming(true);
-    setMessages([...base, { id, author: "agent", text: "", streaming: true }]);
+    setMessages([...base, { id, author: "agent", text: "", streaming: true, activity: thinkingOf(0, words.length, true) }]);
     timer.current = window.setInterval(() => {
       shown += 1;
       const done = shown >= words.length;
-      setMessages((all) => all.map((m) => (m.id === id ? { ...m, text: words.slice(0, shown).join(" "), streaming: !done } : m)));
+      setMessages((all) => all.map((m) => (m.id === id ? { ...m, text: words.slice(0, shown).join(" "), streaming: !done, activity: thinkingOf(shown, words.length, !done) } : m)));
       if (done) {
         window.clearInterval(timer.current);
         setStreaming(false);

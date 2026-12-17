@@ -59,6 +59,14 @@ describe("ActivityFold", () => {
     expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("keeps no state of its own while the screen drives it", async () => {
+    const user = userEvent.setup();
+    const { rerender, i18n } = await renderWithI18n(<ActivityFold title="Thinking" open={false} onOpenChange={() => {}}>x</ActivityFold>);
+    await user.click(screen.getByRole("button", { name: /Thinking/ }));
+    rerender(<I18nextProvider i18n={i18n}><ActivityFold title="Thinking">x</ActivityFold></I18nextProvider>);
+    expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("shows markup in a title or body as text", async () => {
     await renderWithI18n(<ActivityFold title="<img src=x onerror=alert(1)>" defaultOpen><FoldedOutput text="<script>x</script>" /></ActivityFold>);
     expect(document.querySelector("img")).toBeNull();
@@ -83,7 +91,11 @@ describe("FoldedOutput", () => {
     expect(buttons[0]).toHaveTextContent("Show all 40 lines");
     expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
     expect(container.querySelector(`#${CSS.escape(buttons[0]!.getAttribute("aria-controls")!)}`)).toHaveTextContent("line 40");
+    // Folded, the pane does not scroll, so it is no tab stop; short or opened, it may scroll and takes the keyboard.
+    expect(screen.getByLabelText("Output B")).not.toHaveAttribute("tabindex");
+    expect(screen.getByLabelText("Output A")).toHaveAttribute("tabindex", "0");
     await user.click(buttons[0]!);
+    expect(screen.getByLabelText("Output B")).toHaveAttribute("tabindex", "0");
     expect(buttons[0]).toHaveAttribute("aria-expanded", "true");
     expect(buttons[0]).toHaveTextContent("Show fewer lines");
     await expectAccessible(container);

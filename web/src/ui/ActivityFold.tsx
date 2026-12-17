@@ -47,7 +47,7 @@ export function ActivityFold({ title, summary, kind = "thinking", status, live, 
     <div className={`activity-fold activity-fold-${kind}`} data-status={state}>
       <button type="button" className="activity-fold-head" aria-expanded={shown} aria-controls={`${id}-body`}
         onClick={() => {
-          setOwn(!shown);
+          if (open === undefined) setOwn(!shown);
           onOpenChange?.(!shown);
         }}>
         <Icon of={closedIcon} size={16} className="activity-fold-chevron" />
@@ -85,8 +85,8 @@ export function FoldedOutput({ text, label }: { text: string; label?: string }) 
   const folds = lines > OUTPUT_FOLD_LINES;
   return (
     <div className={folds && !open ? "folded-output folded-output-shut" : "folded-output"}>
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a region that scrolls must take the keyboard (axe scrollable-region-focusable) */}
-      <pre id={id} tabIndex={0} aria-label={label ?? t("chat.output")}>{text}</pre>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a pane that may scroll must take the keyboard (axe scrollable-region-focusable); folded, it does not scroll */}
+      <pre id={id} tabIndex={folds && !open ? undefined : 0} aria-label={label ?? t("chat.output")}>{text}</pre>
       {folds && (
         <Button variant="ghost" size="sm" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           {open ? t("chat.codeShowFewer") : t("chat.codeShowAll", { count: lines })}

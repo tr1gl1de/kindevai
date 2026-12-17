@@ -68,7 +68,7 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   expect(errors).toEqual([]);
 });
 
-test("a step opens with Enter and Space, stays open while the answer streams, and long output folds (KIN-484)", async ({ page, errors }, info) => {
+test("a step opens with Enter and Space, stays open while the answer streams without moving anything (KIN-484)", async ({ page, errors }, info) => {
   test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
   await open(page, info.project.metadata as Variant);
   const log = page.getByRole("log", { name: "Chat about the task" });
@@ -83,13 +83,30 @@ test("a step opens with Enter and Space, stays open while the answer streams, an
   await expect(body).toBeHidden();
   await page.keyboard.press("Enter");
 
-  // The reader's choice survives a streamed answer, and the step's row keeps its height.
-  const height = (await step.boundingBox())!.height;
-  await page.getByRole("textbox", { name: "Message to the agent" }).fill("Is the retry tested?");
+  // The reader opens the live thinking of an answer being written: it stays open while words stream into it, and neither
+  // its row nor the composer under the list moves (the list only follows the end).
+  const box = page.getByRole("textbox", { name: "Message to the agent" });
+  await box.fill("Is the retry tested?");
   await page.keyboard.press("Enter");
-  await expect(log.getByRole("article", { name: "Agent" }).last()).toHaveAttribute("aria-busy", "true");
-  await expect(step).toHaveAttribute("aria-expanded", "true");
-  expect((await step.boundingBox())!.height).toBe(height);
+  const answer = log.getByRole("article", { name: "Agent" }).last();
+  await expect(answer).toHaveAttribute("aria-busy", "true");
+  const live = answer.locator(".activity-fold-head");
+  await live.click();
+  await expect(live).toHaveAttribute("aria-expanded", "true");
+  const text = answer.locator(".activity-fold-body p");
+  const measure = async () => ({
+    row: await live.evaluate((el) => ({ h: el.getBoundingClientRect().height, top: el.getBoundingClientRect().top - el.closest("article")!.getBoundingClientRect().top })),
+    composer: (await box.boundingBox())!.y,
+  });
+  const first = await measure();
+  const before = (await text.textContent())!.length;
+  await expect.poll(async () => (await text.textContent())!.length).toBeGreaterThan(before + 20); // it keeps growing
+  await expect(answer).toHaveAttribute("aria-busy", "true");
+  await expect(live).toHaveAttribute("aria-expanded", "true");
+  expect(await measure()).toEqual(first);
+  // Still open when the answer is complete.
+  await expect(answer).not.toHaveAttribute("aria-busy", { timeout: 20_000 });
+  await expect(live).toHaveAttribute("aria-expanded", "true");
   expect(errors).toEqual([]);
 });
 

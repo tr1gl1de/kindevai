@@ -385,14 +385,18 @@ function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
 function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
   const id = useId();
+  const warnId = `${id}-warn`;
   const on = !!d.bypassPermissions;
   return (
     <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-question">
-      <Checkbox checked={on} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
+      <Checkbox checked={on} aria-describedby={on ? warnId : undefined} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
         {t("autonomy.switch_bypassPermissions")}
       </Checkbox>
       {on && (
         <div className="autonomy-bypass-means">
+          <p id={warnId} className="autonomy-bypass-warning">
+            <strong>{t("autonomy.bypassWarnTitle")}</strong> {t("autonomy.bypassWarn")}
+          </p>
           <p id={id}>
             <strong>{t("autonomy.bypassMeans")}</strong>
           </p>

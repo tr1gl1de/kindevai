@@ -73,6 +73,21 @@ describe("network page", () => {
     await expectAccessible(container);
   });
 
+  it("says the proxy, the strict sandbox and the IPv4 check are optional and off by default (KIN-523)", async () => {
+    setup({ profiles: [], assignments: [], tests: [] });
+    await renderApp("/network");
+    expect(await screen.findByText(/Optional, off by default/)).toBeInTheDocument();
+    expect(await screen.findByText(/nothing is checked/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/required/i);
+  });
+
+  it("says it in Russian too (KIN-523)", async () => {
+    setup({ profiles: [], assignments: [], tests: [] });
+    await renderApp("/network", "ru");
+    expect(await screen.findByText(/Необязательно, по умолчанию выключено/)).toBeInTheDocument();
+    expect(await screen.findByText(/ничего не проверяется/)).toBeInTheDocument();
+  });
+
   it("creates a profile from a proxy URL and maps server validation to the field", async () => {
     setup({ profiles: [], assignments: [], tests: [] });
     let body: NetworkProfileRequest | undefined;

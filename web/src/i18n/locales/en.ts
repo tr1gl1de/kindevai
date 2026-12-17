@@ -6020,6 +6020,8 @@ export const en = {
     answering: "The agent is answering…",
     answered: "Answer ready: {{text}}",
     inProgress: "in progress",
+    output: "Output",
+    step: { running: "In progress", done: "Done", failed: "Failed" },
   },
 } as const;
 

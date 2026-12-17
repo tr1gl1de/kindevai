@@ -520,7 +520,7 @@ describe("task timeline (KIN-159)", () => {
     await waitFor(() => expect(attempt.querySelector("pre.log")?.textContent).toMatch(/▸/));
     // KIN-371: among its actions, what the agent thinks: folded, and apart from what the live region announces.
     const thinking = within(attempt).getByText("Thinking");
-    expect(thinking.closest("details")).not.toHaveAttribute("open");
+    expect(within(attempt).getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "false");
     expect(thinking.closest("[aria-live]")).toHaveAttribute("aria-live", "off");
 
     const prItem = within(log).getAllByRole("listitem").find((li) => li.dataset.kind === "pr") as HTMLElement;

@@ -202,21 +202,46 @@ func TestBashRuleMatches(t *testing.T) {
 	}
 }
 
-// AC (KIN-476 review): outside the bypass, Claude's git reads no system or global configuration (the operator's HOME)
-// and runs no configured program — fsmonitor, hooks, an external diff, a pager, gpg — whatever the repository's or
-// the operator's config says; the bypass, which runs in the strict sandbox, keeps git's own configuration.
+// AC (KIN-476 review, narrowed by KIN-494): outside the bypass, every program Claude runs gets git's hardening (no
+// fsmonitor, hooks, pager or gpg, no system attributes), whatever the repository's or the operator's config says. The
+// isolation — no system or global configuration (the operator's HOME), no transport — goes to the whole environment
+// only without a pinned git (no worktree of git's); with one, the pinned git adds it to the agent's own read-only git
+// (gitpin.go), so a tool the operator allows (npm ci, go mod download) still fetches its git dependencies with the
+// operator's credentials. The bypass, which runs in the strict sandbox, keeps git's own configuration.
 func TestClaudeGitEnvOutsideTheBypass(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	admin := filepath.Join(filepath.Dir(f.workdir), "mirror.git", "worktrees", "ws")
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
-		cmd, err := f.adapter(Claude{}, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.pager", "GIT_CONFIG_VALUE_0=sh").Command(f.request(domain.AgentClaude), p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		hardened := envValue(cmd.Env, "GIT_CONFIG_GLOBAL") == os.DevNull && envValue(cmd.Env, "GIT_CONFIG_NOSYSTEM") == "1" &&
-			envValue(cmd.Env, "GIT_ATTR_NOSYSTEM") == "1" && envValue(cmd.Env, "GIT_CONFIG_COUNT") == strconv.Itoa(len(safeGitConfig))
-		if hardened != (p != domain.PermissionsBypass) {
-			t.Errorf("%s: hardened = %v: %q", p, hardened, cmd.Env)
+		for _, gitDir := range []string{"", admin} {
+			req := f.request(domain.AgentClaude)
+			req.GitDir = gitDir
+			cmd, err := f.adapter(Claude{}, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.pager", "GIT_CONFIG_VALUE_0=sh").Command(req, p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hardened := envValue(cmd.Env, "GIT_ATTR_NOSYSTEM") == "1" && envValue(cmd.Env, "GIT_CONFIG_KEY_0") == "core.fsmonitor" &&
+				envValue(cmd.Env, "GIT_CONFIG_VALUE_2") == "cat"
+			isolated := envValue(cmd.Env, "GIT_CONFIG_GLOBAL") == os.DevNull && envValue(cmd.Env, "GIT_CONFIG_NOSYSTEM") == "1" &&
+				envValue(cmd.Env, "GIT_CONFIG_COUNT") == strconv.Itoa(len(safeGitConfig)+len(agentGitConfig)) &&
+				slices.Contains(cmd.Env, "GIT_CONFIG_VALUE_"+strconv.Itoa(len(safeGitConfig)+len(agentGitConfig)-1)+"=never")
+			bare := envValue(cmd.Env, "GIT_CONFIG_GLOBAL") == "" && envValue(cmd.Env, "GIT_CONFIG_NOSYSTEM") == "" &&
+				envValue(cmd.Env, "GIT_CONFIG_COUNT") == strconv.Itoa(len(safeGitConfig)) &&
+				!strings.Contains(strings.Join(cmd.Env, "\n"), "protocol.allow")
+			switch {
+			case p == domain.PermissionsBypass:
+				if hardened || isolated {
+					t.Errorf("%s %q: hardened %v, isolated %v: %q", p, gitDir, hardened, isolated, cmd.Env)
+				}
+			case gitDir == "":
+				if !hardened || !isolated {
+					t.Errorf("%s without a git directory: hardened %v, isolated %v: %q", p, hardened, isolated, cmd.Env)
+				}
+			default:
+				if !hardened || !bare {
+					t.Errorf("%s pinned: hardened %v, isolation left to the pinned git %v: %q", p, hardened, bare, cmd.Env)
+				}
+			}
 		}
 	}
 	cmd, err := f.adapter(Codex{}).Command(f.request(domain.AgentCodex), domain.PermissionsSafe)
@@ -274,7 +299,7 @@ func TestSafeGitEnvDisarmsConfiguredPrograms(t *testing.T) {
 	putFile(t, work, ".gitattributes", "a.txt diff=g\nb.txt diff=g\n")
 	putFile(t, work, "a.txt", "one\n")
 	putFile(t, work, "b.txt", "one\n")
-	env := append(safeGitEnv(), id.Env()...)
+	env := append(isolatedGitEnv(), id.Env()...)
 	for _, args := range [][]string{{"add", "."}, {"commit", "-q", "-m", "first"}} {
 		if out, err := run(env, args...); err != nil {
 			t.Fatalf("git %q: %v %s", args, err, out)

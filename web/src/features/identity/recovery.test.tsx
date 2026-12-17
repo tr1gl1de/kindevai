@@ -35,6 +35,7 @@ describe("owner recovery page", () => {
     expect(screen.getByText("Work laptop")).toBeInTheDocument();
     await expectAccessible(container);
 
+    expect(screen.queryByLabelText(/repeat|повторите/i)).not.toBeInTheDocument();
     await fill(user, screen.getByLabelText("New password"), "short");
     await user.click(screen.getByRole("button", { name: "Restore access" }));
     expect(screen.getByLabelText("New password")).toHaveAccessibleDescription(/at least 12/i);

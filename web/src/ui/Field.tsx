@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Input, Select, TextArea } from "./Input";
@@ -72,16 +72,16 @@ export function PasswordField({ label, hint, error, keepHint, measure, id, ref, 
 }) {
   const { t } = useTranslation();
   const [shown, setShown] = useState(false);
-  const own = useRef<HTMLInputElement | null>(null);
-  // A rejected submit hides the password again (KIN-357): the next look at it is a deliberate one.
+  const [control, setControl] = useState<HTMLInputElement | null>(null);
+  const form = control?.form;
+  // A submit hides the password again (KIN-357): the next look at it is a deliberate one. Follows the form if it changes.
   useEffect(() => {
-    const form = own.current?.form;
     const hide = () => setShown(false);
     form?.addEventListener("submit", hide);
     return () => form?.removeEventListener("submit", hide);
-  }, []);
+  }, [form]);
   const attach = (el: HTMLInputElement | null) => {
-    own.current = el;
+    setControl(el);
     if (typeof ref === "function") ref(el);
     else if (ref) ref.current = el;
   };

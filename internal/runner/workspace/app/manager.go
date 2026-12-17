@@ -240,6 +240,8 @@ type Prepared struct {
 	// Settings are the repository's agent settings files at the base's head (domain.SettingsPaths, KIN-423): untrusted,
 	// sanitised by the session context. Nil when the Git cannot read them.
 	Settings []domain.SettingsFile
+	// Admin is the worktree's administrative directory in the mirror (KIN-488): the agent's git is pinned to it.
+	Admin string
 }
 
 // MergeReport is what the merge of the integration branch left (KIN-389): Into the merged commit, Conflicts the
@@ -449,7 +451,7 @@ func (m *Manager) prepare(ctx context.Context, r Request, branch, mirror, dir st
 		return Prepared{}, fmt.Errorf("recording the workspace: %w", err)
 	}
 	fitted, cut := domain.Fit(files, func(i domain.Instruction) int { return len(i.Path) + entryOverhead }, instructionBudget)
-	return Prepared{Dir: dir, Repository: r.Repository, Branch: branch, Base: r.Base, BaseSHA: fork,
+	return Prepared{Dir: dir, Admin: admin, Repository: r.Repository, Branch: branch, Base: r.Base, BaseSHA: fork,
 		Instructions: fitted, InstructionsTruncated: truncated || cut, Merge: merged, Settings: settings}, nil
 }
 

@@ -106,6 +106,11 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
 		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, Settings: c.Settings, ResumeMissed: missed}
+	if req.Agent == domain.AgentClaude && p != domain.PermissionsBypass && req.GitDir != "" { // KIN-488, gitpin.go
+		if cmd.Env, err = pinGit(dir, req.Workdir, req.GitDir, cmd.Env); err != nil {
+			return app.AgentCommand{}, err
+		}
+	}
 	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
 		cmd.Env = append(append([]string{}, cmd.Env...), env...)
 	}

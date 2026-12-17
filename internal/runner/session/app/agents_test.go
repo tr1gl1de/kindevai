@@ -591,6 +591,33 @@ func TestRepositoryRulesReachTheAgentRequest(t *testing.T) {
 	l.proc(0).end(domain.Exit{})
 }
 
+// AC (KIN-488): the worktree's administrative directory the workspace reports reaches the CLI's request (the adapter
+// pins Claude's git to it); an attempt without a workspace has none.
+func TestWorktreeGitDirReachesTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"dev", ""} {
+		x, l, _, _, ag := newCLIExecutor()
+		x.Workspaces = &fakeWorkspaces{gitDir: "/cache/acme/app.git/worktrees/T1--S1"}
+		a := cliAssignment(domain.AgentClaude)
+		a.Base = base
+		if err := x.Assign(t.Context(), a); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "launch", func() bool { return l.count() == 1 })
+		ag.mu.Lock()
+		got := ag.prepared[0]
+		ag.mu.Unlock()
+		want := ""
+		if base != "" {
+			want = "/cache/acme/app.git/worktrees/T1--S1"
+		}
+		if got.GitDir != want {
+			t.Errorf("base %q: git dir %q, want %q", base, got.GitDir, want)
+		}
+		l.proc(0).end(domain.Exit{})
+	}
+}
+
 // AC (KIN-437): the attempt's report names the rule files the CLI loaded (source, kind, path, hash; no content),
 // whether the run succeeded or failed.
 func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {

@@ -18,6 +18,7 @@ on:
     paths:
       - ".github/workflows/real-cli.yml"
       - "internal/runner/session/adapters/cliagent/gitreadonly.go"
+      - "internal/runner/session/adapters/cliagent/gitpin.go"
       - "internal/runner/session/adapters/cliagent/claude.go"
       - "internal/runner/session/adapters/cliagent/real*_integration_test.go"
 

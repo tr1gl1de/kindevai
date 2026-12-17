@@ -239,3 +239,23 @@ func TestAgentRequestOutputs(t *testing.T) {
 		}
 	}
 }
+
+// AC (KIN-488): the worktree's administrative directory is an absolute clean path outside the worktree (and the
+// worktree not inside it); empty is a run without a worktree of git's.
+func TestAgentRequestGitDir(t *testing.T) {
+	t.Parallel()
+	ok := AgentRequest{Agent: AgentClaude, Workdir: "/data/wt/S1", PromptFile: "/data/att/S1/prompt.md", Timeout: time.Minute,
+		GitDir: "/data/mirrors/acme/app.git/worktrees/S1"}
+	if err := ok.Check(); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	for name, dir := range map[string]string{"in worktree": "/data/wt/S1/.git", "is worktree": "/data/wt/S1",
+		"holds worktree": "/data", "relative": "mirrors/app.git/worktrees/S1", "unclean": "/data/mirrors/../wt/S1/.git",
+		"newline": "/data/mirrors/a\nb"} {
+		r := ok
+		r.GitDir = dir
+		if r.Check() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}

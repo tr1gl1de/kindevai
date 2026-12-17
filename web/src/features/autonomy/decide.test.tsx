@@ -8,7 +8,7 @@ import { expectAccessible, expectStatus, fill, renderApp } from "../../test/rend
 
 // KIN-482: when the agent asks for a decision, wait for the owner (default) or take its recommended option.
 const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false,
-  preset: "ask", setBy: "", setAt: null };
+  preset: "ask", level: "review", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const base: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: null, inForce: ask }], pause: null,
   exposures: [], canEdit: true };
@@ -26,7 +26,7 @@ function setup(a: ProjectAutonomy) {
       puts.push(b);
       if (!confirmed)
         return HttpResponse.json({ error: "step_up_required", message: "x", scope: "autonomy:p1", methods: ["password"] }, { status: 403 });
-      return json({ ...a, project: { ...a.project, ...b.project, preset: "ask" } });
+      return json({ ...a, project: { ...a.project, ...b.project, preset: "ask", level: "review" } });
     }),
     http.post("/api/auth/step-up", () => {
       confirmed = true;
@@ -56,7 +56,7 @@ describe("decisions the agent asks for (KIN-482)", () => {
     await fill(user, within(confirm).getByLabelText(/password/i), "correct horse battery");
     await user.keyboard("{Enter}");
     await expectStatus(/Agent autonomy saved/);
-    expect(puts.at(-1)?.project).toEqual({ start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false,
+    expect(puts.at(-1)?.project).toEqual({ start: true, merge: false, requireCi: false, releasePr: false, bypassPermissions: false,
       autoDecide: true });
   });
 
@@ -64,7 +64,7 @@ describe("decisions the agent asks for (KIN-482)", () => {
     setup({ ...base, project: { ...ask, autoDecide: true, setBy: "owner", setAt: "2026-12-17T10:00:00Z" } });
     const user = userEvent.setup();
     await renderApp("/projects/p1/autonomy", "ru");
-    const now = await screen.findByRole("region", { name: "Спрашивать меня на каждом шаге" });
+    const now = await screen.findByRole("region", { name: "С ревью" });
     expect(within(now).getByRole("list", { name: "Не спрашивая вас, агент" })).toHaveTextContent(/рекомендованный вариант/);
     await user.click(screen.getByRole("button", { name: "Изменить" }));
     const form = await screen.findByRole("dialog");

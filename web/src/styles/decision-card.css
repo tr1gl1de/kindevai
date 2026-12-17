@@ -105,29 +105,52 @@
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-full);
 }
-button.decision-option {
+.decision-option-live {
+  position: relative;
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-move), background-color var(--motion-fast) var(--ease-move);
 }
-button.decision-option:not([aria-disabled]):hover,
-button.decision-option:focus-visible {
+/* The button names the option; its ::after covers the whole row, so the row is the press target (44 px and more). */
+.decision-option-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+  text-align: start;
+}
+.decision-option-pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+/* The focus ring goes round the whole row, not the label. */
+.decision-option-pick:focus-visible {
+  outline: none;
+}
+.decision-option-live:has(.decision-option-pick:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.decision-option-live:not(:has([aria-disabled])):hover,
+.decision-option-live:has(.decision-option-pick:focus-visible) {
   border-color: var(--control);
   background: var(--bg);
 }
-button.decision-option:not([aria-disabled]):hover .decision-option-ring,
-button.decision-option:focus-visible .decision-option-ring {
+.decision-option-live:not(:has([aria-disabled])):hover .decision-option-ring,
+.decision-option-live:has(.decision-option-pick:focus-visible) .decision-option-ring {
   border-color: var(--control);
   box-shadow: inset 0 0 0 var(--space-4) var(--surface), inset 0 0 0 var(--space-12) var(--primary);
 }
-button.decision-option[aria-disabled] {
+.decision-option-live:has([aria-disabled]) {
   cursor: not-allowed;
   color: var(--muted);
 }
-button.decision-option[aria-busy] {
+.decision-option-live:has([aria-busy]) {
   color: var(--text);
   border-color: var(--control);
 }
-button.decision-option[aria-busy] .decision-option-ring {
+.decision-option-live:has([aria-busy]) .decision-option-ring {
   border-color: transparent;
 }
 .decision-option-text {
@@ -140,6 +163,7 @@ button.decision-option[aria-busy] .decision-option-ring {
   overflow-wrap: anywhere;
 }
 .decision-option-detail {
+  margin: 0;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   color: var(--muted);
@@ -186,7 +210,7 @@ button.decision-option[aria-busy] .decision-option-ring {
   margin: 0 var(--space-16);
 }
 @media (prefers-reduced-motion: reduce) {
-  button.decision-option {
+  .decision-option-live {
     transition: none;
   }
 }

@@ -73,7 +73,7 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     expect(within(card).getByText("<b>Which</b> migration path?")).toBeInTheDocument();
     expect(within(card).getByText("Step “Billing API”")).toBeInTheDocument();
     expect(within(card).getByText(/Waits for your answer until/)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Copy to a new table Slower, no lock. Recommended" })).not.toHaveFocus();
+    expect(within(card).getByRole("button", { name: "Copy to a new table Recommended" })).not.toHaveFocus();
     await expectAccessible(container);
     await userEvent.click(within(card).getByRole("button", { name: "Alter in place" }));
     await waitFor(() => expect(answers).toEqual([{ option: "alter" }]));
@@ -112,7 +112,7 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     await renderApp("/tasks/t1");
     const talk = await panel();
     const user = userEvent.setup();
-    await user.click(await within(talk).findByRole("button", { name: "Copy to a new table Slower, no lock. Recommended" }));
+    await user.click(await within(talk).findByRole("button", { name: "Copy to a new table Recommended" }));
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
     expect(stepUp).toHaveAccessibleDescription(/decision request/);
     await fill(user, within(stepUp).getByLabelText("Your password"), "correct horse battery");

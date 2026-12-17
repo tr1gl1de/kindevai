@@ -46,7 +46,9 @@ const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "succ
  * question in the agent's words, the options as a ballot of full-width rows, then what became of it.
  * Nothing is chosen in advance and no option looks like the primary one, a confirmation of something destructive
  * included: the recommended option carries the word "Recommended" in its name (WCAG 1.4.1), not the emphasis.
- * The options are a group named by the question; each is one button with its detail as the description. While an answer
+ * The options are a group named by the question; each is one button named by its label (and the mark "Recommended"),
+ * with the detail beside it as the description, so a long detail never lengthens the name (WCAG 2.5.3 holds: the visible
+ * text of the button is its whole name). The button's ::after stretches over the option's row. While an answer
  * is sent the others are `aria-disabled` (they keep the focus, ux.md). A closed request lists the options as text with
  * the chosen one marked in words. Every text of the agent is text, never markup.
  */
@@ -114,20 +116,20 @@ export function DecisionCard({ heading, context, question, options, recommended,
             const busy = sending === o.id;
             const held = !!sending && !busy;
             return (
-              <BareButton key={o.id} className="decision-option" aria-busy={busy || undefined} aria-disabled={held || busy || undefined}
-                // The name is all the visible text, in reading order: label, detail, mark "Recommended" (WCAG 2.5.3, KIN-500).
-                aria-labelledby={[`${id}-l-${o.id}`, o.detail && `${id}-d-${o.id}`, o.id === recommended && `${id}-r`].filter(Boolean).join(" ")}
-                onClick={() => {
-                  if (!sending) onAnswer(o.id);
-                }}>
+              // One row: the button names the option (label and the mark, short), the detail sits beside it as its description.
+              // The button's ::after covers the row, so the whole row presses (stretched target, KIN-500).
+              <div key={o.id} className="decision-option decision-option-live">
                 <span className="decision-option-ring" aria-hidden="true">{busy && <Spinner size="sm" />}</span>
-                <span className="decision-option-text">
-                  <span id={`${id}-l-${o.id}`} className="decision-option-label">{o.label}</span>
-                  {/* A space between the words: the visible text then reads as the name does (axe label-content-name-mismatch). */}
-                  {o.detail && <>{" "}<span id={`${id}-d-${o.id}`} className="decision-option-detail">{o.detail}</span></>}
-                </span>{" "}
-                {marks(o)}
-              </BareButton>
+                <BareButton className="decision-option-pick" aria-busy={busy || undefined} aria-disabled={held || busy || undefined}
+                  aria-describedby={o.detail ? `${id}-d-${o.id}` : undefined}
+                  onClick={() => {
+                    if (!sending) onAnswer(o.id);
+                  }}>
+                  <span className="decision-option-label">{o.label}</span>
+                  {o.id === recommended && <>{" "}{marks(o)}</>}
+                </BareButton>
+                {o.detail && <p id={`${id}-d-${o.id}`} className="decision-option-detail">{o.detail}</p>}
+              </div>
             );
           })}
         </fieldset>

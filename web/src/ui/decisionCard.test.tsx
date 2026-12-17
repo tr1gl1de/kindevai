@@ -20,8 +20,8 @@ describe("DecisionCard", () => {
     const user = userEvent.setup();
     const { container } = await renderWithI18n(card({ onAnswer }));
     const group = screen.getByRole("group", { name: "Which migration path?" });
-    // KIN-500: the name holds all the visible text (label, detail, mark), so a voice user can say what they see.
-    const copy = within(group).getByRole("button", { name: "Copy to a new table Slower, no lock. Recommended" });
+    const copy = within(group).getByRole("button", { name: "Copy to a new table Recommended" });
+    expect(copy).toHaveAccessibleDescription("Slower, no lock.");
     const alter = within(group).getByRole("button", { name: "Alter in place" });
     for (const b of [copy, alter]) {
       expect(b).not.toHaveAttribute("aria-pressed");
@@ -32,6 +32,18 @@ describe("DecisionCard", () => {
     await user.keyboard("{Enter}");
     expect(onAnswer).toHaveBeenCalledWith("alter");
     await expectAccessible(container);
+  });
+
+  it("keeps the name short however long the detail is, and ids unique across cards (KIN-500)", async () => {
+    const long = "x".repeat(1000);
+    const opts = [{ id: "copy", label: "Copy to a new table", detail: long }, { id: "alter", label: "Alter in place" }];
+    const { container } = await renderWithI18n(<>{card({ options: opts })}{card({ options: opts })}</>);
+    const buttons = screen.getAllByRole("button", { name: "Copy to a new table Recommended" });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleDescription(long);
+    const ids = [...container.querySelectorAll("[id]")].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const b of buttons) expect(b.contains(container.querySelector(`#${CSS.escape(b.getAttribute("aria-describedby") ?? "")}`))).toBe(false);
   });
 
   it("shows the agent's words as text, never as markup", async () => {

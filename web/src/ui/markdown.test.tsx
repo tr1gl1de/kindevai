@@ -1,6 +1,7 @@
 // KIN-406: the one Markdown atom for the agent's words — Claude-style formatting, nothing the text could run or fetch.
-import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { stubContainerWidth } from "../test/viewport";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Markdown, safeUrl } from "./Markdown";
 import { MemoryRouter } from "react-router";
@@ -413,6 +414,33 @@ describe("Markdown table scroll region", () => {
       expect(container.querySelector(".md-table")).not.toHaveAttribute("tabindex");
     } finally {
       restore();
+    }
+  });
+
+  it("follows the frame's size: gains the region when it starts to overflow, loses it when it fits, disconnects on unmount", async () => {
+    let scroll = 300;
+    const proto = HTMLElement.prototype;
+    Object.defineProperty(proto, "scrollWidth", { configurable: true, get: () => scroll });
+    Object.defineProperty(proto, "clientWidth", { configurable: true, get: () => 300 });
+    const observer = stubContainerWidth(300);
+    const disconnect = vi.spyOn(window.ResizeObserver.prototype, "disconnect");
+    try {
+      const { unmount } = await renderWithI18n(<Markdown text={TABLE} />);
+      expect(screen.queryByRole("region")).toBeNull();
+      scroll = 700;
+      act(() => observer.resize(300));
+      expect(screen.getByRole("region", { name: "Table (scrolls sideways)" })).toHaveAttribute("tabindex", "0");
+      scroll = 300;
+      act(() => observer.resize(300));
+      expect(screen.queryByRole("region")).toBeNull();
+      expect(document.querySelector(".md-table")).not.toHaveAttribute("tabindex");
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      disconnect.mockRestore();
+      observer.restore();
+      delete (proto as unknown as Record<string, unknown>).scrollWidth;
+      delete (proto as unknown as Record<string, unknown>).clientWidth;
     }
   });
 });

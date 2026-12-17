@@ -170,7 +170,7 @@ func writeFileAtomic(p string, b []byte, perm os.FileMode) error {
 		return err
 	}
 	defer func() { _ = os.Remove(name) }() //nolint:gosec // our own temp file in the target directory
-	return os.Rename(name, p) //nolint:gosec // our own temp file, the caller's target
+	return os.Rename(name, p)              //nolint:gosec // our own temp file, the caller's target
 }
 
 func writeTemp(dir string, b []byte, perm os.FileMode) (string, error) {

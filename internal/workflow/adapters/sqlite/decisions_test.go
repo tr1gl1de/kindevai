@@ -80,6 +80,22 @@ func TestDecisionsRoundTrip(t *testing.T) {
 	if open, _ := repo.OpenDecisions(ctx, 10); len(open) != 0 {
 		t.Fatalf("still open %+v", open)
 	}
+	// KIN-515: an answer in the owner's own words round-trips in the same column, apart from any option id.
+	words := domain.NewDecision("d-words", got.DecisionRef, got.Request, t0, time.Hour)
+	words.Fence++
+	if created, err := repo.CreateDecision(ctx, words); err != nil || !created {
+		t.Fatalf("create: %v %v", created, err)
+	}
+	if _, err := words.AnswerText("None of them: use a queue.\nSecond line", "u1", t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveDecision(ctx, words); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := repo.Decision(ctx, words.ID); err != nil || back.State != domain.DecisionAnswered || back.Choice != "" ||
+		back.Text != "None of them: use a queue.\nSecond line" {
+		t.Fatalf("words %+v %v", back, err)
+	}
 	if _, err := repo.Decision(ctx, "nope"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}

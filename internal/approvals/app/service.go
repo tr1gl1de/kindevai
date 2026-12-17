@@ -298,7 +298,7 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 	if err != nil {
 		return err
 	}
-	if !st.ownerStarts(ev.Risk) && !st.ownerMerges(ev.Risk) {
+	if !st.ownerStarts(ev.Risk) && !st.ownerMerges() {
 		if ev.Risk.RequiresApproval() {
 			return nil // decided when it starts and merges, by the autonomy in force then
 		}
@@ -320,7 +320,7 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 			return err
 		}
 	}
-	if st.ownerMerges(ev.Risk) {
+	if st.ownerMerges() {
 		// actionable only after verification (TaskVerifying notifies then)
 		return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, now, false)
 	}
@@ -374,7 +374,7 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 		return nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
-	if err != nil || !st.ownerMerges(ev.Risk) {
+	if err != nil || !st.ownerMerges() {
 		return err
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)

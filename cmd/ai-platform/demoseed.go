@@ -611,6 +611,14 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	if err := s.ghRunners(now); err != nil {
 		return fmt.Errorf("GitHub runners: %w", err)
 	}
+	// KIN-508: the risk policy merges only where Merge is on; the demo's live tasks keep reaching the merge by themselves.
+	for _, id := range s.projects {
+		set := approvals.ProjectAutonomy{Project: approvals.AutonomySetting{Autonomy: approvals.Autonomy{Merge: true},
+			By: demoLogin, At: now}}
+		if err := s.apv.Autonomy.SaveAutonomy(ctx, id, set); err != nil {
+			return fmt.Errorf("demo autonomy: %w", err)
+		}
+	}
 	// KIN-183: the demo is set up end to end (its fakes stand in for GitHub, YouTrack and the runners), so the Owner
 	// has done with the "Finish setup" guide.
 	guide := &identityapp.SetupGuideService{Store: identitydb.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},

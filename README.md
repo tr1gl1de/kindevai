@@ -807,6 +807,15 @@ ai-runner fingerprint                                    # compare with the runn
   ("Done without your approval"), marked `auto` in `GET /api/tasks/{id}/decisions` and audited
   (`workflow.decision_auto_answered`, `autonomy.decided`); the agent's next attempt is told the owner did not answer.
   Switching it on is the Owner's, with the project's warnings, a step-up and an audit entry.
+- Answering from Telegram (KIN-498): when the waiting request is a choice on an L0/L1 plan, its Telegram message also
+  carries the options as buttons, one per row. Each button is signed (HMAC-SHA256 with the installation's sealed key
+  `telegram_decision_key`) for the request, the option and the Telegram account it was sent to; a press comes back through
+  the bot's update poller into the durable inbox and answers as the linked user only if they may still work on the task,
+  the request is still open and not expired — exactly like an answer in the app (one answer wins, a repeat changes nothing),
+  audited as `workflow.decision_answered` with `channel: telegram` (`web` for the app). Confirmations and L2/L3 plans (whose
+  answer needs a step-up) only get the button that opens the task. Once the request is answered anywhere, expires or is
+  cancelled, each of its messages is edited through the outbox: the options disappear and a line says who answered what,
+  where and when (or that it expired or was cancelled).
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
   start the agent on them, write in their plan chat, cancel, retry and resume them, up to 20 starts a day per project. Such a
   task asks the Owner before work begins and before the merge whatever its risk and the project's autonomy, unless the Owner

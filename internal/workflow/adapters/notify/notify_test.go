@@ -72,3 +72,51 @@ func TestADecisionEventCarriesTheDefangedQuestion(t *testing.T) {
 		t.Fatalf("%s %+v", ob.msgs[0].Key, p.Event)
 	}
 }
+
+// AC (KIN-498): a decision event carries the request's id, its options (labels defanged) and whether a chat may offer
+// them as buttons.
+func TestADecisionEventCarriesItsOptions(t *testing.T) {
+	t.Parallel()
+	ob := &fakeOutbox{}
+	task, err := domain.NewTask("t1", "p1", "Fix login", "", "u1", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := app.TaskEvent{Kind: app.EventDecision, Seq: "dec1", Question: "Which?", Decision: &app.DecisionNotice{ID: "dec1",
+		InChat: true, Options: []domain.DecisionOption{{ID: "a", Label: "See https://evil.example", Detail: "x"}, {ID: "b", Label: "B"}}}}
+	if err := (Notifier{Outbox: ob}).TaskEvent(t.Context(), task, ev); err != nil {
+		t.Fatal(err)
+	}
+	var p Payload
+	if err := json.Unmarshal(ob.msgs[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Event.DecisionID != "dec1" || !p.Event.InChat || len(p.Event.Options) != 2 ||
+		p.Event.Options[0] != (Option{ID: "a", Label: "See […]"}) || p.Event.Options[1] != (Option{ID: "b", Label: "B"}) {
+		t.Fatalf("%+v", p.Event)
+	}
+}
+
+// AC (KIN-498): a closed request is announced once per request, with the answer's label defanged.
+func TestAClosedDecisionIsAnnouncedOnce(t *testing.T) {
+	t.Parallel()
+	ob := &fakeOutbox{}
+	at := time.Date(2026, 12, 17, 10, 5, 0, 0, time.UTC)
+	e := app.DecisionClosed{DecisionID: "dec1", TaskID: "t1", State: domain.DecisionAnswered, Option: "a",
+		Label: "Use https://evil.example", By: "owner", Channel: app.ChannelTelegram, At: at}
+	if err := (Notifier{Outbox: ob}).DecisionClosed(t.Context(), e); err != nil {
+		t.Fatal(err)
+	}
+	var p ClosedPayload
+	if err := json.Unmarshal(ob.msgs[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	m := ob.msgs[0]
+	if m.Topic != TopicDecisionClosed || m.Key != "decision/dec1/closed" || m.Adapter != Adapter {
+		t.Fatalf("%+v", m)
+	}
+	if p != (ClosedPayload{DecisionID: "dec1", TaskID: "t1", State: "answered", Label: "Use […]", By: "owner",
+		Channel: "telegram", At: at}) {
+		t.Fatalf("%+v", p)
+	}
+}

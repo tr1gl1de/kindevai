@@ -143,6 +143,8 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 		return &domain.ValidationError{Field: "participants", Code: "too_many"}
 	case len(e.Event.Artifacts) > domain.MaxDocumentsPerMessage:
 		return &domain.ValidationError{Field: "artifacts", Code: "too_many"}
+	case len(e.Event.Options) > domain.MaxDecisionButtons: // KIN-498
+		return &domain.ValidationError{Field: "options", Code: "too_many"}
 	case s.Notices == nil:
 		return errors.New("task notices are not configured")
 	}
@@ -371,6 +373,12 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 				dropped = append(dropped, n.ID)
 				continue
 			}
+			if open, err := s.stillOpen(ctx, n); err != nil { // KIN-498: a request answered or closed meanwhile
+				return nil, err
+			} else if !open {
+				dropped = append(dropped, n.ID)
+				continue
+			}
 			if n.Event.Kind.Card() && s.Cards != nil { // a card dragged back or finished in the meantime waits for nobody
 				held, err := s.Cards.StillBlocked(ctx, n.TaskID, n.Event.BlockedByID)
 				if err != nil {
@@ -442,8 +450,19 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		if s.Artifacts != nil && len(groupArtifacts(g)) > 0 {
 			ordering = chatOrderingKey(chat) // KIN-134: the files follow this message
 		}
+		dec := groupDecision(g)
+		if dec != nil && s.DecisionMessages != nil { // KIN-498: options as buttons; edited after the request closes
+			p.Actions, p.Stacked, p.Track = s.decisionButtons(dec, chat), true, true
+			ordering = chatOrderingKey(chat)
+		}
 		if err := f.enqueue(ctx, key, ordering, p, noticeIDs(g.Notices)); err != nil {
 			return 0, err
+		}
+		if dec != nil && s.DecisionMessages != nil {
+			if err := s.DecisionMessages.TrackDecisionMessage(ctx, DecisionMessage{Key: key, DecisionID: dec.DecisionID,
+				UserID: u, Chat: chat, Lang: prefs.Language, Payload: p, CreatedAt: f.now}); err != nil {
+				return 0, fmt.Errorf("remembering a decision message: %w", err)
+			}
 		}
 		if err := f.documents(ctx, u, chat, prefs, g, last.Title); err != nil {
 			return 0, err
@@ -524,6 +543,11 @@ func (s *Service) PurgeTaskNotices(ctx context.Context) (int64, error) {
 	if s.Notices == nil {
 		return 0, nil
 	}
+	if s.DecisionMessages != nil { // KIN-498
+		if err := s.purgeDecisionMessages(ctx); err != nil {
+			return 0, err
+		}
+	}
 	cutoff := s.Now().Add(-NoticeRetention)
 	var total int64
 	for {
@@ -539,3 +563,17 @@ func (s *Service) PurgeTaskNotices(ctx context.Context) (int64, error) {
 }
 
 const alertPurgePause = 10 * time.Millisecond
+
+// purgeDecisionMessages deletes the decision messages older than DecisionMessageRetention, in short batches.
+func (s *Service) purgeDecisionMessages(ctx context.Context) error {
+	cutoff := s.Now().Add(-DecisionMessageRetention)
+	for {
+		n, err := s.DecisionMessages.DeleteDecisionMessages(ctx, cutoff, noticePurgeBatch)
+		if err != nil || n < noticePurgeBatch {
+			return err
+		}
+		if err := pause(ctx, alertPurgePause); err != nil {
+			return err
+		}
+	}
+}

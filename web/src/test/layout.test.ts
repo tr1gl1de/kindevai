@@ -274,7 +274,8 @@ describe("motion", () => {
       expect(r.selector).toContain(":not(.warn)");
       expect(r.decls.transform).toBe("none");
     }
-    expect(all.some((r) => /\.card \.card(,|$)/.test(r.selector))).toBe(false);
+    // KIN-470: a plain nested card only gets the concentric radius, nothing else changes.
+    for (const r of all.filter((x) => /\.card \.card(,|$)/.test(x.selector))) expect(Object.keys(r.decls)).toEqual(["border-radius"]);
   });
 
   it("turns a list of cards into rows only on opt-in, behind the compact gate (KIN-466)", () => {

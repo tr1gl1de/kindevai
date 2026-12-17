@@ -300,3 +300,16 @@ func TestSafeGitEnvDisarmsConfiguredPrograms(t *testing.T) {
 		t.Errorf("identity: %q %v", who, err)
 	}
 }
+
+// gitOut runs git in dir for the test's setup and checks.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	c := exec.Command("git", args...) //nolint:noctx // test setup
+	c.Dir = dir
+	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}

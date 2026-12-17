@@ -1,0 +1,154 @@
+//go:build unix
+
+package cliagent
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Git pinned to the worktree's administrative directory (KIN-488), the third layer of Claude's git outside the bypass
+// after the protected paths and safeGitEnv (gitreadonly.go). The runner's own git names the administrative directory
+// in the mirror (GIT_DIR, workspace gitcli) instead of following the worktree's .git file, which the agent could
+// rewrite; the agent's git does the same through a `git` first on the CLI's PATH, a script in the attempt's state
+// directory (outside every directory Claude may edit) that runs the real git:
+//   - pinned (GIT_DIR=<admin>, GIT_WORK_TREE=<worktree>) when it runs in the worktree or a subdirectory of it that no
+//     repository of its own lies under (a directory with a .git between it and the worktree);
+//   - unchanged anywhere else, when the caller names a repository itself (GIT_DIR, GIT_WORK_TREE, -C, --git-dir,
+//     --work-tree) and for init and clone, which make a repository of their own (pinned, a test suite's `git init`
+//     in a fresh directory of the worktree would re-initialise the administrative directory and commit to it).
+//
+// Exporting GIT_DIR and GIT_WORK_TREE to the CLI instead would reach every program it runs: a test suite's git in a
+// temporary repository would read and commit to the attempt's repository (git init re-initialises GIT_DIR), and git
+// run from a copy of another repository (ReadDirs) would answer with the attempt's repository as if run at its top.
+// Claude's own git (its status at the start) goes through the same PATH.
+
+// GitPinDir is the directory of the pinned git in the attempt's state directory.
+const GitPinDir = "git-pin"
+
+// gitPinScript is the pinned git; its %[n]s are single-quoted shell words: 1 the real git found on the runner's PATH, 2
+// the worktree with its symlinks resolved (pwd -P gives the same form), 3 the administrative directory, 4 the script's
+// own directory. Where 1 is not visible (the strict sandbox shows only system directories) it runs the next git on the
+// PATH, never itself.
+const gitPinScript = `#!/bin/sh
+# The agent's git (kindevai runner, KIN-488): the attempt's worktree reads its repository from the mirror's
+# administrative directory, never through its .git file.
+g=%[1]s
+if [ ! -f "$g" ] || [ ! -x "$g" ]; then # not visible where the CLI runs (the sandbox): the next git on the PATH
+	g=
+	set -f
+	IFS=:
+	for p in $PATH; do
+		case $p in /*) ;; *) continue ;; esac
+		if [ "$p" != %[4]s ] && [ -f "$p/git" ] && [ -x "$p/git" ]; then g=$p/git; break; fi
+	done
+	unset IFS
+	set +f
+	if [ -z "$g" ]; then echo "git: not found" >&2; exit 127; fi
+fi
+if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec "$g" "$@"; fi
+skip=
+for a in "$@"; do
+	if [ -n "$skip" ]; then skip=; continue; fi
+	case $a in
+	-C | --git-dir* | --work-tree*) exec "$g" "$@" ;;
+	-c | --namespace | --super-prefix | --config-env | --attr-source) skip=1 ;;
+	-*) ;;
+	init | clone) exec "$g" "$@" ;;
+	*) break ;;
+	esac
+done
+d=$(pwd -P 2>/dev/null) || exec "$g" "$@"
+case "$d/" in
+%[2]s/*) ;;
+*) exec "$g" "$@" ;;
+esac
+while [ "$d" != %[2]s ]; do
+	if [ -e "$d/.git" ]; then exec "$g" "$@"; fi
+	d=${d%%/*}
+done
+GIT_DIR=%[3]s
+GIT_WORK_TREE=%[2]s
+export GIT_DIR GIT_WORK_TREE
+exec "$g" "$@"
+`
+
+// shellQuote is s as one single-quoted shell word.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// pinGit writes the pinned git into dir/GitPinDir for the worktree workdir and its administrative directory gitDir
+// and puts it first on env's PATH. Without a git on that PATH there is nothing to pin: env is returned unchanged.
+func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
+	bin := filepath.Join(dir, GitPinDir)
+	path := envValue(env, "PATH")
+	real := lookPathIn(path, "git", bin)
+	if real == "" {
+		return env, nil
+	}
+	wt, err := filepath.EvalSymlinks(workdir)
+	if err != nil {
+		return nil, fmt.Errorf("resolving the worktree: %w", err)
+	}
+	// A state directory reused for the same step and fence may hold anything at bin (it is writable inside the
+	// sandbox): removed, never followed (RemoveAll removes a symlink itself, not what it names).
+	if err := os.RemoveAll(bin); err != nil {
+		return nil, fmt.Errorf("creating the pinned git: %w", err)
+	}
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		return nil, fmt.Errorf("creating the pinned git: %w", err)
+	}
+	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir), shellQuote(bin))
+	if err := writeFileAtomic(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
+		return nil, fmt.Errorf("writing the pinned git: %w", err)
+	}
+	if path != "" {
+		path = bin + string(filepath.ListSeparator) + path
+	} else {
+		path = bin
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, "PATH=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "PATH="+path), nil
+}
+
+// lookPathIn is the first executable regular file name in the absolute directories of path, skipping skip.
+func lookPathIn(path, name, skip string) string {
+	for _, d := range filepath.SplitList(path) {
+		if !filepath.IsAbs(d) || filepath.Clean(d) == filepath.Clean(skip) {
+			continue
+		}
+		p := filepath.Join(d, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
+}
+
+// writeFileAtomic writes b to p through a temporary file in the same directory.
+func writeFileAtomic(p string, b []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	defer func() { _ = os.Remove(name) }()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(name, p)
+}

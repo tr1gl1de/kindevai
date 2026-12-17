@@ -28,7 +28,15 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   const styles = await page.evaluate(() => document.querySelectorAll("style").length);
   const log = page.getByRole("log", { name: "Chat about the task" });
   const box = page.getByRole("textbox", { name: "Message to the agent" });
-  await expect.poll(() => fromEnd(log)).toBeLessThan(2); // opens at the newest message
+  // Opens at the newest message: at the end, or (KIN-492) when that would cut an older message through at the top of
+  // the list, at the top of that message, with the newest one's start in view.
+  await expect.poll(async () => {
+    const list = (await log.boundingBox())!;
+    const last = (await log.getByRole("article").last().boundingBox())!;
+    const cut = await log.getByRole("article").evaluateAll((els, top) =>
+      els.some((el) => { const r = el.getBoundingClientRect(); return r.top < top - 1 && r.bottom > top + 1; }), list.y);
+    return (await fromEnd(log)) < 2 || (!cut && last.y < list.y + list.height);
+  }).toBe(true);
 
   await box.focus();
   const before = (await box.boundingBox())!.height;

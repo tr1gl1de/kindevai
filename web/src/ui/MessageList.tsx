@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "./Button";
 import { Icon } from "./Icon";
@@ -37,10 +37,30 @@ const NEAR_PX = 48;
 const READ_CHARS = 100;
 /** The status is emptied this long before it speaks, so the same words are read again (a retried answer). */
 const SAY_MS = 100;
+/** After the list first shows messages, layout changes within this time still count as opening. */
+const SETTLE_MS = 600;
 
 /** Scrolls a list to its newest message. */
 function end(el: HTMLElement | null) {
   if (el) el.scrollTop = el.scrollHeight;
+}
+
+/**
+ * A list that opens at its end may cut an older message through at the top (its words and file row half hidden). Then it
+ * opens at the top of that message instead, when the message fits the list; "Jump to latest" is offered, as after any
+ * scroll up. A message taller than the list is left as it is: no position shows it whole.
+ */
+function openOnWholeMessage(list: HTMLElement | null, content: HTMLElement | null): boolean {
+  if (!list || !content) return false;
+  const top = list.getBoundingClientRect().top;
+  for (const message of Array.from(content.children)) {
+    const box = message.getBoundingClientRect();
+    if (box.bottom <= top) continue; // above the view: not cut, just earlier
+    if (box.top >= top - 1 || box.height > list.clientHeight) return false;
+    list.scrollTop += box.top - top - 8; // 8: the list's top padding
+    return true;
+  }
+  return false;
 }
 
 /** The words of an answer without Markdown's marks, for the screen reader's announcement. */
@@ -73,6 +93,20 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
   const sayLater = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const known = useRef<Set<string> | null>(null);
+  const started = useRef(false);
+  const settle = useRef(false);
+  const settling = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(settling.current), []);
+  // Keeps the end in view; while the list settles (fonts, folds and Markdown still change heights) an older message
+  // cut through at the top takes the top of the list instead, and the reader is then "away" from the end.
+  const follow = useCallback(() => {
+    if (!following.current) return;
+    end(log.current);
+    if (settle.current && openOnWholeMessage(log.current, content.current)) {
+      following.current = false;
+      setAway(true);
+    }
+  }, []);
 
   const toEnd = () => end(log.current);
 
@@ -86,19 +120,22 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
       following.current = true;
       setAway(false);
     }
-    if (following.current) end(log.current);
-  }, [messages]);
+    if (messages.length > 0 && !started.current) {
+      started.current = true; // the first messages the list shows, however late they come: it settles for a moment
+      settle.current = true;
+      settling.current = window.setTimeout(() => (settle.current = false), SETTLE_MS);
+    }
+    follow();
+  }, [messages, follow]);
 
   // A streamed answer, a code block or a fold that opens grows the list without a new message.
   useEffect(() => {
     const el = content.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => {
-      if (following.current) end(log.current);
-    });
+    const observer = new ResizeObserver(follow);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [follow]);
 
   useEffect(() => {
     const before = seen.current;

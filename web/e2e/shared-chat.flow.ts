@@ -176,3 +176,67 @@ for (const height of [844, 500]) {
     await page.goto("/tasks?shell=classic");
   });
 }
+
+/**
+ * KIN-492: a chat that opens at its newest message must not open with an older message cut through at the top of the
+ * list (its words, its file row and Delete half hidden behind the edge). On a phone's approval page, whatever the length
+ * of the answer under the question with the file: no message is cut at the top of the list when it fits in it, and when
+ * the message with the file is in view its row is not covered, is 44 px high and its Delete is a 44 px target.
+ */
+test("on a phone no message is cut through at the top of the discussion, the file row stays whole", async ({ browser, baseURL }) => {
+  // A touch screen: the compact density of a mouse (32 px controls) does not apply to it.
+  const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US" });
+  const page = await phone.newPage();
+  let paragraphs = 1;
+  await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+    const res = await route.fetch();
+    const th = (await res.json()) as { messages: { role: string; text: string }[] };
+    for (const m of th.messages) if (m.role === "assistant") m.text = Array.from({ length: paragraphs }, (_, i) => `Paragraph ${i + 1} of the answer.`).join("\n\n");
+    await route.fulfill({ response: res, json: th });
+  });
+  await signIn(page);
+  await page.goto("/approvals");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const hrefs = [...new Set(await page.locator("a[href*='/approvals/']").evaluateAll((a) => a.map((x) => x.getAttribute("href")!)))];
+  let href = "";
+  for (const h of hrefs) {
+    await page.goto(h);
+    const file = page.getByRole("region", { name: "Plan discussion" }).getByRole("link", { name: "kms-key-policy.md" });
+    await file.waitFor({ timeout: 4_000 }).catch(() => undefined); // not every approval has this discussion
+    if (await file.count()) {
+      href = h;
+      break;
+    }
+  }
+  expect(href, "an approval with the seeded discussion").not.toBe("");
+
+  for (paragraphs of [1, 2, 3, 4, 5, 6, 8, 10]) {
+    await page.goto(href);
+    const log = page.getByRole("region", { name: "Plan discussion" }).getByRole("log", { name: "Messages" });
+    const mine = log.getByRole("article", { name: "You" });
+    await expect(mine).toBeVisible();
+    await expect(log.getByRole("article")).toHaveCount(2);
+    const list = (await log.boundingBox())!;
+    for (const article of await log.getByRole("article").all()) {
+      const box = (await article.boundingBox())!;
+      const cut = box.y < list.y - 1 && box.y + box.height > list.y + 1;
+      expect(cut && box.height <= list.height, `a message is cut at the top of the list with ${paragraphs} paragraph(s) in the answer: ${JSON.stringify({ list, box })}`).toBe(false);
+    }
+    const file = mine.getByRole("link", { name: "kms-key-policy.md" });
+    const words = (await mine.locator(".message-bubble").boundingBox())!;
+    if (words.y >= list.y - 1) {
+      const row = (await file.boundingBox())!;
+      expect(row.y).toBeGreaterThanOrEqual(words.y + words.height - 1); // the row stands below the words
+      expect(row.height).toBeGreaterThanOrEqual(44);
+      await file.scrollIntoViewIfNeeded(); // the page may stand above it
+      const covered = await file.evaluate((a) => {
+        const r = a.getBoundingClientRect();
+        return !a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      });
+      expect(covered).toBe(false);
+      for (const del of await mine.getByRole("button", { name: "Delete" }).all()) expect((await del.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await phone.close();
+});

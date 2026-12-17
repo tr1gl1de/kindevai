@@ -676,6 +676,11 @@ ai-runner fingerprint                                    # compare with the runn
   approval (`decision`, single-use `decision_critical`). Unanswered for 72 h, the request expires and the step fails;
   a cancelled task cancels its request; a released runner (it held the session) cancels it as `runner_lost` and the
   step starts over.
+  In the panel (KIN-481) each request is a card in the task's talk with the agent (the right panel; a screen of its own
+  on a phone): the question as plain text, the options as buttons with the recommended one marked and none chosen in
+  advance, then who answered and when, or why it expired or was cancelled. The card follows an answer given
+  elsewhere within seconds, and the left list shows such a task under "Needs you" as "Waits for your decision". The
+  classic task page shows an open request above its tabs.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is

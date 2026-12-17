@@ -56,6 +56,41 @@ func (a Autonomy) Preset() Preset {
 	return PresetCustom
 }
 
+// Level is what the UI and API call an autonomy (KIN-511): "With review" (the agent plans, implements and opens the
+// pull request, the Owner merges) or "Full" (it also merges into dev and keeps a release PR into main open; only a
+// person merges main). Custom is a stored combination that is neither, such as the legacy "dev" preset.
+type Level string
+
+// Levels.
+const (
+	LevelReview Level = "review"
+	LevelFull   Level = "full"
+	LevelCustom Level = "custom"
+)
+
+// Level is the level the switches amount to; like Preset it ignores RequireCI, Bypass and AutoDecide.
+func (a Autonomy) Level() Level {
+	a.RequireCI, a.Bypass, a.AutoDecide = false, false, false
+	switch {
+	case a == Autonomy{} || a == Autonomy{Start: true}:
+		return LevelReview
+	case a.Start && a.Merge && a.ReleasePR:
+		return LevelFull
+	}
+	return LevelCustom
+}
+
+// LevelSwitches are the switches a saved level stores; custom stores nothing of its own (the zero value).
+func LevelSwitches(l Level) Autonomy {
+	switch l {
+	case LevelReview:
+		return Autonomy{Start: true}
+	case LevelFull:
+		return Autonomy{Start: true, Merge: true, ReleasePR: true}
+	}
+	return Autonomy{}
+}
+
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
 		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR, Bypass: a.Bypass && b.Bypass,

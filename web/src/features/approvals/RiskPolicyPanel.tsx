@@ -7,7 +7,6 @@ import { SelectField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
@@ -49,7 +48,7 @@ function Rules({ policy }: { policy: RiskPolicy }) {
       <ul className="policy-rules">
         {policy.rules.map((r) => (
           <li key={r.category} className="card">
-            {t("riskPolicy.rule", { category: t(`approvals.category_${r.category}`), risk: r.risk })}
+            {t(`riskPolicy.rule_${r.risk}`, { category: t(`approvals.category_${r.category}`) })}
           </li>
         ))}
       </ul>
@@ -90,25 +89,24 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
       onSubmit={() => void submit()}
       onClose={onDone}
     >
+      <p className="muted">{t("riskPolicy.riskHint")}</p>
       <div className="policy-rules">
         {rules.map((r, i) => {
           const name = t(`approvals.category_${r.category}`);
           return (
-            <FieldGroup key={r.category} className="card" legend={name}>
+            <div key={r.category} className="card">
               <SelectField
                 label={t("riskPolicy.riskLabel", { category: name })}
-                hint={t("riskPolicy.riskHint")}
-                keepHint
                 value={r.risk}
                 onChange={(e) => setRules((rs) => withRisk(rs, i, e.target.value as RiskLevel))}
               >
                 {levels.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {t(`riskPolicy.level_${l}`)}
                   </option>
                 ))}
               </SelectField>
-            </FieldGroup>
+            </div>
           );
         })}
       </div>

@@ -587,10 +587,22 @@ describe("project risk policy", () => {
     );
     await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText("Changes in “Sign-in and security” need your extra approval at risk L3 or higher.")).toBeInTheDocument();
-    expect(within(section).getByText("Changes in “Paths” need your extra approval at risk L2 or higher.")).toBeInTheDocument();
-    expect(within(section).getByText(/With review always asks/i)).toBeInTheDocument();
+    expect(await within(section).findByText("Only the highest-risk changes (L3, security-sensitive) in “Sign-in and security” need your extra approval.")).toBeInTheDocument();
+    expect(within(section).getByText("Changes in “Paths” need your extra approval at risk L2 (important) or higher.")).toBeInTheDocument();
+    expect(within(section).getByText(/With review: every merge into dev waits for you/)).toBeInTheDocument();
     expect(within(section).queryByText("**/auth/**")).not.toBeInTheDocument();
+  });
+
+  it("words the lowest and the middle level plainly", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      ...projectHandlers,
+      http.get("/api/projects/p1/risk-policy", () => json({ custom: true, rules: [{ category: "paths", risk: "L0", patterns: [] }, { category: "security", risk: "L1", patterns: [] }] })),
+    );
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    expect(await within(section).findByText("Every change in “Paths” needs your extra approval.")).toBeInTheDocument();
+    expect(within(section).getByText("Changes in “Sign-in and security” need your extra approval at risk L1 (low) or higher.")).toBeInTheDocument();
   });
 
   it("lets the Owner change only the risk; the stored patterns go back unchanged", async () => {

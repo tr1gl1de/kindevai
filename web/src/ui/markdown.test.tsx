@@ -3,7 +3,8 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Markdown, safeUrl } from "./Markdown";
-import { boundMarkdown } from "./markdownLimits";
+import { MemoryRouter } from "react-router";
+import { boundMarkdown, holdUnfinished } from "./markdownLimits";
 
 describe("Markdown", () => {
   it("renders headings, lists, emphasis, inline code, code blocks, tables and links", async () => {
@@ -160,6 +161,20 @@ const timed = async (text: string, props: { inline?: boolean } = {}) => {
   return { ms: performance.now() - start, container: r.container };
 };
 
+/**
+ * KIN-493: the fastest of a few renders, so one pause of a shared CI runner (GC, a neighbour's job) does not count as
+ * the parser's time. Each render is unmounted, so the runs do not pile up in the document.
+ */
+const fastest = async (text: string, runs: number) => {
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const r = await timed(text);
+    best = Math.min(best, r.ms);
+    r.container.remove();
+  }
+  return best;
+};
+
 describe("boundMarkdown", () => {
   it("leaves ordinary nested lists, quotes and fenced code alone", () => {
     const ok = "- a\n  - b\n    - c\n\n> q\n> > r";
@@ -183,7 +198,8 @@ describe("boundMarkdown", () => {
     const start = performance.now();
     boundMarkdown(Array(8).fill("-" + " ".repeat(30)).join("") + "x");
     boundMarkdown(Array(8).fill("-" + " ".repeat(40)).join("") + "\u0001");
-    expect(performance.now() - start).toBeLessThan(100);
+    // Microseconds when linear; backtracking over this input took seconds. 500 ms leaves room for a paused runner (KIN-493).
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   it("keeps fenced code as written, and copies the original", async () => {
@@ -216,11 +232,15 @@ describe("Markdown budgets", () => {
       stars: (n) => "*a".repeat(n),
       backticks: (n) => Array.from({ length: n }, (_, i) => "`".repeat(i % 40 + 1)).join(" "),
     };
-    for (const [, make] of Object.entries(cases)) {
-      const small = await timed(make(2000));
-      const large = await timed(make(50_000));
-      expect(large.ms).toBeLessThan(5000);
-      expect(large.ms).toBeLessThan(Math.max(1000, small.ms * 12));
+    // KIN-493: a wall-clock bound of 1 s failed once on a loaded runner (1044 ms). The guard is the growth: the input
+    // grows 25 times, so quadratic parsing would take ~625 times longer (minutes, as before KIN-410), linear at most ~25.
+    // Both sides are the fastest of several runs; the floor only covers the start-up cost of a tiny render, and the
+    // absolute ceiling stays far below what a quadratic parse takes.
+    for (const make of Object.values(cases)) {
+      const small = await fastest(make(2000), 3);
+      const large = await fastest(make(50_000), 2);
+      expect(large).toBeLessThan(8000);
+      expect(large).toBeLessThan(Math.max(2500, small * 40));
     }
   });
 });
@@ -267,5 +287,71 @@ describe("safeUrl", () => {
     ["ftp://example.com", ""],
   ])("%s → %s", (url, want) => {
     expect(safeUrl(url)).toBe(want);
+  });
+});
+
+describe("Markdown references (KIN-483)", () => {
+  it("shows a file path in inline code as a path chip; other inline code stays code", async () => {
+    const { container } = await renderWithI18n(<Markdown text={"Edit `web/src/ui/Markdown.tsx:42` and `go.mod`, then run `make test`."} />);
+    const chips = container.querySelectorAll(".chip");
+    expect([...chips].map((c) => c.textContent)).toEqual(["web/src/ui/Markdown.tsx:42", "go.mod"]);
+    for (const c of chips) expect(c.querySelector("code")).not.toBeNull();
+    expect(screen.getByText("make test").closest(".chip")).toBeNull();
+    expect(screen.getByText("make test").tagName).toBe("CODE");
+  });
+
+  it("links issue keys to their card, but not in code, in links or in standard names", async () => {
+    const { container } = await renderWithI18n(
+      <MemoryRouter>
+        <Markdown text={"Done in KIN-12 and ABC-7 (see [KIN-9](https://example.com)). Not `KIN-3`, UTF-8, SHA-256 or ISO-8601.\n\n```\nKIN-4\n```"} />
+      </MemoryRouter>,
+    );
+    const kin = screen.getByRole("link", { name: "KIN-12" });
+    expect(kin).toHaveAttribute("href", "/issues/KIN-12");
+    expect(kin).not.toHaveAttribute("target");
+    expect(screen.getByRole("link", { name: "ABC-7" })).toHaveAttribute("href", "/issues/ABC-7");
+    expect(screen.getByRole("link", { name: /KIN-9/ })).toHaveAttribute("href", "https://example.com");
+    expect(container.querySelectorAll("a a")).toHaveLength(0);
+    for (const plain of ["KIN-3", "UTF-8", "SHA-256", "ISO-8601", "KIN-4"]) {
+      expect(screen.queryByRole("link", { name: plain })).toBeNull();
+    }
+    await expectAccessible(container);
+  });
+
+  it("keeps issue keys as text in a one-line text, which may sit inside a link", async () => {
+    const { container } = await renderWithI18n(<Markdown inline text="Fix KIN-7 in `api/x.go`" />);
+    expect(container.querySelector("a")).toBeNull();
+    expect(container).toHaveTextContent("Fix KIN-7 in api/x.go");
+  });
+
+  it("links issue keys without a router as plain links", async () => {
+    await renderWithI18n(<Markdown text="See KIN-5." />);
+    expect(screen.getByRole("link", { name: "KIN-5" })).toHaveAttribute("href", "/issues/KIN-5");
+  });
+
+  it("holds back a table while its head streams in, so the text does not jump into a table", async () => {
+    const head = "Steps:\n\n| Step | Repo |";
+    const { container } = await renderWithI18n(<Markdown streaming text={head} />);
+    expect(container).not.toHaveTextContent("| Step |");
+    expect(container).toHaveTextContent("Steps:");
+    const done = await renderWithI18n(<Markdown streaming text={head + "\n| --- | --- |\n| api | acme"} />);
+    expect(within(done.container).getByRole("table")).toBeInTheDocument();
+    // A finished text is shown as it is.
+    const final = await renderWithI18n(<Markdown text={head} />);
+    expect(final.container).toHaveTextContent("| Step | Repo |");
+  });
+});
+
+describe("holdUnfinished", () => {
+  it.each([
+    ["a\n\n| x | y |", "a\n"],
+    ["a\n\n| x | y |\n| --", "a\n"],
+    ["a\n\n| x | y |\n| --- |", "a\n"],
+    ["a\n\n| x | y |\n|---|:--:|", "a\n\n| x | y |\n|---|:--:|"],
+    ["a\n\n| x | y |\n| - | - |\n| 1", "a\n\n| x | y |\n| - | - |\n| 1"],
+    ["```\n| x |", "```\n| x |"],
+    ["plain", "plain"],
+  ])("%j → %j", (text, want) => {
+    expect(holdUnfinished(text)).toBe(want);
   });
 });

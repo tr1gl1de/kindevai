@@ -74,3 +74,33 @@ export function boundMarkdown(text: string): string | undefined {
   });
   return delimiters > MAX_DELIMITERS ? undefined : lines.join("\n");
 }
+
+const ROW = /^ {0,3}\|/;
+/** The cells of a table row: its text split at "|", without the pipes at its ends. */
+function cells(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|") && !s.endsWith("\\|")) s = s.slice(0, -1);
+  return s.split("|");
+}
+const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
+
+/**
+ * A streaming text without the table it is still receiving the head of (KIN-483): until the delimiter row under the head
+ * has arrived (as many cells as the head), the trailing rows are held back, so the text never shows "| a | b |" and then
+ * jumps into a table. Fenced code is left as it is (an unclosed fence already draws as a code block). Linear.
+ */
+export function holdUnfinished(text: string): string {
+  const parts = split(text);
+  let start = parts.length;
+  while (start > 0 && !parts[start - 1]!.code && ROW.test(parts[start - 1]!.line)) start--;
+  if (start === parts.length) return text;
+  const head = parts[start]!.line;
+  const delimiter = parts[start + 1]?.line;
+  if (delimiter !== undefined) {
+    const want = cells(head).length;
+    const got = cells(delimiter);
+    if (got.length === want && got.every((c) => DELIMITER_CELL.test(c))) return text;
+  }
+  return parts.slice(0, start).map((p) => p.line).join("\n");
+}

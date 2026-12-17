@@ -116,7 +116,7 @@ for (const s of screens) {
       if (s.name === "agents" && variant.viewport.width >= 1440) {
         // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
         // KIN-408: the limits as one line of values with the sliders folded under it (about 1400 px in Russian).
-        const height = await page.evaluate(() => document.documentElement.scrollHeight);
+        const height = await page.evaluate(pageHeight);
         expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1500);
       }
 
@@ -128,6 +128,14 @@ for (const s of screens) {
         for (const bar of document.querySelectorAll<HTMLElement>(".gh-bulkbar, .gh-policy .form-footer.sticky")) bar.style.setProperty("position", "static");
         window.scrollTo(0, 0);
       });
+      // KIN-505: from 1024 px the page scrolls inside the one-screen frame, not the window: make the screen as tall as
+      // the page, so the full-page picture still shows all of it.
+      const view = page.viewportSize()!;
+      const extra = await page.evaluate(() => {
+        const main = document.getElementById("main");
+        return main ? main.scrollHeight - main.clientHeight : 0;
+      });
+      if (extra > 0) await page.setViewportSize({ width: view.width, height: view.height + extra });
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
@@ -186,3 +194,9 @@ test.describe("names wrap", () => {
   });
 });
 
+/** The page's full height: the window's, or the frame's main pane where the window does not scroll (KIN-505). */
+function pageHeight(): number {
+  const main = document.getElementById("main");
+  const inFrame = main ? Math.round(main.getBoundingClientRect().top + window.scrollY + main.scrollHeight) : 0;
+  return Math.max(document.documentElement.scrollHeight, inFrame);
+}

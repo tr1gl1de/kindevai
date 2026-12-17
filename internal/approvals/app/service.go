@@ -27,6 +27,7 @@ const (
 	KindApproved        = "approval.approved"
 	KindRejected        = "approval.rejected"
 	KindSuperseded      = "approval.superseded"
+	KindReworked        = "approval.reworked" // KIN-516: the Owner sent the pull request back with a comment
 	KindPolicyUpdated   = "risk_policy.updated"
 )
 
@@ -125,6 +126,9 @@ type Workflow interface {
 	// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that may no longer have it
 	// (KIN-479), in the caller's transaction.
 	RevokeBypass(ctx context.Context, projectID string) error
+	// ReopenForRework returns the VERIFYING task on revision rev to implementation with the Owner's comment (KIN-516),
+	// in the caller's transaction; domain.ErrReworkExhausted when the rounds are used up.
+	ReopenForRework(ctx context.Context, taskID string, rev int, comment string) error
 }
 
 // ProjectRef is a project visible to a user, with their role ("owner" for the platform Owner).

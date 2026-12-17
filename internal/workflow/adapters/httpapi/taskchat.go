@@ -58,6 +58,8 @@ type TaskChatView struct {
 	Wait            *ChatWaitView     `json:"wait"`   // null: nothing waits, or a runner can take it now
 	CanAsk          bool              `json:"canAsk"`
 	MaxMessageChars int               `json:"maxMessageChars"`
+	// Review is the review card while the merge into dev waits for the Owner (KIN-516); null otherwise.
+	Review *ReviewCardView `json:"review"`
 }
 
 // TaskChatPostedView answers an ask or a retry.
@@ -177,7 +179,7 @@ func (h *Handler) taskChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := TaskChatView{Messages: make([]ChatMessageView, 0, len(th.Messages)), Wait: chatWaitView(th.Wait, th.WaitDetail),
-		CanAsk: th.CanAsk, MaxMessageChars: th.Limits.MaxMessageChars}
+		CanAsk: th.CanAsk, MaxMessageChars: th.Limits.MaxMessageChars, Review: reviewCardView(th.Review, p.Owner)}
 	for _, e := range th.Messages {
 		v := chatMessageView(e.Message, e.Turn)
 		v.Tools = toolCallsPtr(e.Tools)

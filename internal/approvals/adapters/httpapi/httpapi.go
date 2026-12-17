@@ -183,6 +183,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/approvals/{id}", h.get)
 	mux.HandleFunc("POST /api/approvals/{id}/approve", h.decide(true))
 	mux.HandleFunc("POST /api/approvals/{id}/reject", h.decide(false))
+	mux.HandleFunc("POST /api/tasks/{id}/review/rework", h.rework) // KIN-516
 	mux.HandleFunc("GET /api/projects/{id}/risk-policy", h.policy)
 	mux.HandleFunc("PUT /api/projects/{id}/risk-policy", h.setPolicy)
 	mux.HandleFunc("GET /api/tasks/{id}/revisions/{n}", h.revision)
@@ -220,6 +221,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "stale_revision", "the plan revision is no longer current")
 	case errors.Is(err, domain.ErrAlreadyDecided), errors.Is(err, app.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "already_decided", "the approval was already decided")
+	case errors.Is(err, domain.ErrReworkExhausted):
+		httpx.WriteError(w, http.StatusConflict, "rework_exhausted", "no rework round is left; merge or reject")
 	case errors.Is(err, domain.ErrNotReady):
 		httpx.WriteError(w, http.StatusConflict, "not_ready", "the task is not ready for this decision")
 	case errors.As(err, &ve):

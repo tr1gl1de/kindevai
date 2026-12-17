@@ -11,7 +11,8 @@ import (
 type CheckMode string
 
 const (
-	// CheckUndecided: the Owner chose neither; the runner gets no AI work. Every new runner starts here.
+	// CheckUndecided: the Owner did not turn the check on; it is OFF by default (KIN-513, KB KIN-A-20): the runner gets
+	// AI work like one with the explicit skip. Every new runner starts here.
 	CheckUndecided CheckMode = "undecided"
 	// CheckOn: AI CLIs start only while the runner's public address is a required one.
 	CheckOn CheckMode = "check"
@@ -38,8 +39,8 @@ type RunnerCheck struct {
 	DecidedAt time.Time
 }
 
-// Skips reports whether the runner's AI CLIs start without the check.
-func (m CheckMode) Skips() bool { return m == CheckSkip || m == CheckLegacy }
+// Skips reports whether the runner's AI CLIs start without the check: unless the Owner turned it on, it is off.
+func (m CheckMode) Skips() bool { return m != CheckOn }
 
 // NewCheckMode validates a decision the Owner may take.
 func NewCheckMode(s string) (CheckMode, error) {

@@ -94,3 +94,13 @@ func TestCheckModeStepUp(t *testing.T) {
 		t.Fatalf("ConfirmableIPv6 = %q", got)
 	}
 }
+
+// KIN-513: the IPv4 match is optional and OFF unless the Owner turned it on; no decision at all is not an error.
+func TestIPv4CheckIsOffUnlessTheOwnerTurnedItOn(t *testing.T) {
+	t.Parallel()
+	for m, off := range map[domain.CheckMode]bool{domain.CheckUndecided: true, domain.CheckSkip: true, domain.CheckLegacy: true, domain.CheckOn: false} {
+		if m.Skips() != off {
+			t.Errorf("%s.Skips() = %v, want %v", m, m.Skips(), off)
+		}
+	}
+}

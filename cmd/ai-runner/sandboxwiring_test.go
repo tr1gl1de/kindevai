@@ -252,22 +252,25 @@ func TestStrictCLIAttemptWithoutASandboxNeverStarts(t *testing.T) {
 	}
 }
 
-// KIN-101: a permission bypass for an attempt outside a strict sandbox is refused before anything starts.
-func TestBypassOutsideTheSandboxIsRefused(t *testing.T) {
+// KIN-513: the owner's bypass runs without a strict sandbox too (the sandbox is an optional extra): the CLI starts on
+// the host, no sandbox is opened.
+func TestBypassOutsideTheSandboxRuns(t *testing.T) {
 	t.Parallel()
 	f := newWiringFixture(t, "monitor", true)
 	if err := f.x.Assign(t.Context(), cliAssign(true)); err != nil {
 		t.Fatal(err)
 	}
 	_, fails := f.waitEnd(t)
-	if len(fails) != 1 || !strings.Contains(fails[0].Reason, "permission bypass refused") {
-		t.Fatalf("failures %+v", fails)
+	for _, fl := range fails {
+		if strings.Contains(fl.Reason, "permission bypass refused") || fl.Code == protocol.FailureNetwork {
+			t.Fatalf("the bypass was refused: %+v", fails)
+		}
 	}
 	if opened, _ := f.boxes.state(); opened != 0 {
 		t.Fatalf("sandboxes opened %d", opened)
 	}
-	if _, err := os.Stat(f.ran); !os.IsNotExist(err) {
-		t.Fatalf("the CLI ran with the bypass outside the sandbox: %v", err)
+	if _, err := os.Stat(f.ran); err != nil {
+		t.Fatalf("the CLI did not run: %v", err)
 	}
 }
 

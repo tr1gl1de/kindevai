@@ -609,16 +609,13 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	return nil
 }
 
-// prepareAgent decides the CLI's permission mode (the bypass only inside the strict egress sandbox, KIN-31: asked
-// for elsewhere the attempt fails, the CLI never runs) and prepares its command.
+// prepareAgent decides the CLI's permission mode (the bypass when the owner switched it on, with or without the
+// sandbox, KIN-513; a required sandbox that is not verified refused the attempt earlier, KIN-31) and prepares its command.
 func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbox Sandbox) (AgentCommand, error) {
 	if x.Agents == nil {
 		return AgentCommand{}, fmt.Errorf("%w: %s", ErrNoAgent, a.Adapter)
 	}
-	perms, err := domain.ChoosePermissions(a.BypassPermissions, (LaunchSpec{Sandbox: sandbox}).PermitBypass() == nil)
-	if err != nil {
-		return AgentCommand{}, err
-	}
+	perms := domain.ChoosePermissions(a.BypassPermissions, sandbox != nil)
 	if a.ReadOnly() {
 		perms = domain.PermissionsReadOnly // a reviewer only reads, whatever else was asked (KIN-35)
 	}

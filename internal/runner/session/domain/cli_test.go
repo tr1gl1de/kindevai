@@ -54,26 +54,24 @@ func TestAgentRequestCheck(t *testing.T) {
 	}
 }
 
-// Owner decision 24.11.2026 (KB KIN-A-21): the permission bypass runs only inside the verified strict-egress sandbox.
-func TestChoosePermissions(t *testing.T) {
+// KIN-513 (KB KIN-A-21): the sandbox is optional; the permission bypass is the owner's switch, with or without it.
+func TestChoosePermissionsBypassWithoutSandbox(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name           string
 		bypass, strict bool
 		want           Permissions
-		err            error
 	}{
-		{"safe mode on the host", false, false, PermissionsSafe, nil},
-		{"safe mode in the sandbox", false, true, PermissionsSafe, nil},
-		{"bypass in the verified sandbox", true, true, PermissionsBypass, nil},
-		{"bypass without the sandbox is refused", true, false, "", ErrBypassWithoutSandbox},
+		{"safe mode on the host", false, false, PermissionsSafe},
+		{"safe mode in the sandbox", false, true, PermissionsSafe},
+		{"bypass in the verified sandbox", true, true, PermissionsBypass},
+		{"bypass without the sandbox (KIN-513)", true, false, PermissionsBypass},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ChoosePermissions(c.bypass, c.strict)
-			if got != c.want || !errors.Is(err, c.err) {
-				t.Fatalf("ChoosePermissions(%v, %v) = %q, %v; want %q, %v", c.bypass, c.strict, got, err, c.want, c.err)
+			if got := ChoosePermissions(c.bypass, c.strict); got != c.want {
+				t.Fatalf("ChoosePermissions(%v, %v) = %q; want %q", c.bypass, c.strict, got, c.want)
 			}
 		})
 	}

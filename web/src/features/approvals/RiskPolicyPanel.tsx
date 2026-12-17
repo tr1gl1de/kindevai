@@ -1,15 +1,12 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { isApiError } from "../../api/client";
-import type { RiskCategory, RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
-import { Badge } from "../../ui/Badge";
+import type { RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { SelectField, TextAreaField } from "../../ui/Field";
+import { SelectField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
-import { errorMessage, validationMessage } from "../../ui/errors";
-import { FieldGroup } from "../../ui/FieldGroup";
+import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
 import "./approvals.css";
@@ -47,72 +44,36 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
 function Rules({ policy }: { policy: RiskPolicy }) {
   const { t } = useTranslation();
   return (
-    <div className="policy-rules">
-      {policy.rules.map((r) => (
-        <div key={r.category} className="card">
-          <h3>
-            {t(`approvals.category_${r.category}`)} · <Badge>{r.risk}</Badge>
-          </h3>
-          {r.patterns.length ? (
-            <ul className="paths">
-              {r.patterns.map((p) => (
-                <li key={p}>
-                  <code>{p}</code>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">{t("riskPolicy.none")}</p>
-          )}
-        </div>
-      ))}
-    </div>
+    <>
+      <ul className="policy-rules">
+        {policy.rules.map((r) => (
+          <li key={r.category} className="card">
+            {t(`riskPolicy.rule_${r.risk}`, { category: t(`approvals.category_${r.category}`) })}
+          </li>
+        ))}
+      </ul>
+      <p className="muted">{t("riskPolicy.withReview")}</p>
+    </>
   );
 }
 
-interface Draft {
-  category: RiskCategory;
-  risk: RiskLevel;
-  text: string;
-}
-
-const toDraft = (r: RiskRule): Draft => ({ category: r.category, risk: r.risk, text: r.patterns.join("\n") });
-const toRule = (d: Draft): RiskRule => ({
-  category: d.category,
-  risk: d.risk,
-  patterns: d.text
-    .split("\n")
-    .map((s) => s.trim())
-    .filter(Boolean),
-});
+// Only the risk is editable: the paths behind each category stay as stored (KIN-512).
+const withRisk = (rules: RiskRule[], i: number, risk: RiskLevel): RiskRule[] => rules.map((r, j) => (j === i ? { ...r, risk } : r));
 
 function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: RiskPolicy; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveRiskPolicy(projectId);
-  const [drafts, setDrafts] = useState<Draft[]>(() => policy.rules.map(toDraft));
-  const [fieldErrors, setFieldErrors] = useState<Record<number, string>>({});
+  const [rules, setRules] = useState<RiskRule[]>(policy.rules);
   const [error, setError] = useState<string>();
-  const refs = useRef<(HTMLTextAreaElement | null)[]>([]);
-
-  const update = (i: number, patch: Partial<Draft>) => setDrafts((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   async function submit() {
     setError(undefined);
-    setFieldErrors({});
     try {
-      await save.mutateAsync(drafts.map(toRule));
+      await save.mutateAsync(rules);
       notify(t("riskPolicy.saved"));
       onDone();
     } catch (err) {
-      const m = isApiError(err, "validation") ? /^rules\[(\d+)\]/.exec(err.field ?? "") : null;
-      if (m && isApiError(err)) {
-        const i = Number(m[1]);
-        setFieldErrors({ [i]: validationMessage(t, err.detail) ?? t("errors.unknown") });
-        setError(t("form.summary", { count: 1 }));
-        refs.current[i]?.focus();
-        return;
-      }
       setError(errorMessage(t, err));
     }
   }
@@ -122,42 +83,30 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
       title={t("riskPolicy.title")}
       saveLabel={t("riskPolicy.save")}
       size="lg"
-      dirty={JSON.stringify(drafts.map(toRule)) !== JSON.stringify(policy.rules)}
+      dirty={JSON.stringify(rules) !== JSON.stringify(policy.rules)}
       saving={save.isPending}
       error={error}
       onSubmit={() => void submit()}
       onClose={onDone}
     >
+      <p className="muted">{t("riskPolicy.riskHint")}</p>
       <div className="policy-rules">
-        {drafts.map((d, i) => {
-          const name = t(`approvals.category_${d.category}`);
+        {rules.map((r, i) => {
+          const name = t(`approvals.category_${r.category}`);
           return (
-            <FieldGroup key={d.category} className="card" legend={name}>
+            <div key={r.category} className="card">
               <SelectField
                 label={t("riskPolicy.riskLabel", { category: name })}
-                value={d.risk}
-                onChange={(e) => update(i, { risk: e.target.value as RiskLevel })}
+                value={r.risk}
+                onChange={(e) => setRules((rs) => withRisk(rs, i, e.target.value as RiskLevel))}
               >
                 {levels.map((l) => (
                   <option key={l} value={l}>
-                    {l}
+                    {t(`riskPolicy.level_${l}`)}
                   </option>
                 ))}
               </SelectField>
-              <TextAreaField
-                ref={(el) => {
-                  refs.current[i] = el;
-                }}
-                label={t("riskPolicy.patternsLabel", { category: name })}
-                hint={t("riskPolicy.patternsHint")}
-                keepHint
-                error={fieldErrors[i]}
-                rows={4}
-                spellCheck={false}
-                value={d.text}
-                onChange={(e) => update(i, { text: e.target.value })}
-              />
-            </FieldGroup>
+            </div>
           );
         })}
       </div>

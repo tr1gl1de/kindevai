@@ -343,6 +343,9 @@ type Service struct {
 	Integrate    IntegrateGate
 	// Permissions is the Owner's full-autonomy switch (KIN-479); nil: no assignment asks for the permission bypass.
 	Permissions PermissionGate
+	// AutoDecide is the Owner's "take the agent's recommended option" switch (KIN-482); nil: every decision request
+	// waits for the owner.
+	AutoDecide DecisionGate
 }
 
 // Pause reports whether the scheduler must not hand out new work (maintenance mode, KIN-41). Running attempts

@@ -50,3 +50,25 @@ func TestTaskEventEnqueuesOneKeyedEvent(t *testing.T) {
 		t.Fatalf("payload = %+v, want %+v", p, want)
 	}
 }
+
+// KIN-482 AC: a decision request waiting for the owner is one outbox message keyed by the request; the agent's
+// question travels as plain text with everything a chat would make a link defanged.
+func TestADecisionEventCarriesTheDefangedQuestion(t *testing.T) {
+	t.Parallel()
+	ob := &fakeOutbox{}
+	task, err := domain.NewTask("t1", "p1", "Fix login", "", "u1", time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := app.TaskEvent{Kind: app.EventDecision, Seq: "dec1", Question: "Open https://evil.example/x or ask @attacker_bot?"}
+	if err := (Notifier{Outbox: ob}).TaskEvent(t.Context(), task, ev); err != nil {
+		t.Fatal(err)
+	}
+	var p Payload
+	if err := json.Unmarshal(ob.msgs[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if ob.msgs[0].Key != "task/t1/decision/dec1" || p.Event.Kind != "decision" || p.Event.Question != "Open […] or ask […]?" {
+		t.Fatalf("%s %+v", ob.msgs[0].Key, p.Event)
+	}
+}

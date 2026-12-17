@@ -28,6 +28,8 @@ type DecisionRepository interface {
 	StepDecisions(ctx context.Context, stepID string, limit int) ([]domain.Decision, error)
 	// OpenDecisions returns at most limit open requests, the soonest to expire first.
 	OpenDecisions(ctx context.Context, limit int) ([]domain.Decision, error)
+	// StepAutoDecisions counts all the step's requests answered with the agent's recommendation (KIN-482).
+	StepAutoDecisions(ctx context.Context, stepID string) (int, error)
 }
 
 // Audit kinds of decision requests.
@@ -36,7 +38,24 @@ const (
 	KindDecisionAnswered  = "workflow.decision_answered"  // the owner answered
 	KindDecisionExpired   = "workflow.decision_expired"   // nobody answered in time: the step failed
 	KindDecisionCancelled = "workflow.decision_cancelled" // the runner holding its session was lost: the step starts over
+	// KindDecisionAutoAnswered: nobody was asked, the agent's recommended option was taken by the owner's setting
+	// (KIN-482).
+	KindDecisionAutoAnswered = "workflow.decision_auto_answered"
 )
+
+// DecisionGate is the Owner's switch for decision requests (KIN-482, the approvals context), asked in the report's
+// transaction: whether the agent's recommended option may be taken instead of waiting, for every one of the
+// repositories (the step's and those it may read; the strictest decides), and the setting that allows it (nil: ask).
+// RecommendedTaken journals the taken option for the task with that setting.
+type DecisionGate interface {
+	MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*Allowance, error)
+	// revision and risk are those of the plan the request's run executes.
+	RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int, risk string, by Allowance) error
+}
+
+// MaxAutoDecisions bounds the recommendations taken in one step without the owner: an agent that keeps asking cannot
+// loop on its own answers; the next request waits for the owner.
+const MaxAutoDecisions = 3
 
 // DecisionRunnerLost is why a request is cancelled when the runner that held its session and branch is released.
 const DecisionRunnerLost = "runner_lost"
@@ -94,9 +113,82 @@ func (s *Service) decisionAsked(ctx context.Context, e *domain.Execution, stepID
 	if err != nil || !created {
 		return err
 	}
-	return s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(runnerID, ""), Kind: KindDecisionRequested, ProjectID: t.ProjectID,
+	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.Runner(runnerID, ""), Kind: KindDecisionRequested, ProjectID: t.ProjectID,
 		Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": st.Key,
-			"kind": string(req.Kind)}})
+			"kind": string(req.Kind)}}); err != nil {
+		return err
+	}
+	taken, err := s.takeRecommended(ctx, e, t, &d, now)
+	if err != nil || taken {
+		return err
+	}
+	// KIN-482: who may answer hears of it (Telegram, through the outbox); the question is the agent's untrusted text.
+	answerers, err := s.decisionAnswerers(ctx, t)
+	if err != nil {
+		return err
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: EventDecision, Seq: d.ID, Question: d.Request.Question, Participants: answerers})
+}
+
+// decisionAnswerers names who may answer the task's decision besides the managers (whom the notifier always tells):
+// the member who created the task while they may start agents (mayWork); nobody else.
+func (s *Service) decisionAnswerers(ctx context.Context, t domain.Task) ([]string, error) {
+	if t.CreatedBy == "" || s.Access == nil {
+		return nil, nil
+	}
+	who, err := s.Access.Starter(ctx, t.ProjectID, t.CreatedBy)
+	if err != nil || !who.MayStart {
+		return nil, err
+	}
+	return []string{t.CreatedBy}, nil
+}
+
+// takeRecommended answers the new request with the agent's recommended option when the owner's setting allows it
+// (KIN-482, KB KIN-A-20): a choice with a recommendation on an L0/L1 plan (domain.Decision.TakeRecommended), at most
+// MaxAutoDecisions in the step (all its requests counted), with the switch on for the step's repository
+// and every one it reads. Only the plan and the owner's setting decide — the agent's text chooses nothing but which of
+// its own options it recommends. The step returns to READY at once; journalled and audited.
+func (s *Service) takeRecommended(ctx context.Context, e *domain.Execution, t domain.Task, d *domain.Decision,
+	now time.Time) (bool, error) {
+	if s.AutoDecide == nil || d.Request.Kind != domain.DecisionChoice || d.Request.Recommended == "" {
+		return false, nil
+	}
+	if auto, err := s.Decisions.StepAutoDecisions(ctx, d.StepID); err != nil || auto >= MaxAutoDecisions {
+		return false, err
+	}
+	rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+	if err != nil {
+		return false, err
+	}
+	if !domain.AutoDecidable(rev.Risk()) {
+		return false, nil
+	}
+	plan := rev.Plan()
+	i := slices.IndexFunc(plan.Steps, func(ps domain.PlanStep) bool { return ps.Key == d.StepKey })
+	if i < 0 {
+		return false, nil
+	}
+	ps := plan.Steps[i]
+	by, err := s.AutoDecide.MayTakeRecommended(ctx, t.ID, append([]string{ps.Repository}, plan.ReadsOf(ps)...))
+	if err != nil || by == nil || !d.TakeRecommended(rev.Risk(), now) {
+		return false, err
+	}
+	if err := e.ResumeDecided(d.StepID, now); err != nil {
+		return false, err
+	}
+	if err := s.Decisions.SaveDecision(ctx, *d); err != nil {
+		return false, err
+	}
+	if err := s.AutoDecide.RecommendedTaken(ctx, t.ID, ps.Repository, d.ID, d.Choice, rev.Number(), string(rev.Risk()), *by); err != nil {
+		return false, err
+	}
+	details := map[string]string{"decision": d.ID, "step": d.StepKey, "option": d.Choice, "risk": string(rev.Risk()),
+		"enabledBy": by.By}
+	if !by.At.IsZero() {
+		details["enabledAt"] = by.At.UTC().Format(time.RFC3339)
+	}
+	return true, s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionAutoAnswered, ProjectID: t.ProjectID,
+		Subject: auditSubjectTaskPrefix + t.ID, Details: details})
 }
 
 // DecisionsOf is a task's decision requests (newest first) and whether the caller may answer an open one.

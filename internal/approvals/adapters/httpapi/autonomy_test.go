@@ -206,3 +206,42 @@ func TestTheBypassWarningIsNeededWithoutOtherExposures(t *testing.T) {
 		t.Fatalf("%d %v", w.Code, out)
 	}
 }
+
+// Acceptance (KIN-482): taking the agent's recommended option is off by default (the owner is asked), switched on by
+// the Owner only with a fresh step-up, stored for the project and a repository and read back; a request without the
+// field switches it off, never on.
+func TestAutoDecideNeedsTheOwnersStepUpAndIsStored(t *testing.T) {
+	t.Parallel()
+	s, grants := autonomyStack(t)
+	s.apv.Facts = privateFacts{}
+	const path = "/api/projects/p1/autonomy"
+	_, out := s.do(t, "owner", http.MethodGet, path, nil)
+	if out["project"].(map[string]any)["autoDecide"] != false {
+		t.Fatalf("default %v", out)
+	}
+	body := map[string]any{"project": map[string]any{"autoDecide": true},
+		"repositories": map[string]any{"api": map[string]any{"autoDecide": true}}}
+	if w, _ := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusForbidden {
+		t.Fatalf("without a step-up: %d", w.Code)
+	}
+	grants["autonomy:p1"] = true
+	if w, _ := s.do(t, "alice", http.MethodPut, path, body); w.Code != http.StatusForbidden {
+		t.Fatalf("a project admin: %d", w.Code)
+	}
+	grants["autonomy:p1"] = true
+	if w, out := s.do(t, "owner", http.MethodPut, path, body); w.Code != http.StatusOK {
+		t.Fatalf("%d %v", w.Code, out)
+	}
+	_, out = s.do(t, "owner", http.MethodGet, path, nil)
+	p := out["project"].(map[string]any)
+	r := out["repositories"].([]any)[0].(map[string]any)
+	if p["autoDecide"] != true || p["preset"] != "ask" || r["own"].(map[string]any)["autoDecide"] != true ||
+		r["inForce"].(map[string]any)["autoDecide"] != true {
+		t.Fatalf("stored %v", out)
+	}
+	grants["autonomy:p1"] = true
+	if w, out := s.do(t, "owner", http.MethodPut, path, map[string]any{"project": map[string]any{}}); w.Code != http.StatusOK ||
+		out["project"].(map[string]any)["autoDecide"] != false {
+		t.Fatalf("left out: %d %v", w.Code, out)
+	}
+}

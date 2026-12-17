@@ -797,6 +797,16 @@ ai-runner fingerprint                                    # compare with the runn
   (`bypass_revoked`, no retry used) and run again without it. Switching it on is the Owner's, with its own warning
   (`cli_permission_bypass`) besides the project's, a step-up and an audit entry; nothing in a task, a repository or an
   agent's output can turn it on.
+- Decisions the agent asks for (KIN-482): the **Autonomy** dialog asks "When the agent asks you to decide" — **Wait for my
+  answer** (default) or **Take the option the agent recommends** (`autoDecide`, project or repository, the strictest
+  decides). Waiting, those who may answer (the Owners, the project's admins and the member who started the task while they may
+  start agents) get a Telegram message with the agent's question (plain text, links and mentions defanged, at most 500
+  characters) and a button that opens the task. Taking applies only to a choice with a recommendation on an L0/L1 plan,
+  at most 3 times in one step: a confirmation, an L2/L3 plan (whose answer needs a step-up), a question without a
+  recommendation, a pause, "ask me" or a member's task the Owner decides always wait. A taken option is listed on the task
+  ("Done without your approval"), marked `auto` in `GET /api/tasks/{id}/decisions` and audited
+  (`workflow.decision_auto_answered`, `autonomy.decided`); the agent's next attempt is told the owner did not answer.
+  Switching it on is the Owner's, with the project's warnings, a step-up and an audit entry.
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
   start the agent on them, write in their plan chat, cancel, retry and resume them, up to 20 starts a day per project. Such a
   task asks the Owner before work begins and before the merge whatever its risk and the project's autonomy, unless the Owner

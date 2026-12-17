@@ -164,13 +164,12 @@ func (w workflowRunners) Candidates(ctx context.Context, projectID string) ([]wo
 func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool) []workflowapp.Candidate {
 	out := make([]workflowapp.Candidate, 0, len(cs))
 	for _, c := range cs {
-		strict := isStrict(c.ID)
-		if !c.StrictEgress && strict {
+		if !c.StrictEgress && isStrict(c.ID) {
 			continue
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
 			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers,
-			Merges: c.Merges, Chats: c.Chats, Strict: strict}) // KIN-479: only these get the permission bypass
+			Merges: c.Merges, Chats: c.Chats})
 	}
 	return out
 }

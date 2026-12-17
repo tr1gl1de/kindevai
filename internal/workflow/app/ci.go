@@ -422,7 +422,7 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 		return err
 	}
 	entry.Kind = KindCIFixStarted
-	entry.Details["round"] = strconv.Itoa(e.Step(a.StepID).CIRound + 1) // e is the execution before the reopen
+	entry.Details["round"] = strconv.Itoa(e.Step(a.StepID).CIRound) // applyExecution reopened e in place: CIRound is this round (KIN-343)
 	return s.record(ctx, entry)
 }
 

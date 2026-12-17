@@ -390,6 +390,10 @@ func TestRedCIStartsAFixRoundInTheSameExecution(t *testing.T) {
 	if k := e.audit.kinds(); !slices.Contains(k, KindCIFailed) || !slices.Contains(k, KindCIFixStarted) {
 		t.Fatalf("audit %v", k)
 	}
+	// KIN-343: the first fix round is recorded as round 1.
+	if d := e.audit.last(KindCIFixStarted).Details; d["round"] != "1" {
+		t.Fatalf("fix started details %v", d)
+	}
 	fixed := domain.WorkChanges{BaseSHA: "b0", HeadSHA: "h2", Files: []string{"src/a.go"}, Total: 1}
 	runAssigned(t, e.schedEnv, task.ID, "only", "r1", `{"summary":"fixed"}`, nil, fixed)
 	e.schedule(t)

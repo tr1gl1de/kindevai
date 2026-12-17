@@ -18,6 +18,16 @@ type fakeOutputs struct {
 	over     string
 	measured []string
 	block    chan struct{} // Return waits for it (or ctx) when set
+	tracker  []byte        // the collected tracker actions file (KIN-478)
+	trackerW string        // why it could not be read
+	read     []string      // the directories it was read from
+}
+
+func (f *fakeOutputs) TrackerActions(dir string) ([]byte, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.read = append(f.read, dir)
+	return f.tracker, f.trackerW
 }
 
 func (f *fakeOutputs) OutputLimits() domain.OutputLimits { return domain.DefaultOutputLimits() }

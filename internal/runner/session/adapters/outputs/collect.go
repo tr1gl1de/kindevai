@@ -75,6 +75,12 @@ func Collect(ctx context.Context, src, dst string, lim domain.OutputLimits) (dom
 		if err := ctx.Err(); err != nil {
 			return c, err
 		}
+		if name == domain.TrackerActionsFile { // KIN-478: not an artifact, read by the runner
+			if why := collectTrackerActions(root, out); why != "" {
+				c.Skip(name, why)
+			}
+			continue
+		}
 		if !domain.ValidOutputName(name) {
 			c.Skip(name, domain.SkipName)
 			continue

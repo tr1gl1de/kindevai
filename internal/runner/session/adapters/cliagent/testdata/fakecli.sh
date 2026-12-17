@@ -27,6 +27,9 @@ stderr)
 outputs)
 	printf 'report' > "$KINDEV_OUTPUTS/report.md"
 	ln -s /etc/passwd "$KINDEV_OUTPUTS/passwd"
+	if [ -n "${KINDEV_TRACKER_ACTIONS:-}" ]; then
+		printf '{"version":1,"actions":[]}' > "$KINDEV_TRACKER_ACTIONS"
+	fi
 	;;
 esac
 exit "${FAKE_EXIT:-0}"

@@ -658,6 +658,11 @@ ai-runner fingerprint                                    # compare with the runn
   directories as deterministic zips (≤ 10,000 entries, depth ≤ 32); symlinks, hardlinks, devices, FIFOs and sockets
   are skipped with a reason, never followed. The runner uploads the result (retried while the attempt is current,
   resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
+  Tracker actions (KIN-478): the agent has no tracker token; to have an issue closed, moved or commented it writes
+  `$KINDEV_TRACKER_ACTIONS` = `<outbox>/.tracker-actions.json` (format in its prompt, KB KIN-A-29). It is never an
+  artifact: only a regular single-link file ≤ 16 KiB is collected, re-read without following links, checked against
+  the Control Plane's bounds (strict JSON, version 1, ≤ 10 actions) and sent with a completed attempt's report; any
+  other file is ignored with a `[tracker actions] ignored: <reason>` line in the attempt's output.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is

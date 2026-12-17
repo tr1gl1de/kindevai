@@ -6,7 +6,7 @@ import type { TaskAutonomy, TaskDetail } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 
-const dev = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
+const dev = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", level: "custom", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
 const detail = {
   task: { id: "t1", projectId: "p1", title: "Add login", state: "VERIFYING", planRevision: 1, createdAt: "2026-12-12T10:00:00Z",
     updatedAt: "2026-12-12T10:00:00Z" },

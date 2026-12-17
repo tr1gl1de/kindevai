@@ -148,3 +148,26 @@ func TestTheTakenRecommendationIsStored(t *testing.T) {
 		t.Fatalf("other step %d %v", n, err)
 	}
 }
+
+// KIN-518: a second open request of the same step (another fence) is not stored and is no error: the completion that
+// offered it goes on instead of failing.
+func TestCreateDecisionSecondOpenOfAStepIsNotStored(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	task, _ := running(t, svc)
+	req := domain.DecisionRequest{Kind: domain.DecisionChoice, Question: "Q?",
+		Options: []domain.DecisionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}
+	mk := func(id string, fence int64) domain.Decision {
+		return domain.NewDecision(id, domain.DecisionRef{TaskID: task.ID, ProjectID: task.ProjectID, ExecutionID: "planner_r1",
+			StepID: "planner_r1", StepKey: "planner", Fence: fence, RunnerID: "r1"}, req, fixed(), time.Hour)
+	}
+	ctx := t.Context()
+	if created, err := repo.CreateDecision(ctx, mk("d1", 1)); err != nil || !created {
+		t.Fatalf("first: %v %v", created, err)
+	}
+	if created, err := repo.CreateDecision(ctx, mk("d2", 2)); err != nil || created {
+		t.Fatalf("second open: %v %v", created, err)
+	}
+}

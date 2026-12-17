@@ -14,6 +14,9 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.member_starts_off");
     case "not_your_task":
       return t("errors.not_your_task");
+    case "hourly_message_limit": // KIN-518: an answer to the planner's options is a message of the plan discussion
+    case "message_too_long":
+      return t(`errors.${e.code}`);
     case "daily_start_limit":
       return t("errors.daily_start_limit");
     case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks

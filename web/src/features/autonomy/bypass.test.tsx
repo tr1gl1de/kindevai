@@ -7,7 +7,7 @@ import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
 // KIN-479: full autonomy, the AI CLI's permission bypass inside the verified strict-egress sandbox.
-const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, preset: "ask", setBy: "", setAt: null };
+const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, preset: "ask", level: "review", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const base: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: null, inForce: ask }], pause: null,
   exposures: [{ code: "public_repository", repositories: ["acme/web"] }], canEdit: true };
@@ -25,7 +25,7 @@ function setup(a: ProjectAutonomy) {
       puts.push(b);
       if (!confirmed)
         return HttpResponse.json({ error: "step_up_required", message: "x", scope: "autonomy:p1", methods: ["password"] }, { status: 403 });
-      return json({ ...a, project: { ...a.project, ...b.project, preset: "ask" } });
+      return json({ ...a, project: { ...a.project, ...b.project, preset: "ask", level: "review" } });
     }),
     http.post("/api/auth/step-up", () => {
       confirmed = true;
@@ -40,7 +40,7 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     const puts = setup(base);
     const user = userEvent.setup();
     const { container } = await renderApp("/projects/p1/autonomy");
-    const now = await screen.findByRole("region", { name: "Ask me at every step" });
+    const now = await screen.findByRole("region", { name: "With review" });
     expect(now).not.toHaveTextContent(/permission prompts/);
     await user.click(screen.getByRole("button", { name: "Change" }));
     const form = await screen.findByRole("dialog");
@@ -88,9 +88,9 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
   it("shows that it is on, and reads naturally in Russian", async () => {
     setup({ ...base, project: { ...ask, bypassPermissions: true, setBy: "owner", setAt: "2026-12-17T10:00:00Z" } });
     await renderApp("/projects/p1/autonomy", "ru");
-    const now = await screen.findByRole("region", { name: "Спрашивать меня на каждом шаге" });
+    const now = await screen.findByRole("region", { name: "С ревью" });
     expect(within(now).getByRole("list", { name: "Не спрашивая вас, агент" })).toHaveTextContent(/без запросов разрешений/);
   });
 });
 
-const pickOff = { start: false, merge: false, requireCi: false, releasePr: false, autoDecide: false };
+const pickOff = { start: true, merge: false, requireCi: false, releasePr: false, autoDecide: false };

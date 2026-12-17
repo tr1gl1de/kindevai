@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -390,6 +391,10 @@ func TestRedCIStartsAFixRoundInTheSameExecution(t *testing.T) {
 	if k := e.audit.kinds(); !slices.Contains(k, KindCIFailed) || !slices.Contains(k, KindCIFixStarted) {
 		t.Fatalf("audit %v", k)
 	}
+	// KIN-343: the first fix round is recorded as round 1.
+	if d := e.audit.last(KindCIFixStarted).Details; d["round"] != "1" {
+		t.Fatalf("fix started details %v", d)
+	}
 	fixed := domain.WorkChanges{BaseSHA: "b0", HeadSHA: "h2", Files: []string{"src/a.go"}, Total: 1}
 	runAssigned(t, e.schedEnv, task.ID, "only", "r1", `{"summary":"fixed"}`, nil, fixed)
 	e.schedule(t)
@@ -427,6 +432,9 @@ func TestExhaustedCIFixBudgetBlocksTheTask(t *testing.T) {
 	e.ci.set("h1", CIStatus{State: domain.CIFailed, Detail: "lint (failure)"})
 	for i := range domain.MaxCIFixRounds {
 		e.ciEvent(t, a, "red"+string(rune('a'+i)))
+		if d := e.audit.last(KindCIFixStarted).Details; d["round"] != strconv.Itoa(i+1) {
+			t.Fatalf("round %d recorded as %v", i+1, d)
+		}
 		for _, answer := range []string{`{"summary":"again"}`, approve} {
 			e.schedule(t)
 			e.disp.takeAssigned()

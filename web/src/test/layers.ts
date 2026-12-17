@@ -55,6 +55,7 @@ export const LAYERS = {
     "StatTile",
     "Tabs",
     "TechnicalDetails",
+    "ToolCalls", // KIN-497: an agent turn's tool calls, ActivityFold rows
     "Toolbar",
     "Wizard",
     "feedback",

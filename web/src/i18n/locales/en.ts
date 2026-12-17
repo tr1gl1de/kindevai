@@ -6072,6 +6072,16 @@ export const en = {
     inProgress: "in progress",
     output: "Output",
     step: { running: "In progress", done: "Done", failed: "Failed" },
+    tools: {
+      list: "Tool calls",
+      input: "Input",
+      noOutput: "No output",
+      earlier: "Earlier tool calls are not shown.",
+      used_one: "Used {{count}} tool",
+      used_few: "Used {{count}} tools",
+      used_many: "Used {{count}} tools",
+      used_other: "Used {{count}} tools",
+    },
   },
   decisionCard: {
     recommended: "Recommended",

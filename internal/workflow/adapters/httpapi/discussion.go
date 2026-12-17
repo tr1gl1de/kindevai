@@ -40,6 +40,8 @@ type MessageView struct {
 	Attachments []AttachmentView `json:"attachments,omitempty"`
 	// Artifacts are the files an answer's turn returned (KIN-131).
 	Artifacts []ArtifactView `json:"artifacts,omitempty"`
+	// Tools are the tool calls of the turn that wrote an answer (KIN-497; the newest answers only).
+	Tools *ToolCallsView `json:"tools,omitempty"`
 }
 
 // LimitsView is the discussion limits.
@@ -164,6 +166,9 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 		}
 		if list := th.Artifacts[m.ID]; len(list) > 0 {
 			v.Artifacts = artifactViews(list)
+		}
+		if c, ok := th.Tools[m.ID]; ok {
+			v.Tools = toolCallsPtr(&c)
 		}
 		out.Messages = append(out.Messages, v)
 	}

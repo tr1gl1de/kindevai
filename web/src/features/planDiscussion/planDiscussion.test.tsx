@@ -135,6 +135,20 @@ describe("plan discussion on the task page", () => {
     await expectAccessible(container);
   });
 
+  it("shows the tool calls of the turn that wrote an answer, folded, their output as text (KIN-497)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ messages: [msg({ id: "m9", role: "assistant", author: "planner/claude", agent: "claude", text: "Read it.",
+      tools: { calls: [{ tool: "Read", summary: "internal/login/api.go", input: '{"file_path":"internal/login/api.go"}',
+        output: "<script>alert(1)</script>", status: "done", at: "2026-11-24T10:02:00Z", durationMs: 800 }] } })] }));
+    const { container } = await renderApp("/tasks/t1");
+    const log = await screen.findByRole("log", { name: "Task activity" });
+    const row = await within(log).findByRole("button", { name: /Read.*Done.*internal\/login\/api\.go/ });
+    await userEvent.setup().click(row);
+    expect(within(log).getByLabelText("Output").textContent).toBe("<script>alert(1)</script>");
+    expect(log.querySelector("script")).toBeNull();
+    await expectAccessible(container);
+  });
+
   it("renders AI text safely (KIN-406): HTML stays text, unsafe links are never turned into elements (XSS)", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> [click](javascript:alert(3)) <a href="https://evil">x</a>';

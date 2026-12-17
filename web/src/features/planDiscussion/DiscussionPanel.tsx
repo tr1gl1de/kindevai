@@ -9,6 +9,7 @@ import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
 import { MessageActions } from "../../ui/MessageActions";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
+import { ToolCallList } from "../../ui/ToolCalls";
 import { Spinner } from "../../ui/Spinner";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -18,6 +19,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
 import { newRequestKey } from "../request/requestKey";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
+import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { revisionPath } from "../tasks/api";
 import { isOpen, limitHit, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
@@ -162,7 +164,12 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
       authorName: t("planDiscussion.authorAI"),
       text: "",
       streaming: true,
-      activity: th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />,
+      activity: th.running && (
+        <>
+          <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />
+          <AttemptToolCalls taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} live />
+        </>
+      ),
     });
   }
   return (
@@ -216,6 +223,7 @@ function chatMessage(t: TFunction, m: DiscussionMessage, o: {
       authorName: author,
       text: m.text,
       meta: <MessageMeta author={author} m={m} />,
+      activity: m.tools && <ToolCallList tools={m.tools} />,
       body: o.plain ? <p className="discussion-text">{words}</p> : <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />,
       under: files,
       actions: m.text ? <MessageActions text={m.text} /> : undefined,
@@ -358,7 +366,10 @@ export function MessageItem({ level, m, mine, taskId, retryable, currentRevision
       {plain ? (
         m.text && <p className="discussion-text">{plainText(m.text, t("planDiscussion.codeLeftOut"))}</p>
       ) : m.role === "assistant" ? (
-        <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />
+        <>
+          <ToolCallList tools={m.tools} />
+          <Markdown text={m.text} fold={{ json: t("planDiscussion.planJson") }} />
+        </>
       ) : (
         m.text && <p className="discussion-text">{m.text}</p>
       )}

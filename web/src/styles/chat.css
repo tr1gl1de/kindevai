@@ -406,3 +406,26 @@
   outline: 2px solid var(--focus);
   outline-offset: var(--hairline);
 }
+
+/* An agent turn's tool calls (KIN-497): the trail of what it ran, read like a run log — the tool's name in the text face,
+   what it worked on (a command, a path) in the code face, so a row reads as the command it was. Rows sit flush (a .plain-list); the trail hangs on the fold's rail. Colours from tokens only. */
+.tool-call-group {
+  min-width: 0;
+  margin-block-end: var(--space-8);
+}
+.tool-calls {
+  min-width: 0;
+}
+/* The code face runs wider than the text face: one step down keeps the row's two faces at one optical size. */
+.tool-call-group .activity-fold-summary {
+  font-family: var(--font-mono);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tool-call-group .folded-output + .folded-output {
+  margin-top: var(--space-8);
+}
+.tool-calls-earlier,
+.tool-call-empty {
+  margin: var(--space-4) 0;
+}

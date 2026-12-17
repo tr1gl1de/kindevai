@@ -818,7 +818,7 @@ func redactBody(kind string, body json.RawMessage) json.RawMessage {
 		red := a
 		red.Text, red.Input, red.Message = redact.Lines(a.Text), redact.Text(a.Input), redact.Text(a.Message)
 		red.Session, red.Model, red.Version = redact.Text(a.Session), redact.Text(a.Model), redact.Text(a.Version)
-		red.Tool, red.Cause = redact.Text(a.Tool), redact.Text(a.Cause)
+		red.Tool, red.Cause, red.ID = redact.Text(a.Tool), redact.Text(a.Cause), redact.Text(a.ID)
 		if red == a {
 			return body
 		}

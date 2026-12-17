@@ -119,7 +119,9 @@ func (x *Executor) returnOutputs(r *run) bool {
 		save(res)
 	}
 	r.outputs = &res
-	x.readTrackerActions(r, dir)
+	if res.Lost == "" { // KIN-478: only from an outbox that was collected and returned
+		x.readTrackerActions(r, dir)
+	}
 	if line := outputsLine(res); line != "" {
 		if _, err := io.WriteString(x.guard(r.stream.Output("stderr")), r.mask(line)+"\n"); err != nil {
 			x.logger().Warn("sending the outputs summary", "step", k.step, "err", err)
@@ -140,7 +142,7 @@ func (x *Executor) readTrackerActions(r *run, dir string) {
 	var out json.RawMessage
 	if why == "" {
 		if out, why = domain.CheckTrackerActions(raw); why == "" {
-			out, why = domain.CheckTrackerActions([]byte(r.mask(string(out))))
+			out, why = domain.MaskTrackerActions(out, r.mask)
 		}
 	}
 	if why == "" {

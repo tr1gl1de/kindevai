@@ -15,9 +15,13 @@ const trackerFile = `{"version":1, "actions":[{"kind":"comment","issue":"KIN-7",
 // could not read it) and returns the end's kind and body and the attempt's output.
 func trackerAttempt(t *testing.T, raw, why string, mutate func(*fakeAgents)) (string, string, string, *fakeOutputs, *fakeAgents) {
 	t.Helper()
+	return trackerAttemptWith(t, &fakeOutputs{trackerW: why}, raw, mutate)
+}
+
+func trackerAttemptWith(t *testing.T, out *fakeOutputs, raw string, mutate func(*fakeAgents)) (string, string, string, *fakeOutputs, *fakeAgents) {
+	t.Helper()
 	x, l, _, ev, ag := newCLIExecutor()
-	x.KnownSecrets = func() []string { return []string{"hunter2-proxy-pass"} }
-	out := &fakeOutputs{trackerW: why}
+	x.KnownSecrets = func() []string { return []string{"hunter2-proxy-pass", `p<a>&"s\w`} }
 	if raw != "" {
 		out.tracker = []byte(raw)
 	}
@@ -75,7 +79,8 @@ func TestTrackerActionsReachTheCompletedReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(done.Agent.TrackerActions)
-	if !strings.HasPrefix(got, `{"version":1,"actions":[{"kind":"comment","issue":"KIN-7","text":"done with `) ||
+	if !strings.HasPrefix(got, `{"actions":[{"issue":"KIN-7","kind":"comment","text":"done with `) ||
+		!strings.HasSuffix(got, `"}],"version":1}`) ||
 		strings.Contains(body, "hunter2-proxy-pass") || !json.Valid(done.Agent.TrackerActions) {
 		t.Fatalf("tracker actions %s", got)
 	}
@@ -174,5 +179,46 @@ func TestFitResultDropsTrackerActionsLast(t *testing.T) {
 	rep = &protocol.AgentReport{Result: "answer", TrackerActions: keep}
 	if fitResult(rep); rep.Result != "answer" || string(rep.TrackerActions) != trackerFile {
 		t.Fatalf("cut a report that fits: %+v", rep)
+	}
+}
+
+// KIN-478 review: secrets are masked in the decoded string values, so neither JSON escapes hide one nor masking breaks
+// the file: prose the redaction rules touch still goes out as a valid file with its structure.
+func TestTrackerActionsAreMaskedValueByValue(t *testing.T) {
+	t.Parallel()
+	raw := `{"version":1,"actions":[` +
+		`{"kind":"comment","issue":"KIN-7","text":"Fixed Bearer token parsing"},` +
+		`{"kind":"comment","issue":"KIN-7","text":"rotated the password: done"},` +
+		`{"kind":"comment","issue":"KIN-7","text":"leaked \u0068unter2-proxy-pass here"},` +
+		`{"kind":"comment","issue":"KIN-7","text":"and p<a>&\"s\\w too"}]}`
+	kind, body, output, _, _ := trackerAttempt(t, raw, "", nil)
+	var done protocol.Completed
+	if err := json.Unmarshal([]byte(body), &done); err != nil || done.Agent == nil || kind != protocol.EventCompleted {
+		t.Fatalf("%s %s %v", kind, body, err)
+	}
+	var got struct {
+		Version int `json:"version"`
+		Actions []struct{ Kind, Issue, Text string }
+	}
+	if err := json.Unmarshal(done.Agent.TrackerActions, &got); err != nil || got.Version != 1 || len(got.Actions) != 4 {
+		t.Fatalf("tracker actions %s (%v); output %q", done.Agent.TrackerActions, err, output)
+	}
+	for i, a := range got.Actions {
+		if a.Kind != "comment" || a.Issue != "KIN-7" || strings.Contains(a.Text, "hunter2") || strings.Contains(a.Text, `p<a>&"s\w`) {
+			t.Errorf("action %d: %+v", i, a)
+		}
+	}
+	if !strings.HasPrefix(got.Actions[0].Text, "Fixed Bearer token") || !strings.HasPrefix(got.Actions[1].Text, "rotated the password") ||
+		!strings.HasPrefix(got.Actions[2].Text, "leaked ") || !strings.HasPrefix(got.Actions[3].Text, "and ") {
+		t.Fatalf("texts %+v", got.Actions)
+	}
+}
+
+// KIN-478 review: files that were not collected (or whose return was lost) are not read for tracker actions either.
+func TestNoTrackerActionsWhenTheOutputsAreLost(t *testing.T) {
+	t.Parallel()
+	kind, body, _, out, _ := trackerAttemptWith(t, &fakeOutputs{lost: "the outbox was not collected"}, trackerFile, nil)
+	if kind != protocol.EventCompleted || strings.Contains(body, "trackerActions") || len(out.read) != 0 {
+		t.Fatalf("%s %s read %v", kind, body, out.read)
 	}
 }

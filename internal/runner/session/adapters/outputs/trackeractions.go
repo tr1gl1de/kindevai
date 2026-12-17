@@ -12,12 +12,19 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
 
+// trackerAbsent: the outbox has no tracker actions file.
+const trackerAbsent = "absent"
+
 // collectTrackerActions copies the outbox's tracker actions file (KIN-478) into the collected directory as
 // domain.CollectedTrackerActions: only a regular file with a single link and at most domain.MaxTrackerActionsBytes,
-// reached from the outbox's descriptor without following a link. It returns why the file is skipped ("" copied).
+// reached from the outbox's descriptor without following a link. It returns why the file is skipped ("" copied,
+// trackerAbsent none).
 func collectTrackerActions(root, out *os.File) string {
 	st, err := lstatAt(root, domain.TrackerActionsFile)
-	if err != nil {
+	switch {
+	case errors.Is(err, unix.ENOENT):
+		return trackerAbsent
+	case err != nil:
 		return domain.SkipUnreadable
 	}
 	if why := trackerFileProblem(st); why != "" {

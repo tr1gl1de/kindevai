@@ -112,3 +112,22 @@ func TestTrackerActionsPrompt(t *testing.T) {
 		}
 	}
 }
+
+// KIN-478 review: masking works on the decoded strings (keys and values), keeps the structure and numbers, and the
+// result is checked again (a mask that grows the file past the bound refuses it).
+func TestMaskTrackerActions(t *testing.T) {
+	t.Parallel()
+	in := []byte(`{"version":1,"actions":[{"kind":"comment","issue":"KIN-7","text":"x \u0073ecret <y>"}]}`)
+	up := func(s string) string { return strings.ReplaceAll(s, "secret", "***") }
+	out, why := MaskTrackerActions(in, up)
+	if why != "" || string(out) != `{"actions":[{"issue":"KIN-7","kind":"comment","text":"x *** \u003cy\u003e"}],"version":1}` {
+		t.Fatalf("%s (%s)", out, why)
+	}
+	grow := func(s string) string { return s + strings.Repeat("z", MaxTrackerActionsBytes) }
+	if out, why := MaskTrackerActions(in, grow); out != nil || why != TrackerTooLarge {
+		t.Fatalf("grown: %d bytes (%s)", len(out), why)
+	}
+	if out, why := MaskTrackerActions([]byte("{"), up); out != nil || why != TrackerMalformed {
+		t.Fatalf("malformed: %s (%s)", out, why)
+	}
+}

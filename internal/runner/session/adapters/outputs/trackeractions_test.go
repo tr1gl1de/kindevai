@@ -118,3 +118,20 @@ func TestReadTrackerActionsDistrustsTheCollectedDir(t *testing.T) {
 		t.Fatalf("collected dir replaced by a link: %q %q", raw, why)
 	}
 }
+
+// KIN-478 review: an outbox over the entry limit does not hide the tracker actions file (the listing is cut before it
+// is sorted): the file is looked up by its name.
+func TestCollectFindsTheTrackerActionsFileInACrowdedOutbox(t *testing.T) {
+	t.Parallel()
+	src := t.TempDir()
+	for i := range 20 {
+		write(t, filepath.Join(src, "f"+strings.Repeat("x", i)+".md"), "x")
+	}
+	write(t, filepath.Join(src, domain.TrackerActionsFile), actions)
+	lim := domain.DefaultOutputLimits()
+	lim.Entries = 3
+	_, dst := collect(t, src, lim)
+	if raw, why := ReadTrackerActions(dst); why != "" || string(raw) != actions {
+		t.Fatalf("read %q (%s)", raw, why)
+	}
+}

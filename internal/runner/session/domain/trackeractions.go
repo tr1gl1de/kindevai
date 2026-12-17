@@ -104,3 +104,39 @@ func TrackerActionsPrompt(path string) string {
 		"these rules is ignored as a whole. The platform checks every action and may refuse it; write the file only "+
 		"for actions you mean.\n", TrackerActionsEnv, path, MaxTrackerActions, MaxTrackerActionsBytes>>10, MaxTrackerText>>10)
 }
+
+// MaskTrackerActions applies mask to every string of a checked file (object keys and values, decoded, so a secret
+// written with JSON escapes is masked too, and masking cannot break the JSON around it), re-encodes it and checks it
+// again (a mask may change its size).
+func MaskTrackerActions(raw []byte, mask func(string) string) (json.RawMessage, string) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, TrackerMalformed
+	}
+	b, err := json.Marshal(maskStrings(v, mask))
+	if err != nil {
+		return nil, TrackerMalformed
+	}
+	return CheckTrackerActions(b)
+}
+
+func maskStrings(v any, mask func(string) string) any {
+	switch t := v.(type) {
+	case string:
+		return mask(t)
+	case []any:
+		for i, e := range t {
+			t[i] = maskStrings(e, mask)
+		}
+		return t
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			out[mask(k)] = maskStrings(e, mask)
+		}
+		return out
+	}
+	return v
+}

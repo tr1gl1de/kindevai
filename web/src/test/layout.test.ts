@@ -277,6 +277,22 @@ describe("motion", () => {
     expect(all.some((r) => /\.card \.card(,|$)/.test(r.selector))).toBe(false);
   });
 
+  it("turns a list of cards into rows only on opt-in, behind the compact gate (KIN-466)", () => {
+    const rowRules = all.filter((r) => r.selector.includes("card-rows"));
+    expect(rowRules.length).toBeGreaterThan(0);
+    for (const r of rowRules) {
+      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
+    }
+    // A tone keeps its surface: no rule that repaints or reframes a row may reach a .warn card.
+    const repaint = rowRules.filter((r) => !r.selector.endsWith(":focus-visible") && ["background", "border-width", "border", "border-radius", "padding", "box-shadow"].some((k) => r.decls[k] !== undefined));
+    expect(repaint.length).toBeGreaterThan(0);
+    expect(repaint.every((r) => r.selector.includes(":not(.warn)"))).toBe(true);
+    expect(rowRules.some((r) => r.selector.endsWith(".card.warn") && r.decls["margin-block"] === "var(--stack-gap)")).toBe(true);
+    expect(rowRules.some((r) => r.selector.endsWith(".card:focus-visible") && r.decls["outline-offset"] === "-3px")).toBe(true);
+    expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
+  });
+
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
     expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);

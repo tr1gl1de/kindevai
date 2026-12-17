@@ -566,7 +566,6 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	wirePublishing(s.wf, inst, s.msg, integ.GitHub)
 	wireCI(s.wf, apv.Gate, s.msg, integ.GitHub)
 	// KIN-425: the implementers' reports of the agent settings fill the AI agents tab.
-	wireAgentSettings(inst, audit, s.wf, &runnersapp.Channel{}, nil, logger).Service.Now = clk.Now
 	s.wf.Now, s.wf.NewID = clk.Now, ids.Next
 	s.wf.Runners, s.wf.Agents, s.wf.Dispatcher = s.pool, demoRouter{}, s.disp
 	s.wf.PullRequests, s.wf.CI = s.gh, s.gh
@@ -1170,8 +1169,7 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 			return err
 		}
 		rep = protocol.AgentReport{Session: "impl-" + demoSHA(st.ID, fmt.Sprint(n))[:12], Model: "claude-sonnet-4-5",
-			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0), Rules: demoRuleFiles(),
-			Settings: demoAgentSettings()}
+			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0), Rules: demoRuleFiles()}
 	}
 	s.clk.Add(work)
 	if rep.Result != "" {
@@ -1350,19 +1348,6 @@ func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 func demoRuleSHA(name string) string {
 	sum := sha256.Sum256([]byte("rules\x00" + name))
 	return hex.EncodeToString(sum[:])
-}
-
-// demoAgentSettings is what a demo implementer's runner made of the agent settings (KIN-425): the repository narrows
-// and asks to allow two lines the runner's own settings do not grant.
-func demoAgentSettings() *protocol.AgentSettings {
-	off := false
-	return &protocol.AgentSettings{
-		RepoFiles: []protocol.SettingsFile{{Path: ".claude/settings.json", SHA256: demoRuleSHA("settings")}},
-		Repo: protocol.SettingsLayer{Allow: []string{"Bash(go test:*)", "Bash(make lint)", "WebFetch(domain:pkg.go.dev)"},
-			Deny: []string{"Bash(rm -rf:*)", "Read(./secrets/**)"}, Ask: []string{"Bash(git push:*)"}, CodexNetwork: &off},
-		Machine: protocol.SettingsLayer{Allow: []string{"Bash(go test:*)", "Read"}, Deny: []string{"Bash(sudo:*)"}},
-		Dropped: []string{"Bash(make lint)", "WebFetch(domain:pkg.go.dev)"}, Mode: "safe",
-	}
 }
 
 // demoRuleFiles are the rule files a demo implementer's CLI loaded (KIN-437): the repository's and the runner's.

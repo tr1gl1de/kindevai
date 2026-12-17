@@ -3323,35 +3323,6 @@ export interface TaskChatLive {
   tools?: ToolCalls;
 }
 
-/** One layer of agent settings (KIN-425): Claude's permission lines, Codex's sandbox and network. */
-export interface AgentSettingsLayer {
-  allow: string[];
-  deny: string[];
-  ask: string[];
-  codexSandbox?: string;
-  codexNetwork?: boolean;
-}
-
-/** GET /api/projects/{id}/agent-settings (KIN-425): the effective agent settings per repository and runner. */
-export interface EffectiveAgentSettings {
-  canApprove: boolean;
-  repositories: {
-    repository: string;
-    files: { path: string; sha256: string }[];
-    /** The repository's own lines (untrusted text): deny and ask narrow, allow lines need the machine or an approval. */
-    repo: AgentSettingsLayer;
-    /** Allow lines a runner dropped (or an approval kept) for the file's current content. */
-    /** Masked for a secret (secret): shown, cannot be approved. */
-    dropped: { line: string; approved: boolean; secret: boolean; runners: { id: string; name: string }[] }[];
-    approval: { path: string; sha256: string; allow: string[]; by: string; at: string; stale: boolean } | null;
-    more: number;
-    /** The permission mode of the newest run: approvals apply only in "safe" ("" unknown). */
-    mode: string;
-    seenAt: string;
-  }[];
-  runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];
-}
-
 /** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
 export interface AgentDecisionOption {
   id: string;

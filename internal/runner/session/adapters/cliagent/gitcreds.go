@@ -3,6 +3,7 @@
 package cliagent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,14 +27,18 @@ import (
 //     (--agent-git-allow); otherwise git asks no helper of the operator's and sends no credentials. useHttpPath gives
 //     the helper the path to match;
 //   - an ssh command that runs the operator's ssh (GIT_SSH_COMMAND, GIT_SSH or ssh) only for a repository under the
-//     scope (ssh.variant=ssh, so git passes OpenSSH arguments) and refuses every other one;
+//     scope (ssh.variant=ssh, so git passes OpenSSH arguments) and refuses every other one; GIT_SSH_COMMAND names it
+//     too (it beats core.sshCommand, and npm sets its own only when the variable is unset);
+//   - KINDEV_GIT_HOME, an empty directory the pinned git makes the HOME of a tool's git, so curl reads no ~/.netrc of
+//     the operator's (the helper and ssh restore the operator's HOME for the operator's own programs);
 //   - the same credential and ssh keys once more as configuration on the command line (GIT_CONFIG_COUNT), which beats
 //     a repository's own configuration: an agent-made repository cannot add a helper (store, reading the operator's
 //     ~/.git-credentials) or an ssh command of its own. The operator's GIT_SSH*, GIT_CONFIG_PARAMETERS are dropped.
 //
 // The agent's own read-only git keeps the full isolation of the pinned git (no global configuration, no transport).
 // What stays outside: a program the operator allows runs code of its own (an install script) that may read the
-// operator's files directly, and a tool's own `git -c` beats the scope; the operator's --agent-git-credentials
+// operator's files directly, a tool's own `git -c` beats the scope, and a git run by absolute path (not the pinned
+// one) still reads ~/.netrc; a --git-base-url no prefix can express scopes only the allowlist; the operator's --agent-git-credentials
 // operator restores KIN-494 (their global configuration as it is).
 
 // GitScopeDir is the directory of the scope's configuration and helpers in the attempt's state directory.
@@ -54,28 +59,59 @@ type GitCredentials struct {
 	Allow []string
 }
 
-// Check validates the operator's settings.
-func (c GitCredentials) Check() error {
-	if _, err := c.prefixes(nil); err != nil {
-		return err
+// Check validates the operator's settings and canonicalises Allow (what a log may show: never the raw input). The
+// opt-out checks nothing. A git host no prefix can express (file://, an IPv6 address, percent-encoding) is no error: the
+// project's repositories then get no credentials, only the allowlist does, and warning says so.
+func (c *GitCredentials) Check() (warning string, err error) {
+	if c.Operator {
+		return "", nil
 	}
-	return nil
+	allow := make([]string, 0, len(c.Allow))
+	for _, a := range c.Allow {
+		p, err := domain.GitCredentialPrefix(a)
+		if err != nil {
+			return "", fmt.Errorf("an allowed git URL prefix: %w", ErrBadGitPrefix)
+		}
+		allow = append(allow, p)
+	}
+	c.Allow = allow
+	if _, ok := c.base(); !ok {
+		return "the git base URL is no https or http URL the credential scope can express: the project's repositories " +
+			"get no git credentials of yours (only --agent-git-allow does)", nil
+	}
+	return "", nil
+}
+
+// ErrBadGitPrefix: an allowlist entry that is no URL prefix the scope can hold (the entry itself is never named: it
+// could hold a credential).
+var ErrBadGitPrefix = errors.New("not an https, http or ssh URL prefix without credentials, query or percent-encoding")
+
+// base is the git host of the project's repositories; false when no prefix can express it.
+func (c GitCredentials) base() (string, bool) {
+	b := c.BaseURL
+	if b == "" {
+		b = DefaultGitBaseURL
+	}
+	p, err := domain.GitCredentialPrefix(b)
+	if err != nil || strings.HasPrefix(p, "ssh://") {
+		return "", false
+	}
+	return b, true
 }
 
 // prefixes are the scope of a run of the project's repositories repos.
 func (c GitCredentials) prefixes(repos []string) ([]string, error) {
-	base := c.BaseURL
-	if base == "" {
-		base = DefaultGitBaseURL
-	}
-	out, err := domain.GitRepositoryPrefixes(base, repos)
-	if err != nil {
-		return nil, err
+	var out []string
+	if b, ok := c.base(); ok {
+		var err error
+		if out, err = domain.GitRepositoryPrefixes(b, repos); err != nil {
+			return nil, err
+		}
 	}
 	for _, a := range c.Allow {
 		p, err := domain.GitCredentialPrefix(a)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w", ErrBadGitPrefix)
 		}
 		out = append(out, p)
 	}
@@ -133,7 +169,7 @@ erase) sub=reject ;;
 esac
 cd / || exit 0
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
-unset SSH_ASKPASS
+unset SSH_ASKPASS KINDEV_GIT_HOME
 %[2]s
 GIT_TERMINAL_PROMPT=0
 KINDEV_GIT_SCOPE_INNER=1
@@ -204,7 +240,7 @@ var scopedEnvVars = []string{"HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GI
 // droppedGitVars are the operator's git variables the programs of a scoped run do not get: what would name another
 // ssh or configuration beside the scope's (the global configuration and GIT_CONFIG_COUNT are replaced).
 var droppedGitVars = []string{"GIT_SSH", "GIT_SSH_COMMAND", "GIT_SSH_VARIANT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL",
-	"GIT_CONFIG_COUNT"}
+	"GIT_CONFIG_COUNT", "KINDEV_GIT_HOME"}
 
 // scopeGitCredentials writes the scope of a run of the project's repositories repos into dir/GitScopeDir (dir holds
 // the pinned git) and returns env with it.
@@ -236,12 +272,16 @@ func scopeGitCredentials(dir string, c GitCredentials, repos []string, env []str
 		return nil, fmt.Errorf("scoping git credentials: %w", err)
 	}
 	inner := "exec ssh \"$@\""
+	home := "unset HOME"
+	if v, ok := envLookup(env, "HOME"); ok {
+		home = "HOME=" + shellQuote(v) + "; export HOME"
+	}
 	if v, ok := envLookup(env, "GIT_SSH_COMMAND"); ok && v != "" { // as git runs it
 		inner = "exec /bin/sh -c " + shellQuote(v+` "$@"`) + " " + shellQuote(v) + ` "$@"`
 	} else if v, ok := envLookup(env, "GIT_SSH"); ok && v != "" {
 		inner = "exec " + shellQuote(v) + ` "$@"`
 	}
-	if err := writeFileAtomic(ssh, []byte(fmt.Sprintf(gitSSHScript, allowed, inner)), 0o700); err != nil {
+	if err := writeFileAtomic(ssh, []byte(fmt.Sprintf(gitSSHScript, allowed, "unset KINDEV_GIT_HOME\n"+home+"\n"+inner)), 0o700); err != nil {
 		return nil, fmt.Errorf("scoping git credentials: %w", err)
 	}
 	pairs := [][2]string{
@@ -276,7 +316,13 @@ func scopeGitCredentials(dir string, c GitCredentials, repos []string, env []str
 			out = append(out, kv)
 		}
 	}
-	out = append(out, "GIT_CONFIG_GLOBAL="+config)
+	gitHome := filepath.Join(scope, "home") // the HOME of a tool's git (the pinned git sets it): no ~/.netrc of the operator's
+	if err := os.Mkdir(gitHome, 0o700); err != nil {
+		return nil, fmt.Errorf("scoping git credentials: %w", err)
+	}
+	// GIT_SSH_COMMAND too: it beats core.sshCommand, and a tool may set its own only when it is unset (npm does).
+	out = append(out, "GIT_CONFIG_GLOBAL="+config, "GIT_SSH_COMMAND="+shellQuote(ssh), "GIT_SSH_VARIANT=ssh",
+		"KINDEV_GIT_HOME="+gitHome)
 	return append(out, gitConfigEnv(append(append([][2]string{}, safeGitConfig...), pairs...))...), nil
 }
 

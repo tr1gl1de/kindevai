@@ -82,7 +82,7 @@ func GitCredentialPrefix(s string) (string, error) {
 	}
 	for _, seg := range strings.Split(p, "/") {
 		seg = strings.TrimSuffix(seg, ".git")
-		if seg == "" || seg == "." || seg == ".." {
+		if seg == "" || seg == "." || seg == ".." || strings.ContainsAny(seg, "@:") { // tok:secret@host:path
 			return "", bad
 		}
 		out += seg + "/"

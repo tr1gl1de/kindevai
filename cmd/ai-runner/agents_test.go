@@ -149,19 +149,30 @@ func TestAdvertiseMergesItsSources(t *testing.T) {
 // prefix that could carry a credential or another mode stops the runner from starting.
 func TestAgentGitCredentialsSettings(t *testing.T) {
 	t.Parallel()
-	c, err := agentGitCredentials("", "https://git.corp.example/, git@github.com:acme-partner/", "https://github.com")
-	if err != nil || c.Operator || c.BaseURL != "https://github.com" ||
-		strings.Join(c.Allow, " ") != "https://git.corp.example/ git@github.com:acme-partner/" {
-		t.Errorf("default: %+v %v", c, err)
+	c, warn, err := agentGitCredentials("", "https://Git.corp.example/, git@github.com:acme-partner/x.git", "https://github.com")
+	if err != nil || warn != "" || c.Operator || c.BaseURL != "https://github.com" || // canonical: what the log shows
+		strings.Join(c.Allow, " ") != "https://git.corp.example/ ssh://github.com/acme-partner/x/" {
+		t.Errorf("default: %+v %q %v", c, warn, err)
 	}
-	if c, err := agentGitCredentials("scoped", "", "https://github.com"); err != nil || c.Operator {
+	// Review: a base no prefix can express (scripts/measure-cp.sh runs with file://) starts the runner; scoped, the
+	// project's repositories then get no credentials (only the allowlist) and the runner warns; the opt-out checks nothing.
+	for _, base := range []string{"file:///srv/git", "http://[::1]:8080", "https://h.example/a%20b"} {
+		c, warn, err := agentGitCredentials("", "https://git.corp.example/", base)
+		if err != nil || warn == "" || c.Operator {
+			t.Errorf("scoped, base %q: %+v %q %v", base, c, warn, err)
+		}
+		if c, warn, err := agentGitCredentials("operator", "not a prefix", base); err != nil || warn != "" || !c.Operator {
+			t.Errorf("operator, base %q: %+v %q %v", base, c, warn, err)
+		}
+	}
+	if c, _, err := agentGitCredentials("scoped", "", "https://github.com"); err != nil || c.Operator {
 		t.Errorf("scoped: %+v %v", c, err)
 	}
-	if c, err := agentGitCredentials("operator", "", "https://github.com"); err != nil || !c.Operator {
+	if c, _, err := agentGitCredentials("operator", "", "https://github.com"); err != nil || !c.Operator {
 		t.Errorf("operator: %+v %v", c, err)
 	}
-	for _, bad := range [][2]string{{"all", ""}, {"", "https://user:pw@github.com/acme"}, {"", "github.com"}} {
-		if _, err := agentGitCredentials(bad[0], bad[1], "https://github.com"); err == nil {
+	for _, bad := range [][2]string{{"all", ""}, {"", "https://user:pw@github.com/acme"}, {"", "github.com"}, {"", "tok:secret@host:path"}} {
+		if _, _, err := agentGitCredentials(bad[0], bad[1], "https://github.com"); err == nil {
 			t.Errorf("%q: accepted", bad)
 		}
 	}

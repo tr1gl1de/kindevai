@@ -64,6 +64,8 @@ case $sub in
 %[5]s) # the read-only git of safe mode: isolated wherever it runs (KIN-494, gitreadonly.go)
 	unset GIT_PAGER GIT_EXTERNAL_DIFF GIT_CONFIG_PARAMETERS
 	export %[6]s ;;
+*) # a tool's git with the scoped credentials (KIN-495, gitcreds.go): a HOME without the operator's ~/.netrc
+	if [ -n "${KINDEV_GIT_HOME-}" ]; then HOME=$KINDEV_GIT_HOME; export HOME; fi ;;
 esac
 if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec "$g" "$@"; fi
 skip=

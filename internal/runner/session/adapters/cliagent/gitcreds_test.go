@@ -87,6 +87,7 @@ func newCredsFixture(t *testing.T, creds GitCredentials, p domain.Permissions, a
 	putFile(t, f.home, ".gitconfig", "[credential]\n\thelper = store\n[http]\n\textraHeader = X-Op: secret\n"+
 		"[url \""+srv.URL+"/evil/\"]\n\tinsteadOf = https://rewritten.example/\n")
 	putFile(t, f.home, ".git-credentials", strings.Replace(srv.URL, "http://", "http://op:s3cret@", 1)+"\n")
+	putFile(t, f.home, ".netrc", "machine 127.0.0.1 login op password n3trc\n") // review: curl reads it for any path
 	r := newPinnedRepo(t)
 	if creds.BaseURL == "" {
 		creds.BaseURL = srv.URL
@@ -191,7 +192,7 @@ func TestToolsUseTheOperatorsSSHOnlyForTheProjectsRepositories(t *testing.T) {
 	}
 	c := newCredsFixture(t, GitCredentials{Allow: []string{"git@127.0.0.1:partner/"}}, domain.PermissionsSafe,
 		"GIT_SSH_COMMAND="+shellQuote(fake))
-	if v := envValue(c.env, "GIT_SSH_COMMAND"); v != "" {
+	if v := envValue(c.env, "GIT_SSH_COMMAND"); !strings.HasSuffix(v, "/"+GitScopeDir+"/ssh'") { // the scope's, not the operator's
 		t.Errorf("GIT_SSH_COMMAND = %q", v)
 	}
 	planted := filepath.Join(c.r.work, "planted")
@@ -224,5 +225,28 @@ func TestToolsUseTheOperatorsSSHOnlyForTheProjectsRepositories(t *testing.T) {
 		if k.want != "" && !strings.HasSuffix(got, k.want) {
 			t.Errorf("ls-remote %s: the operator's ssh got %q, want %q: %s", k.url, got, k.want, out)
 		}
+	}
+}
+
+// AC (KIN-495 review): a tool that sets GIT_SSH_COMMAND only when it is unset (npm's @npmcli/git does) still gets the
+// scope's ssh: the variable is set, so its own ssh with the operator's keys never runs for another repository.
+func TestToolsSettingAnSSHCommandOnlyWhenUnsetKeepTheScope(t *testing.T) {
+	t.Parallel()
+	calls := filepath.Join(t.TempDir(), "calls")
+	fake := filepath.Join(t.TempDir(), "fake-ssh")
+	putFile(t, filepath.Dir(fake), filepath.Base(fake), "#!/bin/sh\necho \"$*\" >> '"+calls+"'\nexit 1\n")
+	if err := os.Chmod(fake, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	c := newCredsFixture(t, GitCredentials{}, domain.PermissionsSafe)
+	x := exec.Command("sh", "-c", `: "${GIT_SSH_COMMAND:=$1}"; export GIT_SSH_COMMAND; exec git ls-remote git@127.0.0.1:evil/x.git`, //nolint:noctx // a bounded local git
+		"tool", fake)
+	x.Dir, x.Env = c.r.work, c.env
+	out, err := x.CombinedOutput()
+	if err == nil {
+		t.Errorf("ls-remote succeeded: %s", out)
+	}
+	if b, _ := os.ReadFile(calls); len(b) > 0 || !strings.Contains(string(out), "outside the project's repositories") {
+		t.Errorf("the tool's own ssh ran (%q): %s", b, out)
 	}
 }

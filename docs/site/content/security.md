@@ -82,10 +82,15 @@ without root:
   credential helper and ssh command pass a request on to yours (credential helpers, `~/.git-credentials`, ssh keys)
   only for the project's repositories on the runner's git host and the URL prefixes you list with
   `--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, e.g. `https://git.corp.example/,git@github.com:acme/`). A git
-  URL the agent writes into a manifest outside them is fetched without credentials, and over ssh not at all. Nothing
-  else of your `~/.gitconfig` applies to those programs (no `url.insteadOf`, `http.extraHeader`, includes), and a
-  repository the agent creates cannot add a helper or ssh command of its own. Not covered: code an allowed installer
-  runs itself (install scripts) can still read your files. `--agent-git-credentials operator`
+  URL the agent writes into a manifest outside them gets none of your credential helpers, and over ssh it is refused
+  (`GIT_SSH_COMMAND` points at the runner's ssh, so a tool that sets its own only when unset, as npm does, keeps it).
+  Nothing else of your `~/.gitconfig` applies to those programs (no `url.insteadOf`, `http.extraHeader`, includes), a
+  repository the agent creates cannot add a helper or ssh command of its own, and git found on the agent's `PATH` runs
+  with a `HOME` of the runner's, so your `~/.netrc` is not read. With a `--git-base-url` that is no https/http URL
+  (e.g. `file://`), only `--agent-git-allow` gets credentials and the runner logs a warning. **Not covered:** code an
+  allowed installer runs itself (install scripts) can read your files, `~/.netrc` included; a tool's own
+  `git -c credential.helper=…` beats the scope; a git started by absolute path (not through `PATH`) still reads
+  `~/.netrc`. `--agent-git-credentials operator`
   (`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) restores your own configuration for every URL. The attempt's commit identity still
   comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its own sandbox in the safe mode and needs no
   list.

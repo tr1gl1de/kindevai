@@ -32,21 +32,22 @@ func cliAgents(home string, lookPath func(string) (string, error)) *cliagent.Age
 }
 
 // agentGitCredentials is the scope of the operator's git credentials for the tools of Claude's safe mode (KIN-495):
-// mode "" or "scoped" (the default) or "operator" (the opt-out), allow the extra URL prefixes (comma-separated), base the
-// runner's git host.
-func agentGitCredentials(mode, allow, base string) (cliagent.GitCredentials, error) {
+// mode "" or "scoped" (the default) or "operator" (the opt-out), allow the extra URL prefixes (comma-separated; returned
+// canonical), base the runner's git host; warning names a base the scope cannot express.
+func agentGitCredentials(mode, allow, base string) (_ cliagent.GitCredentials, warning string, _ error) {
 	c := cliagent.GitCredentials{BaseURL: base, Allow: splitList(allow)}
 	switch mode {
 	case "", "scoped":
 	case "operator":
 		c.Operator = true
 	default:
-		return c, fmt.Errorf("--agent-git-credentials %q: want scoped or operator", mode)
+		return c, "", fmt.Errorf("--agent-git-credentials %q: want scoped or operator", mode)
 	}
-	if err := c.Check(); err != nil {
-		return c, fmt.Errorf("--agent-git-allow / --git-base-url: %w", err)
+	warning, err := c.Check()
+	if err != nil {
+		return c, "", fmt.Errorf("--agent-git-allow: %w", err)
 	}
-	return c, nil
+	return c, warning, nil
 }
 
 // cliWatcher logs the AI CLIs found and every change to them (KIN-285), with the sign-in warning of one that was

@@ -493,8 +493,12 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ownCLIs, onPATH := cliDir(home), look
 	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
-	if agents.GitCredentials, err = agentGitCredentials(*gitCredsMode, *gitAllow, *gitBaseURL); err != nil {
+	gitWarning := ""
+	if agents.GitCredentials, gitWarning, err = agentGitCredentials(*gitCredsMode, *gitAllow, *gitBaseURL); err != nil {
 		return err
+	}
+	if gitWarning != "" {
+		logger.Warn(gitWarning)
 	}
 	logger.Info("git credentials of the AI CLIs' tools", "operator", agents.GitCredentials.Operator,
 		"allow", agents.GitCredentials.Allow)

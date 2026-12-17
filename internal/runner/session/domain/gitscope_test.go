@@ -52,6 +52,11 @@ func TestGitCredentialPrefix(t *testing.T) {
 		"https://git hub.com/acme",
 		"https://github.com/acme\n/x",
 		"ssh://git@github.com:x/acme",
+		"tok:secret@host:path",             // review: a credential before the scp host
+		"git@github.com:acme/tok:secret@x", // ":" or "@" in a path segment
+		"https://github.com/acme/a@b",
+		"ssh://git@github.com/acme/a:b",
+		"git@host:a@b:c",
 	} {
 		if got, err := GitCredentialPrefix(in); !errors.Is(err, ErrInvalidGitPrefix) {
 			t.Errorf("GitCredentialPrefix(%q) = %q, %v; want ErrInvalidGitPrefix", in, got, err)

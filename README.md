@@ -1179,7 +1179,9 @@ stays.
 **Git credentials of the agent's tools** (KIN-495): a dependency installer you allow in Claude's safe mode (`npm ci`,
 `go mod download`) gets your git credential helpers and ssh only for the project's repositories and the URL prefixes in
 `--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, comma-separated, e.g. `https://git.corp.example/`); any other git
-URL is fetched without them, and nothing else of your `~/.gitconfig` applies. `--agent-git-credentials operator`
+URL gets none of them (no `~/.netrc` either, for git found on `PATH`), and nothing else of your `~/.gitconfig`
+applies. It does not cover code the installer runs itself (install scripts) or a tool's own `git -c` (details in
+the security page). `--agent-git-credentials operator`
 (`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) turns the scope off.
 
 The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.

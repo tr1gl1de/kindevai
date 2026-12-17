@@ -221,3 +221,15 @@ func TestSmokeGivesUpOnAPersistentlyBusyFile(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestSmokeReturnsTheContextErrorOnCancel(t *testing.T) {
+	t.Parallel()
+	v, _ := protocol.ParseVersion("1.5.0")
+	ctx, cancel := context.WithCancel(context.Background())
+	b := Binary{Exe: "/x/ai-runner", Sleep: func(time.Duration) { cancel() }, Run: func(context.Context, string, ...string) ([]byte, error) {
+		return nil, syscall.ETXTBSY
+	}}
+	if err := b.Smoke(ctx, v); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+}

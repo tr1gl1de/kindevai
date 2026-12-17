@@ -154,6 +154,9 @@ func (b Binary) Smoke(ctx context.Context, v protocol.Version) error {
 	// The file was just written: a child forked meanwhile may still hold it open, and exec says ETXTBSY (KIN-526).
 	out, err := execbusy.Retry(ctx, b.Sleep, func() ([]byte, error) { return run(ctx, b.newPath(), "version") })
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		return fmt.Errorf("%w: %w", ErrSmoke, err)
 	}
 	if !domain.VersionOutputMatches(out, v) {

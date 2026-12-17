@@ -118,7 +118,8 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
 		}
-		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs)
+		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs,
+			domain.TrackerActionsEnv+"="+filepath.Join(req.Outputs, domain.TrackerActionsFile)) // KIN-478
 	}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).

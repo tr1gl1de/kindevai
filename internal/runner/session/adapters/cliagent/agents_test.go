@@ -432,11 +432,18 @@ func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) {
+	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) ||
+		!slices.Contains(cmd.Env, domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile)) { // KIN-478
 		t.Fatalf("command %+v", cmd)
 	}
-	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs")
+	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs",
+		domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile))
 	_ = run.Wait()
+	// KIN-478: the tracker actions file is collected apart from the artifacts.
+	if b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedTrackerActions)); err != nil ||
+		string(b) != `{"version":1,"actions":[]}` {
+		t.Fatalf("tracker actions %q: %v", b, err)
+	}
 	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
 	if err != nil {
 		t.Fatalf("no manifest: %v", err)

@@ -257,6 +257,8 @@ type run struct {
 	// outbox is the attempt's outbox (KIN-132; "" none) and outputs what became of its files (nil until returned).
 	outbox  string
 	outputs *domain.OutputsResult
+	// trackerActions is the agent's tracker actions file as it is sent (KIN-478; nil none), read with the outputs.
+	trackerActions json.RawMessage
 	// stopReturn stops the uploads of the attempt's files while they run (a cancel after the process ended).
 	stopReturn context.CancelFunc
 	done       chan struct{}
@@ -658,7 +660,8 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
 		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
 		req.Outputs = filepath.Join(dir, domain.OutputsDir)
-		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits())
+		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits()) +
+			domain.TrackerActionsPrompt(filepath.Join(req.Outputs, domain.TrackerActionsFile))
 	}
 	if !a.ReadOnly() {
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
@@ -868,6 +871,7 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 		rep.Settings = settingsReport(*st, r.mask)
 	}
 	if res.Failure == nil {
+		rep.TrackerActions = r.trackerActions // KIN-478: only a run that completed asks for tracker actions
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
 		return protocol.EventCompleted, protocol.Completed{Agent: rep}
@@ -936,15 +940,27 @@ func ruleFilesReport(rf domain.RuleFiles) ([]protocol.RuleFile, int) {
 }
 
 // fitResult cuts the final answer until the execution.completed body fits the channel's limit (escaped control
-// characters may grow it up to six times); a margin is left for the event envelope.
+// characters may grow it up to six times); a margin is left for the event envelope. Should the rest still not fit,
+// the tracker actions (KIN-478) are dropped last.
 func fitResult(rep *protocol.AgentReport) {
 	const room = protocol.MaxBodyBytes - 1<<10
-	for rep.Result != "" {
+	for {
 		b, err := json.Marshal(protocol.Completed{Agent: rep})
 		if err == nil && len(b) <= room {
 			return
 		}
-		rep.Result = domain.Truncate(rep.Result, len(rep.Result)/2)
+		switch {
+		case rep.Result != "":
+			cut := domain.Truncate(rep.Result, len(rep.Result)/2)
+			if len(cut) >= len(rep.Result) { // the mark of the cut is as long as what is left
+				cut = ""
+			}
+			rep.Result = cut
+		case rep.TrackerActions != nil:
+			rep.TrackerActions = nil
+		default:
+			return
+		}
 	}
 }
 

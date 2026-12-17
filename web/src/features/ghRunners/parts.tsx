@@ -4,7 +4,8 @@ import { isApiError } from "../../api/client";
 import type { GHRunner, GHRunnerActual, ResourcePolicy } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { errorMessage } from "../../ui/errors";
-import { formatBytes, formatDuration } from "../../ui/format";
+import { formatDuration } from "../../ui/format";
+import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { cores, reasonCode } from "./model";
 
@@ -40,12 +41,13 @@ export function desiredLabel(t: TFunction, r: GHRunner): string {
 export function ResourcesCell({ r }: { r: GHRunner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
+  const unit = t("ghPolicy.unitShort_gib");
   const limit = r.resources.memoryBytes;
   const pct = r.usage && limit > 0 ? (r.usage.memoryBytes / limit) * 100 : null;
-  const used = r.usage && t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) });
+  const used = r.usage && t("ghRunners.usageMemory", { used: formatGib(r.usage.memoryBytes, lng, unit), limit: formatGib(limit, lng, unit) });
   return (
     <div className="gh-resources">
-      <span>{t("ghRunners.limitsLine", { cpu: cores(r.resources.cpuMillis, lng), memory: formatBytes(limit, lng) })}</span>
+      <span>{t("ghRunners.limitsLine", { cpu: cores(r.resources.cpuMillis, lng), memory: formatGib(limit, lng, unit) })}</span>
       {used ? (
         <span className="gh-usage muted">
           <Meter size="mini" label={t("ghRunners.usageMemoryLabel", { name: r.name })} value={pct} valueText={used} tone={meterTone(pct)} />
@@ -88,7 +90,7 @@ export function reasonTexts(
         cpu: policy.suspend.cpuAbovePercent,
         memory: policy.suspend.memoryAvailableBelowPercent,
         sustained: sec(policy.suspend.sustainedSec),
-        disk: formatBytes(policy.disk.minFreeBytes, lng),
+        disk: formatGib(policy.disk.minFreeBytes, lng, t("ghPolicy.unitShort_gib")),
       }
     : { cpu: "—", memory: "—", sustained: "—", disk: "—" };
   const why = t(`ghRunners.why_${code}`, vars);

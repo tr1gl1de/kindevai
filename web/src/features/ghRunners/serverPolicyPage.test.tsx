@@ -429,7 +429,7 @@ describe("server resource policy editor (KIN-220, sliders KIN-409)", () => {
     // KIN-276: what an Owner sets comes before the thresholds.
     const card = screen.getByRole("region", { name: "Resource policy" });
     expect(within(card).getAllByRole("term").slice(0, 2).map((x) => x.textContent)).toEqual(["CI budget", "Schedule"]);
-    expect(within(card).getByText("8 CPU · 12.9 GB")).toBeInTheDocument();
+    expect(within(card).getByText("8 CPU · 12 GiB")).toBeInTheDocument();
     expect(within(card).getByText("Always")).toBeInTheDocument();
   });
 

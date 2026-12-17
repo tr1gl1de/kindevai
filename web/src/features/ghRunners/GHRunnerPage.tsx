@@ -12,7 +12,8 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
-import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
+import { formatDateTime, formatDuration } from "../../ui/format";
+import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -257,7 +258,7 @@ function Resources({ r }: { r: GHRunner }) {
       <DescriptionList
         items={[
           { label: t("ghRunners.cpuLimitLabel"), value: t("ghRunners.cpuLimit", { cpu: cores(r.resources.cpuMillis, lng) }) },
-          { label: t("ghRunners.memoryLimitLabel"), value: formatBytes(limit, lng) },
+          { label: t("ghRunners.memoryLimitLabel"), value: formatGib(limit, lng, t("ghPolicy.unitShort_gib")) },
           {
             label: t("ghRunners.cpuUsageLabel"),
             value: r.usage ? t("ghRunners.usageCpu", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) : t("ghRunners.usageUnknown"),
@@ -269,7 +270,7 @@ function Resources({ r }: { r: GHRunner }) {
         value={pct}
         valueText={
           r.usage
-            ? t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) })
+            ? t("ghRunners.usageMemory", { used: formatGib(r.usage.memoryBytes, lng, t("ghPolicy.unitShort_gib")), limit: formatGib(limit, lng, t("ghPolicy.unitShort_gib")) })
             : t("ghRunners.usageUnknown")
         }
         tone={meterTone(pct)}

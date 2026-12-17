@@ -14,7 +14,7 @@ import { AuthLayout } from "./AuthLayout";
 import { useAcceptInvitation, useInvitationPreview } from "./invitationsApi";
 import { useTelegramLaunch } from "../telegram/TelegramContext";
 
-const fields = ["login", "password", "passwordRepeat"] as const;
+const fields = ["login", "password"] as const;
 
 /** Reads the token from the URL fragment once and removes it from the address bar and history. */
 function useFragmentToken(): string {
@@ -42,7 +42,7 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
   const preview = useInvitationPreview(token);
   const accept = useAcceptInvitation();
   const { errors, show, clear, register } = useFieldErrors(fields);
-  const [values, setValues] = useState({ login: "", password: "", passwordRepeat: "" });
+  const [values, setValues] = useState({ login: "", password: "" });
   const [formError, setFormError] = useState<string>();
   const [created, setCreated] = useState<string | null>(null);
   const doneHeading = useRef<HTMLHeadingElement>(null);
@@ -58,7 +58,6 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
     if (pwLen < 12) e.password = t("validation.password_too_short");
     else if (pwLen > 256) e.password = t("validation.password_too_long");
     else if (values.password.toLowerCase() === lg) e.password = t("validation.password_equals_login");
-    if (values.password !== values.passwordRepeat) e.passwordRepeat = t("validation.password_mismatch");
     return e;
   }
 
@@ -73,7 +72,7 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
     try {
       const r = await accept.mutateAsync({ token, login: values.login.trim(), password: values.password, ...(initData ? { initData } : {}) });
       accept.reset();
-      setValues({ login: "", password: "", passwordRepeat: "" });
+      setValues({ login: "", password: "" });
       setCreated(r.user.login);
     } catch (err) {
       if (isApiError(err, "login_taken")) show({ login: t("users.loginTaken") });
@@ -141,16 +140,6 @@ export function AcceptInvitePage({ telegramToken, onDone }: { telegramToken?: st
               {...newPassword}
               value={values.password}
               onChange={set("password")}
-            />
-            <PasswordField
-              ref={register("passwordRepeat")}
-              id="new-password-repeat"
-              name="new-password-repeat"
-              label={t("invite.passwordRepeat")}
-              error={errors.passwordRepeat}
-              {...newPassword}
-              value={values.passwordRepeat}
-              onChange={set("passwordRepeat")}
             />
             <div className="form-actions">
               <Button type="submit" variant="primary" loading={accept.isPending} loadingText={t("form.submitting")}>

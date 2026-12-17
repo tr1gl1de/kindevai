@@ -433,10 +433,18 @@ type AgentReport struct {
 	// at most MaxTrackerActionsBytes. Untrusted: the Control Plane checks every action against the attempt's own project
 	// and repository before anything reaches the tracker.
 	TrackerActions json.RawMessage `json:"trackerActions,omitempty"`
+	// Decision is the agent's request for the owner's decision as the runner read it (KIN-480): JSON
+	// {"version":1,"kind":"choice|confirm","question":"…","options":[{"id":"a","label":"…","detail":"…"}],
+	// "recommended":"a"}, at most MaxDecisionBytes, sent only with a completed run. Untrusted: the Control Plane checks
+	// it, pauses the step it knows (never one the file names) and accepts only an answer that is one of the options.
+	Decision json.RawMessage `json:"decision,omitempty"`
 }
 
 // MaxTrackerActionsBytes bounds AgentReport.TrackerActions; a bigger file is not sent.
 const MaxTrackerActionsBytes = 16 << 10
+
+// MaxDecisionBytes bounds AgentReport.Decision; a bigger request is not sent.
+const MaxDecisionBytes = 8 << 10
 
 // AgentSettings is the settings part of an AgentReport.
 type AgentSettings struct {

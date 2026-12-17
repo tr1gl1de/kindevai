@@ -404,8 +404,15 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req)
+			answers, err := s.stepAnswers(ctx, st) // KIN-480
+			if err != nil {
+				return err
+			}
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req, answers)
 			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
+				return err
+			}
+			if err := s.decisionsCarried(ctx, st, &a, answers, c.ID, l.Fence); err != nil { // KIN-480
 				return err
 			}
 			if a.Role == domain.StepRolePublisher {
@@ -577,7 +584,7 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // implementer's prompt (plan step, test command, fix feedback) or the reviewer's (the work base..head, the runner's
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
-	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest) Assignment {
+	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest, answers []domain.Decision) Assignment {
 	earlier := e.EarlierSteps(plan, ps)
 	var others []string
 	if mayRead {
@@ -586,7 +593,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 	reads := len(others) > 0
 	a := Assignment{StepID: st.ID, StepKey: st.Key, Fence: fence, ExecutionID: e.ID, TaskID: t.ID, ProjectID: t.ProjectID,
 		Repository: ps.Repository, Scope: ps.Scope, Agent: choice.Agent, Model: choice.Model, Role: ps.StepRole(),
-		Prompt: domain.StepPrompt(t, plan, ps, req.Context, earlier, reads, req.Notes...), Reads: others,
+		Prompt: domain.StepPromptDecided(t, plan, ps, req.Context, earlier, reads, answers, req.Notes...), Reads: others,
 		CommitMessage: domain.WorkTitle(t, ps.Title)}
 	switch {
 	case !st.Review:
@@ -610,7 +617,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		}
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
 			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files),
-			Notes: req.Notes})
+			Notes: req.Notes, Decisions: answers})
 	}
 	return a
 }
@@ -932,9 +939,10 @@ func (s *Service) releaseRunner(ctx context.Context, runnerID, cancelReason stri
 		ids = slices.Compact(ids)
 		for _, id := range ids {
 			var released []domain.Released
-			err := s.updateExecutionByID(ctx, id, func(_ context.Context, e *domain.Execution, now time.Time) error {
+			err := s.updateExecutionByID(ctx, id, func(ctx context.Context, e *domain.Execution, now time.Time) error {
+				waiting := waitingDecisions(e)
 				released = release(e, now)
-				return nil
+				return s.decisionsLost(ctx, waiting, e, now) // KIN-480
 			})
 			if err != nil {
 				return fmt.Errorf("releasing execution %s: %w", id, err)

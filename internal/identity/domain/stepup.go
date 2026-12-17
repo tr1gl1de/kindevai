@@ -332,6 +332,8 @@ func guardedPrompt(scope StepUpScope, login string, ru bool) string {
 	words := map[string][2]string{
 		"approval":                {"approve the L2 plan of approval " + a, "одобрить план уровня L2 (одобрение " + a + ")"},
 		"approval_critical":       {"approve the L3 plan of approval " + a, "одобрить план уровня L3 (одобрение " + a + ")"},
+		"decision":                {"answer the agent's decision request " + a + " of an L2 task with option " + b, "ответить на запрос решения агента " + a + " (задача уровня L2) вариантом " + b},
+		"decision_critical":       {"answer the agent's decision request " + a + " of an L3 task with option " + b, "ответить на запрос решения агента " + a + " (задача уровня L3) вариантом " + b},
 		"enrollment_token":        {"create a runner enrolment token", "создать токен подключения раннера"},
 		"enrollment_token_revoke": {"revoke runner enrolment token " + t, "отозвать токен подключения раннера " + t},
 		"runner_revoke":           {"revoke runner " + t, "отозвать раннер " + t},

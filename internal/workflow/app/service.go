@@ -252,11 +252,15 @@ type Service struct {
 	// TrackerActionsSeen receives the tracker actions an attempt's agent asked for (KIN-477, the integrations context),
 	// with the step's task, project and repository as the Control Plane knows them; nil: not taken.
 	TrackerActionsSeen func(ctx context.Context, run TrackerRun, raw []byte) error
-	Tx                 TxRunner
-	Now                func() time.Time
-	NewID              func() string
-	LeaseTTL           time.Duration // DefaultLeaseTTL when zero
-	MaxAttempts        int           // DefaultMaxAttempts when zero
+	// Decisions stores the agents' decision requests (KIN-480); nil: an agent that asks fails its step with the reason.
+	// DecisionTTL is how long a request waits for the owner (domain.DefaultDecisionTTL when zero).
+	Decisions   DecisionRepository
+	DecisionTTL time.Duration
+	Tx          TxRunner
+	Now         func() time.Time
+	NewID       func() string
+	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
+	MaxAttempts int           // DefaultMaxAttempts when zero
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
@@ -640,7 +644,8 @@ func attemptsEqual(a, b domain.Execution) bool {
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
-				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) {
+				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) ||
+				a.DecisionError != b.DecisionError || !reflect.DeepEqual(a.Decision, b.Decision) {
 				return false
 			}
 		}
@@ -789,6 +794,9 @@ func (s *Service) CompleteStepAt(ctx context.Context, stepID, runnerID string, f
 			return refusedReport{err}
 		}
 		e.MarkWorkEnd(stepID, runnerID, fence, at, now)
+		if err := s.decisionAsked(ctx, e, stepID, runnerID, fence, now); err != nil { // KIN-480
+			return err
+		}
 		return s.cliWorked(ctx, e.Step(stepID), runnerID)
 	})
 	return s.lateWorkEnd(ctx, err, stepID, runnerID, fence, at)

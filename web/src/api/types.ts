@@ -1263,7 +1263,7 @@ export type TaskState =
   | "BLOCKED"
   | "FAILED"
   | "CANCELLED";
-export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci";
+export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci" | "decision";
 export type StepState = "PENDING" | "READY" | "CLAIMED" | "RUNNING" | "SUCCEEDED" | "WAITING" | "FAILED" | "CANCELLED";
 export type AttemptState = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "UNKNOWN";
 /** How far agent time is known: no CLI ran, still running, recorded, or a period lacks an end or a usable time. */
@@ -3106,6 +3106,7 @@ export type QueueWaitReason =
   | "network"
   | "approval"
   | "ci"
+  | "decision"
   | "planning_context"
   | "paused";
 export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";

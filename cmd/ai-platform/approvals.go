@@ -70,6 +70,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // task lifecycle → Telegram (KIN-62, KIN-144)
 		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
+		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,

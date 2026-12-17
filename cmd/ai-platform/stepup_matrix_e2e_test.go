@@ -78,8 +78,6 @@ var stepUpGuardedElsewhere = map[string]struct {
 		[]string{"ghrunners_host_socket", "ghrunners_public_dind"}, "the public-repository dind scope needs a public GitHub repository and GitHub runner nodes"},
 	"POST /api/ghrunners/{id}/{op}": {[]string{"internal/ghrunners/adapters/httpapi TestPublicDindAPI", "internal/ghrunners/adapters/httpapi TestOperationsLockAndStepUp"},
 		[]string{"ghrunner_force_stop", "ghrunner_public_dind"}, "the public-repository dind scope needs a public GitHub repository and GitHub runner nodes"},
-	"POST /api/projects/{id}/agent-settings/approvals": {[]string{"internal/agentsettings/adapters/httpapi TestApproveIsGuardedByAStepUpOfItsScope"},
-		[]string{"agent_settings_widen"}, "needs the repository's settings file reported by a runner (the hash must match)"},
 	"POST /api/provisioning/jobs/{id}/confirm": {[]string{"cmd/ai-platform TestProvisioningEndToEndKeepsSecretsOut"}, []string{"provision"},
 		"needs a job awaiting confirmation on an SSH host: its own served test runs a fake host"},
 	"POST /api/runners/agent-update": {[]string{"internal/runners/adapters/httpapi TestAgentUpdateBulkAPI"}, []string{"agent_update"},

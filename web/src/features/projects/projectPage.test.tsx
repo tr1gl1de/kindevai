@@ -62,7 +62,6 @@ function setup(me: Me = owner, project: Project = web) {
         columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),
     ),
     http.get("/api/projects/p1/agents", () => json({ agents: [], bindings: [] })),
-    http.get("/api/projects/p1/agent-settings", () => json({ canApprove: true, repositories: [], runners: [] })), // KIN-425
   );
   return { queried: () => queried };
 }

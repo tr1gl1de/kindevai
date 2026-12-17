@@ -63,3 +63,30 @@
 .autonomy-members + .autonomy-members {
   margin-top: var(--space-16);
 }
+/*
+ * KIN-479: full autonomy of the AI CLI. Its own question in the dialog; once checked, what it means hangs from the box on
+ * a warning rule, so the consequence reads as part of the choice rather than a separate notice.
+ */
+.autonomy-bypass {
+  /* The legend sits on the rule: the title of a new question, not one more checkbox of the steps above. */
+  padding-top: var(--space-8);
+  border-top: 1px solid var(--border);
+}
+.autonomy-bypass > legend {
+  padding-right: var(--space-8);
+  font-weight: 700;
+}
+.autonomy-bypass-means {
+  margin: var(--space-12) 0 0 var(--space-12);
+  padding: var(--space-4) 0 var(--space-4) var(--space-16);
+  border-left: 3px solid var(--warn-border);
+}
+.autonomy-bypass-means p {
+  margin: 0 0 var(--space-8);
+}
+.autonomy-bypass-means ul {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding-left: var(--space-16);
+}

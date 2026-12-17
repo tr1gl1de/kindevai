@@ -18,6 +18,7 @@ const SHIPPED: Record<string, (name: string) => boolean> = {
   ISC: () => true, // lucide, @ungap/structured-clone
   "0BSD": () => true, // tslib
   "OFL-1.1": (name) => name.startsWith("@fontsource"), // the fonts (KB KIN-A-35)
+  "BSD-3-Clause": (name) => name === "highlight.js", // KIN-483: syntax grammars of code blocks; notice in third-party-licenses.txt
   "Apache-2.0": (name) => name === "typescript" || name.startsWith("@typescript/"), // a peer of a build tool, not bundled
 };
 

@@ -228,14 +228,15 @@ func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
 	t.Parallel()
 	x, l, _, ev, ag := newCLIExecutor()
 	a := cliAssignment(domain.AgentClaude)
-	a.BypassPermissions = true
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer // KIN-479: only an implementer may ask for it
 	if err := x.Assign(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	if l.count() != 0 || len(ag.prepared) != 0 {
 		t.Fatal("the CLI ran with the bypass outside the sandbox")
 	}
-	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") {
+	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") ||
+		!strings.Contains(f.body, "strict network profile") { // KIN-479: the reason says what to do
 		t.Fatalf("last event %+v", f)
 	}
 

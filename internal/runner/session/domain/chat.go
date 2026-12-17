@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -38,6 +39,19 @@ func checkChat(a Assignment) error {
 		return bad("chat without an AI CLI")
 	case a.BypassPermissions || a.TestCommand != "" || a.BranchHead != "" || a.Merge || a.DiffBase != "" || len(a.Scope) > 0:
 		return bad("chat asks for more than reading")
+	}
+	return nil
+}
+
+// RoleImplementer is the platform role of an implementer attempt, the only one that may ask for the bypass (KIN-479).
+const RoleImplementer = "implementer"
+
+// checkBypassRole allows the permission bypass for an implementer only (KIN-479): a reviewer, a planner, a chat turn, an
+// empty or an unknown role asking for it is a bug or an attack, refused rather than downgraded silently. The Control
+// Plane has named the implementer role on every CLI assignment since KIN-33, before it ever set the bypass.
+func checkBypassRole(a Assignment) error {
+	if a.BypassPermissions && a.Role != RoleImplementer {
+		return bad("permission bypass for role " + strconv.Quote(a.Role))
 	}
 	return nil
 }

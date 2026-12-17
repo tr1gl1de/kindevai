@@ -522,3 +522,157 @@ func TestL0MergeWithoutSavedSettingMergesWithoutCI(t *testing.T) {
 		t.Error("a setting was stored")
 	}
 }
+
+// Acceptance (KIN-479): the CLI permission bypass is off by default; on, it holds only for the repositories whose
+// setting allows it, and a pause, the task's "ask me" or a member's task the Owner decides keep it off.
+func TestBypassFollowsTheSwitchPauseAskMeAndMembers(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	may := func(repo string) bool {
+		t.Helper()
+		ok, err := e.svc.MayBypassPermissions(t.Context(), "t1", []string{repo})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if may("api") {
+		t.Fatal("bypass without a setting")
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{Bypass: true},
+		Repositories: map[string]domain.Autonomy{"web": {}}, Acknowledged: []domain.Exposure{domain.ExposureCLIPermissionBypass}}); err != nil {
+		t.Fatal(err)
+	}
+	if !may("api") || may("web") {
+		t.Fatal("only the repository whose setting allows it")
+	}
+	e.store.pauses["p1"] = &domain.Hold{}
+	if may("api") {
+		t.Error("paused")
+	}
+	e.store.pauses["p1"], e.store.asks["t1"] = nil, &domain.Hold{}
+	if may("api") {
+		t.Error("ask me")
+	}
+	e.store.asks["t1"], e.store.members["t1"] = nil, domain.Hold{ByID: member.UserID, By: member.Login}
+	if may("api") {
+		t.Error("a member's task without the Owner's permit")
+	}
+}
+
+// KIN-479: switching the bypass on loosens (Owner only, warnings confirmed) and is audited old → new; switching it off
+// tightens without a question.
+func TestBypassIsTheOwnersAuditedLoosening(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	public := true
+	e.facts.repos = []RepositoryFact{{Name: "api", Public: &public}}
+	on := AutonomyInput{Project: domain.Autonomy{Bypass: true}, Acknowledged: []domain.Exposure{domain.ExposureCLIPermissionBypass}}
+	var ex *ExposureError
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", on); !errors.As(err, &ex) {
+		t.Fatalf("unconfirmed: %v", err)
+	}
+	for _, p := range []auth.Principal{admin, member} {
+		if _, err := e.svc.SetAutonomy(t.Context(), p, "p1", on); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("%s: %v", p.Login, err)
+		}
+	}
+	on.Acknowledged = append(on.Acknowledged, domain.ExposurePublicRepository)
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", on); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{}); err != nil {
+		t.Fatalf("switching it off: %v", err)
+	}
+	var got []string
+	for _, a := range e.audit.entries {
+		if a.Kind == KindAutonomyUpdated {
+			got = append(got, a.Details["project"])
+		}
+	}
+	want := []string{"ask → CLI permission bypass in the sandbox", "CLI permission bypass in the sandbox → ask"}
+	if !slices.Equal(got, want) {
+		t.Errorf("audit %q", got)
+	}
+}
+
+// KIN-479 review: the repositories an attempt reads count too: the bypass holds only if every one allows it.
+func TestBypassNeedsEveryRepositoryTheAttemptReads(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{Bypass: true},
+		Repositories: map[string]domain.Autonomy{"web": {}}, Acknowledged: []domain.Exposure{domain.ExposureCLIPermissionBypass}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		repos []string
+		want  bool
+	}{{[]string{"api"}, true}, {[]string{"api", "web"}, false}, {nil, false}} {
+		ok, err := e.svc.MayBypassPermissions(t.Context(), "t1", c.repos)
+		if err != nil || ok != c.want {
+			t.Errorf("%v: %v %v, want %v", c.repos, ok, err, c.want)
+		}
+	}
+}
+
+// KIN-479 review: switching the bypass on always shows its own warning, also in a project without any exposure; it
+// is required for the project's and for a repository's switch.
+func TestSwitchingTheBypassOnNeedsItsOwnWarning(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv() // private repositories, no external tracker: no other warning
+	var ex *ExposureError
+	for _, in := range []AutonomyInput{{Project: domain.Autonomy{Bypass: true}},
+		{Repositories: map[string]domain.Autonomy{"web": {Bypass: true}}}} {
+		if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", in); !errors.As(err, &ex) ||
+			!slices.Equal(ex.Missing, []domain.Exposure{domain.ExposureCLIPermissionBypass}) {
+			t.Fatalf("%+v: %v", in, err)
+		}
+	}
+	// Other loosening, without the bypass, does not ask for it.
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: dev}); err != nil {
+		t.Fatalf("dev: %v", err)
+	}
+	in := AutonomyInput{Project: domain.Autonomy{Bypass: true}, Acknowledged: []domain.Exposure{domain.ExposureCLIPermissionBypass}}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", in); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.svc.ProjectAutonomy(t.Context(), owner, "p1")
+	if err != nil || !v.Project.Bypass {
+		t.Fatalf("%+v %v", v.Project, err)
+	}
+}
+
+// KIN-479 review: switching the bypass off, pausing the project or holding a task takes it back from attempts already
+// given out (the workflow revokes them in the same transaction); turning other switches does not.
+func TestTurningTheBypassOffRevokesItsAttempts(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	ack := []domain.Exposure{domain.ExposureCLIPermissionBypass}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{Bypass: true}, Acknowledged: ack}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{Bypass: true, Start: true}, Acknowledged: ack}); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.wf.revoked) != 0 {
+		t.Fatalf("revoked while still on: %v", e.wf.revoked)
+	}
+	if _, err := e.svc.SetAutonomy(t.Context(), owner, "p1", AutonomyInput{Project: domain.Autonomy{Start: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.wf.revoked, []string{"p1"}) {
+		t.Fatalf("switched off: %v", e.wf.revoked)
+	}
+	if _, err := e.svc.SetPause(t.Context(), owner, "p1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetAskMe(t.Context(), owner, "t1", true); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(e.wf.revoked, []string{"p1", "p1", "p1"}) {
+		t.Fatalf("pause and ask me: %v", e.wf.revoked)
+	}
+}

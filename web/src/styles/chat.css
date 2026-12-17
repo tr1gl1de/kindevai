@@ -167,20 +167,23 @@
   margin-left: var(--space-8);
 }
 
-/* A code block of the agent's Markdown: the language and Copy over the code, one frame. */
+/* A code block of the agent's Markdown (KIN-429, KIN-483): an editor pane as in an IDE's agent panel. The head is a quiet
+   strip (the language, Copy); the code below it in syntax colours; code over FOLD_LINES shows its first lines, fading
+   into the pane's ground, with the button that opens the rest under it. Colours only from the --syntax-* tokens. */
 .code-block {
-  margin: 0 0 var(--space-12);
+  margin: 0 0 var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius); /* KIN-431 */
   background: var(--bg);
   min-width: 0;
+  overflow: hidden;
 }
 .code-block-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 .code-block-language {
@@ -188,15 +191,87 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 600;
   color: var(--muted);
 }
 .md .code-block pre {
   margin: 0;
+  padding: var(--space-12) var(--space-16);
   border: 0;
-  border-radius: 0 0 var(--radius) var(--radius); /* KIN-431: concentric with the frame */
+  border-radius: 0;
+  background: transparent;
+  tab-size: 4;
+}
+.code-block pre code {
+  font-variant-ligatures: none;
+}
+/* Folded: the first lines, then the fade; the whole code stays in the page for search, copy and screen readers. */
+.code-block-folded pre {
+  max-height: calc(var(--code-fold-height) + 2 * var(--space-12));
+  overflow-y: hidden;
+  /* Only the alpha of the mask counts: any opaque token draws the code. The fade is clear before the bottom padding,
+     where the first hidden line is cut, so no half line shows. */
+  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-12)));
+}
+.code-block-foot {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* Syntax colours (ui/syntax: lowlight's classes with the prefix tok-). One colour per kind of word, never the only cue:
+   the code reads the same without them. */
+.tok-keyword,
+.tok-selector-tag,
+.tok-tag,
+.tok-name,
+.tok-section,
+.tok-doctag,
+.tok-meta-keyword {
+  color: var(--syntax-keyword);
+}
+.tok-string,
+.tok-regexp,
+.tok-addition,
+.tok-symbol,
+.tok-template-tag {
+  color: var(--syntax-string);
+}
+.tok-number,
+.tok-literal,
+.tok-built_in,
+.tok-type,
+.tok-attr,
+.tok-attribute,
+.tok-variable,
+.tok-template-variable,
+.tok-selector-id,
+.tok-selector-class {
+  color: var(--syntax-number);
+}
+.tok-comment,
+.tok-quote,
+.tok-meta {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+.tok-title,
+.tok-function,
+.tok-bullet {
+  color: var(--syntax-title);
+  font-weight: 600;
+}
+.tok-deletion {
+  color: var(--syntax-deleted);
+}
+.tok-emphasis {
+  font-style: italic;
+}
+.tok-strong {
+  font-weight: 700;
 }
 
 /* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list

@@ -1008,6 +1008,11 @@ export interface AutonomySwitches {
   requireCi: boolean;
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
+  /**
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts; the runner grants it only inside
+   * the verified strict-egress sandbox. Absent (an older server): off.
+   */
+  bypassPermissions?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
@@ -1020,7 +1025,8 @@ export interface AutonomyHold {
   by: string;
   at: string;
 }
-export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** cli_permission_bypass (KIN-479) is never listed by the server: the page adds it when the bypass is switched on. */
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker" | "cli_permission_bypass";
 /** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
 export interface ProjectAutonomy {
   project: AutonomySetting;

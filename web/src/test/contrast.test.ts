@@ -102,6 +102,13 @@ const PAIRS: [string, string[], number][] = [
   ["--terminal-blue", ["--terminal-bg"], TEXT],
   ["--terminal-cursor", ["--terminal-bg"], UI],
   ["--border-strong", ["--terminal-bg"], UI], // the screen's frame
+  // KIN-483: syntax colours in code blocks (on --bg) and wherever a block sits on a card (--surface).
+  ["--syntax-keyword", ["--bg", "--surface"], TEXT],
+  ["--syntax-string", ["--bg", "--surface"], TEXT],
+  ["--syntax-number", ["--bg", "--surface"], TEXT],
+  ["--syntax-comment", ["--bg", "--surface"], TEXT],
+  ["--syntax-title", ["--bg", "--surface"], TEXT],
+  ["--syntax-deleted", ["--bg", "--surface"], TEXT],
 ];
 
 // Colour tokens with no contrast requirement, and why.

@@ -786,6 +786,17 @@ ai-runner fingerprint                                    # compare with the runn
   (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
+  permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
+  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — but only on a
+  runner with a strict network profile whose sandbox the platform verified; any other runner refuses the attempt with the
+  reason and never falls back to a weaker mode. Reviewers, planners and chats still only read, the repository's deny rules
+  still hold, and a pause, "ask me" or a member's task the Owner decides keep it off; every repository the attempt works on
+  or reads must allow it. With it on, the step goes only to a runner with a strict network profile and otherwise waits with
+  the reason. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
+  (`bypass_revoked`, no retry used) and run again without it. Switching it on is the Owner's, with its own warning
+  (`cli_permission_bypass`) besides the project's, a step-up and an audit entry; nothing in a task, a repository or an
+  agent's output can turn it on.
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
   start the agent on them, write in their plan chat, cancel, retry and resume them, up to 20 starts a day per project. Such a
   task asks the Owner before work begins and before the merge whatever its risk and the project's autonomy, unless the Owner

@@ -179,7 +179,7 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
         (m.body ?? m.text) ? <div className="message-bubble">{m.body ?? m.text}</div> : null
       ) : (
         <div className="message-answer">
-          {m.body ?? <Markdown text={m.text} />}
+          {m.body ?? <Markdown text={m.text} streaming={m.streaming} />}
           {m.streaming && <span className="message-caret" aria-hidden="true" />}
         </div>
       )}

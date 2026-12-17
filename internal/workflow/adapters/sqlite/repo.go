@@ -344,7 +344,7 @@ func (r *Repository) loadExecution(ctx context.Context, q string, arg string) (d
 const stepCols = `id, step_key, title, repository, depends_on, state, wait_reason, reason, fence, runner_id,
 	lease_expires_at, agent, model, wait_until, review, phase, review_round, pinned_runner, test_command, attempt_base,
 	network_holds, ci_round, ci_feedback, conflict_round, resolving, resolve_from, conflicts, conflict_stop,
-	conflict_allowed, conflict_beyond, resolved`
+	conflict_allowed, conflict_beyond, resolved, bypass`
 
 // scanStep reads stepCols after the leading columns lead (attempts are not read).
 func scanStep(row scanner, lead ...any) (domain.Step, error) {
@@ -354,7 +354,7 @@ func scanStep(row scanner, lead ...any) (domain.Step, error) {
 	if err := row.Scan(append(lead, &s.ID, &s.Key, &s.Title, &s.Repository, &deps, &s.State, &wait, &s.Reason, &s.Fence,
 		&runner, &lease, &s.Agent, &s.Model, &until, &s.Review, &s.Phase, &s.Round, &s.PinnedRunner, &s.TestCommand, &s.AttemptBase,
 		&s.NetworkHolds, &s.CIRound, &s.CIFeedback, &s.ConflictRound, &s.Resolving, &s.ResolveFrom, &conflicts,
-		&s.ConflictStop, &s.ConflictAllowed, &s.ConflictBeyond, &resolved)...); err != nil {
+		&s.ConflictStop, &s.ConflictAllowed, &s.ConflictBeyond, &resolved, &s.Bypass)...); err != nil {
 		return s, fmt.Errorf("reading step: %w", err)
 	}
 	if err := json.Unmarshal([]byte(deps), &s.DependsOn); err != nil {
@@ -434,12 +434,12 @@ func (r *Repository) SaveExecution(ctx context.Context, e *domain.Execution) err
 			runner_id = ?, lease_expires_at = ?, agent = ?, model = ?, wait_until = ?, review = ?, phase = ?, review_round = ?,
 			pinned_runner = ?, test_command = ?, attempt_base = ?, network_holds = ?, ci_round = ?, ci_feedback = ?,
 			conflict_round = ?, resolving = ?, resolve_from = ?, conflicts = ?, conflict_stop = ?, conflict_allowed = ?,
-			conflict_beyond = ?, resolved = ?
+			conflict_beyond = ?, resolved = ?, bypass = ?
 			WHERE id = ? AND execution_id = ?`,
 			s.State, nullStr(s.WaitReason), s.Reason, s.Fence, nullStr(s.RunnerID), nullTS(s.LeaseExpiresAt), s.Agent,
 			s.Model, nullTS(s.WaitUntil), s.Review, s.Phase, s.Round, s.PinnedRunner, s.TestCommand, s.AttemptBase,
 			s.NetworkHolds, s.CIRound, s.CIFeedback, s.ConflictRound, s.Resolving, s.ResolveFrom, jsonList(s.Conflicts),
-			s.ConflictStop, s.ConflictAllowed, s.ConflictBeyond, resolvedJSON(s.Resolved), s.ID, e.ID)
+			s.ConflictStop, s.ConflictAllowed, s.ConflictBeyond, resolvedJSON(s.Resolved), s.Bypass, s.ID, e.ID)
 		if err := oneRow(res, err, "saving step "+s.Key); err != nil {
 			return err
 		}

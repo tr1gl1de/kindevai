@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -252,6 +253,11 @@ type Service struct {
 	// TrackerActionsSeen receives the tracker actions an attempt's agent asked for (KIN-477, the integrations context),
 	// with the step's task, project and repository as the Control Plane knows them; nil: not taken.
 	TrackerActionsSeen func(ctx context.Context, run TrackerRun, raw []byte) error
+	// TrackerOutcomes reads what became of the task's tracker actions, oldest first (KIN-487, the integrations context):
+	// the task page lists them and the implementer's prompt tells the rejected ones; nil: none are shown or told.
+	TrackerOutcomes func(ctx context.Context, taskID string) ([]domain.TrackerOutcome, error)
+	// Logger gets the use cases' warnings that are no error of the caller (KIN-487); nil: none are logged.
+	Logger *slog.Logger
 	// Decisions stores the agents' decision requests (KIN-480); nil: an agent that asks fails its step with the reason.
 	// DecisionTTL is how long a request waits for the owner (domain.DefaultDecisionTTL when zero).
 	Decisions   DecisionRepository

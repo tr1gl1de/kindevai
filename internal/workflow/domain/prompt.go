@@ -22,6 +22,13 @@ func StepPrompt(t Task, p Plan, s PlanStep, c PlanningContext, earlier []Earlier
 // share of the prompt before the plan is cut.
 func StepPromptDecided(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool, answers []Decision,
 	notes ...AgentNote) string {
+	return StepPromptTracked(t, p, s, c, earlier, reads, answers, nil, notes...)
+}
+
+// StepPromptTracked is StepPromptDecided with the task's tracker outcomes (KIN-487): the rejected and waiting actions
+// get a share of their own after the answers.
+func StepPromptTracked(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool, answers []Decision,
+	outcomes []TrackerOutcome, notes ...AgentNote) string {
 	var head, tail strings.Builder
 	head.WriteString("# Task\n" + fence("task", "title", t.Title))
 	if r := t.Issue(); !r.IsZero() {
@@ -40,6 +47,7 @@ func StepPromptDecided(t Task, p Plan, s PlanStep, c PlanningContext, earlier []
 	tail.WriteString("Work in the repository and keep the change minimal.\n" + commitRule)
 	tail.WriteString("\n## Output\nEnd with one JSON object as your final answer:\n" + stepAnswerSchema + "\n")
 	decided := DecisionAnswersBlock(answers, decisionsBudget(head.Len()+tail.Len()))
+	decided += TrackerOutcomesBlock(outcomes, min(maxTrackerOutcomesBytes, MaxPromptBytes-head.Len()-tail.Len()-len(decided)-minPlanRoom))
 	room := MaxPromptBytes - head.Len() - tail.Len() - len(decided)
 	coordination := coordinationBlock(p, earlier, reads, room/2)
 	return cutUTF8(head.String()+requestAndPlan(t, p, c, room-len(coordination))+coordination+decided+tail.String(), MaxPromptBytes)
@@ -74,6 +82,8 @@ type ImplementerInput struct {
 	Notes []AgentNote
 	// Decisions are the step's decision requests (KIN-480), oldest first: the answered ones go into the prompt.
 	Decisions []Decision
+	// TrackerOutcomes are the task's tracker actions so far (KIN-487): the rejected and waiting ones go into the prompt.
+	TrackerOutcomes []TrackerOutcome
 }
 
 // maxFeedbackBytes bounds the fix round's feedback, so that the rules and the answer format always fit (KIN-398).
@@ -187,6 +197,8 @@ func ImplementerPrompt(in ImplementerInput) string {
 	tail.WriteString("- An independent reviewer (another AI CLI) reviews the diff next.\n")
 	tail.WriteString("\n## Output\nEnd with one JSON object as your final answer (the handoff):\n" + handoffSchema + "\n")
 	decided := DecisionAnswersBlock(in.Decisions, decisionsBudget(facts.Len()+tail.Len()))
+	// KIN-487: a small share of its own, taken after the answers so they keep theirs; the plan keeps minPlanRoom.
+	decided += TrackerOutcomesBlock(in.TrackerOutcomes, min(maxTrackerOutcomesBytes, MaxPromptBytes-facts.Len()-tail.Len()-len(decided)-minPlanRoom))
 	room := MaxPromptBytes - facts.Len() - tail.Len() - len(decided)
 	coordination := coordinationBlock(in.Plan, in.Earlier, in.Reads, room/2)
 	return cutUTF8(facts.String()+requestAndPlan(in.Task, in.Plan, in.Context, room-len(coordination))+coordination+decided+tail.String(), MaxPromptBytes)

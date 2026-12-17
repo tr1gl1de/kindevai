@@ -57,6 +57,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 	}
 	hooks := approvalswf.Hooks{Svc: apv}
 	wf := &workflowapp.Service{
+		Logger:   logger, // KIN-487
 		Repo:     workflowdb.New(inst.DB),
 		Projects: workflowRepositories{projects: projectsSvc, repos: integ.Service}, // KIN-28 registry validates plans
 		// KIN-35: the registry's test command of a repository for the review loop's implementer attempts

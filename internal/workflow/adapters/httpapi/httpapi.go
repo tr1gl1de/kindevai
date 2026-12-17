@@ -682,9 +682,10 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
 	h.registerDiscussion(mux)
-	h.registerAgentNotes(mux) // KIN-398
-	h.registerTaskChat(mux)   // KIN-417
-	h.registerDecisions(mux)  // KIN-480
+	h.registerAgentNotes(mux)     // KIN-398
+	h.registerTaskChat(mux)       // KIN-417
+	h.registerDecisions(mux)      // KIN-480
+	h.registerTrackerActions(mux) // KIN-487
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
 	h.registerShares(mux) // KIN-133

@@ -66,7 +66,7 @@ export function ProjectsPage({ me }: { me: Me }) {
         </EmptyState>
       )}
       {projects.data && projects.data.length > 0 && (
-        <ul className="project-list">
+        <ul className="project-list card-rows">
           {projects.data.map((p) => (
             <li key={p.id} className="card">
               <Link to={`/projects/${encodeURIComponent(p.id)}`} className="project-link">

@@ -16,6 +16,7 @@ interface Stop {
   focusShown: boolean;
   inView: boolean;
   covered: string;
+  jump: boolean;
 }
 
 const stop = (page: Page) =>
@@ -47,6 +48,11 @@ const stop = (page: Page) =>
         (!!el.parentElement && el.parentElement.matches(":focus-within") && getComputedStyle(el.parentElement).outlineStyle !== "none" &&
           parseFloat(getComputedStyle(el.parentElement).outlineWidth) >= 1),
       inView: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
+      // KIN-501: the floating "Jump to latest" button of a chat list never overlaps a focused fold head, not even by an edge (a message action under it: KIN-502).
+      jump: el.classList.contains("activity-fold-head") && [...document.querySelectorAll(".message-list-jump")].some((j) => {
+        const b = j.getBoundingClientRect();
+        return b.width > 0 && box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top;
+      }),
       covered: related ? "" : top ? `${top.tagName.toLowerCase()}.${top.className}` : "nothing",
     };
   });
@@ -67,7 +73,7 @@ for (const name of walks) {
       await page.keyboard.press("Tab");
       const at = await stop(page);
       if (!at) break; // past the last control: the browser's own
-      const wrong = [!at.name && "no name", !at.focusShown && "focus not shown", !at.inView && "out of view", at.covered && `under ${at.covered}`].filter(Boolean);
+      const wrong = [!at.name && "no name", !at.focusShown && "focus not shown", !at.inView && "out of view", at.covered && `under ${at.covered}`, at.jump && "overlaps the jump button"].filter(Boolean);
       if (wrong.length) bad.push(`${at.what}: ${wrong.join(", ")}`);
     }
     expect(bad).toEqual([]);

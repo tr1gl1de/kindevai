@@ -414,6 +414,12 @@ func newConflictE2E(t *testing.T) *conflictE2E {
 			Dialect: dialect, Config: cliagent.Config{Binary: filepath.Join(bin, "claude"), Home: t.TempDir()}}}}
 		return nil
 	})
+	// KIN-508: the risk policy merges L1 only where the Owner switched Merge on.
+	if _, err := cp.approvals.SetAutonomy(t.Context(), ownerP, "p1", approvalsapp.AutonomyInput{Project: approvals.Autonomy{Merge: true},
+		Acknowledged: []approvals.Exposure{approvals.ExposureExternalTracker, approvals.ExposureUnknownVisibility,
+			approvals.ExposurePublicRepository}}); err != nil {
+		t.Fatal(err)
+	}
 	return &conflictE2E{cp: cp, gh: gh, origin: origin}
 }
 

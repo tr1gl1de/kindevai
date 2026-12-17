@@ -100,8 +100,8 @@ func (r rules) ownerStarts(risk domain.Risk) bool {
 	return r.askMe || risk.RequiresApproval() && !r.setting.Start
 }
 
-func (r rules) ownerMerges(risk domain.Risk) bool {
-	return r.askMe || !risk.IntegrateDevAutoApproved() && !r.setting.Merge
+func (r rules) ownerMerges() bool {
+	return r.askMe || !r.setting.Merge
 }
 
 func (s *Service) rulesFor(ctx context.Context, projectID, taskID string, plan domain.PlanSnapshot) (rules, error) {
@@ -273,7 +273,7 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 		return MergeGrant{}, err
 	}
 	switch {
-	case st.ownerMerges(ev.Risk):
+	case st.ownerMerges():
 		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 	case st.paused:
 		return MergeGrant{Paused: true}, nil

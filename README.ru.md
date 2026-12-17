@@ -1206,6 +1206,12 @@ App на GitHub), иначе `Agent <agent@noreply.invalid>`. В конце ка
 (только его собственные, опубликованные — никогда), а trailer атрибуции с кем-то другим (`Co-authored-by`,
 `Signed-off-by`, `Reviewed-by`, `Acked-by`) удаляется; no-reply-атрибуция самого вендора ИИ остаётся.
 
+**Git-учётные данные инструментов агента** (KIN-495): установщик зависимостей, разрешённый вами в безопасном режиме
+Claude (`npm ci`, `go mod download`), получает ваши credential helper и ssh только для репозиториев проекта и префиксов
+URL из `--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, через запятую, например `https://git.corp.example/`);
+любой другой git-URL скачивается без них, а остальное из вашего `~/.gitconfig` не применяется.
+`--agent-git-credentials operator` (`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) отключает это ограничение.
+
 Собственные **хуки и MCP-серверы машины по умолчанию выключены**; память, правила и skills машины применяются и так.
 Чтобы включить их на одном runner, добавьте флаги в его командную строку `ai-runner run` (`ExecStart=` его
 systemd-юнита, затем `systemctl daemon-reload` и перезапуск) или задайте переменные в его окружении:

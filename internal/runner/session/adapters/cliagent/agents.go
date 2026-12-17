@@ -33,6 +33,9 @@ type Agents struct {
 	// Sessions copies the Codex session a run resumes into the attempt's own CODEX_HOME (KIN-455, *Resume); nil: a
 	// Codex run resumes nothing.
 	Sessions CodexSeeder
+	// GitCredentials scopes the operator's git credentials for the programs of a Claude run outside the bypass
+	// (KIN-495, gitcreds.go).
+	GitCredentials GitCredentials
 }
 
 // CodexSeeder copies a session of the task's attempts into an attempt's CODEX_HOME.
@@ -113,6 +116,10 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		}
 		if !pinned { // no git on the PATH to pin: the whole environment is isolated, as without a git directory (KIN-494)
 			cmd.Env = append(append([]string{}, cmd.Env...), isolatedGitEnv()...)
+		} else if !g.GitCredentials.Operator { // a tool's git: the operator's credentials only in scope (KIN-495)
+			if cmd.Env, err = scopeGitCredentials(dir, g.GitCredentials, req.GitRepositories, cmd.Env); err != nil {
+				return app.AgentCommand{}, err
+			}
 		}
 	}
 	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity

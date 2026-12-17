@@ -40,11 +40,11 @@ import (
 //     system or global configuration (the operator's ~/.gitconfig could name a pager, textconv, diff or gpg program)
 //     and no transport (protocol.allow=never, no ssh; a lazy fetch of a partial clone included). The pinned git adds
 //     it (gitpin.go, KIN-488), so a tool the operator allows (npm ci, go mod download, cargo with the git CLI) still
-//     fetches its git dependencies with the operator's credential helpers and URL rewrites (KIN-494); there it also
+//     fetches its git dependencies (KIN-494); there it also
 //     drops the operator's GIT_PAGER, GIT_EXTERNAL_DIFF and GIT_CONFIG_PARAMETERS. Without a pinned git (no worktree
 //     of git's, or no git on the CLI's PATH) isolatedGitEnv goes to the whole environment instead.
-//     The price of the narrower scope: a dependency installer the operator allows fetches with the operator's git
-//     credentials, a URL the agent wrote into a manifest included (KIN-A-13, follow-up KIN-495).
+//     Such a tool gets the operator's credentials and ssh only for the project's repositories and the operator's
+//     allowlist (gitcreds.go, KIN-495).
 // The attempt's commit identity comes in GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global
 // user.name. The bypass runs in the strict sandbox and keeps git's own configuration.
 

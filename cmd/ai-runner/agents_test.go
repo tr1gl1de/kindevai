@@ -144,3 +144,25 @@ func TestAdvertiseMergesItsSources(t *testing.T) {
 		<-rep.Recheck // the test binary's deadline bounds a lost signal
 	}
 }
+
+// AC (KIN-495): the operator scopes the tools' git credentials by default, lists extra URL prefixes or opts out; a
+// prefix that could carry a credential or another mode stops the runner from starting.
+func TestAgentGitCredentialsSettings(t *testing.T) {
+	t.Parallel()
+	c, err := agentGitCredentials("", "https://git.corp.example/, git@github.com:acme-partner/", "https://github.com")
+	if err != nil || c.Operator || c.BaseURL != "https://github.com" ||
+		strings.Join(c.Allow, " ") != "https://git.corp.example/ git@github.com:acme-partner/" {
+		t.Errorf("default: %+v %v", c, err)
+	}
+	if c, err := agentGitCredentials("scoped", "", "https://github.com"); err != nil || c.Operator {
+		t.Errorf("scoped: %+v %v", c, err)
+	}
+	if c, err := agentGitCredentials("operator", "", "https://github.com"); err != nil || !c.Operator {
+		t.Errorf("operator: %+v %v", c, err)
+	}
+	for _, bad := range [][2]string{{"all", ""}, {"", "https://user:pw@github.com/acme"}, {"", "github.com"}} {
+		if _, err := agentGitCredentials(bad[0], bad[1], "https://github.com"); err == nil {
+			t.Errorf("%q: accepted", bad)
+		}
+	}
+}

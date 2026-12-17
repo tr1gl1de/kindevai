@@ -11,6 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
+import { formatGib } from "../ghRunners/limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
@@ -156,6 +157,7 @@ export function AllocationCard({ id, metrics, headingLevel }: { id: string; metr
 
 function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetrics | undefined; lng: string }) {
   const { t } = useTranslation();
+  const gib = t("ghPolicy.unitShort_gib");
   const num = (v: number) => numberFormat(lng, { maximumFractionDigits: 1 }).format(v);
   const cpuShare = shareOf(b.allocated.cpuMillis, b.capacity.cpuMillis);
   const memShare = shareOf(b.allocated.memoryBytes, b.capacity.memoryBytes);
@@ -189,8 +191,8 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         tone={memShare === null ? "muted" : meterTone(memShare)}
         valueText={
           b.capacity.memoryBytes > 0
-            ? t("servers.usedOf", { used: formatBytes(b.allocated.memoryBytes, lng), total: formatBytes(b.capacity.memoryBytes, lng) }) + pct(memShare)
-            : t("servers.noLimit", { used: formatBytes(b.allocated.memoryBytes, lng) })
+            ? t("servers.usedOf", { used: formatGib(b.allocated.memoryBytes, lng, gib), total: formatGib(b.capacity.memoryBytes, lng, gib) }) + pct(memShare)
+            : t("servers.noLimit", { used: formatGib(b.allocated.memoryBytes, lng, gib) })
         }
       />
       {(b.available.cpuMillis < 0 || b.available.memoryBytes < 0) && <p className="warning">{t("servers.oversubscribed")}</p>}
@@ -293,7 +295,7 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
       render: (w) =>
         t("servers.wlLimitsValue", {
           cpu: w.resources.cpuMillis ? num(cores(w.resources.cpuMillis)) : "—",
-          memory: w.resources.memoryBytes ? formatBytes(w.resources.memoryBytes, lng) : "—",
+          memory: w.resources.memoryBytes ? formatGib(w.resources.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : "—",
         }),
       className: "cell-nowrap",
     },
@@ -358,7 +360,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   const suspend = [
     p.suspend.cpuAbovePercent > 0 && t("servers.cpuAbove", { value: pct(p.suspend.cpuAbovePercent) }),
     p.suspend.memoryAvailableBelowPercent > 0 && t("servers.memBelow", { value: pct(p.suspend.memoryAvailableBelowPercent) }),
-    p.suspend.minAvailableMemoryBytes > 0 && t("servers.memBelow", { value: formatBytes(p.suspend.minAvailableMemoryBytes, lng) }),
+    p.suspend.minAvailableMemoryBytes > 0 && t("servers.memBelow", { value: formatGib(p.suspend.minAvailableMemoryBytes, lng, t("ghPolicy.unitShort_gib")) }),
     p.suspend.psiMemorySomeAvg60 > 0 && t("servers.psiAbove", { name: t("servers.psi_memory"), value: pct(p.suspend.psiMemorySomeAvg60) }),
     p.suspend.psiIoFullAvg60 > 0 && t("servers.psiAbove", { name: t("servers.psi_io"), value: pct(p.suspend.psiIoFullAvg60) }),
   ].filter((x) => x !== false) as string[];
@@ -394,7 +396,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
             label: t("servers.resumeWhen"),
             value: resume.length ? <Conditions lead={t("servers.allFor", { time: dur(p.recovery.sustainedSec) })} items={resume} /> : "—",
           },
-          { key: "disk", label: t("servers.diskMin"), value: p.disk.minFreeBytes > 0 ? formatBytes(p.disk.minFreeBytes, lng) : "—" },
+          { key: "disk", label: t("servers.diskMin"), value: p.disk.minFreeBytes > 0 ? formatGib(p.disk.minFreeBytes, lng, t("ghPolicy.unitShort_gib")) : "—" },
           { key: "auto", label: t("servers.automatic"), value: t("servers.autoValue", { suspend: onOff(p.autoSuspend), resume: onOff(p.autoResume) }) },
         ]}
       />
@@ -419,7 +421,7 @@ function usePlanFacts(id: string, v: NodePolicy) {
       label: t("ghPolicy.budgetTitle"),
       value:
         cpuMillis > 0 || memoryBytes > 0
-          ? t("ghPolicy.cpuMemory", { cpu: cpuMillis > 0 ? cpus(cpuMillis, i18n.language) : "—", memory: memoryBytes > 0 ? formatBytes(memoryBytes, i18n.language) : "—" })
+          ? t("ghPolicy.cpuMemory", { cpu: cpuMillis > 0 ? cpus(cpuMillis, i18n.language) : "—", memory: memoryBytes > 0 ? formatGib(memoryBytes, i18n.language, t("ghPolicy.unitShort_gib")) : "—" })
           : t("ghDeploy.ciBudgetNone"),
     },
     {

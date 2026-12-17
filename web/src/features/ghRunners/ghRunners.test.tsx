@@ -70,8 +70,8 @@ describe("GitHub runners list", () => {
     expect(more.getByText("Registered")).toBeInTheDocument();
     expect(more.getByText("self-hosted")).toBeInTheDocument();
     const idleRow = screen.getByRole("link", { name: "kdv-build01-a" }).closest("tr")!;
-    expect(within(idleRow).getByText("Limit 2 CPU · 4 GB")).toBeInTheDocument();
-    expect(within(idleRow).getByText("Memory: 512 MB of 4 GB")).toBeInTheDocument();
+    expect(within(idleRow).getByText("Limit 2 CPU · 3.73 GiB")).toBeInTheDocument();
+    expect(within(idleRow).getByText("Memory: 0.48 GiB of 3.73 GiB")).toBeInTheDocument();
     await user.click(within(idleRow).getByRole("button", { name: /Details: kdv-build01-a/ }));
     expect(screen.getByText("3.5% of the machine")).toBeInTheDocument();
     await expectAccessible(container);

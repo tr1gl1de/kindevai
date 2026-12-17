@@ -231,8 +231,10 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 		return StartPaused, nil
 	case st.permit != nil:
 		return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.allowedBy())
-	case !ev.Risk.RequiresApproval() || st.setting.By == "" && st.setting.ByID == "":
-		return StartAllowed, nil // KIN-514: nobody to credit: no Owner setting made, so nothing is recorded
+	case !ev.Risk.RequiresApproval() || !st.setting.Start:
+		// KIN-514: the Start switch no longer decides; it is credited only where the Owner switched it on, so a plain
+		// start leaves no misleading "allowed by the setting" record.
+		return StartAllowed, nil
 	}
 	return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.setting)
 }
@@ -276,14 +278,18 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 	if err != nil {
 		return MergeGrant{}, err
 	}
+	risk, _, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return MergeGrant{}, err
+	}
 	switch {
-	case st.ownerMerges(ev.Risk):
+	case st.ownerMerges(risk):
 		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 	case st.paused:
 		return MergeGrant{Paused: true}, nil
-	case ev.Risk.IntegrateDevAutoApproved() && st.permit != nil:
+	case risk.IntegrateDevAutoApproved() && st.permit != nil:
 		return MergeGrant{Basis: MergeByAutonomy, Setting: st.allowedBy()}, nil
-	case ev.Risk.IntegrateDevAutoApproved():
+	case risk.IntegrateDevAutoApproved():
 		return MergeGrant{Basis: MergeByRiskPolicy}, nil
 	}
 	return MergeGrant{Basis: MergeByAutonomy, Setting: st.setting}, nil

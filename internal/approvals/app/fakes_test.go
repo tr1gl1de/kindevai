@@ -138,7 +138,8 @@ type fakeWorkflow struct {
 	holdMsgs  []string
 	resumed   []string
 	cancelled []string
-	revoked   []string // projects whose permission bypass was revoked (KIN-479)
+	changed   map[string][]ChangedFiles // by task: what the agents really changed (KIN-514)
+	revoked   []string                  // projects whose permission bypass was revoked (KIN-479)
 }
 
 func newFakeWorkflow() *fakeWorkflow {
@@ -420,3 +421,9 @@ func (f *fakeFacts) Repositories(context.Context, string) ([]RepositoryFact, err
 	return f.repos, nil
 }
 func (f *fakeFacts) ExternalTracker(context.Context, string) (bool, error) { return f.external, nil }
+
+func (w *fakeWorkflow) ChangedFiles(_ context.Context, taskID string, _ int) ([]ChangedFiles, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.changed[taskID], nil
+}

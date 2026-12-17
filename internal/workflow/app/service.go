@@ -474,6 +474,41 @@ func (s *Service) Execution(ctx context.Context, id string) (domain.Execution, e
 	return s.Repo.Execution(ctx, id)
 }
 
+// ChangedFiles is what the agents really changed for the plan revision of a task: per repository the union of the
+// files every attempt of the revision's steps reported (KIN-514). Truncated: a report listed fewer files than it
+// counted, so the list is incomplete.
+type ChangedFiles struct {
+	Repository string
+	Files      []string
+	Truncated  bool
+}
+
+// TaskChangedFiles returns the changed files of the latest execution when it runs plan revision revision; nothing
+// before the task has an execution of that revision.
+func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error) {
+	e, err := s.Repo.LatestExecution(ctx, taskID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && e.PlanRevision != revision {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []ChangedFiles
+	for _, st := range e.Steps {
+		cf := ChangedFiles{Repository: st.Repository}
+		for _, a := range st.Attempts {
+			cf.Files = append(cf.Files, a.Files...)
+			cf.Truncated = cf.Truncated || a.FilesTotal > len(a.Files)
+		}
+		slices.Sort(cf.Files)
+		cf.Files = slices.Compact(cf.Files)
+		if len(cf.Files) > 0 || cf.Truncated {
+			out = append(out, cf)
+		}
+	}
+	return out, nil
+}
+
 // updateTask loads the task, applies fn and saves it in one transaction.
 func (s *Service) updateTask(ctx context.Context, id string, fn func(ctx context.Context, t *domain.Task, now time.Time) error) (domain.Task, error) {
 	var t domain.Task

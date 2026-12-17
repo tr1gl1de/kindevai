@@ -502,3 +502,20 @@ func TestMissingChangesReportStopsTheStep(t *testing.T) {
 		t.Fatalf("request %+v", req)
 	}
 }
+
+// KIN-514: sensitive files change the merge's risk (see TestFull_L1PlanTouchingL3PathWaitsForOwnerAtMerge), never stop the step.
+func TestSensitivePathsDoNotStopTheStep(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	e.runningStep(t)
+	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1,
+		Changed: []string{"internal/api/h.go", "internal/api/auth/token.go", ".github/workflows/ci.yml"}})
+	if err != nil || len(e.wf.held) != 0 {
+		t.Fatalf("%+v %v held %v", v, err, e.wf.held)
+	}
+	for _, a := range e.pending(t) {
+		if a.Reason == domain.ReasonScopeExceeded {
+			t.Fatalf("asked: %+v", a)
+		}
+	}
+}

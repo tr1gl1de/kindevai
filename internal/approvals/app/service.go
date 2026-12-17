@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,9 +122,18 @@ type Workflow interface {
 	HoldStep(ctx context.Context, stepID, runnerID string, fence int64, msg string) error
 	ResumeStep(ctx context.Context, stepID string) error // only a step held for approval
 	CancelTask(ctx context.Context, taskID, reason string) error
+	// ChangedFiles is what the task's agents really changed for the plan revision (KIN-514); nothing before it ran.
+	ChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error)
 	// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that may no longer have it
 	// (KIN-479), in the caller's transaction.
 	RevokeBypass(ctx context.Context, projectID string) error
+}
+
+// ChangedFiles are the files of one repository the agents changed; Truncated: the report was incomplete.
+type ChangedFiles struct {
+	Repository string
+	Files      []string
+	Truncated  bool
 }
 
 // ProjectRef is a project visible to a user, with their role ("owner" for the platform Owner).
@@ -326,15 +336,63 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 	return nil
 }
 
-// planRequest is a request of scope for the plan revision, with the policy's findings.
+// planRequest is a request of scope for the plan revision, with the policy's findings. A merge request carries the
+// effective risk of what was really changed and the findings of those files (KIN-514).
 func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Scope) (domain.Request, error) {
 	pol, _, err := s.policy(ctx, ev.ProjectID)
 	if err != nil {
 		return domain.Request{}, err
 	}
+	risk, findings := ev.Risk, pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings
+	if scope == domain.ScopeIntegrateDev {
+		r, diff, err := s.mergeRisk(ctx, ev)
+		if err != nil {
+			return domain.Request{}, err
+		}
+		risk, findings = r, append(findings, diff...)
+	}
 	return domain.Request{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle,
-		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: ev.Risk,
-		ProposedRisk: ev.Plan.Risk, Findings: pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings}, nil
+		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: risk,
+		ProposedRisk: ev.Plan.Risk, Findings: findings}, nil
+}
+
+// changesNotChecked is the finding for files the policy could not be applied to: the real diff is unknown.
+const changesNotChecked = "(changed files not fully reported)"
+
+// mergeRisk is the risk the merge into dev is judged by: the plan's approved risk raised by the project's policy
+// applied to the files the agents really changed, in or out of the plan's scope (KIN-514: a file beyond the scope
+// no longer stops the step, so the merge is where it is looked at). Files that cannot be checked (a truncated
+// report, an invalid path) count as L2. The findings name the sensitive paths.
+func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (domain.Risk, []domain.Finding, error) {
+	changed, err := s.Workflow.ChangedFiles(ctx, ev.TaskID, ev.Revision)
+	if err != nil || len(changed) == 0 {
+		return ev.Risk, nil, err
+	}
+	pol, _, err := s.policy(ctx, ev.ProjectID)
+	if err != nil {
+		return "", nil, err
+	}
+	var targets []domain.Target
+	unchecked := false
+	for _, c := range changed {
+		unchecked = unchecked || c.Truncated
+		for _, f := range c.Files {
+			if !domain.ValidChangedPath(f) {
+				unchecked = true
+				continue
+			}
+			targets = append(targets, domain.Target{Repository: c.Repository, Path: path.Clean(f)})
+		}
+	}
+	a := pol.Evaluate(ev.Risk, targets)
+	risk, findings := a.Risk, a.Findings
+	if unchecked {
+		if !risk.AtLeast(domain.RiskL2) {
+			risk = domain.RiskL2
+		}
+		findings = append(findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
+	}
+	return risk, findings, nil
 }
 
 func (s *Service) requestPlan(ctx context.Context, ev PlanEvent, scope domain.Scope, now time.Time, notify bool) error {
@@ -373,7 +431,11 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 		return nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
-	if err != nil || !st.ownerMerges(ev.Risk) {
+	if err != nil {
+		return err
+	}
+	risk, _, err := s.mergeRisk(ctx, ev)
+	if err != nil || !st.ownerMerges(risk) {
 		return err
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)

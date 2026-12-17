@@ -94,9 +94,9 @@ func TestAutonomyMatrix(t *testing.T) {
 		{name: "start only L2", set: domain.Autonomy{Start: true}, risk: domain.RiskL2, start: StartAllowed, merge: no,
 			pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
 		{name: "merge only L2", set: domain.Autonomy{Merge: true}, risk: domain.RiskL2, start: StartAllowed,
-			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
+			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "require CI alone L2", set: domain.Autonomy{RequireCI: true}, risk: domain.RiskL2, start: StartAllowed,
-			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}, recorded: []domain.AutoAction{domain.AutoStart}},
+			merge: no, pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "paused L1", paused: true, risk: domain.RiskL1, start: StartPaused, merge: no,
 			pending: []domain.Scope{domain.ScopeIntegrateDev}},
 		{name: "paused dev L1", set: dev, paused: true, risk: domain.RiskL1, start: StartPaused, merge: no, heldByPause: true},
@@ -885,5 +885,106 @@ func TestFullMode_L2ResolutionAsks(t *testing.T) {
 	ok, _, err := e.svc.AuthorizeResolution(t.Context(), resolutionIn(1, false))
 	if err != nil || ok {
 		t.Fatalf("resolution allowed: %v %v", ok, err)
+	}
+}
+
+// changed makes the agents of t1 change files in repository api.
+func (e autoEnv) changed(files ...string) {
+	e.wf.mu.Lock()
+	defer e.wf.mu.Unlock()
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Files: files}}}
+}
+
+// KIN-514: the risk of what was really changed gates the merge, whatever the plan said.
+func TestFull_L1PlanTouchingL3PathWaitsForOwnerAtMerge(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md", ".github/workflows/ci.yml", "internal/auth/login.go") // outside the plan scope as well
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	req := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if req.Risk != domain.RiskL3 {
+		t.Errorf("request risk %s", req.Risk)
+	}
+	var paths []string
+	for _, f := range req.Findings {
+		paths = append(paths, f.Path)
+	}
+	if !slices.Contains(paths, "internal/auth/login.go") || !slices.Contains(paths, ".github/workflows/ci.yml") {
+		t.Errorf("the request does not name the sensitive paths: %v", paths)
+	}
+}
+
+func TestFull_L1PlanCleanDiffMergesAlone(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md", "README.md")
+	if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+		t.Fatalf("merge %+v", g)
+	}
+	if len(e.pending(t)) != 0 {
+		t.Errorf("asked: %+v", e.pending(t))
+	}
+}
+
+func TestFull_TruncatedReportWaitsForOwnerAtMerge(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.wf.mu.Lock()
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Files: []string{"docs/a.md"}, Truncated: true}}}
+	e.wf.mu.Unlock()
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged on an incomplete report: %+v", g)
+	}
+}
+
+func TestWithReview_AnyDiffWaits(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL0, "docs"))
+	e.changed("docs/a.md")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	find(t, e.pending(t), domain.ScopeIntegrateDev)
+}
+
+func TestConflictResolutionUsesEffectiveRisk(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	in := resolutionIn(1, false)
+	e.changed("docs/a.md")
+	if ok, _, err := e.svc.AuthorizeResolution(t.Context(), in); err != nil || !ok {
+		t.Fatalf("clean diff: %v %v", ok, err)
+	}
+	e2 := newAutoEnv()
+	e2.set(t, dev)
+	e2.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e2.changed("internal/auth/login.go")
+	if ok, _, err := e2.svc.AuthorizeResolution(t.Context(), in); err != nil || ok {
+		t.Fatalf("sensitive diff: %v %v", ok, err)
+	}
+}
+
+// KIN-514: a legacy Start=false setting starts L2/L3 work without asking, and records no start it did not allow.
+func TestPlainStartLeavesNoAutonomyRecord(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, domain.Autonomy{Merge: true})
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	if d := e.start(t); d != StartAllowed {
+		t.Fatalf("start %s", d)
+	}
+	if done, _ := e.svc.AutoActions(t.Context(), "t1"); len(done) != 0 {
+		t.Errorf("recorded %v", done)
 	}
 }

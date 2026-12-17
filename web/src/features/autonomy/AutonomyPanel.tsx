@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AutonomyExposure, AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
+import type { AutonomyExposure, AutonomyLevel, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
 import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
@@ -19,7 +19,7 @@ import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
 import { MembersCard } from "./MembersCard";
-import { loosens, pick, resultKeys } from "./result";
+import { levelLabel, loosens, pick, resultKeys } from "./result";
 import "./autonomy.css";
 
 /**
@@ -71,7 +71,7 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
 function Now({ a }: { a: ProjectAutonomy }) {
   const { t } = useTranslation();
   return (
-    <Card title={t(`autonomy.preset_${a.project.preset}`)} headingLevel={3}>
+    <Card title={levelLabel(t, a.project)} headingLevel={3}>
       {a.pause && <p className="muted">{t("autonomy.whenResumed")}</p>}
       <WhatHappens s={a.project} />
       {a.exposures.length > 0 && (loosens(ASK, a.project) || a.repositories.some((r) => loosens(ASK, r.inForce))) && (
@@ -164,7 +164,7 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
       header: t("autonomy.mode"),
       render: (r) => (
         <>
-          <strong>{r.own ? t(`autonomy.preset_${r.own.preset}`) : t("autonomy.followProject")}</strong>
+          <strong>{r.own ? levelLabel(t, r.own) : t("autonomy.followProject")}</strong>
           {r.own && <p className="muted small">{resultKeys(r.own).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
           {r.own?.setAt && <SetBy s={r.own} />}
         </>
@@ -196,11 +196,12 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 }
 
 interface Draft extends AutonomySwitches {
-  mode: AutonomyPreset;
+  mode: AutonomyLevel;
 }
+
 const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.level, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
   bypassPermissions: !!s.bypassPermissions, autoDecide: !!s.autoDecide });
 
 /**
@@ -209,9 +210,8 @@ const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start
  */
 function switches(d: Draft): AutonomySwitches {
   const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions, autoDecide: !!d.autoDecide };
-  if (d.mode === "ask") return { ...ASK, ...own };
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own };
-  return { start: true, merge: true, releasePr: d.mode === "main", ...own };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own }; // legacy, kept as stored
+  return { start: true, merge: d.mode === "full", releasePr: d.mode === "full", ...own };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -230,6 +230,8 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   // A repository without a setting of its own follows the project: null.
   const [initial] = useState<Draft | null>(() => (repository === null ? toDraft(a.project) : own ? toDraft(own) : null));
   const [d, setD] = useState(initial);
+  // Only a stored legacy combination is offered as a third choice, so it can be kept until the owner picks a level.
+  const legacy = initial?.mode === "custom" ? (repository === null ? a.project : own) : undefined;
   const [warning, setWarning] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -271,8 +273,8 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
     else void put();
   }
 
-  // "project": the repository follows the project's preset (no draft of its own).
-  const choice = (mode: AutonomyPreset | "project", label: string, hint: string) => (
+  // "project": the repository follows the project's level (no draft of its own).
+  const choice = (mode: AutonomyLevel | "project", label: string, hint: string) => (
     <Radio key={mode} className="autonomy-choice" value={mode} note={hint}>
       <strong>{label}</strong>
     </Radio>
@@ -292,8 +294,9 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       >
         <RadioGroup layout="spaced" legend={t("autonomy.title")} hideLegend name={`${id}-mode`} value={d?.mode ?? "project"}
           onValueChange={(mode) => setD(mode === "project" ? null : { ...(d ?? toDraft(a.project)), mode })}>
-          {repository !== null && choice("project", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
-          {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
+          {repository !== null && choice("project", t("autonomy.followProject"), levelLabel(t, a.project))}
+          {(["review", "full"] as const).map((mode) => choice(mode, t(`autonomy.level_${mode}`), t(`autonomy.levelHint_${mode}`)))}
+          {legacy && choice("custom", levelLabel(t, legacy), t("autonomy.levelHint_custom"))}
         </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
         {d && <DecideField d={d} onChange={setD} />}
@@ -338,18 +341,14 @@ function SetBy({ s }: { s: AutonomySetting }) {
   return <p className="muted small">{t("autonomy.setBy", { by: s.setBy, at: formatDateTime(s.setAt ?? "", i18n.language) })}</p>;
 }
 
-/** The steps of a custom setting, and the separate "require CI" switch of every mode (KIN-436). */
+/** The separate "require CI" switch of every level (KIN-436). */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
-  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "requireCi"] as const) : (["requireCi"] as const);
   return (
     <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
-      {keys.map((k) => (
-        <Checkbox key={k} checked={d[k]} note={k === "requireCi" && t("autonomy.switchHint_requireCi")}
-          onCheckedChange={(on) => onChange({ ...d, [k]: on })}>
-          {t(`autonomy.switch_${k}`)}
-        </Checkbox>
-      ))}
+      <Checkbox checked={d.requireCi} note={t("autonomy.switchHint_requireCi")} onCheckedChange={(on) => onChange({ ...d, requireCi: on })}>
+        {t("autonomy.switch_requireCi")}
+      </Checkbox>
     </FieldGroup>
   );
 }

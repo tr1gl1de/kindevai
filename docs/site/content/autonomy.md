@@ -27,19 +27,19 @@ The tab says in three lists what the agent does **without asking you**, when it 
 
 ![The choice: 1 how far the agent goes, 2 the Save button](shot:project-autonomy-change)
 
-1. Choose how far the agent goes, for example **Work alone up to dev**. **What happens now** shows what your choice means.
+1. Choose how far the agent goes, **With review** or **Full**. **What happens now** shows what your choice means.
 2. Click **Save autonomy**. If the agent may now do more than before, confirm that it is you.
 
 **You should see** "Agent autonomy saved."
 
 | Choice | What the agent does | What you do |
 |---|---|---|
-| **Ask me at every step** (the default) | Writes a plan and waits | Approve the plan and the merge into `dev` |
-| **Work alone up to dev** | Plans, codes and merges into `dev` | Merge into `main` |
-| **Work alone and open a pull request into main** | The same, and keeps one pull request from `dev` into `main` (or `master`) open, with the list of tasks | Check that pull request and merge it |
-| **My own combination** | Only the steps you tick | The rest |
+| **With review** (the default) | Plans, writes the code and opens the pull request into `dev` | Review it and merge into `dev`; merge `main` yourself |
+| **Full** | The same, merges into `dev` itself and keeps one pull request from `dev` into `main` (or `master`) open, with the list of tasks | Check that pull request and merge it |
 
-Low-risk plans (L0 and L1) start and merge without asking under every choice, as [the risk levels](first-task.md#plan) say.
+A project set up before these two levels may show **Full (no release PR)** or **Earlier combination**: it works as stored until you pick one of the two and save.
+
+Low-risk plans (L0 and L1) start and merge without asking under both levels, as [the risk levels](first-task.md#plan) say.
 
 !!! info "The agent still has to be started"
     This setting begins to work when a plan is ready. Work itself starts as before: with **Run with agent** on a card, by a
@@ -53,14 +53,13 @@ Low-risk plans (L0 and L1) start and merge without asking under every choice, as
 - The agent stays inside the files of the plan, the [sandbox](security.md#sandbox) and the [address check](network.md#ipv4).
 
 ??? info "A repository without any CI"
-    Such a repository is normally not merged without you. The switch **Merge even if the repository has no CI** appears under
-    every choice except the first one. It works only if, for 10 minutes, GitHub shows no check on the pull request, the target branch
+    Such a repository is normally not merged without you. The switch **Merge even if the repository has no CI** appears under **Full**. It works only if, for 10 minutes, GitHub shows no check on the pull request, the target branch
     has no checks or workflows either, and GitHub calls the pull request ready to merge.
 
 ## One repository is different
 
 Does the project have several repositories? Under **Repositories** click **Change** next to one of them and
-choose another value, for example **Ask me at every step** for the one with payments. If a task touches several repositories, the strictest value decides.
+choose another value, for example **With review** for the one with payments. If a task touches several repositories, the strictest value decides.
 
 ## Project members { #members }
 
@@ -88,7 +87,7 @@ You removed somebody from the project? Work already begun goes on, but you appro
 |---|---|
 | Stop everything automatic in the project | **Pause now** on the **Autonomy** tab. Running agents finish their step, and your own approvals still work. **Resume** asks you to confirm that it is you |
 | Be asked about one task only | Open the task and tick **Ask me about this task** above its tabs |
-| Go back to the default | Choose **Ask me at every step** and save |
+| Go back to the default | Choose **With review** and save |
 
 A stricter choice applies to running tasks too. If you were already asked about something, it keeps waiting for your answer.
 

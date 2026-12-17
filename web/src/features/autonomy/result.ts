@@ -1,4 +1,5 @@
-import type { AutonomySwitches } from "../../api/types";
+import type { TFunction } from "i18next";
+import type { AutonomySetting, AutonomySwitches } from "../../api/types";
 
 /** Keys under `autonomy.` of the sentences that say what a setting amounts to, the main one first. */
 export function resultKeys(s: AutonomySwitches) {
@@ -24,3 +25,12 @@ export const loosens = (a: AutonomySwitches, b: AutonomySwitches) =>
 /** A setting's switches alone, as the API takes them back. */
 export const pick = ({ start, merge, requireCi, releasePr, bypassPermissions, autoDecide }: AutonomySwitches): AutonomySwitches =>
   ({ start, merge, requireCi, releasePr, bypassPermissions: !!bypassPermissions, autoDecide: !!autoDecide });
+
+/**
+ * The level in plain words (KIN-511). A stored combination that is neither level (the legacy "dev": start and merge
+ * without a release PR) keeps its own name until the next save turns it into a level.
+ */
+export function levelLabel(t: TFunction, s: AutonomySetting): string {
+  if (s.level !== "custom") return t(`autonomy.level_${s.level}`);
+  return t(s.start && s.merge && !s.releasePr ? "autonomy.level_fullNoRelease" : "autonomy.level_custom");
+}

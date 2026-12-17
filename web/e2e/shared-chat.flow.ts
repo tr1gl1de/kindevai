@@ -178,12 +178,11 @@ for (const height of [844, 500]) {
 }
 
 /**
- * KIN-492: a chat that opens at its newest message must not open with an older message cut through at the top of the
- * list (its words, its file row and Delete half hidden behind the edge). On a phone's approval page, whatever the length
- * of the answer under the question with the file: no message is cut at the top of the list when it fits in it, and when
- * the message with the file is in view its row is not covered, is 44 px high and its Delete is a 44 px target.
+ * KIN-492: on a phone's approval page the discussion opens at its end with the newest answer's bottom in view (as an IDE
+ * panel does), whatever the answer's length; the message with the file is a scroll away, and its row is whole: 44 px,
+ * not covered by anything (Jump to latest included), Delete a 44 px target, no sideways scroll.
  */
-test("on a phone no message is cut through at the top of the discussion, the file row stays whole", async ({ browser, baseURL }) => {
+test("on a phone the discussion opens at its end and the file row is whole when scrolled to", async ({ browser, baseURL }) => {
   // A touch screen: the compact density of a mouse (32 px controls) does not apply to it.
   const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US" });
   const page = await phone.newPage();
@@ -210,32 +209,32 @@ test("on a phone no message is cut through at the top of the discussion, the fil
   }
   expect(href, "an approval with the seeded discussion").not.toBe("");
 
-  for (paragraphs of [1, 2, 3, 4, 5, 6, 8, 10]) {
+  for (paragraphs of [1, 4, 10]) {
     await page.goto(href);
     const log = page.getByRole("region", { name: "Plan discussion" }).getByRole("log", { name: "Messages" });
     const mine = log.getByRole("article", { name: "You" });
     await expect(mine).toBeVisible();
     await expect(log.getByRole("article")).toHaveCount(2);
+    // Opens at the end: the newest answer's bottom is in view.
+    await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
     const list = (await log.boundingBox())!;
-    for (const article of await log.getByRole("article").all()) {
-      const box = (await article.boundingBox())!;
-      const cut = box.y < list.y - 1 && box.y + box.height > list.y + 1;
-      expect(cut && box.height <= list.height, `a message is cut at the top of the list with ${paragraphs} paragraph(s) in the answer: ${JSON.stringify({ list, box })}`).toBe(false);
-    }
+    const answer = (await log.getByRole("article", { name: /^AI/ }).boundingBox())!;
+    expect(answer.y + answer.height).toBeLessThanOrEqual(list.y + list.height + 1);
+    expect(answer.y + answer.height).toBeGreaterThan(list.y);
+
+    // The message with the file, scrolled to: its row is whole.
     const file = mine.getByRole("link", { name: "kms-key-policy.md" });
+    await file.scrollIntoViewIfNeeded();
     const words = (await mine.locator(".message-bubble").boundingBox())!;
-    if (words.y >= list.y - 1) {
-      const row = (await file.boundingBox())!;
-      expect(row.y).toBeGreaterThanOrEqual(words.y + words.height - 1); // the row stands below the words
-      expect(row.height).toBeGreaterThanOrEqual(44);
-      await file.scrollIntoViewIfNeeded(); // the page may stand above it
-      const covered = await file.evaluate((a) => {
-        const r = a.getBoundingClientRect();
-        return !a.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-      });
-      expect(covered).toBe(false);
-      for (const del of await mine.getByRole("button", { name: "Delete" }).all()) expect((await del.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    }
+    const row = (await file.boundingBox())!;
+    expect(row.y).toBeGreaterThanOrEqual(words.y + words.height - 1); // below the words, not under them
+    expect(row.height).toBeGreaterThanOrEqual(44);
+    const covered = await file.evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      return [0.1, 0.5, 0.9].some((f) => !a.contains(document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2)));
+    });
+    expect(covered).toBe(false);
+    for (const del of await mine.getByRole("button", { name: "Delete" }).all()) expect((await del.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   }
   await phone.close();

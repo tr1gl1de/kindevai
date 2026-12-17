@@ -59,13 +59,15 @@ endif
 test-hooks: ## Claude Code git guard hook (needs jq)
 	.claude/hooks/guard-git.test.sh
 
-test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh, CI split), all against fakes
+test-scripts: ## repo helper scripts (task-worktree.sh --prune, next-version.sh, release-notes.sh, install.sh, visual.sh, yt-comment.py, task-time.sh, CI split), all against fakes
 	scripts/ci-split.test.sh
 	scripts/task-worktree.test.sh
 	scripts/next-version.test.sh
 	scripts/release-notes.test.sh
 	scripts/install.test.sh
 	scripts/visual.test.sh
+	scripts/yt-comment.test.sh
+	scripts/task-time.test.sh
 
 test-budget: ## time budgets of the board, blockers and queues (KB KIN-A-34 §10), as processor time, without -race
 	go test -count=1 -v -run 'Budget$$' ./cmd/ai-platform ./internal/workflow/adapters/sqlite

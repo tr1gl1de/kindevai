@@ -166,3 +166,22 @@
     box-shadow: none;
   }
 }
+
+/* KIN-466: opt-in. A list of cards (`card-list card-rows`: blockers, the inbox) reads as rows in compact density (the same gate): no frame
+   per item, a divider between them, no lift. A tone (warn) keeps its own surface. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .card-rows {
+    gap: 0;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn) {
+    background: transparent;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    padding: var(--stack-gap) 0;
+    transform: none;
+    box-shadow: none;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn):first-child {
+    border-top-width: 0;
+  }
+}

@@ -277,6 +277,17 @@ describe("motion", () => {
     expect(all.some((r) => /\.card \.card(,|$)/.test(r.selector))).toBe(false);
   });
 
+  it("turns a list of cards into rows only on opt-in, behind the compact gate (KIN-466)", () => {
+    const rowRules = all.filter((r) => r.selector.includes("card-rows"));
+    expect(rowRules.length).toBeGreaterThan(0);
+    for (const r of rowRules) {
+      expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+      expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
+    }
+    expect(rowRules.filter((r) => r.decls.transform !== undefined).every((r) => r.selector.includes(":not(.warn)"))).toBe(true); // a tone keeps its surface
+    expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
+  });
+
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
     expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);

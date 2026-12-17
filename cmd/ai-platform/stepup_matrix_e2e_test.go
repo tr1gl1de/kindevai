@@ -66,6 +66,8 @@ var stepUpGuardedElsewhere = map[string]struct {
 	"POST /api/approvals/{id}/approve": {[]string{"internal/approvals/adapters/httpapi TestApprovingL2PlanNeedsStepUp",
 		"internal/approvals/adapters/httpapi TestApprovingL3PlanNeedsItsOwnStepUp"}, []string{"approval", "approval_critical"},
 		"needs an L2/L3 plan awaiting approval, which an agent run submits"},
+	"POST /api/tasks/{id}/decisions/{decision}/answer": {[]string{"internal/workflow/adapters/httpapi TestAnsweringADecisionOfAnL2TaskNeedsStepUp"},
+		[]string{"decision", "decision_critical"}, "needs an L2/L3 task whose agent asked for a decision, which a runner's report submits"},
 	"POST /api/auth/passkeys/register/begin": {[]string{"internal/identity/adapters/httpapi TestPasskeyRegistrationAcceptsAStepUpGrant"}, []string{"passkey"},
 		"asks only once the sign-in is older than the recent-sign-in window, which needs a controlled clock"},
 	"POST /api/auth/password": {[]string{"cmd/ai-platform TestSignInSecurityStepUpAndLastMethodGuard"}, []string{"account"},

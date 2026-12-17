@@ -137,8 +137,17 @@ type Service struct {
 	Artifacts ArtifactCatalog
 	// Names lets the list name the runners and tasks of its alerts (KIN-179); nil names none.
 	Names Names
-	Now   func() time.Time
-	NewID func() string
+	// DecisionMessages remembers the messages of decision requests so they can be edited once a request closes, and
+	// DecisionStates drops the notice of a request that closed before it went out (KIN-498); nil: neither.
+	// CallbackKey signs the option buttons of a request a chat may answer; empty: no option buttons.
+	DecisionMessages DecisionMessages
+	DecisionStates   DecisionStates
+	CallbackKey      []byte
+	// DecisionTracked is called after a flush that remembered decision messages committed (the Telegram update
+	// poller's Wake, so presses are read promptly); nil: nothing.
+	DecisionTracked func()
+	Now             func() time.Time
+	NewID           func() string
 }
 
 // SendPayload is the outbox payload of TopicTelegramSend. It holds no secrets: the adapter reads the bot token
@@ -154,6 +163,10 @@ type SendPayload struct {
 	// Actions are inline buttons answered with a callback (e.g. step-up Confirm/Deny, KIN-137); shown as the
 	// first row, above any link buttons. Data is at most 64 bytes and carries no secrets.
 	Actions []CallbackAction `json:"actions,omitempty"`
+	// Stacked shows each action on its own row (a decision's options, KIN-498).
+	Stacked bool `json:"stacked,omitempty"`
+	// Track: the sender stores the delivered message's id under the message key, so it can be edited (KIN-498).
+	Track bool `json:"track,omitempty"`
 }
 
 // CallbackAction is an inline button whose press Telegram reports as a callback_query with Data.

@@ -28,13 +28,16 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "cmdk": "^1.1.1",
+    "highlight.js": "^11.13.0",
     "i18next": "^27.2.7",
+    "lowlight": "^3.3.0",
     "lucide": "1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",
     "react-markdown": "^10.1.0",
     "react-router": "^8.5.2",
+    "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1"
   },
   "devDependencies": {

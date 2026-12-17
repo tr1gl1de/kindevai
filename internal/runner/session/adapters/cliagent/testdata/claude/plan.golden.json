@@ -9,7 +9,8 @@
     "kind": "tool_use",
     "session": "5f0c7a2e-1b3d-4c5e-8f9a-0b1c2d3e4f50",
     "tool": "Grep",
-    "input": "{\"pattern\":\"login\"}"
+    "input": "{\"pattern\":\"login\"}",
+    "toolId": "toolu_plan_1"
   },
   {
     "kind": "usage",
@@ -23,6 +24,12 @@
       "turns": 0,
       "durationMs": 0
     }
+  },
+  {
+    "kind": "tool_result",
+    "session": "5f0c7a2e-1b3d-4c5e-8f9a-0b1c2d3e4f50",
+    "text": "No matches found",
+    "toolId": "toolu_plan_1"
   },
   {
     "kind": "text",

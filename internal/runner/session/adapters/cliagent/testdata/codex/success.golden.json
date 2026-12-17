@@ -7,18 +7,37 @@
     "kind": "tool_use",
     "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
     "tool": "command",
-    "input": "bash -lc ls"
+    "input": "bash -lc ls",
+    "toolId": "item_1"
+  },
+  {
+    "kind": "tool_result",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
+    "text": "README.md\n",
+    "toolId": "item_1"
   },
   {
     "kind": "tool_use",
     "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
     "tool": "file_change",
-    "input": "[{\"path\":\"/work/README.md\",\"kind\":\"update\"}]"
+    "input": "[{\"path\":\"/work/README.md\",\"kind\":\"update\"}]",
+    "toolId": "item_2"
+  },
+  {
+    "kind": "tool_result",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
+    "toolId": "item_2"
   },
   {
     "kind": "tool_use",
     "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
-    "tool": "mcp:docs/search"
+    "tool": "mcp:docs/search",
+    "toolId": "item_3"
+  },
+  {
+    "kind": "tool_result",
+    "session": "0199a213-81c0-7800-8aa1-bbab2a035a53",
+    "toolId": "item_3"
   },
   {
     "kind": "text",

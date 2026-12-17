@@ -1,6 +1,9 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityFold } from "../ui/ActivityFold";
+import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
+import { ToolCallList } from "../ui/ToolCalls";
+import type { ToolCalls } from "../api/types";
+import { DecisionCard } from "../ui/DecisionCard";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
@@ -35,6 +38,9 @@ import { StepPanel, Steps } from "../ui/Wizard";
 import { Group, nothing, Part, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
+/** KIN-483: code long enough to fold (ui/syntax FOLD_LINES). */
+const LONG_CODE = Array.from({ length: 40 }, (_, i) => `\tcase ${i}: // step ${i}\n\t\treturn "s${i}"`).slice(0, 20).join("\n");
+
 /** A Slider that moves: the gallery shows a state, then lets it be played with. */
 function PlaySlider({ initial, ...rest }: { initial: number } & Omit<ComponentProps<typeof Slider>, "value" | "onChange">) {
   const [value, setValue] = useState(initial);
@@ -67,6 +73,7 @@ export function Molecules({ s }: { s: Strings }) {
       </ul>
     ),
   };
+  const decisionOptions = [{ id: "copy", label: s.decision.copy, detail: s.decision.copyDetail }, { id: "alter", label: s.decision.alter, detail: s.decision.alterDetail }];
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
     <>
@@ -95,16 +102,47 @@ export function Molecules({ s }: { s: Strings }) {
         </Part>
         <Part name="ActivityFold">
           <Specimen wide label={s.rest}>
-            <ActivityFold title={s.chat.tools} summary={s.chat.toolsSummary}><p>{s.chat.toolsText}</p></ActivityFold>
+            <ActivityFold title={s.chat.tools} summary={s.chat.toolsSummary} kind="tool" status="done" durationMs={4200} defaultOpen><FoldedOutput text={s.chat.toolsText} /></ActivityFold>
           </Specimen>
           <Specimen wide label={s.working}>
-            <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold>
+            <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold>
+          </Specimen>
+        </Part>
+        <Part name="ToolCalls">
+          <Specimen wide label={s.rest}>
+            <ToolCallList tools={galleryCalls(2)} />
+          </Specimen>
+          <Specimen wide label={s.working}>
+            <ToolCallList tools={galleryCalls(5, true)} />
+          </Specimen>
+        </Part>
+        <Part name="DecisionCard">
+          <Specimen wide label={s.rest}>
+            <DecisionCard heading={s.decision.heading} context={s.decision.step} question={s.decision.question} options={decisionOptions}
+              recommended="copy" state="open" canAnswer onAnswer={nothing} status={<p>{s.decision.waits}</p>} />
+          </Specimen>
+          <Specimen wide label={s.decision.sending}>
+            <DecisionCard heading={s.decision.heading} question={s.decision.question} options={decisionOptions} recommended="copy" state="open"
+              canAnswer sending="alter" onAnswer={nothing} />
+          </Specimen>
+          <Specimen wide label={t("decisionCard.state_answered")}>
+            <DecisionCard heading={s.decision.heading} context={s.decision.step} question={s.decision.question} options={decisionOptions}
+              recommended="copy" state="answered" answer="alter" canAnswer={false} status={<p>{s.decision.answered}</p>} />
+          </Specimen>
+          <Specimen wide label={t("decisionCard.state_expired")}>
+            <DecisionCard heading={s.decision.heading} question={s.decision.question} options={decisionOptions} state="expired" canAnswer={false}
+              status={<p>{s.decision.expired}</p>} />
           </Specimen>
         </Part>
         <Part name="CodeBlock">
           <Specimen wide label={s.rest}>
             <div className="md">
-              <CodeBlock language="sh" code={s.chat.code}><code>{s.chat.code}</code></CodeBlock>
+              <CodeBlock language="sh" code={s.chat.code} />
+            </div>
+          </Specimen>
+          <Specimen wide label={s.chat.longCode}>
+            <div className="md">
+              <CodeBlock language="go" code={LONG_CODE} />
             </div>
           </Specimen>
         </Part>
@@ -422,4 +460,18 @@ export function Molecules({ s }: { s: Strings }) {
       </Group>
     </>
   );
+}
+
+/** A turn's tool calls as a CLI reports them (KIN-497): commands and paths are data, not interface words. */
+function galleryCalls(n: number, running = false): ToolCalls {
+  const at = "2026-12-01T09:00:00Z";
+  const all: ToolCalls["calls"] = [
+    { tool: "Read", summary: "docs/plan.md", input: '{"file_path":"docs/plan.md"}', output: "# Plan\n1. Retry with RetryAfter", status: "done", at, durationMs: 120 },
+    { tool: "Grep", summary: "RetryAfter", input: '{"pattern":"RetryAfter","path":"internal"}', output: "internal/alerts/send.go:42", status: "done", at, durationMs: 340 },
+    { tool: "Edit", summary: "internal/alerts/send.go", input: '{"file_path":"internal/alerts/send.go"}', status: "done", at, durationMs: 90 },
+    { tool: "Bash", summary: "go vet ./internal/alerts/...", input: '{"command":"go vet ./internal/alerts/..."}', output: "exit status 1", status: "failed", at, durationMs: 2100 },
+    { tool: "Bash", summary: "go test ./internal/alerts/...", input: '{"command":"go test ./internal/alerts/..."}', status: "running", at },
+  ];
+  const calls = all.slice(0, n);
+  return { calls: running ? calls : calls.map((c) => (c.status === "running" ? { ...c, status: "done", durationMs: 4200 } : c)) };
 }

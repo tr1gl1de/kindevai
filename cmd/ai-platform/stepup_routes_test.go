@@ -31,6 +31,7 @@ var guardedRoutes = map[string]string{
 	"DELETE /api/projects/{id}/repositories/{repo}":         "repository_remove (KIN-441)",
 	"DELETE /api/telegram/link":                             "telegram:unlink (KIN-452)",
 	"POST /api/approvals/{id}/approve":                      "approval / approval_critical at L2/L3 (KIN-441)",
+	"POST /api/tasks/{id}/decisions/{decision}/answer":      "decision / decision_critical at L2/L3 (KIN-480)",
 	"POST /api/audit/review/revoke":                         "review:revoke_all (KIN-199)",
 	"POST /api/auth/passkeys/register/begin":                "password or passkey:register (KIN-171)",
 	"POST /api/auth/password":                               "first password: account:password (KIN-170)",

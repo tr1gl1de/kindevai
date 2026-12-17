@@ -15,6 +15,7 @@ unattended, parallel run needs. You cannot spawn subagents: read specs and run c
 checkout or commit there: the owner and other agents share it.
 `YT` = `python3 $(ls ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py | tail -1)`, run
 with `cd $ROOT` (it reads `.env` itself — never read or print `.env`). `TT` = `$ROOT/scripts/task-time.sh`.
+`YC` = `$ROOT/scripts/yt-comment.py KIN-n <text | - | @file>` — the way to post a YouTrack issue comment (never `gh api`).
 `SCR` = `<your session scratchpad>/KIN-n/` — every temp file goes here, never the scratchpad root (shared by all agents).
 
 ## Phase 1 — up to a green PR (first prompt)
@@ -22,7 +23,8 @@ with `cd $ROOT` (it reads `.env` itself — never read or print `.env`). `TT` = 
    `origin/dev`; do not pipe it into head/tail — SIGPIPE kills it). Work only inside `.claude/worktrees/KIN-n`.
 2. `TT start KIN-n research`. Read the issue with comments + linked KB articles (≤5). If the KB leaves something
    undecided, take the recommended default and record it in your task's KB section (`scripts/yt-kb-append.py`).
-3. `YT issue command "Stage Develop Assignee me" KIN-n`; set `Оценка` if missing; post a 3–8 bullet plan as a comment.
+3. `YT issue command "Stage Develop Assignee me" KIN-n`; set `Оценка` if missing; post a 3–8 bullet plan as a comment
+   (write it to `$SCR/plan.md`, then `YC KIN-n @$SCR/plan.md`).
 4. `TT start KIN-n dev`. TDD: failing test per acceptance criterion, then code. DDD layering. EN+RU for UI strings and
    READMEs. Stdlib/proven libs; justify new deps in the PR. Out-of-scope findings → new KIN issue, not this PR.
 5. `TT start KIN-n test`. `make lint test build` green (`npm --prefix web ci` once if `node_modules` is missing). UI
@@ -45,7 +47,7 @@ with `cd $ROOT` (it reads `.env` itself — never read or print `.env`). `TT` = 
    later one) is green; fix it if your change broke it.
 10. Hand-off: KB sync for changed behaviour; journal entry via `scripts/yt-journal.py $SCR/entry.md`
     (`**KIN-n — summary** · <date> · PR #x · <spent> (оценка <est>)` + 2–4 bullets); `TT flush KIN-n "<summary>"`;
-    final issue comment; `YT issue command "Stage Done" KIN-n`. Both helpers lock and verify, so parallel use is safe.
+    final issue comment (`YC KIN-n @$SCR/final.md`); `YT issue command "Stage Done" KIN-n`. Both helpers lock and verify, so parallel use is safe.
 11. Clean up only your own things: `cd $ROOT && ./scripts/task-worktree.sh --remove KIN-n` (also removes the task's
     docker stack), then `git -C $ROOT branch -D feature/KIN-n-<slug>`. Never `--prune` (it can remove other agents'
     fresh worktrees). Kill only processes you started (`pkill -f "<your data dir>"`, never `pkill -x ai-platform`);
@@ -62,7 +64,10 @@ does not block). Never merge on a timeout, an error or a pending required check.
 - Hot spots (keep edits small and additive): `internal/platform/db/migrations/`, `cmd/ai-platform/{main,wiring}.go`,
   `web/src/app/*`, `web/src/api/types.ts`, `web/src/i18n/locales/*.ts`, READMEs.
 - New audit event kinds: Go `Kind… = "<ns>.<action>"` constants + EN/RU labels under `audit.kinds`.
-- Git guard hook: never name `main`/`master` as a push/merge target; no `gh api` writes; if `gh pr edit` fails, comment.
+- Git guard hook: never name `main`/`master` as a push/merge target; no `gh api` writes; `gh pr edit` fails
+  (deprecation of classic Projects) — so set the PR body once at `gh pr create`, and post later updates as a PR comment
+  (`gh pr comment <pr> --body-file …`). YouTrack comments go through `YC`; `task-time.sh flush` falls back to the
+  project's default work item type when a stage's type is missing.
 - `curl --noproxy '*'` for the local server. Docker image builds don't work in WSL; CI builds the image.
 
 ## Report (≤150 words, nothing else)

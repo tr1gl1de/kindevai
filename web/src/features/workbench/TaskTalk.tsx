@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TaskDetail } from "../../api/types";
+import type { TaskDetail, ToolCalls } from "../../api/types";
 import { Composer } from "../../ui/Composer";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
@@ -10,8 +10,11 @@ import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
+import { useDecisionLines } from "../decisions/AgentDecisions";
 import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
+import { AttemptToolCalls } from "../thinking/AttemptTools";
+import { ToolCallList } from "../../ui/ToolCalls";
 import { newRequestKey } from "../request/requestKey";
 import { useAgentNotes, usePostAgentNote } from "./notesApi";
 
@@ -53,6 +56,8 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
 
 interface Said {
   key: string;
+  /** KIN-497: the tool calls of the turn that wrote a plan chat answer. */
+  tools?: ToolCalls;
   at: string;
   who: "you" | "someone" | "agent";
   /** What the agent's line is: an answer in the plan chat or a step's report. */
@@ -82,7 +87,7 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
     if (m.role === "system") continue;
     said.push(m.role === "user"
       ? { key: `chat-${m.id}`, at: m.createdAt, who: m.author === userId ? "you" : "someone", text: m.text, foot: t("workbench.talkAboutPlan") }
-      : { key: `chat-${m.id}`, at: m.createdAt, who: "agent", label: t("workbench.talkAnswer"), text: m.text });
+      : { key: `chat-${m.id}`, at: m.createdAt, who: "agent", label: t("workbench.talkAnswer"), text: m.text, tools: m.tools });
   }
   for (const n of notes.data?.notes ?? []) {
     said.push({ key: `note-${n.id}`, at: n.createdAt, who: n.author === userId ? "you" : "someone", text: n.text,
@@ -94,13 +99,14 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
     if (s.report && done) said.push({ key: `report-${s.id}`, at: done.finishedAt ?? done.startedAt, who: "agent", label: t("workbench.talkStepDone", { step: s.title }), text: s.report });
   }
   // Every line without code (owner, 15.12.2026), in time order; a line without a time goes first, ties keep their order.
+  // KIN-481: the agent's decision requests stand among them by time, each a card to answer or what became of it.
+  const decisions = useDecisionLines(d, userId);
   const shown: ChatMessage[] = said
     .map((x, i) => ({ ...x, text: plainText(x.text, hidden), i, ms: Date.parse(x.at) || 0 }))
     .filter((x) => x.text !== "")
-    .sort((x, y) => x.ms - y.ms || x.i - y.i)
     .map((x) => {
       const name = x.who === "agent" ? undefined : x.who === "you" ? t("workbench.noteYou") : t("workbench.noteSomeone");
-      return {
+      return { ms: x.ms, i: x.i, message: ({
         id: x.key,
         author: x.who === "agent" ? "agent" : "user",
         authorName: name,
@@ -108,9 +114,13 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
         meta: <>{x.label ?? name} · <RelativeTime iso={x.at} /></>,
         // Words without code are text, never Markdown.
         body: x.who === "agent" ? <p className="wb-note-text">{x.text}</p> : undefined,
+        activity: x.tools && <ToolCallList tools={x.tools} />,
         under: x.foot && <p className="small muted">{x.foot}</p>,
-      } satisfies ChatMessage;
-    });
+      } satisfies ChatMessage) as ChatMessage };
+    })
+    .concat(decisions.lines.map((x, i) => ({ ...x, i: said.length + i })))
+    .sort((x, y) => x.ms - y.ms || x.i - y.i)
+    .map((x) => x.message);
   const nothingSaid = shown.length === 0;
   // The agent's current turn: what it works on and what it thinks, together, as the last line of the talk.
   for (const { s, a } of running) {
@@ -120,7 +130,12 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
       text: t("workbench.talkWorkingOn", { step: s.title }),
       body: <p>{t("workbench.talkWorkingOn", { step: s.title })}</p>,
       streaming: true,
-      activity: <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />,
+      activity: (
+        <>
+          <AttemptThinking taskId={d.task.id} stepId={s.id} fence={a.fence} agent={a.agent} live />
+          <AttemptToolCalls taskId={d.task.id} stepId={s.id} fence={a.fence} live />
+        </>
+      ),
     });
   }
   const loading = (!!d.revision && chat.isPending) || notes.isPending;
@@ -132,6 +147,7 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
       ) : nothingSaid && <p className="muted">{t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")}</p>}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
+      {decisions.around}
       {notes.data?.canWrite && <NoteComposer taskId={d.task.id} max={notes.data.maxMessageChars} />}
     </div>
   );

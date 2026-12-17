@@ -57,6 +57,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 	}
 	hooks := approvalswf.Hooks{Svc: apv}
 	wf := &workflowapp.Service{
+		Logger:   logger, // KIN-487
 		Repo:     workflowdb.New(inst.DB),
 		Projects: workflowRepositories{projects: projectsSvc, repos: integ.Service}, // KIN-28 registry validates plans
 		// KIN-35: the registry's test command of a repository for the review loop's implementer attempts
@@ -70,6 +71,9 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // task lifecycle → Telegram (KIN-62, KIN-144)
 		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
+		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
+		Permissions:  hooks,                                       // KIN-479 the Owner's CLI permission bypass switch
+		AutoDecide:   hooks,                                       // KIN-482 take the agent's recommendation by the Owner's switch
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,

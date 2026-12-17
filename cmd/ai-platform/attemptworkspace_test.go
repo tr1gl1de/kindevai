@@ -87,6 +87,14 @@ func TestAttemptLogShowsThePreparationPhase(t *testing.T) {
 	}
 }
 
+func (latestOnly) LastToolEvents(context.Context, string, int64, int) ([]runners.AttemptEvent, error) {
+	return nil, nil
+}
+
+func (eventsOnly) LastToolEvents(context.Context, string, int64, int) ([]runners.AttemptEvent, error) {
+	return nil, nil
+}
+
 func (latestOnly) LastAttemptEvents(context.Context, string, int64, int) ([]runners.AttemptEvent, error) {
 	return nil, nil
 }

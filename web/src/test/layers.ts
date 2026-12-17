@@ -35,6 +35,7 @@ export const LAYERS = {
     "Command",
     "Composer",
     "CopyButton",
+    "DecisionCard", // KIN-481: an agent's question with its options
     "DescriptionList",
     "Field",
     "FieldGroup",
@@ -54,6 +55,7 @@ export const LAYERS = {
     "StatTile",
     "Tabs",
     "TechnicalDetails",
+    "ToolCalls", // KIN-497: an agent turn's tool calls, ActivityFold rows
     "Toolbar",
     "Wizard",
     "feedback",
@@ -87,6 +89,9 @@ export const HELPERS = [
   "iconNode",
   "icons",
   "ownIcons",
+  "markdownLimits",
+  "markdownRefs",
+  "syntax",
   "intl",
   "labels",
   "theme",

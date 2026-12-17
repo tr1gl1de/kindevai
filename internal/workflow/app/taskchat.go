@@ -357,6 +357,8 @@ func (s *Service) CancelTaskChat(ctx context.Context, p auth.Principal, taskID, 
 type TaskChatEntry struct {
 	Message domain.ChatMessage
 	Turn    *domain.ChatTurn // questions only
+	// Tools are the calls of the turn that wrote an answer (KIN-497): the newest MaxToolTurns answers only; nil: none.
+	Tools *domain.ToolCalls
 }
 
 // TaskChatThread is a task's chat as its readers see it.
@@ -393,9 +395,16 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 		return out, err
 	}
 	var ids []string
-	for _, m := range msgs {
-		if m.Role == domain.RoleUser && m.TurnID != "" {
+	withTools := map[string]bool{} // the newest MaxToolTurns answers show their turn's tool calls (KIN-497)
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		switch {
+		case m.TurnID == "":
+		case m.Role == domain.RoleUser:
 			ids = append(ids, m.TurnID)
+		case m.Role == domain.RoleAssistant && s.Tools != nil && len(withTools) < MaxToolTurns:
+			ids = append(ids, m.TurnID)
+			withTools[m.ID] = true
 		}
 	}
 	turns, err := s.Chats.ChatTurnsOf(ctx, ids)
@@ -407,6 +416,10 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 		e := TaskChatEntry{Message: m}
 		if c, ok := turns[m.TurnID]; ok && m.Role == domain.RoleUser {
 			e.Turn = &c
+		} else if ok && withTools[m.ID] {
+			if e.Tools, err = s.toolCalls(ctx, c.StepID(), c.Fence, false); err != nil {
+				return out, err
+			}
 		}
 		out.Messages = append(out.Messages, e)
 	}

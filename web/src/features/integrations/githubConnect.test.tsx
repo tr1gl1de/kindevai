@@ -213,6 +213,7 @@ describe("one-click GitHub App (KIN-280)", () => {
     await screen.findByRole("link", { name: "Install App" });
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
     const card = await screen.findByRole("region", { name: "Where the App is installed" });
+    expect(card).toHaveClass("card-section"); // a section of the GitHub card in compact density (KIN-469)
     expect(within(card).getByText(/Missing: Pull requests\. Open the installation/)).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "acme" })).toHaveAttribute("href", "https://github.com/settings/installations/7");
     expect(within(card).getByText(/runners are off/)).toBeInTheDocument();

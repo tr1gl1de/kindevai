@@ -81,6 +81,7 @@ describe("plan revision page", () => {
     expect(within(plan).getByText("make lint").closest("ins")).not.toBeNull();
 
     const added = within(changes).getByRole("region", { name: "Steps added (1)" });
+    expect(within(added).getByText("Web form").closest("ul")).toHaveClass("card-rows"); // rows in compact density (KIN-467)
     expect(within(added).getByText("Web form")).toBeInTheDocument();
     expect(within(added).getByText("web/**")).toBeInTheDocument();
     const removed = within(changes).getByRole("region", { name: "Steps removed (1)" });
@@ -115,6 +116,41 @@ describe("plan revision page", () => {
     expect(screen.getByText("Replaced by revision 3")).toBeInTheDocument();
     const plan = screen.getByRole("region", { name: "Steps of revision 1" });
     expect(within(plan).getByText("internal/api")).toBeInTheDocument();
+  });
+
+  it("shows the revision's steps with the plan view: in dependency order, summary as Markdown (KIN-410)", async () => {
+    const plan = rev(3, "Login with **2FA** <script>x</script>", [
+      step("web", "Web form", ["web/**"], { dependsOn: ["api"] }),
+      step("api", "API", ["internal/api"]),
+    ], []);
+    server.use(
+      http.get("/api/auth/me", () => json(member)), task,
+      http.get("/api/tasks/t1/revisions/3", () => json<RevisionDiff>({ ...diff32, revision: plan, previous: null, changes: [] })),
+    );
+    const { container } = await renderApp("/tasks/t1/plan/revisions/3");
+    const region = await screen.findByRole("region", { name: "Steps of revision 3" });
+    const list = within(region).getByRole("list", { name: "Steps in order" });
+    const items = within(list).getAllByRole("listitem", { name: "" }).filter((li) => li.parentElement === list);
+    expect(items[0]).toHaveTextContent("API");
+    expect(items[1]).toHaveTextContent("Web form");
+    expect(within(region).getByText("2FA").tagName).toBe("STRONG");
+    expect(container.querySelector("script")).toBeNull();
+    expect(within(region).queryByRole("table")).toBeNull();
+    // The risk is shown once (in the facts above), each step names its key so the changes can be matched to it.
+    expect(within(region).queryByText("L1")).toBeNull();
+    expect(items[0]).toHaveTextContent("api · acme/api");
+    expect(items[1]).toHaveTextContent("web · acme/api");
+  });
+
+  it("keeps the summary's line breaks on the revision page (KIN-410)", async () => {
+    const plan = rev(3, "First line\nSecond line", [step("api", "API", ["internal/api"])], []);
+    server.use(
+      http.get("/api/auth/me", () => json(member)), task,
+      http.get("/api/tasks/t1/revisions/3", () => json<RevisionDiff>({ ...diff32, revision: plan, previous: null, changes: [] })),
+    );
+    await renderApp("/tasks/t1/plan/revisions/3");
+    const region = await screen.findByRole("region", { name: "Steps of revision 3" });
+    expect(region.querySelectorAll(".md br").length).toBe(1);
   });
 
   it("explains a missing revision and links back to the task", async () => {

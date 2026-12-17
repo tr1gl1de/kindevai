@@ -38,6 +38,8 @@ type ChatLive struct {
 	Turn     domain.ChatTurn
 	Answer   ChatLiveAnswer
 	Thinking AttemptThinking
+	// Tools are the turn's tool calls so far (KIN-497); nil: none, or the turn does not run.
+	Tools *domain.ToolCalls
 }
 
 // TaskChatLive returns the turn of the task with its answer after the position `after` and its thinking after
@@ -99,6 +101,9 @@ func (s *Service) TaskChatLive(ctx context.Context, p auth.Principal, taskID, tu
 		if th, ok := s.Thinking.Thinking(c.StepID(), c.Fence, thinkingAfter); ok {
 			out.Thinking = th
 		}
+	}
+	if out.Tools, err = s.toolCalls(ctx, c.StepID(), c.Fence, true); err != nil {
+		return ChatLive{}, err
 	}
 	return out, nil
 }

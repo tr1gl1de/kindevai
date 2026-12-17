@@ -354,6 +354,28 @@ export const screens: Screen[] = [
       await page.getByRole("dialog").getByRole("radio").nth(1).check();
     },
   },
+  // KIN-479: full autonomy of the AI CLI checked, with what it means under the box.
+  {
+    name: "project-autonomy-bypass",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    open: async (page) => {
+      await page.locator(".autonomy > .section-head button").click();
+      const box = page.getByRole("dialog").getByRole("checkbox", { name: /Full autonomy|Полная автономность/ });
+      await box.click();
+      await box.scrollIntoViewIfNeeded();
+    },
+  },
+  // KIN-482: when the agent asks to decide, the agent's recommended option is taken; what still waits is said under it.
+  {
+    name: "project-autonomy-decide",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    open: async (page) => {
+      await page.locator(".autonomy > .section-head button").click();
+      const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
+      await take.click();
+      await take.scrollIntoViewIfNeeded();
+    },
+  },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
@@ -412,7 +434,28 @@ export const screens: Screen[] = [
     },
   },
   // KIN-406: the readable plan: summary, risk, steps in order with their files and tools, the impact.
+  // KIN-487: the agent's tracker actions: refused with its reason, waiting for a merge, applied with a comment.
+  {
+    name: "task-tracker-actions",
+    path: (ids) => `/tasks/${ids.blockedTask}`,
+    answer: {
+      path: /^\/api\/tasks\/[^/]+\/tracker-actions$/,
+      json: async () => {
+        const sha = "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0";
+        const when = "2026-12-17T09:40:00Z";
+        return {
+          actions: [
+            { kind: "close", issue: "KIN-412", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "rejected", reason: "commit_not_referencing_issue", createdAt: when, updatedAt: when },
+            { kind: "stage", issue: "KIN-413", stage: "In Review", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "pending", reason: "awaiting_merge", createdAt: when, updatedAt: when },
+            { kind: "comment", issue: "KIN-414", text: "Invoice export now streams rows; see the commit for the benchmark.", status: "applied", createdAt: when, updatedAt: when },
+          ],
+        };
+      },
+    },
+  },
   { name: "task-plan", path: (ids) => `/tasks/${ids.blockedTask}?tab=plan` },
+  // KIN-410: the plan revision page: its steps as the plan view (the same plan, one Markdown renderer).
+  { name: "task-revision", path: (ids) => `/tasks/${ids.blockedTask}/plan/revisions/1` },
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",
@@ -431,7 +474,9 @@ export const screens: Screen[] = [
     },
     open: async (page) => {
       await page.locator(".attempt-list summary").first().click();
-      await page.locator(".thinking summary").click();
+      // KIN-499: the thinking is an ActivityFold now (a button, not a <summary>); open it only if it is shut.
+      const head = page.locator(".thinking .activity-fold-head");
+      if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
       await page.locator(".thinking-text").waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.mouse.move(0, 0);

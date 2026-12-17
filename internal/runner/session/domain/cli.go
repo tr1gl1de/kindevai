@@ -24,7 +24,8 @@ var (
 	ErrInvalidAgentRequest = errors.New("invalid agent request")
 	// ErrBypassWithoutSandbox: the permission bypass was asked for outside the verified strict-egress sandbox (owner
 	// decision 24.11.2026, KB KIN-A-21: the CLI is refused, never run on the host with the bypass).
-	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox")
+	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox " +
+		"(give this runner a strict network profile, or switch the project's CLI permission bypass off)")
 )
 
 // MaxAgentTimeout bounds one CLI run.
@@ -64,6 +65,12 @@ type AgentRequest struct {
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
 	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
 	Outputs string
+	// GitDir is the worktree's administrative directory in the runner's mirror (KIN-488; "" none: Workdir is no git
+	// worktree of the platform's). Claude runs outside the bypass get git pinned to it (GIT_DIR, GIT_WORK_TREE).
+	GitDir string
+	// GitRepositories are the project's "owner/name" repositories (KIN-495): the attempt's and the ones it reads. In
+	// safe mode a tool's git gets the operator's credentials only for them and the runner's allowlist.
+	GitRepositories []string
 	// Identity is the attempt's commit identity (KIN-438): the CLI's git commits are by it (GIT_AUTHOR_*,
 	// GIT_COMMITTER_*); zero: git's own.
 	Identity GitIdentity
@@ -155,6 +162,12 @@ func (r AgentRequest) Check() error {
 		Within(r.Outputs, r.Workdir) || Within(r.Workdir, r.Outputs)) {
 		return badRequest("outputs")
 	}
+	if r.GitDir != "" && (!argPath(r.GitDir, false) || Within(r.GitDir, r.Workdir) || Within(r.Workdir, r.GitDir)) {
+		return badRequest("git directory")
+	}
+	if !validGitRepositories(r.GitRepositories) {
+		return badRequest("git repositories")
+	}
 	if len(r.Images) > MaxAttachments {
 		return badRequest("images")
 	}
@@ -217,19 +230,23 @@ func ChoosePermissions(bypass, strictEgress bool) (Permissions, error) {
 type EventKind string
 
 const (
-	EventSession  EventKind = "session"  // the native session started (id, model, CLI version)
-	EventText     EventKind = "text"     // assistant text
-	EventToolUse  EventKind = "tool_use" // the agent called a tool
-	EventUsage    EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
-	EventResult   EventKind = "result"   // the final result (text and the run's total usage)
-	EventFailure  EventKind = "failure"  // the CLI reported an error
-	EventRetrying EventKind = "retrying" // the CLI retries an API call
+	EventSession EventKind = "session"  // the native session started (id, model, CLI version)
+	EventText    EventKind = "text"     // assistant text
+	EventToolUse EventKind = "tool_use" // the agent called a tool
+	// EventToolResult is what a tool call gave back (KIN-497): ToolID names the call, Text is its output (bounded),
+	// Failed says the tool reported an error.
+	EventToolResult EventKind = "tool_result"
+	EventUsage      EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
+	EventResult     EventKind = "result"   // the final result (text and the run's total usage)
+	EventFailure    EventKind = "failure"  // the CLI reported an error
+	EventRetrying   EventKind = "retrying" // the CLI retries an API call
 )
 
 // Bounds of event fields: an event is a summary, the raw output is streamed separately.
 const (
 	MaxEventText    = 16 << 10
 	MaxToolInput    = 2 << 10
+	MaxToolOutput   = 2 << 10 // sent; parsers keep up to MaxEventText so that masking sees a secret whole before the cut
 	MaxErrorMessage = 1 << 10
 )
 
@@ -241,7 +258,9 @@ type AgentEvent struct {
 	Version string        `json:"version,omitempty"`
 	Text    string        `json:"text,omitempty"`
 	Tool    string        `json:"tool,omitempty"`
-	Input   string        `json:"input,omitempty"` // the tool input as JSON, truncated
+	Input   string        `json:"input,omitempty"`  // the tool input as JSON, truncated
+	ToolID  string        `json:"toolId,omitempty"` // tool_use, tool_result: the call's id as the CLI gave it
+	Failed  bool          `json:"failed,omitempty"` // tool_result: the tool reported an error
 	Usage   *Usage        `json:"usage,omitempty"`
 	Failure *AgentFailure `json:"failure,omitempty"`
 }

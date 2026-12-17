@@ -10,7 +10,7 @@ import { TextAreaField, TextField } from "../../../ui/Field";
 import { FormAlert } from "../../../ui/feedback";
 import { useNotify } from "../../../ui/notify";
 import { useUnsavedChanges } from "../../../ui/unsaved";
-import { MarkdownView } from "../../artifacts/markdown";
+import { Markdown } from "../../../ui/Markdown";
 import { useSaveIssue } from "./api";
 import { EditConflict, isArchived, type IssueChanges } from "./model";
 
@@ -50,7 +50,7 @@ export function IssueText({ issue }: { issue: IssueDetail }) {
       {editing ? (
         <Editor issue={issue} onClose={close} />
       ) : issue.description.trim() ? (
-        <MarkdownView text={issue.description} />
+        <Markdown breaks text={issue.description} />
       ) : (
         <p className="muted">{t("issue.noDescription")}</p>
       )}
@@ -171,7 +171,7 @@ function Editor({ issue, onClose }: { issue: IssueDetail; onClose: () => void })
       />
       {preview ? (
         <section className="issue-preview" aria-label={t("issue.preview")}>
-          {text.trim() ? <MarkdownView text={text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
+          {text.trim() ? <Markdown breaks text={text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
         </section>
       ) : (
         <TextAreaField

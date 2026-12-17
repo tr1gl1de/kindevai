@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -269,7 +270,23 @@ func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step 
 		return attemptError(err)
 	}
 	r.settingsSeen(ctx, runnerID, step, rep.Settings)
-	return nil
+	return r.trackerActions(ctx, runnerID, step, fence, rep.TrackerActions)
+}
+
+// trackerActions hands the tracker actions the agent asked for (KIN-477) to the integrations context with the step's
+// task, project and repository as the Control Plane knows them (never as the runner says). Only an implementation
+// step's agent may ask (not a chat turn, not a planner). A storage error fails the event, so the runner sends it again;
+// the actions are idempotent by key.
+func (r runnerExecutions) trackerActions(ctx context.Context, runnerID, step string, fence int64, raw json.RawMessage) error {
+	if len(raw) == 0 || r.wf.TrackerActionsSeen == nil {
+		return nil
+	}
+	info, err := r.wf.StepInfo(ctx, step)
+	if err != nil {
+		return attemptError(err)
+	}
+	return r.wf.TrackerActionsSeen(ctx, workflowapp.TrackerRun{TaskID: info.Task.ID, StepID: step, RunnerID: runnerID, Fence: fence,
+		ProjectID: info.Task.ProjectID, Repository: info.Step.Repository, OwnIssue: info.Task.YouTrackIssue}, raw)
 }
 
 // settingsSeen hands the agent settings the runner reported (KIN-425) to the agent settings context with the step's
@@ -302,7 +319,7 @@ func (r runnerExecutions) RecordTests(ctx context.Context, runnerID, step string
 
 func agentReport(r protocol.AgentReport) workflow.AgentReport {
 	out := workflow.AgentReport{Session: r.Session, Model: r.Model, Version: r.Version, Result: r.Result,
-		RulesMore: r.RulesMore, ResumeMissed: r.ResumeMissed}
+		RulesMore: r.RulesMore, ResumeMissed: r.ResumeMissed, Decision: r.Decision} // KIN-480: checked by the workflow domain
 	for _, f := range r.Rules { // KIN-437: bounded and checked by the workflow domain
 		out.Rules = append(out.Rules, workflow.RuleFile{Source: f.Source, Kind: f.Kind, Path: f.Path, SHA256: f.SHA256,
 			Status: f.Status})

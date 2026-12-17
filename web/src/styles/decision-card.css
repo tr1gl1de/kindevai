@@ -1,0 +1,217 @@
+/* KIN-481: an agent's question to the person (ui/DecisionCard), in the chat of the right panel. One bold thing: the
+   Honey stamp of a request that waits, on the warning band (Brand System: awaiting the person → warning). The options
+   are a ballot — full-width rows with a ring that fills on hover and focus — none of them emphasised over the others,
+   so nothing looks chosen in advance. A closed request goes quiet: a plain band, the chosen row marked in words. */
+.decision-card {
+  display: grid;
+  gap: var(--space-12);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding-bottom: var(--space-16);
+  min-width: 0;
+}
+.decision-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--border);
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+.decision-card[data-state="open"] .decision-card-head {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-bottom-color: var(--warn-border);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
+}
+.decision-card-stamp {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--space-32);
+  block-size: var(--space-32);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+.decision-card[data-state="open"] .decision-card-stamp {
+  background: var(--primary);
+  color: var(--primary-text);
+  border-color: transparent;
+}
+.decision-card-title {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.decision-card-heading {
+  font-weight: 700;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.decision-card-context {
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.decision-card-question {
+  margin: 0;
+  padding: 0 var(--space-16);
+  max-width: var(--width-text);
+  font-weight: 600;
+  font-size: var(--size-body);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.decision-card-options {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0 var(--space-16);
+  border: 0;
+  min-width: 0;
+}
+.decision-option {
+  display: grid;
+  grid-template-columns: var(--space-24) minmax(0, 1fr);
+  column-gap: var(--space-12);
+  row-gap: var(--space-4);
+  align-items: start;
+  min-height: var(--tap);
+  padding: var(--space-12);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  inline-size: 100%;
+}
+.decision-option > :not(.decision-option-ring) {
+  grid-column: 2;
+  justify-self: start;
+}
+.decision-option-ring {
+  display: inline-grid;
+  place-items: center;
+  grid-row: 1 / span 2;
+  inline-size: var(--space-24);
+  block-size: var(--space-24);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-full);
+}
+.decision-option-live {
+  position: relative;
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-move), background-color var(--motion-fast) var(--ease-move);
+}
+/* The button names the option; its ::after covers the whole row, so the row is the press target (44 px and more). */
+.decision-option-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+  min-width: 0;
+  text-align: start;
+}
+.decision-option-pick::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+/* The focus ring goes round the whole row, not the label. */
+.decision-option-pick:focus-visible {
+  outline: none;
+}
+.decision-option-live:has(.decision-option-pick:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.decision-option-live:not(:has([aria-disabled])):hover,
+.decision-option-live:has(.decision-option-pick:focus-visible) {
+  border-color: var(--control);
+  background: var(--bg);
+}
+.decision-option-live:not(:has([aria-disabled])):hover .decision-option-ring,
+.decision-option-live:has(.decision-option-pick:focus-visible) .decision-option-ring {
+  border-color: var(--control);
+  box-shadow: inset 0 0 0 var(--space-4) var(--surface), inset 0 0 0 var(--space-12) var(--primary);
+}
+.decision-option-live:has([aria-disabled]) {
+  cursor: not-allowed;
+  color: var(--muted);
+}
+.decision-option-live:has([aria-busy]) {
+  color: var(--text);
+  border-color: var(--control);
+}
+.decision-option-live:has([aria-busy]) .decision-option-ring {
+  border-color: transparent;
+}
+.decision-option-text {
+  display: grid;
+  gap: var(--hairline);
+  min-width: 0;
+}
+.decision-option-label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.decision-option-detail {
+  margin: 0;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* A closed request: the options to read, the chosen one in its own row. */
+.decision-option-read {
+  grid-template-columns: minmax(0, 1fr);
+  border-style: dashed;
+  border-color: var(--border);
+  color: var(--muted);
+}
+.decision-option-read > :not(.decision-option-ring) {
+  grid-column: 1;
+}
+.decision-option-read .decision-option-detail {
+  color: var(--muted);
+}
+.decision-option-read[data-chosen] {
+  border-style: solid;
+  border-color: var(--success);
+  color: var(--text);
+}
+.decision-option-chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 700;
+  color: var(--success);
+}
+.decision-card-status {
+  padding: 0 var(--space-16);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  color: var(--muted);
+}
+.decision-card-status p {
+  margin: 0;
+}
+.decision-card > .form-alert {
+  margin: 0 var(--space-16);
+}
+@media (prefers-reduced-motion: reduce) {
+  .decision-option-live {
+    transition: none;
+  }
+}

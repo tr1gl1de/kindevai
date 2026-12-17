@@ -109,3 +109,12 @@
     min-height: var(--tap);
   }
 }
+/* KIN-469: in compact density the sections are rows (card-rows in cards.css), one under another, not a grid of tiles. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows {
+    grid-template-columns: 1fr;
+  }
+  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows > li:hover {
+    border-color: var(--border);
+  }
+}

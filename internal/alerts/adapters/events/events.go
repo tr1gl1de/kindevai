@@ -203,6 +203,30 @@ func (h Handlers) TaskEvent(ctx context.Context, d messaging.Delivery) error {
 		Title: p.Title, CreatedBy: p.CreatedBy, Event: p.Event, Participants: p.Participants}))
 }
 
+// DecisionClosed handles telegram.decision_closed {decisionId, taskId, state, label, by, channel, at} (KIN-498): the
+// request's Telegram messages are edited to show how it ended. The handler edits each message once.
+func (h Handlers) DecisionClosed(ctx context.Context, d messaging.Delivery) error {
+	var p struct {
+		DecisionID string    `json:"decisionId"`
+		State      string    `json:"state"`
+		Label      string    `json:"label"`
+		By         string    `json:"by"`
+		Channel    string    `json:"channel"`
+		At         time.Time `json:"at"`
+	}
+	if err := decode(d, &p); err != nil {
+		return err
+	}
+	switch {
+	case p.DecisionID == "":
+		return messaging.Permanent(fmt.Errorf("%s: no decision", d.Topic))
+	case p.State != "answered" && p.State != "expired" && p.State != "cancelled":
+		return messaging.Permanent(fmt.Errorf("%s: unknown state", d.Topic))
+	}
+	return h.Svc.DecisionClosed(ctx, p.DecisionID, domain.DecisionStatus{State: p.State, Label: p.Label, By: p.By,
+		Channel: p.Channel, At: p.At})
+}
+
 // CardBlocked handles telegram.card_blocked {cardId, cardKey, title, projectId, blockedBy, blockedById, people, actor}
 // (KIN-249): the people a card's new blocker concerns get a notice, grouped and capped with the task notices. The
 // delivery key makes a redelivery a no-op.

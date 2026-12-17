@@ -12,6 +12,8 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  /* The room the floating "Jump to latest" button takes at the bottom edge: its offset, its height and a gap (KIN-501). */
+  --jump-clear: calc(var(--control-h) + var(--space-16) + var(--space-8));
 }
 .message-list {
   flex: 1 1 auto;
@@ -20,7 +22,14 @@
   contain: inline-size;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A focused row never rests under the jump button (WCAG 2.4.11): the list scrolls it clear of it. */
+  scroll-padding-bottom: var(--jump-clear);
   border-radius: var(--radius-sm); /* only the focus ring shows it */
+}
+/* A message that is scrolled under the top edge fades into it instead of being cut through (KIN-492); only while there
+   is something above (data-scrolled, set by the scroll handler). The mask uses only the alpha of a theme token. */
+.message-list[data-scrolled] {
+  mask-image: linear-gradient(to bottom, transparent, var(--bg) var(--space-24));
 }
 .message-list:focus-visible {
   outline: 2px solid var(--focus);
@@ -125,33 +134,64 @@
   justify-content: flex-end;
 }
 
-/* Folded activity: one line until opened. */
+/* Folded activity (KIN-429, KIN-484): a row of what the agent did — one quiet line until opened, as in an IDE's agent
+   panel. The row is one line high whether it is shut or open and whatever streams into it, so nothing under it jumps.
+   Colours from tokens only: the muted ink, a status in the success / danger tokens. */
 .activity-fold {
   min-width: 0;
   color: var(--muted);
 }
-.activity-fold > summary {
+.activity-fold-head {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  inline-size: 100%;
   min-height: var(--control-h);
-  cursor: pointer;
-  list-style: none;
+  padding: 0 var(--space-4);
+  border: 0;
   border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
-.activity-fold > summary::-webkit-details-marker {
-  display: none;
+.activity-fold-head:hover {
+  background: var(--surface);
 }
 .activity-fold-chevron {
   flex: none;
   transition: transform var(--motion-fast) var(--ease-move);
 }
-.activity-fold[open] .activity-fold-chevron {
+.activity-fold-head[aria-expanded="true"] .activity-fold-chevron {
   transform: rotate(90deg);
+}
+.activity-fold-kind {
+  flex: none;
 }
 .activity-fold-title {
   flex: none;
+  max-inline-size: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
+}
+.activity-fold-status {
+  flex: none;
+  display: inline-flex;
+}
+.activity-fold[data-status="done"] .activity-fold-status {
+  color: var(--success);
+}
+.activity-fold[data-status="failed"] .activity-fold-status {
+  color: var(--danger);
+}
+.activity-fold-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }
 /* No width of its own: the cut line never widens the column (a phone would scroll sideways). */
 .activity-fold-summary {
@@ -164,23 +204,55 @@
 .activity-fold-body {
   padding: var(--space-4) 0 var(--space-8) var(--space-24);
   border-left: 2px solid var(--border);
-  margin-left: var(--space-8);
+  margin-left: var(--space-12);
+  min-width: 0;
+}
+.activity-fold-body[hidden] {
+  display: none;
 }
 
-/* A code block of the agent's Markdown: the language and Copy over the code, one frame. */
+/* The output of a tool: an editor-like pane, the first lines when it is long, fading into the ground. */
+.folded-output {
+  min-width: 0;
+}
+.folded-output pre {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 60dvh;
+}
+.folded-output-shut pre {
+  max-height: calc(var(--code-fold-height) + 2 * var(--space-8));
+  overflow-y: hidden;
+  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-8)));
+}
+
+/* A code block of the agent's Markdown (KIN-429, KIN-483): an editor pane as in an IDE's agent panel. The head is a quiet
+   strip (the language, Copy); the code below it in syntax colours; code over FOLD_LINES shows its first lines, fading
+   into the pane's ground, with the button that opens the rest under it. Colours only from the --syntax-* tokens. */
 .code-block {
-  margin: 0 0 var(--space-12);
+  margin: 0 0 var(--space-16);
   border: 1px solid var(--border);
   border-radius: var(--radius); /* KIN-431 */
   background: var(--bg);
   min-width: 0;
+  overflow: hidden;
 }
 .code-block-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-12);
+  padding: var(--space-4) var(--space-4) var(--space-4) var(--space-16);
   border-bottom: 1px solid var(--border);
 }
 .code-block-language {
@@ -188,15 +260,87 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 600;
   color: var(--muted);
 }
 .md .code-block pre {
   margin: 0;
+  padding: var(--space-12) var(--space-16);
   border: 0;
-  border-radius: 0 0 var(--radius) var(--radius); /* KIN-431: concentric with the frame */
+  border-radius: 0;
+  background: transparent;
+  tab-size: 4;
+}
+.code-block pre code {
+  font-variant-ligatures: none;
+}
+/* Folded: the first lines, then the fade; the whole code stays in the page for search, copy and screen readers. */
+.code-block-folded pre {
+  max-height: calc(var(--code-fold-height) + 2 * var(--space-12));
+  overflow-y: hidden;
+  /* Only the alpha of the mask counts: any opaque token draws the code. The fade is clear before the bottom padding,
+     where the first hidden line is cut, so no half line shows. */
+  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-12)));
+}
+.code-block-foot {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* Syntax colours (ui/syntax: lowlight's classes with the prefix tok-). One colour per kind of word, never the only cue:
+   the code reads the same without them. */
+.tok-keyword,
+.tok-selector-tag,
+.tok-tag,
+.tok-name,
+.tok-section,
+.tok-doctag,
+.tok-meta-keyword {
+  color: var(--syntax-keyword);
+}
+.tok-string,
+.tok-regexp,
+.tok-addition,
+.tok-symbol,
+.tok-template-tag {
+  color: var(--syntax-string);
+}
+.tok-number,
+.tok-literal,
+.tok-built_in,
+.tok-type,
+.tok-attr,
+.tok-attribute,
+.tok-variable,
+.tok-template-variable,
+.tok-selector-id,
+.tok-selector-class {
+  color: var(--syntax-number);
+}
+.tok-comment,
+.tok-quote,
+.tok-meta {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+.tok-title,
+.tok-function,
+.tok-bullet {
+  color: var(--syntax-title);
+  font-weight: 600;
+}
+.tok-deletion {
+  color: var(--syntax-deleted);
+}
+.tok-emphasis {
+  font-style: italic;
+}
+.tok-strong {
+  font-weight: 700;
 }
 
 /* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list
@@ -270,4 +414,36 @@
 .composer-files:focus-visible + .composer-attach {
   outline: 2px solid var(--focus);
   outline-offset: var(--hairline);
+}
+
+/* An agent turn's tool calls (KIN-497): the trail of what it ran, read like a run log — the tool's name in the text face,
+   what it worked on (a command, a path) in the code face, so a row reads as the command it was. Rows sit flush (a .plain-list); the trail hangs on the fold's rail. Colours from tokens only. */
+.tool-call-group {
+  min-width: 0;
+  margin-block-end: var(--space-8);
+}
+.tool-calls {
+  min-width: 0;
+}
+/* The code face runs wider than the text face: one step down keeps the row's two faces at one optical size. */
+.tool-call-group .activity-fold-summary {
+  font-family: var(--font-mono);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.tool-call-group .folded-output + .folded-output {
+  margin-top: var(--space-8);
+}
+.tool-calls-earlier,
+.tool-call-empty {
+  margin: var(--space-4) 0;
+}
+
+/* KIN-492: on a phone the plan discussion's list is tall enough for a question with its file row and the start of the
+   answer (the shared rule above keeps the general minimum). */
+@media (max-width: 767.98px) {
+  .chat-column.discussion-chat > .message-list-frame {
+    min-block-size: 24rem;
+    max-block-size: max(24rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+  }
 }

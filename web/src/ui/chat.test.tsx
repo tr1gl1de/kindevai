@@ -273,6 +273,19 @@ describe("MessageList", () => {
     expect(log).toHaveFocus();
   });
 
+  it("fades the top edge only while something lies above it", async () => {
+    await list(talk);
+    const log = screen.getByRole("log", { name: "Chat" });
+    layout(log, { scrollHeight: 1000, clientHeight: 300 });
+    expect(log).not.toHaveAttribute("data-scrolled");
+    log.scrollTop = 120;
+    fireEvent.scroll(log);
+    expect(log).toHaveAttribute("data-scrolled");
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(log).not.toHaveAttribute("data-scrolled");
+  });
+
   it("goes to the bottom when the person sends, even from above and with the answer already begun", async () => {
     const { again } = await list(talk);
     const log = screen.getByRole("log", { name: "Chat" });
@@ -318,7 +331,7 @@ describe("MessageList", () => {
   });
 });
 
-describe("ActivityFold", () => {
+describe("ActivityFold in a chat", () => {
   it("is one line until opened", async () => {
     const user = userEvent.setup();
     const { container } = await renderWithI18n(
@@ -326,13 +339,28 @@ describe("ActivityFold", () => {
         <p>First I read the plan.</p>
       </ActivityFold>,
     );
-    const fold = container.querySelector("details")!;
-    expect(fold).not.toHaveAttribute("open");
+    const button = screen.getByRole("button", { name: /Thinking/ });
+    expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText("Reading the plan and the diff")).toBeInTheDocument();
-    await user.click(screen.getByText("Thinking"));
-    expect(fold).toHaveAttribute("open");
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("First I read the plan.")).toBeVisible();
     await expectAccessible(container);
+  });
+});
+
+describe("ActivityFold in a streaming message", () => {
+  it("stays open while the answer streams and after it ends under the same id", async () => {
+    const user = userEvent.setup();
+    const at = (text: string, streaming: boolean): ChatMessage[] => [
+      { id: "a", author: "agent", text, streaming, activity: <ActivityFold title="Thinking" status={streaming ? "running" : "done"}><p>{text}</p></ActivityFold> },
+    ];
+    const { rerender, i18n } = await renderWithI18n(<MessageList label="Chat" messages={at("one", true)} />);
+    await user.click(screen.getByRole("button", { name: /Thinking/ }));
+    const again = (next: ChatMessage[]) => rerender(<I18nextProvider i18n={i18n}><MessageList label="Chat" messages={next} /></I18nextProvider>);
+    again(at("one two", true));
+    again(at("one two three", false));
+    expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "true");
   });
 });
 

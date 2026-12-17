@@ -428,7 +428,23 @@ type AgentReport struct {
 	// allow lines dropped and those applied by an approval, and the machine's permission lines. Bounded by the runner
 	// (MaxSettingsLines per list, MaxSettingsLine per line) and checked again by the Control Plane.
 	Settings *AgentSettings `json:"settings,omitempty"`
+	// TrackerActions is the agent's tracker actions file as the runner read it (KIN-477/KIN-478): JSON
+	// {"version":1,"actions":[{"kind":"close|stage|comment","issue":"KIN-7","stage":"…","commit":"<sha>","text":"…"}]},
+	// at most MaxTrackerActionsBytes. Untrusted: the Control Plane checks every action against the attempt's own project
+	// and repository before anything reaches the tracker.
+	TrackerActions json.RawMessage `json:"trackerActions,omitempty"`
+	// Decision is the agent's request for the owner's decision as the runner read it (KIN-480): JSON
+	// {"version":1,"kind":"choice|confirm","question":"…","options":[{"id":"a","label":"…","detail":"…"}],
+	// "recommended":"a"}, at most MaxDecisionBytes, sent only with a completed run. Untrusted: the Control Plane checks
+	// it, pauses the step it knows (never one the file names) and accepts only an answer that is one of the options.
+	Decision json.RawMessage `json:"decision,omitempty"`
 }
+
+// MaxTrackerActionsBytes bounds AgentReport.TrackerActions; a bigger file is not sent.
+const MaxTrackerActionsBytes = 16 << 10
+
+// MaxDecisionBytes bounds AgentReport.Decision; a bigger request is not sent.
+const MaxDecisionBytes = 8 << 10
 
 // AgentSettings is the settings part of an AgentReport.
 type AgentSettings struct {
@@ -532,7 +548,8 @@ const (
 )
 
 // AgentEvent is the body of execution.agent: one typed event of the AI CLI (kind session | text | tool_use |
-// usage | result | failure | retrying).
+// tool_result | usage | result | failure | retrying). KIN-497: a tool_use and the tool_result that answers it share ID;
+// a result's output is Text and Failed says the tool reported an error.
 type AgentEvent struct {
 	Kind     string      `json:"kind"`
 	Session  string      `json:"session,omitempty"`
@@ -541,6 +558,8 @@ type AgentEvent struct {
 	Text     string      `json:"text,omitempty"`
 	Tool     string      `json:"tool,omitempty"`
 	Input    string      `json:"input,omitempty"`
+	ID       string      `json:"id,omitempty"`
+	Failed   bool        `json:"failed,omitempty"`
 	Usage    *AgentUsage `json:"usage,omitempty"`
 	Code     string      `json:"code,omitempty"` // failure: its code, cause and reset time
 	Cause    string      `json:"cause,omitempty"`

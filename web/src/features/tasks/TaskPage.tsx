@@ -28,6 +28,8 @@ import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
 import { WhatWasDone } from "./WhatWasDone";
+import { OpenDecisions } from "../decisions/AgentDecisions";
+import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -122,6 +124,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
+      {/* KIN-481: what the agent asks now, to answer here (the workbench shows it in the talk). */}
+      <OpenDecisions d={d} />
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <WhatWasDone d={d} />
@@ -163,6 +167,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
+      <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       {!chatLoading && <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />}
     </>
   );
@@ -272,7 +277,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
                 <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
-                <ul className="card-list">
+                <ul className="card-list card-rows">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />
                   ))}

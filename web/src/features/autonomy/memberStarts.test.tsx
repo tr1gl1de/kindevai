@@ -80,7 +80,7 @@ describe("members start agents (KIN-384)", () => {
     await confirm(user, "Stop asking about members' tasks");
     await password(user);
     await expectStatus(/Members' tasks follow the project's setting/);
-    const off = { start: false, merge: false, requireCi: false, releasePr: false };
+    const off = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false };
     expect(puts.at(-1)).toEqual({ project: off, repositories: { "acme/web": { ...off, merge: true } }, memberTasks: true, acknowledged: [] });
   });
 

@@ -3,12 +3,17 @@
 // is blocked by the one before it; each has a description and two comments. It accepts any token and refuses writes. As in
 // the real one, a search that names an unknown project or tag is HTTP 400 (KIN-348); the tags that exist are lines of the
 // file -tags, read on every request, next to the generated area-0…area-6.
+//
+// With -writes <file> it also takes comments (POST /api/issues/<id>/comments) and work items (POST
+// .../timeTracking/workItems) and appends each request as one line "<path> <body>" to that file, for the tests of
+// scripts/yt-comment.py and scripts/task-time.sh (KIN-490); -types lists the work item types of its projects.
 package main
 
 import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -47,6 +52,8 @@ func issue(project string, pid, n int) map[string]any {
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18099", "listen address")
 	tagFile := flag.String("tags", "", "file with the tags that exist, one per line")
+	writes := flag.String("writes", "", "file that records accepted POSTs (comments, work items); without it writes are refused")
+	types := flag.String("types", "", "comma-separated work item types that exist in every project")
 	flag.Parse()
 	type project struct {
 		name string
@@ -76,12 +83,32 @@ func main() {
 		return false
 	}
 	handle := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		if r.Method == http.MethodPost && *writes != "" {
+			readable, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/issues/"), "/")
+			key, num, _ := strings.Cut(readable, "-")
+			n, _ := strconv.Atoi(num)
+			ok := slices.ContainsFunc(projects, func(p project) bool { return p.name == key && n >= 1 && n <= p.size })
+			if !strings.HasPrefix(r.URL.Path, "/api/issues/") || !ok || (rest != "comments" && rest != "timeTracking/workItems") {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			body, _ := io.ReadAll(r.Body)
+			f, err := os.OpenFile(*writes, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = fmt.Fprintf(f, "%s %s\n", r.URL.Path, strings.ReplaceAll(string(body), "\n", " "))
+			_ = f.Close()
+			_ = enc.Encode(map[string]any{"id": "9-1"})
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		enc := json.NewEncoder(w)
 		q := r.URL.Query()
 		switch r.URL.Path {
 		case "/api/users/me":
@@ -93,6 +120,16 @@ func main() {
 				out = append(out, map[string]any{"id": "0-" + strconv.Itoa(pid), "shortName": p.name, "name": p.name, "archived": false})
 			}
 			_ = enc.Encode(out)
+			return
+		}
+		if name, ok := strings.CutPrefix(r.URL.Path, "/api/admin/projects/"); ok && strings.HasSuffix(name, "/timeTrackingSettings") {
+			out := []any{}
+			for i, t := range strings.Split(*types, ",") {
+				if t != "" {
+					out = append(out, map[string]any{"id": "tt-" + strconv.Itoa(i), "name": t})
+				}
+			}
+			_ = enc.Encode(map[string]any{"workItemTypes": out})
 			return
 		}
 		if r.URL.Path == "/api/issues" && unknown(q.Get("query")) {

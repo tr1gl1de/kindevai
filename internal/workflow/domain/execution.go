@@ -99,6 +99,9 @@ type Attempt struct {
 	// runner reported it; Unresolved the conflicted paths it left unresolved.
 	MergedInto string
 	Unresolved []string
+	// The agent's decision request (KIN-480): checked, or why it was refused ("" none).
+	Decision      *DecisionRequest
+	DecisionError string
 }
 
 // AgentReport is an AI CLI run's report on one attempt (KIN-79, KB KIN-A-16).
@@ -115,6 +118,9 @@ type AgentReport struct {
 	RulesMore int
 	// ResumeMissed: a chat turn's session to resume was gone, the CLI answered in a fresh one (KIN-418, shown KIN-421).
 	ResumeMissed bool
+	// Decision is the agent's decision request as the runner sent it (KIN-480; untrusted, masked): checked onto the
+	// attempt (Attempt.Decision), never kept in the report.
+	Decision []byte
 }
 
 // RuleFile is a file an attempt's CLI loaded as rules (KIN-437): Source repository | machine, Kind memory | rule |
@@ -189,14 +195,23 @@ func (u *AgentUsage) Add(o AgentUsage) {
 // (a cancelled or superseded attempt still used tokens). It reports whether the attempt changed.
 func (e *Execution) RecordAgentReport(stepID, runnerID string, fence int64, r AgentReport) bool {
 	a := e.attemptFor(stepID, runnerID, fence)
-	if a == nil || a.Report.Equal(r) {
+	if a == nil {
 		return false
+	}
+	before := a.Decision != nil || a.DecisionError != ""
+	if a.Role == "" || a.Role == StepRoleImplementer { // KIN-480: only an implementation asks (it has the outbox)
+		a.recordDecision(r.Decision)
+	}
+	asked := !before && (a.Decision != nil || a.DecisionError != "")
+	r.Decision = nil
+	if a.Report.Equal(r) {
+		return asked
 	}
 	r.Session, r.Model, r.Version = cutUTF8(r.Session, 128), cutUTF8(r.Model, 128), cutUTF8(r.Version, 64)
 	r.Result = cutUTF8(r.Result, MaxAgentResult)
 	r.boundRules()
 	if a.Report.Equal(r) {
-		return false
+		return asked
 	}
 	a.Report = r
 	return true
@@ -262,6 +277,9 @@ type Step struct {
 	ConflictBeyond  bool
 	// Resolved is the latest published resolution's account (nil before one, or while a round runs).
 	Resolved *ResolvedWork
+	// Bypass: the current claim was sent with the AI CLI's permission bypass (KIN-479); TakeBypass takes it back when
+	// the Owner switches the bypass off.
+	Bypass bool
 }
 
 // WaitingForNetwork is what the UI shows as WAITING_FOR_NETWORK.
@@ -377,6 +395,11 @@ func (e Execution) Clone() Execution {
 			s.Attempts[j].Tests = clonePtr(a.Tests)
 			s.Attempts[j].Files = slices.Clone(a.Files)
 			s.Attempts[j].Unresolved = slices.Clone(a.Unresolved)
+			if a.Decision != nil {
+				d := *a.Decision
+				d.Options = slices.Clone(d.Options)
+				s.Attempts[j].Decision = &d
+			}
 			s.Attempts[j].FinishedAt = clonePtr(a.FinishedAt)
 			s.Attempts[j].WorkStart, s.Attempts[j].WorkEnd = clonePtr(a.WorkStart), clonePtr(a.WorkEnd)
 		}
@@ -454,6 +477,7 @@ func (e *Execution) ClaimWith(stepID, runnerID string, agent AgentChoice, now ti
 	s.Fence++
 	s.RunnerID, s.LeaseExpiresAt = runnerID, &exp
 	s.Agent, s.Model = agent.Agent, agent.Model
+	s.Bypass = false // the scheduler sets it for this claim (KIN-479)
 	return Lease{StepID: s.ID, RunnerID: runnerID, Fence: s.Fence, ExpiresAt: exp}, nil
 }
 
@@ -542,6 +566,10 @@ func (e *Execution) SucceedWithin(stepID, runnerID string, fence int64, now time
 	}
 	if !reportable(s) {
 		return invalidStep(s, "succeed")
+	}
+	if a := s.lastAttempt(); a != nil && s.decides(a) { // KIN-480: the agent asked the owner
+		e.holdForDecision(s, a, now, maxAttempts)
+		return nil
 	}
 	if s.Review && !e.finishPhase(s, now, maxAttempts) {
 		return nil
@@ -718,6 +746,11 @@ func (e *Execution) releaseRunner(runnerID, msg string, now time.Time, maxAttemp
 		if s := &e.Steps[i]; s.PinnedRunner == runnerID && !s.Holding() && e.State == ExecutionRunning &&
 			(s.State == StepReady || s.State == StepWaiting) {
 			s.restartReview()
+			if s.State == StepWaiting && s.WaitReason == WaitDecision {
+				// KIN-480: the session and branch the decision was for are gone: the step starts fresh (the agent may ask
+				// again); the workflow cancels the request.
+				s.move(StepReady)
+			}
 		}
 	}
 	return out
@@ -756,6 +789,25 @@ func (e *Execution) ReleaseAgent(agent, msg string, now time.Time) []AgentReleas
 		s.WaitReason = WaitAgent
 	}
 	return out
+}
+
+// TakeBypass takes a step whose claim carries the AI CLI's permission bypass from its runner, because the bypass was
+// switched off (KIN-479). A CLAIMED step returns to READY; a RUNNING one or an UNKNOWN attempt is cancelled with msg —
+// not the step's fault, so the retry budget stays — and the step is READY again for the scheduler, which asks about
+// the bypass anew. The token is released, so later reports of the old attempt are stale. ok is false when the step
+// holds nothing with the bypass.
+func (e *Execution) TakeBypass(stepID, msg string, now time.Time) (AgentReleased, bool) {
+	s := e.Step(stepID)
+	if e.State != ExecutionRunning || s == nil || !s.Bypass || !s.Holding() {
+		return AgentReleased{}, false
+	}
+	out := AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence}
+	if s.State != StepClaimed {
+		s.finishAttempt(AttemptCancelled, reasonText(msg), now)
+	}
+	s.move(StepReady)
+	s.RunnerID, s.Bypass = "", false
+	return out, true
 }
 
 // HoldForApproval stops a CLAIMED or RUNNING step whose runner reported changes beyond the approved scope: the

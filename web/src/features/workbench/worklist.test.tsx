@@ -68,6 +68,18 @@ describe("work list (KIN-392)", () => {
     await expectAccessible(container);
   });
 
+  it("a step that waits for the person's answer to the agent stands under Needs you, not in the queue (KIN-481)", async () => {
+    restore = stubViewport(1440);
+    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" }),
+      item({ id: "q3", taskId: "t3", taskTitle: "Retry captures", position: 1 })] }));
+    await renderApp("/");
+    const p = await panel();
+    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waits for your decision/ });
+    expect(row).toHaveAttribute("href", "/tasks/t4");
+    expect(within(p).getByRole("region", { name: /Next in the queue/ })).not.toHaveTextContent("Move invoices");
+  });
+
   it("filters by project and remembers it", async () => {
     restore = stubViewport(1440);
     serve();

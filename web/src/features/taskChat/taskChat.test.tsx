@@ -105,8 +105,9 @@ describe("task chat (KIN-421)", () => {
     );
     const { container } = await show();
     expect(await screen.findByText("Because")).toBeInTheDocument();
-    const fold = screen.getByText("Thinking").closest("details")!;
-    expect(fold).not.toHaveAttribute("open");
+    const head = screen.getByRole("button", { name: /Thinking/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    const fold = head.closest(".activity-fold") as HTMLElement;
     expect(within(fold).getByText("Looking at the cache.", { selector: "p" })).toBeInTheDocument();
     await expectAccessible(container);
     expect(await screen.findByText("reads", {}, { timeout: 4000 })).toBeInTheDocument();
@@ -175,6 +176,45 @@ describe("task chat (KIN-421)", () => {
     await show();
     expect(await screen.findByText("Waiting for a machine to answer…")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+});
+
+describe("task chat tool calls (KIN-497)", () => {
+  it("shows the running turn's tool calls live and the stored answer's calls under it, as text", async () => {
+    const running = question(turn("RUNNING"));
+    let state = chat({ messages: [running], active: running.turn! });
+    let n = 0;
+    server.use(
+      http.get(base, () => json(state)),
+      http.get(`${base}/turns/c1/live`, () => {
+        n += 1;
+        const live: TaskChatLive = n === 1
+          ? { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false },
+              tools: { calls: [{ tool: "Bash", summary: "rg cache", input: '{"command":"rg cache"}', status: "running", at }] } }
+          : { turn: turn("ANSWERED"), answer: { state: "ended", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false } };
+        if (n > 1) {
+          state = chat({ messages: [question(turn("ANSWERED")), { ...answer, tools: { calls: [
+            { tool: "Bash", summary: "rg cache", input: '{"command":"rg cache"}', output: "<img src=x onerror=alert(1)>", status: "done", at, durationMs: 1200 },
+          ] } }] });
+        }
+        return json(live);
+      }),
+    );
+    const { container } = await show();
+    expect(await screen.findByRole("button", { name: /Bash.*In progress.*rg cache/ })).toBeInTheDocument();
+    await expectAccessible(container);
+    const done = await screen.findByRole("button", { name: /Bash.*Done.*1 sec.*rg cache/ }, { timeout: 4000 });
+    await userEvent.setup().click(done);
+    expect(screen.getAllByLabelText("Output")[0]!.textContent).toBe("<img src=x onerror=alert(1)>");
+    expect(container.querySelector("img")).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("keeps the newest live read's calls (gather)", () => {
+    const tools = { calls: [{ tool: "Read", at, status: "running" as const }] };
+    const r: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false }, tools };
+    expect(gather(undefined, r).tools).toEqual(tools);
+    expect(gather(gather(undefined, r), { ...r, tools: undefined }).tools).toBeUndefined();
   });
 });
 

@@ -298,6 +298,7 @@ describe("task detail", () => {
     await user.click(screen.getByRole("tab", { name: "Steps" }));
     expect(screen.getByRole("heading", { name: "Stage 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Stage 2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Stage 1" }).nextElementSibling).toHaveClass("card-list", "card-rows"); // step cards are rows in compact density (KIN-467)
     expect(screen.getByText(/After: backend/)).toBeInTheDocument();
     const attempts = screen.getByRole("list", { name: "Attempts of step backend" });
     // KIN-277: an attempt is one line with its agent, time and state; a failure's reason needs no opening.
@@ -467,6 +468,7 @@ describe("task detail", () => {
     const prs = await screen.findByRole("region", { name: "Pull requests" });
     const link = within(prs).getByRole("link", { name: "acme/app #7" });
     expect(link).toHaveAttribute("href", "https://github.com/acme/app/pull/7");
+    expect(link.closest("ul")).toHaveClass("card-list", "card-rows"); // pull requests are rows in compact density (KIN-467)
     expect(within(prs).getByText("feature/t1--s1 → dev · bbbbbbbbbb")).toBeInTheDocument();
     expect(within(prs).getByText("Opening the pull request…")).toBeInTheDocument();
     expect(within(prs).getByText("Not opened: the App is not installed")).toBeInTheDocument();

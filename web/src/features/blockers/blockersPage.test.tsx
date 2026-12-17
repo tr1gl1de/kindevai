@@ -70,6 +70,7 @@ describe("blockers page", () => {
     serve([tool]);
     const { container } = await renderApp("/blockers");
     const card = await item("Build the web app");
+    expect(card.closest("li")?.parentElement).toHaveClass("card-list", "card-rows"); // rows in compact density (KIN-466)
     expect(within(card).getByText("No machine can do this work")).toBeInTheDocument();
     expect(within(card).getByText("Install node, go on a machine of this project, then restart its runner.")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "build-box" })).toHaveAttribute("href", "/runners/r7");

@@ -432,11 +432,19 @@ func TestExecCollectsTheOutboxAfterTheCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) {
+	if cmd.Collect != outbox || !slices.Contains(cmd.Env, domain.OutputsEnv+"="+outbox) ||
+		!slices.Contains(cmd.Env, domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile)) || // KIN-478
+		!slices.Contains(cmd.Env, domain.DecisionRequestEnv+"="+filepath.Join(outbox, domain.DecisionRequestFile)) { // KIN-480
 		t.Fatalf("command %+v", cmd)
 	}
-	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs")
+	run := runExecWith(t, f, state, time.Minute, []string{"--collect", outbox}, domain.OutputsEnv+"="+outbox, "FAKE_MODE=outputs",
+		domain.TrackerActionsEnv+"="+filepath.Join(outbox, domain.TrackerActionsFile))
 	_ = run.Wait()
+	// KIN-478: the tracker actions file is collected apart from the artifacts.
+	if b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedTrackerActions)); err != nil ||
+		string(b) != `{"version":1,"actions":[]}` {
+		t.Fatalf("tracker actions %q: %v", b, err)
+	}
 	b, err := os.ReadFile(filepath.Join(state, domain.CollectedDir, domain.CollectedManifest))
 	if err != nil {
 		t.Fatalf("no manifest: %v", err)
@@ -511,21 +519,27 @@ func TestFollowObservesEveryEventForTheTokenBudget(t *testing.T) {
 	}
 }
 
-// Review of KIN-438: the CLI's own git commits are by the attempt's commit identity.
+// Review of KIN-438: the CLI's own git commits are by the attempt's commit identity in every mode, also next to the
+// git environment of safe and read-only mode (KIN-476), which leaves the global user.name out.
 func TestTheCLIsCommitsAreByTheCommitIdentity(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	g := agentsFor(f, Claude{})
 	who := domain.GitIdentity{Name: "Ann Operator", Email: "ann@example.com"}
-	cmd, err := g.Prepare(t.TempDir(), domain.AgentRequest{Agent: domain.AgentClaude, Workdir: f.workdir, Timeout: time.Minute,
-		Identity: who}, "x", domain.PermissionsSafe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, kv := range []string{"GIT_AUTHOR_NAME=Ann Operator", "GIT_AUTHOR_EMAIL=ann@example.com",
-		"GIT_COMMITTER_NAME=Ann Operator", "GIT_COMMITTER_EMAIL=ann@example.com"} {
-		if !slices.Contains(cmd.Env, kv) {
-			t.Errorf("env lacks %s: %v", kv, cmd.Env)
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		cmd, err := g.Prepare(t.TempDir(), domain.AgentRequest{Agent: domain.AgentClaude, Workdir: f.workdir, Timeout: time.Minute,
+			Identity: who}, "x", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, kv := range []string{"GIT_AUTHOR_NAME=Ann Operator", "GIT_AUTHOR_EMAIL=ann@example.com",
+			"GIT_COMMITTER_NAME=Ann Operator", "GIT_COMMITTER_EMAIL=ann@example.com"} {
+			if !slices.Contains(cmd.Env, kv) {
+				t.Errorf("%s: env lacks %s: %v", p, kv, cmd.Env)
+			}
+		}
+		if hardened := slices.Contains(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull); hardened != (p != domain.PermissionsBypass) {
+			t.Errorf("%s: git env %v", p, hardened)
 		}
 	}
 }

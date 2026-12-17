@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ActivityFold } from "../ui/ActivityFold";
+import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
 import { AuthHero } from "../ui/AuthHero";
 import { Badge } from "../ui/Badge";
 import { Composer } from "../ui/Composer";
@@ -51,8 +51,8 @@ const WORD_MS = 60;
 /** The talk the chat opens with: long enough to scroll. */
 function opening(s: Strings): ChatMessage[] {
   const c = s.chat;
-  const thinking = <ActivityFold title={c.thinking} summary={c.thinkingSummary}><p>{c.thinkingText}</p></ActivityFold>;
-  const tools = <ActivityFold title={c.tools} summary={c.toolsSummary}><p>{c.toolsText}</p></ActivityFold>;
+  const thinking = <ActivityFold title={c.thinking} summary={c.thinkingSummary} status="done" durationMs={12_000}><p>{c.thinkingText}</p></ActivityFold>;
+  const tools = <ActivityFold title={c.tools} summary={c.toolsSummary} kind="tool" status="done" durationMs={4200}><FoldedOutput text={c.toolsText} /></ActivityFold>;
   return [
     { id: "q1", author: "user", text: c.question },
     { id: "a1", author: "agent", text: c.answer, activity: thinking },
@@ -80,18 +80,28 @@ function ChatDemo({ s }: { s: Strings }) {
   const stop = () => {
     window.clearInterval(timer.current);
     setStreaming(false);
-    setMessages((all) => all.map((m) => (m.streaming ? { ...m, streaming: false } : m)));
+    setMessages((all) => all.map((m) => (m.streaming ? { ...m, streaming: false, activity: thinkingOf(1, 1, false) } : m)));
+  };
+  /** The pretend agent's live thinking, folded over the answer: it grows with the words, its status ends with them. */
+  const thinkingOf = (part: number, whole: number, running: boolean) => {
+    const thoughts = s.chat.thinkingText.split(" ");
+    const said = thoughts.slice(0, Math.ceil((thoughts.length * part) / whole)).join(" ");
+    return (
+      <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status={running ? "running" : "done"}>
+        <p>{said}</p>
+      </ActivityFold>
+    );
   };
   const answer = (base: ChatMessage[]) => {
     const words = s.chat.reply.split(" ");
     const id = newId("answer");
     let shown = 0;
     setStreaming(true);
-    setMessages([...base, { id, author: "agent", text: "", streaming: true }]);
+    setMessages([...base, { id, author: "agent", text: "", streaming: true, activity: thinkingOf(0, words.length, true) }]);
     timer.current = window.setInterval(() => {
       shown += 1;
       const done = shown >= words.length;
-      setMessages((all) => all.map((m) => (m.id === id ? { ...m, text: words.slice(0, shown).join(" "), streaming: !done } : m)));
+      setMessages((all) => all.map((m) => (m.id === id ? { ...m, text: words.slice(0, shown).join(" "), streaming: !done, activity: thinkingOf(shown, words.length, !done) } : m)));
       if (done) {
         window.clearInterval(timer.current);
         setStreaming(false);
@@ -157,7 +167,7 @@ export function Organisms({ s }: { s: Strings }) {
               <MessageList label={s.chat.conversation} messages={[
                 { id: "q", author: "user", text: s.chat.followUp },
                 { id: "a", author: "agent", text: s.chat.streaming, streaming: true,
-                  activity: <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold> },
+                  activity: <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold> },
               ]} />
             </div>
           </Specimen>

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Task lifecycle notifications (KIN-144). The workflow announces a task's events; the Alert Center keeps one notice
@@ -41,6 +43,8 @@ const (
 	// A card of the built-in tracker got a new blocker (KIN-249). The notice's TaskID is the card's id.
 	TaskEventCardBlocked   TaskEventKind = "card_blocked"    // someone put it into a blocked column
 	TaskEventCardBlockedBy TaskEventKind = "card_blocked_by" // it waits for the open card BlockedBy
+	// TaskEventDecision: the agent asked for a decision and the step waits for the owner (KIN-482; Question).
+	TaskEventDecision TaskEventKind = "decision"
 )
 
 // Card reports an event about a tracker card, not a workflow task.
@@ -61,6 +65,7 @@ var taskEventTypes = map[TaskEventKind]NotificationType{
 	TaskEventConflictStopped:  NotifyTaskBlocked,
 	TaskEventCardBlocked:      NotifyTaskBlocked,
 	TaskEventCardBlockedBy:    NotifyTaskBlocked,
+	TaskEventDecision:         NotifyTaskNeedsInput,
 }
 
 // Type is the preference type that silences the event; ok is false for an unknown kind.
@@ -92,12 +97,21 @@ type TaskEvent struct {
 	// Summary is what was done, in the agent's words for the person (KIN-390): completed and merged only. Untrusted
 	// model output: the message is plain text, links are removed and it is clipped to maxSummary.
 	Summary string `json:"summary,omitempty"`
+	// Question is the agent's decision question (KIN-482): untrusted like Summary, rendered by questionBlock.
+	Question string `json:"question,omitempty"`
+	// KIN-498: the decision request, its options (the agent's untrusted labels) and whether its message may offer them
+	// as buttons (a choice on an L0/L1 plan; otherwise the owner answers in the app).
+	DecisionID string           `json:"decisionId,omitempty"`
+	Options    []DecisionOption `json:"options,omitempty"`
+	InChat     bool             `json:"inChat,omitempty"`
 }
 
-// maxSummary bounds the summary in one message, in characters; maxMessage keeps a message under Telegram's 4096.
+// maxSummary and maxQuestion bound the summary and a decision's question in one message, in characters; maxMessage
+// keeps a message under Telegram's 4096.
 const (
-	maxSummary = 1000
-	maxMessage = 4000
+	maxSummary  = 1000
+	maxQuestion = 500
+	maxMessage  = 4000
 )
 
 // summaryBlock is the summary under a finished task's line: control characters but line breaks dropped. The producer
@@ -117,6 +131,27 @@ func summaryBlock(l Language, s string) string {
 		return "\nЧто сделано:\n" + s
 	}
 	return "\nWhat was done:\n" + s
+}
+
+// questionBlock is a decision's question under its line (KIN-482): the agent's untrusted text as plain words — control
+// characters but line breaks and bidirectional or invisible formatting characters dropped, whatever a chat would make
+// a link defanged (again: the producer did it already), clipped to maxQuestion. The message is sent without a parse
+// mode, so nothing in it is markup.
+func questionBlock(l Language, s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, s))
+	if s == "" {
+		return ""
+	}
+	s = clipRunes(plaintext.Defang(s), maxQuestion)
+	if l == LangRU {
+		return "\nВопрос:\n" + s
+	}
+	return "\nQuestion:\n" + s
 }
 
 // CardKey is the card a card event's link opens: where to act, as on the Blockers page.
@@ -164,12 +199,16 @@ func (g NoticeGroup) Events() []TaskEvent {
 	return out
 }
 
-// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice.
+// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice. A decision
+// request is a group of its own (KIN-498): its message carries its option buttons and is edited when it closes.
 func GroupNotices(ns []TaskNotice) []NoticeGroup {
 	var out []NoticeGroup
-	at := map[[2]string]int{}
+	at := map[[3]string]int{}
 	for _, n := range ns {
-		k := [2]string{n.UserID, n.TaskID}
+		k := [3]string{n.UserID, n.TaskID, ""}
+		if n.Event.Kind == TaskEventDecision && n.Event.DecisionID != "" {
+			k[2] = n.Event.DecisionID
+		}
 		i, ok := at[k]
 		if !ok {
 			i = len(out)
@@ -278,6 +317,13 @@ func eventLine(l Language, e TaskEvent) string {
 		}
 		return pick("Merge conflict with dev: "+why+". Open the task to choose: let the agent resolve it anyway, or do it yourself.",
 			"Конфликт слияния с dev: "+why+". Откройте задачу и выберите: пусть агент всё же разрешит его, или сделайте это сами.")
+	case TaskEventDecision:
+		if e.InChat && len(e.Options) > 0 { // KIN-498: the options are buttons under the message
+			return pick("The agent asks for your decision: choose an option below or open the task.",
+				"Агент просит вашего решения: выберите вариант ниже или откройте задачу.") + questionBlock(l, e.Question)
+		}
+		return pick("The agent asks for your decision: open the task to answer.",
+			"Агент просит вашего решения: откройте задачу, чтобы ответить.") + questionBlock(l, e.Question)
 	case TaskEventCardBlocked:
 		return pick("The card is blocked: open it to see what it needs.",
 			"Карточка заблокирована: откройте её, чтобы узнать, что нужно.")

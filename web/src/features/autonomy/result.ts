@@ -8,12 +8,19 @@ export function resultKeys(s: AutonomySwitches) {
     ...(s.start && s.merge ? [] : ["resultLowRisk" as const]),
     ...(s.releasePr && main !== "result_main" ? ["resultReleasePr" as const] : []),
     ...(s.requireCi ? ["resultRequireCi" as const] : []),
+    ...(s.bypassPermissions ? ["resultBypass" as const] : []),
+    ...(s.autoDecide ? ["resultAutoDecide" as const] : []),
   ] as const;
 }
 
-/** A switch that is on in b and off in a, or CI that a requires and b does not (KIN-436). */
+/**
+ * A switch that is on in b and off in a (the CLI permission bypass, KIN-479, and taking the agent's recommendation,
+ * KIN-482, too), or CI that a requires and b does not (KIN-436).
+ */
 export const loosens = (a: AutonomySwitches, b: AutonomySwitches) =>
-  (b.start && !a.start) || (b.merge && !a.merge) || (a.requireCi && !b.requireCi) || (b.releasePr && !a.releasePr);
+  (b.start && !a.start) || (b.merge && !a.merge) || (a.requireCi && !b.requireCi) || (b.releasePr && !a.releasePr) ||
+  (!!b.bypassPermissions && !a.bypassPermissions) || (!!b.autoDecide && !a.autoDecide);
 
 /** A setting's switches alone, as the API takes them back. */
-export const pick = ({ start, merge, requireCi, releasePr }: AutonomySwitches): AutonomySwitches => ({ start, merge, requireCi, releasePr });
+export const pick = ({ start, merge, requireCi, releasePr, bypassPermissions, autoDecide }: AutonomySwitches): AutonomySwitches =>
+  ({ start, merge, requireCi, releasePr, bypassPermissions: !!bypassPermissions, autoDecide: !!autoDecide });

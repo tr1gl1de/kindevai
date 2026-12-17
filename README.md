@@ -658,6 +658,29 @@ ai-runner fingerprint                                    # compare with the runn
   directories as deterministic zips (≤ 10,000 entries, depth ≤ 32); symlinks, hardlinks, devices, FIFOs and sockets
   are skipped with a reason, never followed. The runner uploads the result (retried while the attempt is current,
   resumed after a runner restart) and lists it in the attempt's report; an outbox over 256 MiB stops the attempt.
+  Tracker actions (KIN-478): the agent has no tracker token; to have an issue closed, moved or commented it writes
+  `$KINDEV_TRACKER_ACTIONS` = `<outbox>/.tracker-actions.json` (format in its prompt, KB KIN-A-29). It is never an
+  artifact: only a regular single-link file ≤ 16 KiB is collected, re-read without following links, checked against
+  the Control Plane's bounds (strict JSON, version 1, ≤ 10 actions) and sent with a completed attempt's report; any
+  other file is ignored with a `[tracker actions] ignored: <reason>` line in the attempt's output.
+  Decision requests (KIN-480): the agent works on its own; when it needs the owner to confirm an action or to choose
+  between options of the plan it writes `$KINDEV_DECISION_REQUEST` = `<outbox>/.decision-request.json`
+  (`{"version":1,"kind":"choice|confirm","question","options":[{"id","label","detail"}],"recommended"}`, ≤ 8 KiB,
+  collected and checked like the tracker actions file) and ends its run. The Control Plane checks it strictly (2–6
+  options, plain text, recommended among them), masks every string and pauses the step (`WAITING`, reason
+  `decision`) with the CLI session saved and the runner kept; an invalid request fails the attempt with the reason.
+  `GET /api/tasks/{id}/decisions` lists the requests; `POST /api/tasks/{id}/decisions/{decision}/answer`
+  `{"option":"<id>"}` (confirm/deny for a confirmation) answers one — only an offered option, idempotent, audited —
+  and the next attempt resumes the session (`--resume`) with the answer (the question fenced as untrusted text, the
+  answer quoted by the platform, within the prompt's bound). On an L2/L3 task the answer needs a step-up like an
+  approval (`decision`, single-use `decision_critical`). Unanswered for 72 h, the request expires and the step fails;
+  a cancelled task cancels its request; a released runner (it held the session) cancels it as `runner_lost` and the
+  step starts over.
+  In the panel (KIN-481) each request is a card in the task's talk with the agent (the right panel; a screen of its own
+  on a phone): the question as plain text, the options as buttons with the recommended one marked and none chosen in
+  advance, then who answered and when, or why it expired or was cancelled. The card follows an answer given
+  elsewhere within seconds, and the left list shows such a task under "Needs you" as "Waits for your decision". The
+  classic task page shows an open request above its tabs.
   Upload tokens are signed with a key kept in the database sealed with the master key, so they survive a Control
   Plane restart; each stored file sends the "artifact returned" Telegram notice.
   Right after that grouped notice the bot also sends the files themselves (KIN-134) to each linked recipient who is
@@ -768,6 +791,36 @@ ai-runner fingerprint                                    # compare with the runn
   (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
+- Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
+  permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
+  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — but only on a
+  runner with a strict network profile whose sandbox the platform verified; any other runner refuses the attempt with the
+  reason and never falls back to a weaker mode. Reviewers, planners and chats still only read, the repository's deny rules
+  still hold, and a pause, "ask me" or a member's task the Owner decides keep it off; every repository the attempt works on
+  or reads must allow it. With it on, the step goes only to a runner with a strict network profile and otherwise waits with
+  the reason. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
+  (`bypass_revoked`, no retry used) and run again without it. Switching it on is the Owner's, with its own warning
+  (`cli_permission_bypass`) besides the project's, a step-up and an audit entry; nothing in a task, a repository or an
+  agent's output can turn it on.
+- Decisions the agent asks for (KIN-482): the **Autonomy** dialog asks "When the agent asks you to decide" — **Wait for my
+  answer** (default) or **Take the option the agent recommends** (`autoDecide`, project or repository, the strictest
+  decides). Waiting, those who may answer (the Owners, the project's admins and the member who started the task while they may
+  start agents) get a Telegram message with the agent's question (plain text, links and mentions defanged, at most 500
+  characters) and a button that opens the task. Taking applies only to a choice with a recommendation on an L0/L1 plan,
+  at most 3 times in one step: a confirmation, an L2/L3 plan (whose answer needs a step-up), a question without a
+  recommendation, a pause, "ask me" or a member's task the Owner decides always wait. A taken option is listed on the task
+  ("Done without your approval"), marked `auto` in `GET /api/tasks/{id}/decisions` and audited
+  (`workflow.decision_auto_answered`, `autonomy.decided`); the agent's next attempt is told the owner did not answer.
+  Switching it on is the Owner's, with the project's warnings, a step-up and an audit entry.
+- Answering from Telegram (KIN-498): when the waiting request is a choice on an L0/L1 plan, its Telegram message also
+  carries the options as buttons, one per row. Each button is signed (HMAC-SHA256 with the installation's sealed key
+  `telegram_decision_key`) for the request, the option, the Telegram account it was sent to and the user it was meant for; a press comes back through
+  the bot's update poller into the durable inbox and answers as the linked user only if they may still work on the task,
+  the request is still open and not expired — exactly like an answer in the app (one answer wins, a repeat changes nothing),
+  audited as `workflow.decision_answered` with `channel: telegram` (`web` for the app). Confirmations and L2/L3 plans (whose
+  answer needs a step-up) only get the button that opens the task. Once the request is answered anywhere, expires or is
+  cancelled, each of its messages is edited through the outbox: the options disappear and a line says who answered what,
+  where and when (or that it expired or was cancelled).
 - Members start agents (KIN-384): where the Owner allows it (on for new projects, undecided for older ones), members create tasks,
   start the agent on them, write in their plan chat, cancel, retry and resume them, up to 20 starts a day per project. Such a
   task asks the Owner before work begins and before the merge whatever its risk and the project's autonomy, unless the Owner
@@ -1146,6 +1199,14 @@ created; rename the App on GitHub to change it), else `Agent <agent@noreply.inva
 that name at the end of each attempt (only its own, never a published one), and attribution trailers that name anyone
 else (`Co-authored-by`, `Signed-off-by`, `Reviewed-by`, `Acked-by`) are dropped; the AI vendor's own no-reply credit
 stays.
+
+**Git credentials of the agent's tools** (KIN-495): a dependency installer you allow in Claude's safe mode (`npm ci`,
+`go mod download`) gets your git credential helpers and ssh only for the project's repositories and the URL prefixes in
+`--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, comma-separated, e.g. `https://git.corp.example/`); any other git
+URL gets none of them (no `~/.netrc` either, for git found on `PATH`), and nothing else of your `~/.gitconfig`
+applies. It does not cover code the installer runs itself (install scripts) or a tool's own `git -c` (details in
+the security page). `--agent-git-credentials operator`
+(`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) turns the scope off.
 
 The machine's own **hooks and MCP servers are off by default**; the machine's memory, rules and skills already apply.
 To turn them on for one runner, add the flags to its `ai-runner run` command line (the `ExecStart=` of its systemd

@@ -157,6 +157,9 @@ func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRe
 	if r.Settings != nil { // KIN-424: applied to the CLI over the platform floor and the machine's settings
 		r.Settings(rules)
 	}
+	if r.GitDir != nil { // KIN-488: Claude's git is pinned to the worktree's administrative directory
+		r.GitDir(p.Admin)
+	}
 	var merge *protocol.MergeReport
 	if p.Merge != nil {
 		merge = &protocol.MergeReport{Into: p.Merge.Into, Total: p.Merge.Total, Conflicts: []protocol.ConflictFile{}}

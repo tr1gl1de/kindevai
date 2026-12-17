@@ -33,6 +33,9 @@ type Agents struct {
 	// Sessions copies the Codex session a run resumes into the attempt's own CODEX_HOME (KIN-455, *Resume); nil: a
 	// Codex run resumes nothing.
 	Sessions CodexSeeder
+	// GitCredentials scopes the operator's git credentials for the programs of a Claude run outside the bypass
+	// (KIN-495, gitcreds.go).
+	GitCredentials GitCredentials
 }
 
 // CodexSeeder copies a session of the task's attempts into an attempt's CODEX_HOME.
@@ -106,6 +109,19 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
 		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, Settings: c.Settings, ResumeMissed: missed}
+	if req.Agent == domain.AgentClaude && p != domain.PermissionsBypass && req.GitDir != "" { // KIN-488, gitpin.go
+		pinned := false
+		if cmd.Env, pinned, err = pinGit(dir, req.Workdir, req.GitDir, cmd.Env); err != nil {
+			return app.AgentCommand{}, err
+		}
+		if !pinned { // no git on the PATH to pin: the whole environment is isolated, as without a git directory (KIN-494)
+			cmd.Env = append(append([]string{}, cmd.Env...), isolatedGitEnv()...)
+		} else if !g.GitCredentials.Operator { // a tool's git: the operator's credentials only in scope (KIN-495)
+			if cmd.Env, err = scopeGitCredentials(dir, g.GitCredentials, req.GitRepositories, cmd.Env); err != nil {
+				return app.AgentCommand{}, err
+			}
+		}
+	}
 	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
 		cmd.Env = append(append([]string{}, cmd.Env...), env...)
 	}
@@ -113,7 +129,9 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
 		}
-		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs)
+		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs,
+			domain.TrackerActionsEnv+"="+filepath.Join(req.Outputs, domain.TrackerActionsFile),   // KIN-478
+			domain.DecisionRequestEnv+"="+filepath.Join(req.Outputs, domain.DecisionRequestFile)) // KIN-480
 	}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).

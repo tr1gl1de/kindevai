@@ -57,9 +57,15 @@ export function WorkList({ userId }: { userId: string }) {
   // A remembered project the person no longer sees filters nothing; a failure of the platform belongs to every project.
   const active = projects.data?.some((p) => p.id === project) ? project : "";
   const keep = (r: Row) => !active || !r.projectId || r.projectId === active;
-  const needs = waiting.items.map(needRow).filter(keep);
+  // KIN-481: a step whose agent waits for the person's answer needs them, not the queue: it stands under "Needs you".
+  const asks = (q: QueueItem) => q.waitReason === "decision";
+  const waitingRows = waiting.items.map(needRow);
+  const asked = taskRows((queues.data?.queue ?? []).filter(asks), () => t("decisions.waitsForYou"))
+    .filter((r) => !waitingRows.some((w) => w.href === r.href))
+    .map((r) => ({ ...r, key: `decision-${r.key}`, kind: KIND.approval }));
+  const needs = [...waitingRows, ...asked].filter(keep);
   const running = taskRows(queues.data?.running ?? [], (q) => q.stepTitle ?? "").filter(keep);
-  const next = taskRows(queues.data?.queue ?? [], (q) => (q.position > 0 ? t("workbench.position", { n: q.position }) : t("workbench.held"))).filter(keep);
+  const next = taskRows((queues.data?.queue ?? []).filter((q) => !asks(q)), (q) => (q.position > 0 ? t("workbench.position", { n: q.position }) : t("workbench.held"))).filter(keep);
   const parts = [waiting.approvals, waiting.blockers, waiting.alerts];
   const waitFailed = parts.find((q) => q.isError && !q.data);
 

@@ -163,6 +163,7 @@ export const afterNumbers = (s: PlanStep, number: Map<string, number>): (number 
 
 function facts(t: TFunction, s: PlanStep, after: (number | string)[]) {
   return [
+    s.key,
     s.repository,
     t(s.role === "reviewer" ? "tasks.role_reviewer" : "tasks.role_implementer"),
     after.length > 0 && t("planView.after", { count: after.length, steps: after.join(", ") }),

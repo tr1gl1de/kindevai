@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
+import type { AutonomyExposure, AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
 import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
@@ -94,6 +94,8 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
     s.start ? "alone_start" : "alone_startLowRisk",
     s.merge ? "alone_merge" : "alone_mergeLowRisk",
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
+    ...(s.bypassPermissions ? (["alone_bypass"] as const) : []),
+    ...(s.autoDecide ? (["alone_autoDecide"] as const) : []),
   ] as const;
   return (
     <div className="autonomy-steps">
@@ -196,14 +198,20 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 interface Draft extends AutonomySwitches {
   mode: AutonomyPreset;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false };
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr });
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
+  bypassPermissions: !!s.bypassPermissions, autoDecide: !!s.autoDecide });
 
+/**
+ * The draft as the API takes it. "Require CI", the CLI permission bypass (KIN-479) and how the agent's questions are
+ * answered (KIN-482) belong to every mode.
+ */
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return { ...ASK, requireCi: d.requireCi };
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, requireCi: d.requireCi, releasePr: d.releasePr };
-  return { start: true, merge: true, requireCi: d.requireCi, releasePr: d.mode === "main" };
+  const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions, autoDecide: !!d.autoDecide };
+  if (d.mode === "ask") return { ...ASK, ...own };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own };
+  return { start: true, merge: true, releasePr: d.mode === "main", ...own };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -236,11 +244,19 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   };
   const loosening =
     loosens(a.project, next.project) || a.repositories.some((r) => loosens(r.inForce, next.repositories[r.repository] ?? next.project));
+  // KIN-479: switching the CLI permission bypass on always has its own warning, whatever else the project exposes.
+  const gainsBypass =
+    (!!next.project.bypassPermissions && !a.project.bypassPermissions) ||
+    a.repositories.some((r) => !!(next.repositories[r.repository] ?? next.project).bypassPermissions && !r.inForce.bypassPermissions);
+  const warnings: AutonomyExposure[] = [
+    ...(loosening ? a.exposures.map((e) => e.code) : []),
+    ...(gainsBypass ? (["cli_permission_bypass"] as const) : []),
+  ];
 
   async function put() {
     setError(undefined);
     try {
-      await save.mutateAsync({ ...next, acknowledged: loosening ? a.exposures.map((e) => e.code) : [] });
+      await save.mutateAsync({ ...next, acknowledged: warnings });
       notify(t("autonomy.saved"));
       onDone();
     } catch (err) {
@@ -251,7 +267,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   }
 
   function submit() {
-    if (loosening && a.exposures.length > 0) setWarning(true);
+    if (warnings.length > 0) setWarning(true);
     else void put();
   }
 
@@ -280,6 +296,8 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
         </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
+        {d && <DecideField d={d} onChange={setD} />}
+        {d && <BypassField d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
           <h3 id={`${id}-result`}>{t("autonomy.resultTitle")}</h3>
@@ -289,27 +307,28 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       {warning && (
         <ConfirmDialog
           title={t("autonomy.warnTitle")}
-          text={t("autonomy.warnText")}
+          text={t(warnings.some((w) => w !== "cli_permission_bypass") ? "autonomy.warnText" : "autonomy.warnTextBypass")}
           confirmLabel={t("autonomy.warnConfirm")}
           cancelLabel={t("autonomy.cancel")}
           busy={save.isPending}
           onConfirm={() => void put()}
           onCancel={() => setWarning(false)}
         >
-          <Exposures a={a} />
+          <Exposures a={a} bypass={gainsBypass} />
         </ConfirmDialog>
       )}
     </>
   );
 }
 
-function Exposures({ a }: { a: ProjectAutonomy }) {
+function Exposures({ a, bypass }: { a: ProjectAutonomy; bypass?: boolean }) {
   const { t } = useTranslation();
   return (
     <ul>
       {a.exposures.map((e) => (
         <li key={e.code}>{t(`autonomy.warn_${e.code}`, { repositories: e.repositories.join(", ") })}</li>
       ))}
+      {bypass && <li>{t("autonomy.warn_cli_permission_bypass")}</li>}
     </ul>
   );
 }
@@ -331,6 +350,54 @@ function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
           {t(`autonomy.switch_${k}`)}
         </Checkbox>
       ))}
+    </FieldGroup>
+  );
+}
+
+/**
+ * What happens when the agent asks the owner to decide (KIN-482): a question of its own, two plain answers. The hint of
+ * each says where the answer comes from and what always still waits, so nobody reads "take" as "never ask".
+ */
+function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <RadioGroup layout="spaced" className="autonomy-question" legend={t("autonomy.decideLegend")} name={`${id}-decide`}
+      value={d.autoDecide ? "take" : "wait"} onValueChange={(v) => onChange({ ...d, autoDecide: v === "take" })}>
+      {(["wait", "take"] as const).map((v) => (
+        <Radio key={v} className="autonomy-choice" value={v} note={t(`autonomy.decideHint_${v}`)}>
+          <strong>{t(`autonomy.decide_${v}`)}</strong>
+        </Radio>
+      ))}
+    </RadioGroup>
+  );
+}
+
+/**
+ * Full autonomy of the AI CLI (KIN-479): a question of its own, apart from which steps need you. Checked, it says at once
+ * what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
+ */
+function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const on = !!d.bypassPermissions;
+  return (
+    <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-question">
+      <Checkbox checked={on} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
+        {t("autonomy.switch_bypassPermissions")}
+      </Checkbox>
+      {on && (
+        <div className="autonomy-bypass-means">
+          <p id={id}>
+            <strong>{t("autonomy.bypassMeans")}</strong>
+          </p>
+          <ul aria-labelledby={id}>
+            {(["sandbox", "refused", "steer", "readOnly", "revoke", "steps"] as const).map((k) => (
+              <li key={k}>{t(`autonomy.bypassMeans_${k}`)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </FieldGroup>
   );
 }

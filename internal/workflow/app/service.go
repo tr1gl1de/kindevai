@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -246,14 +247,33 @@ type Service struct {
 	Thinking LiveThinking
 	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.
 	Answers LiveAnswers
+	// Tools reads the agent's tool calls of an attempt for the chats (KIN-497); nil: not shown.
+	Tools ToolLog
+	// ToolCache keeps finished attempts' tool calls (KIN-497); nil: they are read every time.
+	ToolCache *ToolCache
 	// AgentSettingsSeen receives the agent settings an attempt's runner reported, with the step's project and
 	// repository (KIN-425, the agent settings context; called from the runner channel's adapter); nil: not kept.
 	AgentSettingsSeen func(ctx context.Context, projectID, repository, runnerID string, s protocol.AgentSettings)
-	Tx                TxRunner
-	Now               func() time.Time
-	NewID             func() string
-	LeaseTTL          time.Duration // DefaultLeaseTTL when zero
-	MaxAttempts       int           // DefaultMaxAttempts when zero
+	// TrackerActionsSeen receives the tracker actions an attempt's agent asked for (KIN-477, the integrations context),
+	// with the step's task, project and repository as the Control Plane knows them; nil: not taken.
+	TrackerActionsSeen func(ctx context.Context, run TrackerRun, raw []byte) error
+	// TrackerOutcomes reads what became of the task's tracker actions, oldest first (KIN-487, the integrations context):
+	// the task page lists them and the implementer's prompt tells the rejected ones; nil: none are shown or told.
+	TrackerOutcomes func(ctx context.Context, taskID string) ([]domain.TrackerOutcome, error)
+	// Logger gets the use cases' warnings that are no error of the caller (KIN-487); nil: none are logged.
+	Logger *slog.Logger
+	// Decisions stores the agents' decision requests (KIN-480); nil: an agent that asks fails its step with the reason.
+	// DecisionTTL is how long a request waits for the owner (domain.DefaultDecisionTTL when zero).
+	Decisions   DecisionRepository
+	DecisionTTL time.Duration
+	// DecisionNotices is told when a request that waited for the owner closes (KIN-498: its Telegram messages lose
+	// their option buttons and say how it ended); nil: not told.
+	DecisionNotices DecisionNotifier
+	Tx              TxRunner
+	Now             func() time.Time
+	NewID           func() string
+	LeaseTTL        time.Duration // DefaultLeaseTTL when zero
+	MaxAttempts     int           // DefaultMaxAttempts when zero
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
@@ -334,6 +354,11 @@ type Service struct {
 	TaskLinkBase string
 	CI           CIChecks
 	Integrate    IntegrateGate
+	// Permissions is the Owner's full-autonomy switch (KIN-479); nil: no assignment asks for the permission bypass.
+	Permissions PermissionGate
+	// AutoDecide is the Owner's "take the agent's recommended option" switch (KIN-482); nil: every decision request
+	// waits for the owner.
+	AutoDecide DecisionGate
 }
 
 // Pause reports whether the scheduler must not hand out new work (maintenance mode, KIN-41). Running attempts
@@ -637,7 +662,8 @@ func attemptsEqual(a, b domain.Execution) bool {
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
-				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) {
+				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) ||
+				a.DecisionError != b.DecisionError || !reflect.DeepEqual(a.Decision, b.Decision) {
 				return false
 			}
 		}
@@ -786,6 +812,9 @@ func (s *Service) CompleteStepAt(ctx context.Context, stepID, runnerID string, f
 			return refusedReport{err}
 		}
 		e.MarkWorkEnd(stepID, runnerID, fence, at, now)
+		if err := s.decisionAsked(ctx, e, stepID, runnerID, fence, now); err != nil { // KIN-480
+			return err
+		}
 		return s.cliWorked(ctx, e.Step(stepID), runnerID)
 	})
 	return s.lateWorkEnd(ctx, err, stepID, runnerID, fence, at)
@@ -1112,6 +1141,13 @@ func (i StepInfo) PlanStep() (domain.PlanStep, bool) {
 		}
 	}
 	return domain.PlanStep{}, false
+}
+
+// TrackerRun is the attempt tracker actions come from (KIN-477).
+type TrackerRun struct {
+	TaskID, StepID, RunnerID, ProjectID, Repository string
+	OwnIssue                                        string // the task's own YouTrack issue, "" for none
+	Fence                                           int64
 }
 
 // StepInfo returns the step with its task and plan revision.

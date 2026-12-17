@@ -29,6 +29,8 @@ const (
 	KindAutonomyMerged          = "autonomy.merged"
 	KindAutonomyMergedWithoutCI = "autonomy.merged_without_ci"
 	KindAutonomyReleasePR       = "autonomy.release_pr"
+	// KindAutonomyDecided: the agent's recommended option was taken for its decision request by the setting (KIN-482).
+	KindAutonomyDecided = "autonomy.decided"
 	// KindAutonomyCIDefaultChanged is written once per project by migration 0094 (KIN-436): a repository without CI
 	// checks is merged from now on; details requireCi names the scopes that keep requiring CI.
 	KindAutonomyCIDefaultChanged = "autonomy.ci_default_changed"
@@ -42,6 +44,7 @@ var autoActionKinds = map[domain.AutoAction]string{
 	domain.AutoMerge:          KindAutonomyMerged,
 	domain.AutoMergeWithoutCI: KindAutonomyMergedWithoutCI,
 	domain.AutoReleasePR:      KindAutonomyReleasePR,
+	domain.AutoDecision:       KindAutonomyDecided,
 }
 
 // AutonomyStore stores the autonomy settings; every method runs on the caller's transaction (db.Conn).
@@ -311,6 +314,96 @@ func (s *Service) MayOpenReleasePR(ctx context.Context, taskID, repository strin
 	return st.setting, true, nil
 }
 
+// MayBypassPermissions reports whether an implementer's AI CLI working on the task runs with its permission prompts off
+// (KIN-479): every one of repositories (the one it works on and those it may read) must allow it, the strictest
+// decides. Only the Owner's switch turns it on; a pause, the task's "ask me" or a member's task the Owner decides keep
+// it off. The runner still grants it only inside the verified strict-egress sandbox and refuses the attempt elsewhere.
+func (s *Service) MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error) {
+	if s.Autonomy == nil || len(repositories) == 0 {
+		return false, nil
+	}
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return false, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repositories...)
+	if err != nil {
+		return false, err
+	}
+	return st.setting.Bypass && !st.askMe && !st.paused, nil
+}
+
+// MayTakeRecommended reports whether the agent's recommended option may be taken for the task's decision request
+// instead of waiting for the Owner (KIN-482), and the setting that allows it (nil: the Owner answers). Every one of
+// repositories (the step's and those it may read) must allow it, the strictest decides; a pause, the task's "ask me"
+// or a member's task the Owner decides keep the question with the Owner. The workflow checks the rest: a choice with
+// a recommendation on an L0/L1 plan only.
+func (s *Service) MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*domain.AutonomySetting, error) {
+	if s.Autonomy == nil || len(repositories) == 0 {
+		return nil, nil
+	}
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repositories...)
+	if err != nil || !st.setting.AutoDecide || st.askMe || st.paused {
+		return nil, err
+	}
+	return &st.setting, nil
+}
+
+// RecommendedTaken journals, in the workflow's transaction, the recommended option taken for the decision request
+// (action decision, its id as the head) with the setting that allowed it, and audits it. revision and risk are those
+// of the plan the request's run executes, as the workflow knows them (a newer revision may be current by then).
+func (s *Service) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int,
+	risk domain.Risk, by domain.AutonomySetting) error {
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	ev := PlanEvent{TaskID: t.ID, ProjectID: t.ProjectID, Revision: revision, Risk: risk}
+	if err := s.Autonomy.AddAutoAction(ctx, domain.AutoActionRecord{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID,
+		Revision: ev.Revision, Action: domain.AutoDecision, Repository: repository, Head: decisionID, EnabledBy: by.By,
+		EnabledAt: by.At, At: s.now()}); err != nil {
+		return fmt.Errorf("recording an automatic action: %w", err)
+	}
+	d := map[string]string{"planRevision": fmt.Sprint(ev.Revision), "risk": string(ev.Risk), "enabledBy": by.By,
+		"repository": repository, "decision": decisionID, "option": option}
+	if !by.At.IsZero() {
+		d["enabledAt"] = by.At.UTC().Format(time.RFC3339)
+	}
+	return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindAutonomyDecided, ProjectID: ev.ProjectID,
+		Subject: "task:" + ev.TaskID, Details: d})
+}
+
+// bypassLost reports a scope whose permission bypass old allowed and next does not: the project, or a repository
+// by its own setting or the project's.
+func bypassLost(old, next domain.ProjectAutonomy) bool {
+	if old.Project.Bypass && !next.Project.Bypass {
+		return true
+	}
+	for _, key := range unionKeys(old.Repositories, next.Repositories) {
+		if old.For(key).Bypass && !next.For(key).Bypass {
+			return true
+		}
+	}
+	return false
+}
+
+// bypassGained reports a scope (the project, or a repository by its setting in force) whose bypass next switches on.
+func bypassGained(v AutonomyView, next domain.ProjectAutonomy) bool {
+	if next.Project.Bypass && !v.Project.Bypass {
+		return true
+	}
+	for _, r := range v.Repositories {
+		if next.For(r.Repository).Bypass && !r.InForce.Bypass {
+			return true
+		}
+	}
+	return false
+}
+
 // ReleasePROpened records, in the workflow's transaction, the pull request into main/master with the task's merge.
 func (s *Service) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by domain.AutonomySetting) error {
 	ev, err := s.currentPlan(ctx, taskID)
@@ -533,6 +626,10 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 				missing = append(missing, e.Code)
 			}
 		}
+		// KIN-479: the bypass has its own warning, whatever else the project exposes.
+		if bypassGained(v, next) && !slices.Contains(in.Acknowledged, domain.ExposureCLIPermissionBypass) {
+			missing = append(missing, domain.ExposureCLIPermissionBypass)
+		}
 		if len(missing) > 0 {
 			return old, next, &ExposureError{Missing: missing}
 		}
@@ -540,14 +637,16 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	return old, next, nil
 }
 
-// more reports a switch that is on in b and off in a, or CI that a requires and b does not.
+// more reports a switch that is on in b and off in a (the CLI permission bypass and taking the agent's recommendation
+// too), or CI that a requires and b does not.
 func more(a, b domain.Autonomy) bool {
 	return b.Start && !a.Start || b.Merge && !a.Merge || a.RequireCI && !b.RequireCI ||
-		b.ReleasePR && !a.ReleasePR
+		b.ReleasePR && !a.ReleasePR || b.Bypass && !a.Bypass || b.AutoDecide && !a.AutoDecide
 }
 
 // SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
-// action from now on, also of running tasks; approvals already requested stay with the Owner.
+// action from now on, also of running tasks; approvals already requested stay with the Owner. A permission bypass
+// switched off (KIN-479) is also taken back from attempts already given it: they are cancelled and run again without.
 func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID string, in AutonomyInput) (AutonomyView, error) {
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		old, next, err := s.nextAutonomy(ctx, p, projectID, in)
@@ -587,8 +686,14 @@ func (s *Service) SetAutonomy(ctx context.Context, p auth.Principal, projectID s
 		if err := s.Autonomy.SetMemberPermit(ctx, projectID, next.MemberPermit); err != nil {
 			return fmt.Errorf("saving the members' permit: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
-			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAutonomyUpdated,
+			ProjectID: projectID, Subject: "project:" + projectID, Details: d}); err != nil {
+			return err
+		}
+		if bypassLost(old, next) { // KIN-479: attempts given the bypass that no longer may have it are taken back now
+			return s.Workflow.RevokeBypass(ctx, projectID)
+		}
+		return nil
 	})
 	if err != nil {
 		return AutonomyView{}, err
@@ -630,6 +735,12 @@ func describe(a *domain.AutonomySetting) string {
 	if a.ReleasePR {
 		on = append(on, "pull request into main")
 	}
+	if a.Bypass {
+		on = append(on, "CLI permission bypass in the sandbox")
+	}
+	if a.AutoDecide {
+		on = append(on, "agent's recommended option on decisions")
+	}
 	if len(on) == 0 {
 		return "ask"
 	}
@@ -657,8 +768,11 @@ func (s *Service) SetPause(ctx context.Context, p auth.Principal, projectID stri
 		if err := s.Autonomy.SetPause(ctx, projectID, hold); err != nil {
 			return fmt.Errorf("saving autonomy pause: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: projectID,
-			Subject: "project:" + projectID})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: projectID,
+			Subject: "project:" + projectID}); err != nil || !paused {
+			return err
+		}
+		return s.Workflow.RevokeBypass(ctx, projectID) // KIN-479: a pause also takes the permission bypass back
 	})
 	if err != nil {
 		return AutonomyView{}, err
@@ -745,8 +859,11 @@ func (s *Service) SetAskMe(ctx context.Context, p auth.Principal, taskID string,
 		if err := s.Autonomy.SetAskMe(ctx, taskID, hold); err != nil {
 			return fmt.Errorf("saving the task's autonomy: %w", err)
 		}
-		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: t.ProjectID,
-			Subject: "task:" + taskID})
+		if err := s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: t.ProjectID,
+			Subject: "task:" + taskID}); err != nil || !on {
+			return err
+		}
+		return s.Workflow.RevokeBypass(ctx, t.ProjectID) // KIN-479: "ask me" also takes the permission bypass back
 	})
 	if err != nil {
 		return TaskAutonomyView{}, err

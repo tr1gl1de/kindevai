@@ -101,7 +101,7 @@ function Group({ title, count, children }: { title: string; count: number; child
       <h2 id={id}>
         {title} <span className="muted blocker-group-count">{count}</span>
       </h2>
-      <ul className="card-list">{children}</ul>
+      <ul className="card-list card-rows">{children}</ul>
     </section>
   );
 }

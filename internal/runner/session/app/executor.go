@@ -110,6 +110,8 @@ type WorkspaceRequest struct {
 	// Settings gets the repository's sanitised agent settings read from the base's head (KIN-423), before Prepare
 	// returns; the CLI gets them intersected with the machine's (KIN-424).
 	Settings func(domain.RepoRules)
+	// GitDir gets the worktree's administrative directory before Prepare returns (KIN-488): Claude's git is pinned to it.
+	GitDir func(string)
 }
 
 // Workspaces prepares and finishes attempt worktrees (the workspace context's Manager).
@@ -255,6 +257,10 @@ type run struct {
 	// outbox is the attempt's outbox (KIN-132; "" none) and outputs what became of its files (nil until returned).
 	outbox  string
 	outputs *domain.OutputsResult
+	// trackerActions is the agent's tracker actions file as it is sent (KIN-478; nil none), read with the outputs.
+	trackerActions json.RawMessage
+	// decision is the agent's decision request as it is sent (KIN-480; nil none), read with the outputs.
+	decision json.RawMessage
 	// stopReturn stops the uploads of the attempt's files while they run (a cancel after the process ended).
 	stopReturn context.CancelFunc
 	done       chan struct{}
@@ -626,7 +632,7 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
 		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules, Approvals: a.SettingsApprovals,
-		Identity: x.identity(a)}
+		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories()}
 	missed := false
 	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
 		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
@@ -656,7 +662,9 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
 		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
 		req.Outputs = filepath.Join(dir, domain.OutputsDir)
-		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits())
+		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits()) +
+			domain.TrackerActionsPrompt(filepath.Join(req.Outputs, domain.TrackerActionsFile)) +
+			domain.DecisionPrompt(filepath.Join(req.Outputs, domain.DecisionRequestFile)) // KIN-480
 	}
 	if !a.ReadOnly() {
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
@@ -832,7 +840,10 @@ func (x *Executor) emitAgent(r *run, e domain.AgentEvent) {
 	}
 	pe := protocol.AgentEvent{Kind: string(e.Kind), Session: r.ident(e.Session, 128), Model: r.ident(e.Model, 128),
 		Version: r.ident(e.Version, 64), Text: domain.Truncate(r.mask(e.Text), protocol.MaxAgentText), Tool: r.ident(e.Tool, 128),
-		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), Usage: usage(e.Usage)}
+		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), ID: r.ident(e.ToolID, 128), Failed: e.Failed, Usage: usage(e.Usage)}
+	if e.Kind == domain.EventToolResult { // KIN-497: masked whole (above), then cut: a secret across the bound never leaks a part
+		pe.Text = domain.Truncate(r.mask(e.Text), domain.MaxToolOutput)
+	}
 	if f := e.Failure; f != nil {
 		pe.Code, pe.Cause, pe.Message = string(f.Code), r.ident(f.Cause, 32), domain.Truncate(r.mask(f.Message), domain.MaxErrorMessage)
 		if !f.ResetsAt.IsZero() {
@@ -866,6 +877,8 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 		rep.Settings = settingsReport(*st, r.mask)
 	}
 	if res.Failure == nil {
+		rep.TrackerActions = r.trackerActions // KIN-478: only a run that completed asks for tracker actions
+		rep.Decision = r.decision             // KIN-480: … and for a decision
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
 		return protocol.EventCompleted, protocol.Completed{Agent: rep}
@@ -934,15 +947,27 @@ func ruleFilesReport(rf domain.RuleFiles) ([]protocol.RuleFile, int) {
 }
 
 // fitResult cuts the final answer until the execution.completed body fits the channel's limit (escaped control
-// characters may grow it up to six times); a margin is left for the event envelope.
+// characters may grow it up to six times); a margin is left for the event envelope. Should the rest still not fit,
+// the tracker actions (KIN-478) are dropped next; the decision request (KIN-480, at most 8 KiB) is kept.
 func fitResult(rep *protocol.AgentReport) {
 	const room = protocol.MaxBodyBytes - 1<<10
-	for rep.Result != "" {
+	for {
 		b, err := json.Marshal(protocol.Completed{Agent: rep})
 		if err == nil && len(b) <= room {
 			return
 		}
-		rep.Result = domain.Truncate(rep.Result, len(rep.Result)/2)
+		switch {
+		case rep.Result != "":
+			cut := domain.Truncate(rep.Result, len(rep.Result)/2)
+			if len(cut) >= len(rep.Result) { // the mark of the cut is as long as what is left
+				cut = ""
+			}
+			rep.Result = cut
+		case rep.TrackerActions != nil:
+			rep.TrackerActions = nil
+		default:
+			return
+		}
 	}
 }
 
@@ -1011,7 +1036,7 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 	var workdir, failure string
 	var err error
 	if a.Base != "" {
-		workdir, a.Readable, a.RepoRules, failure, err = x.prepareWorkspace(ctx, a, r)
+		workdir, a.Readable, a.RepoRules, a.GitDir, failure, err = x.prepareWorkspace(ctx, a, r)
 	}
 	if failure == "" && err == nil && len(a.Attachments) > 0 {
 		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
@@ -1191,14 +1216,15 @@ func (p *preparing) end() {
 // prepareWorkspace creates the attempt's worktree and reports it. failure: why the attempt fails (to be reported);
 // err: the attempt could not be recorded or reported and is dropped.
 func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads,
-	repo domain.RepoRules, failure string, err error) {
+	repo domain.RepoRules, gitDir, failure string, err error) {
 	progress := x.startProgress(r)
 	var prep protocol.WorkspacePrepared
 	err = errors.New("this runner has no workspace manager")
 	if x.Workspaces != nil {
 		dir, prep, err = x.Workspaces.Prepare(ctx, WorkspaceRequest{Step: a.Step, Fence: a.Fence, Task: a.Task,
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
-			Merge: a.Merge, CommitMessage: a.CommitMessage, Identity: x.identity(a), Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s }})
+			Merge: a.Merge, CommitMessage: a.CommitMessage, Identity: x.identity(a), Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s },
+			GitDir: func(d string) { gitDir = d }})
 	}
 	if err == nil && len(a.Reads) > 0 {
 		progress.set(protocol.PreparingFetching)
@@ -1211,20 +1237,20 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 	progress.end()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errPrepareTimeout) {
-			return "", reads, repo, fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
+			return "", reads, repo, "", fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
 		}
 		if ctx.Err() == nil {
 			x.logger().Warn("preparing the workspace", "step", a.Step, "fence", a.Fence, "err", err)
 		}
-		return "", reads, repo, r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
+		return "", reads, repo, "", r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
 	}
 	if err := r.save(x.Journal, func(rec *domain.Record) { rec.Workdir = dir }); err != nil {
-		return "", reads, repo, "", fmt.Errorf("recording the workspace: %w", err)
+		return "", reads, repo, "", "", fmt.Errorf("recording the workspace: %w", err)
 	}
 	if err := r.stream.Emit(protocol.EventWorkspacePrepared, prep); err != nil {
-		return "", reads, repo, "", fmt.Errorf("emitting workspace.prepared: %w", err)
+		return "", reads, repo, "", "", fmt.Errorf("emitting workspace.prepared: %w", err)
 	}
-	return dir, reads, repo, "", nil
+	return dir, reads, repo, gitDir, "", nil
 }
 
 // prepareReads copies the repositories the agent may read; without a workspace manager that can, all are missing.

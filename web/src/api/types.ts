@@ -1008,6 +1008,16 @@ export interface AutonomySwitches {
   requireCi: boolean;
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
+  /**
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts; the runner grants it only inside
+   * the verified strict-egress sandbox. Absent (an older server): off.
+   */
+  bypassPermissions?: boolean;
+  /**
+   * KIN-482: when the agent asks for a decision, take the option it recommends instead of waiting (L0/L1 choices only;
+   * a confirmation, an L2/L3 plan or a question without a recommendation still waits). Absent (an older server): off.
+   */
+  autoDecide?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
@@ -1020,7 +1030,8 @@ export interface AutonomyHold {
   by: string;
   at: string;
 }
-export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** cli_permission_bypass (KIN-479) is never listed by the server: the page adds it when the bypass is switched on. */
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker" | "cli_permission_bypass";
 /** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
 export interface ProjectAutonomy {
   project: AutonomySetting;
@@ -1050,7 +1061,7 @@ export interface MemberStarts {
 export interface MemberStartsNotice {
   projects: { id: string; name: string }[];
 }
-export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr" | "decision";
 /** GET/PUT /api/tasks/{id}/autonomy. */
 export interface TaskAutonomy {
   inForce: AutonomySetting;
@@ -1263,7 +1274,7 @@ export type TaskState =
   | "BLOCKED"
   | "FAILED"
   | "CANCELLED";
-export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci";
+export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci" | "decision";
 export type StepState = "PENDING" | "READY" | "CLAIMED" | "RUNNING" | "SUCCEEDED" | "WAITING" | "FAILED" | "CANCELLED";
 export type AttemptState = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "UNKNOWN";
 /** How far agent time is known: no CLI ran, still running, recorded, or a period lacks an end or a usable time. */
@@ -1820,6 +1831,30 @@ export interface DiscussionMessage {
   attachments?: DiscussionAttachment[];
   /** Files the AI returned with an answer (KIN-131). */
   artifacts?: Artifact[];
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
+}
+
+/**
+ * One tool call of the agent (KIN-497): the tool, a one-line summary of its input (a command, a path), the input and
+ * output (bounded, masked). `status` is absent when the turn ended without a result; `durationMs` once it ended. Every
+ * string is the runner's untrusted text: render it as text only.
+ */
+export interface ToolCall {
+  id?: string;
+  tool: string;
+  summary?: string;
+  input?: string;
+  output?: string;
+  status?: "running" | "done" | "failed";
+  at: string;
+  durationMs?: number;
+}
+
+/** A turn's or an attempt's newest tool calls, oldest first; `earlier`: older ones were left out. */
+export interface ToolCalls {
+  calls: ToolCall[];
+  earlier?: boolean;
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -3106,6 +3141,7 @@ export type QueueWaitReason =
   | "network"
   | "approval"
   | "ci"
+  | "decision"
   | "planning_context"
   | "paused";
 export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
@@ -3247,6 +3283,8 @@ export interface TaskChatMessage {
   turn?: TaskChatTurn;
   /** KIN-421: the CLI could not resume its session and answered in a fresh one. */
   freshSession?: boolean;
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
 }
 
 /** Why the active turn is QUEUED; `detail` only for the Owner and the project's managers. */
@@ -3281,6 +3319,8 @@ export interface TaskChatLive {
   turn: TaskChatTurn;
   answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
   thinking: AttemptThinking;
+  /** KIN-497: the turn's tool calls so far. */
+  tools?: ToolCalls;
 }
 
 /** One layer of agent settings (KIN-425): Claude's permission lines, Codex's sandbox and network. */
@@ -3310,4 +3350,70 @@ export interface EffectiveAgentSettings {
     seenAt: string;
   }[];
   runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];
+}
+
+/** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
+export interface AgentDecisionOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export type AgentDecisionKind = "choice" | "confirm";
+export type AgentDecisionState = "open" | "answered" | "expired" | "cancelled";
+
+/**
+ * One decision request of an agent (KIN-480): `choice` offers 2–6 options, `confirm` the platform's confirm and deny.
+ * The question, labels and details are the agent's untrusted text: render as plain text only.
+ */
+export interface AgentDecision {
+  id: string;
+  stepId: string;
+  stepKey: string;
+  fence: number;
+  kind: AgentDecisionKind;
+  question: string;
+  options: AgentDecisionOption[];
+  recommended?: string;
+  state: AgentDecisionState;
+  /** The option id answered. */
+  answer?: string;
+  /** The user id who answered. */
+  answeredBy?: string;
+  /** Why it expired or was cancelled: "runner_lost" or a server sentence. */
+  reason?: string;
+  createdAt: string;
+  expiresAt: string;
+  closedAt?: string;
+}
+
+/** GET /api/tasks/{id}/decisions: newest first; canAnswer when the caller may answer an open one. */
+export interface AgentDecisions {
+  decisions: AgentDecision[];
+  canAnswer: boolean;
+}
+
+/**
+ * KIN-487: one tracker action the agent asked for (KIN-477), as GET /api/tasks/{id}/tracker-actions lists them, oldest
+ * first. kind, issue, stage, commit and text are the agent's untrusted words: render as plain text (text is cut at 200
+ * characters, textCut says so). status: applied | rejected | pending; reason is a stable code the UI translates.
+ */
+export interface TrackerAction {
+  stepId?: string;
+  kind: string;
+  issue?: string;
+  stage?: string;
+  commit?: string;
+  /** A GitHub address, only for a well-formed commit of the step's repository. */
+  commitUrl?: string;
+  text?: string;
+  textCut?: boolean;
+  status: "applied" | "rejected" | "pending";
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerActions {
+  actions: TrackerAction[];
 }

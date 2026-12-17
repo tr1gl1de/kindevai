@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { ActivityFold } from "../ui/ActivityFold";
+import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
 import { AuthHero } from "../ui/AuthHero";
 import { Badge } from "../ui/Badge";
 import { Composer } from "../ui/Composer";
@@ -51,8 +51,8 @@ const WORD_MS = 60;
 /** The talk the chat opens with: long enough to scroll. */
 function opening(s: Strings): ChatMessage[] {
   const c = s.chat;
-  const thinking = <ActivityFold title={c.thinking} summary={c.thinkingSummary}><p>{c.thinkingText}</p></ActivityFold>;
-  const tools = <ActivityFold title={c.tools} summary={c.toolsSummary}><p>{c.toolsText}</p></ActivityFold>;
+  const thinking = <ActivityFold title={c.thinking} summary={c.thinkingSummary} status="done" durationMs={12_000}><p>{c.thinkingText}</p></ActivityFold>;
+  const tools = <ActivityFold title={c.tools} summary={c.toolsSummary} kind="tool" status="done" durationMs={4200}><FoldedOutput text={c.toolsText} /></ActivityFold>;
   return [
     { id: "q1", author: "user", text: c.question },
     { id: "a1", author: "agent", text: c.answer, activity: thinking },
@@ -157,7 +157,7 @@ export function Organisms({ s }: { s: Strings }) {
               <MessageList label={s.chat.conversation} messages={[
                 { id: "q", author: "user", text: s.chat.followUp },
                 { id: "a", author: "agent", text: s.chat.streaming, streaming: true,
-                  activity: <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold> },
+                  activity: <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold> },
               ]} />
             </div>
           </Specimen>

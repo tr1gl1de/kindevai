@@ -5993,5 +5993,7 @@ export const ru: Messages = {
     answering: "Агент отвечает…",
     answered: "Ответ готов: {{text}}",
     inProgress: "идёт",
+    output: "Вывод",
+    step: { running: "В работе", done: "Готово", failed: "Ошибка" },
   },
 };

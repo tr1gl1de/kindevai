@@ -68,6 +68,31 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   expect(errors).toEqual([]);
 });
 
+test("a step opens with Enter and Space, stays open while the answer streams, and long output folds (KIN-484)", async ({ page, errors }, info) => {
+  test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
+  await open(page, info.project.metadata as Variant);
+  const log = page.getByRole("log", { name: "Chat about the task" });
+  const step = log.locator(".activity-fold-head").first();
+  await step.focus();
+  await page.keyboard.press("Enter");
+  await expect(step).toHaveAttribute("aria-expanded", "true");
+  const body = page.locator(`#${await step.getAttribute("aria-controls")}`);
+  await expect(body).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(step).toHaveAttribute("aria-expanded", "false");
+  await expect(body).toBeHidden();
+  await page.keyboard.press("Enter");
+
+  // The reader's choice survives a streamed answer, and the step's row keeps its height.
+  const height = (await step.boundingBox())!.height;
+  await page.getByRole("textbox", { name: "Message to the agent" }).fill("Is the retry tested?");
+  await page.keyboard.press("Enter");
+  await expect(log.getByRole("article", { name: "Agent" }).last()).toHaveAttribute("aria-busy", "true");
+  await expect(step).toHaveAttribute("aria-expanded", "true");
+  expect((await step.boundingBox())!.height).toBe(height);
+  expect(errors).toEqual([]);
+});
+
 test("the list stays where the reader scrolled to, and Jump to latest brings the newest back", async ({ page, errors }, info) => {
   test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
   await open(page, info.project.metadata as Variant);

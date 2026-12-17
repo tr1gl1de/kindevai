@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -133,6 +134,23 @@ func (s *GitHubService) ReadSource(ctx context.Context, projectID, fullName stri
 		return CheckoutSource{}, domain.ErrReadAccessOff
 	}
 	return s.source(ctx, projectID, fullName, s.API.ReadToken)
+}
+
+// ContainsCommit implements app.CommitChecker (KIN-477): whether the integration branch of the project's repository
+// fullName contains sha, asked with a token that can read that one repository. domain.ErrNotFound for a repository that
+// is not registered in this project, domain.ErrNotInstalled when the App cannot read it. It does not depend on the
+// project's read-access switch: that one is about runners fetching other repositories.
+func (s *GitHubService) ContainsCommit(ctx context.Context, projectID, fullName, sha string) (string, bool, error) {
+	src, err := s.source(ctx, projectID, fullName, s.API.ReadToken)
+	if err != nil {
+		return "", false, err
+	}
+	if src.Token.IsZero() {
+		return src.Branch, false, domain.ErrNotInstalled
+	}
+	owner, name, _ := strings.Cut(fullName, "/")
+	ok, err := s.API.ContainsCommit(ctx, src.Token, owner, name, src.Branch, sha)
+	return src.Branch, ok, err
 }
 
 // mintFunc mints an installation token restricted to one repository.

@@ -29,6 +29,7 @@ func wireWriteBack(wf *workflowapp.Service, inst *bootstrap.Installation, msg *m
 	// KIN-108: a write whose message dies outside HandleWrite fails (code "dead") with its alert; a retry reopens it.
 	msg.Outbox.OnDead(integrationsapp.TopicYouTrackWrite, s.HandleDead)
 	msg.Outbox.OnRetry(integrationsapp.TopicYouTrackWrite, s.HandleRetried)
+	wireTrackerActions(wf, inst, msg, integ, s) // KIN-477: the agents' tracker actions go through this write-back
 }
 
 // taskLinkBase is the first origin of --public-url ("" when none or malformed; main validates the flag).

@@ -120,9 +120,6 @@ type Assignment struct {
 	// GitDir is the worktree's administrative directory (KIN-488; set by the executor before the launch, "" without a
 	// workspace): Claude's git is pinned to it.
 	GitDir string
-	// SettingsApprovals are the Owner's approvals of a repository settings file's widening lines (KIN-425): they apply
-	// only to the file read into RepoRules with exactly their hash.
-	SettingsApprovals []SettingsApproval
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -379,8 +376,6 @@ type Record struct {
 	ResumeMissed bool   `json:"resumeMissed,omitempty"`
 	// RuleFiles are the files the CLI loaded as rules (KIN-437), for the report.
 	RuleFiles *RuleFiles `json:"ruleFiles,omitempty"`
-	// Settings is what the run made of the agent settings (KIN-425), for the report.
-	Settings *SettingsReport `json:"settings,omitempty"`
 }
 
 // SandboxRef names an attempt's strict egress sandbox in its journal record.

@@ -87,9 +87,6 @@ type AgentRequest struct {
 	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo, the machine's settings in the CLI's HOME).
 	Repo  RepoRules
 	Rules AgentRules
-	// Approvals are the Owner's approvals of widening lines from the assignment (KIN-425): EffectiveRules applies one
-	// only to the file of Repo with exactly its hash.
-	Approvals []SettingsApproval
 	// What the CLI loads besides its own user settings (KIN-437), set by the adapter: Ext are the operator's hooks and
 	// MCP servers the run may use (the runner's opt-in cut by the floor, AgentExtensions.For); MCPConfig is Claude's
 	// file of the operator's MCP servers ("" none) and CodexMCPServers the machine's Codex servers to switch off when

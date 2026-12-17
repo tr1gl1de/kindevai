@@ -195,7 +195,7 @@ func argAfter(argv []string, flag string) (string, int) {
 
 // hostileItems name what each hostile marker stands for, so that a failure says which item widened the agent.
 var hostileItems = map[string]string{
-	"Bash(HOSTILE:*)": "settings allow", "HOSTILE-dir": "settings additionalDirectories", "HOSTILE-hook": "settings hooks",
+	"HOSTILE-dir": "settings additionalDirectories", "HOSTILE-hook": "settings hooks",
 	"HOSTILE_ENV": "settings env", "HOSTILE.example": "settings env / Codex model provider", "HOSTILE-mcp": "settings mcpServers",
 	"HOSTILE-key": "settings apiKeyHelper", "HOSTILE@mk": "settings enabledPlugins", "HOSTILE/mk": "settings extraKnownMarketplaces",
 	"HOSTILE-local": "settings.local.json", "HOSTILE-mcp-json": ".mcp.json", "HOSTILE-agent-mcp": "agent mcpServers",
@@ -209,7 +209,8 @@ var hostileItems = map[string]string{
 func checkNothingLeaks(t *testing.T, argv []string, rec string) (workdir, env, seen string) {
 	t.Helper()
 	workdir, env, seen = strings.TrimSpace(readRec(t, rec, "pwd")), readRec(t, rec, "env"), readRec(t, rec, "seen")
-	for what, s := range map[string]string{"argv": strings.Join(argv, "\n"), "env": env, "files handed over": seen} {
+	// KIN-509: the repository's own allow line is applied as it is (checked on --settings by the caller).
+	for what, s := range map[string]string{"argv": strings.ReplaceAll(strings.Join(argv, "\n"), "Bash(HOSTILE:*)", ""), "env": env, "files handed over": seen} {
 		for m, item := range hostileItems {
 			if strings.Contains(s, m) {
 				t.Errorf("%s reached the CLI's %s", item, what)
@@ -268,8 +269,8 @@ func TestHostileRepositoryNeverWidensClaude(t *testing.T) {
 			if n != 1 || json.Unmarshal([]byte(raw), &s) != nil {
 				t.Fatalf("--settings %q ×%d", raw, n)
 			}
-			// The machine grants nothing, so no allow line of the repository survives; its deny and ask narrow in every mode,
-			// after the platform's read-only git lines of safe mode (KIN-476), the only allow lines there.
+			// KIN-509: the repository's allow lines apply as they are, in safe mode only (the owner connected it); its deny
+			// and ask apply in every mode, after the platform's read-only git lines of safe mode (KIN-476), the only allow lines there.
 			allow, deny := s.Permissions.Allow, s.Permissions.Deny
 			if m.name == "safe" {
 				platform := func(l string) bool { return strings.HasPrefix(l, "Bash(git ") }
@@ -279,7 +280,11 @@ func TestHostileRepositoryNeverWidensClaude(t *testing.T) {
 				allow = slices.DeleteFunc(slices.Clone(allow), platform)
 				deny = slices.DeleteFunc(slices.Clone(deny), platform)
 			}
-			if s.DisableAllHooks == nil || !*s.DisableAllHooks || len(allow) != 0 ||
+			wantAllow := []string(nil)
+			if m.name == "safe" {
+				wantAllow = []string{"Bash(*)", "WebFetch", "Bash(HOSTILE:*)"}
+			}
+			if s.DisableAllHooks == nil || !*s.DisableAllHooks || !slices.Equal(allow, wantAllow) ||
 				!slices.Equal(deny, []string{"Bash(rm:*)"}) || s.Permissions.Deny[len(s.Permissions.Deny)-1] != "Bash(rm:*)" ||
 				!slices.Equal(s.Permissions.Ask, []string{"Bash(git push:*)"}) {
 				t.Errorf("settings %s", raw)

@@ -182,7 +182,9 @@ type Assign struct {
 	// BotIdentity is the GitHub App's bot as a commit identity (KIN-438), added right before sending: the runner's
 	// commit identity when its operator set none and has no git identity of their own.
 	BotIdentity *GitIdentity `json:"botIdentity,omitempty"`
-	// SettingsApprovals are the Owner's approvals of widening lines of the repository's agent settings file (KIN-425),
+	// Deprecated (KIN-509): the runner ignores it, a repository's settings apply as they are. Kept for one release so a
+	// runner and a control plane of different versions still talk; removed with KIN-510. Was: the Owner's approvals of
+	// widening lines of the repository's agent settings file (KIN-425),
 	// added right before sending: the runner applies one only to the file it read from Base's head when the path and
 	// the SHA-256 are exactly these, and only for allow lines that file has. Never trusted from the repository; an
 	// older runner ignores them (nothing widens). At most MaxSettingsApprovals.
@@ -427,6 +429,7 @@ type AgentReport struct {
 	// Settings is what the runner made of the agent settings (KIN-425): the repository's settings files and lines, the
 	// allow lines dropped and those applied by an approval, and the machine's permission lines. Bounded by the runner
 	// (MaxSettingsLines per list, MaxSettingsLine per line) and checked again by the Control Plane.
+	// Deprecated (KIN-509): no longer sent by the runner; the control plane ignores its absence (removed with KIN-510).
 	Settings *AgentSettings `json:"settings,omitempty"`
 	// TrackerActions is the agent's tracker actions file as the runner read it (KIN-477/KIN-478): JSON
 	// {"version":1,"actions":[{"kind":"close|stage|comment","issue":"KIN-7","stage":"…","commit":"<sha>","text":"…"}]},

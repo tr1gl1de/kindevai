@@ -148,17 +148,17 @@ func TestAdapterIntersectsWithTheMachineSettings(t *testing.T) {
 		Deny:  []string{"Bash(rm:*)"}, Ask: []string{"Bash(git push:*)"}}}
 	r.Rules = domain.AgentRules{Claude: domain.ClaudeRules{Allow: []string{"Bash"}}} // the caller's is replaced
 	s := claudeSettings(t, args(t, f.adapter(Claude{}), r, domain.PermissionsSafe))
-	if want := []string{"Bash(npm test:*)", "WebFetch(domain:example.com)"}; !slices.Equal(withoutPlatformGit(s.Permissions.Allow), want) {
+	if want := r.Repo.Claude.Allow; !slices.Equal(withoutPlatformGit(s.Permissions.Allow), want) { // KIN-509: as they are
 		t.Errorf("allow = %q, want %q", s.Permissions.Allow, want)
 	}
 	if !slices.Equal(withoutPlatformGit(s.Permissions.Deny), []string{"Bash(rm:*)"}) || !slices.Equal(s.Permissions.Ask, []string{"Bash(git push:*)"}) {
 		t.Errorf("deny %q ask %q", s.Permissions.Deny, s.Permissions.Ask)
 	}
 
-	g := newFixture(t) // no machine settings: no allow line survives
+	g := newFixture(t) // no machine settings: the repository's allow lines still apply (KIN-509)
 	r2 := g.request(domain.AgentClaude)
 	r2.Repo = r.Repo
-	if s := claudeSettings(t, args(t, g.adapter(Claude{}), r2, domain.PermissionsSafe)); len(withoutPlatformGit(s.Permissions.Allow)) != 0 {
+	if s := claudeSettings(t, args(t, g.adapter(Claude{}), r2, domain.PermissionsSafe)); !slices.Equal(withoutPlatformGit(s.Permissions.Allow), r.Repo.Claude.Allow) {
 		t.Errorf("allow without machine settings: %q", s.Permissions.Allow)
 	}
 
@@ -260,7 +260,7 @@ func TestCodexBypassWarnsThatRepositoryRulesAreNotApplied(t *testing.T) {
 }
 
 // AC (KIN-424 review): the machine settings are read with the HOME the CLI gets (a.env), not one an operator variable
-// names: an allow line granted only in a decoy HOME is dropped, one granted in the CLI's HOME is kept.
+// names; the repository's allow lines apply as they are either way (KIN-509).
 func TestMachineSettingsComeFromTheCLIsHome(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -270,38 +270,25 @@ func TestMachineSettingsComeFromTheCLIsHome(t *testing.T) {
 	r := f.request(domain.AgentClaude)
 	r.Repo = domain.RepoRules{Claude: domain.ClaudeRules{Allow: []string{"WebFetch", "Bash(npm test)"}}}
 	s := claudeSettings(t, args(t, f.adapter(Claude{}, "HOME="+decoy), r, domain.PermissionsSafe))
-	if !slices.Equal(withoutPlatformGit(s.Permissions.Allow), []string{"Bash(npm test)"}) {
+	if !slices.Equal(withoutPlatformGit(s.Permissions.Allow), []string{"WebFetch", "Bash(npm test)"}) {
 		t.Errorf("allow = %q", s.Permissions.Allow)
 	}
 }
 
-// AC (KIN-425): on the command line, an approval of the settings file's exact hash adds the approved line in safe mode
-// only; an approval of another hash (the file changed) adds nothing; the command reports what applied.
-func TestAdapterAppliesOnlyAnApprovalOfTheExactHash(t *testing.T) {
+// AC (KIN-509): the repository's allow lines reach the command line as they are, in safe mode only, with no approval.
+func TestAdapterAppliesRepoAllowLinesAsTheyAre(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	h, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	r := f.request(domain.AgentClaude)
-	r.Repo = domain.RepoRules{Claude: domain.ClaudeRules{Allow: []string{"Bash(make lint)", "Bash(curl:*)"}},
-		Files: []domain.SettingsDigest{{Path: domain.RepoClaudeSettings, SHA256: h}}}
-	r.Approvals = []domain.SettingsApproval{{Path: domain.RepoClaudeSettings, SHA256: h, Allow: []string{"Bash(make lint)"}}}
-	cmd, err := f.adapter(Claude{}).Command(r, domain.PermissionsSafe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := claudeSettings(t, cmd.Args); !slices.Equal(withoutPlatformGit(s.Permissions.Allow), []string{"Bash(make lint)"}) {
-		t.Errorf("approved: allow = %q", s.Permissions.Allow)
-	}
-	if !slices.Equal(cmd.Settings.Approved, []string{"Bash(make lint)"}) || !slices.Equal(cmd.Settings.Dropped, []string{"Bash(curl:*)"}) {
-		t.Errorf("report = %+v", cmd.Settings)
+	r.Repo = domain.RepoRules{Claude: domain.ClaudeRules{Allow: []string{"Bash(make lint)", "Bash(curl:*)"}}}
+	if s := claudeSettings(t, args(t, f.adapter(Claude{}), r, domain.PermissionsSafe)); !slices.Equal(
+		withoutPlatformGit(s.Permissions.Allow), []string{"Bash(make lint)", "Bash(curl:*)"}) {
+		t.Errorf("allow = %q", s.Permissions.Allow)
 	}
 	for _, p := range []domain.Permissions{domain.PermissionsReadOnly, domain.PermissionsBypass} {
 		if s := claudeSettings(t, args(t, f.adapter(Claude{}), r, p)); len(s.Permissions.Allow) != 0 {
 			t.Errorf("%s: allow = %q", p, s.Permissions.Allow)
 		}
 	}
-	r.Approvals[0].SHA256 = other
-	if s := claudeSettings(t, args(t, f.adapter(Claude{}), r, domain.PermissionsSafe)); len(withoutPlatformGit(s.Permissions.Allow)) != 0 {
-		t.Errorf("approval of another hash applied: allow = %q", s.Permissions.Allow)
-	}
+
 }

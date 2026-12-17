@@ -108,7 +108,7 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, Settings: c.Settings, ResumeMissed: missed}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, ResumeMissed: missed}
 	if req.Agent == domain.AgentClaude && p != domain.PermissionsBypass && req.GitDir != "" { // KIN-488, gitpin.go
 		pinned := false
 		if cmd.Env, pinned, err = pinGit(dir, req.Workdir, req.GitDir, cmd.Env); err != nil {

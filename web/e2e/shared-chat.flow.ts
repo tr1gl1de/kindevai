@@ -69,7 +69,12 @@ test("the workbench talk holds the same chat while the plan may change", async (
   await openTask(page, "ide");
   const talk = page.getByRole("region", { name: "Talk with the agent" });
   await behaves(page, talk.getByRole("region", { name: "Plan discussion" }));
-  await expect(talk.locator("pre, code")).toHaveCount(0); // the hybrid shell shows no code
+  // The hybrid shell shows no code diffs. Tool calls are IDE-style folds (KIN-497): shut by default, and the only place
+  // where pre/code may stand.
+  await expect(talk.locator("pre:not(.activity-fold *), code:not(.activity-fold *)")).toHaveCount(0);
+  await expect(talk.locator(".activity-fold-head[aria-expanded='true']")).toHaveCount(0);
+  await expect(talk.locator(".diff")).toHaveCount(0);
+  expect(await talk.evaluate((el) => /^(@@ |\+\+\+ )/m.test(el.textContent ?? ""))).toBe(false);
   await page.goto("/tasks?shell=classic"); // leave the browser on the classic shell for the other flows
 });
 

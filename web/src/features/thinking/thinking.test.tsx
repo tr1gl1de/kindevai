@@ -33,9 +33,9 @@ beforeEach(() => {
 describe("AttemptThinking", () => {
   it("is folded at first and asks only whether the agent is thinking", async () => {
     const asked = answers(answer({ active: true, next: 5 }));
-    const { container } = await renderWithI18n(block());
+    await renderWithI18n(block());
     expect(await screen.findByText("thinking now")).toBeVisible();
-    expect(container.querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute("aria-expanded", "false");
     await vi.advanceTimersByTimeAsync(PEEK_MS);
     await waitFor(() => expect(asked).toEqual(["?peek=1", "?peek=1"]));
     expect(screen.queryByRole("region", { name: "Thinking" })).toBeNull();

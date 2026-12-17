@@ -125,33 +125,64 @@
   justify-content: flex-end;
 }
 
-/* Folded activity: one line until opened. */
+/* Folded activity (KIN-429, KIN-484): a row of what the agent did — one quiet line until opened, as in an IDE's agent
+   panel. The row is one line high whether it is shut or open and whatever streams into it, so nothing under it jumps.
+   Colours from tokens only: the muted ink, a status in the success / danger tokens. */
 .activity-fold {
   min-width: 0;
   color: var(--muted);
 }
-.activity-fold > summary {
+.activity-fold-head {
   display: flex;
   align-items: center;
   gap: var(--space-8);
+  inline-size: 100%;
   min-height: var(--control-h);
-  cursor: pointer;
-  list-style: none;
+  padding: 0 var(--space-4);
+  border: 0;
   border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
-.activity-fold > summary::-webkit-details-marker {
-  display: none;
+.activity-fold-head:hover {
+  background: var(--surface);
 }
 .activity-fold-chevron {
   flex: none;
   transition: transform var(--motion-fast) var(--ease-move);
 }
-.activity-fold[open] .activity-fold-chevron {
+.activity-fold-head[aria-expanded="true"] .activity-fold-chevron {
   transform: rotate(90deg);
+}
+.activity-fold-kind {
+  flex: none;
 }
 .activity-fold-title {
   flex: none;
+  max-inline-size: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
+}
+.activity-fold-status {
+  flex: none;
+  display: inline-flex;
+}
+.activity-fold[data-status="done"] .activity-fold-status {
+  color: var(--success);
+}
+.activity-fold[data-status="failed"] .activity-fold-status {
+  color: var(--danger);
+}
+.activity-fold-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }
 /* No width of its own: the cut line never widens the column (a phone would scroll sideways). */
 .activity-fold-summary {
@@ -164,7 +195,36 @@
 .activity-fold-body {
   padding: var(--space-4) 0 var(--space-8) var(--space-24);
   border-left: 2px solid var(--border);
-  margin-left: var(--space-8);
+  margin-left: var(--space-12);
+  min-width: 0;
+}
+.activity-fold-body[hidden] {
+  display: none;
+}
+
+/* The output of a tool: an editor-like pane, the first lines when it is long, fading into the ground. */
+.folded-output {
+  min-width: 0;
+}
+.folded-output pre {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--size-code);
+  line-height: var(--leading-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 60dvh;
+}
+.folded-output-shut pre {
+  max-height: calc(var(--code-fold-height) + 2 * var(--space-8));
+  overflow-y: hidden;
+  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-8)));
 }
 
 /* A code block of the agent's Markdown (KIN-429, KIN-483): an editor pane as in an IDE's agent panel. The head is a quiet

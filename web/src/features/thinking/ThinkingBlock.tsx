@@ -1,9 +1,8 @@
 import type { TFunction } from "i18next";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
-import { Icon } from "../../ui/Icon";
-import { closedIcon, openIcon } from "../../ui/icons";
 import { agentLabel } from "../../ui/labels";
 import { useOpenChoice } from "./openChoice";
 import { useThinking, type Thinking, type ThinkingOf } from "./useThinking";
@@ -45,12 +44,8 @@ export function ThinkingBlock({ thinking, agent, open, onOpen }: {
   const { t } = useTranslation();
   return (
     <div className="thinking" aria-live="off">
-      <details open={open} onToggle={(e) => e.currentTarget.open !== open && onOpen(e.currentTarget.open)}>
-        <summary>
-          <Icon of={open ? openIcon : closedIcon} size={16} />
-          {t("thinking.title")}
-          {thinking.active && <span className="thinking-now muted small">{t("thinking.now")}</span>}
-        </summary>
+      <ActivityFold title={t("thinking.title")} summary={thinking.active ? t("thinking.now") : undefined} status={thinking.active ? "running" : undefined}
+        open={open} onOpenChange={onOpen}>
         {open && (
           <>
             {thinking.text ? <Stream text={thinking.text} cut={thinking.cut} /> : <p className="muted small">{why(t, thinking, agent)}</p>}
@@ -58,7 +53,7 @@ export function ThinkingBlock({ thinking, agent, open, onOpen }: {
             <p className="muted small">{t("thinking.notKept")}</p>
           </>
         )}
-      </details>
+      </ActivityFold>
     </div>
   );
 }

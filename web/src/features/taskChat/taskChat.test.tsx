@@ -105,8 +105,9 @@ describe("task chat (KIN-421)", () => {
     );
     const { container } = await show();
     expect(await screen.findByText("Because")).toBeInTheDocument();
-    const fold = screen.getByText("Thinking").closest("details")!;
-    expect(fold).not.toHaveAttribute("open");
+    const head = screen.getByRole("button", { name: /Thinking/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    const fold = head.closest(".activity-fold") as HTMLElement;
     expect(within(fold).getByText("Looking at the cache.", { selector: "p" })).toBeInTheDocument();
     await expectAccessible(container);
     expect(await screen.findByText("reads", {}, { timeout: 4000 })).toBeInTheDocument();

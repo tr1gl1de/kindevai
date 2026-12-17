@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityFold } from "../ui/ActivityFold";
+import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
@@ -98,10 +98,10 @@ export function Molecules({ s }: { s: Strings }) {
         </Part>
         <Part name="ActivityFold">
           <Specimen wide label={s.rest}>
-            <ActivityFold title={s.chat.tools} summary={s.chat.toolsSummary}><p>{s.chat.toolsText}</p></ActivityFold>
+            <ActivityFold title={s.chat.tools} summary={s.chat.toolsSummary} kind="tool" status="done" durationMs={4200} defaultOpen><FoldedOutput text={s.chat.toolsText} /></ActivityFold>
           </Specimen>
           <Specimen wide label={s.working}>
-            <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} live><p>{s.chat.thinkingText}</p></ActivityFold>
+            <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold>
           </Specimen>
         </Part>
         <Part name="CodeBlock">

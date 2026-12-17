@@ -235,7 +235,8 @@ func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
 	if l.count() != 0 || len(ag.prepared) != 0 {
 		t.Fatal("the CLI ran with the bypass outside the sandbox")
 	}
-	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") {
+	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") ||
+		!strings.Contains(f.body, "strict network profile") { // KIN-479: the reason says what to do
 		t.Fatalf("last event %+v", f)
 	}
 

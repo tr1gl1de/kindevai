@@ -117,6 +117,22 @@ type Assignment struct {
 	// CommitMessage is the neutral message of the commit of work a step's agent leaves uncommitted (KIN-438:
 	// domain.WorkTitle; the agent writes its own commits).
 	CommitMessage string
+	// BypassPermissions asks for the AI CLI's permission bypass (KIN-479): only an implementer's, only while the
+	// Owner's switch (PermissionGate) is on. The runner grants it only inside the verified strict-egress sandbox and
+	// refuses the attempt elsewhere.
+	BypassPermissions bool
+}
+
+// PermissionGate is the Owner's full-autonomy switch (KIN-479, the approvals context): whether an implementer's AI CLI
+// working on the task in the repository runs with its permission prompts off. Asked in the scheduler's transaction.
+type PermissionGate interface {
+	MayBypassPermissions(ctx context.Context, taskID, repository string) (bool, error)
+}
+
+// bypassable reports an assignment that may carry the permission bypass: an implementer's AI CLI. A planner, a
+// reviewer, a publisher, a chat turn or the mock agent never gets it.
+func bypassable(a Assignment) bool {
+	return a.Role == domain.StepRoleImplementer && a.Agent != "" && a.Agent != AgentMock && a.Agent != domain.AgentPublish
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -418,6 +434,11 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
+				}
+			}
+			if s.Permissions != nil && bypassable(a) { // KIN-479: the Owner's switch only, read when it is assigned
+				if a.BypassPermissions, err = s.Permissions.MayBypassPermissions(ctx, t.ID, a.Repository); err != nil {
+					return fmt.Errorf("permission bypass of %s: %w", a.Repository, err)
 				}
 			}
 			if err := s.Dispatcher.Assign(ctx, c.ID, a); err != nil {

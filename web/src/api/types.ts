@@ -1008,6 +1008,11 @@ export interface AutonomySwitches {
   requireCi: boolean;
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
+  /**
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts; the runner grants it only inside
+   * the verified strict-egress sandbox. Absent (an older server): off.
+   */
+  bypassPermissions?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
 export interface AutonomySetting extends AutonomySwitches {

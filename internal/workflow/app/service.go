@@ -341,6 +341,8 @@ type Service struct {
 	TaskLinkBase string
 	CI           CIChecks
 	Integrate    IntegrateGate
+	// Permissions is the Owner's full-autonomy switch (KIN-479); nil: no assignment asks for the permission bypass.
+	Permissions PermissionGate
 }
 
 // Pause reports whether the scheduler must not hand out new work (maintenance mode, KIN-41). Running attempts

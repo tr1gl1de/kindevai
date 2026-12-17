@@ -42,6 +42,15 @@ func checkChat(a Assignment) error {
 	return nil
 }
 
+// checkReadOnlyBypass refuses a reviewer that asks for the permission bypass (KIN-479): a read-only run never gets it
+// and the Control Plane never asks for it, so it is not downgraded silently either.
+func checkReadOnlyBypass(a Assignment) error {
+	if a.Role == RoleReviewer && a.BypassPermissions {
+		return bad("reviewer asks for the permission bypass")
+	}
+	return nil
+}
+
 func checkTokenBudget(a Assignment) error {
 	if a.TokenBudget < 0 || a.TokenBudget > MaxTokenBudget || a.TokenBudget > 0 && !a.CLI() {
 		return bad("token budget")

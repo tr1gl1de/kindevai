@@ -94,6 +94,7 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
     s.start ? "alone_start" : "alone_startLowRisk",
     s.merge ? "alone_merge" : "alone_mergeLowRisk",
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
+    ...(s.bypassPermissions ? (["alone_bypass"] as const) : []),
   ] as const;
   return (
     <div className="autonomy-steps">
@@ -196,14 +197,17 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 interface Draft extends AutonomySwitches {
   mode: AutonomyPreset;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false };
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr });
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
+  bypassPermissions: !!s.bypassPermissions });
 
+/** The draft as the API takes it. "Require CI" and the CLI permission bypass (KIN-479) belong to every mode. */
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return { ...ASK, requireCi: d.requireCi };
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, requireCi: d.requireCi, releasePr: d.releasePr };
-  return { start: true, merge: true, requireCi: d.requireCi, releasePr: d.mode === "main" };
+  const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions };
+  if (d.mode === "ask") return { ...ASK, ...own };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own };
+  return { start: true, merge: true, releasePr: d.mode === "main", ...own };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -280,6 +284,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
         </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
+        {d && <BypassField d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
           <h3 id={`${id}-result`}>{t("autonomy.resultTitle")}</h3>
@@ -331,6 +336,35 @@ function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
           {t(`autonomy.switch_${k}`)}
         </Checkbox>
       ))}
+    </FieldGroup>
+  );
+}
+
+/**
+ * Full autonomy of the AI CLI (KIN-479): a question of its own, apart from which steps need you. Checked, it says at once
+ * what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
+ */
+function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const on = !!d.bypassPermissions;
+  return (
+    <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-bypass">
+      <Checkbox checked={on} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
+        {t("autonomy.switch_bypassPermissions")}
+      </Checkbox>
+      {on && (
+        <div className="autonomy-bypass-means">
+          <p id={id}>
+            <strong>{t("autonomy.bypassMeans")}</strong>
+          </p>
+          <ul aria-labelledby={id}>
+            {(["sandbox", "refused", "steer", "readOnly", "steps"] as const).map((k) => (
+              <li key={k}>{t(`autonomy.bypassMeans_${k}`)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </FieldGroup>
   );
 }

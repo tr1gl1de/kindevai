@@ -354,6 +354,17 @@ export const screens: Screen[] = [
       await page.getByRole("dialog").getByRole("radio").nth(1).check();
     },
   },
+  // KIN-479: full autonomy of the AI CLI checked, with what it means under the box.
+  {
+    name: "project-autonomy-bypass",
+    path: (ids) => `/projects/${ids.project}/autonomy`,
+    open: async (page) => {
+      await page.locator(".autonomy > .section-head button").click();
+      const box = page.getByRole("dialog").getByRole("checkbox", { name: /Full autonomy|Полная автономность/ });
+      await box.click();
+      await box.scrollIntoViewIfNeeded();
+    },
+  },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.

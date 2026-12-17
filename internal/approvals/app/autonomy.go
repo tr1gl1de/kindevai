@@ -311,6 +311,25 @@ func (s *Service) MayOpenReleasePR(ctx context.Context, taskID, repository strin
 	return st.setting, true, nil
 }
 
+// MayBypassPermissions reports whether an implementer's AI CLI working on the task in the repository runs with its
+// permission prompts off (KIN-479). Only the Owner's switch turns it on; a pause, the task's "ask me" or a member's
+// task the Owner decides keep it off. The runner still grants it only inside the verified strict-egress sandbox and
+// refuses the attempt elsewhere.
+func (s *Service) MayBypassPermissions(ctx context.Context, taskID, repository string) (bool, error) {
+	if s.Autonomy == nil {
+		return false, nil
+	}
+	t, err := s.Workflow.Task(ctx, taskID)
+	if err != nil {
+		return false, err
+	}
+	st, err := s.rulesForRepositories(ctx, t.ProjectID, t.ID, repository)
+	if err != nil {
+		return false, err
+	}
+	return st.setting.Bypass && !st.askMe && !st.paused, nil
+}
+
 // ReleasePROpened records, in the workflow's transaction, the pull request into main/master with the task's merge.
 func (s *Service) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by domain.AutonomySetting) error {
 	ev, err := s.currentPlan(ctx, taskID)
@@ -540,10 +559,11 @@ func (s *Service) nextAutonomy(ctx context.Context, p auth.Principal, projectID 
 	return old, next, nil
 }
 
-// more reports a switch that is on in b and off in a, or CI that a requires and b does not.
+// more reports a switch that is on in b and off in a (the CLI permission bypass too), or CI that a requires and b does
+// not.
 func more(a, b domain.Autonomy) bool {
 	return b.Start && !a.Start || b.Merge && !a.Merge || a.RequireCI && !b.RequireCI ||
-		b.ReleasePR && !a.ReleasePR
+		b.ReleasePR && !a.ReleasePR || b.Bypass && !a.Bypass
 }
 
 // SetAutonomy replaces the project's autonomy (Owner only; the API asks for a step-up first). It applies to every
@@ -629,6 +649,9 @@ func describe(a *domain.AutonomySetting) string {
 	}
 	if a.ReleasePR {
 		on = append(on, "pull request into main")
+	}
+	if a.Bypass {
+		on = append(on, "CLI permission bypass in the sandbox")
 	}
 	if len(on) == 0 {
 		return "ask"

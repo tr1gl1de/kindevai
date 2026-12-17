@@ -174,6 +174,11 @@ func (h Hooks) MayOpenReleasePR(ctx context.Context, taskID, repository string) 
 	return &wfapp.Allowance{By: s.By, At: s.At}, nil
 }
 
+// MayBypassPermissions implements the workflow's PermissionGate (KIN-479): the Owner's CLI permission bypass switch.
+func (h Hooks) MayBypassPermissions(ctx context.Context, taskID, repository string) (bool, error) {
+	return h.Svc.MayBypassPermissions(ctx, taskID, repository)
+}
+
 // ReleasePROpened records the pull request into main/master.
 func (h Hooks) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by wfapp.Allowance) error {
 	return h.Svc.ReleasePROpened(ctx, taskID, repository, head, url, domain.AutonomySetting{By: by.By, At: by.At})

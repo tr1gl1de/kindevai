@@ -49,7 +49,7 @@ var owner = auth.Principal{UserID: "owner", Login: "owner", Owner: true}
 // accepts only the option the button was signed for and only for the account that pressed it.
 func TestAPressAnswersAsTheLinkedUser(t *testing.T) {
 	t.Parallel()
-	data, err := decisioncb.Sign(key, decID, 1, "files", 501)
+	data, err := decisioncb.Sign(key, decID, 1, "files", 501, "owner")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestAPressAnswersAsTheLinkedUser(t *testing.T) {
 // only an infrastructure error is retried.
 func TestRefusedPressesAreNotRetried(t *testing.T) {
 	t.Parallel()
-	data, _ := decisioncb.Sign(key, decID, 0, "sqlite", 501)
+	data, _ := decisioncb.Sign(key, decID, 0, "sqlite", 501, "owner")
 	a := &answerer{}
 	h := tgdecision.Handler{Key: key, Users: users{501: owner}, Workflow: a}
 	for _, d := range []string{"dq:nonsense", "su:x:y"} {
@@ -105,5 +105,23 @@ func TestRefusedPressesAreNotRetried(t *testing.T) {
 	b := &answerer{}
 	if err := (tgdecision.Handler{Users: users{501: owner}, Workflow: b}).Handle(t.Context(), 501, data); err != nil || len(b.presses) != 0 {
 		t.Fatalf("no key: %v %+v", err, b.presses)
+	}
+}
+
+// KIN-498 review: a button is bound to the platform user it was sent to as well: after the Telegram account was
+// relinked to another user, its press verifies for no option.
+func TestAPressFromARelinkedAccountDoesNotVerify(t *testing.T) {
+	t.Parallel()
+	data, err := decisioncb.Sign(key, decID, 1, "files", 501, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &answerer{}
+	h := tgdecision.Handler{Key: key, Users: users{501: {UserID: "zoe", Login: "zoe"}}, Workflow: a}
+	if err := h.Handle(t.Context(), 501, data); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.presses) != 1 || a.presses[0].verified["files"] || a.presses[0].verified["sqlite"] {
+		t.Fatalf("presses %+v", a.presses)
 	}
 }

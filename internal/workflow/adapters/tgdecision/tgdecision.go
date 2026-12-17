@@ -2,7 +2,8 @@
 // context's update poller — the bot's only reader, outbound getUpdates with the bot token — stores each press in the
 // durable inbox; this handler runs in the inbox processor, never in a request handler: it parses the signed callback
 // data, finds the platform user linked to the Telegram account that pressed and lets the workflow answer as that user
-// with a check that accepts only the option the button was signed for and only for that account. A press that cannot
+// with a check that accepts only the option the button was signed for, only for that account and only while it is
+// linked to the user the button was meant for. A press that cannot
 // apply is dropped (logged), never retried.
 package tgdecision
 
@@ -54,7 +55,7 @@ func (h Handler) Handle(ctx context.Context, from int64, data string) error {
 		return nil
 	}
 	_, _, err = h.Workflow.AnswerDecisionInChat(ctx, p, c.DecisionID, c.Option, app.ChannelTelegram,
-		func(optionID string) bool { return c.Verify(h.Key, optionID, from) })
+		func(optionID string) bool { return c.Verify(h.Key, optionID, from, p.UserID) })
 	switch {
 	case err == nil:
 		return nil

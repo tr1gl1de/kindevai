@@ -261,9 +261,9 @@ func (s *Service) FlushTaskNotices(ctx context.Context) (int, error) {
 	if s.Notices == nil {
 		return 0, nil
 	}
-	sent := 0
+	sent, tracked := 0, false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		sent = 0
+		sent, tracked = 0, false
 		now := s.Now()
 		pending, err := s.Notices.PendingTaskNotices(ctx, noticeFlushBatch)
 		if err != nil {
@@ -301,8 +301,12 @@ func (s *Service) FlushTaskNotices(ctx context.Context) (int, error) {
 			}
 			sent += n
 		}
+		tracked = f.tracked
 		return nil
 	})
+	if err == nil && tracked && s.DecisionTracked != nil {
+		s.DecisionTracked() // KIN-498: the presses of the new buttons are read promptly
+	}
 	return sent, err
 }
 
@@ -317,6 +321,7 @@ type flush struct {
 	s        *Service
 	now      time.Time
 	projects map[string]projectInfo
+	tracked  bool // a decision message was remembered (KIN-498)
 }
 
 func (f *flush) project(ctx context.Context, id string) (projectInfo, error) {
@@ -452,7 +457,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		}
 		dec := groupDecision(g)
 		if dec != nil && s.DecisionMessages != nil { // KIN-498: options as buttons; edited after the request closes
-			p.Actions, p.Stacked, p.Track = s.decisionButtons(dec, chat), true, true
+			p.Actions, p.Stacked, p.Track = s.decisionButtons(dec, chat, u), true, true
 			ordering = chatOrderingKey(chat)
 		}
 		if err := f.enqueue(ctx, key, ordering, p, noticeIDs(g.Notices)); err != nil {
@@ -463,6 +468,7 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 				UserID: u, Chat: chat, Lang: prefs.Language, Payload: p, CreatedAt: f.now}); err != nil {
 				return 0, fmt.Errorf("remembering a decision message: %w", err)
 			}
+			f.tracked = true
 		}
 		if err := f.documents(ctx, u, chat, prefs, g, last.Title); err != nil {
 			return 0, err

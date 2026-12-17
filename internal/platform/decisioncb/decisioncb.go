@@ -1,8 +1,9 @@
 // Package decisioncb signs the callback data of the option buttons of an agent's decision request in Telegram
 // (KIN-498). A button's data is "dq:<decision id>:<option index>:<mac>": the MAC is an HMAC-SHA256 with the
-// installation's server key over the request, the option (its index and id) and the Telegram user the message went
-// to, cut to 128 bits. The data holds no secret and fits Telegram's 64 bytes; a press verifies only for the recipient
-// it was made for, for the option it names and under the server's key. Single use and expiry are the request's: it
+// installation's server key over the request, the option (its index and id), the Telegram user the message went to
+// and the platform user it was meant for, cut to 128 bits. The data holds no secret and fits Telegram's 64 bytes; a press verifies only for the recipient
+// it was made for while that account is still linked to the same platform user, for the option it names and under the
+// server's key. Single use and expiry are the request's: it
 // can be answered once, while open and before its expiry (the workflow checks both at press time).
 package decisioncb
 
@@ -49,9 +50,9 @@ type Callback struct {
 // Is reports whether data is meant for a decision request (a cheap filter; Parse and Verify decide).
 func Is(data string) bool { return strings.HasPrefix(data, Prefix) }
 
-func mac(key []byte, decisionID string, option int, optionID string, telegramID int64) []byte {
+func mac(key []byte, decisionID string, option int, optionID string, telegramID int64, userID string) []byte {
 	m := hmac.New(sha256.New, key)
-	for _, part := range []string{domainSalt, decisionID, strconv.Itoa(option), optionID, strconv.FormatInt(telegramID, 10)} {
+	for _, part := range []string{domainSalt, decisionID, strconv.Itoa(option), optionID, strconv.FormatInt(telegramID, 10), userID} {
 		m.Write([]byte(part))
 		m.Write([]byte{0})
 	}
@@ -59,13 +60,13 @@ func mac(key []byte, decisionID string, option int, optionID string, telegramID 
 }
 
 // Sign returns the data of the button choosing the option at index option (id optionID) of the request decisionID in
-// the message sent to the Telegram user telegramID.
-func Sign(key []byte, decisionID string, option int, optionID string, telegramID int64) (string, error) {
-	if len(key) == 0 || !idRe.MatchString(decisionID) || option < 0 || option >= MaxOptions || optionID == "" {
+// the message sent to the Telegram user telegramID for the platform user userID.
+func Sign(key []byte, decisionID string, option int, optionID string, telegramID int64, userID string) (string, error) {
+	if len(key) == 0 || !idRe.MatchString(decisionID) || option < 0 || option >= MaxOptions || optionID == "" || userID == "" {
 		return "", ErrMalformed
 	}
 	d := Prefix + decisionID + ":" + strconv.Itoa(option) + ":" +
-		base64.RawURLEncoding.EncodeToString(mac(key, decisionID, option, optionID, telegramID))
+		base64.RawURLEncoding.EncodeToString(mac(key, decisionID, option, optionID, telegramID, userID))
 	if len(d) > MaxBytes {
 		return "", ErrMalformed
 	}
@@ -94,10 +95,11 @@ func Parse(data string) (Callback, error) {
 }
 
 // Verify reports, in constant time, whether the press was signed with key for the option optionID (the request's
-// option at the index) and pressed by the Telegram user it was sent to.
-func (c Callback) Verify(key []byte, optionID string, from int64) bool {
-	if len(key) == 0 || len(c.mac) != macBytes || optionID == "" {
+// option at the index), pressed by the Telegram user it was sent to and that account still linked to the platform user
+// userID it was meant for.
+func (c Callback) Verify(key []byte, optionID string, from int64, userID string) bool {
+	if len(key) == 0 || len(c.mac) != macBytes || optionID == "" || userID == "" {
 		return false
 	}
-	return hmac.Equal(c.mac, mac(key, c.DecisionID, c.Option, optionID, from))
+	return hmac.Equal(c.mac, mac(key, c.DecisionID, c.Option, optionID, from, userID))
 }

@@ -48,7 +48,13 @@ type DecisionMessages interface {
 	CloseDecisionMessages(ctx context.Context, decisionID string, at time.Time) error
 	// DeleteDecisionMessages deletes up to limit messages created before `before`.
 	DeleteDecisionMessages(ctx context.Context, before time.Time, limit int) (int64, error)
+	// AnyOpenDecisionMessage reports whether a message created since `since` still waits for its request to close.
+	AnyOpenDecisionMessage(ctx context.Context, since time.Time) (bool, error)
 }
+
+// DecisionPollWindow is how long after its message a press may still come: a request's default lifetime (72 h) plus
+// slack for the sweep. Older open messages (a request whose closing was lost) do not keep the update poller busy.
+const DecisionPollWindow = 96 * time.Hour
 
 // DecisionMessageRetention is how long a decision message is remembered: well past a request's default expiry (72 h),
 // so a request that closes in time always finds its messages.
@@ -69,15 +75,15 @@ func groupDecision(g domain.NoticeGroup) *domain.TaskEvent {
 	return nil
 }
 
-// decisionButtons are the signed option buttons of e for the Telegram user chat; none when the request is for the app,
+// decisionButtons are the signed option buttons of e for the Telegram user chat linked to userID; none when the request is for the app,
 // no server key is set or an option cannot be signed.
-func (s *Service) decisionButtons(e *domain.TaskEvent, chat int64) []CallbackAction {
+func (s *Service) decisionButtons(e *domain.TaskEvent, chat int64, userID string) []CallbackAction {
 	if !e.InChat || len(s.CallbackKey) == 0 || len(e.Options) == 0 || len(e.Options) > domain.MaxDecisionButtons {
 		return nil
 	}
 	out := make([]CallbackAction, 0, len(e.Options))
 	for i, o := range e.Options {
-		data, err := decisioncb.Sign(s.CallbackKey, e.DecisionID, i, o.ID, chat)
+		data, err := decisioncb.Sign(s.CallbackKey, e.DecisionID, i, o.ID, chat, userID)
 		if err != nil {
 			return nil
 		}
@@ -120,4 +126,13 @@ func (s *Service) DecisionClosed(ctx context.Context, decisionID string, st doma
 		}
 		return s.DecisionMessages.CloseDecisionMessages(ctx, decisionID, s.Now())
 	})
+}
+
+// DecisionPressesPending reports whether a press of a decision button may come: an open decision message younger than
+// DecisionPollWindow (the Telegram update poller polls while it does).
+func (s *Service) DecisionPressesPending(ctx context.Context) (bool, error) {
+	if s.DecisionMessages == nil {
+		return false, nil
+	}
+	return s.DecisionMessages.AnyOpenDecisionMessage(ctx, s.Now().Add(-DecisionPollWindow))
 }

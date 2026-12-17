@@ -199,12 +199,16 @@ func (g NoticeGroup) Events() []TaskEvent {
 	return out
 }
 
-// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice.
+// GroupNotices groups notices (in id order) per user and task, in the order of each group's first notice. A decision
+// request is a group of its own (KIN-498): its message carries its option buttons and is edited when it closes.
 func GroupNotices(ns []TaskNotice) []NoticeGroup {
 	var out []NoticeGroup
-	at := map[[2]string]int{}
+	at := map[[3]string]int{}
 	for _, n := range ns {
-		k := [2]string{n.UserID, n.TaskID}
+		k := [3]string{n.UserID, n.TaskID, ""}
+		if n.Event.Kind == TaskEventDecision && n.Event.DecisionID != "" {
+			k[2] = n.Event.DecisionID
+		}
 		i, ok := at[k]
 		if !ok {
 			i = len(out)

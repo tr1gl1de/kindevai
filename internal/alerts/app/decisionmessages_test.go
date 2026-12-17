@@ -126,10 +126,11 @@ func TestAnAnswerableDecisionOffersSignedButtonsToEachRecipient(t *testing.T) {
 		for i, a := range p.Actions {
 			c, err := decisioncb.Parse(a.Data)
 			opt := []string{"sqlite", "files"}[i]
-			if err != nil || c.DecisionID != decID || c.Option != i || !c.Verify(cbKey, opt, p.ChatID) {
+			user := map[int64]string{100: "owner", 200: "admin"}[p.ChatID]
+			if err != nil || c.DecisionID != decID || c.Option != i || !c.Verify(cbKey, opt, p.ChatID, user) {
 				t.Fatalf("button %d: %q %+v %v", i, a.Data, c, err)
 			}
-			if c.Verify(cbKey, opt, other) {
+			if c.Verify(cbKey, opt, other, user) || c.Verify(cbKey, opt, p.ChatID, "member") {
 				t.Fatalf("button %d verifies for chat %d too", i, other)
 			}
 		}
@@ -265,5 +266,89 @@ func TestDecisionMessagesArePurged(t *testing.T) {
 	f.clock.add(2 * time.Hour)
 	if _, err := f.svc.PurgeTaskNotices(t.Context()); err != nil || len(msgs.all()) != 0 {
 		t.Fatalf("kept: %v %d", err, len(msgs.all()))
+	}
+}
+
+// KIN-498 review: two requests of one task waiting in the same window go out as two messages, each with its own
+// buttons, each remembered for its own edit.
+func TestTwoDecisionsInOneWindowAreTwoMessages(t *testing.T) {
+	t.Parallel()
+	f, msgs := decisionFixture(t, true)
+	const second = "DEC0000000000000000000000B"
+	f.svc.DecisionStates = decisionStates{decID: true, second: true}
+	if err := f.svc.NotifyTaskEvent(t.Context(), event("T1", second, domain.TaskEvent{Kind: domain.TaskEventDecision,
+		Question: "Which port?", DecisionID: second, InChat: true,
+		Options: []domain.DecisionOption{{ID: "a", Label: "8080"}, {ID: "b", Label: "9090"}}})); err != nil {
+		t.Fatal(err)
+	}
+	f.flushAfterWindow(t)
+	seen := map[string]int{}
+	for _, m := range f.out.topic(t, app.TopicTelegramSend) {
+		p := payloadOf[app.SendPayload](t, m)
+		if len(p.Actions) != 2 {
+			t.Fatalf("message %+v", p)
+		}
+		c, err := decisioncb.Parse(p.Actions[0].Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[c.DecisionID]++
+	}
+	if seen[decID] != 2 || seen[second] != 2 { // two recipients each
+		t.Fatalf("buttons per decision %v", seen)
+	}
+	tracked := map[string]int{}
+	for _, r := range msgs.all() {
+		tracked[r.DecisionID]++
+	}
+	if tracked[decID] != 2 || tracked[second] != 2 {
+		t.Fatalf("tracked %v", tracked)
+	}
+}
+
+// KIN-498 review: once a flush that remembered decision messages commits, the Telegram update poller is woken so a
+// press is handled promptly; a flush without one does not wake it.
+func TestAFlushWithDecisionMessagesWakesThePoller(t *testing.T) {
+	t.Parallel()
+	f, _ := decisionFixture(t, true)
+	var woken int
+	f.svc.DecisionTracked = func() { woken++ }
+	f.flushAfterWindow(t)
+	if woken != 1 {
+		t.Fatalf("woken %d", woken)
+	}
+	if err := f.svc.NotifyTaskEvent(t.Context(), event("T1", "pr", domain.TaskEvent{Kind: domain.TaskEventPROpened, PullRequest: 3})); err != nil {
+		t.Fatal(err)
+	}
+	f.flushAfterWindow(t)
+	if woken != 1 {
+		t.Fatalf("woken %d after a flush without decisions", woken)
+	}
+}
+
+func (m *memDecisionMessages) AnyOpenDecisionMessage(_ context.Context, since time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.rows, func(r app.DecisionMessage) bool { return r.ClosedAt == nil && !r.CreatedAt.Before(since) }), nil
+}
+
+// KIN-498 review: presses are awaited while an open decision message is younger than a request can live (72 h) plus
+// slack, not for the whole retention.
+func TestPressesAreAwaitedOnlyWhileARequestCanBeOpen(t *testing.T) {
+	t.Parallel()
+	f, _ := decisionFixture(t, true)
+	if open, err := f.svc.DecisionPressesPending(t.Context()); err != nil || open {
+		t.Fatalf("before any message: %v %v", open, err)
+	}
+	f.flushAfterWindow(t)
+	if open, err := f.svc.DecisionPressesPending(t.Context()); err != nil || !open {
+		t.Fatalf("after the message: %v %v", open, err)
+	}
+	f.clock.add(app.DecisionPollWindow + time.Minute)
+	if open, err := f.svc.DecisionPressesPending(t.Context()); err != nil || open {
+		t.Fatalf("past the window: %v %v", open, err)
+	}
+	if app.DecisionPollWindow < 72*time.Hour || app.DecisionPollWindow >= app.DecisionMessageRetention {
+		t.Fatalf("window %s", app.DecisionPollWindow)
 	}
 }

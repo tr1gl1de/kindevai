@@ -809,7 +809,7 @@ ai-runner fingerprint                                    # compare with the runn
   Switching it on is the Owner's, with the project's warnings, a step-up and an audit entry.
 - Answering from Telegram (KIN-498): when the waiting request is a choice on an L0/L1 plan, its Telegram message also
   carries the options as buttons, one per row. Each button is signed (HMAC-SHA256 with the installation's sealed key
-  `telegram_decision_key`) for the request, the option and the Telegram account it was sent to; a press comes back through
+  `telegram_decision_key`) for the request, the option, the Telegram account it was sent to and the user it was meant for; a press comes back through
   the bot's update poller into the durable inbox and answers as the linked user only if they may still work on the task,
   the request is still open and not expired — exactly like an answer in the app (one answer wins, a repeat changes nothing),
   audited as `workflow.decision_answered` with `channel: telegram` (`web` for the app). Confirmations and L2/L3 plans (whose

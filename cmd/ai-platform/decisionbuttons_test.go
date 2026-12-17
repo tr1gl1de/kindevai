@@ -94,15 +94,21 @@ func drain(t *testing.T, o *messaging.Outbox) {
 
 // AC (KIN-498) as served: a waiting decision of an L1 plan reaches the linked Owner in Telegram with its options as
 // signed buttons; the Owner's press comes back through getUpdates → inbox, answers the request as the Owner (audited
-// with channel telegram) and the message is edited to show the answer. A press by another Telegram account changes
-// nothing.
+// with channel telegram) and the message is edited to show the answer. A press by another Telegram account, or by the
+// Owner's account once disabled or holding a temporary password, changes nothing.
 func TestServedDecisionIsAnsweredFromTelegram(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		presser  int64
+		before   string // SQL run after the message went out, before the press
 		answered bool
-	}{{"the linked owner presses", 4242, true}, {"another Telegram account presses", 9999, false}} {
+	}{
+		{"the linked owner presses", 4242, "", true},
+		{"another Telegram account presses", 9999, "", false},
+		{"a disabled owner presses", 4242, "UPDATE users SET disabled_at = '2026-12-17T00:00:00Z' WHERE id = 'owner1'", false},
+		{"an owner with a temporary password presses", 4242, "UPDATE users SET must_change_password = 1 WHERE id = 'owner1'", false},
+	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -188,6 +194,11 @@ func TestServedDecisionIsAnsweredFromTelegram(t *testing.T) {
 				t.Fatalf("keyboard %v", rows)
 			}
 
+			if c.before != "" {
+				if _, err := inst.DB.ExecContext(ctx, c.before); err != nil {
+					t.Fatal(err)
+				}
+			}
 			// The press comes back through the poller and the inbox.
 			if err := stepUp.poller.PollOnce(ctx); err != nil {
 				t.Fatal(err)

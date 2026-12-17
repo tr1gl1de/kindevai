@@ -143,8 +143,11 @@ type Service struct {
 	DecisionMessages DecisionMessages
 	DecisionStates   DecisionStates
 	CallbackKey      []byte
-	Now              func() time.Time
-	NewID            func() string
+	// DecisionTracked is called after a flush that remembered decision messages committed (the Telegram update
+	// poller's Wake, so presses are read promptly); nil: nothing.
+	DecisionTracked func()
+	Now             func() time.Time
+	NewID           func() string
 }
 
 // SendPayload is the outbox payload of TopicTelegramSend. It holds no secrets: the adapter reads the bot token

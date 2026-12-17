@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	alertsevents "github.com/tr1gl1de/kindevai/internal/alerts/adapters/events"
 	alertshttp "github.com/tr1gl1de/kindevai/internal/alerts/adapters/httpapi"
 	alertsdb "github.com/tr1gl1de/kindevai/internal/alerts/adapters/sqlite"
-	alertsapp "github.com/tr1gl1de/kindevai/internal/alerts/app"
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
 	identitytg "github.com/tr1gl1de/kindevai/internal/identity/adapters/telegram"
 	identity "github.com/tr1gl1de/kindevai/internal/identity/domain"
@@ -41,9 +39,8 @@ func wireDecisionButtons(inst *bootstrap.Installation, msg *messagingModule, wf 
 	wf.DecisionNotices = workflownotify.Notifier{Outbox: msg.Outbox}
 	msg.Outbox.Handle(workflownotify.TopicDecisionClosed, alertsevents.Handlers{Svc: svc}.DecisionClosed)
 	stepUp.poller.AddRoute(identitytg.Route{Topic: tgdecision.TopicCallback, Match: decisioncb.Is,
-		Pending: func(ctx context.Context) (bool, error) {
-			return repo.AnyOpenDecisionMessage(ctx, time.Now().Add(-alertsapp.DecisionMessageRetention))
-		}})
+		Pending: svc.DecisionPressesPending})
+	svc.DecisionTracked = stepUp.poller.Wake // presses of new buttons are read at once
 	h := tgdecision.Handler{Key: key, Workflow: wf, Logger: logger,
 		Users: telegramUsers{users: identitydb.NewUserRepository(inst.DB), telegram: identitydb.NewTelegramRepository(inst.DB)}}
 	msg.Inbox.Handle(tgdecision.TopicCallback, identitytg.InboxHandler(h.Handle))

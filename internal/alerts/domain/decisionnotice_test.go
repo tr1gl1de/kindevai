@@ -81,3 +81,22 @@ func TestAClosedDecisionIsShownBelowTheMessage(t *testing.T) {
 		t.Fatalf("%d runes", n)
 	}
 }
+
+// KIN-498 review: a decision request is never folded with other events of its task: each one is its own message, so
+// each carries its own buttons and can be edited on its own.
+func TestEachDecisionIsItsOwnGroup(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	n := func(id int64, ev domain.TaskEvent) domain.TaskNotice {
+		return domain.TaskNotice{ID: id, UserID: "u", TaskID: "T", Event: ev, CreatedAt: at}
+	}
+	gs := domain.GroupNotices([]domain.TaskNotice{
+		n(1, domain.TaskEvent{Kind: domain.TaskEventPROpened}),
+		n(2, domain.TaskEvent{Kind: domain.TaskEventDecision, DecisionID: "D1"}),
+		n(3, domain.TaskEvent{Kind: domain.TaskEventBlocked}),
+		n(4, domain.TaskEvent{Kind: domain.TaskEventDecision, DecisionID: "D2"}),
+	})
+	if len(gs) != 3 || len(gs[0].Notices) != 2 || gs[0].Notices[1].ID != 3 || gs[1].Notices[0].ID != 2 || gs[2].Notices[0].ID != 4 {
+		t.Fatalf("groups %+v", gs)
+	}
+}

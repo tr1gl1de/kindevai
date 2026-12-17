@@ -64,6 +64,9 @@ type AgentRequest struct {
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
 	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
 	Outputs string
+	// GitDir is the worktree's administrative directory in the runner's mirror (KIN-488; "" none: Workdir is no git
+	// worktree of the platform's). Claude runs outside the bypass get git pinned to it (GIT_DIR, GIT_WORK_TREE).
+	GitDir string
 	// Identity is the attempt's commit identity (KIN-438): the CLI's git commits are by it (GIT_AUTHOR_*,
 	// GIT_COMMITTER_*); zero: git's own.
 	Identity GitIdentity
@@ -154,6 +157,9 @@ func (r AgentRequest) Check() error {
 	if r.Outputs != "" && (!argPath(r.Outputs, true) || strings.ContainsAny(r.Outputs, `"\\`) ||
 		Within(r.Outputs, r.Workdir) || Within(r.Workdir, r.Outputs)) {
 		return badRequest("outputs")
+	}
+	if r.GitDir != "" && (!argPath(r.GitDir, false) || Within(r.GitDir, r.Workdir) || Within(r.Workdir, r.GitDir)) {
+		return badRequest("git directory")
 	}
 	if len(r.Images) > MaxAttachments {
 		return badRequest("images")

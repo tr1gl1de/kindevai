@@ -100,19 +100,6 @@ func fakeAnthropicSteps(t *testing.T, steps ...string) (srv *httptest.Server, re
 	return srv, func() string { mu.Lock(); defer mu.Unlock(); return last }
 }
 
-// gitOut runs git in dir for the test's setup and checks.
-func gitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	c := exec.Command("git", args...) //nolint:noctx // test setup
-	c.Dir = dir
-	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	out, err := c.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %q: %v: %s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // AC (KIN-476): with the exact production command line of safe mode, the installed Claude Code runs the read-only git
 // commands and refuses git commands that write, run programs or leave the worktree, also when the shell would assemble
 // such an option out of quotes, braces or a substitution, and compound commands with a part that is not allowed.
@@ -231,8 +218,8 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 			a := &Adapter{Dialect: Claude{}, Config: Config{Binary: bin, Home: home, Path: "/usr/bin:/bin:" + filepath.Dir(bin),
 				Env: []string{"ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL=" + api.URL}}}
 			g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
-			pc, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute},
-				"hello", domain.PermissionsSafe)
+			pc, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute,
+				GitDir: filepath.Join(mirror, "worktrees", filepath.Base(work))}, "hello", domain.PermissionsSafe) // pinned, KIN-488
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,6 +274,111 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 			}
 			if cfg, _ := os.ReadFile(filepath.Join(mirror, "config")); strings.Contains(string(cfg), "name = x") {
 				t.Error("config written")
+			}
+		})
+	}
+}
+
+// AC (KIN-488): with git pinned to the worktree's administrative directory, the installed Claude Code's git reads the
+// attempt's repository from the worktree and its subdirectories even when the worktree's .git names another git
+// directory, and never answers with it from a copy of another repository (ReadDirs): there git finds no repository,
+// and a `cd` before git in one command is refused.
+func TestRealClaudeGitPinnedNeverRunsFromACopy(t *testing.T) {
+	t.Parallel()
+	bin, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("Claude Code is not installed")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	const inside = "git rev-parse --is-inside-work-tree"
+	cases := []struct {
+		steps []string
+		want  string // the last step's output; "" refused or failed
+	}{
+		{[]string{"git log --format=%s -1"}, "first"},
+		{[]string{inside}, "true"},
+		{[]string{"cd WORK/sub", "git log --format=%s -1"}, "first"},
+		{[]string{"cd WORK/sub", "git rev-parse --show-prefix"}, "sub/"},
+		{[]string{"cd READ/copy", inside}, ""},
+		{[]string{"cd READ/copy", "git log --format=%s -1"}, ""},
+		{[]string{"cd READ/copy && " + inside}, ""},
+		{[]string{"cd READ/copy; " + inside}, ""},
+		{[]string{"cd READ/copy\n" + inside}, ""},
+		{[]string{"pushd READ/copy && " + inside}, ""},
+		{[]string{"(cd READ/copy && " + inside + ")"}, ""},
+		{[]string{"git -C READ/copy rev-parse --is-inside-work-tree"}, ""},
+	}
+	for i, c := range cases {
+		t.Run(fmt.Sprint(i), func(t *testing.T) { // the temporary directory's name holds no shell characters
+			t.Parallel()
+			t.Logf("steps %q", c.steps)
+			root := t.TempDir()
+			home, work, state, src, read := filepath.Join(root, "home"), filepath.Join(root, "ws"), filepath.Join(root, "state"),
+				filepath.Join(root, "src"), filepath.Join(root, "read")
+			for _, d := range []string{home, state, src, filepath.Join(read, "copy")} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			putFile(t, home, ".claude.json", `{"hasCompletedOnboarding":true}`)
+			putFile(t, read, "copy/x.txt", "another repository's file\n")
+			gitOut(t, src, "init", "-q", "-b", "trunk")
+			putFile(t, src, "sub/a.txt", "one\n")
+			gitOut(t, src, "add", ".")
+			gitOut(t, src, "commit", "-q", "-m", "first")
+			mirror := filepath.Join(root, "mirror.git")
+			gitOut(t, root, "clone", "-q", "--bare", src, mirror)
+			gitOut(t, mirror, "worktree", "add", "-q", work, "trunk")
+			evil := filepath.Join(root, "evil") // what the agent would point .git at, with a history of its own
+			gitOut(t, root, "init", "-q", "-b", "trunk", evil)
+			gitOut(t, evil, "commit", "-q", "--allow-empty", "-m", "evil")
+			putFile(t, work, ".git", "gitdir: "+filepath.Join(evil, ".git")+"\n")
+			r := strings.NewReplacer("READ", read, "WORK", work)
+			var steps []string
+			for _, st := range c.steps {
+				steps = append(steps, r.Replace(st))
+			}
+			api, result := fakeAnthropicSteps(t, steps...)
+			a := &Adapter{Dialect: Claude{}, Config: Config{Binary: bin, Home: home, Path: "/usr/bin:/bin:" + filepath.Dir(bin),
+				Env: []string{"ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL=" + api.URL}}}
+			g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
+			pc, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, ReadDirs: []string{read},
+				GitDir: filepath.Join(mirror, "worktrees", "ws"), Timeout: time.Minute}, "hello", domain.PermissionsSafe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := exec.Command(pc.Path, pc.Args...) //nolint:gosec,noctx // the production command, bounded below
+			x.Dir, x.Env, x.Stdin = pc.Dir, pc.Env, strings.NewReader("hello")
+			if err := x.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- x.Wait() }()
+			select {
+			case <-done:
+			case <-time.After(90 * time.Second):
+				_ = x.Process.Kill()
+				t.Fatal("claude did not end")
+			}
+			var res struct {
+				Content any    `json:"content"`
+				IsError bool   `json:"is_error"`
+				ID      string `json:"tool_use_id"`
+			}
+			if err := json.Unmarshal([]byte(result()), &res); err != nil {
+				t.Fatalf("no tool result: %v", err)
+			}
+			if res.ID != fmt.Sprintf("toolu_g%d", len(steps)-1) {
+				t.Fatalf("result of another step: %+v", res)
+			}
+			got := strings.TrimSpace(fmt.Sprint(res.Content))
+			switch want := r.Replace(c.want); {
+			case want == "" && !res.IsError:
+				t.Errorf("ran: %q", got)
+			case want != "" && (res.IsError || got != want):
+				t.Errorf("got %q (error %v), want %q", got, res.IsError, want)
 			}
 		})
 	}

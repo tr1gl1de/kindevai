@@ -36,8 +36,9 @@ import (
 // pager, textconv, diff or gpg program) and configuration on the command line, which beats every file, turns off what
 // would still run a program (diff.external and textconv drivers cannot be switched off this way; they would have to
 // come from the platform's own repository config, which names none). The attempt's commit identity comes in
-// GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global user.name. The bypass runs in the strict
-// sandbox and keeps git's own configuration.
+// GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global user.name. A third layer pins the
+// agent's git to the worktree's administrative directory (gitpin.go, KIN-488). The bypass runs in the strict sandbox
+// and keeps git's own configuration.
 
 // safeGitConfig are the GIT_CONFIG_KEY_n=VALUE_n pairs of safeGitEnv.
 var safeGitConfig = [][2]string{

@@ -129,7 +129,11 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 		env = append(env, ClaudeMemoryEnv)
 	}
 	if a.Dialect.Name() == domain.AgentClaude && p != domain.PermissionsBypass { // KIN-476: git runs no configured program
-		env = append(env, safeGitEnv()...)
+		if req.GitDir != "" { // the pinned git isolates the agent's own git (KIN-494, gitreadonly.go)
+			env = append(env, safeGitEnv()...)
+		} else {
+			env = append(env, isolatedGitEnv()...)
+		}
 	}
 	operatorCodex := codexHomeOf(home, env)
 	if req.CodexHome != "" && a.Dialect.Name() == domain.AgentCodex {

@@ -190,6 +190,8 @@ test("an agent reads the project's other repositories and can do nothing else wi
   expect(attack.tokens, "files and variables that hold a token").toEqual([]);
 
   // GitHub saw the same: the neighbours were read with tokens that cannot write, and nothing of them or the other project moved.
+  // The wrapper's git is a tool's git, not the agent's own read-only git (KIN-494): it keeps its transport, so GitHub itself
+  // refuses the push and the fetch for want of a token.
   const others = github.gitUses.filter((u) => u.repository !== WEB);
   expect(new Set(others.map((u) => u.repository))).toEqual(new Set([API, LIB]));
   expect(new Set(others.map((u) => `${u.service} ${u.contents}`))).toEqual(new Set(["fetch read"]));

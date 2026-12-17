@@ -23,15 +23,17 @@ import (
 // Exporting GIT_DIR and GIT_WORK_TREE to the CLI instead would reach every program it runs: a test suite's git in a
 // temporary repository would read and commit to the attempt's repository (git init re-initialises GIT_DIR), and git
 // run from a copy of another repository (ReadDirs) would answer with the attempt's repository as if run at its top.
-// Claude's own git (its status at the start) goes through the same PATH.
+// Claude's own git (its status at the start) goes through the same PATH. Its read-only subcommands (agentGitSubcommands)
+// also get isolatedGitEnv here — no system or global configuration, no transport — wherever they run, while a tool's
+// clone, ls-remote or fetch (a git dependency of npm ci) keeps the environment it was given (KIN-494).
 
 // GitPinDir is the directory of the pinned git in the attempt's state directory.
 const GitPinDir = "git-pin"
 
-// gitPinScript is the pinned git; its %[n]s are single-quoted shell words: 1 the real git found on the runner's PATH, 2
-// the worktree with its symlinks resolved (pwd -P gives the same form), 3 the administrative directory, 4 the script's
-// own directory. Where 1 is not visible (the strict sandbox shows only system directories) it runs the next git on the
-// PATH, never itself.
+// gitPinScript is the pinned git; its %[n]s 1-4 are single-quoted shell words: 1 the real git found on the runner's
+// PATH, 2 the worktree with its symlinks resolved (pwd -P gives the same form), 3 the administrative directory, 4 the
+// script's own directory; 5 is the case pattern of agentGitSubcommands, 6 isolatedGitEnv as NAME='value' words. Where
+// 1 is not visible (the strict sandbox shows only system directories) it runs the next git on the PATH, never itself.
 const gitPinScript = `#!/bin/sh
 # The agent's git (kindevai runner, KIN-488): the attempt's worktree reads its repository from the mirror's
 # administrative directory, never through its .git file.
@@ -48,6 +50,20 @@ if [ ! -f "$g" ] || [ ! -x "$g" ]; then # not visible where the CLI runs (the sa
 	set +f
 	if [ -z "$g" ]; then echo "git: not found" >&2; exit 127; fi
 fi
+sub=
+skip=
+for a in "$@"; do # the subcommand, after the global options and their values
+	if [ -n "$skip" ]; then skip=; continue; fi
+	case $a in
+	-c | -C | --git-dir | --work-tree | --namespace | --super-prefix | --config-env | --attr-source) skip=1 ;;
+	-*) ;;
+	*) sub=$a; break ;;
+	esac
+done
+case $sub in
+%[5]s) # the read-only git of safe mode: isolated wherever it runs (KIN-494, gitreadonly.go)
+	export %[6]s ;;
+esac
 if [ -n "${GIT_DIR+x}${GIT_WORK_TREE+x}" ]; then exec "$g" "$@"; fi
 skip=
 for a in "$@"; do
@@ -99,7 +115,13 @@ func pinGit(dir, workdir, gitDir string, env []string) ([]string, error) {
 	if err := os.Mkdir(bin, 0o700); err != nil {
 		return nil, fmt.Errorf("creating the pinned git: %w", err)
 	}
-	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir), shellQuote(bin))
+	isolated := make([]string, 0, len(isolatedGitEnv()))
+	for _, kv := range isolatedGitEnv() {
+		k, v, _ := strings.Cut(kv, "=")
+		isolated = append(isolated, k+"="+shellQuote(v))
+	}
+	script := fmt.Sprintf(gitPinScript, shellQuote(real), shellQuote(wt), shellQuote(gitDir), shellQuote(bin),
+		strings.Join(agentGitSubcommands, " | "), strings.Join(isolated, " "))
 	if err := writeFileAtomic(filepath.Join(bin, "git"), []byte(script), 0o700); err != nil {
 		return nil, fmt.Errorf("writing the pinned git: %w", err)
 	}

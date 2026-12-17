@@ -31,16 +31,21 @@ import (
 // The worktree's git config and hooks are the platform's (the admin directory lives in the mirror, outside every
 // directory Claude may edit), so a diff or textconv driver named by the repository's .gitattributes has no command.
 // Claude Code refuses to write .git, a HEAD or anything under a .git directory itself (protected paths), so the agent
-// cannot point the worktree at a git directory of its own either. Outside the bypass the CLI's environment adds
-// safeGitEnv as a second layer: git reads no system or global configuration (the operator's ~/.gitconfig could name a
-// pager, textconv, diff or gpg program) and configuration on the command line, which beats every file, turns off what
-// would still run a program (diff.external and textconv drivers cannot be switched off this way; they would have to
-// come from the platform's own repository config, which names none). The attempt's commit identity comes in
-// GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global user.name. A third layer pins the
-// agent's git to the worktree's administrative directory (gitpin.go, KIN-488). The bypass runs in the strict sandbox
-// and keeps git's own configuration.
+// cannot point the worktree at a git directory of its own either. Outside the bypass two more layers follow:
+//   - safeGitEnv, in the environment of the CLI and every program it runs: configuration on the command line, which
+//     beats every file, turns off what would still run a program (fsmonitor, hooks, pager, gpg; diff.external and
+//     textconv drivers cannot be switched off this way; they would have to come from the platform's own repository
+//     config, which names none);
+//   - the isolation of the agent's own git, for the read-only subcommands safe mode allows (agentGitSubcommands): no
+//     system or global configuration (the operator's ~/.gitconfig could name a pager, textconv, diff or gpg program)
+//     and no transport (protocol.allow=never, no ssh; a lazy fetch of a partial clone included). The pinned git adds
+//     it (gitpin.go, KIN-488), so a tool the operator allows (npm ci, go mod download, cargo with the git CLI) still
+//     fetches its git dependencies with the operator's credential helpers and URL rewrites (KIN-494); without a pinned
+//     git (no worktree of git's) isolatedGitEnv puts it in the whole environment instead.
+// The attempt's commit identity comes in GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global
+// user.name. The bypass runs in the strict sandbox and keeps git's own configuration.
 
-// safeGitConfig are the GIT_CONFIG_KEY_n=VALUE_n pairs of safeGitEnv.
+// safeGitConfig are the GIT_CONFIG_KEY_n=VALUE_n pairs of safeGitEnv: nothing a tool's git needs.
 var safeGitConfig = [][2]string{
 	{"core.fsmonitor", "false"},
 	{"core.hooksPath", "/dev/null"},
@@ -49,16 +54,34 @@ var safeGitConfig = [][2]string{
 	{"gpg.program", "false"},
 	{"gpg.ssh.program", "false"},
 	{"gpg.x509.program", "false"},
+}
+
+// agentGitConfig are the pairs the agent's own read-only git gets on top of safeGitConfig: no transport.
+var agentGitConfig = [][2]string{
 	{"core.sshCommand", "false"},
 	{"protocol.allow", "never"},
 }
 
-// safeGitEnv is the git environment of a Claude run outside the bypass (it comes after the operator's variables, so it
-// wins).
+// agentGitSubcommands are the subcommands of safeGitAllow, the ones the pinned git isolates.
+var agentGitSubcommands = []string{"log", "show", "diff", "status", "rev-parse", "branch"}
+
+// safeGitEnv is the git environment of every program of a Claude run outside the bypass (it comes after the
+// operator's variables, so it wins).
 func safeGitEnv() []string {
-	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_ATTR_NOSYSTEM=1",
-		"GIT_CONFIG_COUNT=" + strconv.Itoa(len(safeGitConfig))}
-	for i, kv := range safeGitConfig {
+	return append([]string{"GIT_ATTR_NOSYSTEM=1"}, gitConfigEnv(safeGitConfig)...)
+}
+
+// isolatedGitEnv is the git environment of the agent's own read-only git: safeGitEnv, no system or global
+// configuration and no transport.
+func isolatedGitEnv() []string {
+	return append([]string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_ATTR_NOSYSTEM=1"},
+		gitConfigEnv(append(append([][2]string{}, safeGitConfig...), agentGitConfig...))...)
+}
+
+// gitConfigEnv is pairs as GIT_CONFIG_COUNT and GIT_CONFIG_KEY_n/VALUE_n.
+func gitConfigEnv(pairs [][2]string) []string {
+	env := []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(len(pairs))}
+	for i, kv := range pairs {
 		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
 	}
 	return env

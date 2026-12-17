@@ -67,6 +67,16 @@ func TestServedTrackerActionsAreStoredAndEnqueued(t *testing.T) {
 	if r := byIssue["OTHER-1"]; r.Status != integrations.TrackerRejected || r.Reason != "other_project" {
 		t.Fatalf("OTHER-1 = %+v", r)
 	}
+	// KIN-487: the stored actions are read back as outcomes (oldest first) for the task page and the next prompt.
+	outs, err := wf.TrackerOutcomes(ctx, "T1")
+	if err != nil || len(outs) != 2 {
+		t.Fatalf("outcomes = %+v, %v", outs, err)
+	}
+	for _, o := range outs {
+		if o.Issue == "OTHER-1" && (o.Status != "rejected" || o.Reason != "other_project" || o.Repository != "acme/app" || o.StepID != "S1") {
+			t.Fatalf("outcome %+v", o)
+		}
+	}
 	var queued, audited int
 	if err := inst.DB.QueryRowContext(ctx, "SELECT count(*) FROM outbox_events WHERE topic = ?",
 		integrationsapp.TopicTrackerAction).Scan(&queued); err != nil || queued != 1 {

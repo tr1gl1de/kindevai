@@ -1,0 +1,48 @@
+/* Tracker actions of a task (KIN-487): a ruled ledger, not a stack of cards; a refused action carries the danger rule. Tokens only. */
+.tracker-list {
+  display: flex;
+  flex-direction: column;
+}
+.tracker-row {
+  padding: var(--space-12) 0 var(--space-12) var(--space-12);
+  border-top: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  min-width: 0;
+}
+.tracker-row:first-child {
+  border-top: 0;
+}
+.tracker-rejected {
+  border-left-color: var(--danger);
+}
+.tracker-pending {
+  border-left-color: var(--warn-border);
+}
+.tracker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-8);
+}
+.tracker-what {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.tracker-issue {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  margin-left: var(--space-8);
+}
+.tracker-reason {
+  margin: var(--space-4) 0 0;
+}
+.tracker-text {
+  margin: var(--space-8) 0 0;
+  padding-left: var(--space-12);
+  border-left: 1px solid var(--border-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tracker-meta {
+  margin: var(--space-4) 0 0;
+}

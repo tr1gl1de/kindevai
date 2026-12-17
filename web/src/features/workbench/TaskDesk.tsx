@@ -4,6 +4,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useTelegramLaunch } from "../telegram/TelegramContext";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { MergeTogether } from "../tasks/MergeTogether";
 import { taskCIHash } from "../tasks/PullRequestsSection";
@@ -156,6 +157,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
                   </ChunkErrorBoundary>
                 </Folded>
                 {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
+                <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
                 <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
               </div>
             ),

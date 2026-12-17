@@ -272,7 +272,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
                 <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
-                <ul className="card-list">
+                <ul className="card-list card-rows">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />
                   ))}

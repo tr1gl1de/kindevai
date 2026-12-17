@@ -139,81 +139,34 @@ func (cp *controlPlane) scopeRequest(t *testing.T, taskID string) approvalsapp.L
 	return approvalsapp.ListItem{}
 }
 
-// The interim report stops the running step: the step is WAITING(approval), the runner's process is stopped
-// (its later events are stale), the Approval Center lists a scope_exceeded request with the files beyond the
-// scope and the audit log records it. Approving it makes the step READY; the next attempt runs on the same branch
-// (outside.txt is now approved) and the task succeeds.
-func TestChangesBeyondTheScopeStopTheRunningStep(t *testing.T) {
+// KIN-514: files beyond the plan's scope never stop a step: the attempt goes on and succeeds, the files stay on the
+// branch for the review. The final merge gate (and the independent review) is where the Owner looks at them.
+func TestChangesBeyondTheScopeDoNotStopTheRunningStep(t *testing.T) {
 	t.Parallel()
 	e2eSlot(t)
 	cp, r := scopeEnv(t, 50*time.Millisecond)
 	task := cp.mockTask(t, "p1", "scope")
-	d := cp.waitTask(t, task, heldForApproval)
+	d := cp.waitTask(t, task, stepRunning)
+	release(t, attemptDir(r, d))
+	d = cp.waitTask(t, task, succeeded)
 	st := d.Execution.Steps[0]
-	if len(st.Attempts) != 1 || st.Attempts[0].State != workflow.AttemptCancelled {
+	if len(st.Attempts) != 1 || st.Attempts[0].State != workflow.AttemptSucceeded {
 		t.Fatalf("attempts %+v", st.Attempts)
 	}
-	req := cp.scopeRequest(t, task)
-	if !slices.Equal(req.Paths, []string{"outside.txt"}) || req.StepKey != "out-of-scope" {
-		t.Fatalf("approval %+v", req.Approval)
-	}
-	// The process was stopped without being released: its end reaches the Control Plane as a stale report.
-	waitFor(t, "the first attempt's end", func() (bool, string) {
-		var n int
-		_ = cp.inst.DB.QueryRowContext(t.Context(), `SELECT count(*) FROM runner_attempt_events WHERE step_id = ? AND
-			fence = 1 AND kind IN ('execution.completed', 'execution.failed') AND outcome = 'rejected'`, st.ID).Scan(&n)
-		return n == 1, ""
-	})
-	var details string
-	if err := cp.inst.DB.QueryRowContext(t.Context(), `SELECT details FROM audit_events WHERE kind = ? AND subject = ?`,
-		approvalsapp.KindRequested, "approval:"+req.ID).Scan(&details); err != nil ||
-		!strings.Contains(details, `"reason":"scope_exceeded"`) || !strings.Contains(details, `"paths":"outside.txt"`) {
-		t.Fatalf("audit %s %v", details, err)
-	}
-
-	if _, err := cp.approvals.Decide(t.Context(), ownerP, req.ID, approvalsapp.DecideInput{Approve: true,
-		Revision: req.Revision, PlanHash: req.PlanHash}); err != nil {
+	items, err := cp.approvals.List(t.Context(), ownerP, approvalsapp.ListQuery{TaskID: task})
+	if err != nil {
 		t.Fatal(err)
 	}
-	d = cp.waitTask(t, task, succeeded)
-	if a := d.Execution.Steps[0].Attempts; len(a) != 2 || a[1].State != workflow.AttemptSucceeded {
-		t.Fatalf("attempts %+v", a)
+	for _, it := range items {
+		if it.Reason == approvals.ReasonScopeExceeded {
+			t.Fatalf("asked about the files beyond the scope: %+v", it.Approval)
+		}
 	}
 	branch := scopeGit(t, filepath.Join(r.dir, "repos", "acme", "app.git"), "ls-tree", "--name-only", "-r",
 		"refs/heads/feature/"+task+"--"+st.ID)
 	if !strings.Contains(branch, "outside.txt") || !strings.Contains(branch, "demo/scope.txt") {
 		t.Fatalf("branch files:\n%s", branch)
 	}
-}
-
-// Without interim reports the report at the end of the step stops it just the same; rejecting the extension
-// cancels the task.
-func TestChangesBeyondTheScopeAtTheEndOfTheStep(t *testing.T) {
-	t.Parallel()
-	e2eSlot(t)
-	cp, r := scopeEnv(t, 0)
-	task := cp.mockTask(t, "p1", "scope")
-	cp.waitTask(t, task, stepRunning)
-	waitFor(t, "the agent's files", func() (bool, string) {
-		m, _ := filepath.Glob(filepath.Join(r.dir, "workspaces", "acme", "app", "*", "outside.txt"))
-		return len(m) == 1, ""
-	})
-	time.Sleep(200 * time.Millisecond) // the step keeps running: nothing is reported before its end
-	d := cp.detail(t, task)
-	if !stepRunning(d) {
-		t.Fatalf("step stopped before its end: %s", describe(d))
-	}
-	release(t, attemptDir(r, d))
-	cp.waitTask(t, task, heldForApproval)
-	req := cp.scopeRequest(t, task)
-	if !slices.Equal(req.Paths, []string{"outside.txt"}) {
-		t.Fatalf("approval %+v", req.Approval)
-	}
-	if _, err := cp.approvals.Decide(t.Context(), ownerP, req.ID, approvalsapp.DecideInput{Approve: false,
-		Revision: req.Revision, PlanHash: req.PlanHash, Comment: "no"}); err != nil {
-		t.Fatal(err)
-	}
-	cp.waitTask(t, task, func(d workflowapp.TaskDetail) bool { return d.Task.State == workflow.TaskCancelled })
 }
 
 // noFinalReport is a runner's workspaces that save and remove the worktree at the end of an attempt but report

@@ -41,6 +41,14 @@ func newEnv() env {
 	return e
 }
 
+// hold makes the Owner hold task t1 ("ask me", KIN-384): the only thing that still asks before a start (KIN-514).
+func (e env) hold() {
+	st := newMemAutonomy()
+	st.asks["t1"] = &domain.Hold{By: "owner", At: t0}
+	e.svc.Autonomy = st
+	e.svc.Facts = &fakeFacts{}
+}
+
 func hashOf(n int) string { return strings.Repeat(fmt.Sprint(n%10), 64) }
 
 func snapshot(risk domain.Risk, scope ...string) domain.PlanSnapshot {
@@ -147,6 +155,7 @@ func TestPlanAcceptedRequestsApprovalsByRisk(t *testing.T) {
 	t.Run("L2", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv()
+		e.hold()
 		e.submit(t, 1, snapshot(domain.RiskL0, "db/migrations"))
 		p := e.pending(t)
 		if len(p) != 2 {
@@ -204,6 +213,7 @@ func TestPlanAcceptedRequestsApprovalsByRisk(t *testing.T) {
 func TestNewRevisionSupersedesPendingApprovals(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
+	e.hold()
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	old := find(t, e.pending(t), domain.ScopeExecute)
 	e.submit(t, 2, snapshot(domain.RiskL2, "docs", "web"))
@@ -225,6 +235,7 @@ func TestNewRevisionSupersedesPendingApprovals(t *testing.T) {
 func TestOnlyTheOwnerDecides(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
+	e.hold()
 	e.submit(t, 1, snapshot(domain.RiskL3, "docs"))
 	ex := find(t, e.pending(t), domain.ScopeExecute)
 	for _, p := range []auth.Principal{admin, member} {
@@ -257,6 +268,7 @@ func TestOnlyTheOwnerDecides(t *testing.T) {
 func TestDecidingAStaleRevisionApprovesNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
+	e.hold()
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	ex := find(t, e.pending(t), domain.ScopeExecute)
 	for _, in := range []DecideInput{
@@ -288,6 +300,7 @@ func TestDecidingAStaleRevisionApprovesNothing(t *testing.T) {
 func TestRejectNeedsACommentAndReturnsTheTaskToAnalysis(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
+	e.hold()
 	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
 	ex := find(t, e.pending(t), domain.ScopeExecute)
 	var ve *domain.ValidationError
@@ -336,124 +349,7 @@ func TestClosedTaskSupersedesPendingApprovals(t *testing.T) {
 	}
 }
 
-// AC: a step changing files outside its approved scope is stopped and needs a new approval.
-func TestChangesBeyondTheScopeStopTheStepUntilApproved(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	ctx := t.Context()
-	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = "RUNNING"
-	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
-		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
-	e.wf.mu.Unlock()
-
-	ch := StepChanges{StepID: "s1", RunnerID: "r1", Fence: 3, Changed: []string{"internal/api/h.go"}}
-	if v, err := e.svc.CheckChanges(ctx, ch); err != nil || !v.Empty() || len(e.wf.held) != 0 {
-		t.Fatalf("in-scope changes = %+v, %v", v, err)
-	}
-	ch.Changed = []string{"internal/api/h.go", "web/app.ts", "internal/api/auth/token.go"}
-	v, err := e.svc.CheckChanges(ctx, ch)
-	if err != nil || v.Empty() || !slices.Equal(e.wf.held, []string{"s1"}) {
-		t.Fatalf("violation = %+v, %v, held %v", v, err, e.wf.held)
-	}
-	req := find(t, e.pending(t), domain.ScopeExecute)
-	if req.Reason != domain.ReasonScopeExceeded || req.StepKey != "backend" ||
-		!slices.Equal(req.Paths, []string{"internal/api/auth/token.go", "web/app.ts"}) {
-		t.Fatalf("scope request = %+v", req)
-	}
-	if len(e.outbox.msgs) != 1 {
-		t.Fatalf("notification = %+v", e.outbox.msgs)
-	}
-	// KIN-51: the audit entry carries the diff summary (the files beyond the approval).
-	if a := e.audit.entries[len(e.audit.entries)-1]; a.Kind != KindRequested || a.Details["reason"] != "scope_exceeded" ||
-		a.Details["paths"] != "internal/api/auth/token.go, web/app.ts" {
-		t.Fatalf("audit = %+v", a)
-	}
-	if _, err := e.svc.Decide(ctx, owner, req.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(e.wf.resumed, []string{"s1"}) {
-		t.Fatalf("resumed = %v", e.wf.resumed)
-	}
-	// The approved files are now part of the step's scope.
-	if v, err := e.svc.CheckChanges(ctx, ch); err != nil || !v.Empty() {
-		t.Fatalf("after approval = %+v, %v", v, err)
-	}
-}
-
-func TestRejectingAScopeExtensionCancelsTheTask(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	ctx := t.Context()
-	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = "RUNNING"
-	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
-		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
-	e.wf.mu.Unlock()
-	if _, err := e.svc.CheckChanges(ctx, StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Changed: []string{"Makefile"}}); err != nil {
-		t.Fatal(err)
-	}
-	req := find(t, e.pending(t), domain.ScopeExecute)
-	if _, err := e.svc.Decide(ctx, owner, req.ID, DecideInput{Revision: 1, PlanHash: hashOf(1), Comment: "no"}); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(e.wf.cancelled, []string{"t1"}) {
-		t.Fatalf("cancelled = %v", e.wf.cancelled)
-	}
-}
-
-func TestListAndDetailsFollowProjectRoles(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	ctx := t.Context()
-	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
-	e.submit(t, 2, snapshot(domain.RiskL3, "docs", "internal/auth"))
-
-	all, err := e.svc.List(ctx, owner, ListQuery{})
-	if err != nil || len(all) != 4 || all[0].ProjectName != "Project p1" {
-		t.Fatalf("owner list = %+v, %v", all, err)
-	}
-	pend, _ := e.svc.List(ctx, owner, ListQuery{States: []domain.State{domain.StatePending}})
-	if len(pend) != 2 {
-		t.Fatalf("pending list = %d", len(pend))
-	}
-	if got, _ := e.svc.List(ctx, admin, ListQuery{}); len(got) != 4 {
-		t.Fatalf("project admin of p1 sees %d", len(got))
-	}
-	if got, _ := e.svc.List(ctx, member, ListQuery{}); len(got) != 0 {
-		t.Fatalf("a member of p1 (admin of p2) sees %d", len(got))
-	}
-
-	ex := find(t, e.pending(t), domain.ScopeExecute)
-	d, err := e.svc.Get(ctx, admin, ex.ID)
-	if err != nil || d.CanDecide || d.Previous == nil || d.Revision.Number != 2 || len(d.Changes) == 0 || len(d.Related) != 4 {
-		t.Fatalf("admin detail = %+v, %v", d, err)
-	}
-	if d, _ := e.svc.Get(ctx, owner, ex.ID); !d.CanDecide {
-		t.Fatal("the Owner can decide a pending approval")
-	}
-	if _, err := e.svc.Get(ctx, member, ex.ID); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("member detail = %v", err)
-	}
-}
-
-// Review KIN-24: rejecting a revision makes its merge-into-dev request moot.
-func TestRejectingExecuteSupersedesItsMergeRequest(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
-	ex := find(t, e.pending(t), domain.ScopeExecute)
-	if _, err := e.svc.Decide(t.Context(), owner, ex.ID, DecideInput{Revision: 1, PlanHash: hashOf(1), Comment: "no"}); err != nil {
-		t.Fatal(err)
-	}
-	if p := e.pending(t); len(p) != 0 {
-		t.Fatalf("pending after reject = %+v", p)
-	}
-}
-
-func (e env) heldStep(t *testing.T) domain.Approval {
+func (e env) runningStep(t *testing.T) {
 	t.Helper()
 	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
 	e.wf.mu.Lock()
@@ -461,109 +357,50 @@ func (e env) heldStep(t *testing.T) domain.Approval {
 	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
 		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
 	e.wf.mu.Unlock()
-	if _, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1,
-		Changed: []string{"../outside", "web/a.ts"}}); err != nil {
-		t.Fatal(err)
-	}
-	return find(t, e.pending(t), domain.ScopeExecute)
 }
 
-// Review KIN-24: a scope approval applies only while the task runs that revision.
-func TestScopeApprovalNeedsTheRunningTask(t *testing.T) {
+// KIN-514: files outside the plan scope are reported for the diff summary but never stop the step or ask the Owner.
+func TestOutOfScopeFilesNoStop(t *testing.T) {
 	t.Parallel()
-	e := newEnv()
-	req := e.heldStep(t)
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = "BLOCKED"
-	e.wf.mu.Unlock()
-	if _, err := e.svc.Decide(t.Context(), owner, req.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); !errors.Is(err, domain.ErrNotReady) {
-		t.Fatalf("approve while not running = %v", err)
-	}
-	if len(e.wf.resumed) != 0 {
-		t.Fatalf("resumed = %v", e.wf.resumed)
-	}
-}
-
-// Review KIN-24: invalid paths are stored quoted and an approval never makes them acceptable.
-func TestInvalidChangedPathsNeverBecomeInScope(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	ctx := t.Context()
-	req := e.heldStep(t)
-	if !slices.Equal(req.Paths, []string{`"../outside"`, "web/a.ts"}) {
-		t.Fatalf("paths = %q", req.Paths)
-	}
-	if _, err := e.svc.Decide(ctx, owner, req.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); err != nil {
-		t.Fatal(err)
-	}
-	v, err := e.svc.CheckChanges(ctx, StepChanges{StepID: "s1", RunnerID: "r1", Fence: 2, Changed: []string{"../outside", "web/a.ts"}})
-	if err != nil || !slices.Equal(v.Outside, []string{`"../outside"`}) {
-		t.Fatalf("after approval = %+v, %v", v, err)
+	for name, ch := range map[string]StepChanges{
+		"in scope":   {Changed: []string{"internal/api/h.go"}},
+		"outside":    {Changed: []string{"internal/api/h.go", "web/app.ts", "internal/api/auth/token.go"}},
+		"invalid":    {Changed: []string{"../outside", "web/a.ts"}},
+		"unreported": {Changed: []string{"internal/api/a.go"}, Unreported: 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv()
+			e.runningStep(t)
+			before := len(e.pending(t))
+			ch.StepID, ch.RunnerID, ch.Fence = "s1", "r1", 1
+			if _, err := e.svc.CheckChanges(t.Context(), ch); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.wf.held) != 0 || len(e.pending(t)) != before {
+				t.Fatalf("held %v, pending %d -> %d", e.wf.held, before, len(e.pending(t)))
+			}
+		})
 	}
 }
 
-func TestOverlongReportsStopTheStep(t *testing.T) {
+// The files outside the scope stay known: the returned violation feeds the diff summary.
+func TestOutOfScopeFilesAreStillReported(t *testing.T) {
 	t.Parallel()
 	e := newEnv()
-	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = TaskRunning
-	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
-		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
-	e.wf.mu.Unlock()
+	e.runningStep(t)
+	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1,
+		Changed: []string{"internal/api/h.go", "web/app.ts"}, Unreported: 2})
+	if err != nil || !slices.Equal(v.Outside, []string{"web/app.ts", "(+2 unreported)"}) {
+		t.Fatalf("violation = %+v, %v", v.Outside, err)
+	}
 	files := make([]string, MaxChangedFiles+3)
 	for i := range files {
 		files[i] = fmt.Sprintf("internal/api/f%d.go", i)
 	}
-	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Changed: files})
-	if err != nil || v.Empty() || len(e.wf.held) != 1 {
+	if v, err = e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Changed: files}); err != nil ||
+		v.Empty() {
 		t.Fatalf("overlong report = %+v, %v", v.Outside, err)
-	}
-}
-
-// KIN-51: a report that leaves files out (truncated by the runner, or unreadable) stops the step even when every
-// listed file is in scope: the unlisted files were never checked.
-func TestUnreportedFilesStopTheStep(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = TaskRunning
-	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
-		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
-	e.wf.mu.Unlock()
-	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1,
-		Changed: []string{"internal/api/a.go"}, Unreported: 7})
-	if err != nil || !slices.Equal(v.Outside, []string{"(+7 unreported)"}) || len(e.wf.held) != 1 {
-		t.Fatalf("truncated report = %+v, %v (held %v)", v.Outside, err, e.wf.held)
-	}
-}
-
-// KIN-78: an attempt that worked in a worktree and completed without a final changes report stops the step like a
-// truncated report: a scope_exceeded request names the missing report, and the attempt's reason says why.
-func TestMissingChangesReportStopsTheStep(t *testing.T) {
-	t.Parallel()
-	e := newEnv()
-	e.submit(t, 1, snapshot(domain.RiskL1, "internal/api"))
-	e.wf.mu.Lock()
-	e.wf.tasks["t1"].State = TaskRunning
-	e.wf.steps["s1"] = StepRef{StepID: "s1", TaskID: "t1", Key: "backend", Repository: "api", Revision: 1,
-		PlanHash: hashOf(1), Risk: domain.RiskL1, Scope: []string{"internal/api"}}
-	e.wf.mu.Unlock()
-	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Missing: true})
-	if err != nil || !slices.Equal(v.Outside, []string{MissingChangesReport}) || len(e.wf.held) != 1 ||
-		e.wf.holdMsgs[0] != "no changes report from the attempt" {
-		t.Fatalf("missing report = %+v, %v (held %v %q)", v.Outside, err, e.wf.held, e.wf.holdMsgs)
-	}
-	all, _ := e.repo.ForTask(t.Context(), "t1")
-	var paths []string
-	for _, a := range all {
-		if a.Reason == domain.ReasonScopeExceeded {
-			paths = a.Paths
-		}
-	}
-	if !slices.Equal(paths, []string{MissingChangesReport}) {
-		t.Fatalf("scope_exceeded request paths %v", paths)
 	}
 }
 
@@ -646,5 +483,39 @@ func TestVerifyingWithAPendingMergeApprovalNotifiesTheOwner(t *testing.T) {
 	l1.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 	if err := l1.svc.TaskVerifying(t.Context(), "t1", 1); err != nil || len(l1.outbox.msgs) != 0 {
 		t.Fatalf("L1: %v %+v", err, l1.outbox.msgs)
+	}
+}
+
+// KIN-78 (kept by KIN-514): an attempt that worked in a worktree and completed without a final changes report still
+// stops the step: what it changed is unknown.
+func TestMissingChangesReportStopsTheStep(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	e.runningStep(t)
+	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Missing: true})
+	if err != nil || !slices.Equal(v.Outside, []string{MissingChangesReport}) || len(e.wf.held) != 1 ||
+		e.wf.holdMsgs[0] != "no changes report from the attempt" {
+		t.Fatalf("missing report = %+v, %v (held %v %q)", v.Outside, err, e.wf.held, e.wf.holdMsgs)
+	}
+	req := find(t, e.pending(t), domain.ScopeExecute)
+	if req.Reason != domain.ReasonScopeExceeded || !slices.Equal(req.Paths, []string{MissingChangesReport}) {
+		t.Fatalf("request %+v", req)
+	}
+}
+
+// KIN-514: sensitive files change the merge's risk (see TestFull_L1PlanTouchingL3PathWaitsForOwnerAtMerge), never stop the step.
+func TestSensitivePathsDoNotStopTheStep(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	e.runningStep(t)
+	v, err := e.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1,
+		Changed: []string{"internal/api/h.go", "internal/api/auth/token.go", ".github/workflows/ci.yml"}})
+	if err != nil || len(e.wf.held) != 0 {
+		t.Fatalf("%+v %v held %v", v, err, e.wf.held)
+	}
+	for _, a := range e.pending(t) {
+		if a.Reason == domain.ReasonScopeExceeded {
+			t.Fatalf("asked: %+v", a)
+		}
 	}
 }

@@ -96,12 +96,16 @@ func (r rules) allowedBy() domain.AutonomySetting {
 }
 
 // ownerStarts and ownerMerges report a step the Owner has to approve. A pause is not a question: it holds.
-func (r rules) ownerStarts(risk domain.Risk) bool {
-	return r.askMe || risk.RequiresApproval() && !r.setting.Start
+// KIN-514: a start is never asked about at any risk unless the Owner holds the task ("ask me"); the setting's Start
+// field is still stored and read, but it no longer decides.
+func (r rules) ownerStarts(domain.Risk) bool {
+	return r.askMe
 }
 
-func (r rules) ownerMerges() bool {
-	return r.askMe || !r.setting.Merge
+// ownerMerges: With review (Merge off) waits for the Owner at every risk; in Full the risk still gates it: a change at
+// L2 or higher by the project's risk policy waits for the Owner's review before it is merged into dev (KIN-514).
+func (r rules) ownerMerges(risk domain.Risk) bool {
+	return r.askMe || !r.setting.Merge || risk.RequiresApproval()
 }
 
 func (s *Service) rulesFor(ctx context.Context, projectID, taskID string, plan domain.PlanSnapshot) (rules, error) {
@@ -151,7 +155,9 @@ func (s *Service) currentPlan(ctx context.Context, taskID string) (PlanEvent, er
 
 // ownerAnswer is the Owner's decision on the plan revision and scope, or StatePending while it is asked; "" when the
 // Owner was not asked. A rejection outweighs an approval.
-func ownerAnswer(all []domain.Approval, ev PlanEvent, scope domain.Scope) domain.State {
+// fp is the fingerprint of the changes now (KIN-514): an approval bound to other changes is stale and answers
+// nothing; "" checks no binding.
+func ownerAnswer(all []domain.Approval, ev PlanEvent, scope domain.Scope, fp string) domain.State {
 	var out domain.State
 	for _, a := range all {
 		if a.Scope != scope || a.Reason != domain.ReasonPlan || a.Revision != ev.Revision || a.PlanHash != ev.PlanHash {
@@ -160,6 +166,8 @@ func ownerAnswer(all []domain.Approval, ev PlanEvent, scope domain.Scope) domain
 		switch {
 		case a.State == domain.StatePending:
 			return domain.StatePending
+		case a.State == domain.StateApproved && fp != "" && a.Reviewed != "" && a.Reviewed != fp:
+			continue
 		case a.ByOwner() && out != domain.StateRejected:
 			out = a.State
 		}
@@ -173,7 +181,7 @@ func (s *Service) PlanNeedsOwner(ctx context.Context, ev PlanEvent) (bool, error
 	if err != nil {
 		return false, fmt.Errorf("loading approvals: %w", err)
 	}
-	switch ownerAnswer(all, ev, domain.ScopeExecute) {
+	switch ownerAnswer(all, ev, domain.ScopeExecute, "") {
 	case domain.StateApproved:
 		return false, nil
 	case domain.StatePending, domain.StateRejected: // a rejected plan never runs because of a later setting
@@ -189,7 +197,7 @@ func (s *Service) RequestStart(ctx context.Context, ev PlanEvent) error {
 	if err != nil {
 		return fmt.Errorf("loading approvals: %w", err)
 	}
-	if ownerAnswer(all, ev, domain.ScopeExecute) == domain.StatePending {
+	if ownerAnswer(all, ev, domain.ScopeExecute, "") == domain.StatePending {
 		return nil
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeExecute, s.now(), true)
@@ -212,7 +220,7 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 	if err != nil {
 		return "", fmt.Errorf("loading approvals: %w", err)
 	}
-	answer := ownerAnswer(all, ev, domain.ScopeExecute)
+	answer := ownerAnswer(all, ev, domain.ScopeExecute, "")
 	if answer == domain.StateApproved {
 		return StartAllowed, nil
 	}
@@ -225,10 +233,12 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 		return StartNeedsApproval, s.RequestStart(ctx, ev)
 	case st.paused:
 		return StartPaused, nil
-	case !ev.Risk.RequiresApproval() && st.permit != nil:
+	case st.permit != nil:
 		return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.allowedBy())
-	case !ev.Risk.RequiresApproval():
-		return StartAllowed, nil // the risk policy starts L0/L1
+	case !ev.Risk.RequiresApproval() || !st.setting.Start:
+		// KIN-514: the Start switch no longer decides; it is credited only where the Owner switched it on, so a plain
+		// start leaves no misleading "allowed by the setting" record.
+		return StartAllowed, nil
 	}
 	return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.setting)
 }
@@ -262,10 +272,23 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 	if err != nil {
 		return MergeGrant{}, fmt.Errorf("loading approvals: %w", err)
 	}
-	switch ownerAnswer(all, ev, domain.ScopeIntegrateDev) {
+	ms, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return MergeGrant{}, err
+	}
+	risk := ms.Risk
+	// An approval is for the changes the Owner reviewed (KIN-514): after a new round it is stale and asks again.
+	switch ownerAnswer(all, ev, domain.ScopeIntegrateDev, ms.Fingerprint) {
 	case domain.StateApproved:
 		return MergeGrant{Basis: MergeByOwner}, nil
-	case domain.StatePending, domain.StateRejected:
+	case domain.StatePending:
+		for _, a := range all {
+			if err := s.refreshPending(ctx, a, ev); err != nil {
+				return MergeGrant{}, err
+			}
+		}
+		return MergeGrant{}, nil
+	case domain.StateRejected:
 		return MergeGrant{}, nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
@@ -273,13 +296,13 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 		return MergeGrant{}, err
 	}
 	switch {
-	case st.ownerMerges():
+	case st.ownerMerges(risk):
 		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 	case st.paused:
 		return MergeGrant{Paused: true}, nil
-	case ev.Risk.IntegrateDevAutoApproved() && st.permit != nil:
+	case risk.IntegrateDevAutoApproved() && st.permit != nil:
 		return MergeGrant{Basis: MergeByAutonomy, Setting: st.allowedBy()}, nil
-	case ev.Risk.IntegrateDevAutoApproved():
+	case risk.IntegrateDevAutoApproved():
 		return MergeGrant{Basis: MergeByRiskPolicy}, nil
 	}
 	return MergeGrant{Basis: MergeByAutonomy, Setting: st.setting}, nil

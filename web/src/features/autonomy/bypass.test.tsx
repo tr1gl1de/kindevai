@@ -6,7 +6,7 @@ import type { AutonomyRequest, AutonomySetting, Project, ProjectAutonomy } from 
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
-// KIN-479: full autonomy, the AI CLI's permission bypass inside the verified strict-egress sandbox.
+// KIN-479: full autonomy, the AI CLI's permission bypass with or without the optional sandbox.
 const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, preset: "ask", level: "review", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const base: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: null, inForce: ask }], pause: null,
@@ -49,8 +49,8 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     expect(within(form).queryByRole("list", { name: "What full autonomy means" })).not.toBeInTheDocument();
     await user.click(box);
     const means = within(form).getByRole("list", { name: "What full autonomy means" });
-    expect(means).toHaveTextContent(/strict network profile/);
-    expect(means).toHaveTextContent(/refused/);
+    expect(means).toHaveTextContent(/Without a sandbox/);
+    expect(means).toHaveTextContent(/optional and off by default/);
     expect(means).toHaveTextContent(/Reviewers, planners and chats still only read/);
     expect(within(form).getByRole("list", { name: "Without asking you the agent" })).toHaveTextContent(/without its permission prompts/);
     await expectAccessible(container.ownerDocument.body);
@@ -83,6 +83,35 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     await user.keyboard("{Enter}");
     await expectStatus(/Agent autonomy saved/);
     expect(puts.at(-1)?.acknowledged).toEqual(["cli_permission_bypass"]);
+  });
+
+  it("warns once, linked to the switch, only while it is on, without requiring a sandbox (KIN-523)", async () => {
+    setup({ ...base, exposures: [] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    const form = await screen.findByRole("dialog");
+    const box = within(form).getByRole("checkbox", { name: /Full autonomy/ });
+    expect(within(form).queryByText(/Warning:/)).not.toBeInTheDocument();
+    expect(box).not.toHaveAccessibleDescription(/permission prompts on the runner machine/);
+    await user.click(box);
+    const warn = within(form).getByText(/Warning:/).closest("p")!;
+    expect(warn).toHaveTextContent(/without permission prompts on the runner machine/);
+    expect(warn).toHaveTextContent(/sandbox or proxy/);
+    expect(box).toHaveAccessibleDescription(/permission prompts on the runner machine/);
+    expect(within(form).queryAllByRole("alert")).toHaveLength(0);
+    await user.click(box);
+    expect(within(form).queryByText(/Warning:/)).not.toBeInTheDocument();
+  });
+
+  it("shows the warning in Russian (KIN-523)", async () => {
+    setup({ ...base, exposures: [] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy", "ru");
+    await user.click(await screen.findByRole("button", { name: "Изменить" }));
+    const form = await screen.findByRole("dialog");
+    await user.click(within(form).getByRole("checkbox", { name: /Полная автономность/ }));
+    expect(within(form).getByText(/Внимание:/).closest("p")).toHaveTextContent(/песочницу или прокси/);
   });
 
   it("shows that it is on, and reads naturally in Russian", async () => {

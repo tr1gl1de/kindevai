@@ -98,7 +98,7 @@ func (r *Repository) SavePolicy(ctx context.Context, projectID string, p domain.
 
 const approvalCols = `id, project_id, task_id, task_title, plan_revision, plan_hash, scope, reason, step_key, step_id,
 	paths_json, risk, proposed_risk, findings_json, state, approver_id, approver, comment, requested_at, decided_at,
-	conflict_round, resolution_json`
+	conflict_round, resolution_json, reviewed_fp`
 
 // resolutionJSON is the stored form of domain.Resolution (KIN-389).
 type resolutionJSON struct {
@@ -156,10 +156,10 @@ func (r *Repository) Create(ctx context.Context, a domain.Approval) error {
 		return err
 	}
 	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO approvals(`+approvalCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		a.ID, a.ProjectID, a.TaskID, a.TaskTitle, a.Revision, a.PlanHash, a.Scope, reason, a.StepKey, a.StepID,
 		paths, a.Risk, a.ProposedRisk, findings, a.State, nullStr(a.ApproverID), a.Approver, a.Comment,
-		ts(a.RequestedAt), nullTS(a.DecidedAt), round, resolution)
+		ts(a.RequestedAt), nullTS(a.DecidedAt), round, resolution, a.Reviewed)
 	switch {
 	case db.IsUniqueViolation(err):
 		return app.ErrDuplicatePending
@@ -174,13 +174,26 @@ func (r *Repository) Create(ctx context.Context, a domain.Approval) error {
 // Save stores the decision of a pending approval; app.ErrConflict when it is no longer pending.
 func (r *Repository) Save(ctx context.Context, a domain.Approval) error {
 	res, err := r.conn(ctx).ExecContext(ctx, `UPDATE approvals SET state = ?, approver_id = ?, approver = ?,
-		comment = ?, decided_at = ? WHERE id = ? AND state = 'pending'`,
-		a.State, nullStr(a.ApproverID), a.Approver, a.Comment, nullTS(a.DecidedAt), a.ID)
+		comment = ?, decided_at = ?, reviewed_fp = ? WHERE id = ? AND state = 'pending'`,
+		a.State, nullStr(a.ApproverID), a.Approver, a.Comment, nullTS(a.DecidedAt), a.Reviewed, a.ID)
 	if err != nil {
 		return fmt.Errorf("saving approval: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return app.ErrConflict
+	}
+	return nil
+}
+
+// Refresh updates the risk and findings of a pending approval (KIN-514: a new round changed what is to be merged).
+func (r *Repository) Refresh(ctx context.Context, a domain.Approval) error {
+	_, findings, err := encode(a)
+	if err != nil {
+		return err
+	}
+	if _, err := r.conn(ctx).ExecContext(ctx, `UPDATE approvals SET risk = ?, findings_json = ?
+		WHERE id = ? AND state = 'pending'`, a.Risk, findings, a.ID); err != nil {
+		return fmt.Errorf("refreshing approval: %w", err)
 	}
 	return nil
 }
@@ -194,7 +207,7 @@ func scan(row scanner) (domain.Approval, error) {
 	var approverID, decided sql.NullString
 	err := row.Scan(&a.ID, &a.ProjectID, &a.TaskID, &a.TaskTitle, &a.Revision, &a.PlanHash, &a.Scope, &a.Reason,
 		&a.StepKey, &a.StepID, &paths, &a.Risk, &a.ProposedRisk, &findings, &a.State, &approverID, &a.Approver,
-		&a.Comment, &requested, &decided, &round, &resolution)
+		&a.Comment, &requested, &decided, &round, &resolution, &a.Reviewed)
 	if err != nil {
 		return a, err
 	}

@@ -550,24 +550,6 @@ func TestConflictE2EFoundAtTheMerge(t *testing.T) {
 	}
 }
 
-// Acceptance (KIN-389): a resolution that changes a file outside the step's approved scope is held by the scope check
-// and asks the Owner; nothing is pushed or merged meanwhile.
-func TestConflictE2EOutsideTheScopeAsksTheOwner(t *testing.T) {
-	t.Parallel()
-	e := newConflictE2E(t)
-	taskID := e.start(t, "Add the task's login rule OUTSIDE-SCOPE")
-	before := e.prOpened(t, taskID)
-	e.moved(t, e.devChanged(t))
-	e.cp.waitTask(t, taskID, heldForApproval)
-	req := e.cp.scopeRequest(t, taskID)
-	if len(req.Paths) != 1 || req.Paths[0] != "outside.txt" {
-		t.Fatalf("approval %+v", req)
-	}
-	if got := e.gh.sha(before.Branch); got != before.HeadSHA {
-		t.Fatalf("the branch moved to %s while the Owner is asked", got)
-	}
-}
-
 // Acceptance (KIN-389): an agent that cannot resolve the conflict is retried within the attempt budget, then stops and
 // asks a person in plain words with both options; the pull request and its branch stay as they were.
 func TestConflictE2EFailedResolutionAsksAPerson(t *testing.T) {

@@ -1009,8 +1009,8 @@ export interface AutonomySwitches {
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
   /**
-   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts; the runner grants it only inside
-   * the verified strict-egress sandbox. Absent (an older server): off.
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts, with or without a sandbox (the sandbox and
+   * the proxy are optional extras that still apply where enabled). Absent (an older server): off.
    */
   bypassPermissions?: boolean;
   /**

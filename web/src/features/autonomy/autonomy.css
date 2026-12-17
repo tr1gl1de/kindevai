@@ -91,3 +91,12 @@
   margin: 0;
   padding-left: var(--space-16);
 }
+.autonomy-bypass-warning {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-sm);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
+}

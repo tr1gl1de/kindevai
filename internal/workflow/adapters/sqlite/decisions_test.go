@@ -125,4 +125,10 @@ func TestTheTakenRecommendationIsStored(t *testing.T) {
 			t.Fatalf("%s: %+v %v", id, got, err)
 		}
 	}
+	if n, err := repo.StepAutoDecisions(ctx, ref.StepID); err != nil || n != 2 {
+		t.Fatalf("counted %d %v", n, err)
+	}
+	if n, err := repo.StepAutoDecisions(ctx, "other"); err != nil || n != 0 {
+		t.Fatalf("other step %d %v", n, err)
+	}
 }

@@ -354,12 +354,15 @@ func (s *Service) MayTakeRecommended(ctx context.Context, taskID string, reposit
 }
 
 // RecommendedTaken journals, in the workflow's transaction, the recommended option taken for the decision request
-// (action decision, its id as the head) with the setting that allowed it, and audits it.
-func (s *Service) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, by domain.AutonomySetting) error {
-	ev, err := s.currentPlan(ctx, taskID)
+// (action decision, its id as the head) with the setting that allowed it, and audits it. revision and risk are those
+// of the plan the request's run executes, as the workflow knows them (a newer revision may be current by then).
+func (s *Service) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int,
+	risk domain.Risk, by domain.AutonomySetting) error {
+	t, err := s.Workflow.Task(ctx, taskID)
 	if err != nil {
 		return err
 	}
+	ev := PlanEvent{TaskID: t.ID, ProjectID: t.ProjectID, Revision: revision, Risk: risk}
 	if err := s.Autonomy.AddAutoAction(ctx, domain.AutoActionRecord{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID,
 		Revision: ev.Revision, Action: domain.AutoDecision, Repository: repository, Head: decisionID, EnabledBy: by.By,
 		EnabledAt: by.At, At: s.now()}); err != nil {

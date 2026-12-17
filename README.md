@@ -799,7 +799,8 @@ ai-runner fingerprint                                    # compare with the runn
   agent's output can turn it on.
 - Decisions the agent asks for (KIN-482): the **Autonomy** dialog asks "When the agent asks you to decide" — **Wait for my
   answer** (default) or **Take the option the agent recommends** (`autoDecide`, project or repository, the strictest
-  decides). Waiting, the owners get a Telegram message with the agent's question (plain text, links defanged, at most 500
+  decides). Waiting, those who may answer (the Owners, the project's admins and the member who started the task while they may
+  start agents) get a Telegram message with the agent's question (plain text, links and mentions defanged, at most 500
   characters) and a button that opens the task. Taking applies only to a choice with a recommendation on an L0/L1 plan,
   at most 3 times in one step: a confirmation, an L2/L3 plan (whose answer needs a step-up), a question without a
   recommendation, a pause, "ask me" or a member's task the Owner decides always wait. A taken option is listed on the task

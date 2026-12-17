@@ -50,9 +50,10 @@ type TaskEvent struct {
 	Names        []string // artifacts: file names
 	Auto         []string // merged: what the platform did without asking (KIN-291: start, merge, merge_without_ci)
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
-	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients)
-	Summary      string   // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
-	Question     string   // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
+	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients); decision:
+	// besides the managers, the creator who may answer (KIN-482)
+	Summary  string // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
+	Question string // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
 }
 
 func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }

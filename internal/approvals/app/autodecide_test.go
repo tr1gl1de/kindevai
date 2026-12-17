@@ -96,19 +96,21 @@ func TestATakenRecommendationIsJournalledAndAudited(t *testing.T) {
 	if err != nil || by == nil {
 		t.Fatal(by, err)
 	}
-	if err := e.svc.RecommendedTaken(t.Context(), "t1", "api", "dec-1", "sqlite", *by); err != nil {
+	e.submit(t, 2, snapshot(domain.RiskL2, "docs")) // KIN-482 review: a newer revision is not the one the run executes
+	if err := e.svc.RecommendedTaken(t.Context(), "t1", "api", "dec-1", "sqlite", 1, domain.RiskL1, *by); err != nil {
 		t.Fatal(err)
 	}
 	v, err := e.svc.TaskAutonomy(t.Context(), owner, "t1")
 	if err != nil || len(v.Actions) != 1 {
 		t.Fatalf("%+v %v", v.Actions, err)
 	}
-	if a := v.Actions[0]; a.Action != domain.AutoDecision || a.Repository != "api" || a.Head != "dec-1" || a.EnabledBy != owner.Login {
+	if a := v.Actions[0]; a.Action != domain.AutoDecision || a.Repository != "api" || a.Head != "dec-1" || a.EnabledBy != owner.Login ||
+		a.Revision != 1 || a.ProjectID != "p1" {
 		t.Fatalf("journal %+v", a)
 	}
 	a := e.audit.entries[len(e.audit.entries)-1]
 	if a.Kind != KindAutonomyDecided || a.Details["decision"] != "dec-1" || a.Details["option"] != "sqlite" ||
-		a.Details["enabledBy"] != owner.Login || a.Subject != "task:t1" {
+		a.Details["enabledBy"] != owner.Login || a.Subject != "task:t1" || a.Details["planRevision"] != "1" || a.Details["risk"] != "L1" {
 		t.Fatalf("audit %+v", a)
 	}
 }

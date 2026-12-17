@@ -195,8 +195,10 @@ func (h Hooks) MayTakeRecommended(ctx context.Context, taskID string, repositori
 }
 
 // RecommendedTaken journals and audits the recommended option taken for a decision request (KIN-482).
-func (h Hooks) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, by wfapp.Allowance) error {
-	return h.Svc.RecommendedTaken(ctx, taskID, repository, decisionID, option, domain.AutonomySetting{By: by.By, At: by.At})
+func (h Hooks) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int, risk string,
+	by wfapp.Allowance) error {
+	return h.Svc.RecommendedTaken(ctx, taskID, repository, decisionID, option, revision, domain.Risk(risk),
+		domain.AutonomySetting{By: by.By, At: by.At})
 }
 
 // ReleasePROpened records the pull request into main/master.

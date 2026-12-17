@@ -87,6 +87,16 @@ func (r *Repository) OpenDecisions(ctx context.Context, limit int) ([]domain.Dec
 	return r.decisions(ctx, `WHERE state = 'open' ORDER BY expires_at, id LIMIT ?`, limit)
 }
 
+// StepAutoDecisions counts all the step's requests answered with the agent's recommendation (KIN-482).
+func (r *Repository) StepAutoDecisions(ctx context.Context, stepID string) (int, error) {
+	var n int
+	if err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COUNT(*) FROM decision_requests WHERE step_id = ? AND auto = 1`,
+		stepID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting the step's taken recommendations: %w", err)
+	}
+	return n, nil
+}
+
 func (r *Repository) decisions(ctx context.Context, where string, args ...any) ([]domain.Decision, error) {
 	rows, err := db.Conn(ctx, r.db).QueryContext(ctx, `SELECT `+decisionCols+` FROM decision_requests `+where, args...)
 	if err != nil {

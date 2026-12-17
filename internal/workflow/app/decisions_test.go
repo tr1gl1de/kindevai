@@ -82,6 +82,10 @@ func (m *memDecisions) StepDecisions(_ context.Context, stepID string, limit int
 	return out[max(0, len(out)-limit):], nil
 }
 
+func (m *memDecisions) StepAutoDecisions(_ context.Context, stepID string) (int, error) {
+	return len(m.list(func(d domain.Decision) bool { return d.StepID == stepID && d.Auto })), nil
+}
+
 func (m *memDecisions) OpenDecisions(_ context.Context, limit int) ([]domain.Decision, error) {
 	out := m.list(func(d domain.Decision) bool { return d.State == domain.DecisionOpen })
 	return out[:min(limit, len(out))], nil

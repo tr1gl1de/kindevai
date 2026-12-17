@@ -195,7 +195,7 @@ type allowAll struct{}
 func (allowAll) MayTakeRecommended(context.Context, string, []string) (*app.Allowance, error) {
 	return &app.Allowance{By: "owner"}, nil
 }
-func (allowAll) RecommendedTaken(context.Context, string, string, string, string, app.Allowance) error {
+func (allowAll) RecommendedTaken(context.Context, string, string, string, string, int, string, app.Allowance) error {
 	return nil
 }
 

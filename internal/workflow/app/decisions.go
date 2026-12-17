@@ -28,6 +28,8 @@ type DecisionRepository interface {
 	StepDecisions(ctx context.Context, stepID string, limit int) ([]domain.Decision, error)
 	// OpenDecisions returns at most limit open requests, the soonest to expire first.
 	OpenDecisions(ctx context.Context, limit int) ([]domain.Decision, error)
+	// StepAutoDecisions counts all the step's requests answered with the agent's recommendation (KIN-482).
+	StepAutoDecisions(ctx context.Context, stepID string) (int, error)
 }
 
 // Audit kinds of decision requests.
@@ -47,7 +49,8 @@ const (
 // RecommendedTaken journals the taken option for the task with that setting.
 type DecisionGate interface {
 	MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*Allowance, error)
-	RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, by Allowance) error
+	// revision and risk are those of the plan the request's run executes.
+	RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int, risk string, by Allowance) error
 }
 
 // MaxAutoDecisions bounds the recommendations taken in one step without the owner: an agent that keeps asking cannot
@@ -115,32 +118,43 @@ func (s *Service) decisionAsked(ctx context.Context, e *domain.Execution, stepID
 			"kind": string(req.Kind)}}); err != nil {
 		return err
 	}
-	taken, err := s.takeRecommended(ctx, e, t, &d, earlier, now)
+	taken, err := s.takeRecommended(ctx, e, t, &d, now)
 	if err != nil || taken {
 		return err
 	}
-	// KIN-482: the owner hears of it (Telegram, through the outbox); the question is the agent's untrusted text.
-	return s.notify(ctx, t, TaskEvent{Kind: EventDecision, Seq: d.ID, Question: d.Request.Question})
+	// KIN-482: who may answer hears of it (Telegram, through the outbox); the question is the agent's untrusted text.
+	answerers, err := s.decisionAnswerers(ctx, t)
+	if err != nil {
+		return err
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: EventDecision, Seq: d.ID, Question: d.Request.Question, Participants: answerers})
+}
+
+// decisionAnswerers names who may answer the task's decision besides the managers (whom the notifier always tells):
+// the member who created the task while they may start agents (mayWork); nobody else.
+func (s *Service) decisionAnswerers(ctx context.Context, t domain.Task) ([]string, error) {
+	if t.CreatedBy == "" || s.Access == nil {
+		return nil, nil
+	}
+	who, err := s.Access.Starter(ctx, t.ProjectID, t.CreatedBy)
+	if err != nil || !who.MayStart {
+		return nil, err
+	}
+	return []string{t.CreatedBy}, nil
 }
 
 // takeRecommended answers the new request with the agent's recommended option when the owner's setting allows it
 // (KIN-482, KB KIN-A-20): a choice with a recommendation on an L0/L1 plan (domain.Decision.TakeRecommended), at most
-// MaxAutoDecisions in the step (earlier: its requests before this one), with the switch on for the step's repository
+// MaxAutoDecisions in the step (all its requests counted), with the switch on for the step's repository
 // and every one it reads. Only the plan and the owner's setting decide — the agent's text chooses nothing but which of
 // its own options it recommends. The step returns to READY at once; journalled and audited.
 func (s *Service) takeRecommended(ctx context.Context, e *domain.Execution, t domain.Task, d *domain.Decision,
-	earlier []domain.Decision, now time.Time) (bool, error) {
+	now time.Time) (bool, error) {
 	if s.AutoDecide == nil || d.Request.Kind != domain.DecisionChoice || d.Request.Recommended == "" {
 		return false, nil
 	}
-	auto := 0
-	for _, o := range earlier {
-		if o.Auto && o.ID != d.ID {
-			auto++
-		}
-	}
-	if auto >= MaxAutoDecisions {
-		return false, nil
+	if auto, err := s.Decisions.StepAutoDecisions(ctx, d.StepID); err != nil || auto >= MaxAutoDecisions {
+		return false, err
 	}
 	rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
 	if err != nil {
@@ -165,7 +179,7 @@ func (s *Service) takeRecommended(ctx context.Context, e *domain.Execution, t do
 	if err := s.Decisions.SaveDecision(ctx, *d); err != nil {
 		return false, err
 	}
-	if err := s.AutoDecide.RecommendedTaken(ctx, t.ID, ps.Repository, d.ID, d.Choice, *by); err != nil {
+	if err := s.AutoDecide.RecommendedTaken(ctx, t.ID, ps.Repository, d.ID, d.Choice, rev.Number(), string(rev.Risk()), *by); err != nil {
 		return false, err
 	}
 	details := map[string]string{"decision": d.ID, "step": d.StepKey, "option": d.Choice, "risk": string(rev.Risk()),

@@ -272,6 +272,20 @@ func TestADecisionMessageShowsTheQuestionAsBoundedPlainText(t *testing.T) {
 	if n := len([]rune(long)); n > 700 || !strings.HasSuffix(long, "…") {
 		t.Fatalf("question not clipped: %d runes", n)
 	}
+	// KIN-482 review: a mention after any punctuation and a host with a Unicode name or TLD are defanged too.
+	for in, want := range map[string]string{
+		"Ask (@attacker_bot) now":       "Ask ([…]) now",
+		"ping,@someone_bot":             "ping,[…]",
+		"see пример.рф/x for it":        "see […] for it",
+		"or https://пример.рф/a":        "or […]",
+		"Version 1.5 is done, e.g. ok.": "Version 1.5 is done, e.g. ok.",
+		"Готово, т.е. всё.":             "Готово, т.е. всё.",
+	} {
+		got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventDecision, Question: in}})
+		if !strings.HasSuffix(got, "Question:\n"+want) {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
 	if none := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{{Kind: domain.TaskEventDecision}}); strings.Contains(none, "Question") {
 		t.Fatalf("empty question: %q", none)
 	}

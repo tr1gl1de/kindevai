@@ -19,6 +19,7 @@ type fakeDecider struct {
 	on    map[string]bool
 	asked []string
 	taken []string // decision/option/repository/by
+	revs  []string // revision/risk of the plan the run executes
 }
 
 func (f *fakeDecider) MayTakeRecommended(_ context.Context, taskID string, repositories []string) (*Allowance, error) {
@@ -36,10 +37,12 @@ func (f *fakeDecider) MayTakeRecommended(_ context.Context, taskID string, repos
 	return &Allowance{By: "owner", At: t0}, nil
 }
 
-func (f *fakeDecider) RecommendedTaken(_ context.Context, _, repository, decisionID, option string, by Allowance) error {
+func (f *fakeDecider) RecommendedTaken(_ context.Context, _, repository, decisionID, option string, revision int, risk string,
+	by Allowance) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.taken = append(f.taken, decisionID+"/"+option+"/"+repository+"/"+by.By)
+	f.revs = append(f.revs, fmt.Sprintf("%d/%s", revision, risk))
 	return nil
 }
 
@@ -70,6 +73,9 @@ func TestTheRecommendedOptionIsTakenWhenTheSettingAllows(t *testing.T) {
 	}
 	if want := d.ID + "/sqlite/api/owner"; len(gate.taken) != 1 || gate.taken[0] != want {
 		t.Fatalf("journal %v, want %s", gate.taken, want)
+	}
+	if len(gate.revs) != 1 || gate.revs[0] != "1/L1" {
+		t.Fatalf("revision %v", gate.revs)
 	}
 	if a := audit.last(KindDecisionAutoAnswered); a.Details["decision"] != d.ID || a.Details["option"] != "sqlite" ||
 		a.Details["enabledBy"] != "owner" || a.Actor != auditapp.System() {
@@ -157,5 +163,51 @@ func TestTakenRecommendationsPerStepAreBounded(t *testing.T) {
 	}
 	if len(gate.taken) != MaxAutoDecisions || len(events.of(EventDecision)) != 1 {
 		t.Fatalf("taken %d, notices %d", len(gate.taken), len(events.of(EventDecision)))
+	}
+}
+
+// KIN-482 review: the Telegram notice of a waiting decision names, besides the managers, only the member who started
+// the task and may still start agents (who may answer it), never another creator.
+func TestTheDecisionNoticeNamesTheCreatorOnlyWhenTheyMayAnswer(t *testing.T) {
+	t.Parallel()
+	for _, may := range []bool{false, true} {
+		e, _, _, task, _, events := autoDecideEnv(t, onlyStep(), false)
+		if may {
+			e.svc.Access = fakeAccess{"owner": {"p1": RoleOwner}, "u1": {"p1": "starter"}}
+		}
+		ask(t, e, task.ID, askChoice)
+		n := events.of(EventDecision)
+		if len(n) != 1 {
+			t.Fatalf("notices %+v", n)
+		}
+		if got := n[0].Participants; may != (len(got) == 1 && got[0] == "u1") || !may && len(got) != 0 {
+			t.Fatalf("may %v: participants %v", may, got)
+		}
+	}
+}
+
+// KIN-482 review: the cap counts every recommendation taken in the step, not only those among its newest requests.
+func TestTheCapCountsEveryTakenRecommendationOfTheStep(t *testing.T) {
+	t.Parallel()
+	e, store, _, task, gate, _ := autoDecideEnv(t, onlyStep(), true)
+	_, ex := e.state(t, task.ID)
+	st := ex.Steps[0]
+	req := domain.DecisionRequest{Kind: domain.DecisionChoice, Question: "q", Recommended: "a",
+		Options: []domain.DecisionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}
+	ref := domain.DecisionRef{TaskID: task.ID, ProjectID: "p1", ExecutionID: ex.ID, StepID: st.ID, StepKey: st.Key}
+	for i := range MaxAutoDecisions + 10 {
+		ref.Fence = int64(i - 100) // older than the step's real attempts, the taken ones the oldest
+		d := domain.NewDecision(fmt.Sprintf("old-%d", i), ref, req, t0, time.Hour)
+		if i < MaxAutoDecisions {
+			d.TakeRecommended(domain.RiskL1, t0)
+		} else {
+			d.Cancel("old", t0)
+		}
+		if _, err := store.CreateDecision(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := ask(t, e, task.ID, askChoice); st.State != domain.StepWaiting || len(gate.taken) != 0 {
+		t.Fatalf("step %s, taken %v", st.State, gate.taken)
 	}
 }

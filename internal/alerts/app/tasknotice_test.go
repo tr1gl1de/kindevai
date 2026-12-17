@@ -411,3 +411,33 @@ func TestADecisionNoticeLinksToTheTask(t *testing.T) {
 		t.Fatalf("message %+v", m)
 	}
 }
+
+// KIN-482 review: a decision reaches only who may answer it: the Owners, the project's admins and the participant the
+// workflow names (the member who started the task while they may start agents), never a creator it does not name.
+func TestADecisionNoticeReachesOnlyWhoMayAnswer(t *testing.T) {
+	t.Parallel()
+	for _, named := range []bool{false, true} {
+		f := newFixture()
+		f.svc.People = fakePeople{owners: []string{"owner"}, chats: map[string]int64{"owner": 100, "admin": 200, "member": 300}}
+		e := event("T1", "dec1", domain.TaskEvent{Kind: domain.TaskEventDecision, Question: "q"})
+		if named {
+			e.Participants = []string{"member"}
+		}
+		if err := f.svc.NotifyTaskEvent(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+		f.flushAfterWindow(t)
+		var chats []int64
+		for _, m := range f.out.sent(t) {
+			chats = append(chats, m.ChatID)
+		}
+		slices.Sort(chats)
+		want := []int64{100, 200}
+		if named {
+			want = append(want, 300)
+		}
+		if !slices.Equal(chats, want) {
+			t.Fatalf("named %v: chats %v, want %v", named, chats, want)
+		}
+	}
+}

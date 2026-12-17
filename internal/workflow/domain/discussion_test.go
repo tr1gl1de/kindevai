@@ -271,3 +271,26 @@ func TestDiscussionOptions_ParsesBoundedChoice(t *testing.T) {
 		t.Errorf("stripped %q", got)
 	}
 }
+
+func TestDiscussionOptions_OnlyAFenceOnItsOwnLineOutsideOtherCodeCounts(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]string{
+		"inline mention":   "Use the ```decision fence only when needed, e.g. ```decision {} ```.",
+		"quoted":           "> ```decision\n> {}\n> ```\n",
+		"longer word":      "```decisionfoo\n" + planOptions + "\n```\n",
+		"inside json code": "```json\n{\"note\":1}\n```decision\n" + planOptions + "\n```\n",
+		"indented in list": "- step\n  ```decision\n" + planOptions + "\n  ```\n",
+	} {
+		if _, found, err := DiscussionOptions(answer); found || err != nil {
+			t.Errorf("%s: found=%v err=%v", name, found, err)
+		}
+		if got := WithoutOptionsBlock(answer); got != answer {
+			t.Errorf("%s: stripped", name)
+		}
+	}
+	// A real block after another code block still counts.
+	req, found, err := DiscussionOptions("```go\nx := 1\n```\n\nWhich?\n```decision\n" + planOptions + "\n```\n")
+	if err != nil || !found || len(req.Options) != 2 {
+		t.Fatalf("after code: %+v %v %v", req, found, err)
+	}
+}

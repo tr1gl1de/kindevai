@@ -456,7 +456,7 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 		}
 		if d.Planning() {
 			// KIN-518: the answer goes back into the plan discussion as the owner's next message (untrusted data to the planner).
-			if _, _, err := s.PostMessageKeyed(ctx, p, t.ID, planningAnswerText(d), ""); err != nil {
+			if _, _, err := s.postMessage(ctx, p, t.ID, planningAnswerText(d), "", true); err != nil {
 				return err
 			}
 		} else if err := s.updateExecution(ctx, d.StepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
@@ -738,7 +738,7 @@ func (s *Service) planningDecisionAsked(ctx context.Context, t domain.Task, run 
 		return err
 	}
 	for _, o := range earlier {
-		if o.Planning() && o.StepID != run.StepID() && o.Cancel(DecisionReplaced, now) {
+		if o.Planning() && (o.StepID != run.StepID() || o.Fence != run.Fence) && o.Cancel(DecisionReplaced, now) {
 			if err := s.saveClosed(ctx, o); err != nil {
 				return err
 			}

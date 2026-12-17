@@ -400,3 +400,89 @@ func TestPlanningDecision_ReplacedByNextOffer(t *testing.T) {
 		t.Fatalf("first %s", got.State)
 	}
 }
+
+// KIN-518 review: an answer to the planner's own question does not count toward the task's message cap.
+func TestPlanningDecision_AnswerIgnoresMessageCountCap(t *testing.T) {
+	t.Parallel()
+	e, _, run := planDecisionEnv(t)
+	lim := domain.DefaultDiscussionLimits()
+	lim.MaxMessagesPerPlan = 1 // the owner's question used it up
+	e.svc.Discussion = limitedDiscussion{e.disc, lim}
+	if err := e.complete(t, run, offered); err != nil {
+		t.Fatal(err)
+	}
+	d := openOne(t, e)
+	if _, changed, err := e.svc.AnswerDecisionAs(t.Context(), decider, e.task.ID, d.ID, "files"); err != nil || !changed {
+		t.Fatalf("answer at the cap: %v %v", changed, err)
+	}
+}
+
+// The hourly limit still applies: the answer is refused as a limit and the decision stays open.
+func TestPlanningDecision_HourlyLimitKeepsTheDecisionOpen(t *testing.T) {
+	t.Parallel()
+	e, _, run := planDecisionEnv(t)
+	lim := domain.DefaultDiscussionLimits()
+	lim.MaxMessagesPerHour = 1
+	e.svc.Discussion = limitedDiscussion{e.disc, lim}
+	if err := e.complete(t, run, offered); err != nil {
+		t.Fatal(err)
+	}
+	d := openOne(t, e)
+	_, _, err := e.svc.AnswerDecisionAs(t.Context(), decider, e.task.ID, d.ID, "files")
+	var le *domain.LimitError
+	if !errors.As(err, &le) || le.Code != domain.LimitPerHour {
+		t.Fatalf("err %v", err)
+	}
+	if got, _ := e.store.Decision(t.Context(), d.ID); got.State != domain.DecisionOpen {
+		t.Fatalf("state %s", got.State)
+	}
+}
+
+// limitedDiscussion is memDiscussion with other limits and one send in the last hour.
+type limitedDiscussion struct {
+	*memDiscussion
+	lim domain.DiscussionLimits
+}
+
+func (l limitedDiscussion) DiscussionLimits(context.Context) (domain.DiscussionLimits, error) {
+	return l.lim, nil
+}
+func (l limitedDiscussion) UserTurnTimes(context.Context, string, time.Time) ([]time.Time, error) {
+	return []time.Time{t0}, nil
+}
+
+// Without a decision store the options stay in the answer text (nothing else shows them) and a notice says why.
+func TestCompleteDiscussion_WithoutDecisionStoreKeepsTheBlock(t *testing.T) {
+	t.Parallel()
+	e, _, run := planDecisionEnv(t)
+	e.svc.Decisions = nil
+	if err := e.complete(t, run, offered); err != nil {
+		t.Fatal(err)
+	}
+	ms, _ := e.disc.Messages(t.Context(), e.task.ID, 100)
+	found := false
+	for _, m := range ms {
+		found = found || m.Role == domain.RoleAssistant && strings.Contains(m.Text, "```decision")
+	}
+	if !found || e.disc.notices(e.task.ID, domain.NoticeOptionsRejected) != 1 {
+		t.Fatalf("block kept=%v", found)
+	}
+}
+
+// A second offer of the same run under another fence replaces the first instead of failing the completion.
+func TestPlanningDecision_SameRunNewFenceReplaces(t *testing.T) {
+	t.Parallel()
+	e, _, run := planDecisionEnv(t)
+	if err := e.complete(t, run, offered); err != nil {
+		t.Fatal(err)
+	}
+	first := openOne(t, e)
+	run.Fence++
+	req, _, _ := domain.DiscussionOptions(offered)
+	if err := e.svc.planningDecisionAsked(t.Context(), e.task, &run, req, t0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.store.Decision(t.Context(), first.ID); got.State != domain.DecisionCancelled || openOne(t, e).ID == first.ID {
+		t.Fatalf("first %s", got.State)
+	}
+}

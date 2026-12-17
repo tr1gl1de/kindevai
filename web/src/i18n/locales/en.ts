@@ -219,6 +219,8 @@ export const en = {
     not_found: "It no longer exists. Reload the page.",
     member_starts_off: "Members of this project cannot start agents yet. Ask the Owner to allow it on the Autonomy tab.",
     not_your_task: "Members work on the tasks they created. Ask the task's author, the Owner or a project admin.",
+    hourly_message_limit: "You reached the hourly message limit, so this answer was not sent. The question stays open; try again later.",
+    message_too_long: "The answer is longer than the plan discussion takes. Shorten it and send it again.",
     daily_start_limit: "You have started the agent 20 times in this project within a day. Try later or ask the Owner.",
     active_tasks: "The project has active agent tasks. Wait until they finish or cancel them, then try again.",
     too_many_issues: "The project's board is full. Delete cards you no longer need and try again.",

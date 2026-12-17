@@ -492,24 +492,68 @@ func contextBlock(t Task, c PlanningContext, room int) string {
 
 const decisionFence = "```decision"
 
-// DiscussionOptions finds the options an answer of the plan discussion offers (KIN-518): ONE ```decision block, parsed
-// strictly like an agent's decision request (ParseDecisionRequest) and only ever a choice. found is false when the
-// answer has no block; a block that breaks the rules (two blocks, no end, not valid, a confirmation) is found with an
-// ErrDecisionInvalid error. The block is the agent's untrusted text: it chooses nothing but the question and its options.
+// answerOptionsBlock is one ```decision block of an answer: the byte range of its lines and its body.
+type answerOptionsBlock struct {
+	start, end int
+	body       string
+	closed     bool
+}
+
+// optionsBlocks finds the ```decision blocks of an answer: the fence stands alone on its line (at its start, nothing
+// after the word) and outside every other fenced code block, so a mention in prose, a quote or an example inside a
+// ```json block counts for nothing.
+func answerOptionsBlocks(answer string) []answerOptionsBlock {
+	var out []answerOptionsBlock
+	other := false // inside another code block
+	var cur *answerOptionsBlock
+	var body strings.Builder
+	for pos := 0; pos < len(answer); {
+		eol := strings.IndexByte(answer[pos:], '\n')
+		next := len(answer)
+		if eol >= 0 {
+			next = pos + eol + 1
+		}
+		line := strings.TrimRight(answer[pos:next], "\r\n")
+		switch {
+		case cur != nil && strings.TrimRight(line, " \t") == "```":
+			cur.end, cur.body, cur.closed = next, body.String(), true
+			out, cur = append(out, *cur), nil
+			body.Reset()
+		case cur != nil:
+			body.WriteString(answer[pos:next])
+		case other && strings.TrimRight(line, " \t") == "```":
+			other = false
+		case other:
+		case strings.TrimRight(line, " \t") == decisionFence:
+			cur = &answerOptionsBlock{start: pos}
+		case strings.HasPrefix(line, "```"):
+			other = true
+		}
+		pos = next
+	}
+	if cur != nil {
+		cur.end, cur.body = len(answer), body.String()
+		out = append(out, *cur)
+	}
+	return out
+}
+
+// DiscussionOptions finds the options an answer of the plan discussion offers (KIN-518): ONE ```decision block (the
+// fence alone on a line, outside other code blocks), parsed strictly like an agent's decision request
+// (ParseDecisionRequest) and only ever a choice. found is false when the answer has no block; a block that breaks the
+// rules (two blocks, no end, not valid, a confirmation) is found with an ErrDecisionInvalid error. The block is the
+// agent's untrusted text: it chooses nothing but the question and its options.
 func DiscussionOptions(answer string) (req DecisionRequest, found bool, err error) {
-	i := strings.Index(answer, decisionFence)
-	if i < 0 {
+	blocks := answerOptionsBlocks(answer)
+	switch {
+	case len(blocks) == 0:
 		return DecisionRequest{}, false, nil
-	}
-	if strings.Contains(answer[i+len(decisionFence):], decisionFence) {
+	case len(blocks) > 1:
 		return DecisionRequest{}, true, decisionInvalid("more than one decision block")
-	}
-	body := answer[i+len(decisionFence):]
-	j := strings.Index(body, "```")
-	if j < 0 {
+	case !blocks[0].closed:
 		return DecisionRequest{}, true, decisionInvalid("the decision block is not closed")
 	}
-	req, err = ParseDecisionRequest([]byte(strings.TrimSpace(body[:j])))
+	req, err = ParseDecisionRequest([]byte(strings.TrimSpace(blocks[0].body)))
 	if err != nil {
 		return DecisionRequest{}, true, err
 	}
@@ -520,18 +564,13 @@ func DiscussionOptions(answer string) (req DecisionRequest, found bool, err erro
 }
 
 // WithoutOptionsBlock is the answer without its ```decision block (the options are shown as a card); the answer itself
-// when nothing else is left or there is no complete block.
+// when nothing else is left or there is not exactly one complete block.
 func WithoutOptionsBlock(answer string) string {
-	i := strings.Index(answer, decisionFence)
-	if i < 0 {
+	blocks := answerOptionsBlocks(answer)
+	if len(blocks) != 1 || !blocks[0].closed {
 		return answer
 	}
-	rest := answer[i+len(decisionFence):]
-	j := strings.Index(rest, "```")
-	if j < 0 {
-		return answer
-	}
-	out := strings.TrimSpace(answer[:i] + rest[j+3:])
+	out := strings.TrimSpace(answer[:blocks[0].start] + answer[blocks[0].end:])
 	if out == "" {
 		return answer
 	}

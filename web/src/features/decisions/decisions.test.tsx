@@ -246,6 +246,22 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     await waitFor(() => expect(answers).toEqual([{ option: "files" }]));
   });
 
+  it("a message limit on an answer to the planner's options says so on the card and keeps the options (KIN-518 review)", async () => {
+    restore = stubViewport(1440);
+    serve({ canAnswer: true, decisions: [decision({ id: "pd1", stepId: "planner_run1", stepKey: "planner" })] });
+    server.use(
+      http.get("/api/tasks/t1", () => json({ ...detail, task: { ...detail.task, state: "READY" }, execution: null })),
+      http.post("/api/tasks/t1/decisions/pd1/answer", () =>
+        json({ error: "hourly_message_limit", message: "limit" }, 429)),
+    );
+    localStorage.removeItem("kindevai.shell");
+    await renderApp("/tasks/t1");
+    const card = await screen.findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
+    await userEvent.click(within(card).getByRole("button", { name: "Alter in place" }));
+    expect(await within(card).findByText(/hourly message limit/)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Alter in place" })).toBeInTheDocument();
+  });
+
   it("announces nothing for the requests that were there when the talk opened (review)", async () => {
     restore = stubViewport(1440);
     serve({ canAnswer: true, decisions: [decision(), decision({ id: "d0", state: "answered", answer: "copy", answeredBy: owner.id,

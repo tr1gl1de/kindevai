@@ -366,12 +366,12 @@ const rev = (n: number, hash: string): PlanRevision => ({
 });
 
 describe("plan discussion in the approval center", () => {
-  it("shows the chat, names the revision on both decision buttons and offers the current revision when one is stale", async () => {
-    const stale = approval({ id: "a1", planRevision: 1, planHash: H("a") });
+  it("names the revision on both merge decision buttons and offers the current revision when one is stale", async () => {
+    const stale = approval({ id: "a1", planRevision: 1, planHash: H("a"), scope: "integrate_dev" }); // KIN-524: only a merge is decided now
     let current = false;
     const detail = (): ApprovalDetail => ({
       approval: current ? { ...stale, state: "superseded" } : stale,
-      task: { id: "t1", title: "Add login", state: "AWAITING_APPROVAL", planRevision: 2 },
+      task: { id: "t1", title: "Add login", state: "VERIFYING", planRevision: 2 },
       revision: rev(1, H("a")),
       previous: null,
       changes: [],
@@ -389,9 +389,7 @@ describe("plan discussion in the approval center", () => {
     );
     const { container } = await renderApp("/approvals/a1");
     const user = userEvent.setup();
-    const panel = await screen.findByRole("region", { name: "Plan discussion" });
-    expect(await within(panel).findByRole("article", { name: "Revision 2" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Reject revision 1" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Reject revision 1" })).toBeInTheDocument();
     await expectAccessible(container);
 
     lookAtThePage();
@@ -549,11 +547,11 @@ describe("plan discussion as a chat (KIN-430)", () => {
 
 describe("stale decision without a pending current revision", () => {
   it("links to the task's current plan", async () => {
-    const stale = approval({ id: "a1", planRevision: 1, planHash: H("a") });
+    const stale = approval({ id: "a1", planRevision: 1, planHash: H("a"), scope: "integrate_dev" }); // KIN-524: only a merge is decided now
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/approvals/a1", () => json<ApprovalDetail>({ approval: stale,
-        task: { id: "t1", title: "Add login", state: "READY", planRevision: 2 }, revision: rev(1, H("a")), previous: null,
+        task: { id: "t1", title: "Add login", state: "VERIFYING", planRevision: 2 }, revision: rev(1, H("a")), previous: null,
         changes: [], related: [stale], canDecide: true })),
       http.post("/api/approvals/a1/approve", () => apiError(409, "stale_revision")),
     );

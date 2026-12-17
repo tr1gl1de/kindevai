@@ -87,6 +87,7 @@ export const HELPERS = [
   "iconNode",
   "icons",
   "ownIcons",
+  "markdownLimits",
   "intl",
   "labels",
   "theme",

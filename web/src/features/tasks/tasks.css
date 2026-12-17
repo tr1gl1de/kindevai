@@ -152,9 +152,6 @@ td.ws-path {
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
-.plan-summary {
-  white-space: pre-wrap;
-}
 .planner {
   margin-bottom: var(--space-16);
 }

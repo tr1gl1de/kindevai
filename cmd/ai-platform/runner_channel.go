@@ -269,7 +269,6 @@ func (r runnerExecutions) RecordAgentReport(ctx context.Context, runnerID, step 
 	if err := r.wf.RecordAgentReport(ctx, step, runnerID, fence, agentReport(rep)); err != nil {
 		return attemptError(err)
 	}
-	r.settingsSeen(ctx, runnerID, step, rep.Settings)
 	return r.trackerActions(ctx, runnerID, step, fence, rep.TrackerActions)
 }
 
@@ -287,20 +286,6 @@ func (r runnerExecutions) trackerActions(ctx context.Context, runnerID, step str
 	}
 	return r.wf.TrackerActionsSeen(ctx, workflowapp.TrackerRun{TaskID: info.Task.ID, StepID: step, RunnerID: runnerID, Fence: fence,
 		ProjectID: info.Task.ProjectID, Repository: info.Step.Repository, OwnIssue: info.Task.YouTrackIssue}, raw)
-}
-
-// settingsSeen hands the agent settings the runner reported (KIN-425) to the agent settings context with the step's
-// project and repository, as the Control Plane knows them (never as the runner says). Best effort: the attempt's report
-// does not fail over it.
-func (r runnerExecutions) settingsSeen(ctx context.Context, runnerID, step string, s *protocol.AgentSettings) {
-	if s == nil || r.wf.AgentSettingsSeen == nil {
-		return
-	}
-	info, err := r.wf.StepInfo(ctx, step)
-	if err != nil || info.Step.Repository == "" {
-		return
-	}
-	r.wf.AgentSettingsSeen(ctx, info.Task.ProjectID, info.Step.Repository, runnerID, *s)
 }
 
 var _ runnersapp.TestReporter = runnerExecutions{}

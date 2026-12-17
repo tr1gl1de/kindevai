@@ -354,8 +354,8 @@ func (e *blockersEnv) fill(t testing.TB, cards int) {
 // 300 ms, an unchanged poll 5 ms, a move 50 ms, the blockers list no longer than the board. They are checked as
 // processor time, which a loaded CI machine does not stretch, and as a number of statements, which a query per card
 // would multiply. A slow machine does stretch it: the poll's 2.7 ms on a laptop were 5.2 ms on a CI runner (KIN-303). So
-// where 5 ms are too few, the poll may take a tenth of opening the same board there: it takes about an eighteenth, and
-// one that loads the cards takes all of it.
+// where 5 ms are too few, the poll may take a quarter of opening the same board there: it takes about a tenth (KIN-521:
+// a tenth left a 15 % margin and failed once on a loaded CI runner), and one that loads the cards takes all of it.
 // The race detector slows the pure-Go SQLite driver some thirty times: under it only the statements are checked;
 // `make test-budget` (a CI step) checks the time. BenchmarkBoardWithBlockers reports the p95 on the wall.
 func TestBoardWithBlockersBudget(t *testing.T) {
@@ -390,7 +390,7 @@ func TestBoardWithBlockersBudget(t *testing.T) {
 			t.Fatalf("%d cards, %d blocked", len(v.Issues), blocked)
 		}
 	})
-	check("unchanged board", max(5*time.Millisecond, open/10), 10, func() {
+	check("unchanged board", max(5*time.Millisecond, open/4), 10, func() {
 		if _, _, code := e.board(t, tag); code != http.StatusNotModified {
 			t.Fatal(code)
 		}

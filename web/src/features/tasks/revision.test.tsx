@@ -81,6 +81,7 @@ describe("plan revision page", () => {
     expect(within(plan).getByText("make lint").closest("ins")).not.toBeNull();
 
     const added = within(changes).getByRole("region", { name: "Steps added (1)" });
+    expect(within(added).getByText("Web form").closest("ul")).toHaveClass("card-rows"); // rows in compact density (KIN-467)
     expect(within(added).getByText("Web form")).toBeInTheDocument();
     expect(within(added).getByText("web/**")).toBeInTheDocument();
     const removed = within(changes).getByRole("region", { name: "Steps removed (1)" });

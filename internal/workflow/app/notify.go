@@ -52,8 +52,17 @@ type TaskEvent struct {
 	Artifacts    []string // artifacts: their ids, in the order of Names (KIN-134: the bot sends the files)
 	Participants []string // plan_answer: the discussion's participants not on its page (the only recipients); decision:
 	// besides the managers, the creator who may answer (KIN-482)
-	Summary  string // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
-	Question string // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
+	Summary  string          // completed, merged: domain.Execution.HumanSummary (untrusted, at most domain.MaxSummary)
+	Question string          // decision: the agent's question (untrusted plain text, at most domain.MaxDecisionQuestion)
+	Decision *DecisionNotice // decision: the request and whether a chat may answer it (KIN-498)
+}
+
+// DecisionNotice is the request a decision event is about (KIN-498): its id, its options (the agent's untrusted
+// labels) and whether its message may offer them as buttons (domain.DecisionRequest.AnswerableInChat).
+type DecisionNotice struct {
+	ID      string
+	Options []domain.DecisionOption
+	InChat  bool
 }
 
 func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }

@@ -6,7 +6,8 @@
 //
 // Single consumer: Telegram delivers each update to one getUpdates caller and refuses getUpdates (409) while a
 // webhook is set. This poller is the only reader of the bot's updates and skips (confirms) callbacks that are not
-// step-up answers; a later feature with its own inline buttons must be routed through here, not a second reader.
+// step-up answers; a later feature with its own inline buttons must be routed through here, not a second reader
+// (AddRoute: the option buttons of an agent's decision request, KIN-498).
 package telegram
 
 import (
@@ -62,9 +63,18 @@ type PollerConfig struct {
 	LongPoll, Idle, Backoff time.Duration
 }
 
+// Route sends the callbacks whose data Match accepts to the inbox under Topic, with the same Callback payload; Pending
+// tells whether such a callback may come (the poller polls while any route or a step-up challenge is pending).
+type Route struct {
+	Topic   string
+	Match   func(data string) bool
+	Pending func(ctx context.Context) (bool, error)
+}
+
 // Poller fetches callback updates while step-up challenges are pending.
 type Poller struct {
 	cfg    PollerConfig
+	routes []Route // set before Run
 	wake   chan struct{}
 	offset int64 // next update id to fetch; touched only by the Run goroutine (or a test calling PollOnce)
 }
@@ -92,6 +102,39 @@ func NewPoller(cfg PollerConfig) *Poller {
 	return &Poller{cfg: cfg, wake: make(chan struct{}, 1)}
 }
 
+// AddRoute routes another feature's callbacks through this poller (the bot's only reader); call it before Run.
+func (p *Poller) AddRoute(r Route) { p.routes = append(p.routes, r) }
+
+// pending reports whether a step-up challenge or a route waits for a callback.
+func (p *Poller) pending(ctx context.Context) (bool, error) {
+	ok, err := p.cfg.Pending(ctx)
+	if err != nil || ok {
+		return ok, err
+	}
+	for _, r := range p.routes {
+		if r.Pending == nil {
+			continue
+		}
+		if ok, err := r.Pending(ctx); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+// topic is the inbox topic of a callback's data, "" for one nobody waits for.
+func (p *Poller) topic(data string) string {
+	if domain.IsStepUpCallbackData(data) {
+		return TopicStepUpCallback
+	}
+	for _, r := range p.routes {
+		if r.Match != nil && r.Match(data) {
+			return r.Topic
+		}
+	}
+	return ""
+}
+
 // Wake makes Run check for pending challenges now (called after a challenge is created).
 func (p *Poller) Wake() {
 	select {
@@ -113,10 +156,10 @@ func (p *Poller) wait(ctx context.Context, d time.Duration) {
 // Run polls until ctx ends.
 func (p *Poller) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		pending, err := p.cfg.Pending(ctx)
+		pending, err := p.pending(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
-				p.cfg.Logger.Error("checking step-up challenges", "err", err)
+				p.cfg.Logger.Error("checking pending Telegram answers", "err", err)
 			}
 			p.wait(ctx, p.cfg.Backoff)
 			continue
@@ -188,13 +231,13 @@ func (p *Poller) PollOnce(ctx context.Context) error {
 		return errors.New("telegram: malformed getUpdates result")
 	}
 	for _, u := range updates {
-		if cq := u.CallbackQuery; cq != nil && cq.ID != "" && domain.IsStepUpCallbackData(cq.Data) {
+		if cq := u.CallbackQuery; cq != nil && cq.ID != "" && p.topic(cq.Data) != "" {
 			payload, err := json.Marshal(Callback{TelegramID: cq.From.ID, Data: cq.Data})
 			if err != nil {
 				return err
 			}
 			if _, err := p.cfg.Inbox.Receive(ctx, messaging.InboundEvent{Source: Source, DeliveryID: "callback:" + cq.ID,
-				Topic: TopicStepUpCallback, Payload: payload}); err != nil {
+				Topic: p.topic(cq.Data), Payload: payload}); err != nil {
 				return fmt.Errorf("storing Telegram callback: %w", err)
 			}
 			// Stops the button's spinner; best effort (the answer is already stored).

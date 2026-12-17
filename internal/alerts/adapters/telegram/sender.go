@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/alerts/app"
+	"github.com/tr1gl1de/kindevai/internal/alerts/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 )
 
@@ -48,18 +49,27 @@ type ChatLinks interface {
 	ChatLinked(ctx context.Context, chat int64) (bool, error)
 }
 
+// DecisionMessages are the remembered decision messages (the alerts repository, KIN-498).
+type DecisionMessages interface {
+	DecisionMessage(ctx context.Context, key string) (app.DecisionMessage, error) // domain.ErrNotFound
+	DecisionMessageSent(ctx context.Context, key string, messageID int64) error
+}
+
 // Sender is the outbox handler of app.TopicTelegramSend.
 type Sender struct {
 	Bot Bot
 	// Chats drops messages whose chat was unlinked after they were queued (KIN-196: Owner recovery removes an
 	// attacker's Telegram); nil sends every message.
-	Chats   ChatLinks
-	Logger  *slog.Logger // optional
-	APIBase string       // default DefaultAPIBase; tests point it to an httptest server
-	Client  *http.Client // default a client with a 15s timeout
-	PerChat time.Duration
-	Global  time.Duration
-	Now     func() time.Time
+	Chats  ChatLinks
+	Logger *slog.Logger // optional
+	// Messages remembers the id of each delivered decision message and finds it for the edit (KIN-498); nil: decision
+	// messages are sent but never edited.
+	Messages DecisionMessages
+	APIBase  string       // default DefaultAPIBase; tests point it to an httptest server
+	Client   *http.Client // default a client with a 15s timeout
+	PerChat  time.Duration
+	Global   time.Duration
+	Now      func() time.Time
 	// Sleep waits d or until ctx ends; tests replace it to observe the pacing without waiting.
 	Sleep func(ctx context.Context, d time.Duration) error
 
@@ -134,12 +144,15 @@ type button struct {
 	CallbackData string `json:"callback_data,omitempty"`
 }
 
+type markup struct {
+	InlineKeyboard [][]button `json:"inline_keyboard"`
+}
+
 type sendMessage struct {
-	ChatID      int64  `json:"chat_id"`
-	Text        string `json:"text"`
-	ReplyMarkup *struct {
-		InlineKeyboard [][]button `json:"inline_keyboard"`
-	} `json:"reply_markup,omitempty"`
+	ChatID      int64   `json:"chat_id"`
+	MessageID   int64   `json:"message_id,omitempty"` // editMessageText (KIN-498)
+	Text        string  `json:"text"`
+	ReplyMarkup *markup `json:"reply_markup,omitempty"`
 }
 
 type apiResponse struct {
@@ -149,6 +162,7 @@ type apiResponse struct {
 	Parameters  struct {
 		RetryAfter int `json:"retry_after"`
 	} `json:"parameters"`
+	Result json.RawMessage `json:"result"`
 }
 
 // Deliver sends one notification. Without a bot token Telegram is off: the message is dropped (the alert or
@@ -159,44 +173,90 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	if err := json.Unmarshal(d.Payload, &p); err != nil || p.ChatID == 0 || p.Text == "" {
 		return messaging.Permanent(errors.New("telegram.send: bad payload"))
 	}
+	token, ok, err := s.ready(ctx, p.ChatID, d.Key)
+	if err != nil || !ok {
+		return err
+	}
+	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
+	if msg.ReplyMarkup, err = s.keyboard(ctx, p, true); err != nil {
+		return err
+	}
+	body, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	if err := s.pace(ctx, p.ChatID); err != nil {
+		return err
+	}
+	res, _, err := s.call(ctx, token, "sendMessage", bytes.NewReader(body), int64(len(body)), "application/json")
+	if err != nil || !p.Track || s.Messages == nil {
+		return err
+	}
+	// KIN-498: remember the message to edit it when its decision request closes; it is sent, so a failure here only
+	// costs the edit (a retry would send it twice).
+	var sent struct {
+		MessageID int64 `json:"message_id"`
+	}
+	if json.Unmarshal(res, &sent) != nil || sent.MessageID <= 0 {
+		return nil
+	}
+	if err := s.Messages.DecisionMessageSent(ctx, d.Key, sent.MessageID); err != nil && s.Logger != nil {
+		s.Logger.Warn("telegram: remembering a decision message failed", "key", d.Key, "err", err)
+	}
+	return nil
+}
+
+// ready checks that chat is still linked and returns the bot token; ok is false when the message is to be dropped.
+func (s *Sender) ready(ctx context.Context, chat int64, key string) (string, bool, error) {
 	if s.Chats != nil {
-		linked, err := s.Chats.ChatLinked(ctx, p.ChatID)
+		linked, err := s.Chats.ChatLinked(ctx, chat)
 		if err != nil {
-			return fmt.Errorf("checking the Telegram link: %w", err)
+			return "", false, fmt.Errorf("checking the Telegram link: %w", err)
 		}
 		if !linked {
 			if s.Logger != nil {
-				s.Logger.Info("telegram notification dropped: the chat is no longer linked", "key", d.Key)
+				s.Logger.Info("telegram notification dropped: the chat is no longer linked", "key", key)
 			}
-			return nil
+			return "", false, nil
 		}
 	}
 	token, err := s.Bot.Token(ctx)
 	if errors.Is(err, ErrNotConfigured) {
 		if s.Logger != nil {
-			s.Logger.Info("telegram notification skipped: the bot is not configured", "key", d.Key)
+			s.Logger.Info("telegram notification skipped: the bot is not configured", "key", key)
 		}
-		return nil
+		return "", false, nil
 	}
 	if err != nil {
-		return fmt.Errorf("reading bot token: %w", err)
+		return "", false, fmt.Errorf("reading bot token: %w", err)
 	}
-	msg := sendMessage{ChatID: p.ChatID, Text: p.Text}
+	return token, true, nil
+}
+
+// keyboard is the message's inline keyboard (nil for none): its callback buttons when actions is set — in one row, or
+// one per row when Stacked — then the Mini App and browser links.
+func (s *Sender) keyboard(ctx context.Context, p app.SendPayload, actions bool) (*markup, error) {
 	var rows [][]button
-	if len(p.Actions) > 0 { // KIN-137: callback buttons, e.g. step-up Confirm / Deny
+	if actions && len(p.Actions) > 0 { // KIN-137: callback buttons, e.g. step-up Confirm / Deny
 		row := make([]button, 0, len(p.Actions))
 		for _, a := range p.Actions {
 			if a.Text == "" || a.Data == "" || len(a.Data) > 64 {
-				return messaging.Permanent(errors.New("telegram.send: bad callback button"))
+				return nil, messaging.Permanent(errors.New("telegram.send: bad callback button"))
+			}
+			if p.Stacked { // KIN-498: a decision's options, one per row
+				rows = append(rows, []button{{Text: a.Text, CallbackData: a.Data}})
+				continue
 			}
 			row = append(row, button{Text: a.Text, CallbackData: a.Data})
 		}
-		rows = append(rows, row)
+		if len(row) > 0 {
+			rows = append(rows, row)
+		}
 	}
 	if p.StartParam != "" && p.Button != "" {
 		link, ok, err := s.Bot.MiniAppLink(ctx, p.StartParam)
 		if err != nil {
-			return fmt.Errorf("building Mini App link: %w", err)
+			return nil, fmt.Errorf("building Mini App link: %w", err)
 		}
 		if ok {
 			rows = append(rows, []button{{Text: p.Button, URL: link}})
@@ -206,64 +266,108 @@ func (s *Sender) Deliver(ctx context.Context, d messaging.Delivery) error {
 	if strings.HasPrefix(p.WebURL, "https://") && p.WebButton != "" {
 		rows = append(rows, []button{{Text: p.WebButton, URL: p.WebURL}})
 	}
-	if len(rows) > 0 {
-		msg.ReplyMarkup = &struct {
-			InlineKeyboard [][]button `json:"inline_keyboard"`
-		}{InlineKeyboard: rows}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	return &markup{InlineKeyboard: rows}, nil
+}
+
+// EditDecision is the outbox handler of app.TopicTelegramEditDecision (KIN-498): it replaces the text of a delivered
+// decision message and keeps only its link buttons. A message that never went out, is unknown or whose chat is no
+// longer linked is left alone; one Telegram refuses to edit (deleted, too old, unchanged) is done.
+func (s *Sender) EditDecision(ctx context.Context, d messaging.Delivery) error {
+	var e app.EditPayload
+	if err := json.Unmarshal(d.Payload, &e); err != nil || e.Key == "" || e.Text == "" {
+		return messaging.Permanent(errors.New("telegram.edit_decision: bad payload"))
+	}
+	if s.Messages == nil {
+		return nil
+	}
+	m, err := s.Messages.DecisionMessage(ctx, e.Key)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && (m.MessageID <= 0 || m.Chat == 0) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("loading the decision message: %w", err)
+	}
+	token, ok, err := s.ready(ctx, m.Chat, d.Key)
+	if err != nil || !ok {
+		return err
+	}
+	msg := sendMessage{ChatID: m.Chat, MessageID: m.MessageID, Text: e.Text}
+	if msg.ReplyMarkup, err = s.keyboard(ctx, m.Payload, false); err != nil {
+		return err
+	}
+	if msg.ReplyMarkup == nil {
+		msg.ReplyMarkup = &markup{InlineKeyboard: [][]button{}} // removes the options
 	}
 	body, err := json.Marshal(msg)
 	if err != nil {
 		return err
 	}
-	if err := s.pace(ctx, p.ChatID); err != nil {
+	if err := s.pace(ctx, m.Chat); err != nil {
 		return err
 	}
-	return s.send(ctx, token, "sendMessage", bytes.NewReader(body), int64(len(body)), "application/json")
+	_, status, err := s.call(ctx, token, "editMessageText", bytes.NewReader(body), int64(len(body)), "application/json")
+	if status == http.StatusBadRequest {
+		if s.Logger != nil {
+			s.Logger.Info("telegram: decision message not edited", "key", d.Key, "err", err)
+		}
+		return nil
+	}
+	return err
 }
 
 // send calls a Bot API method with a body of length bytes.
 func (s *Sender) send(ctx context.Context, token, method string, body io.Reader, length int64, contentType string) error {
+	_, _, err := s.call(ctx, token, method, body, length, contentType)
+	return err
+}
+
+// call is send returning the method's result and the HTTP status (0 when no answer came).
+func (s *Sender) call(ctx context.Context, token, method string, body io.Reader, length int64, contentType string) (json.RawMessage, int, error) {
 	base := s.APIBase
 	if base == "" {
 		base = DefaultAPIBase
 	}
 	client := s.Client
-	if client == nil && method == "sendMessage" {
+	if client == nil && (method == "sendMessage" || method == "editMessageText") {
 		client = &http.Client{Timeout: 15 * time.Second}
 	} else if client == nil {
 		client = &http.Client{} // an upload: bounded by the delivery's context
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/bot"+token+"/"+method, body)
 	if err != nil {
-		return errors.New("telegram: building request failed") // the URL holds the token: never echo it
+		return nil, 0, errors.New("telegram: building request failed") // the URL holds the token: never echo it
 	}
 	req.ContentLength = length
 	req.Header.Set("Content-Type", contentType)
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, 0, ctx.Err()
 		}
 		var ue *url.Error
 		if errors.As(err, &ue) { // url.Error prints the URL, which holds the token
-			return fmt.Errorf("telegram: request failed: %w", ue.Err)
+			return nil, 0, fmt.Errorf("telegram: request failed: %w", ue.Err)
 		}
-		return errors.New("telegram: request failed")
+		return nil, 0, errors.New("telegram: request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var r apiResponse
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&r)
+	code := resp.StatusCode
 	switch {
 	case resp.StatusCode == http.StatusOK && r.OK:
-		return nil
+		return r.Result, code, nil
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return fmt.Errorf("telegram: rate limited, retry after %ss", strconv.Itoa(r.Parameters.RetryAfter))
+		return nil, code, fmt.Errorf("telegram: rate limited, retry after %ss", strconv.Itoa(r.Parameters.RetryAfter))
 	case resp.StatusCode >= 500:
-		return fmt.Errorf("telegram: HTTP %d", resp.StatusCode)
+		return nil, code, fmt.Errorf("telegram: HTTP %d", resp.StatusCode)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound:
-		return messaging.Permanent(fmt.Errorf("telegram: bot token rejected (HTTP %d)", resp.StatusCode))
+		return nil, code, messaging.Permanent(fmt.Errorf("telegram: bot token rejected (HTTP %d)", resp.StatusCode))
 	default:
-		return messaging.Permanent(fmt.Errorf("telegram: HTTP %d: %s", resp.StatusCode, truncate(r.Description)))
+		return nil, code, messaging.Permanent(fmt.Errorf("telegram: HTTP %d: %s", resp.StatusCode, truncate(r.Description)))
 	}
 }
 

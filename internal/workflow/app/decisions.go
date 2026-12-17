@@ -69,6 +69,60 @@ const (
 // ErrDecisionsUnavailable: decision requests are not configured in this process.
 var ErrDecisionsUnavailable = errors.New("workflow: decision requests not configured")
 
+// Channels an owner's answer came through (the audit's "channel", KIN-498).
+const (
+	ChannelWeb      = "web"
+	ChannelTelegram = "telegram"
+)
+
+// Refusals of an answer pressed in a chat (KIN-498).
+var (
+	// ErrChatPressRefused: the press was not signed for this request, option and Telegram user.
+	ErrChatPressRefused = fmt.Errorf("the button was not made for this answer: %w", ErrForbidden)
+	// ErrAnswerInApp: the request may only be answered in the app (a confirmation, or an L2/L3 plan whose answer needs a
+	// step-up).
+	ErrAnswerInApp = fmt.Errorf("this decision is answered in the app: %w", ErrForbidden)
+)
+
+// DecisionClosed is a request that stopped waiting for the owner (KIN-498): answered (Option, Label, By the login of who
+// answered, Channel), expired or cancelled (By and Channel empty).
+type DecisionClosed struct {
+	DecisionID, TaskID string
+	State              domain.DecisionState
+	Option, Label      string
+	By, Channel        string
+	At                 time.Time
+}
+
+// DecisionNotifier is told, in the transaction that closes it, about a request that stopped waiting for the owner.
+type DecisionNotifier interface {
+	DecisionClosed(ctx context.Context, e DecisionClosed) error
+}
+
+// decisionClosed tells the notifier, if any, that d closed (by: the login of who answered; channel: how).
+func (s *Service) decisionClosed(ctx context.Context, d domain.Decision, by, channel string) error {
+	if s.DecisionNotices == nil || d.State == domain.DecisionOpen {
+		return nil
+	}
+	e := DecisionClosed{DecisionID: d.ID, TaskID: d.TaskID, State: d.State, At: s.now()}
+	if d.ClosedAt != nil {
+		e.At = *d.ClosedAt
+	}
+	if d.State == domain.DecisionAnswered {
+		o, _ := d.Request.Option(d.Choice)
+		e.Option, e.Label, e.By, e.Channel = o.ID, o.Label, by, channel
+	}
+	return s.DecisionNotices.DecisionClosed(ctx, e)
+}
+
+// saveClosed saves d, which just closed without an answer, and announces it.
+func (s *Service) saveClosed(ctx context.Context, d domain.Decision) error {
+	if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+		return err
+	}
+	return s.decisionClosed(ctx, d, "", "")
+}
+
 func (s *Service) decisionTTL() time.Duration {
 	if s.DecisionTTL > 0 {
 		return s.DecisionTTL
@@ -104,7 +158,7 @@ func (s *Service) decisionAsked(ctx context.Context, e *domain.Execution, stepID
 	}
 	for _, o := range earlier {
 		if o.Fence != fence && o.Cancel(DecisionStale, now) {
-			if err := s.Decisions.SaveDecision(ctx, o); err != nil {
+			if err := s.saveClosed(ctx, o); err != nil {
 				return err
 			}
 		}
@@ -127,7 +181,13 @@ func (s *Service) decisionAsked(ctx context.Context, e *domain.Execution, stepID
 	if err != nil {
 		return err
 	}
-	return s.notify(ctx, t, TaskEvent{Kind: EventDecision, Seq: d.ID, Question: d.Request.Question, Participants: answerers})
+	// KIN-498: the options go along; a chat may offer them as buttons only where no step-up is needed.
+	rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+	if err != nil {
+		return err
+	}
+	return s.notify(ctx, t, TaskEvent{Kind: EventDecision, Seq: d.ID, Question: d.Request.Question, Participants: answerers,
+		Decision: &DecisionNotice{ID: d.ID, Options: d.Request.Options, InChat: d.Request.AnswerableInChat(rev.Risk())}})
 }
 
 // decisionAnswerers names who may answer the task's decision besides the managers (whom the notifier always tells):
@@ -269,6 +329,51 @@ func (s *Service) decisionWaits(ctx context.Context, d domain.Decision) (bool, e
 // answer, or any to a closed request, is domain.ErrDecisionClosed. The step returns to READY and its next claim resumes
 // the agent's session with the answer. A request whose step no longer waits for it is closed as cancelled.
 func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Decision, bool, error) {
+	return s.answerDecision(ctx, p, decisionID, ChannelWeb, func(_ context.Context, d domain.Decision, t domain.Task) (string, error) {
+		if d.TaskID != taskID || t.ID != taskID {
+			return "", domain.ErrNotFound
+		}
+		return option, nil
+	})
+}
+
+// AnswerDecisionInChat records the answer pressed on a button of a chat message (KIN-498, channel e.g. telegram): the
+// option at index option of the request, when verify confirms the button was signed for that option and the presser.
+// Only who may work on the task at press time may answer, and only a choice on an L0/L1 plan (ErrAnswerInApp
+// otherwise: those need the app and its step-up); everything else is as AnswerDecisionAs, in one transaction, so a
+// press races safely with an answer in the app, the expiry and a cancellation.
+func (s *Service) AnswerDecisionInChat(ctx context.Context, p auth.Principal, decisionID string, option int, channel string,
+	verify func(optionID string) bool) (domain.Decision, bool, error) {
+	return s.answerDecision(ctx, p, decisionID, channel, func(ctx context.Context, d domain.Decision, t domain.Task) (string, error) {
+		if option < 0 || option >= len(d.Request.Options) {
+			return "", domain.ErrDecisionOption
+		}
+		id := d.Request.Options[option].ID
+		if verify == nil || !verify(id) {
+			return "", ErrChatPressRefused
+		}
+		if d.State != domain.DecisionOpen {
+			return id, nil // answered, expired or cancelled: the answer says how
+		}
+		e, err := s.Repo.Execution(ctx, d.ExecutionID)
+		if err != nil {
+			return "", err
+		}
+		rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
+		if err != nil {
+			return "", err
+		}
+		if !d.Request.AnswerableInChat(rev.Risk()) {
+			return "", ErrAnswerInApp
+		}
+		return id, nil
+	})
+}
+
+// answerDecision is the one path of an owner's answer: pick checks the request against its task and names the option
+// (after the caller's right to work on the task is checked); the answer is audited with its channel and announced.
+func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decisionID, channel string,
+	pick func(ctx context.Context, d domain.Decision, t domain.Task) (string, error)) (domain.Decision, bool, error) {
 	if s.Decisions == nil {
 		return domain.Decision{}, false, ErrDecisionsUnavailable
 	}
@@ -277,19 +382,20 @@ func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID
 	var refused error
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		changed, refused = false, nil
-		t, err := s.Repo.Task(ctx, taskID)
+		d, err := s.Decisions.Decision(ctx, decisionID)
+		if err != nil {
+			return err
+		}
+		t, err := s.Repo.Task(ctx, d.TaskID)
 		if err != nil {
 			return err
 		}
 		if err := s.mayWork(ctx, p, t); err != nil {
 			return err
 		}
-		d, err := s.Decisions.Decision(ctx, decisionID)
+		option, err := pick(ctx, d, t)
 		if err != nil {
 			return err
-		}
-		if d.TaskID != t.ID {
-			return domain.ErrNotFound
 		}
 		now := s.now()
 		if !d.Request.Offered(option) {
@@ -303,7 +409,7 @@ func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID
 			switch {
 			case !waits: // closed now (kept), refused to the caller
 				d.Cancel(DecisionStale, now)
-				if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+				if err := s.saveClosed(ctx, d); err != nil {
 					return err
 				}
 			case !now.Before(d.ExpiresAt): // the sweep has not run yet
@@ -329,8 +435,12 @@ func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID
 			return err
 		}
 		out = d
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDecisionAnswered, ProjectID: t.ProjectID,
-			Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": d.StepKey, "option": option}})
+		if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDecisionAnswered, ProjectID: t.ProjectID,
+			Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
+				"option": option, "channel": channel}}); err != nil {
+			return err
+		}
+		return s.decisionClosed(ctx, d, p.Login, channel)
 	})
 	if err == nil && refused != nil {
 		return out, false, refused
@@ -383,7 +493,7 @@ func (s *Service) expireDecision(ctx context.Context, d *domain.Decision, now ti
 	if !d.Expire(now) {
 		return nil
 	}
-	if err := s.Decisions.SaveDecision(ctx, *d); err != nil {
+	if err := s.saveClosed(ctx, *d); err != nil {
 		return err
 	}
 	msg := "the agent's decision request was " + d.Reason
@@ -426,7 +536,7 @@ func (s *Service) SweepDecisions(ctx context.Context) (int, error) {
 			}
 			if !waits {
 				d.Cancel(DecisionStale, now)
-				return s.Decisions.SaveDecision(ctx, d)
+				return s.saveClosed(ctx, d)
 			}
 			if now.Before(d.ExpiresAt) {
 				return nil
@@ -503,7 +613,7 @@ func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, af
 			if d.Fence != fence || !d.Cancel(DecisionRunnerLost, now) {
 				continue
 			}
-			if err := s.Decisions.SaveDecision(ctx, d); err != nil {
+			if err := s.saveClosed(ctx, d); err != nil {
 				return err
 			}
 			if err := s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDecisionCancelled, ProjectID: d.ProjectID,
@@ -514,4 +624,20 @@ func (s *Service) decisionsLost(ctx context.Context, before map[string]int64, af
 		}
 	}
 	return nil
+}
+
+// DecisionOpen reports whether the request still waits for the owner (open and not past its expiry); an unknown
+// request does not (KIN-498: the Alert Center drops the notice of a request closed before it went out).
+func (s *Service) DecisionOpen(ctx context.Context, decisionID string) (bool, error) {
+	if s.Decisions == nil {
+		return false, nil
+	}
+	d, err := s.Decisions.Decision(ctx, decisionID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return d.State == domain.DecisionOpen && s.now().Before(d.ExpiresAt), nil
 }

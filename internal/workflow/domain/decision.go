@@ -235,6 +235,13 @@ func (d *Decision) Answer(option, by string, now time.Time) (changed bool, err e
 // KB KIN-A-20): L0/L1 only, where the owner's own answer needs no step-up (L2/L3 do, KIN-480).
 func AutoDecidable(r Risk) bool { return r == RiskL0 || r == RiskL1 }
 
+// AnswerableInChat reports whether the request may be answered by a button in a chat message (KIN-498, Telegram):
+// a choice on an L0/L1 plan only. On L2/L3 the owner's answer needs a step-up (KIN-480) and confirming an action is
+// always done in the app, so those messages only open the task.
+func (r DecisionRequest) AnswerableInChat(risk Risk) bool {
+	return r.Kind == DecisionChoice && AutoDecidable(risk) && len(r.Options) <= MaxDecisionOptions
+}
+
 // TakeRecommended answers the open request with the agent's recommended option because the owner's setting says so
 // (KIN-482): only a choice that has a recommendation, at a risk AutoDecidable allows, before the expiry. A confirmation
 // is never taken: confirming an action is the owner's. It reports whether it did.

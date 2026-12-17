@@ -280,6 +280,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err := wireShares(apv.Workflow, inst, identity.Users, apv.Tasks, artCfg.Shares, *publicURL); err != nil {
 		return err
 	}
+	// KIN-498: an agent's decision request answered from its Telegram message (signed option buttons).
+	if err := wireDecisionButtons(inst, msg, apv.Workflow, alerts, stepUp, logger); err != nil {
+		return err
+	}
 
 	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel)       // KIN-131 agent artifacts
 	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)                // KIN-36 push, change set, pull request into dev

@@ -35,6 +35,7 @@ type fakeAPI struct {
 	paths   []string
 	bodies  []map[string]any
 	answers []int
+	result  string // the result of a successful call; "{}" when empty
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +53,11 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(status)
 	switch status {
 	case http.StatusOK:
-		_, _ = io.WriteString(w, `{"ok":true,"result":{}}`)
+		res := f.result
+		if res == "" {
+			res = "{}"
+		}
+		_, _ = io.WriteString(w, `{"ok":true,"result":`+res+`}`)
 	case http.StatusTooManyRequests:
 		_, _ = io.WriteString(w, `{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{"retry_after":3}}`)
 	default:

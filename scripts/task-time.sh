@@ -24,7 +24,7 @@ yt_type() { case "$1" in dev) echo "Разработка";; test) echo "Тест
 # without one and YouTrack applies the project default (KIN-470: "work item type 'Исследование' is not found").
 post_item() { # id minutes stage-name text
   local types body
-  types=$(python3 "$YT" api GET "admin/projects/${1%%-*}/timeTrackingSettings" -P 'fields=workItemTypes(id,name)' 2>/dev/null) || types='{}'
+  types=$(python3 "$YT" api GET "admin/projects/${1%%-*}/timeTrackingSettings" -P 'fields=workItemTypes(id,name)' 2>/dev/null) || { echo "warning: work item type lookup failed for ${1%%-*} (auth or network?), posting without a type" >&2; types='{}'; }
   body=$(python3 -c '
 import json, sys
 types, minutes, stage, text, now = sys.argv[1:]
@@ -38,7 +38,8 @@ for t in have:
         item["type"] = {"id": t["id"]}
         break
 else:
-    print("note: no work item type %r in the project, using its default" % stage, file=sys.stderr)
+    if have:
+        print("note: no work item type %r in the project, using its default" % stage, file=sys.stderr)
 print(json.dumps(item))' "$types" "$2" "$3" "$4" "$now") || return 1
   printf '%s' "$body" | python3 "$YT" api POST "issues/$1/timeTracking/workItems" -D - >/dev/null
 }

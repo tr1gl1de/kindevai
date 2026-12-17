@@ -12,6 +12,7 @@ export NO_PROXY='*' no_proxy='*'
 # stand-in for the youtrack plugin's yt.py: `api METHOD path [-P k=v] [-D -]`, JSON on stdout, non-zero on HTTP errors
 cat >"$tmp/yt.py" <<'PY'
 import os, sys, urllib.request, urllib.parse
+if os.environ.get("FAIL_LOOKUP") and "timeTrackingSettings" in sys.argv[3]: sys.exit("401 unauthorized")
 a = sys.argv[2:]
 method, path, params, data = a[0], a[1], [], None
 for i, x in enumerate(a):
@@ -54,6 +55,13 @@ echo "$req" | grep -q '"type": *{"id": *"tt-0"}' || check "english alias for dev
 flush_case "" test
 [ "$rc" = 0 ] || check "project without types: flush exit $rc: $out"
 echo "$req" | grep -q 'workItems' || check "no types: nothing posted"
+
+FAIL_LOOKUP=1 flush_case "Разработка" dev
+[ "$rc" = 0 ] || check "failed type lookup: flush exit $rc: $out"
+case "$out" in *"lookup failed"*) ;; *) check "failed lookup not told apart from a missing type: $out";; esac
+echo "$req" | grep -q 'workItems' || check "failed lookup: nothing posted"
+flush_case "Разработка" dev
+case "$out" in *"lookup failed"*) check "warning on a successful lookup: $out";; esac
 
 [ "$fail" = 0 ] && echo "task-time.test.sh: ok"
 exit "$fail"

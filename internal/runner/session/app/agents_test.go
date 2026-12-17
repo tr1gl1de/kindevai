@@ -734,7 +734,9 @@ func TestCLIToolResultsReachTheControlPlane(t *testing.T) {
 	x.KnownSecrets = func() []string { return []string{"hunter2-proxy-pass"} }
 	ag.events = []domain.AgentEvent{
 		{Kind: domain.EventToolUse, ToolID: "toolu_1", Tool: "Bash", Input: `{"command":"env"}`},
-		{Kind: domain.EventToolResult, ToolID: "toolu_1", Text: "PASS=hunter2-proxy-pass " + strings.Repeat("x", 20<<10), Failed: true},
+		// The known secret straddles the output's bound: it is masked before the output is cut (review of KIN-497).
+		{Kind: domain.EventToolResult, ToolID: "toolu_1", Text: strings.Repeat("x", domain.MaxToolOutput-6) + "hunter2-proxy-pass " +
+			strings.Repeat("x", 4<<10), Failed: true},
 	}
 	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
 		t.Fatal(err)
@@ -752,8 +754,8 @@ func TestCLIToolResultsReachTheControlPlane(t *testing.T) {
 	if use.Kind != "tool_use" || use.ID != "toolu_1" || use.Tool != "Bash" {
 		t.Fatalf("tool use %+v", use)
 	}
-	if res.Kind != "tool_result" || res.ID != "toolu_1" || !res.Failed || strings.Contains(res.Text, "hunter2-proxy-pass") ||
-		len(res.Text) > protocol.MaxAgentText+8 {
+	if res.Kind != "tool_result" || res.ID != "toolu_1" || !res.Failed || strings.Contains(res.Text, "hunter") ||
+		len(res.Text) > domain.MaxToolOutput+3 {
 		t.Fatalf("tool result not relayed, masked or bounded: %+v", res.Kind)
 	}
 }

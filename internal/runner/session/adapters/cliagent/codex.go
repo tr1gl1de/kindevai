@@ -214,7 +214,7 @@ func (p *codexParser) item(l codexLine) []domain.AgentEvent {
 		e = domain.AgentEvent{Kind: domain.EventText, Session: p.session, Text: domain.Truncate(it.Text, domain.MaxEventText)}
 		return []domain.AgentEvent{e}
 	case "command_execution": // reported as a call when it started
-		result.Text = domain.Truncate(it.Output, domain.MaxToolOutput)
+		result.Text = domain.Truncate(it.Output, domain.MaxEventText) // cut to MaxToolOutput once masked (the executor)
 		return []domain.AgentEvent{result}
 	case "file_change":
 		e = tool("file_change", string(it.Changes))

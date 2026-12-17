@@ -18,7 +18,7 @@ type toolLog struct {
 	asked []int
 }
 
-func toolKey(step string, fence int64) string { return step + "/" + string(rune('0'+fence)) }
+func fakeToolKey(step string, fence int64) string { return step + "/" + string(rune('0'+fence)) }
 
 func (l *toolLog) set(step string, fence int64, evs ...domain.ToolEvent) {
 	l.mu.Lock()
@@ -26,14 +26,15 @@ func (l *toolLog) set(step string, fence int64, evs ...domain.ToolEvent) {
 	if l.evs == nil {
 		l.evs = map[string][]domain.ToolEvent{}
 	}
-	l.evs[toolKey(step, fence)] = evs
+	l.evs[fakeToolKey(step, fence)] = evs
 }
 
 func (l *toolLog) AttemptTools(_ context.Context, step string, fence int64, limit int) ([]domain.ToolEvent, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.asked = append(l.asked, limit)
-	return l.evs[toolKey(step, fence)], nil
+	evs := l.evs[fakeToolKey(step, fence)]
+	return evs[max(0, len(evs)-limit):], nil // the newest limit, as the log reads them
 }
 
 func toolUse(id, tool, input string, at time.Time) domain.ToolEvent {
@@ -67,7 +68,7 @@ func TestTaskChatShowsTheTurnsToolCalls(t *testing.T) {
 		a.Output != "CREATE TABLE" || b.Status != domain.ToolRunning || b.Summary != "git log" {
 		t.Fatalf("live calls %+v", live.Tools.Calls)
 	}
-	if len(log.asked) != 1 || log.asked[0] != domain.MaxToolEventsRead {
+	if len(log.asked) != 1 || log.asked[0] != domain.MaxToolEventsRead+1 {
 		t.Fatalf("read limits %v", log.asked)
 	}
 
@@ -166,6 +167,69 @@ func TestAttemptToolsAreScopedToTheTask(t *testing.T) {
 	} {
 		if err := call(); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("%s: %v, want not found", name, err)
+		}
+	}
+}
+
+// KIN-497 review: a finished attempt's calls never change, so a thread polled again reads them from the cache, not from
+// the attempt log; a running turn is read anew every time.
+func TestFinishedTurnsToolCallsAreReadOnce(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	log := &toolLog{}
+	e.svc.Tools, e.svc.ToolCache = log, &ToolCache{}
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	c := e.turn(t, turn.ID)
+	log.set(c.StepID(), c.Fence, toolUse("a", "Read", "{}", t0))
+	for range 2 {
+		if _, err := e.svc.TaskChatLive(ctx, chatMember, task.ID, turn.ID, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(log.asked) != 2 {
+		t.Fatalf("a running turn is read every time: %d reads", len(log.asked))
+	}
+	if err := e.svc.CompleteChatAttempt(ctx, c.StepID(), "r1", c.Fence, domain.AgentReport{Result: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		th, err := e.svc.TaskChat(ctx, chatMember, task.ID)
+		if err != nil || th.Messages[1].Tools == nil || len(th.Messages[1].Tools.Calls) != 1 {
+			t.Fatalf("thread %+v %v", th.Messages, err)
+		}
+	}
+	if len(log.asked) != 3 {
+		t.Fatalf("the finished turn was read %d times, want once", len(log.asked)-2)
+	}
+}
+
+// KIN-497 review: older calls are said to be left out only when more events exist than were shown.
+func TestToolCallsEarlierOnlyWhenMoreEventsExist(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	log := &toolLog{}
+	e.svc.Tools = log
+	for _, n := range []int{domain.MaxToolEventsRead, domain.MaxToolEventsRead + 1} {
+		var evs []domain.ToolEvent // n events: MaxTurnToolCalls calls with their results, and one older event for n+1
+		for i := range domain.MaxTurnToolCalls {
+			id := string(rune('A' + i))
+			at := t0.Add(time.Duration(i) * time.Second)
+			evs = append(evs, toolUse(id, "Read", "{}", at), toolResult(id, "ok", at))
+		}
+		if n > len(evs) {
+			evs = append([]domain.ToolEvent{toolUse("old", "Read", "{}", t0.Add(-time.Second))}, evs...)
+		}
+		log.set("s", 1, evs...)
+		got, err := e.svc.toolCalls(ctx, "s", 1, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := n > domain.MaxToolEventsRead; got.Earlier != want {
+			t.Fatalf("%d events: earlier %v, want %v", n, got.Earlier, want)
 		}
 	}
 }

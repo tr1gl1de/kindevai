@@ -246,7 +246,7 @@ const (
 const (
 	MaxEventText    = 16 << 10
 	MaxToolInput    = 2 << 10
-	MaxToolOutput   = 2 << 10
+	MaxToolOutput   = 2 << 10 // sent; parsers keep up to MaxEventText so that masking sees a secret whole before the cut
 	MaxErrorMessage = 1 << 10
 )
 

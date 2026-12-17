@@ -103,10 +103,11 @@ func PairToolCalls(evs []ToolEvent, running bool) ToolCalls {
 	return out
 }
 
-// cleanToolText bounds untrusted text and leaves out control characters (lines: but for new lines and tabs).
+// cleanToolText bounds untrusted text and leaves out control characters (lines: but for new lines and tabs) and format
+// characters (bidi overrides and isolates, zero-width ones: a command must read as what it is).
 func cleanToolText(s string, n int, lines bool) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) && (!lines || r != '\n' && r != '\t') {
+		if unicode.Is(unicode.Cf, r) || unicode.IsControl(r) && (!lines || r != '\n' && r != '\t') {
 			return -1
 		}
 		return r

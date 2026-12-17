@@ -19,7 +19,7 @@ func parseLines(p Parser, lines ...string) []domain.AgentEvent {
 // is an event of its own: its text, bounded, and whether the tool failed.
 func TestClaudeToolCallsAndResults(t *testing.T) {
 	t.Parallel()
-	long := strings.Repeat("y", domain.MaxToolOutput+100)
+	long := strings.Repeat("y", domain.MaxEventText+100)
 	evs := parseLines(Claude{}.Parser(),
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]},"session_id":"s"}`,
 		`{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_1","type":"tool_result","content":"a\nb"}]},"session_id":"s"}`,
@@ -39,7 +39,8 @@ func TestClaudeToolCallsAndResults(t *testing.T) {
 	if e := evs[2]; e.Kind != domain.EventToolResult || e.ToolID != "toolu_2" || e.Text != "no such file\nx" || !e.Failed {
 		t.Fatalf("failed tool result = %+v", e)
 	}
-	if e := evs[3]; len(e.Text) > domain.MaxToolOutput+3 || !strings.HasSuffix(e.Text, "…") {
+	// Bounded by the raw bound only: the executor masks the whole of it before it cuts it to MaxToolOutput.
+	if e := evs[3]; len(e.Text) > domain.MaxEventText+3 || len(e.Text) <= domain.MaxToolOutput+3 || !strings.HasSuffix(e.Text, "…") {
 		t.Fatalf("tool output not bounded: %d bytes", len(e.Text))
 	}
 }

@@ -346,7 +346,7 @@ func claudeToolResults(l claudeLine) []domain.AgentEvent {
 	for _, c := range l.Message.Content {
 		if c.Type == "tool_result" && c.ToolUseID != "" {
 			evs = append(evs, domain.AgentEvent{Kind: domain.EventToolResult, Session: l.SessionID,
-				ToolID: domain.Truncate(c.ToolUseID, 128), Text: domain.Truncate(c.resultText(), domain.MaxToolOutput), Failed: c.IsError})
+				ToolID: domain.Truncate(c.ToolUseID, 128), Text: domain.Truncate(c.resultText(), domain.MaxEventText), Failed: c.IsError})
 		}
 	}
 	return evs

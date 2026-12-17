@@ -292,7 +292,7 @@ func (r workflowReconciler) Reconciled(ctx context.Context, runnerID string, res
 // (KIN-497: the same records, read in bounds).
 func wireAttemptLog(wf *workflowapp.Service, inst *bootstrap.Installation) {
 	l := workflowAttemptLog{log: runnersapp.AttemptLog{Repo: runnersdb.New(inst.DB)}}
-	wf.Log, wf.Tools = l, l
+	wf.Log, wf.Tools, wf.ToolCache = l, l, &workflowapp.ToolCache{}
 }
 
 // AttemptTools decodes the attempt's newest tool calls and results (KIN-497); an unreadable body is left out. The

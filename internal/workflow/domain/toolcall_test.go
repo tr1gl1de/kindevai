@@ -90,3 +90,22 @@ func TestToolCallSummary(t *testing.T) {
 		}
 	}
 }
+
+// KIN-497 review: format characters (bidi overrides and isolates, zero-width ones) never reach a tool's name, summary,
+// input or output: they could make a command read as another one.
+func TestToolCallsDropFormatCharacters(t *testing.T) {
+	t.Parallel()
+	const hidden = "\u202e\u2066\u200b\u200d\ufeff"
+	got := PairToolCalls([]ToolEvent{
+		useAt("a", "Ba"+hidden+"sh", `{"command":"rm -rf /tmp/x`+hidden+`"}`, 0),
+		resultAt("a", "ok"+hidden, false, 1),
+	}, false).Calls[0]
+	for name, v := range map[string]string{"tool": got.Tool, "summary": got.Summary, "input": got.Input, "output": got.Output} {
+		if strings.ContainsAny(v, hidden) {
+			t.Errorf("%s keeps format characters: %q", name, v)
+		}
+	}
+	if got.Tool != "Bash" || got.Summary != "rm -rf /tmp/x" {
+		t.Fatalf("call %+v", got)
+	}
+}

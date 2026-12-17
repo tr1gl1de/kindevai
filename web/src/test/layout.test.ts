@@ -284,7 +284,12 @@ describe("motion", () => {
       expect(r.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
       expect(r.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
     }
-    expect(rowRules.filter((r) => r.decls.transform !== undefined).every((r) => r.selector.includes(":not(.warn)"))).toBe(true); // a tone keeps its surface
+    // A tone keeps its surface: no rule that repaints or reframes a row may reach a .warn card.
+    const repaint = rowRules.filter((r) => !r.selector.endsWith(":focus-visible") && ["background", "border-width", "border", "border-radius", "padding", "box-shadow"].some((k) => r.decls[k] !== undefined));
+    expect(repaint.length).toBeGreaterThan(0);
+    expect(repaint.every((r) => r.selector.includes(":not(.warn)"))).toBe(true);
+    expect(rowRules.some((r) => r.selector.endsWith(".card.warn") && r.decls["margin-block"] === "var(--stack-gap)")).toBe(true);
+    expect(rowRules.some((r) => r.selector.endsWith(".card:focus-visible") && r.decls["outline-offset"] === "-3px")).toBe(true);
     expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
   });
 

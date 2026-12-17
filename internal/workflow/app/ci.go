@@ -388,11 +388,15 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 		feedback += "\n\nOutput of the failed checks:\n" + output
 	}
 	var exhausted bool
+	var round int
 	err = s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, now time.Time) error {
 		err := e.ReopenForCI(a.StepID, feedback, now)
 		if errors.Is(err, domain.ErrCIBudgetExhausted) {
 			exhausted = true
 			return nil
+		}
+		if err == nil {
+			round = e.Step(a.StepID).CIRound // read right after the reopen, not through a shared slice (KIN-343)
 		}
 		return err
 	})
@@ -422,7 +426,7 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 		return err
 	}
 	entry.Kind = KindCIFixStarted
-	entry.Details["round"] = strconv.Itoa(e.Step(a.StepID).CIRound + 1) // e is the execution before the reopen
+	entry.Details["round"] = strconv.Itoa(round)
 	return s.record(ctx, entry)
 }
 

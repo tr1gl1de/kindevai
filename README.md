@@ -778,9 +778,8 @@ ai-runner fingerprint                                    # compare with the runn
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
   (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. A head without check
   runs is judged by its commit statuses (KIN-436, with the App's *Commit statuses: read*): any status means CI is there.
-- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
-  step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
-  approval, merge into dev without approval, pull request into main, **Require CI**); a repository may differ and the strictest one decides for a task
+- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — two levels, "With review" (the default: the agent plans, codes and opens the pull request into dev, you review and merge)
+  and "Full" (it also merges into dev and keeps a pull request into main open; only you merge main), plus **Require CI** (KIN-511); a repository may differ and the strictest one decides for a task
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
   the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review.

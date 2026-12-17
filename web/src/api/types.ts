@@ -1020,8 +1020,11 @@ export interface AutonomySwitches {
   autoDecide?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
+export type AutonomyLevel = "review" | "full" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
   preset: AutonomyPreset;
+  /** KIN-511: "With review" or "Full"; custom is a stored legacy combination (the old "dev"). */
+  level: AutonomyLevel;
   setBy: string;
   /** null: never set, the default applies */
   setAt: string | null;
@@ -1800,6 +1803,7 @@ export type DiscussionNotice =
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";

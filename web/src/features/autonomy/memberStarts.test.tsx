@@ -6,9 +6,9 @@ import type { AutonomySetting, Project, ProjectAutonomy } from "../../api/types"
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
-const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null };
+const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, preset: "ask", level: "review", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner", canStartAgent: true } as Project;
-const autonomy: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: { ...ask, merge: true, preset: "custom" }, inForce: ask }],
+const autonomy: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: { ...ask, merge: true, preset: "custom", level: "custom" }, inForce: ask }],
   pause: null, exposures: [], memberTasks: null, canEdit: true };
 
 /** The API with a step-up for what allows more; puts are the accepted and refused bodies. */

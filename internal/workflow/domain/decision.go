@@ -192,6 +192,13 @@ type DecisionRef struct {
 	Session                                         string // the attempt's native CLI session, resumed with the answer
 }
 
+// Planning reports a request asked in the plan discussion (KIN-518): its "step" is the planning run's runner-channel step,
+// there is no execution behind it, and its answer goes back into the discussion.
+func (r DecisionRef) Planning() bool {
+	_, ok := PlanningRunID(r.StepID)
+	return ok
+}
+
 // Decision is the aggregate of one request: open until the owner answers, it expires or its step stops waiting.
 type Decision struct {
 	ID string

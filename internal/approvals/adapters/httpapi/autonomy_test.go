@@ -245,3 +245,29 @@ func TestAutoDecideNeedsTheOwnersStepUpAndIsStored(t *testing.T) {
 		t.Fatalf("left out: %d %v", w.Code, out)
 	}
 }
+
+// KIN-511: the setting reads back as one of two levels; a legacy start+merge value is "custom".
+func TestAutonomyReadsBackAsALevel(t *testing.T) {
+	t.Parallel()
+	s, grants := autonomyStack(t)
+	const path = "/api/projects/p1/autonomy"
+	level := func() string {
+		t.Helper()
+		w, out := s.do(t, "owner", http.MethodGet, path, nil)
+		if w.Code != 200 {
+			t.Fatalf("GET = %d %v", w.Code, out)
+		}
+		return out["project"].(map[string]any)["level"].(string)
+	}
+	if got := level(); got != "review" {
+		t.Fatalf("default level = %s", got)
+	}
+	grants["autonomy:p1"] = true
+	w, out := s.do(t, "owner", http.MethodPut, path, map[string]any{"project": map[string]any{"start": true, "merge": true, "releasePr": true}, "acknowledged": []string{"public_repository"}})
+	if w.Code != 200 || out["project"].(map[string]any)["level"] != "full" {
+		t.Fatalf("PUT full = %d %v", w.Code, out)
+	}
+	if got := level(); got != "full" {
+		t.Fatalf("level after full = %s", got)
+	}
+}

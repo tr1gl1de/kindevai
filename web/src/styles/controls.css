@@ -22,11 +22,20 @@ input:where([type="checkbox"], [type="radio"]) {
   background: var(--bg);
   color: var(--bg);
   cursor: inherit;
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter);
 }
+/* KIN-485: a box darkens its edge under the pointer, as a field does. */
+:is(.check, .switch):hover :is(.checkbox, .radio):not(:disabled, [data-state="checked"], [aria-invalid="true"]) {
+  border-color: var(--text);
+}
+/* KIN-485: a box is a small well, as a field is. */
 .checkbox,
 .radio {
   width: 20px;
   height: 20px;
+  box-shadow: var(--shadow-well);
 }
 /* The smallest control: the smallest radius (KIN-470). */
 .checkbox {
@@ -52,15 +61,24 @@ input:where([type="checkbox"], [type="radio"]) {
 .checkbox[data-state="checked"] {
   background: var(--control);
 }
+/* The mark and the dot arrive with the click that sets them (motion that answers an action, off with reduced motion). */
 .checkbox-mark {
   display: grid;
   place-items: center;
+  animation: choice-in var(--motion-fast) var(--ease-enter);
 }
 .radio-dot {
   width: 10px;
   height: 10px;
   border-radius: var(--radius-full);
   background: var(--control);
+  animation: choice-in var(--motion-fast) var(--ease-enter);
+}
+@keyframes choice-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
 }
 /* Windows high contrast draws no backgrounds: the mark and the dot keep their shape in the system colours. */
 @media (forced-colors: active) {
@@ -144,7 +162,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   gap: var(--space-12);
   width: fit-content;
   max-width: 100%;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* A pill: the full radius at any size. */
 .switch-track {
@@ -163,6 +181,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   margin-left: var(--hairline);
   border-radius: var(--radius-full);
   background: var(--bg);
+  box-shadow: var(--shadow-lip);
   transition: transform var(--motion-fast) var(--ease-move);
 }
 .switch-track[data-state="checked"] {

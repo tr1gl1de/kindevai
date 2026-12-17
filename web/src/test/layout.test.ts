@@ -207,6 +207,8 @@ const SCALE: Record<string, [string, string]> = {
   compact: ["14px", "20px"],
   caption: ["12px", "18px"],
   code: ["13px", "21px"],
+  // KIN-485: the text of a control (button, field, tab, menu item); compact density sets it to the compact step.
+  control: ["16px", "24px"],
 };
 
 describe("type scale", () => {
@@ -325,10 +327,11 @@ describe("motion", () => {
   });
 
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
-    expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
+    // KIN-485: a key goes down by its lip; cards stay where they are (a hover lift on every card is a template, not feedback).
+    expect(decl(".button:active:not(:disabled)", "transform")).toBe("translateY(var(--lip))");
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);
-    expect(decl(".cards > .card:hover", "transform", "@media (hover: hover)")).toMatch(/translateY/);
-    expect(decl(".badge", "transition")).toMatch(/border-color var\(--motion-base\)/);
+    expect(find(".cards > .card:hover", "@media (hover: hover)")).toEqual([]);
+    expect(decl(".badge", "transition")).toMatch(/background-color var\(--motion-base\)/);
     expect(decl(".notice", "animation")).toMatch(/notice-in var\(--motion-base\)/);
     expect(decl('.notice[data-state="closed"]', "animation")).toMatch(/notice-out var\(--motion-base\)/);
     // KIN-447: a notice is click-through on a mouse (KIN-268) and takes the pointer on touch, to be swiped away.
@@ -376,5 +379,121 @@ describe("motion", () => {
     );
     expect(frames.length).toBeGreaterThan(0);
     expect(frames.filter(([, prop]) => !paint.test(prop))).toEqual([]);
+  });
+});
+
+// KIN-485: the atoms' restyle (skill frontend-design): non-colour tokens only, the brand colours untouched.
+describe("atoms (KIN-485)", () => {
+  const GATE = "@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse))";
+  const compact = all.find((r) => r.media === GATE && r.selector.includes('[data-density="compact"]') && r.decls["--control-h"] !== undefined)!;
+  const PAD_Y = "calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border))";
+  const px = (v: string | undefined) => Number.parseFloat(v ?? "NaN");
+
+  // KIN-489 note: a 24 px line and 8 px padding kept compact controls at 42 px; the padding now follows --control-h.
+  it("derives a control's padding from its height, so compact controls really are 32 px and comfortable ones 44 px", () => {
+    expect(decl(":root", "--control-pad-y")).toBe(PAD_Y);
+    expect(compact.decls["--control-pad-y"]).toBe(PAD_Y); // resolved again where --control-h changes
+    expect(decl(":root", "--control-border")).toBe("1px");
+    const height = (h: number, leading: number) => 2 * ((h - leading) / 2 - 1) + leading + 2;
+    expect(height(44, px(decl(":root", "--leading-control")))).toBe(44);
+    expect(compact.decls["--control-h"]).toBe("32px");
+    expect([compact.decls["--size-control"], compact.decls["--leading-control"]]).toEqual(["var(--size-compact)", "var(--leading-compact)"]);
+    expect(height(32, 20)).toBe(32);
+  });
+
+  it.each([".button", "input", ".combobox-trigger", ".menu-item", ".combobox-option", ".tab"])(
+    "sizes %s by the control tokens: its text step, the derived padding, a border no wider than --control-border",
+    (selector) => {
+      const r = find(selector).find((x) => x.decls.padding !== undefined || x.decls["padding-block"] !== undefined)!;
+      expect(r.decls["padding-block"] ?? r.decls.padding!.split(" ")[0]).toBe("var(--control-pad-y)");
+      expect(find(selector).some((x) => x.decls["font-size"] === "var(--size-control)" && x.decls["line-height"] === "var(--leading-control)")).toBe(true);
+      expect(find(selector).map((x) => x.decls.border ?? x.decls["border-width"]).filter((b) => b !== undefined && b !== "0" && !b.startsWith("var(--control-border)"))).toEqual([]);
+    },
+  );
+
+  it("marks an invalid field with an inner ring instead of a wider border, so its size does not jump", () => {
+    for (const sel of ['select[aria-invalid="true"]', 'textarea[aria-invalid="true"]', '.combobox-trigger[aria-invalid="true"]']) {
+      expect(decl(sel, "border")).toBeUndefined();
+      expect(decl(sel, "box-shadow")).toMatch(/inset 0 0 0 1px var\(--danger\)/);
+    }
+  });
+
+  it("gives keys a lip and fields a well; only floating layers cast a shadow, cards stay flat", () => {
+    expect(decl(".button", "box-shadow")).toBe("var(--shadow-lip)");
+    expect(decl(".button.primary", "box-shadow")).toBe("var(--shadow-lip-strong)");
+    expect(decl(".button:active:not(:disabled)", "box-shadow")).toBe("none");
+    expect(find(".card").some((r) => r.decls["box-shadow"] !== undefined)).toBe(false);
+    for (const sel of [".menu", ".popover", ".tooltip", ".dialog"]) expect([sel, decl(sel, "box-shadow")]).toEqual([sel, "var(--shadow-float)"]);
+    // Shadows are inked with the brand's darkest colour in both themes, never a new colour.
+    expect(decl(":root", "--shadow-ink")).toBe("var(--terminal-bg)");
+  });
+
+  it("tints a state badge with its own tone and keeps the text in the text colour", () => {
+    for (const tone of ["info", "success", "danger"]) {
+      expect(decl(`.tone-${tone}`, "background-color")).toBe(`color-mix(in srgb, var(--${tone}) var(--tint), transparent)`);
+      expect(decl(`.tone-${tone}`, "color")).toBeUndefined();
+    }
+    expect(decl(".tone-warning", "background-color")).toBe("color-mix(in srgb, var(--warn-border) var(--tint), transparent)");
+  });
+
+  it("shows the tooltip in reverse: page colour on text colour (the --bg on --text pair)", () => {
+    expect([decl(".tooltip", "background"), decl(".tooltip", "color")]).toEqual(["var(--text)", "var(--bg)"]);
+  });
+
+  it("draws the current tab's mark without a border, so a tab's height and width never change with its state", () => {
+    expect(decl(".tab", "border")).toBe("0");
+    expect(decl(".tab::after", "position")).toBe("absolute");
+    expect(decl('.tab[aria-selected="true"]', "font-weight")).toBeUndefined();
+  });
+
+  // Review of PR #558: the separator is the fact's own edge, so a wrapped fact never leaves it behind at a line's end.
+  it("separates the facts of a row with a hairline on the fact itself, not a middle dot", () => {
+    expect(find(".data-list-fact + .data-list-fact::before")).toEqual([]);
+    expect(decl(".data-list-fact + .data-list-fact", "border-inline-start")).toBe("1px solid var(--border)");
+    expect(decl(".data-list-fact + .data-list-fact", "padding-inline-start")).toBe("var(--space-8)");
+  });
+
+  it("keeps an invalid field visible in forced colours, where its danger ring is drawn in the system colour", () => {
+    const r = find('[aria-invalid="true"]:not(:focus-visible)', "@media (forced-colors: active)")[0]!;
+    expect(r.decls).toMatchObject({ outline: "1px solid CanvasText", "outline-offset": "-3px" });
+  });
+
+  it("gives a text box room above its first line, also in compact density", () => {
+    for (const sel of ["textarea", "select[multiple]", "select[size]"]) expect([sel, decl(sel, "padding-block")]).toEqual([sel, "var(--space-8)"]);
+  });
+
+  it("lets a one-line select size itself from its floor, never a fixed height that could clip its text", () => {
+    const sel = "select:where(:not([multiple])):where(:not([size]))";
+    expect(decl(sel, "height")).toBeUndefined();
+    expect([decl(sel, "min-height"), decl(sel, "padding-block"), decl(sel, "line-height")]).toEqual(["var(--control-h)", "0", "normal"]);
+  });
+
+  it("frames text ghost buttons always and icon ghosts where there is no fine pointer", () => {
+    expect(decl(".button.ghost", "border-color")).toBeUndefined(); // the --border-strong frame of .button stays
+    expect(find(".button.ghost.icon-button").some((r) => r.media === "" && r.decls["border-color"] === "transparent")).toBe(false);
+    expect(decl(".button.ghost.icon-button", "border-color", "@media (hover: hover) and (pointer: fine)")).toBe("transparent");
+  });
+
+  it("presses the primary key down by its whole 2 px lip", () => {
+    expect(decl(".button.primary:active:not(:disabled)", "transform")).toBe("translateY(calc(2 * var(--lip)))");
+  });
+
+  it("edges floating layers with a hairline in light and --border-strong in dark, where shadows do not show", () => {
+    expect(decl(":root", "--float-edge")).toBe("var(--border)");
+    for (const sel of [':root:not([data-theme="light"])', ':root[data-theme="dark"]']) {
+      const media = sel.includes("not") ? "@media (prefers-color-scheme: dark)" : "";
+      expect([sel, decl(sel, "--float-edge", media)]).toEqual([sel, "var(--border-strong)"]);
+    }
+    for (const sel of [".menu", ".popover", ".dialog"]) expect([sel, decl(sel, "border")]).toEqual([sel, "1px solid var(--float-edge)"]);
+    // A transparent frame, which forced colours draw.
+    expect(decl(".tooltip", "border")).toBe("1px solid transparent");
+  });
+
+  it("leaves the chat composer's text at the body size and without a well (its frame is the composer)", () => {
+    expect([decl(".composer-text", "font-size"), decl(".composer-text", "line-height"), decl(".composer-text", "box-shadow")]).toEqual([
+      "var(--size-body)",
+      "var(--leading-body)",
+      "none",
+    ]);
   });
 });

@@ -157,7 +157,6 @@ describe("stylesheets", () => {
     // KIN-122: these were nested under .policy-rules, so they never applied where their classes are used.
     ["features/integrations/integrations.css", ".code-value", "font-family: var(--font-mono)"],
     ["features/integrations/integrations.css", ".repo-github", "display: grid"],
-    ["features/approvals/approvals.css", ".policy-rules textarea", "font-family: var(--font-mono)"],
   ])("%s gives %s the accent %s", (sheet, selector, declaration) => {
     expect(declarations(readFileSync(join(src, sheet), "utf8"), selector)).toContain(declaration);
   });

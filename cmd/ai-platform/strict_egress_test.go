@@ -51,13 +51,13 @@ func TestSchedulableCarriesLimitAndDisk(t *testing.T) {
 	}
 }
 
-// KIN-479: the scheduler learns which candidates run under a strict, verified profile: only they get a step with the
-// AI CLI's permission bypass.
-func TestSchedulableSaysWhichRunnersAreStrict(t *testing.T) {
+// KIN-31: a runner whose strict profile cannot verify its sandbox is dropped; strict-verified and profile-less runners stay
+// (KIN-513: the bypass needs no strict runner).
+func TestSchedulableDropsUnverifiedStrictRunners(t *testing.T) {
 	t.Parallel()
-	cs := []runnersapp.Candidate{{ID: "linux-verified", StrictEgress: true}, {ID: "linux-loose", StrictEgress: true}}
-	got := schedulable(cs, func(id string) bool { return id == "linux-verified" })
-	if len(got) != 2 || !got[0].Strict || got[1].Strict {
+	cs := []runnersapp.Candidate{{ID: "verified", StrictEgress: true}, {ID: "unverified"}, {ID: "loose"}}
+	got := schedulable(cs, func(id string) bool { return id != "loose" })
+	if len(got) != 2 || got[0].ID != "verified" || got[1].ID != "loose" {
 		t.Fatalf("%+v", got)
 	}
 }

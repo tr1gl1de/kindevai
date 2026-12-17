@@ -5,7 +5,7 @@
 // the profile is strict (KIN-31); agent-exec enforces the timeout (SIGTERM, then SIGKILL to the group) and writes
 // the output to files that Agents.Follow parses into the common event model (domain.AgentEvent) and folds into
 // the run's result: native session id, usage and a typed failure (cli_limit for rate limits and logouts). The
-// session executor chooses the permission bypass only for a run inside the verified sandbox. Limits here are the
+// session executor chooses the permission bypass when the Owner switched it on, sandbox or not (KIN-513). Limits here are the
 // wall-clock timeout, the parsed line size, the stderr tail, the output file size and the event field sizes;
 // memory, CPU, process count and disk quotas are the sandbox's.
 package cliagent

@@ -134,7 +134,7 @@ type Assign struct {
 	// The CLI run (KIN-79; adapters claude and codex only). Prompt is the prompt/context package: the runner writes it
 	// to a file in the attempt's state directory, outside the worktree, and the CLI reads it on stdin. Resume is the
 	// native session id to continue (empty: a new session). BypassPermissions asks for the CLI's permission bypass,
-	// which the runner grants only inside the verified strict egress sandbox (KIN-31) and refuses elsewhere.
+	// which the runner grants to an implementer (KIN-513: with or without the optional strict egress sandbox).
 	// TimeoutSec bounds the run (0: the runner's default).
 	Prompt            string `json:"prompt,omitempty"`
 	Resume            string `json:"resume,omitempty"`

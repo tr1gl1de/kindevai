@@ -35,11 +35,7 @@ func (f *fakeBypass) set(repo string, on bool) {
 	f.on[repo] = on
 }
 
-func strictRunner(id string, tools ...string) Candidate {
-	c := cliRunner(id, tools...)
-	c.Strict = true
-	return c
-}
+func strictRunner(id string, tools ...string) Candidate { return cliRunner(id, tools...) }
 
 // Acceptance (KIN-479): an assignment carries the CLI permission bypass only while the Owner's switch is on, and only
 // for an implementer's AI CLI: never for the reviewer or the publisher of the same step.
@@ -98,32 +94,20 @@ func TestUntrustedTextNeverTurnsTheBypassOn(t *testing.T) {
 	}
 }
 
-// KIN-479 review: with the bypass on, an implementer goes to a runner whose network profile is strict only; without one
-// the step waits and says why, instead of failing again and again on runners that refuse it.
-func TestABypassStepGoesToAStrictRunnerOrWaits(t *testing.T) {
+// KIN-513: the bypass needs no strict runner: an implementer with the owner's switch on goes to a runner without a
+// strict profile (a strict runner whose sandbox is unverified is dropped before, in schedulable).
+func TestABypassStepGoesToANonStrictRunner(t *testing.T) {
 	t.Parallel()
 	e, _ := newRoutedEnv()
 	e.svc.Permissions = &fakeBypass{on: map[string]bool{"api": true}}
 	task := e.task(t, onlyStep())
 	e.pool.set("p1", cliRunner("loose", "claude", "codex"))
 	e.schedule(t)
-	if got := e.disp.takeAssigned(); len(got) != 0 {
-		t.Fatalf("assigned to a runner without a strict profile: %+v", got)
-	}
-	tk, ex := e.state(t, task.ID)
-	if st := ex.StepByKey("only"); st.State != domain.StepWaiting || st.WaitReason != domain.WaitRunner {
-		t.Fatalf("step %s %s", st.State, st.WaitReason)
-	}
-	if tk.State != domain.TaskBlocked || !strings.Contains(tk.Reason.Detail, "strict network profile") {
-		t.Fatalf("task %s %+v", tk.State, tk.Reason)
-	}
-	e.pool.set("p1", cliRunner("loose", "claude", "codex"), strictRunner("strict", "claude", "codex"))
-	e.schedule(t)
 	got := e.disp.takeAssigned()
 	if len(got) != 1 || !got[0].BypassPermissions {
 		t.Fatalf("%+v", got)
 	}
-	if _, ex := e.state(t, task.ID); ex.StepByKey("only").RunnerID != "strict" {
+	if _, ex := e.state(t, task.ID); ex.StepByKey("only").RunnerID != "loose" {
 		t.Fatalf("runner %s", ex.StepByKey("only").RunnerID)
 	}
 }

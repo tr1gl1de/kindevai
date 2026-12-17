@@ -118,8 +118,8 @@ type Assignment struct {
 	// domain.WorkTitle; the agent writes its own commits).
 	CommitMessage string
 	// BypassPermissions asks for the AI CLI's permission bypass (KIN-479): only an implementer's, only while the
-	// Owner's switch (PermissionGate) is on. The runner grants it only inside the verified strict-egress sandbox and
-	// refuses the attempt elsewhere.
+	// Owner's switch (PermissionGate) is on. The runner grants it with or without the optional strict-egress sandbox
+	// (KIN-513); a strict profile whose sandbox does not verify still refuses the attempt.
 	BypassPermissions bool
 }
 
@@ -129,10 +129,6 @@ type PermissionGate interface {
 	// MayBypassPermissions: every one of the repositories (the step's and those it may read) allows the bypass.
 	MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error)
 }
-
-// DetailStrictRunner is why a step with the CLI permission bypass waits (KIN-479).
-const DetailStrictRunner = "full autonomy of the AI CLI is on: waiting for a runner with a strict network profile, " +
-	"whose sandbox the platform verified"
 
 // bypassFor asks the Owner's switch, before routing, whether the step's next attempt carries the permission bypass:
 // only a routed implementer attempt (not a review or a publish), for its repository and every repository it may read
@@ -411,12 +407,8 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			var choice domain.AgentChoice
 			var reason domain.Reason
 			ok := false
-			if bypass { // KIN-479: only a runner that grants it; any other would refuse the attempt again and again
-				stepCands = slices.DeleteFunc(slices.Clone(stepCands), func(c Candidate) bool { return !c.Strict })
-			}
-			if bypass && len(stepCands) == 0 {
-				reason = domain.Reason{Code: domain.WaitRunner, Detail: DetailStrictRunner}
-			} else if c, choice, reason, ok, err = s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held); err != nil {
+			// KIN-513: the bypass needs no strict runner; a runner whose required sandbox is unverified is already dropped.
+			if c, choice, reason, ok, err = s.route(ctx, routed, routes, &e, t, ps, st, stepCands, held); err != nil {
 				return err
 			}
 			if !ok {

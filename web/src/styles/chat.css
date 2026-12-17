@@ -23,9 +23,9 @@
   border-radius: var(--radius-sm); /* only the focus ring shows it */
 }
 /* A message that is scrolled under the top edge fades into it instead of being cut through (KIN-492); only while there
-   is something above (data-scrolled, set by the scroll handler). The mask is alpha only: no colour of its own. */
+   is something above (data-scrolled, set by the scroll handler). The mask uses only the alpha of a theme token. */
 .message-list[data-scrolled] {
-  mask-image: linear-gradient(to bottom, transparent, black var(--space-24));
+  mask-image: linear-gradient(to bottom, transparent, var(--bg) var(--space-24));
 }
 .message-list:focus-visible {
   outline: 2px solid var(--focus);

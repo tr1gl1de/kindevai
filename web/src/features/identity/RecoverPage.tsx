@@ -18,7 +18,7 @@ import { useRecover, useRecoverWithPasskey, useRecoveryPreview } from "./recover
 import { webauthnCreateSupported } from "./webauthnCreate";
 import { useInMiniApp } from "../telegram/TelegramContext";
 
-const fields = ["password", "passwordRepeat"] as const;
+const fields = ["password"] as const;
 
 /** How the Owner signs in after recovery: a new password, or (KIN-443, passwordless Owner) a new passkey. */
 type Method = "passkey" | "password";
@@ -53,7 +53,7 @@ export function RecoverPage() {
   const method: Method = chosen ?? (canPasskey ? "passkey" : "password");
   const [passkeyName, setPasskeyName] = useState("");
   const { errors, show, clear, register } = useFieldErrors(fields);
-  const [values, setValues] = useState({ password: "", passwordRepeat: "" });
+  const [values, setValues] = useState({ password: "" });
   const [keepPasskeys, setKeepPasskeys] = useState(false);
   const [keepTelegram, setKeepTelegram] = useState(false);
   const [formError, setFormError] = useState<string>();
@@ -69,7 +69,6 @@ export function RecoverPage() {
     if (pwLen < 12) e.password = t("validation.password_too_short");
     else if (pwLen > 256) e.password = t("validation.password_too_long");
     else if (values.password.toLowerCase() === preview.data?.login) e.password = t("validation.password_equals_login");
-    if (values.password !== values.passwordRepeat) e.passwordRepeat = t("validation.password_mismatch");
     return e;
   }
 
@@ -96,7 +95,7 @@ export function RecoverPage() {
     try {
       await recover.mutateAsync({ token, password: values.password, keepPasskeys, keepTelegram });
       recover.reset();
-      setValues({ password: "", passwordRepeat: "" });
+      setValues({ password: "" });
       setDone(true);
     } catch (err) {
       if (isApiError(err, "validation") && err.field === "password")
@@ -186,16 +185,6 @@ export function RecoverPage() {
                   {...newPassword}
                   value={values.password}
                   onChange={set("password")}
-                />
-                <PasswordField
-                  ref={register("passwordRepeat")}
-                  id="new-password-repeat"
-                  name="new-password-repeat"
-                  label={t("invite.passwordRepeat")}
-                  error={errors.passwordRepeat}
-                  {...newPassword}
-                  value={values.passwordRepeat}
-                  onChange={set("passwordRepeat")}
                 />
               </>
             )}

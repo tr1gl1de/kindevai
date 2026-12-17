@@ -293,7 +293,6 @@ describe("Invitation from the Mini App", () => {
     const form = await screen.findByRole("form", { name: "Join by invitation" });
     await fill(user, within(form).getByLabelText("Login"), "dave");
     await fill(user, within(form).getByLabelText("Password"), "a long enough password");
-    await fill(user, within(form).getByLabelText("Repeat password"), "a long enough password");
     await user.click(within(form).getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/linked to this Telegram account/)).toBeInTheDocument();
     expect(accepted).toEqual({ token: "tok123", login: "dave", password: "a long enough password", initData: INIT });

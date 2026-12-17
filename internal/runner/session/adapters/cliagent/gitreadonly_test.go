@@ -1,8 +1,12 @@
 package cliagent
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -195,5 +199,104 @@ func TestBashRuleMatches(t *testing.T) {
 		if got := bashRuleMatches(c.rule, c.cmd); got != c.want {
 			t.Errorf("%s ~ %q = %v", c.rule, c.cmd, got)
 		}
+	}
+}
+
+// AC (KIN-476 review): outside the bypass, Claude's git reads no system or global configuration (the operator's HOME)
+// and runs no configured program — fsmonitor, hooks, an external diff, a pager, gpg — whatever the repository's or
+// the operator's config says; the bypass, which runs in the strict sandbox, keeps git's own configuration.
+func TestClaudeGitEnvOutsideTheBypass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		cmd, err := f.adapter(Claude{}, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.pager", "GIT_CONFIG_VALUE_0=sh").Command(f.request(domain.AgentClaude), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hardened := envValue(cmd.Env, "GIT_CONFIG_GLOBAL") == os.DevNull && envValue(cmd.Env, "GIT_CONFIG_NOSYSTEM") == "1" &&
+			envValue(cmd.Env, "GIT_ATTR_NOSYSTEM") == "1" && envValue(cmd.Env, "GIT_CONFIG_COUNT") == strconv.Itoa(len(safeGitConfig))
+		if hardened != (p != domain.PermissionsBypass) {
+			t.Errorf("%s: hardened = %v: %q", p, hardened, cmd.Env)
+		}
+	}
+	cmd, err := f.adapter(Codex{}).Command(f.request(domain.AgentCodex), domain.PermissionsSafe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if envValue(cmd.Env, "GIT_CONFIG_GLOBAL") != "" { // Codex runs git in its own sandbox
+		t.Errorf("codex: %q", cmd.Env)
+	}
+}
+
+// AC (KIN-476 review): with that environment, the real git runs none of the programs the operator's global config
+// names, nor the fsmonitor or hooks of the repository's config — for git status, diff, log --show-signature and show —
+// and
+// a commit (the bypass's, or the runner's) still carries the attempt's identity given in GIT_AUTHOR_*/GIT_COMMITTER_*.
+func TestSafeGitEnvDisarmsConfiguredPrograms(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	root := t.TempDir()
+	work, home, marks := filepath.Join(root, "ws"), filepath.Join(root, "home"), filepath.Join(root, "marks")
+	for _, d := range []string{work, home, marks} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark := func(name string) string { return "touch " + filepath.Join(marks, name) + " #" }
+	id := domain.GitIdentity{Name: "Attempt Bot", Email: "bot@example.invalid"}
+	run := func(env []string, args ...string) (string, error) {
+		c := exec.Command("git", args...) //nolint:noctx // a bounded local git command
+		c.Dir = work
+		c.Env = append([]string{"PATH=/usr/bin:/bin", "HOME=" + home}, env...)
+		out, err := c.CombinedOutput()
+		return string(out), err
+	}
+	setup := append(id.Env(), "GIT_CONFIG_NOSYSTEM=1")
+	for _, args := range [][]string{{"init", "-q", "-b", "trunk"}, {"config", "core.fsmonitor", mark("fsmonitor")},
+		{"config", "core.hooksPath", filepath.Join(root, "hooks")}} {
+		if out, err := run(setup, args...); err != nil {
+			t.Fatalf("git %q: %v %s", args, err, out)
+		}
+	}
+	putFile(t, root, "hooks/post-commit", "#!/bin/sh\n"+mark("hook")+"\n")
+	if err := os.Chmod(filepath.Join(root, "hooks/post-commit"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, home, ".gitconfig", "[core]\n\tpager = "+mark("pager")+"\n\tfsmonitor = "+mark("global-fsmonitor")+
+		"\n[diff]\n\texternal = "+mark("external")+"\n[diff \"g\"]\n\ttextconv = "+mark("global-textconv")+
+		"\n[log]\n\tshowSignature = true\n[gpg]\n\tprogram = "+filepath.Join(root, "gpg.sh")+"\n[user]\n\tname = Operator\n\temail = op@example.invalid\n")
+	putFile(t, root, "gpg.sh", "#!/bin/sh\n"+mark("gpg")+"\n")
+	if err := os.Chmod(filepath.Join(root, "gpg.sh"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	putFile(t, work, ".gitattributes", "a.txt diff=g\nb.txt diff=g\n")
+	putFile(t, work, "a.txt", "one\n")
+	putFile(t, work, "b.txt", "one\n")
+	env := append(safeGitEnv(), id.Env()...)
+	for _, args := range [][]string{{"add", "."}, {"commit", "-q", "-m", "first"}} {
+		if out, err := run(env, args...); err != nil {
+			t.Fatalf("git %q: %v %s", args, err, out)
+		}
+	}
+	putFile(t, work, "a.txt", "two\n")
+	putFile(t, work, "b.txt", "two\n")
+	for _, args := range [][]string{{"status"}, {"diff"}, {"log", "-p", "--show-signature"}, {"log", "--format=%G? %GS"},
+		{"show", "--textconv", "HEAD"}, {"-p", "log", "-1"}} {
+		if out, err := run(env, args...); err != nil {
+			t.Fatalf("git %q: %v %s", args, err, out)
+		}
+	}
+	if es, _ := os.ReadDir(marks); len(es) > 0 {
+		var ran []string
+		for _, e := range es {
+			ran = append(ran, e.Name())
+		}
+		t.Errorf("programs ran: %q", ran)
+	}
+	if who, err := run(env, "log", "-1", "--format=%an <%ae> %cn <%ce>"); err != nil ||
+		strings.TrimSpace(who) != "Attempt Bot <bot@example.invalid> Attempt Bot <bot@example.invalid>" {
+		t.Errorf("identity: %q %v", who, err)
 	}
 }

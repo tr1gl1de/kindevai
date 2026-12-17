@@ -70,8 +70,12 @@ without root:
   refuse, in any git command, `--output`, `--ext-diff`, `--textconv`, `--no-index`, the global `-c`, `-C`, `--git-dir`,
   `--work-tree`, `--exec-path`, shell expansions (`$`, backticks, brace lists) and `git push`, `git commit`,
   `git config`; a compound command runs only when every part is allowed. Deny rules beat every allow rule, the
-  machine's included, and the repository's own rules can only narrow this further. Codex runs commands inside its own
-  sandbox in the safe mode and needs no list.
+  machine's included, and the repository's own rules can only narrow this further. Claude Code itself refuses writes to
+  `.git`, a `HEAD` or anything under a `.git` directory, so the agent cannot repoint the worktree at a git directory of
+  its own. Outside the sandboxed bypass, the agent's git also reads no system or global git configuration (none of the
+  operator's `~/.gitconfig`). Configuration given on the command line switches off fsmonitor, hooks, the pager, gpg and
+  ssh. The attempt's commit identity still comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its
+  own sandbox in the safe mode and needs no list.
 - **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`
   when the machine's `config.toml` trusts that path or the main clone of a worktree; such a project could start MCP
   servers on the host and let commands out of Codex's sandbox (checked with Codex 0.178.0, in a read-only chat too).

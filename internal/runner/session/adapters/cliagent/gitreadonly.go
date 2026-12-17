@@ -1,13 +1,20 @@
 package cliagent
 
+import (
+	"fmt"
+	"os"
+	"strconv"
+)
+
 // Read-only git in Claude's safe mode (KIN-476). Safe mode denies every shell command in print mode, so without these
 // lines the agent cannot even run `git log`. The platform allows a few read-only git subcommands and denies the forms
 // of them that write files, run programs or leave the worktree; everything else still prompts, which print mode
 // denies.
 //
-// How Claude Code matches (code.claude.com permissions; realgit_integration_test.go runs the installed CLI): a rule matches the command
-// text, `*` stands for any text, a trailing " *" also matches the bare command; a compound command (`|`, `;`, `&&`, …)
-// runs only when every part is allowed, and a deny line beats any allow line, the operator's included. So:
+// How Claude Code matches (code.claude.com permissions; realgit_integration_test.go runs the installed CLI): a rule
+// matches the command text, `*` stands for any text, a trailing " *" also matches the bare command; a compound
+// command (`|`, `;`, `&&`, …) runs only when every part is allowed, and a deny line beats any allow line, the
+// operator's included. So:
 //   - every allow line starts with `git <subcommand>`: git's global options (-c, -C, --exec-path, --git-dir, …), which
 //     come before the subcommand, never match one;
 //   - `git branch` is allowed only in its listing forms: with a name, `git branch -v x` creates a branch;
@@ -18,11 +25,43 @@ package cliagent
 //
 // Claude Code checks the paths of an allowed git command itself: one outside the working directories (as in `git diff
 // /etc/a /etc/b`, which git compares with an implicit --no-index) or a redirect there is refused, a `cd` before git
-// prompts. Verified with Claude Code 2.1.351 in a linked worktree like the runner's: there its built-in read-only git
-// prompts, which is why these lines are needed at all.
+// prompts. Verified with Claude Code 2.1.351 (verifiedClaudeGit) in a linked worktree like the runner's: there its
+// built-in read-only git prompts, which is why these lines are needed at all.
 //
 // The worktree's git config and hooks are the platform's (the admin directory lives in the mirror, outside every
 // directory Claude may edit), so a diff or textconv driver named by the repository's .gitattributes has no command.
+// Claude Code refuses to write .git, a HEAD or anything under a .git directory itself (protected paths), so the agent
+// cannot point the worktree at a git directory of its own either. Outside the bypass the CLI's environment adds
+// safeGitEnv as a second layer: git reads no system or global configuration (the operator's ~/.gitconfig could name a
+// pager, textconv, diff or gpg program) and configuration on the command line, which beats every file, turns off what
+// would still run a program (diff.external and textconv drivers cannot be switched off this way; they would have to
+// come from the platform's own repository config, which names none). The attempt's commit identity comes in
+// GIT_AUTHOR_*/GIT_COMMITTER_* (KIN-438), so it does not depend on the global user.name. The bypass runs in the strict
+// sandbox and keeps git's own configuration.
+
+// safeGitConfig are the GIT_CONFIG_KEY_n=VALUE_n pairs of safeGitEnv.
+var safeGitConfig = [][2]string{
+	{"core.fsmonitor", "false"},
+	{"core.hooksPath", "/dev/null"},
+	{"core.pager", "cat"},
+	{"log.showSignature", "false"},
+	{"gpg.program", "false"},
+	{"gpg.ssh.program", "false"},
+	{"gpg.x509.program", "false"},
+	{"core.sshCommand", "false"},
+	{"protocol.allow", "never"},
+}
+
+// safeGitEnv is the git environment of a Claude run outside the bypass (it comes after the operator's variables, so it
+// wins).
+func safeGitEnv() []string {
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_ATTR_NOSYSTEM=1",
+		"GIT_CONFIG_COUNT=" + strconv.Itoa(len(safeGitConfig))}
+	for i, kv := range safeGitConfig {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+	}
+	return env
+}
 
 // safeGitAllow are the allow lines of safe mode.
 var safeGitAllow = []string{

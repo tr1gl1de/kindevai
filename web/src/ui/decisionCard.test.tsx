@@ -34,6 +34,18 @@ describe("DecisionCard", () => {
     await expectAccessible(container);
   });
 
+  it("keeps the name short however long the detail is, and ids unique across cards (KIN-500)", async () => {
+    const long = "x".repeat(1000);
+    const opts = [{ id: "copy", label: "Copy to a new table", detail: long }, { id: "alter", label: "Alter in place" }];
+    const { container } = await renderWithI18n(<>{card({ options: opts })}{card({ options: opts })}</>);
+    const buttons = screen.getAllByRole("button", { name: "Copy to a new table Recommended" });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0]).toHaveAccessibleDescription(long);
+    const ids = [...container.querySelectorAll("[id]")].map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const b of buttons) expect(b.contains(container.querySelector(`#${CSS.escape(b.getAttribute("aria-describedby") ?? "")}`))).toBe(false);
+  });
+
   it("shows the agent's words as text, never as markup", async () => {
     const { container } = await renderWithI18n(card({ question: "<img src=x onerror=alert(1)> **Drop** it?", options: [
       { id: "a", label: "<b>yes</b>" }, { id: "b", label: "no" }] }));

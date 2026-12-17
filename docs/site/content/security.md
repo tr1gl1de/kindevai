@@ -56,7 +56,7 @@ without root:
 - **Preflight**: before the CLI starts, a check inside the sandbox must prove the proxy works, the egress IP is as
   expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
   direct fallback.
-- **Permission bypass** (`--dangerously-skip-permissions` and the like) is granted **only** inside a verified sandbox.
+- **Permission bypass** (`--dangerously-skip-permissions` and the like) is allowed for the implementer, with or without a sandbox. Without one the CLI has the runner user's access and network; where a sandbox or proxy is enabled it still applies, and only strict egress is a hard network limit.
 - **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
   base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
   bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.

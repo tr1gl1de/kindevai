@@ -78,7 +78,7 @@ describe("network page", () => {
     await renderApp("/network");
     expect(await screen.findByText(/Optional, off by default/)).toBeInTheDocument();
     expect(await screen.findByText(/nothing is checked/)).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent(/required/i);
+    expect(screen.getByText(/Create a profile only if you want a proxy/)).toBeInTheDocument();
   });
 
   it("says it in Russian too (KIN-523)", async () => {

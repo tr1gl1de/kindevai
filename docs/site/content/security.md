@@ -72,10 +72,16 @@ without root:
   `git config`; a compound command runs only when every part is allowed. Deny rules beat every allow rule, the
   machine's included, and the repository's own rules can only narrow this further. Claude Code itself refuses writes to
   `.git`, a `HEAD` or anything under a `.git` directory, so the agent cannot repoint the worktree at a git directory of
-  its own. Outside the sandboxed bypass, the agent's git also reads no system or global git configuration (none of the
-  operator's `~/.gitconfig`). Configuration given on the command line switches off fsmonitor, hooks, the pager, gpg and
-  ssh. The attempt's commit identity still comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its
-  own sandbox in the safe mode and needs no list.
+  its own. Outside the sandboxed bypass, configuration given on the command line switches off fsmonitor, hooks, the
+  pager and gpg for every git the agent's programs run, and the agent's own read-only git commands (the six above, run
+  through a git the runner puts first on the agent's `PATH`) also read no system or global git configuration (none of
+  the operator's `~/.gitconfig`), ignore the operator's `GIT_PAGER`, `GIT_EXTERNAL_DIFF` and `GIT_CONFIG_PARAMETERS` and
+  reach no remote (`protocol.allow=never`, no ssh). A dependency installer you allow in the safe mode (`npm ci`,
+  `go mod download`) keeps your git configuration so it can fetch git dependencies with your credential helper — and
+  therefore also fetches, with your credentials, any git URL the agent writes into a manifest. Allow such a command
+  only where those credentials reach nothing beyond what the project may read. The attempt's commit identity still
+  comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its own sandbox in the safe mode and needs no
+  list.
 - **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`
   when the machine's `config.toml` trusts that path or the main clone of a worktree; such a project could start MCP
   servers on the host and let commands out of Codex's sandbox (checked with Codex 0.178.0, in a read-only chat too).

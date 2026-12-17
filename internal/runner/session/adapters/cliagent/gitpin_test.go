@@ -111,7 +111,7 @@ func newPinnedRepo(t *testing.T) pinnedRepo {
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env, err := pinGit(state, r.work, r.admin, append([]string{"PATH=/usr/bin:/bin", "HOME=" + root},
+	env, _, err := pinGit(state, r.work, r.admin, append([]string{"PATH=/usr/bin:/bin", "HOME=" + root},
 		append(safeGitEnv(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")...))
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestPinnedGitFallsBackWhenTheFoundGitIsGone(t *testing.T) {
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env, err := pinGit(state, r.work, r.admin, []string{"PATH=" + home + ":" + filepath.Dir(sys) + ":/usr/bin:/bin", "HOME=" + r.root})
+	env, _, err := pinGit(state, r.work, r.admin, []string{"PATH=" + home + ":" + filepath.Dir(sys) + ":/usr/bin:/bin", "HOME=" + r.root})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestPinnedGitReplacesAPlantedSymlink(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(state, GitPinDir)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pinGit(state, r.work, r.admin, []string{"PATH=/usr/bin:/bin"}); err != nil {
+	if _, _, err := pinGit(state, r.work, r.admin, []string{"PATH=/usr/bin:/bin"}); err != nil {
 		t.Fatal(err)
 	}
 	if es, _ := os.ReadDir(target); len(es) > 0 {
@@ -328,7 +328,7 @@ func TestPinnedGitThroughASymlinkedWorktreePath(t *testing.T) {
 	if err := os.Mkdir(state, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	env, err := pinGit(state, viaLink, r.admin, []string{"PATH=/usr/bin:/bin", "HOME=" + r.root})
+	env, _, err := pinGit(state, viaLink, r.admin, []string{"PATH=/usr/bin:/bin", "HOME=" + r.root})
 	if err != nil {
 		t.Fatal(err)
 	}

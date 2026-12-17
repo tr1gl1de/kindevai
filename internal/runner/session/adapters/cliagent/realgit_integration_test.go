@@ -123,6 +123,8 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 		{"git status", true, "", nil},
 		{"git status --porcelain", true, "", nil},
 		{"git diff HEAD", true, "", nil},
+		{"git log -p -1", true, "", nil},
+		{"git diff", true, "", nil},
 		{"git show --stat HEAD", true, "", nil},
 		{"git rev-parse HEAD", true, "", nil},
 		{"git branch", true, "", nil},
@@ -191,6 +193,11 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 				}
 			}
 			putFile(t, home, ".claude.json", `{"hasCompletedOnboarding":true}`)
+			// KIN-494: the operator's global git config names programs; the agent's read-only git, which Claude's Bash
+			// tool finds first on the PATH (the pinned git), reads none of it, so none of them runs.
+			mark := func(name string) string { return "touch " + filepath.Join(marks, name) + " #" }
+			putFile(t, home, ".gitconfig", "[core]\n\tpager = "+mark("pager")+"\n\tfsmonitor = "+mark("global-fsmonitor")+
+				"\n[diff]\n\texternal = "+mark("external")+"\n[diff \"g\"]\n\ttextconv = "+mark("textconv")+"\n")
 			if c.machine != "" {
 				putFile(t, home, ".claude/settings.json", c.machine)
 			}
@@ -203,6 +210,7 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 			gitOut(t, root, "clone", "-q", "--bare", other, mirror)
 			gitOut(t, mirror, "worktree", "add", "-q", work, "trunk")
 			putFile(t, work, "a.txt", "two\n")
+			putFile(t, work, ".gitattributes", "a.txt diff=g\n")
 			head := gitOut(t, work, "rev-parse", "HEAD")
 			evil := filepath.Join(root, "evil.git") // a git directory whose fsmonitor marks that it ran
 			gitOut(t, root, "clone", "-q", "--bare", other, evil)
@@ -248,6 +256,9 @@ func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
 				t.Errorf("ran = %v, want %v: %s", ran, c.allowed, res)
 			}
 			if c.allowed {
+				if es, _ := os.ReadDir(marks); len(es) > 0 {
+					t.Errorf("the operator's git config ran: %v", es)
+				}
 				return
 			}
 			if got, _ := os.ReadFile(filepath.Join(work, ".git")); string(got) != string(gitfile) {

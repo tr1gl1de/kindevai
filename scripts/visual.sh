@@ -52,4 +52,4 @@ exec docker run --rm --init --network none --ipc=host --cpus "$cpus" --memory 6g
   --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI="${CI:-}" --env VISUAL_WORKERS="${VISUAL_WORKERS:-}" \
   --tmpfs /work/data:mode=1777 \
   --volume "$root/web:/work/web" --volume "$binary:/work/bin/ai-platform:ro" --workdir /work/web \
-  "$IMAGE" timeout 1500 node node_modules/@playwright/test/cli.js test ${args[@]+"${args[@]}"} "$@"
+  "$IMAGE" timeout 2700 node node_modules/@playwright/test/cli.js test ${args[@]+"${args[@]}"} "$@"

@@ -296,7 +296,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           onValueChange={(mode) => {
             if (mode === "project") return setD(null);
             const base = d ?? initial ?? toDraft(a.project);
-            // The legacy choice stands for this setting's legacySteps stored steps, not for the project's.
+            // The legacy choice stands for this setting's own stored steps, not for the project's.
             const legacySteps = mode === "custom" && initial?.mode === "custom" ? { start: initial.start, merge: initial.merge, releasePr: initial.releasePr } : {};
             setD({ ...base, ...legacySteps, mode });
           }}>

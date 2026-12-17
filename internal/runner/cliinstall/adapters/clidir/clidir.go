@@ -29,6 +29,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/execbusy"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/cliinstall/domain"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/secfile"
@@ -339,12 +340,9 @@ func (s *Staging) Check(ctx context.Context, p domain.Package) error {
 	if err != nil {
 		return fsErr(err)
 	}
-	out, err := runVersion(ctx, filepath.Join(s.tree(), pkgRel(p), filepath.FromSlash(p.Entry)), home)
+	bin := filepath.Join(s.tree(), pkgRel(p), filepath.FromSlash(p.Entry))
 	// Another process this one starts right now may still hold the new file open for writing for a moment.
-	for i := 0; i < 20 && errors.Is(err, syscall.ETXTBSY) && ctx.Err() == nil; i++ {
-		time.Sleep(50 * time.Millisecond)
-		out, err = runVersion(ctx, filepath.Join(s.tree(), pkgRel(p), filepath.FromSlash(p.Entry)), home)
-	}
+	out, err := execbusy.Retry(ctx, nil, func() (*head, error) { return runVersion(ctx, bin, home) })
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

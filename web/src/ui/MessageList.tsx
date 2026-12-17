@@ -122,6 +122,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
 
   return (
     <div className="message-list-frame">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handler only keeps a focused child clear of the jump button; it adds no interaction of its own */}
       <div
         ref={log}
         role="log"
@@ -131,6 +132,20 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
         tabIndex={0}
         className="message-list"
         data-scrolled={scrolled || undefined}
+        // KIN-502: scroll-padding only counts when the browser scrolls at all; a control that is already inside the list's
+        // box (a message action near its bottom edge) gets no scroll and may stay under the floating jump button.
+        onFocus={({ currentTarget: list, target }) => {
+          const jump = list.parentElement?.querySelector(".message-list-jump");
+          if (!jump || target === list) return;
+          const item = target.getBoundingClientRect();
+          const b = jump.getBoundingClientRect();
+          if (item.left < b.right && item.right > b.left && item.bottom > b.top && item.top < b.bottom) {
+            list.scrollBy({ top: item.bottom - b.top + 1 });
+            // At the very end the jump button goes away now, not when the scroll event arrives.
+            following.current = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_PX;
+            setAway(!following.current);
+          }
+        }}
         onScroll={({ currentTarget: el }) => {
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);

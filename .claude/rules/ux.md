@@ -9,6 +9,7 @@ its own in the PR, or it is not made.
 WCAG 2.2 AA and the ARIA Authoring Practices bind; the others decide where those are silent, in this order: GOV.UK
 (forms, words), Carbon and Primer (data, states), Nielsen (everything else), Apple HIG and Material (touch, phone). The
 exceptions are at the end.
+Visual design follows the skill `frontend-design:frontend-design`; precedence: `frontend.md`, "Design skill and precedence".
 The reasons, the audit and the icon and font decisions: KB `KIN-A-35`, section 31.
 
 **State and feedback**

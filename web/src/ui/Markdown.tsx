@@ -1,4 +1,5 @@
-import { Fragment, createContext, useContext, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { Link, useInRouterContext } from "react-router";
 import remarkBreaks from "remark-breaks";
@@ -94,6 +95,35 @@ function Pre({ node }: { node?: unknown }) {
   );
 }
 
+/**
+ * A wide table scrolls inside its frame, the page never does (WCAG 1.4.10). A frame that really scrolls is a labelled
+ * region the keyboard can enter (WCAG 2.1.1, axe scrollable-region-focusable, KIN-496); one that fits adds no tab stop.
+ */
+function TableFrame({ children }: { children?: ReactNode }) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setScrolls(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    const table = el.firstElementChild;
+    if (table) observer.observe(table);
+    return () => observer.disconnect();
+  }, []);
+  const props = scrolls ? { role: "region", tabIndex: 0, "aria-label": t("chat.tableScrolls") } : {};
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- only a frame that scrolls takes the keyboard
+    <div ref={ref} className="md-table" {...props}>
+      <table>{children}</table>
+    </div>
+  );
+}
+
 const BLOCK: Components = {
   h1: heading(1),
   h2: heading(2),
@@ -104,13 +134,7 @@ const BLOCK: Components = {
   a: link,
   img: image,
   span: reference,
-  // A wide table scrolls inside its frame, the page never does (WCAG 1.4.10); browsers let the keyboard into a
-  // scrolling frame without content to focus (Chrome 130+, Firefox), like the app's other table frames.
-  table: ({ children }) => (
-    <div className="md-table">
-      <table>{children}</table>
-    </div>
-  ),
+  table: ({ children }) => <TableFrame>{children}</TableFrame>,
   pre: Pre,
 };
 

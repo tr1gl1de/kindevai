@@ -172,7 +172,16 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 			}
 		} else {
 			users = append(append(users, aud.owners...), aud.admins...)
-			if e.CreatedBy != "" && aud.sees(e.CreatedBy) {
+			switch {
+			case e.Event.Kind == domain.TaskEventDecision:
+				// KIN-482: only who may answer it: the managers, and the member the workflow names (who started the task
+				// while they may start agents), not every creator.
+				for _, u := range e.Participants {
+					if aud.sees(u) {
+						users = append(users, u)
+					}
+				}
+			case e.CreatedBy != "" && aud.sees(e.CreatedBy):
 				users = append(users, e.CreatedBy)
 			}
 		}

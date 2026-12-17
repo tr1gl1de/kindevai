@@ -72,6 +72,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
 		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
 		Permissions:  hooks,                                       // KIN-479 the Owner's CLI permission bypass switch
+		AutoDecide:   hooks,                                       // KIN-482 take the agent's recommendation by the Owner's switch
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,

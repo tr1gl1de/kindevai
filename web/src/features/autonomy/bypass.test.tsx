@@ -93,4 +93,4 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
   });
 });
 
-const pickOff = { start: false, merge: false, requireCi: false, releasePr: false };
+const pickOff = { start: false, merge: false, requireCi: false, releasePr: false, autoDecide: false };

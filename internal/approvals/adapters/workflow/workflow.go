@@ -184,6 +184,23 @@ func (h Hooks) MayBypassPermissions(ctx context.Context, taskID string, reposito
 	return h.Svc.MayBypassPermissions(ctx, taskID, repositories)
 }
 
+// MayTakeRecommended implements the workflow's DecisionGate (KIN-482): the Owner's switch to take the agent's
+// recommended option instead of waiting; nil when the Owner answers.
+func (h Hooks) MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*wfapp.Allowance, error) {
+	s, err := h.Svc.MayTakeRecommended(ctx, taskID, repositories)
+	if err != nil || s == nil {
+		return nil, err
+	}
+	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// RecommendedTaken journals and audits the recommended option taken for a decision request (KIN-482).
+func (h Hooks) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int, risk string,
+	by wfapp.Allowance) error {
+	return h.Svc.RecommendedTaken(ctx, taskID, repository, decisionID, option, revision, domain.Risk(risk),
+		domain.AutonomySetting{By: by.By, At: by.At})
+}
+
 // ReleasePROpened records the pull request into main/master.
 func (h Hooks) ReleasePROpened(ctx context.Context, taskID, repository, head, url string, by wfapp.Allowance) error {
 	return h.Svc.ReleasePROpened(ctx, taskID, repository, head, url, domain.AutonomySetting{By: by.By, At: by.At})

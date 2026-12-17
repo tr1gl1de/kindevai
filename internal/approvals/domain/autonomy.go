@@ -23,6 +23,11 @@ type Autonomy struct {
 	// sandbox and refuses the attempt elsewhere (KB KIN-A-21); reviewers, chats and planners never get it, and the
 	// repository's deny rules still hold. Like RequireCI it is no level of autonomy, so it never changes the preset.
 	Bypass bool
+	// AutoDecide (KIN-482): when the agent asks for a decision, take the option it recommends instead of waiting for
+	// the Owner. Only a choice with a recommendation on an L0/L1 plan; a confirmation, an L2/L3 plan (where the
+	// Owner's own answer needs a step-up) or a request without a recommendation always waits. A per-decision rule,
+	// like Bypass it never changes the preset.
+	AutoDecide bool
 }
 
 // Preset names a combination in plain words.
@@ -36,10 +41,10 @@ const (
 	PresetCustom Preset = "custom"
 )
 
-// Preset is the preset the switches amount to. RequireCI describes the repository and Bypass how its CLI runs rather
-// than a level of autonomy, so neither makes a preset custom.
+// Preset is the preset the switches amount to. RequireCI describes the repository, Bypass how its CLI runs and
+// AutoDecide how its questions are answered rather than a level of autonomy, so none makes a preset custom.
 func (a Autonomy) Preset() Preset {
-	a.RequireCI, a.Bypass = false, false
+	a.RequireCI, a.Bypass, a.AutoDecide = false, false, false
 	switch {
 	case a == Autonomy{}:
 		return PresetAsk
@@ -53,7 +58,8 @@ func (a Autonomy) Preset() Preset {
 
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
-		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR, Bypass: a.Bypass && b.Bypass}
+		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR, Bypass: a.Bypass && b.Bypass,
+		AutoDecide: a.AutoDecide && b.AutoDecide}
 }
 
 // AutonomySetting is a stored setting with who set it and when.
@@ -115,6 +121,8 @@ const (
 	AutoMerge          AutoAction = "merge"
 	AutoMergeWithoutCI AutoAction = "merge_without_ci"
 	AutoReleasePR      AutoAction = "release_pr"
+	// AutoDecision: the agent's recommended option was taken for its decision request (KIN-482).
+	AutoDecision AutoAction = "decision"
 )
 
 // AutoActionRecord keeps an automatic action with the setting that allowed it.
@@ -125,7 +133,7 @@ type AutoActionRecord struct {
 	Revision   int
 	Action     AutoAction
 	Repository string // "" for a start
-	Head       string // the merged commit's head; "" for a start
+	Head       string // the merged commit's head; the decision request's id for a decision; "" for a start
 	URL        string // the pull request of a release_pr
 	EnabledBy  string
 	EnabledAt  time.Time

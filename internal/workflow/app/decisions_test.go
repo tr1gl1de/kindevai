@@ -82,6 +82,10 @@ func (m *memDecisions) StepDecisions(_ context.Context, stepID string, limit int
 	return out[max(0, len(out)-limit):], nil
 }
 
+func (m *memDecisions) StepAutoDecisions(_ context.Context, stepID string) (int, error) {
+	return len(m.list(func(d domain.Decision) bool { return d.StepID == stepID && d.Auto })), nil
+}
+
 func (m *memDecisions) OpenDecisions(_ context.Context, limit int) ([]domain.Decision, error) {
 	out := m.list(func(d domain.Decision) bool { return d.State == domain.DecisionOpen })
 	return out[:min(limit, len(out))], nil
@@ -92,11 +96,29 @@ const askChoice = `{"version":1,"kind":"choice","question":"Which store?","optio
 
 func decisionEnv(t *testing.T) (schedEnv, *memDecisions, *memAudit, domain.Task) {
 	t.Helper()
+	return decisionEnvWith(t, onlyStep(), nil)
+}
+
+// decisionEnvWith is decisionEnv with the task's plan and, when set, before the plan starts.
+func decisionEnvWith(t *testing.T, plan domain.Plan, before func(schedEnv)) (schedEnv, *memDecisions, *memAudit, domain.Task) {
+	t.Helper()
 	e, _ := newRoutedEnv()
+	if before != nil {
+		before(e)
+	}
 	d, a := &memDecisions{}, &memAudit{}
 	e.svc.Decisions, e.svc.Audit = d, a
 	e.svc.Access = fakeAccess{"owner": {"p1": RoleOwner}, "zoe": {"p2": "member"}}
-	task := e.task(t, onlyStep())
+	task := e.task(t, plan)
+	if plan.Risk.RequiresApproval() {
+		rev, err := e.svc.Repo.Revision(t.Context(), task.ID, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.ApprovePlan(t.Context(), task.ID, 1, rev.Hash()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := e.svc.StartExecution(t.Context(), task.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -202,6 +202,19 @@ const en = {
     live: "Try it: type, Enter sends",
     stopped: "Stopped.",
   },
+  decision: {
+    heading: "The agent asks you to choose",
+    step: "Step “Billing API”",
+    question: "The invoices table has 2 million rows. How should I add the currency column?",
+    copy: "Copy into a new table",
+    copyDetail: "No lock; takes about 20 minutes.",
+    alter: "Alter the table in place",
+    alterDetail: "Locks writes for about a minute.",
+    waits: "Waits for your answer until 18 Dec, 10:05. Without one the step fails.",
+    answered: "You answered 5 min ago",
+    sending: "The answer is on its way",
+    expired: "Nobody answered in time, so the step failed.",
+  },
 };
 export type Strings = { [K in keyof typeof en]: (typeof en)[K] extends string ? string : { [N in keyof (typeof en)[K]]: string } };
 
@@ -407,6 +420,19 @@ const ru: Strings = {
     conversation: "Разговор",
     live: "Попробуйте: напишите, Enter отправляет",
     stopped: "Остановлено.",
+  },
+  decision: {
+    heading: "Агент просит выбрать",
+    step: "Шаг «Billing API»",
+    question: "В таблице счетов 2 миллиона строк. Как добавить колонку валюты?",
+    copy: "Скопировать в новую таблицу",
+    copyDetail: "Без блокировки, около 20 минут.",
+    alter: "Изменить таблицу на месте",
+    alterDetail: "Блокирует запись примерно на минуту.",
+    waits: "Ждёт вашего ответа до 18 дек., 10:05. Без ответа шаг завершится ошибкой.",
+    answered: "Вы ответили 5 мин назад",
+    sending: "Ответ отправляется",
+    expired: "Никто не ответил вовремя, поэтому шаг завершился ошибкой.",
   },
 };
 

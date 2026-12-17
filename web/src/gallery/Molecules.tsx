@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
+import { DecisionCard } from "../ui/DecisionCard";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Checkbox, Radio, RadioGroup } from "../ui/Choice";
@@ -70,6 +71,7 @@ export function Molecules({ s }: { s: Strings }) {
       </ul>
     ),
   };
+  const decisionOptions = [{ id: "copy", label: s.decision.copy, detail: s.decision.copyDetail }, { id: "alter", label: s.decision.alter, detail: s.decision.alterDetail }];
   const steps = [{ id: "address", label: s.steps.address }, { id: "key", label: s.steps.key }, { id: "check", label: s.steps.check }] as const;
   return (
     <>
@@ -102,6 +104,24 @@ export function Molecules({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.working}>
             <ActivityFold title={s.chat.thinking} summary={s.chat.thinkingSummary} status="running"><p>{s.chat.thinkingText}</p></ActivityFold>
+          </Specimen>
+        </Part>
+        <Part name="DecisionCard">
+          <Specimen wide label={s.rest}>
+            <DecisionCard heading={s.decision.heading} context={s.decision.step} question={s.decision.question} options={decisionOptions}
+              recommended="copy" state="open" canAnswer onAnswer={nothing} status={<p>{s.decision.waits}</p>} />
+          </Specimen>
+          <Specimen wide label={s.decision.sending}>
+            <DecisionCard heading={s.decision.heading} question={s.decision.question} options={decisionOptions} recommended="copy" state="open"
+              canAnswer sending="alter" onAnswer={nothing} />
+          </Specimen>
+          <Specimen wide label={t("decisionCard.state_answered")}>
+            <DecisionCard heading={s.decision.heading} context={s.decision.step} question={s.decision.question} options={decisionOptions}
+              recommended="copy" state="answered" answer="alter" canAnswer={false} status={<p>{s.decision.answered}</p>} />
+          </Specimen>
+          <Specimen wide label={t("decisionCard.state_expired")}>
+            <DecisionCard heading={s.decision.heading} question={s.decision.question} options={decisionOptions} state="expired" canAnswer={false}
+              status={<p>{s.decision.expired}</p>} />
           </Specimen>
         </Part>
         <Part name="CodeBlock">

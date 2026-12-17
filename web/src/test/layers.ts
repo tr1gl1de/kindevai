@@ -35,6 +35,7 @@ export const LAYERS = {
     "Command",
     "Composer",
     "CopyButton",
+    "DecisionCard", // KIN-481: an agent's question with its options
     "DescriptionList",
     "Field",
     "FieldGroup",

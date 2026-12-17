@@ -110,12 +110,15 @@ type Approval struct {
 	ProposedRisk Risk
 	Findings     []Finding
 	Resolution   *Resolution
-	State        State
-	ApproverID   string // user id; "" for the policy
-	Approver     string // login at decision time, or PolicyApprover
-	Comment      string
-	RequestedAt  time.Time
-	DecidedAt    *time.Time
+	// Reviewed binds an approved integrate_dev decision to the changes the Owner reviewed (KIN-514): a fingerprint of
+	// the head commits and changed files at the decision. "" for approvals made before it existed.
+	Reviewed    string
+	State       State
+	ApproverID  string // user id; "" for the policy
+	Approver    string // login at decision time, or PolicyApprover
+	Comment     string
+	RequestedAt time.Time
+	DecidedAt   *time.Time
 }
 
 // NewRequest validates r and returns a pending approval.

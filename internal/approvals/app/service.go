@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,6 +76,8 @@ type Repository interface {
 	Create(ctx context.Context, a domain.Approval) error // ErrDuplicatePending
 	Get(ctx context.Context, id string) (domain.Approval, error)
 	Save(ctx context.Context, a domain.Approval) error // only a pending approval changes; else ErrConflict
+	// Refresh stores the risk and findings of a pending approval (KIN-514).
+	Refresh(ctx context.Context, a domain.Approval) error
 	ForTask(ctx context.Context, taskID string) ([]domain.Approval, error)
 	List(ctx context.Context, f Filter) ([]domain.Approval, error) // newest first
 	// PendingIn lists every pending approval of the projects, oldest first (KIN-244).
@@ -134,6 +138,7 @@ type ChangedFiles struct {
 	Repository string
 	Files      []string
 	Truncated  bool
+	Head       string // the step's latest head commit
 }
 
 // ProjectRef is a project visible to a user, with their role ("owner" for the platform Owner).
@@ -345,11 +350,11 @@ func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Sc
 	}
 	risk, findings := ev.Risk, pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings
 	if scope == domain.ScopeIntegrateDev {
-		r, diff, err := s.mergeRisk(ctx, ev)
+		st, err := s.mergeRisk(ctx, ev)
 		if err != nil {
 			return domain.Request{}, err
 		}
-		risk, findings = r, append(findings, diff...)
+		risk, findings = st.Risk, append(findings, st.Findings...)
 	}
 	return domain.Request{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle,
 		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: risk,
@@ -359,18 +364,42 @@ func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Sc
 // changesNotChecked is the finding for files the policy could not be applied to: the real diff is unknown.
 const changesNotChecked = "(changed files not fully reported)"
 
+// mergeState is what the merge into dev is judged by.
+type mergeState struct {
+	Risk     domain.Risk
+	Findings []domain.Finding // of the files really changed
+	// Fingerprint identifies the changes (head commits and changed files): an approval is for the changes it reviewed.
+	Fingerprint string
+}
+
+// fingerprint is a stable digest of the changes the agents made so far.
+func fingerprint(changed []ChangedFiles) string {
+	h := sha256.New()
+	h.Write([]byte("kindevai-changes-v1"))
+	for _, c := range changed {
+		files := slices.Clone(c.Files)
+		slices.Sort(files)
+		fmt.Fprintf(h, "\x00%s\x00%s\x00%t\x00%s", c.Repository, c.Head, c.Truncated, strings.Join(files, "\x01"))
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // mergeRisk is the risk the merge into dev is judged by: the plan's approved risk raised by the project's policy
 // applied to the files the agents really changed, in or out of the plan's scope (KIN-514: a file beyond the scope
 // no longer stops the step, so the merge is where it is looked at). Files that cannot be checked (a truncated
-// report, an invalid path) count as L2. The findings name the sensitive paths.
-func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (domain.Risk, []domain.Finding, error) {
+// report, an invalid path) count as L2. The findings name the sensitive paths. Paths match case-insensitively.
+func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, error) {
 	changed, err := s.Workflow.ChangedFiles(ctx, ev.TaskID, ev.Revision)
-	if err != nil || len(changed) == 0 {
-		return ev.Risk, nil, err
+	if err != nil {
+		return mergeState{}, err
+	}
+	st := mergeState{Risk: ev.Risk, Fingerprint: fingerprint(changed)}
+	if len(changed) == 0 {
+		return st, nil
 	}
 	pol, _, err := s.policy(ctx, ev.ProjectID)
 	if err != nil {
-		return "", nil, err
+		return mergeState{}, err
 	}
 	var targets []domain.Target
 	unchecked := false
@@ -385,14 +414,39 @@ func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (domain.Risk, []d
 		}
 	}
 	a := pol.Evaluate(ev.Risk, targets)
-	risk, findings := a.Risk, a.Findings
+	st.Risk, st.Findings = a.Risk, a.Findings
 	if unchecked {
-		if !risk.AtLeast(domain.RiskL2) {
-			risk = domain.RiskL2
+		if !st.Risk.AtLeast(domain.RiskL2) {
+			st.Risk = domain.RiskL2
 		}
-		findings = append(findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
+		st.Findings = append(st.Findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
 	}
-	return risk, findings, nil
+	return st, nil
+}
+
+// refreshPending brings a pending merge request up to date with the changes of a new round: the Owner reads the
+// risk and sensitive paths of what is to be merged now.
+func (s *Service) refreshPending(ctx context.Context, a domain.Approval, ev PlanEvent) error {
+	if a.State != domain.StatePending || a.Scope != domain.ScopeIntegrateDev || a.Reason != domain.ReasonPlan {
+		return nil
+	}
+	st, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return err
+	}
+	pol, _, err := s.policy(ctx, ev.ProjectID)
+	if err != nil {
+		return err
+	}
+	findings := append(pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings, st.Findings...)
+	if findings == nil {
+		findings = []domain.Finding{}
+	}
+	if a.Risk == st.Risk && slices.Equal(a.Findings, findings) {
+		return nil
+	}
+	a.Risk, a.Findings = st.Risk, findings
+	return s.Repo.Refresh(ctx, a)
 }
 
 func (s *Service) requestPlan(ctx context.Context, ev PlanEvent, scope domain.Scope, now time.Time, notify bool) error {
@@ -425,17 +479,20 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 			}
 			continue
 		}
+		if err := s.refreshPending(ctx, a, ev); err != nil {
+			return err
+		}
 		return s.notify(ctx, a)
 	}
-	if ownerAnswer(all, ev, domain.ScopeIntegrateDev) != "" {
-		return nil
-	}
-	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	ms, err := s.mergeRisk(ctx, ev)
 	if err != nil {
 		return err
 	}
-	risk, _, err := s.mergeRisk(ctx, ev)
-	if err != nil || !st.ownerMerges(risk) {
+	if ownerAnswer(all, ev, domain.ScopeIntegrateDev, ms.Fingerprint) != "" {
+		return nil
+	}
+	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
+	if err != nil || !st.ownerMerges(ms.Risk) {
 		return err
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
@@ -738,6 +795,14 @@ func (s *Service) Decide(ctx context.Context, p auth.Principal, id string, in De
 		if err := a.Decide(domain.Decision{Approver: domain.Approver{ID: p.UserID, Login: p.Login}, Approve: in.Approve,
 			Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
 			return err
+		}
+		if in.Approve && a.Scope == domain.ScopeIntegrateDev && a.Reason == domain.ReasonPlan {
+			// The approval is for the changes as they are now (KIN-514); a later round makes it stale.
+			changed, err := s.Workflow.ChangedFiles(ctx, a.TaskID, a.Revision)
+			if err != nil {
+				return err
+			}
+			a.Reviewed = fingerprint(changed)
 		}
 		if err := s.Repo.Save(ctx, a); err != nil {
 			return err

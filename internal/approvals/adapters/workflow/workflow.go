@@ -255,7 +255,7 @@ func (p Port) ChangedFiles(ctx context.Context, taskID string, revision int) ([]
 	}
 	out := make([]app.ChangedFiles, 0, len(cf))
 	for _, c := range cf {
-		out = append(out, app.ChangedFiles{Repository: c.Repository, Files: c.Files, Truncated: c.Truncated})
+		out = append(out, app.ChangedFiles{Repository: c.Repository, Files: c.Files, Truncated: c.Truncated, Head: c.Head})
 	}
 	return out, nil
 }

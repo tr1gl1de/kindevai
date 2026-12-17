@@ -988,3 +988,115 @@ func TestPlainStartLeavesNoAutonomyRecord(t *testing.T) {
 		t.Errorf("recorded %v", done)
 	}
 }
+
+// verifying puts t1 where the Owner may approve its merge, with the agents' head commit h.
+func (e autoEnv) verifying(h string) {
+	e.wf.mu.Lock()
+	e.wf.tasks["t1"].State = TaskVerifying
+	e.wf.mu.Unlock()
+	e.wf.setHead("t1", h)
+}
+
+func (e autoEnv) approveMerge(t *testing.T) {
+	t.Helper()
+	in := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// KIN-514: the Owner's approval is for the changes they reviewed; a new round makes it stale (With review).
+func TestOwnerApprovalStaleAfterNewRound(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t) // asked
+	e.approveMerge(t)
+	if g := e.merge(t); g.Basis != MergeByOwner {
+		t.Fatalf("approved head: %+v", g)
+	}
+	e.changed("docs/a.md", "internal/auth/login.go") // a fix round added code
+	e.verifying("h2")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("a stale approval merged new code: %+v", g)
+	}
+	req := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if req.Risk != domain.RiskL3 {
+		t.Errorf("the new request shows risk %s", req.Risk)
+	}
+}
+
+func TestOwnerApprovalStaleWhenRiskRises(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL2, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	if g := e.merge(t); g.Basis != MergeByOwner {
+		t.Fatalf("%+v", g)
+	}
+	e.changed("docs/a.md", ".github/workflows/ci.yml")
+	e.verifying("h2")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged: %+v", g)
+	}
+	find(t, e.pending(t), domain.ScopeIntegrateDev)
+}
+
+func TestOwnerApprovalStillValidWhenHeadUnchanged(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	for range 3 {
+		if g := e.merge(t); g.Basis != MergeByOwner {
+			t.Fatalf("%+v", g)
+		}
+	}
+	if n := len(e.pending(t)); n != 0 {
+		t.Errorf("%d pending", n)
+	}
+}
+
+func TestPendingRequestRefreshedAfterFixRound(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	before := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	e.changed("docs/a.md", "internal/auth/login.go")
+	e.verifying("h2")
+	e.merge(t)
+	after := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if after.ID != before.ID || after.Risk != domain.RiskL3 || len(e.pending(t)) != 1 {
+		t.Fatalf("before %s %s, after %s %s (%d pending)", before.ID, before.Risk, after.ID, after.Risk, len(e.pending(t)))
+	}
+	if !slices.ContainsFunc(after.Findings, func(f domain.Finding) bool { return f.Path == "internal/auth/login.go" }) {
+		t.Errorf("findings %+v", after.Findings)
+	}
+}
+
+// Case is folded when changed paths meet the policy patterns.
+func TestChangedPathsMatchThePolicyCaseInsensitively(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.set(t, dev)
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed(".Github/Workflows/x.yml")
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged a workflow file: %+v", g)
+	}
+	if r := find(t, e.pending(t), domain.ScopeIntegrateDev).Risk; r != domain.RiskL2 {
+		t.Errorf("risk %s", r)
+	}
+}

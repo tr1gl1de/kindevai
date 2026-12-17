@@ -481,6 +481,7 @@ type ChangedFiles struct {
 	Repository string
 	Files      []string
 	Truncated  bool
+	Head       string // the head commit of the step's latest attempt that reported one
 }
 
 // TaskChangedFiles returns the changed files of the latest execution when it runs plan revision revision; nothing
@@ -499,6 +500,9 @@ func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision 
 		for _, a := range st.Attempts {
 			cf.Files = append(cf.Files, a.Files...)
 			cf.Truncated = cf.Truncated || a.FilesTotal > len(a.Files)
+			if a.HeadSHA != "" {
+				cf.Head = a.HeadSHA
+			}
 		}
 		slices.Sort(cf.Files)
 		cf.Files = slices.Compact(cf.Files)

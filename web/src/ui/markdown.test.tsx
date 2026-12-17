@@ -5,6 +5,7 @@ import { expectAccessible, renderWithI18n } from "../test/render";
 import { Markdown, safeUrl } from "./Markdown";
 import { MemoryRouter } from "react-router";
 import { boundMarkdown, holdUnfinished } from "./markdownLimits";
+import { MAX_ISSUE_LINKS } from "./markdownRefs";
 
 describe("Markdown", () => {
   it("renders headings, lists, emphasis, inline code, code blocks, tables and links", async () => {
@@ -324,6 +325,12 @@ describe("Markdown references (KIN-483)", () => {
     expect(container).toHaveTextContent("Fix KIN-7 in api/x.go");
   });
 
+  it("links at most MAX_ISSUE_LINKS issue keys of one text; the rest stay text", async () => {
+    const { container } = await renderWithI18n(<Markdown text={"KIN-1 ".repeat(MAX_ISSUE_LINKS + 50)} />);
+    expect(container.querySelectorAll("a")).toHaveLength(MAX_ISSUE_LINKS);
+    expect(container.textContent!.match(/KIN-1/g)).toHaveLength(MAX_ISSUE_LINKS + 50);
+  });
+
   it("links issue keys without a router as plain links", async () => {
     await renderWithI18n(<Markdown text="See KIN-5." />);
     expect(screen.getByRole("link", { name: "KIN-5" })).toHaveAttribute("href", "/issues/KIN-5");
@@ -351,6 +358,11 @@ describe("holdUnfinished", () => {
     ["a\n\n| x | y |\n| - | - |\n| 1", "a\n\n| x | y |\n| - | - |\n| 1"],
     ["```\n| x |", "```\n| x |"],
     ["plain", "plain"],
+    // An escaped pipe is no cell border (GFM): the head has two cells, so the two-cell delimiter makes it a table.
+    ["| a \\| b | c |\n| - | - |", "| a \\| b | c |\n| - | - |"],
+    // A finished delimiter row with another count draws no table in GFM: nothing to wait for, the text is shown.
+    ["| a | b |\n| - |\n| c |", "| a | b |\n| - |\n| c |"],
+    ["| a | b |\n| - | - | - |\n| c |", "| a | b |\n| - | - | - |\n| c |"],
   ])("%j → %j", (text, want) => {
     expect(holdUnfinished(text)).toBe(want);
   });

@@ -2,10 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "re
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { CopyButton } from "./CopyButton";
-import { FOLD_LINES, canHighlight, highlight } from "./syntax";
-
-/** How often a block that streams in is coloured again, at most. */
-const THROTTLE_MS = 120;
+import { FOLD_LINES, canHighlight, highlight, nextHighlightDelay } from "./syntax";
 
 type Node = { type: string; value?: string; tagName?: string; properties?: { className?: unknown }; children?: Node[] };
 
@@ -27,15 +24,18 @@ function draw(nodes: Node[] | undefined): ReactNode[] {
  */
 function useHighlighted(code: string, language: string | undefined): ReactNode {
   const [done, setDone] = useState<{ code: string; language?: string; tree: ReactNode[] }>();
-  const last = useRef(0);
+  const last = useRef({ start: -Infinity, ms: 0 });
   const wanted = canHighlight(code, language);
   useEffect(() => {
     if (!wanted) return;
     let alive = true;
-    const wait = Math.max(0, last.current + THROTTLE_MS - Date.now());
+    const wait = nextHighlightDelay(performance.now() - last.current.start, last.current.ms);
     const timer = window.setTimeout(() => {
-      last.current = Date.now();
+      const start = performance.now();
+      last.current = { start, ms: 0 };
       void highlight(code, language).then((root) => {
+        // The time of the pass (the first one includes loading the chunks): the next pass waits four times as long.
+        last.current = { start, ms: performance.now() - start };
         if (alive && root) setDone({ code, language, tree: draw(root.children as Node[]) });
       });
     }, wait);

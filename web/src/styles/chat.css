@@ -211,8 +211,9 @@
 .code-block-folded pre {
   max-height: calc(var(--code-fold-height) + 2 * var(--space-12));
   overflow-y: hidden;
-  /* Only the alpha of the mask counts: any opaque token draws the code, the fade runs out at the edge. */
-  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent);
+  /* Only the alpha of the mask counts: any opaque token draws the code. The fade is clear before the bottom padding,
+     where the first hidden line is cut, so no half line shows. */
+  mask-image: linear-gradient(var(--text) calc(100% - var(--scroll-fade) * 2), transparent calc(100% - var(--space-12)));
 }
 .code-block-foot {
   display: flex;

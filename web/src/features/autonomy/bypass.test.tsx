@@ -6,7 +6,7 @@ import type { AutonomyRequest, AutonomySetting, Project, ProjectAutonomy } from 
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 
-// KIN-479: full autonomy, the AI CLI's permission bypass inside the verified strict-egress sandbox.
+// KIN-479: full autonomy, the AI CLI's permission bypass with or without the optional sandbox.
 const ask: AutonomySetting = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, preset: "ask", level: "review", setBy: "", setAt: null };
 const project = { id: "p1", slug: "web", name: "Web", createdAt: "2026-11-24T10:00:00Z", myRole: "owner" } as Project;
 const base: ProjectAutonomy = { project: ask, repositories: [{ repository: "acme/web", own: null, inForce: ask }], pause: null,

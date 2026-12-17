@@ -33,6 +33,8 @@ func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (boo
 	switch {
 	case db.IsForeignKeyViolation(err):
 		return false, fmt.Errorf("task %s: %w", d.TaskID, domain.ErrNotFound)
+	case db.IsUniqueViolation(err):
+		return false, nil // the step already has another open request (decision_requests_one_open): nothing is stored
 	case err != nil:
 		return false, fmt.Errorf("creating decision request: %w", err)
 	}

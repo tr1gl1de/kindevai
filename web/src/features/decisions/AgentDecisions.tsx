@@ -25,6 +25,10 @@ export interface DecisionLine {
 }
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
+/** KIN-518: while the plan can still change, the planner may offer options in the plan discussion. */
+const PLANNING = ["READY", "AWAITING_APPROVAL"];
+/** The step key of a request asked in the plan discussion (not a step of the execution). */
+const PLANNER_KEY = "planner";
 
 /**
  * KIN-481: the agent's decision requests of a task as lines of the talk in the right panel (and the phone's talk
@@ -34,7 +38,7 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
  */
 export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false): { lines: DecisionLine[]; around: ReactNode } {
   const { t } = useTranslation();
-  const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state));
+  const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state) || PLANNING.includes(d.task.state));
   const list = q.data?.decisions ?? [];
   const canAnswer = !!q.data?.canAnswer;
   const said = useSay(q.data?.decisions);
@@ -46,7 +50,7 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
       author: "notice",
       authorName: t("chat.agent"),
       text: x.question,
-      body: <Decision taskId={d.task.id} d={x} step={steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
+      body: <Decision taskId={d.task.id} d={x} step={x.stepKey === PLANNER_KEY ? t("decisions.stepPlanner") : steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
     } satisfies ChatMessage,
   }));
   const failed = q.isError && !q.data && !decisionsOff(q.error);
@@ -165,7 +169,7 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       heading={d.state === "open"
         ? d.kind === "confirm" ? t("decisions.headingConfirm") : t("decisions.heading")
         : d.kind === "confirm" ? t("decisions.headingConfirmClosed") : t("decisions.headingClosed")}
-      context={step && t("decisions.step", { step })}
+      context={step && (d.stepKey === PLANNER_KEY ? step : t("decisions.step", { step }))}
       question={d.question}
       options={d.options.map((o) => ({ ...o, label: optionLabel(t, d, o.id) }))}
       recommended={d.recommended}

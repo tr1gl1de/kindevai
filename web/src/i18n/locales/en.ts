@@ -5988,6 +5988,7 @@ export const en = {
   chat: {
     overLimit: "Over the limit",
     code: "Code",
+    tableScrolls: "Table (scrolls sideways)",
     copyCode: "Copy code",
     codeShowAll_one: "Show all {{count}} line",
     codeShowAll_few: "Show all {{count}} lines",

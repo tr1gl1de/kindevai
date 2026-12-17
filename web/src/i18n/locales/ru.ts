@@ -5985,6 +5985,7 @@ export const ru: Messages = {
   chat: {
     overLimit: "Превышен лимит",
     code: "Код",
+    tableScrolls: "Таблица (прокручивается вбок)",
     copyCode: "Копировать код",
     codeShowAll_one: "Показать всю {{count}} строку",
     codeShowAll_few: "Показать все {{count}} строки",

@@ -35,6 +35,9 @@ import { StepPanel, Steps } from "../ui/Wizard";
 import { Group, nothing, Part, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
+/** KIN-483: code long enough to fold (ui/syntax FOLD_LINES). */
+const LONG_CODE = Array.from({ length: 40 }, (_, i) => `\tcase ${i}: // step ${i}\n\t\treturn "s${i}"`).slice(0, 20).join("\n");
+
 /** A Slider that moves: the gallery shows a state, then lets it be played with. */
 function PlaySlider({ initial, ...rest }: { initial: number } & Omit<ComponentProps<typeof Slider>, "value" | "onChange">) {
   const [value, setValue] = useState(initial);
@@ -104,7 +107,12 @@ export function Molecules({ s }: { s: Strings }) {
         <Part name="CodeBlock">
           <Specimen wide label={s.rest}>
             <div className="md">
-              <CodeBlock language="sh" code={s.chat.code}><code>{s.chat.code}</code></CodeBlock>
+              <CodeBlock language="sh" code={s.chat.code} />
+            </div>
+          </Specimen>
+          <Specimen wide label={s.chat.longCode}>
+            <div className="md">
+              <CodeBlock language="go" code={LONG_CODE} />
             </div>
           </Specimen>
         </Part>

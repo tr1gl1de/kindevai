@@ -42,11 +42,24 @@
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
-.md :not(pre) > code {
+.md :not(pre, .chip) > code {
   padding: 0 var(--space-4);
   border-radius: var(--radius-sm);
   background: var(--bg);
   border: 1px solid var(--border);
+}
+/* KIN-483: a file path is a chip in the line (ui/Chip), an issue key a link to its card. */
+.md .chip {
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+}
+.md .chip code {
+  line-height: inherit;
+}
+.md-issue {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .md pre {
   padding: var(--space-12);
@@ -68,9 +81,21 @@
   overflow-x: auto;
   max-width: 100%;
 }
+.md-table table {
+  width: auto;
+  min-width: 50%;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
 .md-table th,
 .md-table td {
   overflow-wrap: normal;
+  padding: var(--space-8) var(--space-12);
+  vertical-align: top;
+}
+.md-table th {
+  font-weight: 700;
+  border-bottom-color: var(--border-strong);
 }
 .md-fold summary {
   cursor: pointer;

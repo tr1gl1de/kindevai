@@ -28,6 +28,8 @@ export function leave(dialog: HTMLDialogElement) {
   // A frame put back into the page would load its document again.
   if (reducedMotion() || typeof dialog.showPopover !== "function" || dialog.querySelector("iframe")) return;
   const { scrollTop } = dialog;
+  const body = dialog.querySelector<HTMLElement>(".dialog-body");
+  const bodyTop = body?.scrollTop ?? 0;
   queueMicrotask(() => {
     if (dialog.isConnected) return; // StrictMode ran the effect twice: it is still open
     dialog.setAttribute("inert", "");
@@ -43,6 +45,7 @@ export function leave(dialog: HTMLDialogElement) {
       return gone();
     }
     dialog.scrollTop = scrollTop;
+    if (body) body.scrollTop = bodyTop; // the body scrolls, not the dialog (KIN-491)
     void Promise.allSettled(dialog.getAnimations().map((a) => a.finished)).then(gone);
     // Animations stand still in a tab nobody looks at, and what was typed into the dialog must not stay in the page.
     setTimeout(gone, 2 * DURATION.base);

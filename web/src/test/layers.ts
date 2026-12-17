@@ -88,6 +88,8 @@ export const HELPERS = [
   "icons",
   "ownIcons",
   "markdownLimits",
+  "markdownRefs",
+  "syntax",
   "intl",
   "labels",
   "theme",

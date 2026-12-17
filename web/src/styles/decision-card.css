@@ -123,6 +123,7 @@
   content: "";
   position: absolute;
   inset: 0;
+  border-radius: var(--radius);
 }
 /* The focus ring goes round the whole row, not the label. */
 .decision-option-pick:focus-visible {

@@ -1100,3 +1100,53 @@ func TestChangedPathsMatchThePolicyCaseInsensitively(t *testing.T) {
 		t.Errorf("risk %s", r)
 	}
 }
+
+// A resolution, CI-fix or publish commit changes the head without a new file name: the approval is stale all the same.
+func TestOwnerApprovalStaleWhenOnlyTheHeadMoves(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	e.approveMerge(t)
+	e.verifying("h2") // same files, another head
+	if g := e.merge(t); g.Basis != "" {
+		t.Fatalf("merged a head nobody reviewed: %+v", g)
+	}
+}
+
+func TestFingerprintIgnoresTheOrderOfStepsButSeesEveryHead(t *testing.T) {
+	t.Parallel()
+	a := []ChangedFiles{{Repository: "api", Head: "h1", Files: []string{"b", "a"}}, {Repository: "web", Head: "w1"}}
+	b := []ChangedFiles{{Repository: "web", Head: "w1"}, {Repository: "api", Head: "h1", Files: []string{"a", "b"}}}
+	if fingerprint(a) != fingerprint(b) {
+		t.Error("the order of steps changes the fingerprint")
+	}
+	c := []ChangedFiles{{Repository: "api", Head: "h1", Files: []string{"a", "b"}}, {Repository: "web", Head: "w2"}}
+	if fingerprint(a) == fingerprint(c) {
+		t.Error("the head of a step without files is not in the fingerprint")
+	}
+}
+
+// KIN-516 will send the fingerprint the Owner saw; a click on a request that was refreshed meanwhile is refused.
+// Without it the click approves the changes as they are (the known gap: the Owner has not seen the new diff).
+func TestApprovingWithAnOutdatedReviewedFingerprintIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newAutoEnv()
+	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
+	e.changed("docs/a.md")
+	e.verifying("h1")
+	e.merge(t)
+	seen := fingerprint(e.wf.changed["t1"])
+	e.verifying("h2") // a round lands after the Owner opened the diff
+	in := find(t, e.pending(t), domain.ScopeIntegrateDev)
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1),
+		Reviewed: seen}); !errors.Is(err, domain.ErrStaleRevision) {
+		t.Fatalf("outdated fingerprint: %v", err)
+	}
+	if _, err := e.svc.Decide(t.Context(), owner, in.ID, DecideInput{Approve: true, Revision: 1, PlanHash: hashOf(1),
+		Reviewed: fingerprint(e.wf.changed["t1"])}); err != nil {
+		t.Fatalf("current fingerprint: %v", err)
+	}
+}

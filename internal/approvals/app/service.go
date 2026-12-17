@@ -374,12 +374,20 @@ type mergeState struct {
 
 // fingerprint is a stable digest of the changes the agents made so far.
 func fingerprint(changed []ChangedFiles) string {
-	h := sha256.New()
-	h.Write([]byte("kindevai-changes-v1"))
+	type entry struct{ repo, head, files string }
+	es := make([]entry, 0, len(changed))
 	for _, c := range changed {
 		files := slices.Clone(c.Files)
 		slices.Sort(files)
-		fmt.Fprintf(h, "\x00%s\x00%s\x00%t\x00%s", c.Repository, c.Head, c.Truncated, strings.Join(files, "\x01"))
+		es = append(es, entry{c.Repository, c.Head, fmt.Sprintf("%t\x01%s", c.Truncated, strings.Join(files, "\x01"))})
+	}
+	slices.SortFunc(es, func(a, b entry) int { // not the order the steps happen to be in
+		return strings.Compare(a.repo+"\x00"+a.head+"\x00"+a.files, b.repo+"\x00"+b.head+"\x00"+b.files)
+	})
+	h := sha256.New()
+	h.Write([]byte("kindevai-changes-v1"))
+	for _, e := range es {
+		fmt.Fprintf(h, "\x00%s\x00%s\x00%s", e.repo, e.head, e.files)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -759,6 +767,9 @@ type DecideInput struct {
 	Revision int
 	PlanHash string
 	Comment  string
+	// Reviewed is the fingerprint of the changes the Owner looked at (KIN-516 will send it): when set and the changes
+	// are different now, an approval of the merge is refused as stale. Empty: the changes as they are at the click.
+	Reviewed string
 }
 
 // Decide approves or rejects an approval (Owner only). The decision and its effect on the workflow commit
@@ -803,6 +814,9 @@ func (s *Service) Decide(ctx context.Context, p auth.Principal, id string, in De
 				return err
 			}
 			a.Reviewed = fingerprint(changed)
+			if in.Reviewed != "" && in.Reviewed != a.Reviewed {
+				return domain.ErrStaleRevision
+			}
 		}
 		if err := s.Repo.Save(ctx, a); err != nil {
 			return err

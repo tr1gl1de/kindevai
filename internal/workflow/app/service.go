@@ -485,7 +485,9 @@ type ChangedFiles struct {
 }
 
 // TaskChangedFiles returns the changed files of the latest execution when it runs plan revision revision; nothing
-// before the task has an execution of that revision.
+// before the task has an execution of that revision. Besides the steps it lists the head of every pull request
+// artifact of the execution (an entry without files): a conflict-resolution, CI-fix or publish commit moves the
+// head the merge would take, so the Owner's approval must notice it (KIN-514).
 func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error) {
 	e, err := s.Repo.LatestExecution(ctx, taskID)
 	if errors.Is(err, domain.ErrNotFound) || err == nil && e.PlanRevision != revision {
@@ -506,8 +508,19 @@ func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision 
 		}
 		slices.Sort(cf.Files)
 		cf.Files = slices.Compact(cf.Files)
-		if len(cf.Files) > 0 || cf.Truncated {
+		if len(cf.Files) > 0 || cf.Truncated || cf.Head != "" {
 			out = append(out, cf)
+		}
+	}
+	if s.ChangeSets != nil {
+		arts, err := s.ChangeSets.TaskArtifacts(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range arts {
+			if a.ExecutionID == e.ID && a.HeadSHA != "" {
+				out = append(out, ChangedFiles{Repository: a.Repository, Head: a.HeadSHA})
+			}
 		}
 	}
 	return out, nil

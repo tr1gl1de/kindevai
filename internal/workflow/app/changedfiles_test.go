@@ -60,3 +60,28 @@ func TestTaskChangedFilesOfAnotherRevisionOrNoExecutionIsNothing(t *testing.T) {
 		t.Fatalf("revision mismatch: %+v %v", got, err)
 	}
 }
+
+// A conflict-resolution, CI-fix or publish commit moves the pull request's head without a new file name: the head of
+// every artifact of the execution is part of what the Owner's approval is bound to.
+func TestTaskChangedFilesListsTheArtifactHeadsAndAStepsHeadWithoutFiles(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	cs := &memChangeSets{}
+	e.svc.ChangeSets = cs
+	e.withExecution(t, 1,
+		domain.Step{ID: "s1", Repository: "api", Attempts: []domain.Attempt{{Files: []string{"a.go"}, FilesTotal: 1, HeadSHA: "h1"}}},
+		domain.Step{ID: "s2", Repository: "web", Attempts: []domain.Attempt{{HeadSHA: "w9"}}}) // a head, no files
+	_ = cs.SaveArtifact(t.Context(), domain.GitArtifact{ExecutionID: "ex1", TaskID: "t1", Repository: "api", Branch: "b", HeadSHA: "pr7"})
+	_ = cs.SaveArtifact(t.Context(), domain.GitArtifact{ExecutionID: "old", TaskID: "t1", Repository: "api", Branch: "b2", HeadSHA: "x"})
+	got, err := e.svc.TaskChangedFiles(t.Context(), "t1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var heads []string
+	for _, c := range got {
+		heads = append(heads, c.Repository+":"+c.Head)
+	}
+	if !slices.Equal(heads, []string{"api:h1", "web:w9", "api:pr7"}) {
+		t.Fatalf("heads %v", heads)
+	}
+}

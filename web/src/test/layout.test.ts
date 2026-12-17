@@ -293,6 +293,13 @@ describe("motion", () => {
     expect(rowRules.some((r) => r.decls.transform === "none" && r.decls["border-radius"] === "0")).toBe(true);
   });
 
+  it("stacks the machine load meters as rows only in compact density, behind the gate (KIN-468)", () => {
+    const r = all.find((x) => x.selector.includes(".machine-tiles.card-rows"));
+    expect(r?.media).toContain("(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))");
+    expect(r?.selector).toContain(":root:not([data-tg]) [data-density=\"compact\"]");
+    expect(r?.decls["grid-template-columns"]).toBe("1fr");
+  });
+
   it("gives feedback to press, hover, state change, toasts, the drawer, skeletons and new timeline items (KIN-161)", () => {
     expect(decl(".button:active:not(:disabled)", "transform")).toMatch(/scale/);
     expect(decl(".button", "transition")).toMatch(/transform var\(--motion-fast\)/);

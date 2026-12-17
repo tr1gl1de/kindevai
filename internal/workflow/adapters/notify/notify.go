@@ -60,6 +60,7 @@ type ClosedPayload struct {
 	Label      string    `json:"label,omitempty"` // answered: the chosen option's label, defanged
 	By         string    `json:"by,omitempty"`    // answered: the login of who answered
 	Channel    string    `json:"channel,omitempty"`
+	Words      bool      `json:"words,omitempty"` // answered in the owner's own words (KIN-515)
 	At         time.Time `json:"at"`
 }
 
@@ -112,7 +113,7 @@ func (n Notifier) TaskEvent(ctx context.Context, t domain.Task, e app.TaskEvent)
 // DecisionClosed enqueues the closing of a request, once per request.
 func (n Notifier) DecisionClosed(ctx context.Context, e app.DecisionClosed) error {
 	b, err := json.Marshal(ClosedPayload{DecisionID: e.DecisionID, TaskID: e.TaskID, State: string(e.State),
-		Label: plaintext.Defang(e.Label), By: e.By, Channel: e.Channel, At: e.At.UTC()})
+		Label: plaintext.Defang(e.Label), By: e.By, Channel: e.Channel, Words: e.Words, At: e.At.UTC()})
 	if err != nil {
 		return err
 	}

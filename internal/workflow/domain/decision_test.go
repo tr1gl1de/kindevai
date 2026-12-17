@@ -373,7 +373,7 @@ func TestDecisionAnswerFreeText_ConfirmationTakesNone(t *testing.T) {
 	req := DecisionRequest{Kind: DecisionConfirm, Question: "Delete?",
 		Options: []DecisionOption{{ID: DecisionConfirmID, Label: "Confirm"}, {ID: DecisionDenyID, Label: "Deny"}}}
 	d := NewDecision("d1", DecisionRef{StepID: "s1", Fence: 1}, req, t0, time.Hour)
-	if _, err := d.AnswerText("yes please", "u1", t0); !errors.Is(err, ErrDecisionOption) {
+	if _, err := d.AnswerText("yes please", "u1", t0); !errors.Is(err, ErrDecisionAnswer) {
 		t.Fatalf("%v", err)
 	}
 }

@@ -212,6 +212,7 @@ func (h Handlers) DecisionClosed(ctx context.Context, d messaging.Delivery) erro
 		Label      string    `json:"label"`
 		By         string    `json:"by"`
 		Channel    string    `json:"channel"`
+		Words      bool      `json:"words"`
 		At         time.Time `json:"at"`
 	}
 	if err := decode(d, &p); err != nil {
@@ -224,7 +225,7 @@ func (h Handlers) DecisionClosed(ctx context.Context, d messaging.Delivery) erro
 		return messaging.Permanent(fmt.Errorf("%s: unknown state", d.Topic))
 	}
 	return h.Svc.DecisionClosed(ctx, p.DecisionID, domain.DecisionStatus{State: p.State, Label: p.Label, By: p.By,
-		Channel: p.Channel, At: p.At})
+		Channel: p.Channel, Words: p.Words, At: p.At})
 }
 
 // CardBlocked handles telegram.card_blocked {cardId, cardKey, title, projectId, blockedBy, blockedById, people, actor}

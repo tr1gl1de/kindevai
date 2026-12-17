@@ -90,6 +90,7 @@ type DecisionClosed struct {
 	DecisionID, TaskID string
 	State              domain.DecisionState
 	Option, Label      string
+	Words              bool // answered in the owner's own words (KIN-515): no option, no label
 	By, Channel        string
 	At                 time.Time
 }
@@ -112,7 +113,7 @@ func (s *Service) decisionClosed(ctx context.Context, d domain.Decision, by, cha
 		o, _ := d.Request.Option(d.Choice)
 		e.Option, e.Label, e.By, e.Channel = o.ID, o.Label, by, channel
 		if d.Text != "" {
-			e.Label = "own words" // the words are not copied into a chat message
+			e.Label, e.Words = "", true // the words are not copied into a chat message; the notifier says it in the reader's language
 		}
 	}
 	return s.DecisionNotices.DecisionClosed(ctx, e)

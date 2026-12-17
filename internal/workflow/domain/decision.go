@@ -241,7 +241,7 @@ func (d *Decision) Answer(option, by string, now time.Time) (changed bool, err e
 // changes nothing; anything else on an answered or closed request is ErrDecisionClosed.
 func (d *Decision) AnswerText(text, by string, now time.Time) (changed bool, err error) {
 	if d.Request.Kind != DecisionChoice {
-		return false, ErrDecisionOption
+		return false, fmt.Errorf("%w: a confirmation is confirmed or denied, not answered in words", ErrDecisionAnswer)
 	}
 	text = strings.TrimSpace(text)
 	if text == "" || !plainText(text, MaxDecisionAnswer) {

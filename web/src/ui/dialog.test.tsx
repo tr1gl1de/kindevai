@@ -57,6 +57,71 @@ const show = async (props = {}) => {
   return { ...view, user, opener };
 };
 
+describe("Dialog density (KIN-489)", () => {
+  it("takes the density of the section it was opened from, as the portal leaves that section", async () => {
+    await renderWithI18n(
+      <div data-density="compact">
+        <Page />
+      </div>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("dialog", { name: "Rename" })).toHaveAttribute("data-density", "compact");
+  });
+
+  it("takes the page's density when nothing in it had the focus (opened by a route)", async () => {
+    function Routed() {
+      return (
+        <div data-density="compact">
+          <Dialog title="New task" onClose={() => {}}>
+            <p>Form</p>
+          </Dialog>
+        </div>
+      );
+    }
+    await renderWithI18n(<Routed />);
+    expect(screen.getByRole("dialog", { name: "New task" })).toHaveAttribute("data-density", "compact");
+  });
+
+  it("keeps the comfortable default when opened outside a density section", async () => {
+    await show();
+    expect(screen.getByRole("dialog", { name: "Rename" })).not.toHaveAttribute("data-density");
+  });
+
+  it("passes the density on to a dialog opened from a dialog", async () => {
+    function Inner() {
+      const [asking, setAsking] = useState(false);
+      return (
+        <Dialog title="File" onClose={() => {}}>
+          <button type="button" onClick={() => setAsking(true)}>
+            Delete
+          </button>
+          {asking && <ConfirmDialog title="Delete it?" text="Sure." confirmLabel="Delete file" cancelLabel="Keep" onConfirm={() => {}} onCancel={() => setAsking(false)} />}
+        </Dialog>
+      );
+    }
+    function Outer() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          {open && <Inner />}
+        </>
+      );
+    }
+    await renderWithI18n(
+      <div data-density="compact">
+        <Outer />
+      </div>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Open" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("alertdialog", { name: "Delete it?" })).toHaveAttribute("data-density", "compact");
+  });
+});
+
 describe("Dialog", () => {
   it("is a native modal named by its title, with the focus on the title", async () => {
     const modal = vi.spyOn(HTMLDialogElement.prototype, "showModal");

@@ -43,7 +43,7 @@ function backTo(opener: HTMLElement | null): HTMLElement | null {
 /**
  * The one modal (KIN-270): a native <dialog> opened with showModal, so the browser keeps the page behind it inert and
  * the focus inside. Escape closes; the focus returns to where it was. On a phone it is a sheet at the bottom edge.
- * Messages (ui/notify) show and are announced inside it, as the page's status region is inert.
+ * It carries the density of the section it was opened from (KIN-489). Messages (ui/notify) show and are announced inside it, as the page's status region is inert.
  */
 export function Dialog({ title, onClose, children, role = "dialog", describedBy, size = "md", initialFocus, returnFocus, icon, headerEnd, footer, still, stays }: DialogProps) {
   const id = useId();
@@ -61,6 +61,11 @@ export function Dialog({ title, onClose, children, role = "dialog", describedBy,
     const dialog = ref.current!;
     const opener = document.activeElement as HTMLElement | null;
     const start = latest.current.initialFocus;
+    // KIN-489: the portal leaves the section that sets the density (data-density), so the dialog takes it from where it
+    // was opened. The tokens gate it to mouse-and-keyboard desktops; touch and the Mini App keep 44 px.
+    // A dialog opened by a route (?new=1) has no opener: then the page's own section.
+    const density = (opener?.closest<HTMLElement>("[data-density]") ?? document.querySelector<HTMLElement>("[data-density]"))?.dataset.density;
+    if (density) dialog.dataset.density = density;
     dialog.showModal();
     const first = start === "control" ? dialog.querySelector<HTMLElement>("input:enabled, button:enabled") : start?.current;
     (first ?? heading.current)?.focus();

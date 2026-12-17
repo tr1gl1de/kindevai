@@ -136,7 +136,7 @@ export const shots: Shot[] = [
       await page.getByLabel(t("setup.platformName")).fill("Acme Kindevai");
     },
     crop: (page) => page.locator("main"),
-    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.passwordRepeat"), field("setup.platformName"), button("setup.submit")],
+    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.platformName"), button("setup.submit")],
   },
   { key: "setup-guide", screen: visual("setup-cli"), crop: (page) => page.locator(".setup-card") },
   { key: "overview", screen: { path: () => "/" }, height: 820 },

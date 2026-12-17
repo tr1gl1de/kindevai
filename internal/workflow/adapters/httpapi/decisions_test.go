@@ -246,3 +246,56 @@ func TestATakenRecommendationIsShownAsAuto(t *testing.T) {
 		t.Fatalf("view %v", seen)
 	}
 }
+
+// KIN-515: an answer in the owner's own words: exactly one of option and text, plain, bounded; on L3 the step-up is
+// bound to those words.
+func TestAnswerDecisionInWords(t *testing.T) {
+	t.Parallel()
+	srv, svc, _ := newServerWith(t, nil)
+	task, id := waitingDecision(t, svc, domain.RiskL1)
+	path := "/api/tasks/" + task.ID + "/decisions/" + id + "/answer"
+	for _, body := range []string{`{}`, `{"option":"a","text":"or this"}`, `{"text":"   "}`, `{"text":"bad\u202etext"}`,
+		`{"text":"` + strings.Repeat("я", domain.MaxDecisionAnswer+1) + `"}`} {
+		if code := call(t, srv, "owner", http.MethodPost, path, body, nil); code != http.StatusUnprocessableEntity {
+			t.Fatalf("%.40s: %d", body, code)
+		}
+	}
+	var got DecisionView
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"<b>Neither</b>, use a queue"}`, &got); code != http.StatusOK ||
+		got.State != "answered" || got.AnswerText != "<b>Neither</b>, use a queue" || got.Answer != "" || got.AnsweredBy != "owner" {
+		t.Fatalf("answer: %d %+v", code, got)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"<b>Neither</b>, use a queue"}`, nil); code != http.StatusOK {
+		t.Fatalf("repeat: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"option":"a"}`, nil); code != http.StatusConflict {
+		t.Fatalf("option after text: %d", code)
+	}
+}
+
+func TestAnswerDecisionInWordsNeedsStepUpBoundToTheText(t *testing.T) {
+	t.Parallel()
+	refuse := func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"step_up_required","scope":"` + scope(r) + `"}`))
+		})
+	}
+	srv, svc, _ := newServerWith(t, refuse)
+	task, id := waitingDecision(t, svc, domain.RiskL3)
+	path := "/api/tasks/" + task.ID + "/decisions/" + id + "/answer"
+	run := func(text string) string {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(`{"text":"`+text+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		srv.Config.Handler.ServeHTTP(w, req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{UserID: "owner", Owner: true})))
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	one, two := run("first"), run("second")
+	if one == two || !strings.Contains(one, "decision_critical:") {
+		t.Fatalf("scopes %s / %s", one, two)
+	}
+}

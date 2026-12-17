@@ -7,6 +7,19 @@ import { keys as taskKeys } from "../tasks/queries";
 
 /** How often the requests are read while the task works or one is open: an answer given elsewhere shows within this. */
 export const DECISIONS_POLL_MS = 5000;
+/** The longest wait between reads after failures. */
+export const MAX_DECISIONS_POLL_MS = 60_000;
+/** The status is emptied this long before it speaks, so the same words are read again. */
+export const SAY_MS = 100;
+
+/**
+ * When to read the requests again: every 5 s while the task works or a request is open; never when the server has no
+ * decision store; after failures twice as late each time, at most a minute.
+ */
+export function decisionsPollMs({ live, open, error, failures }: { live: boolean; open: boolean; error: unknown; failures: number }): number | false {
+  if (decisionsOff(error) || !(live || open)) return false;
+  return Math.min(DECISIONS_POLL_MS * 2 ** failures, MAX_DECISIONS_POLL_MS);
+}
 
 const key = (taskId: string) => ["tasks", taskId, "decisions"] as const;
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/decisions`;
@@ -19,8 +32,10 @@ export function useTaskDecisions(taskId: string, live: boolean) {
   return useQuery({
     queryKey: key(taskId),
     queryFn: ({ signal }) => api<AgentDecisions>("GET", path(taskId), undefined, signal),
-    refetchInterval: (q) => (live || q.state.data?.decisions.some((d) => d.state === "open") ? DECISIONS_POLL_MS : false),
+    refetchInterval: (q) => decisionsPollMs({ live, open: !!q.state.data?.decisions.some((d) => d.state === "open"), error: q.state.error,
+      failures: q.state.fetchFailureCount }),
     refetchIntervalInBackground: false,
+    retry: (n, e) => !decisionsOff(e) && n < 1,
   });
 }
 

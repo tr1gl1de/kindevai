@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, type Tone } from "./Badge";
 import { BareButton } from "./Button";
@@ -55,6 +55,35 @@ export function DecisionCard({ heading, context, question, options, recommended,
   const id = useId();
   const open = state === "open";
   const pickable = open && canAnswer && !!onAnswer;
+  // The focus was in the card (a button pressed): when the buttons go away (answered, closed elsewhere) it would fall to
+  // the page's body; it moves to the line that says what became of the request, or to the heading (WCAG 2.4.3).
+  const inside = useRef(false);
+  const statusRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const enter = () => {
+      inside.current = true;
+    };
+    // A focused button that is removed blurs without a new target: the focus is still the card's to place.
+    const leave = (e: FocusEvent) => {
+      if (e.relatedTarget instanceof Node && !el.contains(e.relatedTarget)) inside.current = false;
+    };
+    el.addEventListener("focusin", enter);
+    el.addEventListener("focusout", leave);
+    return () => {
+      el.removeEventListener("focusin", enter);
+      el.removeEventListener("focusout", leave);
+    };
+  }, []);
+  const wasPickable = useRef(pickable);
+  useLayoutEffect(() => {
+    const lost = wasPickable.current && !pickable && inside.current;
+    wasPickable.current = pickable;
+    if (lost && (!document.activeElement || document.activeElement === document.body)) (statusRef.current ?? headingRef.current)?.focus();
+  }, [pickable]);
   const marks = (o: DecisionCardOption) => (
     <>
       {o.id === recommended && <Badge id={`${id}-r`} className="decision-option-recommended">{t("decisionCard.recommended")}</Badge>}
@@ -67,13 +96,13 @@ export function DecisionCard({ heading, context, question, options, recommended,
     </>
   );
   return (
-    <section className="decision-card" data-state={state} aria-labelledby={`${id}-h`}>
+    <section ref={card} className="decision-card" data-state={state} aria-labelledby={`${id}-h`}>
       <header className="decision-card-head">
         <span className="decision-card-stamp" aria-hidden="true">
           <Icon of={decisionsIcon} size={20} />
         </span>
         <span className="decision-card-title">
-          <span id={`${id}-h`} className="decision-card-heading">{heading}</span>
+          <span id={`${id}-h`} ref={headingRef} tabIndex={-1} className="decision-card-heading">{heading}</span>
           {context && <span className="decision-card-context">{context}</span>}
         </span>
         {!open && <Badge tone={TONE[state]}>{t(`decisionCard.state_${state}`)}</Badge>}
@@ -116,7 +145,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
           ))}
         </ul>
       )}
-      {status && <div className="decision-card-status">{status}</div>}
+      {status && <div ref={statusRef} tabIndex={-1} className="decision-card-status">{status}</div>}
       {error}
     </section>
   );

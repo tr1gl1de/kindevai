@@ -11,14 +11,12 @@ import type { ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useMe } from "../identity/api";
-import { decisionsOff, useAnswerDecision, useTaskDecisions } from "./api";
+import { SAY_MS, decisionsOff, useAnswerDecision, useTaskDecisions } from "./api";
 
 /** The runner that kept the session went away (KIN-480 DecisionRunnerLost). */
 const RUNNER_LOST = "runner_lost";
 /** How much of a new question is read out; the rest is on the card. */
 const SAY_CHARS = 100;
-/** The status is emptied this long before it speaks, so the same words are read again. */
-const SAY_MS = 100;
 
 /** A request as a line of the talk, with its time for the talk's order. */
 export interface DecisionLine {
@@ -39,7 +37,7 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
   const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state));
   const list = q.data?.decisions ?? [];
   const canAnswer = !!q.data?.canAnswer;
-  const said = useSay(list);
+  const said = useSay(q.data?.decisions);
   const steps = new Map((d.execution?.steps ?? []).map((s) => [s.id, s.title]));
   const lines = list.filter((x) => !openOnly || x.state === "open").map((x) => ({
     ms: Date.parse(x.createdAt) || 0,
@@ -63,14 +61,19 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
   };
 }
 
-/** What a screen reader hears when a request comes or closes (not what was there when the talk opened). */
-function useSay(list: AgentDecision[]): string {
+/**
+ * What a screen reader hears when a request comes or closes — not what was there when the talk opened: nothing is known
+ * until the first answer of the server (`list` undefined). Several changes in one read are said together, a new question
+ * first.
+ */
+function useSay(list: AgentDecision[] | undefined): string {
   const { t } = useTranslation();
   const [said, setSaid] = useState("");
   const seen = useRef<Map<string, string> | null>(null);
   const later = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(later.current), []);
   useEffect(() => {
+    if (!list) return;
     const before = seen.current;
     seen.current = new Map(list.map((x) => [x.id, x.state]));
     if (!before) return;
@@ -79,23 +82,24 @@ function useSay(list: AgentDecision[]): string {
       window.clearTimeout(later.current);
       later.current = window.setTimeout(() => setSaid(words), SAY_MS);
     };
-    let text = "";
+    const asked: string[] = [];
+    const closed: string[] = [];
     for (const x of list) {
       const was = before.get(x.id);
       if (was === x.state) continue;
       if (x.state === "open" && was === undefined) {
         const q = x.question.replace(/\s+/g, " ").trim();
-        text = t("decisions.announceNew", { question: q.length > SAY_CHARS ? `${q.slice(0, SAY_CHARS).trimEnd()}…` : q });
+        asked.push(t("decisions.announceNew", { question: q.length > SAY_CHARS ? `${q.slice(0, SAY_CHARS).trimEnd()}…` : q }));
       } else if (x.state === "answered") {
-        text = t("decisions.announceAnswered", { option: optionLabel(t, x, x.answer ?? "") });
-      } else if (x.state === "expired") text = t("decisions.announceExpired");
-      else if (x.state === "cancelled") text = t("decisions.announceCancelled");
+        closed.push(t("decisions.announceAnswered", { option: optionLabel(t, x, x.answer ?? "") }));
+      } else if (x.state === "expired") closed.push(t("decisions.announceExpired"));
+      else if (x.state === "cancelled") closed.push(t("decisions.announceCancelled"));
     }
+    const text = [...asked, ...closed].join(" ");
     if (text) say(text);
   }, [list, t]);
   return said;
 }
-
 
 /** A confirmation's options are the platform's: named in the reader's language; a choice's are the agent's words. */
 function optionLabel(t: TFunction, d: AgentDecision, id: string): string {
@@ -111,11 +115,18 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
   const answer = useAnswerDecision(taskId);
   const [failed, setFailed] = useState<string | undefined>();
   const [sending, setSending] = useState<string | undefined>();
+  // Set at once, before React shows the answer as being sent: a second press in the same moment sends nothing more.
+  const busy = useRef(false);
   const send = (option: string) => {
+    if (busy.current) return;
+    busy.current = true;
     setFailed(undefined);
     setSending(option);
     answer.mutate({ decision: d.id, option }, {
-      onSettled: () => setSending(undefined),
+      onSettled: () => {
+        busy.current = false;
+        setSending(undefined);
+      },
       onError: (e) => {
         if (isStepUpCancelled(e)) return; // the prompt said that nothing changed
         if (isApiError(e, "decision_closed")) {

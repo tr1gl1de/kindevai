@@ -1,13 +1,16 @@
 // KIN-481: the agent's decision requests in the task's right panel — answer, step-up, closed elsewhere, live states.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentDecision, AgentDecisions, Step, TaskDetail } from "../../api/types";
 import { expectAccessible, fill, renderApp } from "../../test/render";
 import { json, owner, server } from "../../test/msw";
 import { stubViewport } from "../../test/viewport";
-import { DECISIONS_POLL_MS } from "./api";
+import { DECISIONS_POLL_MS, SAY_MS } from "./api";
+
+/** The polite status of the requests: what a screen reader was last told. */
+const told = () => [...document.querySelectorAll("output.visually-hidden")].map((o) => o.textContent ?? "").join(" ").trim();
 
 vi.mock("../demo/build", () => ({ devBuild: vi.fn<() => boolean>(() => true) }));
 
@@ -196,6 +199,93 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
     expect(screen.queryByText("An older question?")).toBeNull();
     await expectAccessible(container);
   });
+
+  it("announces nothing for the requests that were there when the talk opened (review)", async () => {
+    restore = stubViewport(1440);
+    serve({ canAnswer: true, decisions: [decision(), decision({ id: "d0", state: "answered", answer: "copy", answeredBy: owner.id,
+      closedAt: "2026-12-15T10:06:00Z", question: "An older question?" })] });
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    await within(talk).findByRole("button", { name: "Alter in place" });
+    // Absence can only be checked after the status would have spoken (SAY_MS after the data came).
+    await new Promise((r) => setTimeout(r, SAY_MS * 4));
+    expect(told()).toBe("");
+  });
+
+  it("a new question is announced even when an older one closes in the same read (review)", async () => {
+    restore = stubViewport(1440);
+    const list: AgentDecisions = { canAnswer: true, decisions: [decision()] };
+    serve(list);
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    await within(talk).findByRole("button", { name: "Alter in place" });
+    list.decisions = [decision({ id: "d2", stepId: "s1", question: "Which currency first?", createdAt: "2026-12-15T10:07:00Z" }),
+      decision({ state: "answered", answer: "alter", answeredBy: "u9", closedAt: "2026-12-15T10:06:00Z" })];
+    await waitFor(() => expect(told()).toContain("The agent asks for your decision: Which currency first?"), { timeout: DECISIONS_POLL_MS * 2 });
+    expect(told()).toContain("Answered: Alter in place.");
+  });
+
+  it("keeps the focus in the card when its buttons go away after the answer (review)", async () => {
+    restore = stubViewport(1440);
+    const list: AgentDecisions = { canAnswer: true, decisions: [decision()] };
+    serve(list);
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", () => {
+      list.decisions = [decision({ state: "answered", answer: "alter", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" })];
+      list.canAnswer = false;
+      return json(list.decisions[0]);
+    }));
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    const card = await within(talk).findByRole("region", { name: "The agent asks you to choose" });
+    const user = userEvent.setup();
+    within(card).getByRole("button", { name: "Alter in place" }).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(within(card).queryByRole("button", { name: "Alter in place" })).toBeNull());
+    expect(card).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).toHaveTextContent(/You answered/);
+  });
+
+  it("a lost connection while answering says so on the card, and the options stay (review)", async () => {
+    restore = stubViewport(1440);
+    serve({ canAnswer: true, decisions: [decision()] });
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", () => HttpResponse.error()));
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    await userEvent.click(await within(talk).findByRole("button", { name: "Alter in place" }));
+    expect(await within(talk).findByRole("alert")).toHaveTextContent("The server is not reachable.");
+    expect(within(talk).getByRole("button", { name: "Alter in place" })).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("a double click sends one answer (review)", async () => {
+    restore = stubViewport(1440);
+    const list: AgentDecisions = { canAnswer: true, decisions: [decision()] };
+    serve(list);
+    let posts = 0;
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", async () => {
+      posts++;
+      await new Promise((r) => setTimeout(r, 200)); // the answer takes a moment, as on a real network
+      list.decisions = [decision({ state: "answered", answer: "alter", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" })];
+      return json(list.decisions[0]);
+    }));
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    await userEvent.dblClick(await within(talk).findByRole("button", { name: "Alter in place" }));
+    await within(talk).findByText(/You answered/);
+    expect(posts).toBe(1);
+  });
+
+  it("without decision requests on the server: no error, no polling (review)", async () => {
+    restore = stubViewport(1440);
+    serve({ canAnswer: false, decisions: [] });
+    let reads = 0;
+    server.use(http.get("/api/tasks/t1/decisions", () => (reads++, json({ error: "decisions_unavailable", message: "off" }, 503))));
+    await renderApp("/tasks/t1");
+    const talk = await panel();
+    await waitFor(() => expect(reads).toBe(1));
+    await new Promise((r) => setTimeout(r, DECISIONS_POLL_MS + 500)); // one poll interval: nothing more may be asked
+    expect(reads).toBe(1);
+    expect(within(talk).queryByText("Could not load the agent’s questions.")).toBeNull();
+  }, 20_000);
 
   it("a failed load says so in its place; the rest of the talk stays", async () => {
     restore = stubViewport(1440);

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -706,7 +707,50 @@ func maskedReport(r *protocol.AgentReport) *protocol.AgentReport {
 	rep := *r
 	rep.Session, rep.Model, rep.Version = redact.Text(rep.Session), redact.Text(rep.Model), redact.Text(rep.Version)
 	rep.Result = redact.Lines(rep.Result)
+	rep.Decision = maskedDecision(rep.Decision)
 	return &rep
+}
+
+// unreadableDecision stands for a decision request that could not be decoded to be masked: the workflow refuses it
+// (the attempt fails with the reason), and nothing of the runner's bytes is kept.
+var unreadableDecision = json.RawMessage(`"unreadable decision request"`)
+
+// maskedDecision masks every string of the agent's decision request (KIN-480), decoded, so a secret written with JSON
+// escapes is masked too and masking cannot break the JSON around it; nil stays nil.
+func maskedDecision(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || dec.More() {
+		return unreadableDecision
+	}
+	b, err := json.Marshal(maskStrings(v))
+	if err != nil {
+		return unreadableDecision
+	}
+	return b
+}
+
+func maskStrings(v any) any {
+	switch t := v.(type) {
+	case string:
+		return redact.Lines(t)
+	case []any:
+		for i, e := range t {
+			t[i] = maskStrings(e)
+		}
+		return t
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			out[redact.Text(k)] = maskStrings(e)
+		}
+		return out
+	}
+	return v
 }
 
 // redactBody masks secrets in what an event may carry from the attempt's process (KIN-77): the output data (line

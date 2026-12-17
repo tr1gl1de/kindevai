@@ -413,6 +413,8 @@ export const screens: Screen[] = [
   },
   // KIN-406: the readable plan: summary, risk, steps in order with their files and tools, the impact.
   { name: "task-plan", path: (ids) => `/tasks/${ids.blockedTask}?tab=plan` },
+  // KIN-410: the plan revision page: its steps as the plan view (the same plan, one Markdown renderer).
+  { name: "task-revision", path: (ids) => `/tasks/${ids.blockedTask}/plan/revisions/1` },
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",

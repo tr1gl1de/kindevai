@@ -684,6 +684,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	h.registerDiscussion(mux)
 	h.registerAgentNotes(mux) // KIN-398
 	h.registerTaskChat(mux)   // KIN-417
+	h.registerDecisions(mux)  // KIN-480
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
 	h.registerShares(mux) // KIN-133

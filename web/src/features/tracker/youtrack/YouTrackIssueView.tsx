@@ -12,7 +12,7 @@ import { formatBytes } from "../../../ui/format";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
 import { Tag } from "../../../ui/Tag";
-import { MarkdownView } from "../../artifacts/markdown";
+import { Markdown } from "../../../ui/Markdown";
 import { useReadAgain } from "./api";
 import { issueHref } from "./model";
 import { RunAgent } from "./RunAgent";
@@ -33,7 +33,7 @@ export function YouTrackIssueView({ projectId, page }: { projectId: string; page
       >
         {detail ? (
           <>
-            {detail.description.trim() ? <MarkdownView text={detail.description} /> : <p className="muted">{t("issue.noDescription")}</p>}
+            {detail.description.trim() ? <Markdown breaks text={detail.description} /> : <p className="muted">{t("issue.noDescription")}</p>}
             {detail.descriptionCut && <p className="muted small">{t("youtrackIssues.textCut")}</p>}
           </>
         ) : page.loading ? (
@@ -152,7 +152,7 @@ function Rest({ projectId, detail, href }: { projectId: string; detail: YouTrack
                   </span>
                   {c.restricted && <Badge>{t("youtrackIssues.restricted")}</Badge>}
                 </p>
-                <MarkdownView text={c.text} />
+                <Markdown breaks text={c.text} />
                 {c.cut && <p className="muted small">{t("youtrackIssues.textCut")}</p>}
               </li>
             ))}

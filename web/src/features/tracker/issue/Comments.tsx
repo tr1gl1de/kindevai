@@ -15,7 +15,7 @@ import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { Skeleton } from "../../../ui/Skeleton";
 import { useUnsavedChanges } from "../../../ui/unsaved";
-import { MarkdownView } from "../../artifacts/markdown";
+import { Markdown } from "../../../ui/Markdown";
 import { useChangeComment, useComments } from "./api";
 import { tooBig } from "./IssueText";
 import { isArchived } from "./model";
@@ -90,7 +90,7 @@ function Comment({ c, issue, me }: { c: IssueComment; issue: IssueDetail; me: Me
           }}
         />
       ) : (
-        <MarkdownView text={c.body} />
+        <Markdown breaks text={c.body} />
       )}
       {mode === "delete" && (
         <ConfirmDialog

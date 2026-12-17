@@ -35,12 +35,12 @@ describe("owner recovery page", () => {
     expect(screen.getByText("Work laptop")).toBeInTheDocument();
     await expectAccessible(container);
 
+    expect(screen.queryByLabelText(/repeat|повторите/i)).not.toBeInTheDocument();
     await fill(user, screen.getByLabelText("New password"), "short");
     await user.click(screen.getByRole("button", { name: "Restore access" }));
     expect(screen.getByLabelText("New password")).toHaveAccessibleDescription(/at least 12/i);
     await user.clear(screen.getByLabelText("New password"));
     await fill(user, screen.getByLabelText("New password"), "a brand new owner secret");
-    await fill(user, screen.getByLabelText("Repeat password"), "a brand new owner secret");
     const keepKeys = screen.getByRole("checkbox", { name: /Keep these passkeys/ });
     expect(keepKeys).not.toBeChecked();
     await user.click(keepKeys);
@@ -85,7 +85,6 @@ describe("owner recovery page", () => {
     if (keep) await user.click(box);
     const ru = lang === "ru";
     await fill(user, screen.getByLabelText(ru ? "Новый пароль" : "New password"), "a brand new owner secret");
-    await fill(user, screen.getByLabelText(ru ? "Повторите пароль" : "Repeat password"), "a brand new owner secret");
     await user.click(screen.getByRole("button", { name: ru ? "Восстановить доступ" : "Restore access" }));
     await screen.findByRole("heading", { level: 2 });
     expect(sent).toMatchObject({ keepTelegram: keep, keepPasskeys: false });
@@ -206,7 +205,6 @@ describe("owner recovery with a passkey", () => {
     expect(await screen.findByText("Ключ не создан. Попробуйте ещё раз или задайте пароль.")).toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Задать пароль" }));
     await fill(user, screen.getByLabelText("Новый пароль"), "a brand new owner secret");
-    await fill(user, screen.getByLabelText("Повторите пароль"), "a brand new owner secret");
     await user.click(screen.getByRole("button", { name: "Восстановить доступ" }));
     await screen.findByRole("heading", { level: 2 });
     expect(password).toMatchObject({ token: TOKEN, password: "a brand new owner secret" });

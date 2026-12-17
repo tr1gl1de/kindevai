@@ -11,7 +11,7 @@ import { AccountName, newPassword } from "./accountPassword";
 import { keys as identityKeys } from "./api";
 import { useChangePassword } from "./accountsApi";
 
-const fields = ["current", "next", "repeat"] as const;
+const fields = ["current", "next"] as const;
 type F = (typeof fields)[number];
 
 interface Props {
@@ -22,15 +22,15 @@ interface Props {
 }
 
 /**
- * Current + new + repeat password form, shared by the forced first-sign-in screen and the account page. A passwordless
- * account sets its first password with new + repeat only, confirmed in the step-up dialog (Telegram/passkey).
+ * Current + new password form, shared by the forced first-sign-in screen and the account page. A passwordless
+ * account sets its first password with the new password only, confirmed in the step-up dialog (Telegram/passkey).
  */
 export function ChangePasswordForm({ temporary, firstPassword = false, onDone }: Props) {
   const { t } = useTranslation();
   const change = useChangePassword();
   const qc = useQueryClient();
   const { errors, show, clear, register } = useFieldErrors(fields);
-  const [values, setValues] = useState<Record<F, string>>({ current: "", next: "", repeat: "" });
+  const [values, setValues] = useState<Record<F, string>>({ current: "", next: "" });
   const [formError, setFormError] = useState<string>();
   const set = (f: F) => (e: { target: { value: string } }) => {
     setValues((v) => ({ ...v, [f]: e.target.value }));
@@ -50,7 +50,6 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
     if (n < 12) e.next = t("validation.password_too_short");
     else if (n > 256) e.next = t("validation.password_too_long");
     else if (!firstPassword && values.next === values.current) e.next = t("validation.password_reused");
-    if (values.repeat !== values.next) e.repeat = t("validation.password_mismatch");
     if (Object.keys(e).length) {
       fieldErrors(e);
       return;
@@ -102,16 +101,6 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
           {...newPassword}
           value={values.next}
           onChange={set("next")}
-        />
-        <PasswordField
-          ref={register("repeat")}
-          id="new-password-repeat"
-          name="new-password-repeat"
-          label={t("account.repeat")}
-          error={errors.repeat}
-          {...newPassword}
-          value={values.repeat}
-          onChange={set("repeat")}
         />
         <div className="form-actions">
           <Button type="submit" variant="primary" loading={change.isPending} loadingText={t("form.submitting")}>

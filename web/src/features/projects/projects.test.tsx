@@ -63,6 +63,7 @@ describe("projects", () => {
     await renderApp("/projects");
     expect(await screen.findByRole("link", { name: "Web" })).toBeInTheDocument();
     expect(screen.getByText("Member")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Web" }).closest("ul")).toHaveClass("card-rows"); // rows in compact density (KIN-469)
     expect(screen.queryByRole("button", { name: "New project" })).not.toBeInTheDocument();
   });
 

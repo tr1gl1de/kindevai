@@ -276,7 +276,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
     );
   }
   return (
-    <Card title={t("githubConnect.installedTitle")} headingLevel={3}>
+    <Card title={t("githubConnect.installedTitle")} headingLevel={3} className="card-section">
       {body}
     </Card>
   );

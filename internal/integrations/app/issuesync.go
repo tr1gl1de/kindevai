@@ -181,6 +181,16 @@ func (s *IssueSync) Move(ctx context.Context, key, projectID, issueID, command s
 	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, Move: true, ProjectID: projectID, Issue: issueID, Command: command}, "")
 }
 
+// Command enqueues a state command of the task that the caller has already checked (KIN-477: a tracker action of the
+// task's agent, built with domain.StateCommand). An empty command is refused.
+func (s *IssueSync) Command(ctx context.Context, key, taskID, projectID, issueID, command string) error {
+	if command == "" {
+		return &domain.ValidationError{Field: "command", Code: "required"}
+	}
+	return s.enqueue(ctx, key, writePayload{Kind: domain.WriteState, TaskID: taskID, ProjectID: projectID, Issue: issueID,
+		Command: command}, "")
+}
+
 // Article enqueues a Knowledge Base section (replaced or added) for the task.
 func (s *IssueSync) Article(ctx context.Context, key, taskID, projectID, issueID, articleID, section, content string) error {
 	code := ""

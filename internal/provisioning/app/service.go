@@ -58,7 +58,7 @@ type live struct {
 	actor   auth.Principal
 	confirm chan struct{}
 	cancel  context.CancelFunc
-	release func() // frees the target and the running slot; once, before the final status is visible
+	free    func() // drops the live entry and the running slot, once; the caller holds Service.mu
 }
 
 func (s *Service) init() {
@@ -225,10 +225,8 @@ func (s *Service) Start(ctx context.Context, actor auth.Principal, t domain.Targ
 	s.audit(ctx, actor, KindStarted, "provisioning_job:"+j.ID, map[string]string{"target": t.String(), "auth": string(c.Method)})
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	l := &live{id: j.ID, target: t, job: j, actor: actor, confirm: make(chan struct{}, 1), cancel: cancel}
-	l.release = sync.OnceFunc(func() {
-		s.mu.Lock()
+	l.free = sync.OnceFunc(func() {
 		delete(s.live, l.id)
-		s.mu.Unlock()
 		<-s.sem
 	})
 	s.mu.Lock()
@@ -252,24 +250,46 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 			clear(x)
 		}
 		l.cancel()
-		l.release()
+		s.mu.Lock()
+		l.free() // the fallback: normally finish already did, together with the final status
+		s.mu.Unlock()
 		s.notify(id)
 	}()
+	var host Host
+	// finish ends the job: the host session is closed first, then — atomically under Service.mu, so nobody sees the
+	// final status while the target is still held, or the target free while the status is not final — the final status
+	// is saved and the target and slot are freed. When it cannot be saved the slot stays held until the clean-up.
+	finish := func(fn func(*domain.Job) error) bool {
+		if host != nil {
+			_ = host.Close()
+		}
+		s.mu.Lock()
+		ok := s.save(ctx, l, fn)
+		if ok {
+			l.free()
+		}
+		s.mu.Unlock()
+		if ok {
+			s.notify(id)
+		}
+		return ok
+	}
 	fail := func(code string, err error) {
 		msg := domain.Scrub(err.Error(), secrets)
-		if s.update(ctx, l, func(j *domain.Job) error { return j.Fail(code, msg, s.Now()) }) {
+		if finish(func(j *domain.Job) error { return j.Fail(code, msg, s.Now()) }) {
 			s.audit(ctx, l.actor, KindFailed, subject, map[string]string{"code": code})
 		}
 	}
 
 	checkCtx, stop := context.WithTimeout(ctx, s.CheckTimeout)
-	host, err := s.Net.Connect(checkCtx, start.Target, c, known)
+	var err error
+	host, err = s.Net.Connect(checkCtx, start.Target, c, known)
 	if err != nil {
 		stop()
 		fail(connectFailure(err), err)
 		return
 	}
-	defer host.Close()
+	defer func() { _ = host.Close() }()
 	priv, err := host.Privilege(checkCtx)
 	if err != nil {
 		stop()
@@ -301,7 +321,7 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 	case <-l.confirm:
 	case <-timer.C:
 		const msg = "the plan was not confirmed in time; the credentials were dropped"
-		if s.update(ctx, l, func(j *domain.Job) error {
+		if finish(func(j *domain.Job) error {
 			if j.Status != domain.StatusAwaiting {
 				return domain.ErrJobState // confirmed at this very moment: install
 			}
@@ -349,7 +369,7 @@ func (s *Service) run(ctx context.Context, l *live, c domain.Credentials, known 
 		fail(domain.FailInstall, err)
 		return
 	}
-	if s.update(ctx, l, func(j *domain.Job) error { return j.Succeed(s.Now()) }) {
+	if finish(func(j *domain.Job) error { return j.Succeed(s.Now()) }) {
 		s.audit(ctx, l.actor, KindSucceeded, subject, map[string]string{"target": start.Target.String()})
 	}
 }
@@ -396,15 +416,21 @@ func (s *Service) log(ctx context.Context, l *live, line string) {
 
 // update changes the live job under its lock and saves it; false when the change was refused or not saved.
 func (s *Service) update(ctx context.Context, l *live, fn func(*domain.Job) error) bool {
+	if !s.save(ctx, l, fn) {
+		return false
+	}
+	s.notify(l.id)
+	return true
+}
+
+// save is update without the notification (it may run under Service.mu).
+func (s *Service) save(ctx context.Context, l *live, fn func(*domain.Job) error) bool {
 	l.mu.Lock()
 	next := l.job
 	next.Log = append([]string(nil), l.job.Log...)
 	if err := fn(&next); err != nil {
 		l.mu.Unlock()
 		return false
-	}
-	if next.Status.Final() {
-		l.release() // whoever sees the final status may start the next job for this target at once
 	}
 	err := s.Jobs.SaveJob(ctx, next)
 	if err == nil {
@@ -415,7 +441,6 @@ func (s *Service) update(ctx context.Context, l *live, fn func(*domain.Job) erro
 		s.Logger.Error("saving provisioning job", "job", next.ID, "err", err)
 		return false
 	}
-	s.notify(next.ID)
 	return true
 }
 

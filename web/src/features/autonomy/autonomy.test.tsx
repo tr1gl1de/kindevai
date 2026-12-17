@@ -290,4 +290,19 @@ describe("agent autonomy of a project", () => {
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts.at(-1)).toMatchObject({ project: { start: true, merge: true, releasePr: true } });
   });
+
+  it("returns a repository to its own legacy steps, not the project's (KIN-511)", async () => {
+    const own: AutonomySetting = { ...off, merge: true, preset: "custom", level: "custom", setBy: "owner", setAt: null };
+    const puts = setup({ ...base, project: { ...ask, start: true }, repositories: [{ repository: "acme/web", own, inForce: own }] });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    const form = await change(user, "acme/web");
+    await user.click(within(form).getByRole("radio", { name: "Full" }));
+    await user.click(within(form).getByRole("radio", { name: "Earlier combination" }));
+    await user.click(within(form).getByRole("radio", { name: "Same as the project" }));
+    await user.click(within(form).getByRole("radio", { name: "Earlier combination" }));
+    await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
+    await waitFor(() => expect(puts.length).toBeGreaterThan(0));
+    expect(puts.at(-1)).toMatchObject({ repositories: { "acme/web": { start: false, merge: true, releasePr: false } } });
+  });
 });

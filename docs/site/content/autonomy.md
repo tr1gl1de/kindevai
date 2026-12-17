@@ -37,6 +37,8 @@ The tab says in three lists what the agent does **without asking you**, when it 
 | **With review** (the default) | Plans, writes the code and opens the pull request into `dev` | Review it and merge into `dev`; merge `main` yourself |
 | **Full** | The same, merges into `dev` itself and keeps one pull request from `dev` into `main` (or `master`) open, with the list of tasks | Check that pull request and merge it |
 
+At neither level does a plan wait for your approval before work starts; to be asked about one task, tick **Ask me about this task** on it.
+
 A project set up before these two levels may show **Full (no release PR)** or **Earlier combination**: it works as stored until you pick one of the two and save.
 
 Low-risk plans (L0 and L1) start and merge without asking under both levels, as [the risk levels](first-task.md#plan) say.
@@ -53,8 +55,7 @@ Low-risk plans (L0 and L1) start and merge without asking under both levels, as 
 - The agent stays inside the files of the plan, the [sandbox](security.md#sandbox) and the [address check](network.md#ipv4).
 
 ??? info "A repository without any CI"
-    Such a repository is normally not merged without you. The switch **Merge even if the repository has no CI** appears under **Full**. It works only if, for 10 minutes, GitHub shows no check on the pull request, the target branch
-    has no checks or workflows either, and GitHub calls the pull request ready to merge.
+    Such a repository is normally not merged without you. The switch **Require CI** appears under both levels. On, a repository without any CI check is never merged: the task waits for you. Off, it is merged only if, for 10 minutes, GitHub shows no check on the pull request, the target branch has no checks or workflows either, and GitHub calls the pull request ready to merge.
 
 ## One repository is different
 

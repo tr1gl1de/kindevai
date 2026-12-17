@@ -293,7 +293,13 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onClose={onDone}
       >
         <RadioGroup layout="spaced" legend={t("autonomy.title")} hideLegend name={`${id}-mode`} value={d?.mode ?? "project"}
-          onValueChange={(mode) => setD(mode === "project" ? null : { ...(d ?? toDraft(a.project)), mode })}>
+          onValueChange={(mode) => {
+            if (mode === "project") return setD(null);
+            const base = d ?? initial ?? toDraft(a.project);
+            // The legacy choice stands for this setting's own stored steps, not for the project's.
+            const own = mode === "custom" && initial?.mode === "custom" ? { start: initial.start, merge: initial.merge, releasePr: initial.releasePr } : {};
+            setD({ ...base, ...own, mode });
+          }}>
           {repository !== null && choice("project", t("autonomy.followProject"), levelLabel(t, a.project))}
           {(["review", "full"] as const).map((mode) => choice(mode, t(`autonomy.level_${mode}`), t(`autonomy.levelHint_${mode}`)))}
           {legacy && choice("custom", levelLabel(t, legacy), t("autonomy.levelHint_custom"))}

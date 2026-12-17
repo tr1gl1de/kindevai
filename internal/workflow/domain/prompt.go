@@ -74,6 +74,8 @@ type ImplementerInput struct {
 	Notes []AgentNote
 	// Decisions are the step's decision requests (KIN-480), oldest first: the answered ones go into the prompt.
 	Decisions []Decision
+	// TrackerOutcomes are the task's tracker actions so far (KIN-487): the rejected and waiting ones go into the prompt.
+	TrackerOutcomes []TrackerOutcome
 }
 
 // maxFeedbackBytes bounds the fix round's feedback, so that the rules and the answer format always fit (KIN-398).
@@ -187,6 +189,8 @@ func ImplementerPrompt(in ImplementerInput) string {
 	tail.WriteString("- An independent reviewer (another AI CLI) reviews the diff next.\n")
 	tail.WriteString("\n## Output\nEnd with one JSON object as your final answer (the handoff):\n" + handoffSchema + "\n")
 	decided := DecisionAnswersBlock(in.Decisions, decisionsBudget(facts.Len()+tail.Len()))
+	// KIN-487: a small share of its own, taken after the answers so they keep theirs; the plan keeps minPlanRoom.
+	decided += TrackerOutcomesBlock(in.TrackerOutcomes, min(maxTrackerOutcomesBytes, MaxPromptBytes-facts.Len()-tail.Len()-len(decided)-minPlanRoom))
 	room := MaxPromptBytes - facts.Len() - tail.Len() - len(decided)
 	coordination := coordinationBlock(in.Plan, in.Earlier, in.Reads, room/2)
 	return cutUTF8(facts.String()+requestAndPlan(in.Task, in.Plan, in.Context, room-len(coordination))+coordination+decided+tail.String(), MaxPromptBytes)

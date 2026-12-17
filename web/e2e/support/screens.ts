@@ -434,6 +434,25 @@ export const screens: Screen[] = [
     },
   },
   // KIN-406: the readable plan: summary, risk, steps in order with their files and tools, the impact.
+  // KIN-487: the agent's tracker actions: refused with its reason, waiting for a merge, applied with a comment.
+  {
+    name: "task-tracker-actions",
+    path: (ids) => `/tasks/${ids.blockedTask}`,
+    answer: {
+      path: /^\/api\/tasks\/[^/]+\/tracker-actions$/,
+      json: async () => {
+        const sha = "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0";
+        const at = "2026-12-17T09:40:00Z";
+        return {
+          actions: [
+            { kind: "close", issue: "KIN-412", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "rejected", reason: "commit_not_referencing_issue", createdAt: at, updatedAt: at },
+            { kind: "stage", issue: "KIN-413", stage: "In Review", commit: sha, commitUrl: `https://github.com/acme/billing/commit/${sha}`, status: "pending", reason: "awaiting_merge", createdAt: at, updatedAt: at },
+            { kind: "comment", issue: "KIN-414", text: "Invoice export now streams rows; see the commit for the benchmark.", status: "applied", createdAt: at, updatedAt: at },
+          ],
+        };
+      },
+    },
+  },
   { name: "task-plan", path: (ids) => `/tasks/${ids.blockedTask}?tab=plan` },
   // KIN-410: the plan revision page: its steps as the plan view (the same plan, one Markdown renderer).
   { name: "task-revision", path: (ids) => `/tasks/${ids.blockedTask}/plan/revisions/1` },

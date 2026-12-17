@@ -29,6 +29,7 @@ import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
 import { WhatWasDone } from "./WhatWasDone";
 import { OpenDecisions } from "../decisions/AgentDecisions";
+import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -166,6 +167,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
+      <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       {!chatLoading && <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />}
     </>
   );

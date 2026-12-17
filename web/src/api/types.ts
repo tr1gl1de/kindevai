@@ -3364,3 +3364,28 @@ export interface AgentDecisions {
   decisions: AgentDecision[];
   canAnswer: boolean;
 }
+
+/**
+ * KIN-487: one tracker action the agent asked for (KIN-477), as GET /api/tasks/{id}/tracker-actions lists them, oldest
+ * first. kind, issue, stage, commit and text are the agent's untrusted words: render as plain text (text is cut at 200
+ * characters, textCut says so). status: applied | rejected | pending; reason is a stable code the UI translates.
+ */
+export interface TrackerAction {
+  stepId?: string;
+  kind: string;
+  issue?: string;
+  stage?: string;
+  commit?: string;
+  /** A GitHub address, only for a well-formed commit of the step's repository. */
+  commitUrl?: string;
+  text?: string;
+  textCut?: boolean;
+  status: "applied" | "rejected" | "pending";
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerActions {
+  actions: TrackerAction[];
+}

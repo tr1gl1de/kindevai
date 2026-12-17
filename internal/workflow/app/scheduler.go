@@ -460,7 +460,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err != nil {
 				return err
 			}
-			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req, answers)
+			// KIN-487: only the implementer's prompt carries them; a failed read leaves the prompt without (it only helps).
+			outcomes, _ := s.trackerOutcomes(ctx, t.ID)
+			a := stepAssignment(&e, t, rev.Plan(), ps, st, choice, l.Fence, reads, req, answers, outcomes)
 			if err := s.notesCarried(ctx, &e, st, req.Notes, l.Fence, now); err != nil {
 				return err
 			}
@@ -638,7 +640,7 @@ func (s *Service) stepClaim(ctx context.Context, routed, mockLoop bool, projectI
 // implementer's prompt (plan step, test command, fix feedback) or the reviewer's (the work base..head, the runner's
 // test evidence, the implementer's handoff).
 func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps domain.PlanStep, st *domain.Step,
-	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest, answers []domain.Decision) Assignment {
+	choice domain.AgentChoice, fence int64, mayRead bool, req planRequest, answers []domain.Decision, outcomes []domain.TrackerOutcome) Assignment {
 	earlier := e.EarlierSteps(plan, ps)
 	var others []string
 	if mayRead {
@@ -671,7 +673,7 @@ func stepAssignment(e *domain.Execution, t domain.Task, plan domain.Plan, ps dom
 		}
 		a.Prompt = domain.ImplementerPrompt(domain.ImplementerInput{Task: t, Plan: plan, Step: ps, TestCommand: st.TestCommand,
 			Feedback: st.RetryFeedback(), Round: st.Round, Earlier: earlier, Reads: reads, Context: req.Context, Attachments: len(req.Files),
-			Notes: req.Notes, Decisions: answers})
+			Notes: req.Notes, Decisions: answers, TrackerOutcomes: outcomes})
 	}
 	return a
 }

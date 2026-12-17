@@ -9,6 +9,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflowdomain "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // wireTrackerActions takes the tracker actions of the agents (KIN-477): a report of an attempt is stored and enqueued in
@@ -17,7 +18,8 @@ import (
 // commit to be merged. Called by wireWriteBack, before msg.start.
 func wireTrackerActions(wf *workflowapp.Service, inst *bootstrap.Installation, msg *messagingModule, integ *integrationsModule,
 	sync *integrationsapp.IssueSync) *integrationsapp.TrackerActions {
-	t := &integrationsapp.TrackerActions{Connection: integ.Service, Store: integrationsdb.New(inst.DB), Issues: &youtrack.Client{},
+	store := integrationsdb.New(inst.DB)
+	t := &integrationsapp.TrackerActions{Connection: integ.Service, Store: store, Issues: &youtrack.Client{},
 		Commits: integ.GitHub, Writer: sync, Outbox: msg.Outbox, Audit: integ.Service.Audit, Tx: db.Transactor{DB: inst.DB}}
 	msg.Outbox.Handle(integrationsapp.TopicTrackerAction, t.HandleTrackerAction)
 	msg.Outbox.OnDead(integrationsapp.TopicTrackerAction, t.HandleDead)
@@ -28,6 +30,20 @@ func wireTrackerActions(wf *workflowapp.Service, inst *bootstrap.Installation, m
 				RunnerID: run.RunnerID, ProjectID: run.ProjectID, Repository: run.Repository, OwnIssue: run.OwnIssue}, raw)
 			return err
 		})
+	}
+	wf.TrackerOutcomes = func(ctx context.Context, taskID string) ([]workflowdomain.TrackerOutcome, error) { // KIN-487
+		recs, err := store.TaskTrackerActions(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]workflowdomain.TrackerOutcome, 0, len(recs))
+		for _, r := range recs {
+			a := r.Action
+			out = append(out, workflowdomain.TrackerOutcome{StepID: r.StepID, Kind: string(a.Kind), Issue: a.Issue, Stage: a.Stage,
+				Commit: a.Commit, Repository: r.Repository, Text: a.Text, Status: string(r.Status), Reason: r.Reason,
+				CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt})
+		}
+		return out, nil
 	}
 	return t
 }

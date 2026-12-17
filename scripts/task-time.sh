@@ -5,7 +5,7 @@
 #   task-time.sh flush KIN-12 ["comment"]              stop, then post unposted segments to YouTrack as work items
 #   task-time.sh status KIN-12                         show segments and totals
 set -euo pipefail
-YT=$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1)
+YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1)}
 store="$(git rev-parse --path-format=absolute --git-common-dir)/kindevai-time"
 mkdir -p "$store"
 
@@ -19,14 +19,29 @@ now=$(date +%s)
 yt_type() { case "$1" in dev) echo "Разработка";; test) echo "Тестирование";; docs) echo "Документирование";;
   research) echo "Исследование";; *) echo "unknown type $1 (dev|test|docs|research)" >&2; exit 1;; esac; }
 
-# YouTrack rejects work item types referenced by name, so resolve the type id from the project settings.
-post_item() { # id minutes type-name text
-  local tid
-  tid=$(python3 "$YT" api GET "admin/projects/${1%%-*}/timeTrackingSettings" -P 'fields=workItemTypes(id,name)' \
-    | python3 -c 'import json,sys; n=sys.argv[1]; print(next(t["id"] for t in json.load(sys.stdin)["workItemTypes"] if t["name"]==n))' "$3") \
-    || { echo "$1: work item type '$3' not found in YouTrack" >&2; return 1; }
-  python3 -c 'import json,sys; print(json.dumps({"duration":{"minutes":int(sys.argv[1])},"type":{"id":sys.argv[2]},"text":sys.argv[3],"date":int(sys.argv[4])*1000}))' \
-    "$2" "$tid" "$4" "$now" | python3 "$YT" api POST "issues/$1/timeTracking/workItems" -D - >/dev/null
+# YouTrack rejects work item types referenced by name, so resolve the type id from the project settings. A stage maps to
+# the project's type of the same name (or its English alias); when the project has no such type, the work item is posted
+# without one and YouTrack applies the project default (KIN-470: "work item type 'Исследование' is not found").
+post_item() { # id minutes stage-name text
+  local types body
+  types=$(python3 "$YT" api GET "admin/projects/${1%%-*}/timeTrackingSettings" -P 'fields=workItemTypes(id,name)' 2>/dev/null) || { echo "warning: work item type lookup failed for ${1%%-*} (auth or network?), posting without a type" >&2; types='{}'; }
+  body=$(python3 -c '
+import json, sys
+types, minutes, stage, text, now = sys.argv[1:]
+try: have = json.loads(types).get("workItemTypes", [])
+except ValueError: have = []
+alias = {"Разработка": "development", "Тестирование": "testing", "Документирование": "documentation", "Исследование": "research"}
+want = {stage.lower(), alias.get(stage, "").lower()}
+item = {"duration": {"minutes": int(minutes)}, "text": text, "date": int(now) * 1000}
+for t in have:
+    if t["name"].lower() in want:
+        item["type"] = {"id": t["id"]}
+        break
+else:
+    if have:
+        print("note: no work item type %r in the project, using its default" % stage, file=sys.stderr)
+print(json.dumps(item))' "$types" "$2" "$3" "$4" "$now") || return 1
+  printf '%s' "$body" | python3 "$YT" api POST "issues/$1/timeTracking/workItems" -D - >/dev/null
 }
 
 close_open() { awk -v t="$now" 'BEGIN{OFS="\t"} $3=="-"{$3=t} {print}' "$f" >"$f.tmp" && mv "$f.tmp" "$f"; }

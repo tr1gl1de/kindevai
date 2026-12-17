@@ -6,7 +6,7 @@ argument-hint: KIN-<n> | new "<summary>"
 # Task workflow ($ARGUMENTS)
 
 Several tasks or "what's next" → use `/orchestrate` (parallel `task-executor` agents); this skill is the per-task
-procedure they follow. Helpers: `scripts/yt-journal.py <entry.md>` (journal), `scripts/yt-kb-append.py <article> <section.md>`.
+procedure they follow. Helpers: `scripts/yt-comment.py <ID> <text | - | @file>` (issue comment), `scripts/yt-journal.py <entry.md>` (journal), `scripts/yt-kb-append.py <article> <section.md>`.
 
 Autonomy: the owner pre-approved this workflow for this repo. Do NOT wait for approval to plan, start, move Stage,
 comment, log time, create tasks or update the journal/KB. Still stop and ask for: anything touching `main`/`master`,
@@ -31,7 +31,7 @@ production/infra secrets, deleting YouTrack data, or a genuine spec contradictio
 - `YT issue command "Stage Develop Assignee me" <ID>`.
 
 ## 3. Plan
-- Write the plan as a short YouTrack comment (3–8 bullets) and proceed immediately.
+- Write the plan as a short YouTrack comment (3–8 bullets) with `scripts/yt-comment.py <ID> @plan.md` and proceed immediately.
 
 ## 4. Implement — `TT start <ID> dev` (TDD, DDD)
 - Follow `CLAUDE.md` and `.claude/rules/*` (`process.md`, `ddd.md`). Smallest change that satisfies the acceptance criteria.
@@ -53,7 +53,7 @@ production/infra secrets, deleting YouTrack data, or a genuine spec contradictio
 - Journal: fetch `KIN-A-28` right before writing, insert a new entry directly after `<!-- entries -->`, update.
   Entry: `**<ID> — <summary>** · <date> · PR #n · <spent> (оценка <est>)` + 2–4 bullets: done / verified / docs.
 - `TT flush <ID> "<one-line summary>"` → posts time as work items. Use `TT status <ID>` for the totals.
-- Final issue comment: what changed, PR link, how verified, spent vs estimate. Then `YT issue command "Stage Review" <ID>`.
+- Final issue comment (`scripts/yt-comment.py <ID> @final.md`, not `gh api`): what changed, PR link, how verified, spent vs estimate. Then `YT issue command "Stage Review" <ID>`.
 - Never target `main`/`master`.
 
 ## 7. Merge into dev

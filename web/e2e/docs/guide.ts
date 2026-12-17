@@ -346,10 +346,10 @@ export const shots: Shot[] = [
     screen: visual("project-autonomy"),
     act: async (page, t) => {
       await page.getByRole("button", { name: t("autonomy.change"), exact: true }).click();
-      await page.getByRole("radio", { name: t("autonomy.preset_dev") }).check();
+      await page.getByRole("radio", { name: t("autonomy.level_full") }).check();
     },
     crop: dialog,
-    marks: [choice("autonomy.preset_dev"), button("autonomy.save")],
+    marks: [choice("autonomy.level_full"), button("autonomy.save")],
   },
 
   // The first task

@@ -13,6 +13,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { StatTile, StatTiles } from "../../ui/StatTile";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjectAutonomy } from "../autonomy/api";
+import { levelLabel } from "../autonomy/result";
 import { useProjectIntegrations } from "../integrations/api";
 import { useRunners } from "../runners/queries";
 import { isTerminal, useTasks } from "../tasks/api";
@@ -104,7 +105,7 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
           row("autonomy", t("projectPage.tab_autonomy"), autonomy, (a) => (
             <span className="project-machines">
               <Link className="tap-link" to={`${base}/autonomy`}>
-                {t(`autonomy.preset_${a.project.preset}`)}
+                {levelLabel(t, a.project)}
               </Link>
               {a.pause && <Badge tone="warning">{t("autonomy.pausedBadge")}</Badge>}
             </span>

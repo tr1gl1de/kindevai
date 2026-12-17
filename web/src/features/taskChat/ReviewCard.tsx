@@ -117,7 +117,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error }: Revi
       )}
       <p className="muted small">{t("reviewCard.summary", { files, count: card.pulls.length })}</p>
       {card.canDecide ? (
-        <div className="review-card-actions">
+        <div className="row review-card-actions">
           <Button variant="primary" loading={busy === "merge"} loadingText={t("reviewCard.merging")}
             aria-disabled={waiting || !!busy || undefined} aria-describedby={waiting ? `${id}-why` : undefined} onClick={() => void merge()}>
             {t("reviewCard.merge")}
@@ -145,7 +145,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error }: Revi
                 reworkBtn.current?.focus();
               }
             }} />
-          <div className="review-card-actions">
+          <div className="row review-card-actions">
             <Button type="submit" variant="secondary" loading={busy === "rework"} loadingText={t("reviewCard.sending")}
               disabled={!comment.trim()}>
               {t("reviewCard.send")}

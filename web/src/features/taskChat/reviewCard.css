@@ -49,12 +49,6 @@
   color: var(--warn-text);
   overflow-wrap: anywhere;
 }
-.review-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
 .review-card-why {
   flex-basis: 100%;
   margin: 0;

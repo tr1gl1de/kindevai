@@ -74,3 +74,50 @@ export function boundMarkdown(text: string): string | undefined {
   });
   return delimiters > MAX_DELIMITERS ? undefined : lines.join("\n");
 }
+
+const ROW = /^ {0,3}\|/;
+/** The cells of a table row: its text split at the pipes that are not escaped (GFM), without the pipes at its ends. */
+function cells(line: string): string[] {
+  const out: string[] = [];
+  let cell = "";
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === "\\" && i + 1 < line.length) {
+      cell += c + line[++i];
+    } else if (c === "|") {
+      out.push(cell);
+      cell = "";
+    } else cell += c;
+  }
+  out.push(cell);
+  if (out.length > 1 && out[0]!.trim() === "") out.shift();
+  if (out.length > 1 && out[out.length - 1]!.trim() === "") out.pop();
+  return out;
+}
+const DELIMITER_CELL = /^\s*:?-+:?\s*$/;
+/** A line that could still grow into a delimiter row: only pipes, colons, dashes and spaces. */
+const DELIMITER_SO_FAR = /^[\s|:-]*$/;
+
+/**
+ * A streaming text without the table it is still receiving the head of (KIN-483): until the delimiter row under the head
+ * has arrived (as many cells as the head), the trailing rows are held back, so the text never shows "| a | b |" and then
+ * jumps into a table. Once a row follows the delimiter row, or the last line can no longer become one, the text is shown
+ * as it is (a delimiter of another size makes no table in GFM). Fenced code is left as it is (an unclosed fence already draws as a code block). Linear.
+ */
+export function holdUnfinished(text: string): string {
+  const parts = split(text);
+  let start = parts.length;
+  while (start > 0 && !parts[start - 1]!.code && ROW.test(parts[start - 1]!.line)) start--;
+  if (start === parts.length) return text;
+  const head = parts[start]!.line;
+  const delimiter = parts[start + 1]?.line;
+  // More rows came after the delimiter row: whatever it is, GFM has decided, and the text is shown as it is.
+  if (delimiter !== undefined && start + 2 < parts.length) return text;
+  if (delimiter !== undefined) {
+    const got = cells(delimiter);
+    if (got.length === cells(head).length && got.every((c) => DELIMITER_CELL.test(c))) return text;
+    // A last line that is not (yet) a delimiter row of the right size: held while it may still become one.
+    if (!DELIMITER_SO_FAR.test(delimiter)) return text;
+  }
+  return parts.slice(0, start).map((p) => p.line).join("\n");
+}

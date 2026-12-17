@@ -119,6 +119,15 @@
   --terminal-green: #88d2a5;
   --terminal-yellow: #ffd16a;
   --terminal-blue: #98c7ff;
+  /* KIN-483: syntax colours of code blocks, the brand's text and state colours (4.5:1 on --bg and --surface). */
+  --syntax-keyword: #805300;
+  --syntax-string: #28734d;
+  --syntax-number: #255a91;
+  --syntax-comment: #5c6056;
+  --syntax-title: #242420;
+  --syntax-deleted: #b42335;
+  /* Folded code shows this much of itself (ui/CodeBlock, FOLD_LINES). */
+  --code-fold-height: calc(12 * var(--leading-code));
   --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-family: var(--font-ui);
@@ -159,6 +168,12 @@
     --terminal-green: #88d2a5;
     --terminal-yellow: #ffd16a;
     --terminal-blue: #98c7ff;
+    --syntax-keyword: #ffd16a;
+    --syntax-string: #88d2a5;
+    --syntax-number: #98c7ff;
+    --syntax-comment: #bdbdae;
+    --syntax-title: #f9f6ec;
+    --syntax-deleted: #ff9aa5;
   }
 }
 
@@ -194,6 +209,12 @@
   --terminal-green: #88d2a5;
   --terminal-yellow: #ffd16a;
   --terminal-blue: #98c7ff;
+  --syntax-keyword: #ffd16a;
+  --syntax-string: #88d2a5;
+  --syntax-number: #98c7ff;
+  --syntax-comment: #bdbdae;
+  --syntax-title: #f9f6ec;
+  --syntax-deleted: #ff9aa5;
 }
 
 :root[data-theme="light"] {

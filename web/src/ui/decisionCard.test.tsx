@@ -3,7 +3,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
-import { DecisionCard, type DecisionCardProps } from "./DecisionCard";
+import { DecisionCard, WORDS, type DecisionCardProps } from "./DecisionCard";
 
 const options = [
   { id: "copy", label: "Copy to a new table", detail: "Slower, no lock." },
@@ -92,5 +92,52 @@ describe("DecisionCard", () => {
     await renderWithI18n(card({ state: "answered", answer: "copy" }), "ru");
     expect(screen.getByText("Есть ответ")).toBeInTheDocument();
     expect(screen.getByRole("listitem", { name: /Copy to a new table/ })).toHaveTextContent("Рекомендуется");
+  });
+
+  // KIN-515: the reader may answer in their own words.
+  it("sends the reader's own words: a labelled field, Send, Ctrl+Enter; empty sends nothing", async () => {
+    const onAnswerText = vi.fn<(text: string) => void>();
+    const user = userEvent.setup();
+    const { container } = await renderWithI18n(card({ onAnswerText }));
+    const field = screen.getByRole("textbox", { name: "Or answer in your own words" });
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toBeDisabled();
+    await user.type(field, "   ");
+    expect(send).toBeDisabled();
+    await user.type(field, "Neither, use a queue");
+    await user.click(send);
+    expect(onAnswerText).toHaveBeenLastCalledWith("Neither, use a queue");
+    await user.click(field);
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(onAnswerText).toHaveBeenCalledTimes(2);
+    await expectAccessible(container);
+  });
+
+  it("offers no field when the card takes no words (a confirmation)", async () => {
+    await renderWithI18n(card());
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  it("while words are sent: the button is busy, a status says so politely", async () => {
+    const onAnswerText = vi.fn<(text: string) => void>();
+    const user = userEvent.setup();
+    await renderWithI18n(card({ onAnswerText, sending: WORDS }));
+    await user.type(screen.getByRole("textbox"), "x");
+    expect(screen.getByRole("status")).toHaveTextContent("Sending your answer.");
+    await user.click(screen.getByRole("button", { name: /Sending/ }));
+    expect(onAnswerText).not.toHaveBeenCalled();
+  });
+
+  it("an answer in words is shown as text, never markup", async () => {
+    const { container } = await renderWithI18n(card({ state: "answered", answerText: "<img src=x onerror=alert(1)> do **this**" }));
+    expect(screen.getByText("Your own words")).toBeInTheDocument();
+    expect(screen.getByText("<img src=x onerror=alert(1)> do **this**")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("speaks Russian in the field", async () => {
+    await renderWithI18n(card({ onAnswerText: () => {} }), "ru");
+    expect(screen.getByRole("textbox", { name: "Или ответьте своими словами" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Отправить" })).toBeInTheDocument();
   });
 });

@@ -100,3 +100,14 @@ func TestEachDecisionIsItsOwnGroup(t *testing.T) {
 		t.Fatalf("groups %+v", gs)
 	}
 }
+
+func TestDecisionClosedTextSaysAnsweredInWords(t *testing.T) {
+	t.Parallel()
+	s := domain.DecisionStatus{State: "answered", Words: true, By: "max", Channel: "web", At: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
+	if got := domain.DecisionClosedText(domain.LangEN, "q", s); !strings.Contains(got, "in their own words") {
+		t.Fatal(got)
+	}
+	if got := domain.DecisionClosedText(domain.LangRU, "q", s); !strings.Contains(got, "своими словами") {
+		t.Fatal(got)
+	}
+}

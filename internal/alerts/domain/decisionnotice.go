@@ -48,6 +48,7 @@ type DecisionStatus struct {
 	Label   string // answered: the option's label (untrusted)
 	By      string // answered: the login of who answered ("" for nobody in particular)
 	Channel string // answered: telegram or web
+	Words   bool   // answered in the owner's own words (no option): the line says so
 	At      time.Time
 }
 
@@ -74,6 +75,12 @@ func (s DecisionStatus) line(l Language) string {
 			who = "—"
 		}
 		label := DecisionButtonLabel(s.Label)
+		if s.Words {
+			if ru {
+				return "Ответ своими словами — " + who + ", " + where + ", " + at + "."
+			}
+			return "Answered in their own words — " + who + ", " + where + ", " + at + "."
+		}
 		if ru {
 			return "Ответ: «" + label + "» — " + who + ", " + where + ", " + at + "."
 		}

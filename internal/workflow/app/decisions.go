@@ -90,6 +90,7 @@ type DecisionClosed struct {
 	DecisionID, TaskID string
 	State              domain.DecisionState
 	Option, Label      string
+	Words              bool // answered in the owner's own words (KIN-515): no option, no label
 	By, Channel        string
 	At                 time.Time
 }
@@ -111,6 +112,9 @@ func (s *Service) decisionClosed(ctx context.Context, d domain.Decision, by, cha
 	if d.State == domain.DecisionAnswered {
 		o, _ := d.Request.Option(d.Choice)
 		e.Option, e.Label, e.By, e.Channel = o.ID, o.Label, by, channel
+		if d.Text != "" {
+			e.Label, e.Words = "", true // the words are not copied into a chat message; the notifier says it in the reader's language
+		}
 	}
 	return s.DecisionNotices.DecisionClosed(ctx, e)
 }
@@ -329,11 +333,24 @@ func (s *Service) decisionWaits(ctx context.Context, d domain.Decision) (bool, e
 // answer, or any to a closed request, is domain.ErrDecisionClosed. The step returns to READY and its next claim resumes
 // the agent's session with the answer. A request whose step no longer waits for it is closed as cancelled.
 func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Decision, bool, error) {
-	return s.answerDecision(ctx, p, decisionID, ChannelWeb, func(_ context.Context, d domain.Decision, t domain.Task) (string, error) {
+	return s.answerDecision(ctx, p, decisionID, ChannelWeb, func(_ context.Context, d domain.Decision, t domain.Task) (string, string, error) {
 		if d.TaskID != taskID || t.ID != taskID {
-			return "", domain.ErrNotFound
+			return "", "", domain.ErrNotFound
 		}
-		return option, nil
+		return option, "", nil
+	})
+}
+
+// AnswerDecisionTextAs records the owner's answer in their own words instead of an option (KIN-515): a choice only,
+// plain text within domain.MaxDecisionAnswer (domain.ErrDecisionAnswer). Everything else is as AnswerDecisionAs: the
+// same text again changes nothing, another answer is domain.ErrDecisionClosed, the next claim resumes the session with
+// the text as untrusted data.
+func (s *Service) AnswerDecisionTextAs(ctx context.Context, p auth.Principal, taskID, decisionID, text string) (domain.Decision, bool, error) {
+	return s.answerDecision(ctx, p, decisionID, ChannelWeb, func(_ context.Context, d domain.Decision, t domain.Task) (string, string, error) {
+		if d.TaskID != taskID || t.ID != taskID {
+			return "", "", domain.ErrNotFound
+		}
+		return "", text, nil
 	})
 }
 
@@ -344,36 +361,36 @@ func (s *Service) AnswerDecisionAs(ctx context.Context, p auth.Principal, taskID
 // press races safely with an answer in the app, the expiry and a cancellation.
 func (s *Service) AnswerDecisionInChat(ctx context.Context, p auth.Principal, decisionID string, option int, channel string,
 	verify func(optionID string) bool) (domain.Decision, bool, error) {
-	return s.answerDecision(ctx, p, decisionID, channel, func(ctx context.Context, d domain.Decision, t domain.Task) (string, error) {
+	return s.answerDecision(ctx, p, decisionID, channel, func(ctx context.Context, d domain.Decision, t domain.Task) (string, string, error) {
 		if option < 0 || option >= len(d.Request.Options) {
-			return "", domain.ErrDecisionOption
+			return "", "", domain.ErrDecisionOption
 		}
 		id := d.Request.Options[option].ID
 		if verify == nil || !verify(id) {
-			return "", ErrChatPressRefused
+			return "", "", ErrChatPressRefused
 		}
 		if d.State != domain.DecisionOpen {
-			return id, nil // answered, expired or cancelled: the answer says how
+			return id, "", nil // answered, expired or cancelled: the answer says how
 		}
 		e, err := s.Repo.Execution(ctx, d.ExecutionID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		rev, err := s.Repo.Revision(ctx, t.ID, e.PlanRevision)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if !d.Request.AnswerableInChat(rev.Risk()) {
-			return "", ErrAnswerInApp
+			return "", "", ErrAnswerInApp
 		}
-		return id, nil
+		return id, "", nil
 	})
 }
 
 // answerDecision is the one path of an owner's answer: pick checks the request against its task and names the option
 // (after the caller's right to work on the task is checked); the answer is audited with its channel and announced.
 func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decisionID, channel string,
-	pick func(ctx context.Context, d domain.Decision, t domain.Task) (string, error)) (domain.Decision, bool, error) {
+	pick func(ctx context.Context, d domain.Decision, t domain.Task) (option, text string, err error)) (domain.Decision, bool, error) {
 	if s.Decisions == nil {
 		return domain.Decision{}, false, ErrDecisionsUnavailable
 	}
@@ -393,12 +410,12 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 		if err := s.mayWork(ctx, p, t); err != nil {
 			return err
 		}
-		option, err := pick(ctx, d, t)
+		option, text, err := pick(ctx, d, t)
 		if err != nil {
 			return err
 		}
 		now := s.now()
-		if !d.Request.Offered(option) {
+		if text == "" && !d.Request.Offered(option) {
 			return domain.ErrDecisionOption
 		}
 		if d.State == domain.DecisionOpen {
@@ -422,7 +439,12 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 				return nil
 			}
 		}
-		if changed, err = d.Answer(option, p.UserID, now); err != nil || !changed {
+		if text != "" {
+			changed, err = d.AnswerText(text, p.UserID, now)
+		} else {
+			changed, err = d.Answer(option, p.UserID, now)
+		}
+		if err != nil || !changed {
 			out = d
 			return err
 		}
@@ -435,9 +457,12 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 			return err
 		}
 		out = d
+		details := map[string]string{"decision": d.ID, "step": d.StepKey, "option": option, "channel": channel}
+		if text != "" {
+			details["text"] = "true" // the words themselves stay out of the audit
+		}
 		if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDecisionAnswered, ProjectID: t.ProjectID,
-			Subject: auditSubjectTaskPrefix + t.ID, Details: map[string]string{"decision": d.ID, "step": d.StepKey,
-				"option": option, "channel": channel}}); err != nil {
+			Subject: auditSubjectTaskPrefix + t.ID, Details: details}); err != nil {
 			return err
 		}
 		return s.decisionClosed(ctx, d, p.Login, channel)
@@ -454,6 +479,26 @@ func (s *Service) answerDecision(ctx context.Context, p auth.Principal, decision
 // an L3 answer a single-use one (KIN-480 review): the owner's choice steers the agent like an approval does.
 // AnswerDecisionAs checks everything again in its transaction.
 func (s *Service) CheckAnswerDecisionAs(ctx context.Context, p auth.Principal, taskID, decisionID, option string) (domain.Risk, error) {
+	return s.checkAnswer(ctx, p, taskID, decisionID, func(d domain.Decision) error {
+		if !d.Request.Offered(option) {
+			return domain.ErrDecisionOption
+		}
+		return nil
+	})
+}
+
+// CheckAnswerDecisionTextAs is CheckAnswerDecisionAs for an answer in the owner's own words (KIN-515): the request must
+// be a choice and the text plain, non-empty and bounded.
+func (s *Service) CheckAnswerDecisionTextAs(ctx context.Context, p auth.Principal, taskID, decisionID, text string) (domain.Risk, error) {
+	return s.checkAnswer(ctx, p, taskID, decisionID, func(d domain.Decision) error {
+		probe := d
+		probe.State, probe.ExpiresAt = domain.DecisionOpen, time.Now().Add(time.Hour)
+		_, err := probe.AnswerText(text, "", time.Now())
+		return err
+	})
+}
+
+func (s *Service) checkAnswer(ctx context.Context, p auth.Principal, taskID, decisionID string, valid func(domain.Decision) error) (domain.Risk, error) {
 	if s.Decisions == nil {
 		return "", ErrDecisionsUnavailable
 	}
@@ -471,8 +516,8 @@ func (s *Service) CheckAnswerDecisionAs(ctx context.Context, p auth.Principal, t
 	if d.TaskID != t.ID {
 		return "", domain.ErrNotFound
 	}
-	if !d.Request.Offered(option) {
-		return "", domain.ErrDecisionOption
+	if err := valid(d); err != nil {
+		return "", err
 	}
 	if d.State != domain.DecisionOpen {
 		return "", nil

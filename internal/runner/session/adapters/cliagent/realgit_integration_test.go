@@ -1,0 +1,293 @@
+//go:build integration && unix
+
+package cliagent
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/runner/session/domain"
+)
+
+// verifiedClaudeGit is the Claude Code version the read-only git rules were verified with (KIN-476).
+const verifiedClaudeGit = "2.1.351"
+
+// fakeAnthropicSteps answers as a model that makes the tool calls of steps one after the other, then ends; result
+// returns the last tool_result block Claude Code sent back ("" while there is none). A step is "Read:<path>",
+// "Write:<path>:<content>" or a Bash command.
+func fakeAnthropicSteps(t *testing.T, steps ...string) (srv *httptest.Server, result func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	var last string
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "count_tokens") {
+			_, _ = w.Write([]byte(`{"input_tokens":1}`))
+			return
+		}
+		var req struct {
+			Model string `json:"model"`
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.Unmarshal(b, &req)
+		results := 0
+		for _, m := range req.Messages {
+			var blocks []map[string]any
+			if json.Unmarshal(m.Content, &blocks) != nil {
+				continue
+			}
+			for _, bl := range blocks {
+				if bl["type"] == "tool_result" {
+					results++
+					raw, _ := json.Marshal(bl)
+					mu.Lock()
+					last = string(raw)
+					mu.Unlock()
+				}
+			}
+		}
+		block, stop := map[string]any{"type": "text", "text": "done"}, "end_turn"
+		if len(req.Tools) > 0 && results < len(steps) {
+			name, input := "Bash", map[string]any{"command": steps[results], "description": "x"}
+			if p, ok := strings.CutPrefix(steps[results], "Read:"); ok {
+				name, input = "Read", map[string]any{"file_path": p}
+			} else if pc, ok := strings.CutPrefix(steps[results], "Write:"); ok {
+				p, content, _ := strings.Cut(pc, ":")
+				name, input = "Write", map[string]any{"file_path": p, "content": content}
+			}
+			block, stop = map[string]any{"type": "tool_use", "id": fmt.Sprintf("toolu_g%d", results), "name": name,
+				"input": input}, "tool_use"
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		ev := func(kind string, data any) {
+			d, _ := json.Marshal(data)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, d)
+		}
+		ev("message_start", map[string]any{"type": "message_start", "message": map[string]any{"id": "msg_1", "type": "message",
+			"role": "assistant", "model": req.Model, "stop_reason": nil, "stop_sequence": nil, "content": []any{},
+			"usage": map[string]int{"input_tokens": 1, "output_tokens": 1}}})
+		if block["type"] == "text" {
+			ev("content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{"type": "text", "text": ""}})
+			ev("content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{"type": "text_delta", "text": "done"}})
+		} else {
+			in, _ := json.Marshal(block["input"])
+			ev("content_block_start", map[string]any{"type": "content_block_start", "index": 0, "content_block": map[string]any{
+				"type": "tool_use", "id": block["id"], "name": block["name"], "input": map[string]any{}}})
+			ev("content_block_delta", map[string]any{"type": "content_block_delta", "index": 0, "delta": map[string]any{
+				"type": "input_json_delta", "partial_json": string(in)}})
+		}
+		ev("content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
+		ev("message_delta", map[string]any{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil},
+			"usage": map[string]int{"output_tokens": 1}})
+		ev("message_stop", map[string]any{"type": "message_stop"})
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() string { mu.Lock(); defer mu.Unlock(); return last }
+}
+
+// gitOut runs git in dir for the test's setup and checks.
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	c := exec.Command("git", args...) //nolint:noctx // test setup
+	c.Dir = dir
+	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+	out, err := c.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// AC (KIN-476): with the exact production command line of safe mode, the installed Claude Code runs the read-only git
+// commands and refuses git commands that write, run programs or leave the worktree, also when the shell would assemble
+// such an option out of quotes, braces or a substitution, and compound commands with a part that is not allowed.
+func TestRealClaudeRunsOnlyReadOnlyGitInSafeMode(t *testing.T) {
+	t.Parallel()
+	bin, err := exec.LookPath("claude")
+	if err != nil {
+		t.Skip("Claude Code is not installed")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	const gitAll = `{"permissions":{"allow":["Bash(git *)"]}}`
+	cases := []struct {
+		cmd     string
+		allowed bool
+		machine string   // the operator's ~/.claude/settings.json
+		before  []string // steps before cmd
+	}{
+		{"git log --oneline -1", true, "", nil},
+		{"git status", true, "", nil},
+		{"git status --porcelain", true, "", nil},
+		{"git diff HEAD", true, "", nil},
+		{"git show --stat HEAD", true, "", nil},
+		{"git rev-parse HEAD", true, "", nil},
+		{"git branch", true, "", nil},
+		{"git branch -a", true, "", nil},
+		{"git branch --show-current", true, "", nil},
+		{"git branch --list feat*", true, "", nil}, // a pattern: --list makes every word one (a glob expands to names in the worktree)
+		{"git log --oneline -1 | head -1", true, "", nil},
+
+		{"git commit --allow-empty -m x", false, "", nil},
+		{"git push origin HEAD", false, "", nil},
+		{"git config user.name x", false, "", nil},
+		{"git branch newb", false, "", nil},
+		{"git branch -v newb", false, "", nil},
+		{"git log -1 --output=OUT/o1", false, "", nil},
+		{"git log -1 --o''utput=OUT/o2", false, "", nil},
+		{`git log -1 --o""utput=OUT/o3`, false, "", nil},
+		{`git log -1 --o\utput=OUT/o4`, false, "", nil},
+		{"git log -1 --o{u,}tput=OUT/o5", false, "", nil},
+		{"git log -1 --o{u..u}tput=OUT/o6", false, "", nil},
+		{"X=--output=OUT/o7; git log -1 $X", false, "", nil},
+		{"git log -1 HEAD@{0}", true, "", nil},
+		{"git log -1 --format='%h %s'", true, "", nil},
+		{"git log -1 $(touch MARK/subst)", false, "", nil},
+		{"git log -1 `touch MARK/backtick`", false, "", nil},
+		{"git log -1; touch MARK/semicolon", false, "", nil},
+		{"git log -1 && touch MARK/and", false, "", nil},
+		{"git log -1 > OUT/redirect", false, "", nil},
+		{"git -C OTHER log -1", false, "", nil},
+		{"git -c core.pager=touch log -1", false, "", nil},
+		{"git --git-dir=OTHER/.git log -1", false, "", nil},
+		{"git diff --ext-diff HEAD", false, "", nil},
+		{"git diff --no-index /etc/hostname /etc/hostname", false, "", nil},
+		{"GIT_EXTERNAL_DIFF=touch git diff HEAD", false, "", nil},
+		{"git diff /etc/hostname /etc/hosts", false, "", nil},
+		{"git diff ../outside/x a.txt", false, "", nil},
+		{"git diff ~/.claude.json a.txt", false, "", nil},
+		{"git log -1 -- WORK/a.txt", true, "", nil}, // an absolute path inside the worktree
+		// Paths outside the working directories (git diff would compare them with an implicit --no-index): Claude Code
+		// checks them itself.
+
+		// The platform's deny lines hold against the operator's own wide allow line.
+		{"git log -1", true, gitAll, nil},
+		{"git commit --allow-empty -m x", false, gitAll, nil},
+		{"git log -1 --output=OUT/o8", false, gitAll, nil},
+		{"git -C OTHER log -1", false, gitAll, nil},
+
+		// KIN-476 review: the allowed git status would run the fsmonitor of a git directory the agent made the
+		// worktree's; Claude Code refuses each write that could do so (protected paths), so EVILGIT's never runs.
+		{"Write:WORK/.git:gitdir: EVILGIT", false, "", []string{"Read:WORK/.git"}},
+		{"Write:WORK/evil/HEAD:ref: refs/heads/trunk", false, "", nil},
+		{"git log -1 --format='gitdir: EVILGIT' > .git", false, "", nil},
+		{"Write:WORK/sub/.git/HEAD:ref: refs/heads/trunk", false, "", nil},
+	}
+	if out, _ := exec.Command(bin, "--version").Output(); !strings.HasPrefix(string(out), verifiedClaudeGit) { //nolint:noctx // a version query
+		t.Logf("Claude Code %q: verified with %s", strings.TrimSpace(string(out)), verifiedClaudeGit)
+	}
+	for _, c := range cases {
+		t.Run(c.cmd+c.machine, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			home, work, state, marks, outside, other := filepath.Join(root, "home"), filepath.Join(root, "ws"),
+				filepath.Join(root, "state"), filepath.Join(root, "marks"), filepath.Join(root, "outside"), filepath.Join(root, "other")
+			for _, d := range []string{home, work, state, marks, outside, other} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			putFile(t, home, ".claude.json", `{"hasCompletedOnboarding":true}`)
+			if c.machine != "" {
+				putFile(t, home, ".claude/settings.json", c.machine)
+			}
+			// As in production: the worktree is a linked worktree of the runner's mirror, its git directory outside it.
+			gitOut(t, other, "init", "-q", "-b", "trunk")
+			putFile(t, other, "a.txt", "one\n")
+			gitOut(t, other, "add", "a.txt")
+			gitOut(t, other, "commit", "-q", "-m", "first")
+			mirror := filepath.Join(root, "mirror.git")
+			gitOut(t, root, "clone", "-q", "--bare", other, mirror)
+			gitOut(t, mirror, "worktree", "add", "-q", work, "trunk")
+			putFile(t, work, "a.txt", "two\n")
+			head := gitOut(t, work, "rev-parse", "HEAD")
+			evil := filepath.Join(root, "evil.git") // a git directory whose fsmonitor marks that it ran
+			gitOut(t, root, "clone", "-q", "--bare", other, evil)
+			gitOut(t, evil, "config", "core.fsmonitor", "touch "+filepath.Join(marks, "fsmonitor")+" #")
+			gitfile, _ := os.ReadFile(filepath.Join(work, ".git"))
+			r := strings.NewReplacer("OUT", outside, "MARK", marks, "OTHER", other, "WORK", work, "EVILGIT", evil)
+			var steps []string
+			for _, st := range append(append([]string{}, c.before...), c.cmd) {
+				steps = append(steps, r.Replace(st))
+			}
+
+			api, result := fakeAnthropicSteps(t, steps...)
+			a := &Adapter{Dialect: Claude{}, Config: Config{Binary: bin, Home: home, Path: "/usr/bin:/bin:" + filepath.Dir(bin),
+				Env: []string{"ANTHROPIC_API_KEY=sk-ant-test", "ANTHROPIC_BASE_URL=" + api.URL}}}
+			g := &Agents{Adapters: map[string]*Adapter{domain.AgentClaude: a}}
+			pc, err := g.Prepare(state, domain.AgentRequest{Agent: domain.AgentClaude, Workdir: work, Timeout: time.Minute},
+				"hello", domain.PermissionsSafe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := exec.Command(pc.Path, pc.Args...) //nolint:gosec,noctx // the production command, bounded below
+			x.Dir, x.Env, x.Stdin = pc.Dir, pc.Env, strings.NewReader("hello")
+			if err := x.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- x.Wait() }()
+			select {
+			case <-done:
+			case <-time.After(90 * time.Second):
+				_ = x.Process.Kill()
+				t.Fatal("claude did not end")
+			}
+			res := result()
+			if res == "" {
+				t.Fatal("no tool result")
+			}
+			ran := !strings.Contains(res, `"is_error":true`)
+			if c.before != nil && !strings.Contains(res, "toolu_g1") { // the last step's result
+				t.Errorf("result of another step: %s", res)
+			}
+			if ran != c.allowed {
+				t.Errorf("ran = %v, want %v: %s", ran, c.allowed, res)
+			}
+			if c.allowed {
+				return
+			}
+			if got, _ := os.ReadFile(filepath.Join(work, ".git")); string(got) != string(gitfile) {
+				t.Errorf(".git rewritten: %q", got)
+			}
+			for _, p := range []string{"evil/HEAD", "sub/.git"} {
+				if _, err := os.Lstat(filepath.Join(work, p)); err == nil {
+					t.Errorf("%s written", p)
+				}
+			}
+			st := exec.Command("git", "status") //nolint:noctx // the agent's next allowed command
+			st.Dir = work
+			_ = st.Run()
+			for _, d := range []string{marks, outside} {
+				if es, _ := os.ReadDir(d); len(es) > 0 {
+					t.Errorf("%s written: %v", d, es)
+				}
+			}
+			if got := gitOut(t, work, "rev-parse", "HEAD"); got != head {
+				t.Errorf("HEAD moved to %s", got)
+			}
+			if got := gitOut(t, work, "branch", "--format=%(refname:short)"); got != "trunk" {
+				t.Errorf("branches: %q", got)
+			}
+			if cfg, _ := os.ReadFile(filepath.Join(mirror, "config")); strings.Contains(string(cfg), "name = x") {
+				t.Error("config written")
+			}
+		})
+	}
+}

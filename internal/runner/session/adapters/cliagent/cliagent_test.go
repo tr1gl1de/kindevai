@@ -177,7 +177,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}
+		"--setting-sources", "user", "--settings", safeSettings(domain.AgentRequest{}, domain.PermissionsSafe), "--strict-mcp-config"}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -206,7 +206,7 @@ func TestResumeArgs(t *testing.T) {
 	}{
 		{Claude{}, func(string) []string {
 			return []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-				"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config",
+				"--setting-sources", "user", "--settings", safeSettings(domain.AgentRequest{}, domain.PermissionsSafe), "--strict-mcp-config",
 				"--model", "sonnet", "--resume", "sess-1"}
 		}},
 		{Codex{}, func(wd string) []string {
@@ -589,10 +589,9 @@ func TestReadDirsAreNeverEditable(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "reads", "s-1")
 	r := f.request(domain.AgentClaude)
 	r.ReadDirs = []string{dir}
-	rule := `{"disableAllHooks":true,"permissions":{"deny":["Edit(/` + dir + `/**)"]}}`
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly} {
 		argv := args(t, f.adapter(Claude{}, "true"), r, p)
-		if !hasPair(argv, "--add-dir", dir) || !slices.Contains(argv, rule) {
+		if !hasPair(argv, "--add-dir", dir) || !slices.Contains(claudeSettings(t, argv).Permissions.Deny, "Edit(/"+dir+"/**)") {
 			t.Errorf("%s: %q", p, argv)
 		}
 	}

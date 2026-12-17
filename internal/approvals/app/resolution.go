@@ -46,7 +46,7 @@ func (s *Service) AuthorizeResolution(ctx context.Context, in ResolutionInput) (
 	if err != nil {
 		return false, "", err
 	}
-	if !in.Resolution.Beyond && !st.ownerMerges() && ownerAnswer(all, ev, domain.ScopeIntegrateDev) != domain.StateApproved {
+	if !in.Resolution.Beyond && !st.ownerMerges(ev.Risk) && ownerAnswer(all, ev, domain.ScopeIntegrateDev) != domain.StateApproved {
 		return true, "", nil // the task's autonomy merges it, as it would have merged the work before the conflict
 	}
 	for _, a := range all {

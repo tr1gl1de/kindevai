@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -298,7 +297,7 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 	if err != nil {
 		return err
 	}
-	if !st.ownerStarts(ev.Risk) && !st.ownerMerges() {
+	if !st.ownerStarts(ev.Risk) && !st.ownerMerges(ev.Risk) {
 		if ev.Risk.RequiresApproval() {
 			return nil // decided when it starts and merges, by the autonomy in force then
 		}
@@ -320,7 +319,7 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 			return err
 		}
 	}
-	if st.ownerMerges() {
+	if st.ownerMerges(ev.Risk) {
 		// actionable only after verification (TaskVerifying notifies then)
 		return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, now, false)
 	}
@@ -374,7 +373,7 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 		return nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
-	if err != nil || !st.ownerMerges() {
+	if err != nil || !st.ownerMerges(ev.Risk) {
 		return err
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
@@ -406,21 +405,12 @@ const MissingChangesReport = "(changes report not received)"
 // MaxChangedFiles bounds the files one report is checked against; a longer report stops the step anyway.
 const MaxChangedFiles = 2000
 
-// approvedExtensions lists the files approved beyond the plan scope for the step of this revision.
-func approvedExtensions(all []domain.Approval, revision int, stepKey string) []string {
-	var out []string
-	for _, a := range all {
-		if a.Reason == domain.ReasonScopeExceeded && a.State == domain.StateApproved && a.Revision == revision &&
-			a.StepKey == stepKey {
-			out = append(out, a.Paths...)
-		}
-	}
-	return out
-}
-
-// CheckChanges compares a step's changed files with its approved scope (plan scope plus approved extensions) and
-// the revision's approved risk. On a violation the step is stopped (WAITING approval) and a scope_exceeded execute
-// approval is requested from the Owner, in one transaction.
+// CheckChanges compares a step's changed files with its plan scope and the revision's approved risk and returns the
+// violation. KIN-514: files beyond the scope are information for the diff summary and review card, never a stop: the
+// step is not held and nothing is asked of the Owner (the final merge gate and the independent review cover it).
+// Only an attempt that ended without any final changes report (KIN-78) still stops the step in one transaction,
+// with a scope_exceeded request, since what it changed is unknown and nothing can be published. Stored
+// scope_exceeded approvals of older revisions stay readable and decidable.
 func (s *Service) CheckChanges(ctx context.Context, ch StepChanges) (domain.Violation, error) {
 	var v domain.Violation
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -436,39 +426,26 @@ func (s *Service) CheckChanges(ctx context.Context, ch StepChanges) (domain.Viol
 		if err != nil {
 			return err
 		}
-		all, err := s.Repo.ForTask(ctx, st.TaskID)
-		if err != nil {
-			return err
-		}
-		// Files the Owner already approved for this step are covered, whatever the policy rates them; only valid,
-		// cleaned paths can match an approved extension.
-		ext := approvedExtensions(all, st.Revision, st.Key)
 		changed := ch.Changed
 		more := max(ch.Unreported, 0)
 		if len(changed) > MaxChangedFiles {
 			more += len(changed) - MaxChangedFiles
 			changed = changed[:MaxChangedFiles]
 		}
-		changed = slices.DeleteFunc(slices.Clone(changed), func(f string) bool {
-			return domain.ValidChangedPath(f) && slices.Contains(ext, path.Clean(f))
-		})
 		v = domain.CheckChanges(st.Scope, st.Risk, pol, st.Repository, changed)
-		if more > 0 { // the rest is checked again after the approval; the step must not run on unchecked files
+		if more > 0 {
 			v.Outside = append(v.Outside, fmt.Sprintf("(+%d unreported)", more))
 		}
-		msg := "changes beyond the approved scope"
-		if ch.Missing {
-			v.Outside, msg = append(v.Outside, MissingChangesReport), "no changes report from the attempt"
-		}
-		if v.Empty() {
+		if !ch.Missing {
 			return nil
 		}
-		if err := s.Workflow.HoldStep(ctx, ch.StepID, ch.RunnerID, ch.Fence, msg); err != nil {
+		v.Outside = append(v.Outside, MissingChangesReport)
+		if err := s.Workflow.HoldStep(ctx, ch.StepID, ch.RunnerID, ch.Fence, "no changes report from the attempt"); err != nil {
 			return err
 		}
 		return s.request(ctx, domain.Request{ID: s.NewID(), ProjectID: t.ProjectID, TaskID: t.ID, TaskTitle: t.Title,
 			Revision: st.Revision, PlanHash: st.PlanHash, Scope: domain.ScopeExecute, Reason: domain.ReasonScopeExceeded,
-			StepKey: st.Key, StepID: st.StepID, Paths: v.Paths(), Risk: st.Risk, Findings: v.Sensitive}, s.now(), true)
+			StepKey: st.Key, StepID: st.StepID, Paths: []string{MissingChangesReport}, Risk: st.Risk}, s.now(), true)
 	})
 	return v, err
 }

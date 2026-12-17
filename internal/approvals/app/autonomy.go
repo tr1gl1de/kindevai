@@ -96,12 +96,16 @@ func (r rules) allowedBy() domain.AutonomySetting {
 }
 
 // ownerStarts and ownerMerges report a step the Owner has to approve. A pause is not a question: it holds.
-func (r rules) ownerStarts(risk domain.Risk) bool {
-	return r.askMe || risk.RequiresApproval() && !r.setting.Start
+// KIN-514: a start is never asked about at any risk unless the Owner holds the task ("ask me"); the setting's Start
+// field is still stored and read, but it no longer decides.
+func (r rules) ownerStarts(domain.Risk) bool {
+	return r.askMe
 }
 
-func (r rules) ownerMerges() bool {
-	return r.askMe || !r.setting.Merge
+// ownerMerges: With review (Merge off) waits for the Owner at every risk; in Full the risk still gates it: a change at
+// L2 or higher by the project's risk policy waits for the Owner's review before it is merged into dev (KIN-514).
+func (r rules) ownerMerges(risk domain.Risk) bool {
+	return r.askMe || !r.setting.Merge || risk.RequiresApproval()
 }
 
 func (s *Service) rulesFor(ctx context.Context, projectID, taskID string, plan domain.PlanSnapshot) (rules, error) {
@@ -225,10 +229,10 @@ func (s *Service) AuthorizeStart(ctx context.Context, ev PlanEvent) (StartDecisi
 		return StartNeedsApproval, s.RequestStart(ctx, ev)
 	case st.paused:
 		return StartPaused, nil
-	case !ev.Risk.RequiresApproval() && st.permit != nil:
+	case st.permit != nil:
 		return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.allowedBy())
-	case !ev.Risk.RequiresApproval():
-		return StartAllowed, nil // the risk policy starts L0/L1
+	case !ev.Risk.RequiresApproval() || st.setting.By == "" && st.setting.ByID == "":
+		return StartAllowed, nil // KIN-514: nobody to credit: no Owner setting made, so nothing is recorded
 	}
 	return StartAllowed, s.acted(ctx, ev, domain.AutoStart, "", "", st.setting)
 }
@@ -273,7 +277,7 @@ func (s *Service) AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant
 		return MergeGrant{}, err
 	}
 	switch {
-	case st.ownerMerges():
+	case st.ownerMerges(ev.Risk):
 		return MergeGrant{}, s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
 	case st.paused:
 		return MergeGrant{Paused: true}, nil

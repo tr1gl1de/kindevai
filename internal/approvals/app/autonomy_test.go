@@ -758,3 +758,30 @@ func TestAuthorizeMerge_PauseAndAskMeStillHold(t *testing.T) {
 		t.Fatalf("ask me: %+v", g)
 	}
 }
+
+// KIN-508: a policy grant made while Merge was on does not outlive the switch; with Merge off the Owner is asked.
+func TestAuthorizeMerge_PolicyGrantDoesNotSurviveMergeSwitchedOff(t *testing.T) {
+	t.Parallel()
+	for _, risk := range []domain.Risk{domain.RiskL0, domain.RiskL1} {
+		t.Run(string(risk), func(t *testing.T) {
+			t.Parallel()
+			e := newAutoEnv()
+			e.set(t, dev)
+			e.submit(t, 1, snapshot(risk, "docs"))
+			if g := e.merge(t); g.Basis != MergeByRiskPolicy {
+				t.Fatalf("Merge on: %+v", g)
+			}
+			all, _ := e.repo.ForTask(t.Context(), "t1")
+			if g := find(t, all, domain.ScopeIntegrateDev); g.Approver != domain.PolicyApprover {
+				t.Fatalf("no policy grant: %+v", g)
+			}
+			e.set(t, domain.Autonomy{Start: true})
+			if g := e.merge(t); g.Basis != "" || g.Paused {
+				t.Fatalf("Merge off: %+v", g)
+			}
+			if p := e.pending(t); len(p) != 1 || p[0].Scope != domain.ScopeIntegrateDev {
+				t.Fatalf("pending %+v", p)
+			}
+		})
+	}
+}

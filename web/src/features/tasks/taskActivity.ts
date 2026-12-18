@@ -7,6 +7,9 @@ export type TaskActionId = "approve" | "resumeCI" | "retry" | "planAI" | "replan
 /** The caller starts, answers, cancels, retries and resumes this task: those who manage it, or the member who made it (KIN-384). */
 export const canWork = (d: TaskDetail) => d.canWork ?? d.canManage;
 
+/** KIN-551: the caller pauses and resumes this task: its managers and its creator, also when members' starts are off. */
+export const canStop = (d: TaskDetail) => d.canStop ?? canWork(d);
+
 /** One primary next action (the Honey button) and the rest for the overflow menu, each of which confirms. */
 export interface TaskActions {
   primary?: TaskActionId;
@@ -28,13 +31,12 @@ export interface TaskControls {
 
 export function taskControls(d: TaskDetail): TaskControls {
   const s = d.task.state;
-  const none = { interrupt: false, pause: false, resume: false };
-  if (!canWork(d)) return none;
   const paused = !!d.task.paused;
+  const stop = canStop(d);
   return {
-    interrupt: s === "RUNNING" || s === "VERIFYING" || s === "BLOCKED",
-    pause: !paused && (s === "READY" || s === "RUNNING"),
-    resume: paused && !isTerminal(s),
+    interrupt: canWork(d) && (s === "RUNNING" || s === "VERIFYING" || s === "BLOCKED"),
+    pause: stop && !paused && (s === "READY" || s === "RUNNING"),
+    resume: stop && paused && !isTerminal(s),
   };
 }
 

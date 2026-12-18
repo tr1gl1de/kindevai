@@ -404,7 +404,10 @@ type DetailView struct {
 	// CanWork: the caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384);
 	// whyNot says why a member may not: member_starts_off | not_your_task. StartedBy is the login of whoever started the
 	// agent last, or created the task before any start.
-	CanWork   bool   `json:"canWork"`
+	CanWork bool `json:"canWork"`
+	// CanStop (KIN-551): the caller may pause and resume the task (the managers, and the member who created it, even
+	// when members' starts are off).
+	CanStop   bool   `json:"canStop"`
 	WhyNot    string `json:"whyNot,omitempty"`
 	StartedBy string `json:"startedBy,omitempty"`
 	// CanMergeWithoutCI: the caller may merge a task's pull requests without CI checks (KIN-113: the Owner).
@@ -827,7 +830,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		h.fail(w, err)
 		return
 	}
-	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, WhyNot: string(d.WhyNot),
+	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, CanStop: d.CanStop, WhyNot: string(d.WhyNot),
 		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
 		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,

@@ -16,12 +16,13 @@ const detail = (state: TaskDetail["task"]["state"], over: Partial<TaskDetail["ta
   time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false }, ...rest,
 });
 
-function serve(d: () => TaskDetail) {
+function serve(d: () => TaskDetail, max = 1000) {
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects", () => json([alpha])),
     http.get("/api/approvals", () => json([])),
     http.get("/api/tasks/t1", () => json(d())),
+    http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: true, maxMessageChars: max })),
   );
 }
 
@@ -100,5 +101,92 @@ describe("task controls (KIN-551)", () => {
     await screen.findByText("Add login");
     expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+  });
+
+  it("lets the creator whose starts were turned off pause and resume, but not interrupt", async () => {
+    const own = detail("RUNNING", { paused: true }, { canWork: false, canStop: true, canManage: false });
+    expect(taskControls(own)).toEqual({ interrupt: false, pause: false, resume: true });
+    expect(taskControls(detail("RUNNING", {}, { canWork: false, canStop: true, canManage: false }))).toEqual({ interrupt: false, pause: true, resume: false });
+    expect(taskControls(detail("RUNNING", {}, { canWork: true, canStop: false }))).toEqual({ interrupt: true, pause: false, resume: false });
+    serve(() => own);
+    server.use(http.post("/api/tasks/t1/resume", () => json(detail("RUNNING", {}, { canWork: false, canStop: true, canManage: false }))));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    await expectStatus("Task resumed.");
+    expect(screen.queryByRole("button", { name: "Interrupt" })).not.toBeInTheDocument();
+  });
+
+  it("offers interrupt while verifying, and resume of a paused READY task", async () => {
+    expect(taskControls(detail("VERIFYING")).interrupt).toBe(true);
+    expect(taskControls(detail("READY", { paused: true }))).toEqual({ interrupt: false, pause: false, resume: true });
+  });
+
+  it("explains that the message waits when nothing runs", async () => {
+    serve(() => detail("BLOCKED"));
+    server.use(http.post("/api/tasks/t1/interrupt", () => json({ note: { id: "n1" }, status: "queued", steps: [] }, 202)));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
+    await user.type(await screen.findByLabelText("Your message to the agent"), "Wait");
+    await user.click(screen.getByRole("button", { name: "Send and interrupt" }));
+    await expectStatus("Nothing is running right now: the agent reads your message when the task next starts.");
+  });
+
+  it("counts characters against the server's limit, not UTF-16 units", async () => {
+    serve(() => detail("RUNNING"), 3);
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
+    const field = await screen.findByLabelText("Your message to the agent");
+    expect(await screen.findByText(/At most 3 characters/)).toBeInTheDocument();
+    await user.type(field, "😀😀😀"); // three characters, six UTF-16 units
+    expect(screen.getByRole("button", { name: "Send and interrupt" })).toBeEnabled();
+    await user.type(field, "x");
+    expect(screen.getByRole("button", { name: "Send and interrupt" })).toBeDisabled();
+    expect(screen.getByText("The message is longer than 3 characters. Shorten it and send it again.")).toBeInTheDocument();
+  });
+
+  it("keeps the dialog and the text after an error, and translates the limits and 503", async () => {
+    serve(() => detail("RUNNING"));
+    const answers = [
+      () => apiError(503, "runners_unavailable", "x"),
+      () => json({ error: "rate_limited", message: "x", code: "hourly_message_limit", limit: 30, retryAfterSec: 600 }, 429),
+      () => json({ error: "rate_limited", message: "x", code: "plan_message_limit", limit: 20, retryAfterSec: 0 }, 429),
+    ];
+    let n = 0;
+    server.use(http.post("/api/tasks/t1/interrupt", () => answers[n++]!()));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Interrupt" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.type(within(dialog).getByLabelText("Your message to the agent"), "Keep me");
+    const send = within(dialog).getByRole("button", { name: "Send and interrupt" });
+    await user.click(send);
+    expect(await within(dialog).findByText(/runners cannot be reached/)).toBeInTheDocument();
+    await user.click(send);
+    expect(await within(dialog).findByText("You reached the hourly limit of 30 messages. Try again in 10 min.")).toBeInTheDocument();
+    await user.click(send);
+    expect(await within(dialog).findByText("This task has reached its limit of 20 messages to the agent.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Your message to the agent")).toHaveValue("Keep me");
+  });
+
+  it("shows pause and resume failures in the header (409, 403)", async () => {
+    let paused = false;
+    serve(() => detail("RUNNING", { paused }));
+    let fail = true;
+    server.use(
+      http.post("/api/tasks/t1/pause", () => (fail ? apiError(409, "invalid_transition", "no") : (paused = true, json(detail("RUNNING", { paused }))))),
+      http.post("/api/tasks/t1/resume", () => apiError(403, "forbidden", "no")),
+    );
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    await expectStatus("Task paused: nothing new starts until you resume it.");
+    await user.click(await screen.findByRole("button", { name: "Resume" }));
+    expect(await screen.findByText("You do not have permission to do this.")).toBeInTheDocument();
   });
 });

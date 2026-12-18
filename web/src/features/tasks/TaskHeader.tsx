@@ -24,7 +24,7 @@ import {
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
 import { InterruptDialog } from "./InterruptDialog";
-import { canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
+import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
@@ -77,7 +77,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
         </div>
         {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
-        {canWork(d) && (
+        {(canWork(d) || canStop(d)) && (
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
@@ -116,7 +116,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
-      {decision && canWork(d) && (
+      {decision && (canWork(d) || canStop(d)) && (
         <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
       )}
     </header>

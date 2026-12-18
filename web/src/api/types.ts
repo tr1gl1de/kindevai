@@ -1558,6 +1558,8 @@ export interface TaskDetail {
   canManage: boolean;
   /** The caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384). */
   canWork?: boolean;
+  /** KIN-551: the viewer may pause and resume the task (managers and its creator, even when members' starts are off). */
+  canStop?: boolean;
   /** Why a member may not. */
   whyNot?: "member_starts_off" | "not_your_task";
   /** The login of whoever started the agent last, or created the task before any start. */

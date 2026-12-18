@@ -30,7 +30,8 @@ export default defineConfig({
     // KIN-284: measured 482 kB as written to disk, the lists of chunks to preload included (they were not counted before: the
     // same files were 495.8 kB then). react-dom is 228 kB of it, i18next 37, react-router 37, react-query 32.
     // KIN-359: 490.1 kB (+113 B, measured 490113 B): the one waiting count (useWaiting) with the Owner's failed connections, and "Show all N".
-    bundleBudget({ limit: 490_120, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-396: 490.14 kB (+13 B, measured 490126 B): the hybrid shell is the default, so its flag keeps the "classic" choice and the switch link.
+    bundleBudget({ limit: 490_140, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

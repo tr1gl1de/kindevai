@@ -165,6 +165,9 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	if t.Paused, err = s.Repo.TaskPaused(ctx, t.ID); err != nil {
 		return TaskDetail{}, err
 	}
+	if t.Pinned, err = s.Repo.TaskPinned(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
 	d := TaskDetail{Task: t, CanManage: p.Owner || role == RoleOwner || role == RoleProjectAdmin,
 		CanMergeWithoutCI: p.Owner}
 	if d.WhyNot, err = s.workRefusal(ctx, p, role, t); err != nil {

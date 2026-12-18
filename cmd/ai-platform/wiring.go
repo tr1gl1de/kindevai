@@ -297,7 +297,8 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		CLIs:      tel.CLIs,    // KIN-281: RunnerView.clis
 		Version:   version,     // KIN-231: runner agents are compared with this release
 	}
-	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}
+	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt,
+		newOrchestrator(inst.DB, svc, audit, logger)} // KIN-531
 }
 
 // runnerProjects gives the runners context the projects context's app API, translating its errors.

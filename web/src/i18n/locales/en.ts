@@ -1934,6 +1934,7 @@ export const en = {
   },
   overview: {
     waitingNone: "Nothing is waiting for you.",
+    waitingAll: "Show all {{count}}",
     waitingPartial: "Some of it could not be loaded: {{error}}",
     waitingApprovals: "Decisions: {{count}}",
     waitingBlockers: "Blockers: {{mine}} of {{total}}",

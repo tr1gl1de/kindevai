@@ -1,6 +1,6 @@
 import type { Alert, Approval, BlockerKind, GitHubApp, RiskLevel, YouTrackConnection } from "../../api/types";
 import { byUrgency } from "../inbox/order";
-import type { WaitingItem as InboxItem } from "../inbox/waiting";
+import { failedConnections, type WaitingItem as InboxItem } from "../inbox/waiting";
 
 /** One thing that waits for the user: a task, an alert or an integration. */
 export interface WaitingItem {
@@ -39,10 +39,8 @@ export function waitingItems(
   inbox: readonly InboxItem[],
   { youtrack, github }: { youtrack?: YouTrackConnection | null; github?: GitHubApp | null } = {},
 ): WaitingItem[] {
-  const broken = ([["YouTrack", youtrack], ["GitHub", github]] as const).flatMap(([name, c]): WaitingItem[] =>
-    c?.check.status === "failed"
-      ? [{ key: `integration-${name}`, title: name, what: "integration", since: c.check.checkedAt ?? undefined, href: "/integrations" }]
-      : [],
+  const broken = failedConnections({ youtrack, github }).map(
+    ({ name, since }): WaitingItem => ({ key: `integration-${name}`, title: name, what: "integration", since, href: "/integrations" }),
   );
   return [...broken, ...byUrgency(inbox).map(row)];
 }

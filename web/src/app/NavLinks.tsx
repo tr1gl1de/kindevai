@@ -51,4 +51,4 @@ export function NavItem({ page, current, onClick }: { page: NavPage; current: bo
 }
 
 /** The entries of "Waiting for you": a task that waits with several things counts once. */
-export const InboxCount = () => <NavCount count={useWaiting().items.length} />;
+export const InboxCount = () => <NavCount count={useWaiting().count} />;

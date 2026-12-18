@@ -18,8 +18,9 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useProjects } from "../projects/api";
 import { useAgentQueues } from "./api";
 import { readView, splitQueue, unplaced, VIEWS, type QueueView } from "./model";
-import { GroupWork, QueueItems, RunnerLoad, type QueueNames } from "./QueueItems";
+import { GroupWork, QueueItems, type QueueNames } from "./QueueItems";
 import { runnerName } from "./runnerName";
+import { RunnerSlots } from "./RunnerSlots";
 import "./queues.css";
 
 /**
@@ -111,7 +112,7 @@ function StartOrder({ q, waiting, names }: { q: AgentQueues; waiting: QueueItem[
   return (
     <>
       <Part title={t("queues.running")} count={q.running.length}>
-        {q.running.length > 0 ? <QueueItems items={q.running} names={names} /> : <p className="muted">{t("queues.runningEmpty")}</p>}
+        {q.running.length > 0 ? <QueueItems items={q.running} names={names} side /> : <p className="muted">{t("queues.runningEmpty")}</p>}
       </Part>
       <Part title={t("queues.waiting")} count={waiting.length} hint={waiting.length > 1 ? t("queues.waitingHint") : undefined}>
         {waiting.length > 0 ? <QueueItems items={waiting} names={names} /> : <p className="muted">{t("queues.waitingEmpty")}</p>}
@@ -141,7 +142,7 @@ function ByRunner({ q, waiting, names }: { q: AgentQueues; waiting: QueueItem[];
             title={<Name>{names.runner(r.id)}</Name>}
             actions={<Badge tone={AVAILABILITY_TONE[r.availability]}>{t(`queues.availability_${r.availability}`)}</Badge>}
           >
-            <p className="muted small"><RunnerLoad r={r} /></p>
+            <RunnerSlots r={r} name={names.runner(r.id)} />
             <GroupWork running={r.running} queued={r.queued} names={names} showRunner={false} />
           </Card>
         ))}

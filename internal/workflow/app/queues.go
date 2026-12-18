@@ -155,6 +155,11 @@ type QueueItem struct {
 	Issue     domain.IssueRef        // the task's card or YouTrack issue (zero: a manual task)
 	Priority  trackerdomain.Priority // the card's; "" without a card (queued as normal)
 	Pinned    bool                   // a person pinned the task to the head of the start order (KIN-538)
+	Paused    bool                   // a person paused the task (KIN-533): it keeps its place and gets nothing
+	// CanStop and CanWork (KIN-544) are what the caller may do with the task, as TaskDetail says: pause and resume it
+	// (the managers, and its creator); interrupt it (whoever may work with it).
+	CanStop   bool
+	CanWork   bool
 	StepKey   string
 	StepTitle string
 	Phase     string // domain.QueuePhase*
@@ -270,6 +275,47 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 		for i := range r.queued {
 			if it := &r.queued[i]; it.Status == QueueNext {
 				it.Status, it.RunnerID, it.Wait, it.WaitDetail = QueueWaiting, "", WaitPaused, "maintenance mode: no work starts"
+			}
+		}
+	}
+	pausedTasks, err := s.Repo.PausedTasks(ctx) // KIN-544: the queue page offers Resume for these
+	if err != nil {
+		return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
+	}
+	creators := map[string]string{}
+	for _, x := range st.Planning {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	for _, x := range st.Executions {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	for _, x := range append(slices.Clone(st.Ready), st.Held...) {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	starters := map[string]bool{} // per project: whether the caller may start agents; asked once, not per row
+	mayStart := func(projectID string) (bool, error) {
+		if v, ok := starters[projectID]; ok {
+			return v, nil
+		}
+		who, err := s.Access.Starter(ctx, projectID, p.UserID)
+		starters[projectID] = who.MayStart
+		return who.MayStart, err
+	}
+	for _, list := range [][]QueueItem{r.running, r.queued} {
+		for i := range list {
+			it := &list[i]
+			it.Paused = pausedTasks[it.TaskID]
+			role := visible[it.ProjectID]
+			creator := creators[it.TaskID]
+			it.CanStop = isManager(p, role) || (creator != "" && creator == p.UserID)
+			// As workRefusal: the managers work; a member works on the task they created while they may start agents.
+			it.CanWork = isManager(p, role)
+			if !it.CanWork && creator != "" && creator == p.UserID {
+				ok, err := mayStart(it.ProjectID)
+				if err != nil {
+					return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
+				}
+				it.CanWork = ok
 			}
 		}
 	}

@@ -154,6 +154,7 @@ export const CATALOG: Record<Theme, readonly (readonly [icon: IconName, en: stri
     ["runIcon", "Run", "Запустить", "start старт"],
     ["pauseIcon", "Pause", "Приостановить", "hold"],
     ["stopIcon", "Stop", "Остановить", "cancel"],
+    ["interruptIcon", "Interrupt", "Прервать", "hand message"],
     ["retryIcon", "Run again", "Запустить снова", "repeat повторить"],
     ["undoIcon", "Undo", "Отменить действие", "back вернуть"],
     ["submitIcon", "Send, hand over", "Отправить, передать", "enter submit ввод"],

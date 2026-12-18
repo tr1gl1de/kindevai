@@ -12,7 +12,7 @@ const MIN = 60_000;
 const since = new Date(Date.now() - 20 * MIN).toISOString();
 
 const queued = (q: Partial<QueueItem> & Pick<QueueItem, "id" | "taskTitle">): QueueItem => ({
-  kind: "step", taskId: q.id, projectId: "p1", status: "waiting", position: 0, eligibleRunners: [], since, elapsedMs: 0, eta: null, ...q,
+  kind: "step", canStop: false, canWork: false, taskId: q.id, projectId: "p1", status: "waiting", position: 0, eligibleRunners: [], since, elapsedMs: 0, eta: null, ...q,
 });
 const running = queued({
   id: "t1", taskTitle: "Add Apple Pay", status: "running", phase: "implement", stepTitle: "Apple Pay button", agent: "claude",

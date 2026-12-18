@@ -180,12 +180,27 @@ describe("queue controls", () => {
   });
 
   it("says a wait reason it has no words for as waiting, with the scheduler's detail", async () => {
-    serve(() => queues({}, { wait: [{ ...second, waitReason: "task_overlap" as never, waitDetail: "waits for KIN-12" }] }));
+    serve(() => queues({}, { wait: [{ ...second, waitReason: "future_reason" as never, waitDetail: "waits for KIN-12" }] }));
     await renderApp("/queues");
     const r = await row("Second in line");
     expect(r).toHaveTextContent("Waiting");
     expect(r).toHaveTextContent("waits for KIN-12");
     expect(r).not.toHaveTextContent("queues.wait_");
+  });
+});
+
+describe("wait reasons of the parallel scheduler", () => {
+  it("shows the overlap, the migration lane and the slot waits in words, with who blocks", async () => {
+    serve(() => queues({}, { wait: [
+      { ...first, status: "waiting", waitReason: "task_overlap", waitDetail: "waits for KIN-12" },
+      { ...second, waitReason: "migration_lane", waitDetail: "KIN-9 holds the migration lane" },
+      { ...item({ id: "t5", taskTitle: "Third in line", position: 3 }), waitReason: "task_slots" },
+    ] }));
+    await renderApp("/queues");
+    expect(await row("First in line")).toHaveTextContent("Waits for another task that changes the same code");
+    expect(await row("First in line")).toHaveTextContent("waits for KIN-12");
+    expect(await row("Second in line")).toHaveTextContent("Waits for another task with database migrations");
+    expect(await row("Third in line")).toHaveTextContent("Waits for a free machine slot");
   });
 });
 

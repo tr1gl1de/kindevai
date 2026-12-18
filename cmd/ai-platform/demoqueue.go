@@ -40,6 +40,7 @@ func wireDemoReadModels(demo *demoInfo, wf *workflowapp.Service, queues *workflo
 	dir := demoDirectory{next: queues.Queues.Runners, online: demo.OnlineRunners}
 	view := *wf
 	view.Now, view.Runners = now, dir
+	view.StartAllReady = true // the demo's READY tasks are played one by one, not planned in waves (KIN-536)
 	queues.Queues.Service, queues.Queues.Runners = &view, dir
 	blockers.Blockers.Now = now
 	if w, ok := blockers.Blockers.Work.(trackerwf.Blockers); ok {

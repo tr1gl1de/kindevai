@@ -34,6 +34,8 @@ const DefaultSchedulerInterval = time.Second
 func wireExecution(wf *workflowapp.Service, ch *runnersapp.Channel, gw *runnersgw.Handler, tel *runnersapp.Telemetry,
 	hub *runnersapp.Hub, logger *slog.Logger) {
 	wf.Runners = workflowRunners{tel: tel, hub: hub}
+	wf.Touches = &workflowapp.TouchCache{}
+	wf.SlotCeiling = tel.SlotCeiling                                                // KIN-536: the task slots of a project use the runners' ceiling
 	wf.Presence = workflowPresence{tel: tel, online: hub.Online, started: wf.Now()} // KIN-118
 	wf.Dispatcher = runnerDispatcher{ch: ch}
 	ch.Reconciler = workflowReconciler{wf: wf}

@@ -117,6 +117,9 @@ const (
 	WaitForDecision          QueueWait = "decision"               // the owner's answer to the agent's question (KIN-480)
 	WaitPlanningContext      QueueWait = "planning_context"       // the planner's issue context is being fetched
 	WaitPaused               QueueWait = "paused"                 // maintenance mode: nothing starts
+	WaitTaskOverlap          QueueWait = "task_overlap"           // a READY task touches what an earlier or running task touches (KIN-536)
+	WaitMigrationLane        QueueWait = "migration_lane"         // another task adds migrations: one at a time
+	WaitTaskSlots            QueueWait = "task_slots"             // every runner slot of the project is taken
 )
 
 // Queue item kinds and statuses.
@@ -391,15 +394,21 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 	type work struct {
 		QueuedExecution
 		kind string
+		hold *startHold // a READY task the scheduler leaves for later (KIN-536): queued, claims nothing
 	}
 	var works []work
 	for _, x := range st.Executions {
 		x.Execution = x.Execution.Clone()
-		works = append(works, work{x, QueueItemStep})
+		works = append(works, work{QueuedExecution: x, kind: QueueItemStep})
 	}
-	for _, x := range inStartOrder(st.Ready, func(x QueuedTask) StartEntry {
+	readyInOrder := inStartOrder(st.Ready, func(x QueuedTask) StartEntry {
 		return orderOf(x.Task, StartEntry{ID: x.Task.ID, Priority: x.Priority, Since: x.Task.CreatedAt})
-	}) {
+	})
+	holds, err := r.startHolds(ctx, readyInOrder, st.Executions) // KIN-536: the READY tasks the scheduler leaves for later
+	if err != nil {
+		return err
+	}
+	for _, x := range readyInOrder {
 		n := 0
 		e := domain.NewExecution("ready/"+x.Task.ID, x.Revision, func() string {
 			n++
@@ -407,11 +416,23 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 		}, r.now)
 		t := x.Task
 		t.State = domain.TaskRunning // StartExecution's transition
-		works = append(works, work{QueuedExecution{Execution: e, Task: t, Revision: x.Revision, Priority: x.Priority}, QueueItemTask})
+		w := work{QueuedExecution: QueuedExecution{Execution: e, Task: t, Revision: x.Revision, Priority: x.Priority}, kind: QueueItemTask}
+		if h, wait := holds[x.Task.ID]; wait {
+			w.hold = &h
+			w.Task = x.Task // not simulated as started
+		}
+		works = append(works, w)
 	}
 	for _, w := range inStartOrder(works, func(w work) StartEntry {
 		return orderOf(w.Task, StartEntry{ID: w.Execution.ID, Priority: w.Priority, Since: w.Execution.CreatedAt})
 	}) {
+		if w.hold != nil {
+			t := w.Task
+			r.queue(QueueItem{ID: t.ID, Kind: QueueItemTask, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
+				Issue: t.Issue(), Priority: w.Priority, Status: QueueWaiting, Wait: w.hold.Wait, WaitDetail: w.hold.Detail,
+				Since: t.CreatedAt})
+			continue
+		}
 		if err := r.execution(ctx, w.QueuedExecution, w.kind); err != nil {
 			return err
 		}
@@ -429,6 +450,46 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 		r.queued = append(r.queued, it)
 	}
 	return nil
+}
+
+// startHolds replays the scheduler's choice of READY tasks to start (waves.go): the ones it leaves, with why.
+func (r *replay) startHolds(ctx context.Context, ready []QueuedTask, running []QueuedExecution) (map[string]startHold, error) {
+	if r.s.StartAllReady {
+		return nil, nil
+	}
+	var items []startItem
+	for i, x := range ready {
+		if x.Task.Paused {
+			continue
+		}
+		rev := x.Revision
+		items = append(items, startItem{Task: x.Task, Wave: r.s.waveTask(ctx, x.Task, &rev, rankBase+i, i)})
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	inFlight := map[string][]startItem{}
+	for i, x := range running {
+		rev := x.Revision
+		inFlight[x.Task.ProjectID] = append(inFlight[x.Task.ProjectID], startItem{Task: x.Task,
+			Wave:             r.s.waveTask(ctx, x.Task, &rev, rankBase+len(ready)+i, 0),
+			BlockedForRunner: x.Task.State == domain.TaskBlocked && routedWait(x.Task.BlockReason)})
+	}
+	free := map[string]int{}
+	for _, it := range items {
+		p := it.Task.ProjectID
+		if _, ok := free[p]; ok {
+			continue
+		}
+		cands, err := r.candidates(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		free[p] = freeSlots(cands, r.held, r.s.slotCeiling(),
+			slices.ContainsFunc(inFlight[p], func(x startItem) bool { return x.BlockedForRunner }))
+	}
+	_, holds := decideStarts(items, inFlight, free)
+	return holds, nil
 }
 
 // planning replays schedulePlanningRun's routing (planner runs take no step slot).

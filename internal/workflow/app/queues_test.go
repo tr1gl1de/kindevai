@@ -98,11 +98,11 @@ func TestQueueOrderMatchesTheSchedulersClaims(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv()
 	sortableIDs(e) // the in-memory repository lists by id: ids sort as they are made, like created_at
-	for range 3 {
-		e.task(t, onlyStep())
+	for i := range 3 {
+		e.task(t, distinct(onlyStep(), i))
 	}
 	e.schedule(t) // no runner: the three executions start and wait for one
-	e.task(t, onlyStep())
+	e.task(t, distinct(onlyStep(), 9))
 	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 1})
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true, MaxParallel: 1})
 
@@ -212,8 +212,8 @@ func TestRunningWorkAndETA(t *testing.T) {
 func TestQueuedETAWaitsForTheWorkAhead(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv()
-	for range 3 {
-		e.task(t, onlyStep())
+	for i := range 3 {
+		e.task(t, distinct(onlyStep(), i))
 	}
 	e.schedule(t)
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true, MaxParallel: 1})
@@ -228,8 +228,8 @@ func TestQueuedETAWaitsForTheWorkAhead(t *testing.T) {
 	}
 
 	e2, _ := newRoutedEnv()
-	for range 3 {
-		e2.task(t, onlyStep())
+	for i := range 3 {
+		e2.task(t, distinct(onlyStep(), i))
 	}
 	e2.schedule(t)
 	e2.pool.set("p1", Candidate{ID: "r1", Tools: []string{"codex"}, DiskHeavyAllowed: true, MaxParallel: 1})
@@ -464,7 +464,7 @@ func TestMemberPositionsHaveNoGaps(t *testing.T) {
 	if _, err := e.svc.SubmitPlan(t.Context(), theirs.ID, onlyStep(), "planner"); err != nil {
 		t.Fatal(err)
 	}
-	e.task(t, onlyStep())
+	e.task(t, distinct(onlyStep(), 9))
 	q, _ := newQueues(e)
 	all := snapshot(t, q)
 	mine, err := q.Snapshot(t.Context(), member)

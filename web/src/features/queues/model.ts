@@ -6,6 +6,7 @@ export const WAIT_REASONS = [
   "no_compatible_runner", "runners_busy", "runner_offline", "runner_disabled", "pinned_runner_busy",
   "pinned_runner_offline", "pinned_runner_disabled", "runner_lost", "execution_limit", "no_agent", "cli_limit",
   "network", "approval", "ci", "decision", "planning_context", "paused",
+  "task_overlap", "migration_lane", "task_slots",
 ] as const satisfies readonly QueueWaitReason[];
 
 export const RUNNER_AVAILABILITY = ["online", "offline", "disabled", "pending", "revoked"] as const satisfies readonly QueueRunnerAvailability[];
@@ -36,7 +37,7 @@ export const shownPriority = (p: IssuePriority | undefined) => (p === undefined 
 export const coarse = (ms: number) => (ms < 60_000 ? ms : Math.round(ms / 60_000) * 60_000);
 
 /** Wait reasons whose detail from the scheduler adds something the reason does not say (a CLI, a date, an error). */
-const WITH_DETAIL: readonly QueueWaitReason[] = ["no_compatible_runner", "no_agent", "cli_limit", "network", "ci"];
+const WITH_DETAIL: readonly QueueWaitReason[] = ["no_compatible_runner", "no_agent", "cli_limit", "network", "ci", "task_overlap", "migration_lane"];
 const known = (r: string) => (WAIT_REASONS as readonly string[]).includes(r);
 /** A reason this UI has no words for yet (the scheduler learned a new one) shows the scheduler's own detail. */
 export const waitDetail = (it: QueueItem) =>

@@ -36,11 +36,11 @@ with `cd $ROOT` (it reads `.env` itself — never read or print `.env`). `TT` = 
    `git push -u origin feature/KIN-n-<slug>`; `gh pr create --base dev --title "KIN-n: …" --body-file $SCR/pr.md` with
    one label (feature/fix/improvement/security/maintenance), acceptance criterion → test, verification, deps,
    `Upgrade note:` if a manual step is needed.
-7. Wait for CI (see "CI wait"). Fix until every check except `visual` passes. Then `TT pause KIN-n` and report `READY` and stop — do not
+7. Before waiting for CI run `TT pause KIN-n` (waiting is not work; `TT resume` after each fix push). Fix until every check except `visual` passes. Then report `READY` (paused) and stop — do not
    merge yet; the orchestrator runs an independent review and resumes you.
 
 ## Phase 2 — after the orchestrator sends review findings
-8. `TT resume KIN-n` first (time stays unrecorded while paused; flush warns if you forget). Fix real findings with tests (explain any you reject in a PR comment), push, wait for CI again.
+8. `TT resume KIN-n` first (time stays unrecorded while paused; `start` also ends a pause, flush warns if you forget). Fix real findings with tests (explain any you reject in a PR comment), push, wait for CI again.
 9. Before merging: `git fetch origin && git merge origin/dev`; resolve keeping both sides; if your migration number is
    taken, rename to the next free one (numbers are 1..n without gaps). If dev moved: rerun checks, push, wait for CI.
    Then `gh pr merge <pr> --merge` as a single plain command, and confirm the dev CI run for your merge commit (or a

@@ -129,10 +129,6 @@ KINDEV_DATA_DIR=./data
 COMPOSE_PROJECT_NAME=kindevai-$(tr '[:upper:]' '[:lower:]' <<<"$id")
 EOF
 fi
-# KIN-550: open the first time segment here, so a skipped `task-time.sh start` cannot lose the early stages (the agent's
-# own `start research` then just continues it). Only for a task with no recorded time; best effort.
-tstore="$(git rev-parse --path-format=absolute --git-common-dir)/kindevai-time/$id.tsv"
-[ -s "$tstore" ] || "$(dirname "$0")/task-time.sh" start "$id" research >/dev/null 2>&1 || true
 echo "worktree: $root/$dir"
 echo "branch:   $branch"
 echo "next:     cd $dir && claude \"/task $id\""

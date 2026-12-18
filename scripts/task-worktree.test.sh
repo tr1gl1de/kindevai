@@ -234,10 +234,5 @@ pkill -9 -P "$holder" 2>/dev/null; kill -9 "$holder" 2>/dev/null; { wait "$holde
 new_task KIN-9592 killed
 check "killed holder leaves no stale lock" test -s "$(wt KIN-9592)/.worktree.env"
 
-# KIN-550: creating a task worktree opens its research time segment (no segment is lost when the agent skips `start`)
-setup tt550
-new_task KIN-9550 time
-check "worktree creation opens a research segment" grep -q '^research	[0-9]*	-	0$' "$repo/.git/kindevai-time/KIN-9550.tsv"
-
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

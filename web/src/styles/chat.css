@@ -58,7 +58,8 @@
   max-width: min(85%, var(--width-text));
   padding: var(--space-8) var(--space-16);
   border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); /* KIN-431: the message surface */
-  background: var(--surface);
+  /* A tint of the ink: it shows on the ground and on a surface (the workbench panel), in both themes. */
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
   border: 1px solid transparent;
   box-shadow: var(--chat-lift);
   white-space: pre-wrap;
@@ -137,6 +138,10 @@
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
 .message-user .message-actions {
   justify-content: flex-end;
+}
+/* Pills, as the composer's actions (owner, 18.12.2026). */
+.message-actions .button {
+  border-radius: var(--radius-full);
 }
 
 /* Folded activity (KIN-429, KIN-484): a row of what the agent did — one quiet line until opened, as in an IDE's agent

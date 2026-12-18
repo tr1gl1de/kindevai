@@ -4,6 +4,7 @@ import { ActivityFold, FoldedOutput } from "../ui/ActivityFold";
 import { AuthHero } from "../ui/AuthHero";
 import { Badge } from "../ui/Badge";
 import { Composer } from "../ui/Composer";
+import { helpIcon, stepsIcon, tasksIcon } from "../ui/icons";
 import { Button, IconButton } from "../ui/Button";
 import { ChartFrame } from "../ui/chart/ChartFrame";
 import { ColumnChart } from "../ui/chart/ColumnChart";
@@ -20,7 +21,7 @@ import { FormDialog } from "../ui/FormDialog";
 import { FormFooter } from "../ui/FormFooter";
 import { Menu } from "../ui/Menu";
 import { MessageActions } from "../ui/MessageActions";
-import { MessageList, type ChatMessage } from "../ui/MessageList";
+import { ChatWelcome, MessageList, type ChatMessage } from "../ui/MessageList";
 import { PageHeader } from "../ui/PageHeader";
 import { Popover } from "../ui/Popover";
 import { Tooltip } from "../ui/Tooltip";
@@ -135,6 +136,28 @@ function ChatDemo({ s }: { s: Strings }) {
   );
 }
 
+/** An empty chat (owner, 18.12.2026): the greeting with questions to start with; a card puts its words into the composer. */
+function WelcomeDemo({ s }: { s: Strings }) {
+  const [draft, setDraft] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  return (
+    <div className="gallery-chat">
+      <ChatWelcome title={s.chat.welcome} text={s.chat.welcomeText} suggestionsLabel={s.chat.suggestionsLabel}
+        suggestions={[
+          { id: "why", icon: helpIcon, title: s.chat.question, text: s.chat.question },
+          { id: "left", icon: tasksIcon, title: s.chat.followUp, text: s.chat.followUp },
+          { id: "longer", icon: stepsIcon, title: s.chat.another, text: s.chat.another },
+        ]}
+        onPick={(text) => {
+          setDraft(text);
+          box.current?.focus();
+        }} />
+      <Composer ref={box} label={s.chat.composer} placeholder={s.chat.placeholder} value={draft} onChange={setDraft}
+        attachments={{ onFiles: () => {} }} onSend={() => setDraft("")} />
+    </div>
+  );
+}
+
 /** Every organism of web/src/ui (KIN-340): a part of a screen with its own behaviour. Dialogs open on a press. */
 export function Organisms({ s }: { s: Strings }) {
   const [open, setOpen] = useState<"dialog" | "confirm" | "form" | null>(null);
@@ -159,6 +182,11 @@ export function Organisms({ s }: { s: Strings }) {
         <Part name="MessageList, Composer">
           <Specimen wide label={s.chat.live}>
             <ChatDemo s={s} />
+          </Specimen>
+        </Part>
+        <Part name="ChatWelcome, Composer">
+          <Specimen wide label={s.chat.welcomeState}>
+            <WelcomeDemo s={s} />
           </Specimen>
         </Part>
         <Part name="MessageList">

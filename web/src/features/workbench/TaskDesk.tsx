@@ -27,7 +27,6 @@ import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
-import { StepsSection } from "../tasks/StepsSection";
 import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
 import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
 import { decidable } from "../tasks/taskActivity";
@@ -37,6 +36,8 @@ import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-421: the task chat loads when its tab is first chosen.
+// KIN-564: the steps with attempts and logs load when the desk shows them (the bundle budget).
+const StepsSection = page(() => import("../tasks/StepsSection"), "StepsSection");
 const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
 
 /**
@@ -101,7 +102,13 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
     const search = next.toString();
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
-  const steps = <StepsSection d={d} isOwner={isOwner} />;
+  const steps = (
+    <ChunkErrorBoundary>
+      <Suspense fallback={<Skeleton variant="card" />}>
+        <StepsSection d={d} isOwner={isOwner} />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
   const summary = (
     <div className="stack">
       <TaskAutonomy taskId={task.id} state={task.state} />

@@ -115,10 +115,10 @@ type projectState struct {
 	// The run answers the messages of ONE author: its actions run under that author's principal and rights, and the
 	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text.
 	author    auth.Principal
-	ownerText string            // the author's messages the run answers (untrusted-for-intent checks read this)
-	keys      map[string]string // task id -> its issue key, for "the owner named it"
-	messageID string            // the newest message the run answers
-	prompt    string            // of the waiting run
+	ownerText string              // the author's messages the run answers (untrusted-for-intent checks read this)
+	keys      map[string][]string // task id -> the keys the UI shows for it (issue key, local-board key), for "the owner named it"
+	messageID string              // the newest message the run answers
+	prompt    string              // of the waiting run
 	session   SessionRef
 	again     bool // messages arrived while the run was active
 	failures  int  // runs in a row that ended without an answer
@@ -260,9 +260,9 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if err != nil {
 		return err
 	}
-	keys := map[string]string{}
+	keys := map[string][]string{}
 	for i := range tasks {
-		keys[tasks[i].ID] = tasks[i].Key
+		keys[tasks[i].ID] = []string{tasks[i].Key, tasks[i].LocalKey}
 		tasks[i].Title = redact.Text(tasks[i].Title)
 	}
 	last := group[len(group)-1]
@@ -458,14 +458,14 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 // task the owner's message names (its id or key), create_task only when the message asks for something new; every other
 // one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
 // bound what even a named or asked-for action can do in a burst.
-func (r *Runs) policy(projectID, ownerText string, keys map[string]string) Policy {
+func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Policy {
 	destructive, creates := 0, 0
 	return func(a domain.Action) (Verdict, string) {
 		switch a.Type {
 		case domain.ActionAnswer:
 			return VerdictRun, ""
 		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
-			if !mentions(ownerText, a.TaskID) && !mentions(ownerText, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
+			if !named(ownerText, a.TaskID, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
 				return VerdictHold, ""
 			}
 			destructive++
@@ -508,6 +508,19 @@ var wantsTask = regexp.MustCompile(`(?i)(creat|add|new|make|build|implement|writ
 
 // asksForTask is the cheap intent check: the owner's words speak of making something.
 func asksForTask(text string) bool { return wantsTask.MatchString(text) }
+
+// named reports whether the owner's text names the task by its id or any key the UI shows for it.
+func named(text, id string, keys []string) bool {
+	if mentions(text, id) {
+		return true
+	}
+	for _, k := range keys {
+		if mentions(text, k) {
+			return true
+		}
+	}
+	return false
+}
 
 // mentions reports whether text contains needle as a whole token (not inside a longer id or key).
 func mentions(text, needle string) bool {

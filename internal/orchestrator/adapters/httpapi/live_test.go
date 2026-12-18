@@ -94,7 +94,7 @@ func TestConfirmAndDismissRoutes(t *testing.T) {
 		Access: access{}, Tasks: noTasks{}, Now: time.Now, NewID: func() string { n++; return fmt.Sprint("id", n) }}
 	mux := http.NewServeMux()
 	(&httpapi.Handler{Service: svc}).Register(mux)
-	hold := func(domain.Action) (app.Verdict, string) { return app.VerdictHold, "" }
+	hold := func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" }
 	var recs []domain.ActionRecord
 	for range 2 {
 		rec, err := svc.SubmitWith(t.Context(), auth.Principal{UserID: "owner"}, "p1", "", []byte(`{"type":"create_task","title":"x"}`), hold)

@@ -1302,9 +1302,11 @@ conversation everywhere, with a live line showing the steps of the running turn.
   bound what is kept (messages 50..100000, days 1..3650; an out-of-range value falls back to the default and logs a warning). An action is kept while it is younger than the limit or while its message is still in the chat.
 
 **Limits.** The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
-redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. Running
-`create_task` without a card rests on a loose intent heuristic (the message sounds like asking for something new); tightening it
-is being tightened in KIN-556.
+redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
+runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";
+a question, a negated clause, "issue" or "file" does not count): one automatic create per request. An auto-created task's title
+and description come from your own words, taken by the server from your message, never from the model; if the model proposes
+a different title or body, or anything else, it is a card to tap (KIN-556, KIN-562). At most one task is created without a tap per message; fenced and quoted lines are not read as requests.
 
 User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
 

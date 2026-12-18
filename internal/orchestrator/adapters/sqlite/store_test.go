@@ -1,0 +1,98 @@
+package sqlite_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"testing"
+	"time"
+
+	auditdb "github.com/tr1gl1de/kindevai/internal/audit/adapters/sqlite"
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	auditdomain "github.com/tr1gl1de/kindevai/internal/audit/domain"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+)
+
+type allow struct{}
+
+func (allow) CanManage(context.Context, string, string) (bool, error) { return true, nil }
+
+type noTasks struct{}
+
+func (noTasks) ProjectOf(context.Context, string) (string, error) { return "", domain.ErrNotFound }
+
+// service builds a fresh Service (a "new session" of the process) on the same database.
+func service(d *sql.DB, prefix string) *app.Service {
+	n := 0
+	return &app.Service{
+		Repo:   sqlite.New(d),
+		Audit:  &auditapp.Service{Repo: auditdb.New(d), Now: time.Now},
+		Tx:     db.Transactor{DB: d},
+		Access: allow{}, Tasks: noTasks{},
+		Now:   time.Now,
+		NewID: func() string { n++; return fmt.Sprintf("%s%d", prefix, n) },
+	}
+}
+
+func TestChatAndActionsSurviveANewService(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')"); err != nil {
+		t.Fatal(err)
+	}
+	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	first := service(d, "a")
+	if _, err := first.PostMessage(ctx, p, "p1", "plan the release"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.PostMessage(ctx, p, "p2", "other project"); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := first.Submit(ctx, p, "p1", "", []byte(`{"type":"create_task","title":"Ship it"}`))
+	if err != nil || rec.Status != domain.StatusAccepted {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if rec, err = first.Submit(ctx, p, "p1", "", []byte(`{"type":"cancel_task","taskId":"x"}`)); err != nil || rec.Status != domain.StatusRejected {
+		t.Fatalf("%+v %v", rec, err)
+	}
+
+	second := service(d, "b") // a restarted process, another browser: the chat is the project's
+	msgs, _, err := second.Messages(ctx, p, "p1", 0, 10)
+	if err != nil || len(msgs) != 1 || msgs[0].Text != "plan the release" || msgs[0].AuthorID != "u1" {
+		t.Fatalf("messages %+v %v", msgs, err)
+	}
+	acts, _, err := second.Actions(ctx, p, "p1", 0, 1)
+	if err != nil || len(acts) != 1 || acts[0].Status != domain.StatusRejected {
+		t.Fatalf("actions %+v %v", acts, err)
+	}
+	if _, err := second.PostMessage(ctx, p, "p1", "again"); err != nil {
+		t.Fatal(err)
+	}
+	var sessions int
+	if err := d.QueryRowContext(ctx, "SELECT count(*) FROM orchestrator_sessions WHERE project_id = 'p1'").Scan(&sessions); err != nil || sessions != 1 {
+		t.Fatalf("sessions %d %v", sessions, err)
+	}
+
+	events, err := auditdb.New(d).Query(ctx, auditdomain.Filter{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	for _, e := range events {
+		if string(e.Kind) == app.KindActionAccepted || string(e.Kind) == app.KindActionRejected {
+			n++
+			if e.Details["payload_hash"] == "" || e.ProjectID != "p1" || e.Actor.ID != "u1" {
+				t.Fatalf("event %+v", e)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("audit entries %d", n)
+	}
+}

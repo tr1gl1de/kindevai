@@ -243,12 +243,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
 	tel.SlotCeiling = *slotCeiling // KIN-537
-	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
+	projectModules, projectsSvc := newProjects(inst, identity, audit, hub, tel, logger)
+	modules := append(identity.Modules, projectModules...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
 	wirePasswordGuard(integ, identity, inst) // KIN-388
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
+	orchHTTP, orchSvc := newOrchestrator(inst.DB, projectsSvc, audit, logger) // KIN-531 project chat
+	modules = append(modules, orchHTTP)
+	apv.Workflow.Chat = orchestratorFinishPoster{orchSvc}                         // KIN-541 finish summaries into the project chat
 	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
 	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
 	integ.Service.Trackers = integrationTrackers{trk.Service}                     // KIN-248: the intake follows the project's tracker

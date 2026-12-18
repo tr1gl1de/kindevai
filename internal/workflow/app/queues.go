@@ -152,6 +152,7 @@ type QueueItem struct {
 	Issue     domain.IssueRef        // the task's card or YouTrack issue (zero: a manual task)
 	Priority  trackerdomain.Priority // the card's; "" without a card (queued as normal)
 	Pinned    bool                   // a person pinned the task to the head of the start order (KIN-538)
+	Paused    bool                   // a person paused the task (KIN-533): it keeps its place and gets nothing
 	StepKey   string
 	StepTitle string
 	Phase     string // domain.QueuePhase*
@@ -268,6 +269,15 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 			if it := &r.queued[i]; it.Status == QueueNext {
 				it.Status, it.RunnerID, it.Wait, it.WaitDetail = QueueWaiting, "", WaitPaused, "maintenance mode: no work starts"
 			}
+		}
+	}
+	pausedTasks, err := s.Repo.PausedTasks(ctx) // KIN-544: the queue page offers Resume for these
+	if err != nil {
+		return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
+	}
+	for _, list := range [][]QueueItem{r.running, r.queued} {
+		for i := range list {
+			list[i].Paused = pausedTasks[list[i].TaskID]
 		}
 	}
 	r.estimate(samples)

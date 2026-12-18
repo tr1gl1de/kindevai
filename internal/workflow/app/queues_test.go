@@ -517,3 +517,22 @@ type limitsOnly struct {
 func (l limitsOnly) DiscussionLimits(context.Context) (domain.DiscussionLimits, error) {
 	return l.lim, nil
 }
+
+// KIN-544: a task a person paused (KIN-533) is marked in the read model, so the queue page offers Resume and not Pause.
+func TestQueueMarksPausedTasks(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.task(t, onlyStep())
+	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}})
+	if snap := snapshot(t, q); len(snap.Queue) != 1 || snap.Queue[0].Paused {
+		t.Fatalf("before the pause %+v", snap.Queue)
+	}
+	taskID := snapshot(t, q).Queue[0].TaskID
+	if _, err := e.repo.SetTaskPaused(t.Context(), taskID, true, "u1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if snap := snapshot(t, q); len(snap.Queue) != 1 || !snap.Queue[0].Paused {
+		t.Fatalf("after the pause %+v", snap.Queue)
+	}
+}

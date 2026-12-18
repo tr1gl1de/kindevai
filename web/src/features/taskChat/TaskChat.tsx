@@ -28,12 +28,12 @@ import "./taskChat.css";
  * failed one can be sent again, a waiting or running one stopped, the last question edited and sent anew. Attachments
  * are off. Every text of the agent is untrusted: ui/Markdown keeps it safe.
  */
-export function TaskChat({ taskId, canManage }: { taskId: string; canManage: boolean }) {
+export function TaskChat({ taskId, canManage, screen = false }: { taskId: string; canManage: boolean; screen?: boolean }) {
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
   return (
-    <section className="task-chat" aria-label={t("taskChat.title")}>
+    <section className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
         <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} />
       ) : q.isError ? (

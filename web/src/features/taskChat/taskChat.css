@@ -13,3 +13,10 @@
 .wb-main .task-chat {
   block-size: var(--wb-main-block);
 }
+/* KIN-428: the chat as a screen of its own (phone, Mini App): the view less the header, the tab bar, the back link and the
+   title above it. The composer lifts over the keyboard by its own margin (ui/Composer), the list gives up the room. The
+   safe areas are Telegram's in the Mini App (--safe-bottom carries them). */
+.task-chat-screen {
+  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-32) - 7rem);
+  min-block-size: 18rem;
+}

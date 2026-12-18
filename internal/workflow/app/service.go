@@ -282,6 +282,11 @@ type Service struct {
 	MockReviewLoop bool
 	// StartAllReady starts every READY task in a pass, without wave planning (KIN-536); only the demo seed's fixtures.
 	StartAllReady bool
+	// SlotCeiling is the platform's highest parallel-step limit of a runner (KIN-537); an unlimited runner counts as
+	// this many slots. 0: DefaultSlotCeiling.
+	SlotCeiling int
+	// Touches caches what plan revisions touch for the start decision (KIN-536); nil: read on every pass.
+	Touches *TouchCache
 	// DemoPlanner answers "Plan with AI" (StartPlanning) with the mock planner's happy path, which the in-process demo
 	// runner plays to the merge; set only in demo mode (KIN-184), where no AI planner can run.
 	DemoPlanner bool

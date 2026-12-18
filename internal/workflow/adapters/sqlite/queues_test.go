@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,11 +39,15 @@ type queueDirectory []app.QueueRunner
 
 func (d queueDirectory) QueueRunners(context.Context) ([]app.QueueRunner, error) { return d, nil }
 
+var planSeq atomic.Int64
+
+// wideplan has its own directory, so the tasks made from it do not overlap (KIN-536).
 func wideplan(n int) domain.Plan {
 	p := domain.Plan{Risk: domain.RiskL1, MaxParallel: n, Summary: "s"}
+	dir := fmt.Sprintf("d%d/", planSeq.Add(1))
 	for i := range n {
 		p.Steps = append(p.Steps, domain.PlanStep{Key: fmt.Sprintf("s%d", i), Title: "Step", Repository: "api",
-			Scope: []string{"src/"}})
+			Scope: []string{dir}})
 	}
 	return p
 }
@@ -148,9 +153,9 @@ func TestQueueSnapshotLeavesTheDatabaseUnchanged(t *testing.T) {
 	if after := dump(t, d); after != before {
 		t.Fatal("the snapshot changed the database")
 	}
-	// 2 claimed, 4 waiting for the busy runner, then the READY task's 2 steps.
-	if len(snap.Running) != 2 || len(snap.Queue) != 6 || snap.Queue[0].Wait != app.WaitRunnersBusy ||
-		snap.Queue[5].Kind != app.QueueItemTask {
+	// 2 claimed, 4 waiting for the busy runner, then the READY task: one item that waits for a slot (KIN-536).
+	if len(snap.Running) != 2 || len(snap.Queue) != 5 || snap.Queue[0].Wait != app.WaitRunnersBusy ||
+		snap.Queue[4].Kind != app.QueueItemTask || snap.Queue[4].Wait != app.WaitTaskSlots {
 		t.Fatalf("running %d, queue %+v", len(snap.Running), snap.Queue)
 	}
 }
@@ -246,7 +251,7 @@ func TestQueueSnapshotBudget(t *testing.T) { // not parallel: dbtest.CPUTime mea
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(snap.Running)+len(snap.Queue) != 205 {
+		if len(snap.Running)+len(snap.Queue) != 201 { // the READY task waits as one item for a slot (KIN-536)
 			t.Fatalf("items %d + %d", len(snap.Running), len(snap.Queue))
 		}
 	})

@@ -156,6 +156,9 @@ func startCPTuned(t *testing.T, dataDir, addr string, sources checkoutSources, c
 	channel.PollInterval = 20 * time.Millisecond
 	attachRunnerChannel(gateway, channel)
 	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger)
+	if apv.Workflow.StartAllReady || apv.Workflow.Touches == nil { // KIN-536: production plans starts in waves
+		t.Fatalf("production wiring: StartAllReady=%v, Touches=%v", apv.Workflow.StartAllReady, apv.Workflow.Touches)
+	}
 	if sources != nil {
 		attachCheckoutSource(channel, sources, runnerReads(inst))
 	}

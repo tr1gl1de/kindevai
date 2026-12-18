@@ -90,6 +90,15 @@ func onlyStepAt(dir string, caps ...string) domain.Plan {
 	return p
 }
 
+// distinct gives every step of the plan a directory of its own, so tasks made from it do not overlap (KIN-536).
+func distinct(p domain.Plan, n int) domain.Plan {
+	p.Steps = slices.Clone(p.Steps)
+	for i := range p.Steps {
+		p.Steps[i].Scope = []string{fmt.Sprintf("t%d/", n)}
+	}
+	return p
+}
+
 func (e schedEnv) task(t *testing.T, p domain.Plan) domain.Task {
 	t.Helper()
 	ctx := t.Context()
@@ -464,11 +473,12 @@ func TestScheduleRespectsTheRunnersParallelStepLimit(t *testing.T) {
 	if got.State != domain.TaskRunning { // a step runs: the task is not blocked
 		t.Fatalf("task %s", got.State)
 	}
-	// At the limit (held by another task): the next task waits READY for a free slot (KIN-536), it does not start.
+	// Alone and at the limit (held by another task): the task is BLOCKED(runner) with the limit as the reason.
 	other := e.task(t, onlyStepAt("a", "git"))
 	e.schedule(t)
-	if got, err := e.repo.Task(t.Context(), other.ID); err != nil || got.State != domain.TaskReady {
-		t.Fatalf("other task %+v %v", got.State, err)
+	if got, _ := e.state(t, other.ID); got.State != domain.TaskBlocked || got.BlockReason != domain.WaitRunner ||
+		got.Reason.Detail != domain.DetailRunnersAtLimit {
+		t.Fatalf("other task %s %+v", got.State, got.Reason)
 	}
 }
 
@@ -934,5 +944,123 @@ func TestSchedulePausedTaskDoesNotBlockTheWave(t *testing.T) {
 	e.schedule(t)
 	if got, _ := e.state(t, b.ID); got.State != domain.TaskRunning {
 		t.Fatalf("task behind a paused one: %s", got.State)
+	}
+}
+
+// finish ends the only step of a task's execution.
+func (e schedEnv) finish(t *testing.T, taskID string) {
+	t.Helper()
+	_, ex := e.state(t, taskID)
+	st := ex.Steps[0]
+	if err := e.svc.StartStep(t.Context(), st.ID, st.RunnerID, st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(t.Context(), st.ID, st.RunnerID, st.Fence); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e schedEnv) ready(t *testing.T, id string) bool {
+	t.Helper()
+	got, err := e.repo.Task(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got.State == domain.TaskReady
+}
+
+// KIN-536 review: a big task waiting for running work is not starved by smaller tasks that overlap it; it starts as
+// soon as the running one is done, and they follow it.
+func TestScheduleBigTaskIsNotStarvedBySmallOnes(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"), gitRunner("r3"))
+	running := e.task(t, onlyStepAt("a", "git"))
+	e.schedule(t)
+	big := e.task(t, onlyStepAt(".", "git")) // the whole repository
+	small := e.task(t, onlyStepAt("b", "git"))
+	e.schedule(t)
+	if !e.ready(t, big.ID) || !e.ready(t, small.ID) {
+		t.Fatal("the big task and the small one behind it must wait for the running task")
+	}
+	e.finish(t, running.ID)
+	e.schedule(t)
+	if e.ready(t, big.ID) || !e.ready(t, small.ID) {
+		t.Fatalf("big started: %v, small waits: %v", !e.ready(t, big.ID), e.ready(t, small.ID))
+	}
+	e.finish(t, big.ID)
+	e.schedule(t)
+	if e.ready(t, small.ID) {
+		t.Fatal("the small task never started")
+	}
+}
+
+// KIN-536 review: the queue says why a READY task waits and which task it waits for, and the scheduler agrees.
+func TestQueueExplainsWhyAReadyTaskWaits(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"), gitRunner("r3"))
+	first := e.task(t, onlyStepAt("a", "git"))
+	overlap := e.task(t, onlyStepAt("a", "git"))
+	pa, pb := onlyStepAt("m1", "git"), onlyStepAt("m2", "git")
+	pa.Migrations, pb.Migrations = []string{"1"}, []string{"2"}
+	mig1 := e.task(t, pa)
+	mig2 := e.task(t, pb)
+	e.schedule(t)
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 3})
+	waits := map[string]QueueItem{}
+	for _, it := range snapshot(t, q).Queue {
+		waits[it.TaskID] = it
+	}
+	if w := waits[overlap.ID]; w.Wait != WaitTaskOverlap || w.WaitDetail != first.ID || w.Kind != QueueItemTask {
+		t.Fatalf("overlap %+v", w)
+	}
+	if w := waits[mig2.ID]; w.Wait != WaitMigrationLane || w.WaitDetail != mig1.ID {
+		t.Fatalf("migration lane %+v", w)
+	}
+	if !e.ready(t, overlap.ID) || !e.ready(t, mig2.ID) {
+		t.Fatal("the scheduler started what the queue says waits")
+	}
+}
+
+// KIN-536 review: at the runners' limit one task still starts so its BLOCKED(runner) alert fires; the next waits
+// for a slot and the queue says so.
+func TestTasksAtTheSlotLimitWaitAfterTheAlertTask(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", Candidate{ID: "r1", Tools: []string{"git"}, DiskHeavyAllowed: true, MaxParallel: 1})
+	e.task(t, onlyStepAt("a", "git"))
+	e.schedule(t) // takes the only slot
+	alert := e.task(t, onlyStepAt("b", "git"))
+	waiting := e.task(t, onlyStepAt("c", "git"))
+	e.schedule(t)
+	if got, _ := e.state(t, alert.ID); got.State != domain.TaskBlocked || got.BlockReason != domain.WaitRunner {
+		t.Fatalf("alert task %s", got.State)
+	}
+	if !e.ready(t, waiting.ID) {
+		t.Fatal("the next task starts while the runner alert is already out")
+	}
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 1})
+	for _, it := range snapshot(t, q).Queue {
+		if it.TaskID == waiting.ID && it.Wait != WaitTaskSlots {
+			t.Fatalf("waiting task %+v", it)
+		}
+	}
+}
+
+// KIN-536 review: a failing revision read does not stop the pass; the task is planned as touching everything, and a
+// touch cache serves the next pass without reading again.
+func TestTouchCacheServesLaterPasses(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.svc.Touches = &TouchCache{}
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"))
+	a, b := e.task(t, onlyStepAt("a", "git")), e.task(t, onlyStepAt("b", "git"))
+	e.schedule(t)
+	if _, ok := e.svc.Touches.get(a.ID + "/1"); !ok {
+		t.Fatal("the touches of the first pass were not cached")
+	}
+	if e.ready(t, a.ID) || e.ready(t, b.ID) {
+		t.Fatal("disjoint tasks must both start")
 	}
 }

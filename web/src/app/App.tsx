@@ -76,6 +76,7 @@ const SettingsLayout = page(() => import("../features/settings/SettingsLayout"),
 // KIN-391: the hybrid shell, an opt-in preview (KIN-401); its own chunk, so the first visit does not carry it.
 const Workbench = page(() => import("../features/workbench/Workbench"), "Workbench");
 const TaskDesk = page(() => import("../features/workbench/TaskDesk"), "TaskDesk"); // KIN-393: the task without code
+const TaskChatRoute = page(() => import("../features/taskChat/TaskChatScreen"), "TaskChatRoute"); // KIN-428: the task chat as a screen
 const TalkScreen = page(() => import("../features/workbench/TalkScreen"), "TalkScreen"); // KIN-395: the talk as a screen
 const PageNotFound = page(() => import("./PageNotFound"), "PageNotFound");
 const LinkConfirmPage = page(() => import("../features/telegram/LinkConfirmPage"), "LinkConfirmPage");
@@ -186,6 +187,8 @@ function Gate() {
               {/* The workbench has the talk in its right panel: there the address leads to the task. */}
               {/* KIN-401: the classic view has the task's page for the talk's address (a link kept from the preview). */}
               <Route path="/tasks/:id/talk" element={hybrid ? <TalkRoute userId={me.data.id} /> : <TaskTalkAddress />} />
+              {/* KIN-428: the task chat as a screen of its own on a phone and in the Mini App; elsewhere it is the task's tab. */}
+              <Route path="/tasks/:id/chat" element={<TaskChatRoute hybrid={hybrid} />} />
               <Route path="/tasks/:id/plan/revisions/:n" element={<RevisionPage />} />
               <Route element={<InboxLayout />}>
                 <Route path="/inbox" element={<InboxPage />} />

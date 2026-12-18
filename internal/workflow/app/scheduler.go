@@ -289,10 +289,11 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, r := range startEntries(ready) {
-		if paused[r.ID] {
-			continue
-		}
+	startable, err := s.startableNow(ctx, startEntries(ready), paused)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, r := range startable {
 		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
 			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))

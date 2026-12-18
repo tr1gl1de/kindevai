@@ -82,6 +82,14 @@ func onlyStep(caps ...string) domain.Plan {
 		{Key: "only", Title: "Only", Repository: "api", Capabilities: caps, Scope: []string{"src/"}}}}
 }
 
+// onlyStepAt is onlyStep scoped to dir, so tasks with different dirs do not overlap (KIN-536: overlapping tasks run
+// in sequence).
+func onlyStepAt(dir string, caps ...string) domain.Plan {
+	p := onlyStep(caps...)
+	p.Steps[0].Scope = []string{dir + "/"}
+	return p
+}
+
 func (e schedEnv) task(t *testing.T, p domain.Plan) domain.Task {
 	t.Helper()
 	ctx := t.Context()
@@ -405,9 +413,9 @@ func TestScheduleCountsStepsHeldByOtherExecutions(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv()
 	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"), gitRunner("r3"))
-	first := e.task(t, onlyStep("git"))
+	first := e.task(t, onlyStepAt("a", "git"))
 	e.schedule(t) // r1 now holds a step
-	second, third := e.task(t, onlyStep("git")), e.task(t, onlyStep("git"))
+	second, third := e.task(t, onlyStepAt("b", "git")), e.task(t, onlyStepAt("c", "git"))
 	e.schedule(t) // both in the same pass
 	var got []string
 	for _, id := range []string{first.ID, second.ID, third.ID} {
@@ -430,7 +438,7 @@ func TestSchedulePrefersTheLeastLoadedEligibleRunner(t *testing.T) {
 	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"), gitRunner("r3"),
 		Candidate{ID: "r0", Tools: []string{"git"}, DiskHeavyAllowed: false})
 	e.disp.take()
-	task := e.task(t, onlyStep("git"))
+	task := e.task(t, onlyStepAt("a", "git"))
 	e.schedule(t)
 	if _, ex := e.state(t, task.ID); ex.Steps[0].RunnerID != "r2" {
 		t.Fatalf("picked %q", ex.Steps[0].RunnerID)
@@ -456,12 +464,11 @@ func TestScheduleRespectsTheRunnersParallelStepLimit(t *testing.T) {
 	if got.State != domain.TaskRunning { // a step runs: the task is not blocked
 		t.Fatalf("task %s", got.State)
 	}
-	// Alone and at the limit (held by another task): the task is BLOCKED(runner) with the limit as the reason.
-	other := e.task(t, onlyStep("git"))
+	// At the limit (held by another task): the next task waits READY for a free slot (KIN-536), it does not start.
+	other := e.task(t, onlyStepAt("a", "git"))
 	e.schedule(t)
-	if got, _ := e.state(t, other.ID); got.State != domain.TaskBlocked || got.BlockReason != domain.WaitRunner ||
-		got.Reason.Detail != domain.DetailRunnersAtLimit {
-		t.Fatalf("other task %s %+v", got.State, got.Reason)
+	if got, err := e.repo.Task(t.Context(), other.ID); err != nil || got.State != domain.TaskReady {
+		t.Fatalf("other task %+v %v", got.State, err)
 	}
 }
 
@@ -481,7 +488,7 @@ func TestSchedulePrefersARunnerWithoutRecentFailures(t *testing.T) {
 		t.Fatalf("failures since %v, want %v", e.repo.since, want)
 	}
 	e.pool.set("p1", gitRunner("r1"))
-	alone := e.task(t, onlyStep("git"))
+	alone := e.task(t, onlyStepAt("a", "git"))
 	e.schedule(t)
 	if _, ex := e.state(t, alone.ID); ex.Steps[0].RunnerID != "r1" {
 		t.Fatalf("alone: picked %q", ex.Steps[0].RunnerID)
@@ -851,11 +858,81 @@ func TestAFailedOfflineReleaseDoesNotStopScheduling(t *testing.T) {
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
 	e.schedule(t) // r1 now holds a step: the next pass asks for presence
 	pres.err = errors.New("telemetry unavailable")
-	second := e.task(t, onlyStep())
+	second := e.task(t, onlyStepAt("a"))
 	if err := e.svc.Schedule(t.Context()); err == nil || !strings.Contains(err.Error(), "telemetry unavailable") {
 		t.Fatalf("schedule = %v", err)
 	}
 	if _, ex := e.state(t, second.ID); ex.Steps[0].RunnerID != "r1" {
 		t.Fatalf("the pass stopped: %+v (first %s)", ex.Steps[0], first.ID)
+	}
+}
+
+// KIN-536: tasks that do not overlap start in the same pass on free runner slots; each gets its own execution.
+func TestScheduleStartsDisjointTasksTogether(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"))
+	a, b := e.task(t, onlyStepAt("a", "git")), e.task(t, onlyStepAt("b", "git"))
+	e.schedule(t)
+	for _, id := range []string{a.ID, b.ID} {
+		if got, ex := e.state(t, id); got.State != domain.TaskRunning || ex.Steps[0].State != domain.StepClaimed {
+			t.Fatalf("task %s: %s step %s", id, got.State, ex.Steps[0].State)
+		}
+	}
+}
+
+// KIN-536: overlapping tasks run in sequence: the later one waits READY (not failed) until the earlier one is done,
+// then starts on a later pass.
+func TestScheduleRunsOverlappingTasksInSequence(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"))
+	a, b := e.task(t, onlyStepAt("a", "git")), e.task(t, onlyStepAt("a", "git"))
+	e.schedule(t)
+	if got, err := e.repo.Task(t.Context(), b.ID); err != nil || got.State != domain.TaskReady {
+		t.Fatalf("overlapping task %v %v", got.State, err)
+	}
+	_, ex := e.state(t, a.ID)
+	st := ex.Steps[0]
+	if err := e.svc.StartStep(t.Context(), st.ID, "r1", st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(t.Context(), st.ID, "r1", st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	if got, _ := e.state(t, b.ID); got.State != domain.TaskRunning {
+		t.Fatalf("after the first finished: %s", got.State)
+	}
+}
+
+// KIN-536: two tasks that add migrations never run together, even in different directories.
+func TestScheduleSerialisesMigrationTasks(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.pool.set("p1", gitRunner("r1"), gitRunner("r2"))
+	pa, pb := onlyStepAt("a", "git"), onlyStepAt("b", "git")
+	pa.Migrations, pb.Migrations = []string{"0001"}, []string{"0002"}
+	e.task(t, pa)
+	b := e.task(t, pb)
+	e.schedule(t)
+	if got, err := e.repo.Task(t.Context(), b.ID); err != nil || got.State != domain.TaskReady {
+		t.Fatalf("second migration task %v %v", got.State, err)
+	}
+}
+
+// KIN-536: a paused task is skipped and does not hold a place in the wave.
+func TestSchedulePausedTaskDoesNotBlockTheWave(t *testing.T) {
+	t.Parallel()
+	e, _ := newPauseEnv()
+	e.pool.set("p1", gitRunner("r1"))
+	paused := e.task(t, onlyStepAt("a", "git"))
+	if _, err := e.svc.PauseTaskAs(t.Context(), owner, paused.ID); err != nil {
+		t.Fatal(err)
+	}
+	b := e.task(t, onlyStepAt("a", "git"))
+	e.schedule(t)
+	if got, _ := e.state(t, b.ID); got.State != domain.TaskRunning {
+		t.Fatalf("task behind a paused one: %s", got.State)
 	}
 }

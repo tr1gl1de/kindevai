@@ -52,7 +52,7 @@ func oldRunner(id string) Candidate {
 // askChat asks a question on a new task and returns the task and its turn.
 func (e chatEnv) askChat(t *testing.T, text string) (domain.Task, domain.ChatTurn) {
 	t.Helper()
-	task := e.task(t, onlyStep())
+	task := e.task(t, onlyStepAt(strings.NewReplacer(" ", "_", "?", "").Replace(text))) // own dir: tasks may run side by side
 	got, err := e.svc.AskTaskChat(t.Context(), chatMember, task.ID, text, "")
 	if err != nil {
 		t.Fatal(err)

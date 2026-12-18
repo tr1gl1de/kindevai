@@ -2,9 +2,11 @@ package github
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 )
@@ -83,7 +85,7 @@ type ghRef struct {
 
 // MergePullRequest merges pull request number into base with a merge commit, only while its head is sha (GitHub
 // checks it), and returns the merge commit. base is the base the caller has just read: main/master are refused
-// before anything is sent (and by the transport guard). 409 is domain.ErrHeadMoved, 405 domain.ErrNotMergeable.
+// before anything is sent (and by the transport guard). 409 is domain.ErrHeadMoved, 405 a *domain.MergeRefusal (an ErrNotMergeable with its reason; "Base branch was modified" is retried 3 times).
 func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int, sha, base string) (string, error) {
 	ctx, err := AllowMerge(ctx, base)
 	if err != nil {
@@ -93,17 +95,39 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 		SHA    string `json:"sha"`
 		Merged bool   `json:"merged"`
 	}
-	code, err := c.call(ctx, http.MethodPut, repoPath(owner, name)+"/pulls/"+strconv.Itoa(number)+"/merge", tok.Reveal(),
-		map[string]any{"sha": sha, "merge_method": "merge"}, &out, http.StatusOK)
-	switch {
-	case code == http.StatusConflict:
-		return "", domain.ErrHeadMoved
-	case code == http.StatusMethodNotAllowed || code == http.StatusUnprocessableEntity:
-		return "", domain.ErrNotMergeable
-	case err != nil:
-		return "", err
-	case !out.Merged:
-		return "", domain.ErrNotMergeable
+	path := repoPath(owner, name) + "/pulls/" + strconv.Itoa(number) + "/merge"
+	for attempt := 1; ; attempt++ {
+		out.SHA, out.Merged = "", false
+		code, err := c.call(ctx, http.MethodPut, path, tok.Reveal(),
+			map[string]any{"sha": sha, "merge_method": "merge"}, &out, http.StatusOK)
+		switch {
+		case code == http.StatusConflict:
+			return "", domain.ErrHeadMoved
+		case code == http.StatusMethodNotAllowed:
+			ref := &domain.MergeRefusal{Reason: domain.MergeRefusedUnknown}
+			var mf *messagedFailure
+			if errors.As(err, &mf) {
+				ref.Message, ref.Reason = mf.message, domain.ClassifyMergeRefusal(mf.message)
+			}
+			if ref.Reason == domain.MergeRefusedBaseModified && attempt < mergeAttempts {
+				if c.sleep(ctx, mergeRetryBase<<(attempt-1)) == nil {
+					continue
+				}
+			}
+			return "", ref
+		case code == http.StatusUnprocessableEntity:
+			return "", domain.ErrNotMergeable
+		case err != nil:
+			return "", err
+		case !out.Merged:
+			return "", domain.ErrNotMergeable
+		}
+		return out.SHA, nil
 	}
-	return out.SHA, nil
 }
+
+const (
+	// mergeAttempts bounds the tries of a merge GitHub refuses with "Base branch was modified" (the base moved a moment ago).
+	mergeAttempts  = 3
+	mergeRetryBase = 2 * time.Second
+)

@@ -392,9 +392,17 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			wait = min(time.Duration(s)*time.Second, maxRateWait)
 		}
 		return code, wait, &failure{"unavailable", status}
+	case code == http.StatusMethodNotAllowed: // a refused merge: its text says why (KIN-364)
+		return code, -1, &messagedFailure{&failure{"unexpected_status", status}, domain.BoundMergeMessage(msg.Message)}
 	default:
 		return code, -1, &failure{"unexpected_status", status}
 	}
+}
+
+// messagedFailure is a failure that keeps GitHub's bounded message for a caller that classifies it.
+type messagedFailure struct {
+	*failure
+	message string
 }
 
 // missingPermission tells GitHub's answers for a permission the App (or the token) lacks.

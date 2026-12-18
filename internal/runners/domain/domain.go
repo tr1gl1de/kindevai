@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -261,24 +262,49 @@ func (r *Runner) SetMaxParallelSteps(n int) error {
 	if r.Status == StatusRevoked {
 		return ErrInvalidTransition
 	}
-	if n < 0 || n > MaxParallelSteps {
+	if n < 0 || n > ParallelCeiling() {
 		return &ValidationError{Field: "maxParallelSteps", Code: "out_of_range"}
 	}
 	r.MaxParallelSteps = n
 	return nil
 }
 
-// EffectiveMaxParallelSteps is the parallel-step limit the scheduler applies (KIN-116): the lower of the Owner's
-// value and the runner's declared flag, where 0 on either side sets no limit from that side. An empty Owner value
-// uses the flag; the Owner can only lower the flag the runner's operator set, never lift it.
-func EffectiveMaxParallelSteps(owner, flag int) int {
-	switch {
-	case owner <= 0:
-		return max(flag, 0)
-	case flag <= 0:
-		return owner
+// DefaultParallelSteps is how many workflow steps a runner gets at once when neither the Owner nor the runner's
+// --max-parallel-steps sets a limit (KIN-537).
+const DefaultParallelSteps = 6
+
+// parallelCeiling is the highest limit the Owner can set and the scheduler ever applies; configured once at start.
+var parallelCeiling atomic.Int32
+
+func init() { parallelCeiling.Store(DefaultParallelSteps) }
+
+// ParallelCeiling is the platform's ceiling for a runner's parallel steps (default DefaultParallelSteps).
+func ParallelCeiling() int { return int(parallelCeiling.Load()) }
+
+// SetParallelCeiling configures the ceiling (1..MaxParallelSteps); call it at start, before serving.
+func SetParallelCeiling(n int) error {
+	if n < 1 || n > MaxParallelSteps {
+		return &ValidationError{Field: "parallelCeiling", Code: "out_of_range"}
 	}
-	return min(owner, flag)
+	parallelCeiling.Store(int32(n))
+	return nil
+}
+
+// EffectiveMaxParallelSteps is the parallel-step limit the scheduler applies (KIN-116): the lower of the Owner's
+// value and the runner's declared flag; 0 on either side sets no limit from that side. With neither set the default
+// (DefaultParallelSteps) applies, and the result never exceeds the ceiling (KIN-537). The Owner can only lower the
+// flag the runner's operator set, never lift it.
+func EffectiveMaxParallelSteps(owner, flag int) int {
+	n := DefaultParallelSteps
+	switch {
+	case owner <= 0 && flag > 0:
+		n = flag
+	case owner > 0 && flag <= 0:
+		n = owner
+	case owner > 0:
+		n = min(owner, flag)
+	}
+	return min(n, ParallelCeiling())
 }
 
 // Disable blocks an approved runner until it is enabled again.

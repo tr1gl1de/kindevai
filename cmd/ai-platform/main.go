@@ -25,6 +25,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/web"
@@ -124,10 +125,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
+	slotCeiling := fset.Int("runner-slot-ceiling", envInt("KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps),
+		"ceiling of parallel workflow steps per runner (KIN-537): the Owner's per-runner limit and the scheduler never "+
+			"exceed it; 1..64, default 6")
 	demoPace := fset.Duration("demo-pace", defaultDemoPace,
 		"demo mode only (KIN-169): the pause of each phase the in-process demo runner plays")
 	if err := fset.Parse(args); err != nil {
 		return err
+	}
+	if err := runnersdomain.SetParallelCeiling(*slotCeiling); err != nil {
+		return fmt.Errorf("--runner-slot-ceiling %d: must be 1..%d", *slotCeiling, runnersdomain.MaxParallelSteps)
 	}
 	if *demoPace < 0 || *demoPace > maxDemoPace {
 		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
@@ -474,6 +481,14 @@ func defaultDataDir() string {
 func envOr(name, def string) string {
 	if v := os.Getenv(name); v != "" {
 		return v
+	}
+	return def
+}
+
+// envInt returns the environment variable as an integer, or def when it is unset or not a number.
+func envInt(name string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
+		return n
 	}
 	return def
 }

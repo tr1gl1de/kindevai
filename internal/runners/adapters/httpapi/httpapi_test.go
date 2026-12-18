@@ -234,7 +234,7 @@ func TestEnrollmentFlowOverHTTP(t *testing.T) {
 	if w := e.do(t, "owner", "POST", "/api/runners/"+res.RunnerID+"/approve", ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusConflict {
 		t.Fatalf("approve twice = %d %s", w.Code, w.Body)
 	}
-	// KIN-116: the Owner sets (1..64) or clears (null) the runner's parallel-step limit.
+	// KIN-116: the Owner sets (1..ceiling 6) or clears (null) the runner's parallel-step limit.
 	limit := "/api/runners/" + res.RunnerID + "/max-parallel-steps"
 	w = e.do(t, "owner", "PUT", limit, map[string]any{"maxParallelSteps": 2})
 	if v := decode[RunnerView](t, w); w.Code != http.StatusOK || v.MaxParallelSteps == nil || *v.MaxParallelSteps != 2 {
@@ -243,7 +243,7 @@ func TestEnrollmentFlowOverHTTP(t *testing.T) {
 	if v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+res.RunnerID, nil)); v.MaxParallelSteps == nil || *v.MaxParallelSteps != 2 {
 		t.Fatalf("stored limit = %+v", v.MaxParallelSteps)
 	}
-	for _, bad := range []any{0, 65, -1, "2"} {
+	for _, bad := range []any{0, 7, 65, -1, "2"} {
 		if w := e.do(t, "owner", "PUT", limit, map[string]any{"maxParallelSteps": bad}); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest {
 			t.Errorf("limit %v = %d %s", bad, w.Code, w.Body)
 		}

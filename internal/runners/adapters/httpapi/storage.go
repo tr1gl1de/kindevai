@@ -86,6 +86,7 @@ func (h *Handler) withPresence(v RunnerView, p map[string]app.Presence) RunnerVi
 		flag = v.Capabilities.MaxParallelSteps
 	}
 	v.EffectiveMaxParallelSteps = domain.EffectiveMaxParallelSteps(owner, flag)
+	v.ParallelStepsCeiling = domain.ParallelCeiling()
 	return v
 }
 

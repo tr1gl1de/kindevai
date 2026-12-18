@@ -220,12 +220,12 @@ func isValidation(err error, field, code string) bool {
 func TestTheOwnerSetsARunnersParallelStepLimit(t *testing.T) {
 	t.Parallel()
 	r := pendingRunner(t)
-	for _, n := range []int{1, MaxParallelSteps, 0} {
+	for _, n := range []int{1, ParallelCeiling(), 0} {
 		if err := r.SetMaxParallelSteps(n); err != nil || r.MaxParallelSteps != n {
 			t.Fatalf("set %d: %v %+v", n, err, r.MaxParallelSteps)
 		}
 	}
-	for _, n := range []int{-1, MaxParallelSteps + 1} {
+	for _, n := range []int{-1, ParallelCeiling() + 1, MaxParallelSteps} {
 		var ve *ValidationError
 		if err := r.SetMaxParallelSteps(n); !errors.As(err, &ve) || ve.Field != "maxParallelSteps" {
 			t.Fatalf("set %d: %v", n, err)
@@ -244,10 +244,26 @@ func TestTheOwnerSetsARunnersParallelStepLimit(t *testing.T) {
 func TestTheEffectiveParallelStepLimitIsTheLowerOfUIAndFlag(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ ui, flag, want int }{
-		{0, 0, 0}, {0, 3, 3}, {2, 0, 2}, {1, 4, 1}, {3, 2, 2}, {5, 5, 5},
+		{0, 0, DefaultParallelSteps}, {0, 3, 3}, {0, 64, 6}, {64, 0, 6}, {10, 64, 6}, {2, 0, 2}, {1, 4, 1}, {3, 2, 2}, {5, 5, 5},
 	} {
 		if got := EffectiveMaxParallelSteps(c.ui, c.flag); got != c.want {
 			t.Errorf("ui %d flag %d: %d, want %d", c.ui, c.flag, got, c.want)
 		}
+	}
+}
+
+// KIN-537: the default is 6 slots, and the configured ceiling is 1..64.
+func TestParallelCeilingDefaultsToSixAndRejectsOutOfRange(t *testing.T) {
+	t.Parallel()
+	if DefaultParallelSteps != 6 || ParallelCeiling() != 6 {
+		t.Fatalf("default %d ceiling %d, want 6", DefaultParallelSteps, ParallelCeiling())
+	}
+	for _, n := range []int{0, -1, MaxParallelSteps + 1} {
+		if err := SetParallelCeiling(n); err == nil {
+			t.Errorf("ceiling %d accepted", n)
+		}
+	}
+	if ParallelCeiling() != 6 {
+		t.Fatal("a rejected ceiling changed the value")
 	}
 }

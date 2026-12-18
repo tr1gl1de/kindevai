@@ -13,7 +13,7 @@ import { Slider } from "../../ui/Slider";
 import { useSaveQueue } from "../../ui/useSaveQueue";
 import { useAgentQueues } from "../queues/api";
 import { useRunnerAction } from "./api";
-import { PARALLEL_PRESETS, PARALLEL_RANGE } from "./parallel";
+import { PARALLEL_PRESETS, parallelRange } from "./parallel";
 import "./runners.css";
 
 /**
@@ -27,11 +27,12 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
   const notify = useNotify();
   const action = useRunnerAction(runner.id);
   const queues = useAgentQueues();
+  const range = parallelRange(runner.parallelStepsCeiling);
   const owner = runner.maxParallelSteps ?? null;
   const flag = runner.capabilities?.maxParallelSteps;
   const effective = runner.effectiveMaxParallelSteps ?? 0;
   // Not set: the slider starts at what applies now (the flag, or the top when nothing limits the machine).
-  const shownFor = (o: number | null) => o ?? (effective > 0 ? Math.min(effective, PARALLEL_RANGE.max) : PARALLEL_RANGE.max);
+  const shownFor = (o: number | null) => o ?? (effective > 0 ? Math.min(effective, range.max) : range.max);
   const [value, setValue] = useState(() => shownFor(owner));
   const [error, setError] = useState<string>();
   // A move not let go yet: an answer or a refresh does not move the slider under the Owner's finger.
@@ -61,7 +62,7 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
       await action.mutateAsync({ kind: "maxParallel", maxParallelSteps: want.n });
       notify(t(want.n === null ? "runners.parallelCleared" : "runners.parallelSaved"));
     } catch (err) {
-      setError(isApiError(err, "validation") ? t("runners.parallelRange", { min: PARALLEL_RANGE.min, max: PARALLEL_RANGE.max }) : errorMessage(t, err));
+      setError(isApiError(err, "validation") ? t("runners.parallelRange", { min: range.min, max: range.max }) : errorMessage(t, err));
       // Back to what is saved, unless the Owner already chose again; the Slider then takes it as committed.
       if (!wanted.current) setValue(shownFor(runner.maxParallelSteps ?? null));
     }
@@ -97,13 +98,13 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
         <Slider
           label={t("runners.parallelLabel")}
           unit={(n) => t("ui.units.steps", { count: n })}
-          min={PARALLEL_RANGE.min}
-          max={PARALLEL_RANGE.max}
-          step={PARALLEL_RANGE.step}
+          min={range.min}
+          max={range.max}
+          step={range.step}
           value={value}
           valueText={steps}
           hint={owner === null ? t("runners.parallelNotSet") : undefined}
-          presets={PARALLEL_PRESETS.map((n) => ({ value: n, label: String(n) }))}
+          presets={PARALLEL_PRESETS.filter((n) => n <= range.max).map((n) => ({ value: n, label: String(n) }))}
           error={error}
           pending={action.isPending}
           disabled={runner.status === "revoked"}

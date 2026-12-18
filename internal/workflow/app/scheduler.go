@@ -470,6 +470,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err := s.decisionsCarried(ctx, st, &a, answers, c.ID, l.Fence); err != nil { // KIN-480
 				return err
 			}
+			resumeInterrupted(st, &a, c.ID) // KIN-532
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -489,6 +490,18 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		}
 		return s.blockIfStuck(ctx, &e, &t, why)
 	})
+}
+
+// resumeInterrupted gives the first claim after an interrupt (KIN-532), on the runner that holds the interrupted attempt's
+// session and branch and with the same CLI, the session to resume; the person's message is a note in the prompt
+// (stepAssignment). A reviewer or publisher resumes nothing, and an answer to a decision request comes first.
+func resumeInterrupted(st *domain.Step, a *Assignment, runnerID string) {
+	if a.Resume != "" || a.Role == domain.StepRoleReviewer || a.Role == domain.StepRolePublisher {
+		return
+	}
+	if session, holder, agent, ok := st.InterruptedSession(); ok && holder == runnerID && agent == a.Agent {
+		a.Resume = session
+	}
 }
 
 // runnerLoad returns the candidates with their recent failures (KIN-76) and the steps each runner holds (KIN-65).

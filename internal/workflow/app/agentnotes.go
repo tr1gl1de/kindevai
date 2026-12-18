@@ -79,66 +79,71 @@ func (s *Service) PostAgentNoteKeyed(ctx context.Context, p auth.Principal, task
 		if err != nil {
 			return err
 		}
-		if err := s.mayWork(ctx, p, t); err != nil {
-			return err
-		}
-		lim, err := s.Discussion.DiscussionLimits(ctx)
-		if err != nil {
-			return err
-		}
-		now := s.now()
-		if requestKey != "" {
-			before, err := s.AgentNotes.AgentNoteByRequestKey(ctx, t.ID, p.UserID, requestKey)
-			switch {
-			case errors.Is(err, domain.ErrNotFound):
-			case err != nil:
-				return err
-			case requestkey.Live(before.CreatedAt, now):
-				out, replayed = before, true
-				return nil
-			default:
-				if err := s.AgentNotes.ForgetAgentNoteRequestKey(ctx, before.ID); err != nil {
-					return err
-				}
-			}
-		}
-		n, err := domain.NewAgentNote(s.NewID(), t, p.UserID, text, lim, now)
-		n.RequestKey = requestKey
-		var le *domain.LimitError
-		if errors.As(err, &le) {
-			refused = le
-			return s.limitHit(ctx, p, t, le)
-		}
-		if err != nil {
-			return err
-		}
-		// One hourly budget with the plan chat and the task chat; at most MaxAgentNotes a task, which an agent can still
-		// be given.
-		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		had, err := s.AgentNotes.AgentNotes(ctx, t.ID, MaxAgentNotes)
-		if err != nil {
-			return err
-		}
-		perTask := lim
-		perTask.MaxMessagesPerPlan = MaxAgentNotes
-		if err := perTask.Check(false, len(had), recent, now); errors.As(err, &le) {
-			refused = le
-			return s.limitHit(ctx, p, t, le)
-		}
-		if err := s.AgentNotes.CreateAgentNote(ctx, n); err != nil {
-			return err
-		}
-		out = n
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAgentNoteSent, ProjectID: t.ProjectID,
-			Subject: "task:" + t.ID, Details: map[string]string{"note": n.ID}})
+		out, replayed, refused, err = s.storeAgentNote(ctx, p, t, text, requestKey)
+		return err
 	})
 	if err == nil && refused != nil {
 		return domain.AgentNote{}, false, refused
 	}
 	return out, replayed, err
+}
+
+// storeAgentNote stores the note in the caller's transaction (see PostAgentNoteKeyed): who may work on the task, the
+// chat's length and hourly limits, the draft's request key, the audit entry. A refusal by a limit comes back as
+// refused (the limit hit is recorded, so the caller commits and then reports it); every other refusal as err.
+func (s *Service) storeAgentNote(ctx context.Context, p auth.Principal, t domain.Task, text, requestKey string) (
+	out domain.AgentNote, replayed bool, refused, err error) {
+	if err := s.mayWork(ctx, p, t); err != nil {
+		return out, false, nil, err
+	}
+	lim, err := s.Discussion.DiscussionLimits(ctx)
+	if err != nil {
+		return out, false, nil, err
+	}
+	now := s.now()
+	if requestKey != "" {
+		before, err := s.AgentNotes.AgentNoteByRequestKey(ctx, t.ID, p.UserID, requestKey)
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+		case err != nil:
+			return out, false, nil, err
+		case requestkey.Live(before.CreatedAt, now):
+			return before, true, nil, nil
+		default:
+			if err := s.AgentNotes.ForgetAgentNoteRequestKey(ctx, before.ID); err != nil {
+				return out, false, nil, err
+			}
+		}
+	}
+	n, err := domain.NewAgentNote(s.NewID(), t, p.UserID, text, lim, now)
+	n.RequestKey = requestKey
+	var le *domain.LimitError
+	if errors.As(err, &le) {
+		return out, false, le, s.limitHit(ctx, p, t, le)
+	}
+	if err != nil {
+		return out, false, nil, err
+	}
+	// One hourly budget with the plan chat and the task chat; at most MaxAgentNotes a task, which an agent can still
+	// be given.
+	recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
+	if err != nil {
+		return out, false, nil, err
+	}
+	had, err := s.AgentNotes.AgentNotes(ctx, t.ID, MaxAgentNotes)
+	if err != nil {
+		return out, false, nil, err
+	}
+	perTask := lim
+	perTask.MaxMessagesPerPlan = MaxAgentNotes
+	if err := perTask.Check(false, len(had), recent, now); errors.As(err, &le) {
+		return out, false, le, s.limitHit(ctx, p, t, le)
+	}
+	if err := s.AgentNotes.CreateAgentNote(ctx, n); err != nil {
+		return out, false, nil, err
+	}
+	return n, false, nil, s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindAgentNoteSent, ProjectID: t.ProjectID,
+		Subject: "task:" + t.ID, Details: map[string]string{"note": n.ID}})
 }
 
 // TaskAgentNotes returns the task's notes with who read them to anyone who sees the task (domain.ErrNotFound otherwise).

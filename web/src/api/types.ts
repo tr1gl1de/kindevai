@@ -1301,6 +1301,8 @@ export interface Task {
   blockReason?: WaitReason;
   /** A person paused the task (KIN-533): it keeps its state, the scheduler hands it nothing. Only the detail read sets it. */
   paused?: boolean;
+  /** A person pinned the task to the head of the start order (KIN-538). Only the detail read sets it. */
+  pinned?: boolean;
   reason?: string;
   planRevision: number;
   /** The repository chosen for the task: planning starts there (KIN-325). */
@@ -3184,6 +3186,8 @@ export interface QueueItem {
   issue?: IssueRef;
   /** The card's priority, which the start order follows; absent without a card (queued as normal). */
   priority?: IssuePriority;
+  /** Pinned to the head of the start order (KIN-538). */
+  pinned?: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;

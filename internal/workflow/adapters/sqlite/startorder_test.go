@@ -242,3 +242,50 @@ func TestPlanningRunsCarryTheCardPriority(t *testing.T) {
 		t.Fatalf("queue state %+v (%v)", st.Planning, err)
 	}
 }
+
+// KIN-538: a pin and a raise reach the queue read model (order and the Pinned flag per row), the scheduler's reads and
+// the planning runs, so a pinned task is first everywhere it waits. Raise compares across the ready and the execution
+// queues although the scheduler claims them in separate loops: that is intended, the read model replays the same.
+func TestPinAndRaiseOrderTheQueueAndPlanningRuns(t *testing.T) {
+	t.Parallel()
+	e := newOrderEnv(t)
+	for _, n := range []string{"a", "b", "c"} {
+		e.ready(t, n, "")
+	}
+	ctx := t.Context()
+	if _, err := e.repo.SetTaskPin(ctx, "task-c", true, t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.repo.SetTaskRaise(ctx, "task-b", t0.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s, err := e.q.Snapshot(ctx, auth.Principal{UserID: "u1", Owner: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, it := range s.Queue {
+		order = append(order, it.TaskTitle)
+		if it.Pinned != (it.TaskTitle == "c") {
+			t.Fatalf("row %s pinned=%v", it.TaskTitle, it.Pinned)
+		}
+	}
+	if !slices.Equal(order, []string{"c", "b", "a"}) {
+		t.Fatalf("queue order %v", order)
+	}
+	for i, id := range []string{"task-a", "task-c"} {
+		run := domain.PlanningRun{ID: fmt.Sprintf("run%d", i), TaskID: id, State: domain.PlanningQueued,
+			Kind: domain.PlanningKindPlan, CreatedAt: t0.Add(time.Duration(i) * time.Minute), UpdatedAt: t0}
+		if err := e.repo.CreatePlanningRun(ctx, &run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runs, err := e.repo.ActivePlanningRuns(ctx)
+	if err != nil || len(runs) != 2 || !runs[0].Pinned.IsZero() || runs[1].Pinned.IsZero() {
+		t.Fatalf("planning runs %+v (%v)", runs, err)
+	}
+	st, err := e.repo.QueueState(ctx)
+	if err != nil || len(st.Planning) != 2 || st.Planning[0].Task.Pinned || !st.Planning[1].Task.Pinned {
+		t.Fatalf("queue state planning %+v (%v)", st.Planning, err)
+	}
+}

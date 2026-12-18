@@ -75,6 +75,11 @@ type Repository interface {
 	SetTaskPaused(ctx context.Context, taskID string, paused bool, by string, at time.Time) (bool, error)
 	// TaskPaused reports the pause of one task; PausedTasks lists the ids of every paused one.
 	TaskPaused(ctx context.Context, taskID string) (bool, error)
+	// SetTaskPin pins the task at at (pinned) or unpins it, and reports whether that changed it (KIN-538); TaskPinned
+	// reads it. SetTaskRaise stores the arrival time the start order uses for the task instead of its own.
+	SetTaskPin(ctx context.Context, taskID string, pinned bool, at time.Time) (bool, error)
+	TaskPinned(ctx context.Context, taskID string) (bool, error)
+	SetTaskRaise(ctx context.Context, taskID string, since time.Time) error
 	PausedTasks(ctx context.Context) (map[string]bool, error)
 	TasksInState(ctx context.Context, s domain.TaskState) ([]string, error)
 	// ExecutionsHeldBy lists running executions with a step whose claim or unknown attempt is the runner's.

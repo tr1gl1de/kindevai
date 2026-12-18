@@ -10,8 +10,8 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
-// runningEnv has a task whose only step runs on r1 (CLI codex, native session sess-1); owner may work on it.
-func runningEnv(t *testing.T) (schedEnv, *memNotes, *memAudit, domain.Task, domain.Step) {
+// interruptEnv has a task whose only step runs on r1 (CLI codex, native session sess-1); owner may work on it.
+func interruptEnv(t *testing.T) (schedEnv, *memNotes, *memAudit, domain.Task, domain.Step) {
 	t.Helper()
 	e, notes := notesEnv()
 	audit := &memAudit{}
@@ -46,7 +46,7 @@ const interruptWords = "Stop: use the bills table, not invoices."
 // the same runner resuming the CLI session, and its prompt carries the message as untrusted fenced text.
 func TestInterruptStopsTheAttemptAndResumesItWithTheMessage(t *testing.T) {
 	t.Parallel()
-	e, notes, audit, task, st := runningEnv(t)
+	e, notes, audit, task, st := interruptEnv(t)
 	ctx := t.Context()
 	got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, "")
 	if err != nil || len(got.Steps) != 1 || got.Steps[0] != "only" || got.Note.Text != interruptWords {
@@ -90,7 +90,7 @@ func TestInterruptStopsTheAttemptAndResumesItWithTheMessage(t *testing.T) {
 // nothing is stored or sent.
 func TestInterruptIsRefusedForWhoMayNotWork(t *testing.T) {
 	t.Parallel()
-	e, notes, _, task, _ := runningEnv(t)
+	e, notes, _, task, _ := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, auth.Principal{UserID: "zoe"}, task.ID, "hi", ""); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("outsider: %v", err)
@@ -138,7 +138,7 @@ func TestInterruptOfANonRunningTaskIsRefused(t *testing.T) {
 // next attempt, nothing is sent to a runner.
 func TestInterruptInTheGapIsQueued(t *testing.T) {
 	t.Parallel()
-	e, notes, _, task, st := runningEnv(t)
+	e, notes, _, task, st := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "first", ""); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestInterruptInTheGapIsQueued(t *testing.T) {
 // KIN-532: no dispatcher is checked first: nothing is stored.
 func TestInterruptWithoutADispatcherStoresNothing(t *testing.T) {
 	t.Parallel()
-	e, notes, _, task, _ := runningEnv(t)
+	e, notes, _, task, _ := interruptEnv(t)
 	e.svc.Dispatcher = nil
 	if _, err := e.svc.InterruptTask(t.Context(), noteOwner, task.ID, "hi", ""); !errors.Is(err, ErrNoDispatcher) || len(notes.notes) != 0 {
 		t.Fatalf("%v, notes %d", err, len(notes.notes))
@@ -171,7 +171,7 @@ func TestInterruptWithoutADispatcherStoresNothing(t *testing.T) {
 // KIN-532: the message obeys the chat's rules: empty or too long is refused before anything is sent.
 func TestInterruptMessageIsChecked(t *testing.T) {
 	t.Parallel()
-	e, notes, _, task, _ := runningEnv(t)
+	e, notes, _, task, _ := interruptEnv(t)
 	var le *domain.LimitError
 	if _, err := e.svc.InterruptTask(t.Context(), noteOwner, task.ID, strings.Repeat("x", 101), ""); !errors.As(err, &le) {
 		t.Fatalf("too long: %v", err)
@@ -187,7 +187,7 @@ func TestInterruptMessageIsChecked(t *testing.T) {
 // KIN-532: a retried submission (same request key) stops nothing twice.
 func TestInterruptIsIdempotentByRequestKey(t *testing.T) {
 	t.Parallel()
-	e, notes, _, task, _ := runningEnv(t)
+	e, notes, _, task, _ := interruptEnv(t)
 	for i := range 2 {
 		got, err := e.svc.InterruptTask(t.Context(), noteOwner, task.ID, "once", "interrupt-key-1")
 		if err != nil || got.Replayed != (i == 1) {
@@ -203,7 +203,7 @@ func TestInterruptIsIdempotentByRequestKey(t *testing.T) {
 // retry budget — also when a plain note of the person waits unread.
 func TestForgedInterruptedReportIsAFailure(t *testing.T) {
 	t.Parallel()
-	e, _, _, task, st := runningEnv(t)
+	e, _, _, task, st := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.PostAgentNote(ctx, noteOwner, task.ID, "just a note"); err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func TestInterruptOfOneStepDoesNotCoverAnother(t *testing.T) {
 // step, starts on another runner without the session, and its prompt still carries the message.
 func TestInterruptedStepOfAReleasedRunnerStartsElsewhere(t *testing.T) {
 	t.Parallel()
-	e, _, _, task, st := runningEnv(t)
+	e, _, _, task, st := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ func TestInterruptedStepOfAReleasedRunnerStartsElsewhere(t *testing.T) {
 // attempt), the step is not stuck, and the message is read by the next attempt wherever it runs.
 func TestRunnerLostBeforeItReportsTheStop(t *testing.T) {
 	t.Parallel()
-	e, _, _, task, _ := runningEnv(t)
+	e, _, _, task, _ := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
 		t.Fatal(err)
@@ -339,7 +339,7 @@ func TestRunnerLostBeforeItReportsTheStop(t *testing.T) {
 // KIN-532: another CLI than the interrupted one (routing chose differently) starts a fresh session: the note is read all the same.
 func TestInterruptedStepOfAnotherCLIStartsFresh(t *testing.T) {
 	t.Parallel()
-	e, _, _, task, st := runningEnv(t)
+	e, _, _, task, st := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
 		t.Fatal(err)
@@ -398,7 +398,7 @@ func TestInterruptOfAClaimedStepReachesTheNextAttempt(t *testing.T) {
 // continues the CLI session with the message.
 func TestInterruptedStepOnAPausedTaskStaysHeld(t *testing.T) {
 	t.Parallel()
-	e, _, _, task, st := runningEnv(t)
+	e, _, _, task, st := interruptEnv(t)
 	ctx := t.Context()
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
 		t.Fatal(err)

@@ -292,7 +292,15 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 	for _, x := range append(slices.Clone(st.Ready), st.Held...) {
 		creators[x.Task.ID] = x.Task.CreatedBy
 	}
-	refusal := map[string]WorkRefusal{} // per project: asked once, not per row
+	starters := map[string]bool{} // per project: whether the caller may start agents; asked once, not per row
+	mayStart := func(projectID string) (bool, error) {
+		if v, ok := starters[projectID]; ok {
+			return v, nil
+		}
+		who, err := s.Access.Starter(ctx, projectID, p.UserID)
+		starters[projectID] = who.MayStart
+		return who.MayStart, err
+	}
 	for _, list := range [][]QueueItem{r.running, r.queued} {
 		for i := range list {
 			it := &list[i]
@@ -300,14 +308,15 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 			role := visible[it.ProjectID]
 			creator := creators[it.TaskID]
 			it.CanStop = isManager(p, role) || (creator != "" && creator == p.UserID)
-			why, ok := refusal[it.ProjectID+"/"+creator]
-			if !ok {
-				if why, err = s.workRefusal(ctx, p, role, domain.Task{ProjectID: it.ProjectID, CreatedBy: creator}); err != nil {
+			// As workRefusal: the managers work; a member works on the task they created while they may start agents.
+			it.CanWork = isManager(p, role)
+			if !it.CanWork && creator != "" && creator == p.UserID {
+				ok, err := mayStart(it.ProjectID)
+				if err != nil {
 					return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
 				}
-				refusal[it.ProjectID+"/"+creator] = why
+				it.CanWork = ok
 			}
-			it.CanWork = why == ""
 		}
 	}
 	r.estimate(samples)

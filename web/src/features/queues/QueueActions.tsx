@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { QueueItem } from "../../api/types";
 import { Button } from "../../ui/Button";
@@ -31,26 +31,49 @@ export function QueueActions({ it }: { it: QueueItem }) {
   const resume = useResumeTask(it.taskId);
   const [interrupting, setInterrupting] = useState(false);
   const [error, setError] = useState<string>();
+  const inFlight = useRef(false); // a second tap before the first answer must not send twice
   const can = rowActions(it, project);
-  if (!hasActions(can)) return null;
+  const dialog = interrupting && (
+    // Outside the hasActions check: a poll that changes the row must not unmount the dialog while the person types.
+    <Suspense fallback={null}>
+      <InterruptDialog
+        taskId={it.taskId}
+        onClose={() => {
+          setInterrupting(false);
+          void qc.invalidateQueries({ queryKey: QUEUES_KEY });
+        }}
+      />
+    </Suspense>
+  );
+  const bar = hasActions(can);
+  if (!bar && !interrupting) return null;
 
-  const busy = order.isPending || pause.isPending || resume.isPending;
+  const busy = order.isPending || pause.isPending || resume.isPending || interrupting;
   const settle = (done: string) => ({
     onSuccess: () => notify(done),
     onError: (e: unknown) => setError(errorMessage(t, e)),
-    onSettled: () => void qc.invalidateQueries({ queryKey: QUEUES_KEY }),
+    onSettled: () => {
+      inFlight.current = false;
+      void qc.invalidateQueries({ queryKey: QUEUES_KEY });
+    },
   });
   const reorder = (a: OrderAction) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(undefined);
     order.mutate(a, settle(a === "raise" ? t("queues.done_raise", { title: it.taskTitle }) : a === "pin" ? t("queues.done_pin", { title: it.taskTitle }) : t("queues.done_unpin", { title: it.taskTitle })));
   };
   const toggle = (on: boolean) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setError(undefined);
     (on ? pause : resume).mutate(undefined, settle(on ? t("queues.done_pause", { title: it.taskTitle }) : t("queues.done_resume", { title: it.taskTitle })));
   };
 
   return (
     <div className="queue-actions">
+      {bar && (
+      <>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG) */}
       <div role="group" aria-label={t("queues.actionsFor", { title: it.taskTitle })} className="queue-actions-bar">
         {can.raise && <Button size="sm" variant="ghost" icon={<Icon of={moveUpIcon} />} disabled={busy} onClick={() => reorder("raise")}>{t("queues.raise")}</Button>}
@@ -61,17 +84,9 @@ export function QueueActions({ it }: { it: QueueItem }) {
         {can.interrupt && <Button size="sm" variant="ghost" icon={<Icon of={interruptIcon} />} disabled={busy} onClick={() => setInterrupting(true)}>{t("queues.interrupt")}</Button>}
       </div>
       {error && <p role="alert" className="field-error small">{error}</p>}
-      {interrupting && (
-        <Suspense fallback={null}>
-          <InterruptDialog
-            taskId={it.taskId}
-            onClose={() => {
-              setInterrupting(false);
-              void qc.invalidateQueries({ queryKey: QUEUES_KEY });
-            }}
-          />
-        </Suspense>
+      </>
       )}
+      {dialog}
     </div>
   );
 }

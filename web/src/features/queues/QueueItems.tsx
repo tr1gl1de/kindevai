@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useId } from "react";
+import { lazy, Suspense, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem, RunnerQueue } from "../../api/types";
@@ -16,7 +16,8 @@ import { PriorityBadge } from "./PriorityBadge";
 import "./queues.css";
 
 // The row actions load with the first row that has any (they bring the order, pause and interrupt code with them).
-const QueueActions = lazy(() => import("./QueueActions").then((m) => ({ default: m.QueueActions })));
+const loadActions = () => import("./QueueActions").then((m) => ({ default: m.QueueActions }));
+const QueueActions = lazy(loadActions);
 
 /** A wait reason in words; a reason from a newer server than this page reads as a plain "Waiting", never as a key. */
 export const waitLabel = (t: TFunction, reason: string) => t(`queues.wait_${reason}`, { defaultValue: t("queues.wait_other") });
@@ -35,6 +36,10 @@ export function QueueItems({ items, names, showRunner = true, side = false }: {
   /** Work that runs at the same time sits side by side where there is room (KIN-544). */
   side?: boolean;
 }) {
+  // Fetch the actions as soon as there are rows, so they appear with the row and do not push the list down later.
+  useEffect(() => {
+    if (items.length > 0) void loadActions();
+  }, [items.length > 0]);
   return (
     <ul className={side && items.length > 1 ? "plain-list queue-items queue-side" : "plain-list queue-items"}>
       {items.map((it) => (

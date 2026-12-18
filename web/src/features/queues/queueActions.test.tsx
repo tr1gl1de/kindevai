@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -146,6 +147,26 @@ describe("queue controls", () => {
     expect(posts).toEqual([{ path: "t1/interrupt", body: { message: "Use OAuth" } }]);
   });
 
+  it("sends a double tap once, and keeps the interrupt dialog when a poll removes the row's actions", async () => {
+    let q = queues();
+    const posts = serve(() => q);
+    await renderApp("/queues");
+    await row("Second in line");
+    const user = userEvent.setup();
+    const pin = within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" });
+    await user.dblClick(pin);
+    await waitFor(() => expect(posts.length).toBeGreaterThan(0));
+    expect(posts).toEqual([{ path: "t4/pin", body: {} }]);
+    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
+    q = queues({}, { run: [{ ...running, canStop: false, canWork: false }] }); // the next poll: no action is left on the row
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); }); // the poll
+    await waitFor(() => expect(screen.getByRole("alertdialog", { hidden: true })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("region", { hidden: true, name: /^Running now/ })).not.toHaveTextContent("Interrupt"));
+    expect(dialog).toBeInTheDocument();
+    expect(dialog.isConnected).toBe(true);
+  });
+
   it("shows the server's refusal under the row", async () => {
     serve(() => queues());
     server.use(http.post("/api/tasks/t4/pin", () => apiError(403, "forbidden")));
@@ -222,10 +243,22 @@ describe("a runner's slots", () => {
     await expectAccessible(container);
   });
 
+  it("steps from the Owner's stored limit, not from what applies, and says when the machine caps lower", async () => {
+    const posts = serve(() => queues());
+    server.use(http.get("/api/runners", () => json([{ ...runner, maxParallelSteps: 5, effectiveMaxParallelSteps: 2, capabilities: { maxParallelSteps: 2 } }])));
+    await renderApp("/queues?view=runners");
+    const stepper = await screen.findByRole("group", { name: "Parallel slots of build-01" });
+    await waitFor(() => expect(within(stepper).getByRole("status", { name: "5 slots" })).toHaveTextContent("5"));
+    expect(stepper).toHaveTextContent("The machine itself allows only 2 steps at a time.");
+    await userEvent.setup().click(within(stepper).getByRole("button", { name: "One slot fewer" }));
+    expect(posts).toEqual([{ path: "r1/slots", body: { maxParallelSteps: 4 } }]); // 5 - 1, not 2 - 1
+  });
+
   it("stops at the platform ceiling, and gives a member no stepper", async () => {
     const q = queues();
     q.runners[0] = { ...q.runners[0]!, maxParallel: 6 };
     serve(() => q);
+    server.use(http.get("/api/runners", () => json([{ ...runner, maxParallelSteps: 6, effectiveMaxParallelSteps: 6 }])));
     await renderApp("/queues?view=runners");
     const stepper = await screen.findByRole("group", { name: "Parallel slots of build-01" });
     expect(within(stepper).getByRole("button", { name: "One slot more" })).toBeDisabled();

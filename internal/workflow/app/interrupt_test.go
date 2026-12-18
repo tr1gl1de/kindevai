@@ -393,3 +393,36 @@ func TestInterruptOfAClaimedStepReachesTheNextAttempt(t *testing.T) {
 		t.Fatalf("assignment %+v", a)
 	}
 }
+
+// KIN-532 + KIN-533: an interrupted step on a paused task stays held (the pause hands out nothing), and after the resume it
+// continues the CLI session with the message.
+func TestInterruptedStepOnAPausedTaskStaysHeld(t *testing.T) {
+	t.Parallel()
+	e, _, _, task, st := runningEnv(t)
+	ctx := t.Context()
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.disp.take()
+	if _, err := e.svc.PauseTaskAs(ctx, noteOwner, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.FailStepAt(ctx, st.ID, "r1", st.Fence, "cancelled: interrupted", e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	if a := e.disp.takeAssigned(); len(a) != 0 {
+		t.Fatalf("a paused task was handed work: %+v", a)
+	}
+	if _, ex := e.state(t, task.ID); ex.Steps[0].State != domain.StepReady {
+		t.Fatalf("step %s", ex.Steps[0].State)
+	}
+	if _, err := e.svc.ResumeTaskAs(ctx, noteOwner, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || a[0].Resume != "sess-1" || !strings.Contains(a[0].Prompt, interruptWords) {
+		t.Fatalf("assignment %+v", a)
+	}
+}

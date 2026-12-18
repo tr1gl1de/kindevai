@@ -139,7 +139,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
           <UserMenu me={me} themeChoice />
         </div>
       </header>
-      <nav id="main-nav" className="wb-rail" aria-label={t("nav.label")}>
+      <nav id="main-nav" className="wb-rail wb-float" aria-label={t("nav.label")}>
         <ul>
           {navSections(owner).flatMap((s) => s.pages).map((p) => (
             <li key={p}>
@@ -153,7 +153,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         </ul>
       </nav>
       {showLeft && (
-        <aside id="wb-left" className="wb-left" style={{ width: left }} aria-label={t("workbench.left")}>
+        <aside id="wb-left" className="wb-left wb-float" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
             {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- two toggle buttons named as a pair (APG button, aria-pressed); a fieldset would need a legend */}
@@ -174,7 +174,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
             onSize={setLeft} onClose={() => openLeft(false)} />
         </aside>
       )}
-      <div className="wb-centre">
+      <div className="wb-centre wb-float">
         <OpenTabs userId={me.id} />
         <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
@@ -189,7 +189,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         </main>
       </div>
       {showRight && (
-        <aside id="wb-right" className="wb-right" style={{ width: right }} aria-label={t("workbench.right")}>
+        <aside id="wb-right" className="wb-right wb-float" style={{ width: right }} aria-label={t("workbench.right")}>
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
           <div className="wb-panel-body">

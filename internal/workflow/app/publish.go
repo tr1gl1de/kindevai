@@ -208,6 +208,9 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 			entry.Kind = KindPullRequestOpened
 			if pr.Reused {
 				entry.Kind = KindPullRequestReused
+				// KIN-541: a redelivery after a rolled-back first attempt still tells the chat; its key dedupes.
+				s.postFinish(ctx, task, TaskEvent{Kind: EventPROpened, PullRequest: pr.Number,
+					Seq: "pr" + strconv.Itoa(pr.Number) + "-" + hashKey("", a.Repository)[:12]})
 			} else if nerr := s.notify(ctx, task, TaskEvent{Kind: EventPROpened, PullRequest: pr.Number,
 				Seq: "pr" + strconv.Itoa(pr.Number) + "-" + hashKey("", a.Repository)[:12]}); nerr != nil { // KIN-144
 				return nerr

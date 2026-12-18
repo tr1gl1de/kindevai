@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode"
 
 	orchhttp "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/httpapi"
 	orchdb "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
@@ -15,11 +17,13 @@ import (
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflowdomain "github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // newOrchestrator wires the project orchestrator core (KIN-531): the project chat, the allowlisted actions and their
 // audited decisions. Executors are not wired yet: an accepted action stays accepted until a later task runs it.
-func newOrchestrator(d *sql.DB, projects *projectsapp.Service, audit *auditModule, logger *slog.Logger) *orchhttp.Handler {
+func newOrchestrator(d *sql.DB, projects *projectsapp.Service, audit *auditModule, logger *slog.Logger) (*orchhttp.Handler, *orchapp.Service) {
 	svc := &orchapp.Service{
 		Repo:   orchdb.New(d),
 		Audit:  audit.Service,
@@ -29,7 +33,7 @@ func newOrchestrator(d *sql.DB, projects *projectsapp.Service, audit *auditModul
 		Now:    time.Now,
 		NewID:  rand.Text,
 	}
-	return &orchhttp.Handler{Service: svc, Logger: logger}
+	return &orchhttp.Handler{Service: svc, Logger: logger}, svc
 }
 
 // orchestratorAccess lets the Owner and the project's admin use the orchestrator (the projects context's CanManageAI).
@@ -52,4 +56,38 @@ func (t orchestratorTasks) ProjectOf(ctx context.Context, taskID string) (string
 		return "", fmt.Errorf("reading the task's project: %w", err)
 	}
 	return pid, nil
+}
+
+// orchestratorFinishPoster posts a task's finish summary into its project's chat (KIN-541 workflow.ChatPoster). It
+// writes on the transaction in ctx and is idempotent on task/<id>/<kind>/<seq>.
+type orchestratorFinishPoster struct{ svc *orchapp.Service }
+
+func (p orchestratorFinishPoster) PostFinish(ctx context.Context, t workflowdomain.Task, n workflowapp.FinishNote) error {
+	key := fmt.Sprintf("task/%s/%s/%s", t.ID, n.Kind, n.Seq)
+	return p.svc.PostSystem(ctx, t.ProjectID, key, finishText(t, n))
+}
+
+// finishText is plain text: the agent's summary is untrusted, so control characters go and the length is bounded.
+func finishText(t workflowdomain.Task, n workflowapp.FinishNote) string {
+	clean := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) && r != '\n' {
+				return ' '
+			}
+			return r
+		}, s)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s: %s", clean(t.Title), n.Kind)
+	if n.PullRequest > 0 {
+		fmt.Fprintf(&b, " (PR #%d)", n.PullRequest)
+	}
+	if s := strings.TrimSpace(clean(n.Summary)); s != "" {
+		r := []rune(s)
+		if len(r) > workflowdomain.MaxSummary {
+			r = r[:workflowdomain.MaxSummary]
+		}
+		b.WriteString("\n" + string(r))
+	}
+	return b.String()
 }

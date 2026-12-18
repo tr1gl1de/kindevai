@@ -44,11 +44,19 @@ func (s *Store) SessionOf(ctx context.Context, projectID, newID string, at time.
 
 // AddMessage stores m and returns it with its seq.
 func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Message, error) {
+	var key any
+	if m.Key != "" {
+		key = m.Key
+	}
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, created_at) VALUES (?,?,?,?,?,?,?)`,
-		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, m.CreatedAt.UTC().Format(tsFormat))
+		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at) VALUES (?,?,?,?,?,?,?,?)
+		 ON CONFLICT DO NOTHING`,
+		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat))
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("adding orchestrator message: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return domain.Message{}, domain.ErrDuplicate // the key was posted already
 	}
 	m.Seq, _ = res.LastInsertId()
 	return m, nil

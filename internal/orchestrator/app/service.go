@@ -132,6 +132,39 @@ func (s *Service) AddAssistantMessage(ctx context.Context, projectID, text strin
 	return out, err
 }
 
+// PostSystem appends a platform message (a finished task's summary) to the project's chat, once per key: a replay
+// of the same key posts nothing and is not an error. It writes on the transaction in ctx (the caller's), so the post
+// commits or rolls back with what it reports. Trusted: not an HTTP route; text is plain text and is bounded here.
+func (s *Service) PostSystem(ctx context.Context, projectID, key, text string) error {
+	if key == "" {
+		return domain.ErrInvalidMessage
+	}
+	text = truncate(text, domain.MaxTextLen)
+	if text == "" {
+		return domain.ErrInvalidMessage
+	}
+	return s.Tx.InTx(ctx, func(ctx context.Context) error {
+		sess, err := s.Repo.SessionOf(ctx, projectID, s.NewID(), s.Now())
+		if err != nil {
+			return err
+		}
+		_, err = s.Repo.AddMessage(ctx, domain.Message{ID: s.NewID(), SessionID: sess.ID, ProjectID: projectID,
+			Role: domain.RoleSystem, Text: text, Key: key, CreatedAt: s.Now()})
+		if errors.Is(err, domain.ErrDuplicate) {
+			return nil
+		}
+		return err
+	})
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
+}
+
 // Messages lists the project's chat, newest first; next is the cursor of the following page (0: no more).
 func (s *Service) Messages(ctx context.Context, p auth.Principal, projectID string, before int64, limit int) ([]domain.Message, int64, error) {
 	if err := s.authorize(ctx, p, projectID); err != nil {

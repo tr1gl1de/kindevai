@@ -14,9 +14,11 @@ CREATE TABLE orchestrator_messages (
   role       TEXT NOT NULL CHECK (role IN ('user', 'assistant', 'system')),
   author_id  TEXT NOT NULL DEFAULT '',
   text       TEXT NOT NULL,
+  idem_key   TEXT, -- a system post's idempotency key (task/<id>/<kind>/<seq>); NULL for typed messages
   created_at TEXT NOT NULL
 ) STRICT;
 CREATE INDEX orchestrator_messages_project ON orchestrator_messages(project_id, seq);
+CREATE UNIQUE INDEX orchestrator_messages_idem ON orchestrator_messages(project_id, idem_key) WHERE idem_key IS NOT NULL;
 
 CREATE TABLE orchestrator_actions (
   seq          INTEGER PRIMARY KEY AUTOINCREMENT,

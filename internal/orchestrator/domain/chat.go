@@ -9,6 +9,8 @@ import (
 var (
 	ErrNotFound  = errors.New("not found")
 	ErrForbidden = errors.New("forbidden")
+	// ErrDuplicate: a system post with that idempotency key exists already.
+	ErrDuplicate = errors.New("duplicate")
 	// ErrInvalidMessage: an empty or overlong chat message.
 	ErrInvalidMessage = errors.New("invalid message")
 )
@@ -39,6 +41,7 @@ type Message struct {
 	Role      Role
 	AuthorID  string // the user for RoleUser
 	Text      string
+	Key       string // idempotency key of a system post; empty for typed messages
 	CreatedAt time.Time
 }
 

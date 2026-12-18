@@ -48,14 +48,9 @@ func closure(p Plan, key string) map[string]bool {
 	return out
 }
 
-// subset reports whether every item of xs is in ys; extra names the first one that is not.
-func subset(xs, ys []string) (string, bool) {
-	for _, x := range xs {
-		if !slices.Contains(ys, x) {
-			return x, false
-		}
-	}
-	return "", true
+// subset reports whether every item of xs is in ys.
+func subset(xs, ys []string) bool {
+	return !slices.ContainsFunc(xs, func(x string) bool { return !slices.Contains(ys, x) })
 }
 
 // allowance is what the current plan lets one repository's steps use.
@@ -118,7 +113,7 @@ func CheckRevision(cur, next Plan, e Execution) error {
 		if ns.StepRole() != os.StepRole() {
 			return invalid(f+".role", "revision_changes_role")
 		}
-		if _, ok := subset(os.DependsOn, ns.DependsOn); !ok {
+		if !subset(os.DependsOn, ns.DependsOn) {
 			return invalid(f+".dependsOn", "revision_drops_dependency")
 		}
 		after := closure(next, os.Key)
@@ -135,7 +130,7 @@ func CheckRevision(cur, next Plan, e Execution) error {
 		field    string
 		cur, nxt []string
 	}{{"migrations", cur.Migrations, next.Migrations}, {"contracts", cur.Contracts, next.Contracts}, {"docs", cur.Docs, next.Docs}} {
-		if _, ok := subset(l.nxt, l.cur); !ok {
+		if !subset(l.nxt, l.cur) {
 			return invalid(l.field, "revision_widens_impact")
 		}
 	}
@@ -148,10 +143,10 @@ func CheckRevision(cur, next Plan, e Execution) error {
 		if a == nil {
 			return invalid(f+".repository", "revision_widens_repository")
 		}
-		if _, ok := subset(s.Capabilities, a.caps); !ok {
+		if !subset(s.Capabilities, a.caps) {
 			return invalid(f+".capabilities", "revision_widens_capabilities")
 		}
-		if _, ok := subset(s.Reads, a.reads); !ok {
+		if !subset(s.Reads, a.reads) {
 			return invalid(f+".reads", "revision_widens_reads")
 		}
 		if slices.ContainsFunc(s.Scope, func(p string) bool { return !scopeCovers(a.scope, p) }) {

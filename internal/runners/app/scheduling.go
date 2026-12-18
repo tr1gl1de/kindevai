@@ -64,7 +64,7 @@ func (t *Telemetry) Candidates(ctx context.Context, projectID string, online fun
 				c.Tools = append(c.Tools, tool.Name)
 			}
 		}
-		c.MaxParallelSteps = domain.EffectiveMaxParallelSteps(r.MaxParallelSteps, flag)
+		c.MaxParallelSteps = domain.EffectiveMaxParallelSteps(r.MaxParallelSteps, flag, t.SlotCeiling)
 		out = append(out, c)
 	}
 	slices.SortFunc(out, func(a, b Candidate) int { return strings.Compare(a.ID, b.ID) })

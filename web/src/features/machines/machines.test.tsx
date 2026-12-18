@@ -300,7 +300,7 @@ const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton" | 
   ["github", "GitHub runners", "link", "Deploy runners"],
   ["limits", "CLI limits", "button", "Refresh"],
   ["limits", "Parallel steps", "slider", "Owner's limit"],
-  ["limits", "Parallel steps", "radio", "8"],
+  ["limits", "Parallel steps", "radio", "4"],
   ["limits", "Resource policy", "link", "Edit policy, budget and schedule"],
   ["storage", "Repository mirrors", "button", /unused mirrors/],
   ["access", "Projects this machine may work on", "button", "Save projects"],

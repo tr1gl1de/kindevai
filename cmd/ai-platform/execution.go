@@ -309,9 +309,9 @@ func (l workflowAttemptLog) AttemptTools(ctx context.Context, stepID string, fen
 		}
 		switch a.Kind {
 		case "tool_use":
-			out = append(out, workflowdomain.ToolEvent{ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
+			out = append(out, workflowdomain.ToolEvent{Seq: e.AttemptSeq, ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
 		case "tool_result":
-			out = append(out, workflowdomain.ToolEvent{Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
+			out = append(out, workflowdomain.ToolEvent{Seq: e.AttemptSeq, Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
 		}
 	}
 	return out, nil

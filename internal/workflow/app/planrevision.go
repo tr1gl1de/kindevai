@@ -35,6 +35,12 @@ func (s *Service) ReviseRunningPlan(ctx context.Context, taskID string, plan dom
 		if t.State != domain.TaskRunning || t.PlanRevision == 0 {
 			return fmt.Errorf("task %s: revise the plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 		}
+		// KIN-533: a paused task keeps its place and gets nothing; a revision would promote steps under the pause.
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil {
+			return err
+		} else if paused {
+			return &domain.ValidationError{Field: "task", Code: "revision_while_paused"}
+		}
 		if err := domain.ValidatePlan(plan, repos); err != nil {
 			return err
 		}

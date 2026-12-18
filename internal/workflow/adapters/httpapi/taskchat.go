@@ -93,7 +93,7 @@ type ChatLiveAnswerView struct {
 	Next  int64  `json:"next"`
 }
 
-// ChatLiveView is GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the turn, the answer as
+// ChatLiveView is GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter=&toolsAfter= (KIN-420, KIN-540): the turn, the answer as
 // it is written and the thinking apart (fold it), live only. Once the turn is not RUNNING both are "ended" and the
 // stored answer in GET /api/tasks/{id}/chat is the one that counts. Clients poll at most once a second (the runner
 // sends about once a second); faster polling per user is refused with 429 rate_limited.
@@ -101,7 +101,12 @@ type ChatLiveView struct {
 	Turn     ChatTurnView       `json:"turn"`
 	Answer   ChatLiveAnswerView `json:"answer"`
 	Thinking ThinkingView       `json:"thinking"`
-	Tools    *ToolCallsView     `json:"tools,omitempty"` // KIN-497: the turn's tool calls so far
+	Tools    *ToolCallsView     `json:"tools,omitempty"` // KIN-497: the turn's tool calls; KIN-540: those after toolsAfter
+	// ToolsNext is what to send as toolsAfter next (KIN-540): a log place, not a count or a time.
+	// Merge calls by id: a call sent before may come again with its result.
+	ToolsNext int64 `json:"toolsNext"`
+	// ToolsCapped: more calls wait, cut by the size cap; the next read has them, oldest first.
+	ToolsCapped bool `json:"toolsCapped,omitempty"`
 }
 
 func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
@@ -121,13 +126,18 @@ func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	l, err := h.Service.TaskChatLive(r.Context(), p, r.PathValue("id"), r.PathValue("turn"), after, thinkingAfter)
+	toolsAfter, ok := nonNegative(w, "toolsAfter", r.URL.Query().Get("toolsAfter"))
+	if !ok {
+		return
+	}
+	l, err := h.Service.TaskChatLiveFrom(r.Context(), p, r.PathValue("id"), r.PathValue("turn"),
+		app.LiveCursors{Answer: after, Thinking: thinkingAfter, Tools: toolsAfter})
 	if err != nil {
 		h.chatFail(w, err)
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, ChatLiveView{Turn: *chatTurnView(l.Turn), Answer: ChatLiveAnswerView(l.Answer),
-		Thinking: ThinkingView(l.Thinking), Tools: toolCallsPtr(l.Tools)}) // Cache-Control: no-store
+		Thinking: ThinkingView(l.Thinking), Tools: toolCallsPtr(l.Tools), ToolsNext: l.ToolsNext, ToolsCapped: l.ToolsCapped}) // Cache-Control: no-store
 }
 
 // chatFail words the chat's own refusals; limits as the plan chat's; the rest as the task API's.

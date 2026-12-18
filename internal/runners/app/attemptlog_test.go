@@ -48,3 +48,29 @@ func (storedLog) LastAttemptEvents(context.Context, string, int64, int) ([]domai
 func (storedLog) LastToolEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
 	return nil, nil
 }
+
+type toolStored struct {
+	storedLog
+	evs []domain.AttemptEvent
+}
+
+func (s toolStored) LastToolEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
+	return s.evs, nil
+}
+
+// KIN-540: the tool calls the live chat shows are masked again when read, as the task chat's text is.
+func TestAttemptLogToolsAreMaskedWhenRead(t *testing.T) {
+	t.Parallel()
+	use, _ := json.Marshal(protocol.AgentEvent{Kind: "tool_use", ID: "a", Tool: "Bash", Input: `{"command":"curl -H 'Authorization: Bearer ghs_Ab1Cd2Ef3Gh4Ij5Kl6'"}`})
+	res, _ := json.Marshal(protocol.AgentEvent{Kind: "tool_result", ID: "a", Text: "token=ghp_Ab1Cd2Ef3Gh4Ij5Kl6Mn7"})
+	l := AttemptLog{Repo: toolStored{evs: []domain.AttemptEvent{{Kind: protocol.EventAgent, Body: use}, {Kind: protocol.EventAgent, Body: res}}}}
+	evs, err := l.Tools(t.Context(), "s1", 1, 10)
+	if err != nil || len(evs) != 2 {
+		t.Fatalf("tools %v, %v", evs, err)
+	}
+	for _, e := range evs {
+		if b := string(e.Body); strings.Contains(b, "ghs_") || strings.Contains(b, "ghp_") {
+			t.Errorf("secret left in %s", b)
+		}
+	}
+}

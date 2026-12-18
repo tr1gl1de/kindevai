@@ -38,11 +38,11 @@ func (l *toolLog) AttemptTools(_ context.Context, step string, fence int64, limi
 }
 
 func toolUse(id, tool, input string, at time.Time) domain.ToolEvent {
-	return domain.ToolEvent{ID: id, Tool: tool, Input: input, At: at}
+	return domain.ToolEvent{Seq: at.Sub(t0).Milliseconds() + 1, ID: id, Tool: tool, Input: input, At: at}
 }
 
 func toolResult(id, out string, at time.Time) domain.ToolEvent {
-	return domain.ToolEvent{Result: true, ID: id, Output: out, At: at}
+	return domain.ToolEvent{Seq: at.Sub(t0).Milliseconds() + 1, Result: true, ID: id, Output: out, At: at}
 }
 
 // KIN-497 AC: while a turn runs its tool calls show live (a call without a result is running); once answered, the
@@ -231,5 +231,36 @@ func TestToolCallsEarlierOnlyWhenMoreEventsExist(t *testing.T) {
 		if want := n > domain.MaxToolEventsRead; got.Earlier != want {
 			t.Fatalf("%d events: earlier %v, want %v", n, got.Earlier, want)
 		}
+	}
+}
+
+// KIN-540 AC: a running turn's tool calls come within one poll of the relay's log, and a reader that reconnects with its
+// cursor gets only what is new, never the whole turn; a call still running is not sent again until it ends.
+func TestTaskChatLiveToolsAreIncremental(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	log := &toolLog{}
+	e.svc.Tools = log
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	c := e.turn(t, turn.ID)
+	a, ar := toolUse("a", "Read", `{"file_path":"db.sql"}`, t0), toolResult("a", "ok", t0.Add(time.Second))
+	b, br := toolUse("b", "Bash", `{"command":"git log"}`, t0.Add(2*time.Second)), toolResult("b", "log", t0.Add(3*time.Second))
+	log.set(c.StepID(), c.Fence, a, ar, b)
+	first, err := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{})
+	if err != nil || first.Tools == nil || len(first.Tools.Calls) != 2 || first.ToolsNext != b.Seq {
+		t.Fatalf("first read %+v %v", first, err)
+	}
+	same, _ := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{Tools: first.ToolsNext})
+	if same.Tools != nil || same.ToolsNext != first.ToolsNext {
+		t.Fatalf("a running call is not sent again: %+v", same.Tools)
+	}
+	log.set(c.StepID(), c.Fence, a, ar, b, br, toolUse("c", "Edit", `{"file_path":"x"}`, t0.Add(4*time.Second)))
+	next, err := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{Tools: first.ToolsNext})
+	if err != nil || next.Tools == nil || len(next.Tools.Calls) != 2 || next.Tools.Calls[0].ID != "b" || next.Tools.Calls[0].Status != domain.ToolDone ||
+		next.Tools.Calls[1].ID != "c" || next.ToolsNext != t0.Add(4*time.Second).Sub(t0).Milliseconds()+1 {
+		t.Fatalf("incremental read %+v %v", next, err)
 	}
 }

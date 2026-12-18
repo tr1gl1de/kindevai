@@ -205,7 +205,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
       maxParallel: 4, busy: running.length, running, queued: [] }], agents: [], running, queue: [] };
   };
 
-  it("criterion 1+2: a slider 1–64 with presets, saved once per move; running steps against the effective limit; clears to the flag", async () => {
+  it("criterion 1+2: a slider 1–6 (the platform ceiling) with presets, saved once per move; running steps against the effective limit; clears to the flag", async () => {
     let current: Runner = approved;
     const bodies: unknown[] = [];
     server.use(
@@ -229,7 +229,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "3 steps of 4 steps (75%)"));
     const slider = within(section).getByRole("slider", { name: "Owner's limit" });
     expect(slider).toHaveAttribute("min", "1");
-    expect(slider).toHaveAttribute("max", "64");
+    expect(slider).toHaveAttribute("max", "6");
     expect(slider).toHaveAttribute("aria-valuetext", "4 steps");
     expect(slider).toHaveAccessibleDescription(/Not set: the runner's flag applies/);
     expect(within(section).queryByRole("button", { name: "Use the runner's flag" })).toBeNull();
@@ -260,8 +260,8 @@ describe("runner parallel-step limit (KIN-116)", () => {
     const slider = within(section).getByRole("slider", { name: "Owner's limit" });
     slider.focus();
     await user.keyboard("{ArrowLeft}");
-    expect(await within(section).findByText("Choose a whole number from 1 to 64.")).toBeInTheDocument();
-    expect(slider).toHaveAccessibleDescription(/^Choose a whole number from 1 to 64\./);
+    expect(await within(section).findByText("Choose a whole number from 1 to 6.")).toBeInTheDocument();
+    expect(slider).toHaveAccessibleDescription(/^Choose a whole number from 1 to 6\./);
   });
 
   it("review: the running steps are the steps the limit counts, unknown when the queue is cut", async () => {
@@ -326,16 +326,30 @@ describe("runner parallel-step limit (KIN-116)", () => {
     const section = await screen.findByRole("region", { name: "Parallel steps" });
     await user.click(within(section).getByRole("radio", { name: "2" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    await user.click(within(section).getByRole("radio", { name: "8" }));
+    await user.click(within(section).getByRole("radio", { name: "4" }));
     await new Promise((r) => setTimeout(r, 50));
     expect(bodies).toHaveLength(1); // the second waits for the first
     // A move in progress (not let go yet) is not undone by the answer.
     const slider = within(section).getByRole("slider", { name: "Owner's limit" });
-    fireEvent.change(slider, { target: { value: "12" } });
+    fireEvent.change(slider, { target: { value: "5" } });
     release();
-    await waitFor(() => expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: 8 }]));
+    await waitFor(() => expect(bodies).toEqual([{ maxParallelSteps: 2 }, { maxParallelSteps: 4 }]));
     await new Promise((r) => setTimeout(r, 50));
-    expect(slider).toHaveAttribute("aria-valuetext", "12 steps");
+    expect(slider).toHaveAttribute("aria-valuetext", "5 steps");
+  });
+
+  it("KIN-537: a limit stored above the ceiling is shown at the top of the slider and the effective limit is the ceiling", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.get("/api/runners/r1", () => json({ ...approved, maxParallelSteps: 10, effectiveMaxParallelSteps: 6, parallelStepsCeiling: 6 })),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    expect(slider).toHaveAttribute("max", "6");
+    expect(slider).toHaveAttribute("aria-valuetext", "6 steps");
   });
 
   it("names a runner without any limit, in Russian", async () => {
@@ -349,7 +363,7 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await renderApp("/machines/r1?tab=limits", "ru");
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
-    expect(within(section).getByRole("slider", { name: "Лимит владельца" })).toHaveAttribute("aria-valuetext", "64 шага");
+    expect(within(section).getByRole("slider", { name: "Лимит владельца" })).toHaveAttribute("aria-valuetext", "6 шагов");
     expect(await within(section).findByRole("progressbar", { name: "Шагов идёт сейчас" })).toHaveAttribute("aria-valuetext", expect.stringContaining("без лимита"));
   });
 });

@@ -151,3 +151,19 @@ func TestRunningTask_LoweredRiskIsRejected(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestRunningTask_RevisionWhilePausedIsRejected(t *testing.T) {
+	t.Parallel()
+	e, _ := runningEnv(t)
+	if _, err := e.svc.Repo.SetTaskPaused(t.Context(), e.task.ID, true, "owner", t0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1")
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) || ve.Code != "revision_while_paused" {
+		t.Fatalf("got %v", err)
+	}
+	if task, _ := e.state(t, e.task.ID); task.PlanRevision != 1 {
+		t.Fatalf("revision %d", task.PlanRevision)
+	}
+}

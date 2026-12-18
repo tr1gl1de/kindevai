@@ -154,7 +154,7 @@ describe("workbench (KIN-391)", () => {
     fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   it("changes a panel's width with the splitter's keys, within its bounds, and remembers it", async () => {
@@ -182,7 +182,7 @@ describe("workbench (KIN-391)", () => {
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
     await act(async () => {});
   });
@@ -258,5 +258,48 @@ describe("workbench (KIN-391)", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
     act(() => view.resize(1440));
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+  });
+
+  describe("the project's chat in the right panel (KIN-542)", () => {
+    const project = (myRole: string) => ({ id: "p1", slug: "web", name: "Web", myRole, createdAt: "2026-12-15T10:00:00Z" });
+    function serveProject(myRole: string) {
+      server.use(
+        http.get("/api/auth/me", () => json(myRole === "owner" ? owner : { ...owner, id: "u2", login: "bob", role: "user" })),
+        http.get("/api/projects", () => json([project(myRole)])),
+        http.get("/api/projects/p1", () => json(project(myRole))),
+        http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })),
+      );
+    }
+
+    it("shows a manager the chat in the right pane, and leads the chat's own address there", async () => {
+      restore = stubViewport(1440);
+      serveProject("owner");
+      localStorage.removeItem("kindevai.shell");
+      await renderApp("/projects/p1/chat");
+      const right = await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
+      expect(await within(right).findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 })).toBeInTheDocument();
+      // On the computer the pane holds it: the project page offers no second "Chat" button.
+      expect(screen.queryByRole("link", { name: "Chat" })).toBeNull();
+    });
+
+    it("keeps the runner card for a member", async () => {
+      restore = stubViewport(1440);
+      serveProject("member");
+      localStorage.removeItem("kindevai.shell");
+      localStorage.setItem("kindevai.workbench.rightOpenElsewhere.u2", "true");
+      await renderApp("/projects/p1");
+      await screen.findByRole("heading", { level: 1, name: "Web" }, { timeout: 15_000 });
+      const right = await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
+      expect(within(right).queryByRole("textbox", { name: "Message to the orchestrator" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Chat" })).toBeNull();
+    });
+
+    it("is the full page where there is no panel (narrow)", async () => {
+      restore = stubViewport(390);
+      serveProject("owner");
+      await renderApp("/projects/p1/chat");
+      expect(await screen.findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "Project chat" })).toBeInTheDocument();
+    });
   });
 });

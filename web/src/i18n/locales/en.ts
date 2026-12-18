@@ -5503,6 +5503,23 @@ export const en = {
     goneText: "The issue was deleted or moved in YouTrack, or it has not been read yet.",
   },
   // KIN-245: the kanban board of a project (local tracker, epic KIN-237)
+  projectChat: {
+    open: "Chat",
+    title: "Project chat",
+    history: "Messages of the project chat",
+    label: "Message to the orchestrator",
+    placeholder: "Describe what you want done, or ask about the project",
+    hint: "Enter sends, Shift+Enter starts a new line. Up to {{max}} bytes: about {{max}} Latin or {{half}} Cyrillic letters.",
+    you: "You",
+    someone: "A colleague",
+    orchestrator: "Orchestrator",
+    empty: "Nothing here yet. Write what you want done in this project, or ask a question: the conversation is the same on every device.",
+    older: "Show older messages",
+    waiting: "Waiting for the answer…",
+    emptyMessage: "Write a message first.",
+    tooLong: "The message is too long: at most {{max}} bytes, about {{max}} Latin or {{half}} Cyrillic letters.",
+    unavailable: "The chat is not available to you. Only project managers can use it.",
+  },
   board: {
     title: "Board",
     pageTitle: "{{project}} board",

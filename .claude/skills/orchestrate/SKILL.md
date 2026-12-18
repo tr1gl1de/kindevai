@@ -26,7 +26,7 @@ Default `max=3` task agents at once.
 3. **Wait** for completion notifications — no polling, no sleep loops.
 4. **On `READY`**: spawn `reviewer` (background): `Review PR #x: cd <ROOT>/.claude/worktrees/KIN-n, git diff
    origin/dev...HEAD. Acceptance criteria: see the PR body.` When it reports, resume the same executor with
-   `SendMessage(to: <executor>, "Phase 2. Review findings: <findings verbatim, or 'none'>")`.
+   `SendMessage(to: <executor>, "Phase 2. First run `TT resume KIN-n` (you paused before READY). Review findings: <findings verbatim, or 'none'>")`.
 5. **On `DONE`**: record the line; a slot is free → back to step 1. If merged but dev CI is red, or on `BLOCKED` for
    a fixable reason, send the executor one fix request; a second failure of the same kind goes to the owner.
 6. **Finish** when the planner returns no ready tasks and nothing is in flight: spawn `general-purpose` once to run,

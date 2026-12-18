@@ -3331,8 +3331,10 @@ export interface TaskChatLive {
   thinking: AttemptThinking;
   /** KIN-497: the turn's tool calls; KIN-540: only those after the toolsAfter cursor (merge by id). */
   tools?: ToolCalls;
-  /** KIN-540: send as toolsAfter on the next read; a cursor, not a count. */
+  /** KIN-540: send as toolsAfter on the next read; a log place, not a count or a time. */
   toolsNext?: number;
+  /** KIN-540: more calls wait, cut by the size cap; the next read gets them (oldest first). */
+  toolsCapped?: boolean;
 }
 
 /** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */

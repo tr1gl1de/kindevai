@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -37,6 +39,8 @@ const (
 
 // ToolEvent is a recorded tool_use (Result false) or tool_result of an attempt, at the runner's time.
 type ToolEvent struct {
+	// Seq is the event's place in the attempt's log (the runner's attempt sequence): strictly rising, whatever the clocks.
+	Seq    int64
 	Result bool
 	ID     string
 	Tool   string
@@ -58,7 +62,12 @@ type ToolCall struct {
 	At       time.Time
 	Ended    bool
 	Duration time.Duration
+	// Seq and EndSeq are the log places of the call and of its result (0: none yet); the live cursor runs over them.
+	Seq, EndSeq int64
 }
+
+// changed is the log place of the call's newest event.
+func (c ToolCall) changed() int64 { return max(c.Seq, c.EndSeq) }
 
 // ToolCalls are a turn's calls, oldest first. Earlier: older calls were left out.
 type ToolCalls struct {
@@ -75,7 +84,7 @@ func PairToolCalls(evs []ToolEvent, running bool) ToolCalls {
 	for _, e := range evs {
 		if !e.Result {
 			c := ToolCall{ID: e.ID, Tool: cleanToolText(e.Tool, maxToolName, false), Input: cleanToolText(e.Input, MaxToolCallInput, true),
-				Summary: toolSummary(e.Input), At: e.At, Status: ToolUnknown}
+				Summary: toolSummary(e.Input), At: e.At, Status: ToolUnknown, Seq: e.Seq}
 			if running {
 				c.Status = ToolRunning
 			}
@@ -91,6 +100,7 @@ func PairToolCalls(evs []ToolEvent, running bool) ToolCalls {
 		}
 		delete(open, e.ID)
 		c := &calls[i]
+		c.EndSeq = e.Seq
 		c.Output, c.Ended, c.Duration, c.Status = cleanToolText(e.Output, MaxToolCallOutput, true), true, max(0, e.At.Sub(c.At)), ToolDone
 		if e.Failed {
 			c.Status = ToolFailed
@@ -170,39 +180,47 @@ func toolLine(s string) string {
 // MaxLiveToolBytes caps the text of the tool calls one live read returns (KIN-540).
 const MaxLiveToolBytes = 32 << 10
 
+// ToolCursor is the result of a live read of tool calls.
+type ToolCursor struct {
+	// Next is what to ask on with: every event up to it has been returned.
+	Next int64
+	// Capped: more is waiting, cut by the byte cap; the next read has them (the calls come oldest first, none is skipped).
+	Capped bool
+}
+
 // Since is the calls a live reader has not seen (KIN-540; the task chat now, the orchestrator run's chat the same way).
-// after is the cursor of the last read (0: from the start): calls that began at or after it are returned, the newest
-// ones within maxBytes of text (at least one; Earlier says older ones were left out). next is the cursor to ask on with:
-// the start of the oldest call that has not ended (it may end by the next read), else just after the newest call; with
-// nothing to return it is after. The cursor is the call's start time in Unix nanoseconds, so it survives a reconnect and
-// a server restart; a stale cursor only re-sends calls, which the reader merges by their id.
-func (c ToolCalls) Since(after int64, maxBytes int) (out ToolCalls, next int64) {
+// after is the log place (Seq) of the last event the reader got (0: from the start). A call is returned when its call or
+// its result came after it, so a call that never ends is sent once and again only when it ends. Calls are picked in the order
+// of their newest event (and shown in the order they began), as many as fit maxBytes of text (at least one); the rest is left for the next read (Capped), so
+// a reader that slept catches up over several reads without a gap. Earlier is set when the window of calls kept no
+// longer reaches back to the cursor: older calls were lost for good. The cursor is a log place, not a clock reading, so
+// equal, coarse or out-of-order timestamps lose nothing.
+func (c ToolCalls) Since(after int64, maxBytes int) (ToolCalls, ToolCursor) {
 	var fresh []ToolCall
 	for _, x := range c.Calls {
-		if x.At.UnixNano() >= after {
+		if x.changed() > after {
 			fresh = append(fresh, x)
 		}
 	}
+	slices.SortStableFunc(fresh, func(a, b ToolCall) int { return cmp.Compare(a.changed(), b.changed()) })
+	cur := ToolCursor{Next: after}
 	if len(fresh) == 0 {
-		return ToolCalls{}, after
+		return ToolCalls{}, cur
 	}
-	size, from := 0, len(fresh)
-	for from > 0 {
-		x := fresh[from-1]
-		n := len(x.ID) + len(x.Tool) + len(x.Summary) + len(x.Input) + len(x.Output) + 64
-		if size+n > maxBytes && from < len(fresh) {
+	size, n := 0, 0
+	for n < len(fresh) {
+		x := fresh[n]
+		w := len(x.ID) + len(x.Tool) + len(x.Summary) + len(x.Input) + len(x.Output) + 64
+		if size+w > maxBytes && n > 0 {
 			break
 		}
-		size += n
-		from--
+		size += w
+		n++
 	}
-	out = ToolCalls{Calls: fresh[from:], Earlier: from > 0 || (after == 0 && c.Earlier)}
-	next = out.Calls[len(out.Calls)-1].At.UnixNano() + 1
-	for _, x := range out.Calls {
-		if x.Status == ToolRunning {
-			next = x.At.UnixNano()
-			break
-		}
-	}
-	return out, next
+	cur.Capped = n < len(fresh)
+	cur.Next = fresh[n-1].changed()
+	out := ToolCalls{Calls: fresh[:n:n]}
+	slices.SortStableFunc(out.Calls, func(a, b ToolCall) int { return cmp.Compare(a.Seq, b.Seq) }) // shown in the order they began
+	out.Earlier = c.Earlier && len(c.Calls) > 0 && after+1 < c.Calls[0].Seq
+	return out, cur
 }

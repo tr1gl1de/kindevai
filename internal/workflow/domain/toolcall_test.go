@@ -110,53 +110,97 @@ func TestToolCallsDropFormatCharacters(t *testing.T) {
 	}
 }
 
-// KIN-540 AC: a reader that reconnects asks for the calls after its cursor and gets only the new ones, plus a call that
-// was still running (it may have ended since); the cursor moves on and never goes back.
-func TestToolCallsSinceIsIncremental(t *testing.T) {
+func seqUse(seq int64, id string) ToolEvent {
+	return ToolEvent{Seq: seq, ID: id, Tool: "Bash", Input: `{"command":"x"}`, At: toolT0}
+}
+
+func seqResult(seq int64, id string) ToolEvent {
+	return ToolEvent{Seq: seq, Result: true, ID: id, Output: "ok", At: toolT0}
+}
+
+func callIDs(c ToolCalls) string {
+	var ids []string
+	for _, x := range c.Calls {
+		ids = append(ids, x.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
+// KIN-540 AC: a reader that reconnects asks for the calls after its cursor and gets only what is new: a call that never
+// ends is sent once, a call that ends is sent again; equal and out-of-order timestamps lose nothing, because the cursor
+// is the log place of the events, not a clock.
+func TestToolCallsSinceFollowsTheLogNotTheClock(t *testing.T) {
 	t.Parallel()
-	all := PairToolCalls([]ToolEvent{
-		useAt("a", "Read", `{"file_path":"x"}`, 0), resultAt("a", "ok", false, 1),
-		useAt("b", "Bash", `{"command":"ls"}`, 2),
-	}, true)
-	first, next := all.Since(0, MaxLiveToolBytes)
-	if len(first.Calls) != 2 || first.Earlier || next != toolT0.Add(2*time.Second).UnixNano() {
-		t.Fatalf("first read: %+v next %d", first, next) // the cursor stops at the running call
+	// Every event has the same time, and a late flush puts "c" before "b" in time but after it in the log.
+	evs := []ToolEvent{seqUse(1, "a"), seqUse(2, "b"), seqResult(3, "a")}
+	first, cur := PairToolCalls(evs, true).Since(0, MaxLiveToolBytes)
+	if callIDs(first) != "a,b" || cur.Next != 3 || cur.Capped || first.Earlier {
+		t.Fatalf("first read: %s %+v", callIDs(first), cur)
 	}
-	again, next2 := all.Since(next, MaxLiveToolBytes)
-	if len(again.Calls) != 1 || again.Calls[0].ID != "b" || next2 != next {
-		t.Fatalf("running call is sent again: %+v %d", again, next2)
+	evs = append(evs, ToolEvent{Seq: 4, ID: "c", Tool: "Edit", At: toolT0.Add(-time.Hour)}, seqResult(5, "b"))
+	second, cur2 := PairToolCalls(evs, true).Since(cur.Next, MaxLiveToolBytes)
+	if callIDs(second) != "b,c" || second.Calls[0].Status != ToolDone || cur2.Next != 5 {
+		t.Fatalf("second read: %s %+v", callIDs(second), cur2)
 	}
-	done := PairToolCalls([]ToolEvent{
-		useAt("a", "Read", `{"file_path":"x"}`, 0), resultAt("a", "ok", false, 1),
-		useAt("b", "Bash", `{"command":"ls"}`, 2), resultAt("b", "files", false, 3),
-		useAt("c", "Edit", `{"file_path":"y"}`, 4), resultAt("c", "ok", false, 5),
-	}, true)
-	got, next3 := done.Since(next, MaxLiveToolBytes)
-	if len(got.Calls) != 2 || got.Calls[0].ID != "b" || got.Calls[0].Status != ToolDone || next3 != toolT0.Add(4*time.Second).UnixNano()+1 {
-		t.Fatalf("after the run moved on: %+v %d", got, next3)
+	none, cur3 := PairToolCalls(evs, true).Since(cur2.Next, MaxLiveToolBytes)
+	if len(none.Calls) != 0 || cur3.Next != 5 {
+		t.Fatalf("nothing new: %+v %+v", none, cur3)
 	}
-	none, next4 := done.Since(next3, MaxLiveToolBytes)
-	if len(none.Calls) != 0 || next4 != next3 {
-		t.Fatalf("nothing new: %+v %d", none, next4)
+	// "c" never ends: it is not sent again.
+	if got, _ := PairToolCalls(evs, true).Since(4, MaxLiveToolBytes); callIDs(got) != "b" {
+		t.Fatalf("a call without a result is sent once: %s", callIDs(got))
 	}
 }
 
-// KIN-540 AC: the output of one read is capped; the newest calls win and Earlier says older ones were left out.
-func TestToolCallsSinceIsCapped(t *testing.T) {
+// KIN-540 AC: one read is capped, oldest first, and the cursor holds at the first call not returned, so a reader that
+// slept through many calls catches up over several reads without a gap; Earlier is not set by the cap.
+func TestToolCallsSinceCapsWithoutALoss(t *testing.T) {
 	t.Parallel()
 	var evs []ToolEvent
 	for i := range 20 {
 		id := string(rune('a' + i))
-		evs = append(evs, useAt(id, "Bash", `{"command":"x"}`, 2*i), resultAt(id, strings.Repeat("o", MaxToolCallOutput), false, 2*i+1))
+		evs = append(evs, ToolEvent{Seq: int64(2*i + 1), ID: id, Tool: "Bash", At: toolT0},
+			ToolEvent{Seq: int64(2*i + 2), Result: true, ID: id, Output: strings.Repeat("o", MaxToolCallOutput), At: toolT0})
 	}
-	got, next := PairToolCalls(evs, true).Since(0, 8<<10)
-	if n := len(got.Calls); n == 0 || n >= 20 || !got.Earlier || got.Calls[n-1].ID != "t" {
-		t.Fatalf("cap: %d calls, earlier %v", len(got.Calls), got.Earlier)
+	all := PairToolCalls(evs, true)
+	var seen []string
+	var after int64
+	for reads := 0; reads < 20; reads++ {
+		got, cur := all.Since(after, 8<<10)
+		if len(got.Calls) == 0 {
+			break
+		}
+		if got.Earlier || len(got.Calls) >= 20 {
+			t.Fatalf("read %d: %d calls, earlier %v", reads, len(got.Calls), got.Earlier)
+		}
+		if reads == 0 && !cur.Capped {
+			t.Fatal("the first read is cut and says so")
+		}
+		for _, x := range got.Calls {
+			seen = append(seen, x.ID)
+		}
+		after = cur.Next
 	}
-	if next != toolT0.Add(38*time.Second).UnixNano()+1 {
-		t.Fatalf("next %d", next)
+	if len(seen) != 20 || seen[0] != "a" || seen[19] != "t" {
+		t.Fatalf("calls seen over the reads, in order: %v", seen)
 	}
-	if one, _ := PairToolCalls(evs, true).Since(0, 1); len(one.Calls) != 1 {
-		t.Fatalf("at least the newest call: %d", len(one.Calls))
+	if one, _ := all.Since(0, 1); len(one.Calls) != 1 {
+		t.Fatalf("at least one call: %d", len(one.Calls))
+	}
+}
+
+// KIN-540 AC: when the window of calls kept no longer reaches back to the cursor, the read says older calls are lost.
+func TestToolCallsSinceSaysWhenTheWindowLostCalls(t *testing.T) {
+	t.Parallel()
+	var evs []ToolEvent
+	for i := range MaxTurnToolCalls + 5 {
+		evs = append(evs, ToolEvent{Seq: int64(i + 1), ID: string(rune('A' + i)), Tool: "Bash", At: toolT0})
+	}
+	all := PairToolCalls(evs, true)
+	if got, _ := all.Since(1, MaxLiveToolBytes); !got.Earlier {
+		t.Fatal("a cursor older than the window is a loss")
+	}
+	if got, _ := all.Since(int64(len(evs)-2), MaxLiveToolBytes); got.Earlier {
+		t.Fatal("a cursor inside the window loses nothing")
 	}
 }

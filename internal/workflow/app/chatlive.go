@@ -40,8 +40,9 @@ type ChatLive struct {
 	Thinking AttemptThinking
 	// Tools are the turn's tool calls so far (KIN-497); nil: none, or the turn does not run.
 	Tools *domain.ToolCalls
-	// ToolsNext is the cursor to ask the tool calls on with (KIN-540); 0 when the turn runs no tools.
-	ToolsNext int64
+	// ToolsNext is the cursor to ask the tool calls on with (KIN-540); ToolsCapped: more is waiting, ask at once.
+	ToolsNext   int64
+	ToolsCapped bool
 }
 
 // LiveCursors are where a reader left off: the answer's and the thinking's positions, and the tool calls' cursor.
@@ -118,9 +119,10 @@ func (s *Service) TaskChatLiveFrom(ctx context.Context, p auth.Principal, taskID
 	if err != nil {
 		return ChatLive{}, err
 	}
+	out.ToolsNext = cur.Tools
 	if all != nil {
-		fresh, next := all.Since(cur.Tools, domain.MaxLiveToolBytes)
-		out.ToolsNext = next
+		fresh, tc := all.Since(cur.Tools, domain.MaxLiveToolBytes)
+		out.ToolsNext, out.ToolsCapped = tc.Next, tc.Capped
 		if len(fresh.Calls) > 0 {
 			out.Tools = &fresh
 		}

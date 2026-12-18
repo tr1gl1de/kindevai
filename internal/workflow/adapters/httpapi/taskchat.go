@@ -102,9 +102,11 @@ type ChatLiveView struct {
 	Answer   ChatLiveAnswerView `json:"answer"`
 	Thinking ThinkingView       `json:"thinking"`
 	Tools    *ToolCallsView     `json:"tools,omitempty"` // KIN-497: the turn's tool calls; KIN-540: those after toolsAfter
-	// ToolsNext is what to send as toolsAfter next (KIN-540): a cursor, not a count; it holds at a call still running.
+	// ToolsNext is what to send as toolsAfter next (KIN-540): a log place, not a count or a time.
 	// Merge calls by id: a call sent before may come again with its result.
 	ToolsNext int64 `json:"toolsNext"`
+	// ToolsCapped: more calls wait, cut by the size cap; the next read has them, oldest first.
+	ToolsCapped bool `json:"toolsCapped,omitempty"`
 }
 
 func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
@@ -135,7 +137,7 @@ func (h *Handler) taskChatLive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, ChatLiveView{Turn: *chatTurnView(l.Turn), Answer: ChatLiveAnswerView(l.Answer),
-		Thinking: ThinkingView(l.Thinking), Tools: toolCallsPtr(l.Tools), ToolsNext: l.ToolsNext}) // Cache-Control: no-store
+		Thinking: ThinkingView(l.Thinking), Tools: toolCallsPtr(l.Tools), ToolsNext: l.ToolsNext, ToolsCapped: l.ToolsCapped}) // Cache-Control: no-store
 }
 
 // chatFail words the chat's own refusals; limits as the plan chat's; the rest as the task API's.

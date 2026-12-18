@@ -37,9 +37,10 @@ export function QueueItems({ items, names, showRunner = true, side = false }: {
   side?: boolean;
 }) {
   // Fetch the actions as soon as there are rows, so they appear with the row and do not push the list down later.
+  const any = items.length > 0;
   useEffect(() => {
-    if (items.length > 0) void loadActions();
-  }, [items.length > 0]);
+    if (any) void loadActions();
+  }, [any]);
   return (
     <ul className={side && items.length > 1 ? "plain-list queue-items queue-side" : "plain-list queue-items"}>
       {items.map((it) => (

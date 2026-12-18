@@ -22,6 +22,10 @@ const (
 	KindActionRejected = "orchestrator.action_rejected"
 	KindActionApplied  = "orchestrator.action_applied"
 	KindActionFailed   = "orchestrator.action_failed"
+	// KindActionHeld: the action waits for a person's confirmation; Confirmed and Dismissed record that decision.
+	KindActionHeld      = "orchestrator.action_held"
+	KindActionConfirmed = "orchestrator.action_confirmed"
+	KindActionDismissed = "orchestrator.action_dismissed"
 )
 
 // MaxRejectedPayload bounds the payload kept of a rejected action, in bytes: a rejected one is the model's (or an
@@ -42,7 +46,16 @@ type Repository interface {
 	// Messages returns the project's messages newest first: at most limit, only those with Seq < before (0: from the newest).
 	Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error)
 	AddAction(ctx context.Context, a domain.ActionRecord) (domain.ActionRecord, error)
-	SetActionStatus(ctx context.Context, id string, s domain.Status, reason string) error
+	// SetActionOutcome records how running an accepted action ended, with what it reported.
+	SetActionOutcome(ctx context.Context, id string, s domain.Status, reason, result string) error
+	// Action returns one action record; domain.ErrNotFound.
+	Action(ctx context.Context, id string) (domain.ActionRecord, error)
+	// ClaimAction moves the action from one status to another only if it has the first one; false: it had not.
+	ClaimAction(ctx context.Context, id string, from, to domain.Status) (bool, error)
+	// AnsweredUpTo is the newest chat position any reply of the project answered (0: none).
+	AnsweredUpTo(ctx context.Context, projectID string) (int64, error)
+	// ProjectsWithUnanswered lists the projects whose chat has user messages past their last answered position.
+	ProjectsWithUnanswered(ctx context.Context) ([]string, error)
 	// Actions returns the project's action records newest first, like Messages.
 	Actions(ctx context.Context, projectID string, before int64, limit int) ([]domain.ActionRecord, error)
 }
@@ -72,7 +85,8 @@ type Tasks interface {
 // accepted (a later task wires the executors).
 type Executor interface {
 	// Execute must be idempotent on actionID: a retry after a crash between running and recording the outcome runs it again.
-	Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a domain.Action) error
+	// The returned text is what it reports (ids a reorder skipped...); an error may be a *domain.ExecError with the reason to show.
+	Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a domain.Action) (string, error)
 }
 
 // Service is the orchestrator's application service.
@@ -121,8 +135,9 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, projectID, 
 	return out, err
 }
 
-// AddAssistantMessage appends the model's reply. Trusted: for the orchestrator's own turn runner, not an HTTP route.
-func (s *Service) AddAssistantMessage(ctx context.Context, projectID, text string) (domain.Message, error) {
+// AddAssistantMessage appends the model's reply, which answers the user messages up to answersUpTo (0: it answers none:
+// a failure notice). Trusted: for the orchestrator's own turn runner, not an HTTP route.
+func (s *Service) AddAssistantMessage(ctx context.Context, projectID, text string, answersUpTo int64) (domain.Message, error) {
 	var out domain.Message
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		sess, err := s.Repo.SessionOf(ctx, projectID, s.NewID(), s.Now())
@@ -133,7 +148,7 @@ func (s *Service) AddAssistantMessage(ctx context.Context, projectID, text strin
 		if err != nil {
 			return err
 		}
-		m.Role = domain.RoleAssistant
+		m.Role, m.AnswersUpTo = domain.RoleAssistant, answersUpTo
 		out, err = s.Repo.AddMessage(ctx, m)
 		return err
 	})
@@ -216,12 +231,31 @@ func clamp(n int) int {
 	return min(n, MaxPage)
 }
 
-// Submit decides one raw action (a JSON object the model produced) on behalf of the signed-in caller in a project. The
+// Verdict is a policy's decision on a well-formed action of an allowed project.
+type Verdict int
+
+// Verdicts: Run it now, Hold it for a person's confirmation, Reject it (with the reason).
+const (
+	VerdictRun Verdict = iota
+	VerdictHold
+	VerdictReject
+)
+
+// Policy decides, before an accepted action runs, whether it runs on its own. The model's output only ever reaches
+// Submit through one: it is where destructive or unnamed actions are held for a tap (KIN-539).
+type Policy func(domain.Action) (Verdict, string)
+
+// Submit is SubmitWith with every well-formed action run at once: for callers whose input is trusted.
+func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte) (domain.ActionRecord, error) {
+	return s.SubmitWith(ctx, p, projectID, messageID, payload, nil)
+}
+
+// SubmitWith decides one raw action (a JSON object the model produced) on behalf of the signed-in caller in a project. The
 // decision is stored and audited whatever it is. A rejected action returns its record with Status rejected and a nil
 // error, except when the caller may not use the project: that is audited only (no row, no ID) and returns the record
 // with domain.ErrNotFound, so a caller can tell it from a stored decision. Any other error is a failure to store or
-// audit. The caller's rights come from p alone.
-func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte) (domain.ActionRecord, error) {
+// audit. The caller's rights come from p alone. A held action is stored as pending_confirmation and runs only through Confirm.
+func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte, policy Policy) (domain.ActionRecord, error) {
 	rec := domain.ActionRecord{
 		ProjectID: projectID, MessageID: messageID, Type: "unknown", PayloadHash: domain.PayloadHash(payload),
 		Payload: string(payload), ActorID: p.UserID, CreatedAt: s.Now(),
@@ -252,13 +286,19 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messa
 		return reject(domain.ReasonMalformed)
 	}
 	rec.Type = string(act.Type)
-	for _, id := range act.Tasks() {
-		pid, err := s.Tasks.ProjectOf(ctx, id)
-		if errors.Is(err, domain.ErrNotFound) || err == nil && pid != projectID {
+	if err := s.sameProject(ctx, projectID, act); err != nil {
+		if errors.Is(err, errForeign) {
 			return reject(domain.ReasonForeignTask) // a missing task is not told apart from another project's
 		}
-		if err != nil {
-			return domain.ActionRecord{}, fmt.Errorf("looking up task: %w", err)
+		return domain.ActionRecord{}, err
+	}
+	if policy != nil {
+		switch v, why := policy(act); v {
+		case VerdictReject:
+			return reject(why)
+		case VerdictHold:
+			rec.Status, rec.Reason = domain.StatusPending, domain.ReasonNeedsConfirm
+			return s.store(ctx, p, rec, KindActionHeld)
 		}
 	}
 	rec.Status = domain.StatusAccepted
@@ -266,24 +306,142 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messa
 	if err != nil || s.Executor == nil {
 		return rec, err
 	}
-	// Run outside the decision's transaction: a slow or failing executor never loses the audit trail.
+	return s.run(ctx, p, rec, act)
+}
+
+var errForeign = errors.New("task of another project")
+
+// sameProject checks that every task the action names belongs to the project.
+func (s *Service) sameProject(ctx context.Context, projectID string, act domain.Action) error {
+	for _, id := range act.Tasks() {
+		pid, err := s.Tasks.ProjectOf(ctx, id)
+		if errors.Is(err, domain.ErrNotFound) || err == nil && pid != projectID {
+			return errForeign
+		}
+		if err != nil {
+			return fmt.Errorf("looking up task: %w", err)
+		}
+	}
+	return nil
+}
+
+// run executes an accepted action as p and records the outcome. It runs outside any decision transaction: a slow or
+// failing executor never loses the audit trail.
+func (s *Service) run(ctx context.Context, p auth.Principal, rec domain.ActionRecord, act domain.Action) (domain.ActionRecord, error) {
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
-	if err := s.Executor.Execute(ctx, rec.ID, projectID, p, act); err != nil {
+	result, err := s.Executor.Execute(ctx, rec.ID, rec.ProjectID, p, act)
+	if err != nil {
 		if s.Logger != nil {
-			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", projectID, "err", err)
+			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", rec.ProjectID, "err", err)
 		}
 		status, kind, reason = domain.StatusFailed, KindActionFailed, domain.ReasonExecuteFailed
+		var ee *domain.ExecError
+		if errors.As(err, &ee) && ee.Reason != "" {
+			reason = ee.Reason
+		}
 	}
+	result = prefix(result, MaxResult)
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		if err := s.Repo.SetActionStatus(ctx, rec.ID, status, reason); err != nil {
+		if err := s.Repo.SetActionOutcome(ctx, rec.ID, status, reason, result); err != nil {
 			return err
 		}
 		return s.Audit.Record(ctx, s.entry(p, rec, kind, status, reason))
 	}); err != nil {
 		return domain.ActionRecord{}, err
 	}
-	rec.Status, rec.Reason = status, reason
+	rec.Status, rec.Reason, rec.Result = status, reason, result
 	return rec, nil
+}
+
+// MaxResult bounds the text an executed action reports.
+const MaxResult = 1 << 10
+
+// Confirm runs a held action on the confirming person's authority: the same checks as Submit (rights, the project's tasks),
+// then the executor with p as the actor, never the model or the message's author. Domain.ErrNotFound for an unknown action
+// or a project p may not use; domain.ErrConflict when it is not waiting (decided already, by another device too).
+func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
+	rec, err := s.heldAction(ctx, p, projectID, actionID)
+	if err != nil {
+		return domain.ActionRecord{}, err
+	}
+	act, perr := domain.ParseAction([]byte(rec.Payload))
+	claimed, err := s.Repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusAccepted)
+	if err != nil {
+		return domain.ActionRecord{}, err
+	}
+	if !claimed {
+		return domain.ActionRecord{}, domain.ErrConflict
+	}
+	rec.Status = domain.StatusAccepted
+	if err := s.Audit1(ctx, p, rec, KindActionConfirmed, domain.StatusAccepted, ""); err != nil {
+		return domain.ActionRecord{}, err
+	}
+	serr := s.sameProject(ctx, projectID, act)
+	if perr != nil || serr != nil && errors.Is(serr, errForeign) {
+		reason := domain.ReasonMalformed
+		if perr == nil {
+			reason = domain.ReasonForeignTask
+		}
+		return s.finish(ctx, p, rec, domain.StatusRejected, KindActionRejected, reason)
+	}
+	if serr != nil {
+		return domain.ActionRecord{}, serr
+	}
+	if s.Executor == nil {
+		return rec, nil
+	}
+	return s.run(ctx, p, rec, act)
+}
+
+// Dismiss drops a held action: nothing runs.
+func (s *Service) Dismiss(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
+	rec, err := s.heldAction(ctx, p, projectID, actionID)
+	if err != nil {
+		return domain.ActionRecord{}, err
+	}
+	claimed, err := s.Repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusDismissed)
+	if err != nil {
+		return domain.ActionRecord{}, err
+	}
+	if !claimed {
+		return domain.ActionRecord{}, domain.ErrConflict
+	}
+	rec.Status = domain.StatusDismissed
+	return rec, s.Audit1(ctx, p, rec, KindActionDismissed, domain.StatusDismissed, "")
+}
+
+func (s *Service) heldAction(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
+	if err := s.authorize(ctx, p, projectID); err != nil {
+		return domain.ActionRecord{}, err
+	}
+	rec, err := s.Repo.Action(ctx, actionID)
+	if err != nil {
+		return domain.ActionRecord{}, err
+	}
+	if rec.ProjectID != projectID {
+		return domain.ActionRecord{}, domain.ErrNotFound
+	}
+	if rec.Status != domain.StatusPending {
+		return domain.ActionRecord{}, domain.ErrConflict
+	}
+	return rec, nil
+}
+
+// Audit1 records one audit entry about rec in its own transaction.
+func (s *Service) Audit1(ctx context.Context, p auth.Principal, rec domain.ActionRecord, kind string, st domain.Status, reason string) error {
+	return s.Tx.InTx(ctx, func(ctx context.Context) error { return s.Audit.Record(ctx, s.entry(p, rec, kind, st, reason)) })
+}
+
+// finish records a terminal status decided without running (a held action that no longer fits).
+func (s *Service) finish(ctx context.Context, p auth.Principal, rec domain.ActionRecord, st domain.Status, kind, reason string) (domain.ActionRecord, error) {
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		if err := s.Repo.SetActionOutcome(ctx, rec.ID, st, reason, ""); err != nil {
+			return err
+		}
+		return s.Audit.Record(ctx, s.entry(p, rec, kind, st, reason))
+	})
+	rec.Status, rec.Reason = st, reason
+	return rec, err
 }
 
 // store saves rec and its audit entry in one transaction.

@@ -1,6 +1,7 @@
 // KIN-543: action cards under the chat lines and the live steps with the finish summary; EN and RU, axe, phone width.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
@@ -34,6 +35,29 @@ async function show(actions: OrchestratorAction[], locale: Locale = "en") {
     <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter><ProjectChat projectId="p1" userId="u1" /></MemoryRouter></I18nextProvider></QueryClientProvider>,
   );
 }
+
+describe("held actions (KIN-539)", () => {
+  it("shows Confirm and Dismiss for a held action and sends the tap", async () => {
+    const taps: string[] = [];
+    server.use(
+      http.post("/api/projects/p1/orchestrator/actions/a1/confirm", () => { taps.push("confirm"); return json(act("a1", 1, { status: "applied" })); }),
+      http.post("/api/projects/p1/orchestrator/actions/a1/dismiss", () => { taps.push("dismiss"); return json(act("a1", 1, { status: "dismissed" })); }),
+    );
+    const { container } = await show([act("a1", 1, { status: "pending_confirmation", reason: "needs_confirmation", payload: JSON.stringify({ taskId: "KIN-7" }) })]);
+    expect(await screen.findByText("Waiting for you")).toBeInTheDocument();
+    await expectAccessible(container);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(taps).toEqual(["confirm"]));
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(taps).toEqual(["confirm", "dismiss"]));
+  });
+
+  it("shows the result of an action and no buttons once it is decided; Russian too", async () => {
+    await show([act("a2", 1, { type: "reorder", result: "skipped (not queued): KIN-3", payload: JSON.stringify({ taskIds: ["KIN-3"] }) })], "ru");
+    expect(await screen.findByText(/Итог: skipped \(not queued\): KIN-3/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Подтвердить" })).toBeNull();
+  });
+});
 
 describe("action cards (KIN-543)", () => {
   let restore = () => {};

@@ -42,3 +42,5 @@
   align-items: center;
   min-height: 24px;
 }
+
+.action-card-buttons { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-8); }

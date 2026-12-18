@@ -280,14 +280,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
 	// KIN-371/420: what the agents think and the chat answers while they are written, live only, each with its flag.
 	wireThoughts(apv.Workflow, gateway, channel, logger, showThinking, showAnswers)
-	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
-	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
-	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
-	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                    // KIN-329 reading a project's other repositories
-	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                // KIN-29 worktree base + repository token
-	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
-	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package
-	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                 // KIN-123/124 plan chat attachments
+	wireRunnerRelease(modules, apv.Workflow)                                                                     // KIN-63 disable/revoke end the runner's attempts
+	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger)                // KIN-30 network profiles
+	netSvc.Outbox = msg.Outbox                                                                                   // KIN-60 egress check alerts
+	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                                   // KIN-329 reading a project's other repositories
+	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                               // KIN-29 worktree base + repository token
+	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                                       // KIN-51 changed files vs the approved scope
+	defer wireOrchestratorRuns(ctx, inst.DB, identity.Users, orchSvc, orchHTTP, apv.Workflow, channel, logger)() // KIN-539 the orchestrator's runs
+	wirePlanner(apv.Workflow, inst, msg, integ)                                                                  // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                                // KIN-123/124 plan chat attachments
 	if err != nil {
 		return err
 	}

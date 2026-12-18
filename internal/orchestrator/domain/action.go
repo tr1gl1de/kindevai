@@ -23,7 +23,8 @@ const (
 	ActionCreateTask    ActionType = "create_task"
 	ActionCancelTask    ActionType = "cancel_task"
 	ActionInterruptTask ActionType = "interrupt_task"
-	ActionRevisePlan    ActionType = "revise_plan"
+	ActionRevisePlan    ActionType = "revise_plan" // the plan's steps of a running task (KIN-534), destructive
+	ActionNoteTask      ActionType = "note_task"   // a note the running task's agent reads at its next attempt
 	ActionReorder       ActionType = "reorder"
 	ActionPauseTask     ActionType = "pause_task"
 	ActionResumeTask    ActionType = "resume_task"
@@ -32,7 +33,7 @@ const (
 
 // ActionTypes is the allowlist in a stable order.
 func ActionTypes() []ActionType {
-	return []ActionType{ActionCreateTask, ActionCancelTask, ActionInterruptTask, ActionRevisePlan, ActionReorder,
+	return []ActionType{ActionCreateTask, ActionCancelTask, ActionInterruptTask, ActionRevisePlan, ActionNoteTask, ActionReorder,
 		ActionPauseTask, ActionResumeTask, ActionAnswer}
 }
 
@@ -43,6 +44,8 @@ const (
 	MaxReorderIDs = 100
 	MaxIDLen      = 128
 	MaxPayload    = 32 << 10 // bytes of one raw action
+	MaxSteps      = 50       // steps of one revise_plan
+	MaxStepsBytes = 24 << 10
 )
 
 // ErrInvalidAction is wrapped by every reason an action is refused as malformed or not allowed.
@@ -53,13 +56,14 @@ func invalid(format string, a ...any) error {
 }
 
 // Action is a validated action. Which fields are set depends on Type: TaskID for the actions on one task, Title and
-// Text for create_task, Text for revise_plan and answer, TaskIDs for reorder.
+// Text for create_task, Text for note_task and answer, Steps (a JSON array) for revise_plan, TaskIDs for reorder.
 type Action struct {
 	Type    ActionType
 	TaskID  string
 	TaskIDs []string
 	Title   string
 	Text    string
+	Steps   json.RawMessage // revise_plan: the plan's steps, decoded and checked by the workflow
 }
 
 // fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
@@ -70,7 +74,8 @@ var fields = map[ActionType][]string{
 	ActionInterruptTask: {"type", "taskId"},
 	ActionPauseTask:     {"type", "taskId"},
 	ActionResumeTask:    {"type", "taskId"},
-	ActionRevisePlan:    {"type", "taskId", "text"},
+	ActionRevisePlan:    {"type", "taskId", "steps"},
+	ActionNoteTask:      {"type", "taskId", "text"},
 	ActionAnswer:        {"type", "taskId", "text"},
 	ActionReorder:       {"type", "taskIds"},
 }
@@ -170,7 +175,17 @@ func ParseAction(payload []byte) (Action, error) {
 		if a.Title == "" {
 			return Action{}, invalid("create_task needs a title")
 		}
-	case ActionRevisePlan, ActionAnswer:
+	case ActionRevisePlan:
+		if a.TaskID == "" {
+			return Action{}, invalid("revise_plan needs a task id")
+		}
+		raw := bytes.TrimSpace(m["steps"])
+		var steps []json.RawMessage
+		if len(raw) > MaxStepsBytes || json.Unmarshal(raw, &steps) != nil || len(steps) == 0 || len(steps) > MaxSteps {
+			return Action{}, invalid("revise_plan needs 1..%d steps as a JSON array", MaxSteps)
+		}
+		a.Steps = slices.Clone(raw)
+	case ActionNoteTask, ActionAnswer:
 		if a.TaskID == "" || a.Text == "" {
 			return Action{}, invalid("%s needs a task id and a text", a.Type)
 		}

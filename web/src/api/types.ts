@@ -3472,6 +3472,18 @@ export interface ProjectChatMessage {
   createdAt: string;
 }
 
+/** KIN-539: GET .../orchestrator/live?toolsAfter= — the current (or latest) orchestrator run and its tool calls after the cursor. `state` is empty when there is no run. Calls are the CLI's untrusted text. */
+export interface OrchestratorLive {
+  runId?: string;
+  state?: "waiting" | "running" | "answered" | "failed";
+  running: boolean;
+  tools?: ToolCalls;
+  /** What to send as `toolsAfter` next: a log place, not a count. */
+  toolsNext: number;
+  /** More calls wait (cut by the size cap): read again at once. */
+  toolsCapped?: boolean;
+}
+
 /** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
 export interface ProjectChatPage {
   messages: ProjectChatMessage[];
@@ -3483,11 +3495,14 @@ export interface OrchestratorAction {
   id: string;
   cursor: number;
   type: string;
-  status: "accepted" | "rejected" | "applied" | "failed";
-  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`), not words. */
+  /** `pending_confirmation`: waits for a tap (confirm runs it as the person who taps, dismiss drops it). */
+  status: "accepted" | "rejected" | "applied" | "failed" | "pending_confirmation" | "dismissed";
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`), not words. */
   reason?: string;
   payloadHash: string;
   payload: string;
+  /** What the executed action reported (the ids a reorder skipped): the platform's own text. */
+  result?: string;
   /** The chat line the action came from. */
   messageId?: string;
   createdAt: string;

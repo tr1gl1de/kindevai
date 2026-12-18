@@ -127,6 +127,8 @@ func (s *Service) queueTask(ctx context.Context, p auth.Principal, taskID string
 }
 
 // sameClass returns the queue entry of the task and the other entries of the same priority.
+// It compares across the ready and the execution queues, although the scheduler claims them in separate loops
+// (starts first, then steps): that is intended, a raise means "ahead of everything of its priority that waits".
 func (s *Service) sameClass(ctx context.Context, t domain.Task) (StartEntry, []StartEntry, error) {
 	ready, err := s.Repo.ReadyQueue(ctx)
 	if err != nil {

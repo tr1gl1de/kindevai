@@ -3183,6 +3183,8 @@ export interface QueueItem {
   issue?: IssueRef;
   /** The card's priority, which the start order follows; absent without a card (queued as normal). */
   priority?: IssuePriority;
+  /** Pinned to the head of the start order (KIN-538). */
+  pinned?: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;

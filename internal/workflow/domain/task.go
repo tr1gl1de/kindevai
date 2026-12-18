@@ -198,6 +198,9 @@ type Task struct {
 	Paused bool
 	// Pinned: a person pinned the task to the head of the start order (KIN-538); also a read-side flag.
 	Pinned bool
+	// PinnedAt and RaisedSince are the queue order's inputs (KIN-538), filled by the queues read model only: when the
+	// task was pinned, and the arrival time a raise gave it (both zero when unset).
+	PinnedAt, RaisedSince time.Time
 }
 
 // CanPause reports whether the task may be paused (KIN-533): it is queued (READY) or running. A BLOCKED task is not

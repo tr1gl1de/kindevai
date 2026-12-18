@@ -174,5 +174,33 @@ out=$(prune --dry-run)
 check "unknown creation point kept" contains "$out" "keep feature/KIN-9013-copy"
 check "merged branch still pruned" contains "$out" "would prune feature/KIN-9012-merged"
 
+# 12. Parallel creation (KIN-546): N invocations at once all succeed; each worktree gets .worktree.env, a distinct
+#     taskbase config entry, and no lock or half-written config is left behind.
+setup parallel
+pids=()
+for i in 1 2 3 4 5 6 7 8; do
+  (cd "$repo" && "$script" "KIN-95$i" "par$i" >"$tmp/par$i.log" 2>&1) &
+  pids+=($!)
+done
+pfail=0
+for p in "${pids[@]}"; do wait "$p" || pfail=1; done
+check "parallel invocations all exit 0" test $pfail -eq 0
+for i in 1 2 3 4 5 6 7 8; do
+  check "parallel KIN-95$i has .worktree.env" test -s "$(wt KIN-95$i)/.worktree.env"
+  check "parallel KIN-95$i has taskbase" git -C "$repo" config --get "branch.feature/KIN-95$i-par$i.taskbase" >/dev/null
+done
+check "parallel: git config is readable" git -C "$repo" config --list >/dev/null
+check "parallel: no lock left" test ! -e "$repo/.git/task-worktree.lock"
+# a lock left by a killed process (dead pid) is taken over; a live holder makes the next one wait
+mkdir "$repo/.git/task-worktree.lock" && echo 999999 >"$repo/.git/task-worktree.lock/pid"
+new_task KIN-9591 stale
+check "stale lock taken over" test -s "$(wt KIN-9591)/.worktree.env"
+sleep 3 & holder=$!
+mkdir "$repo/.git/task-worktree.lock" && echo $holder >"$repo/.git/task-worktree.lock/pid"
+start=$SECONDS; new_task KIN-9592 live
+check "live lock makes the next one wait" test $((SECONDS - start)) -ge 2
+check "waiter then succeeds" test -s "$(wt KIN-9592)/.worktree.env"
+wait $holder
+
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

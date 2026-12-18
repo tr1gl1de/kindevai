@@ -79,6 +79,23 @@ git fetch --quiet origin "$base" 2>/dev/null || true
 start=$(git rev-parse --verify --quiet "origin/$base" || git rev-parse --verify --quiet "$base") \
   || { echo "base branch '$base' not found (create dev first, or BASE=main for bootstrap)" >&2; exit 1; }
 
+# `git worktree add` and `git config` write shared metadata (.git/config, .git/worktrees); concurrent invocations race
+# on those files. Serialise creation with a mkdir lock in the common git dir (atomic everywhere, no flock(1) needed).
+# The holder's pid is recorded so a lock left by a killed process is taken over.
+lock="$(git rev-parse --path-format=absolute --git-common-dir)/task-worktree.lock"
+acquire_lock() {
+  local i=0 owner
+  until mkdir "$lock" 2>/dev/null; do
+    owner=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$lock"; continue; fi
+    i=$((i + 1)); [ $i -le 1800 ] || { echo "could not lock $lock" >&2; exit 1; }
+    sleep 0.1
+  done
+  echo $$ >"$lock/pid"
+  trap 'rm -rf "$lock"' EXIT
+}
+acquire_lock
+
 if [ -d "$dir" ]; then
   echo "exists: $dir"
 else

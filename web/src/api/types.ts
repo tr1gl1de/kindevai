@@ -1297,6 +1297,8 @@ export interface Task {
   issue?: IssueRef;
   state: TaskState;
   blockReason?: WaitReason;
+  /** A person paused the task (KIN-533): it keeps its state, the scheduler hands it nothing. Only the detail read sets it. */
+  paused?: boolean;
   reason?: string;
   planRevision: number;
   /** The repository chosen for the task: planning starts there (KIN-325). */

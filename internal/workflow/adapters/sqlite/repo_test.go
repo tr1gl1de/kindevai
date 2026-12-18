@@ -946,3 +946,32 @@ func TestTaskRoundTripWithTheLocalIssue(t *testing.T) {
 		t.Fatalf("second task for the card = %v", err)
 	}
 }
+
+// KIN-533: the pause of a task is a row beside it: set once, cleared once, listed.
+func TestTaskPauseRoundTrip(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	ctx := t.Context()
+	task, _ := running(t, svc)
+	if p, err := repo.TaskPaused(ctx, task.ID); err != nil || p {
+		t.Fatalf("paused before: %v %v", p, err)
+	}
+	for i, want := range []bool{true, false} {
+		if ch, err := repo.SetTaskPaused(ctx, task.ID, true, "u1", t0); err != nil || ch != want {
+			t.Fatalf("pause #%d changed=%v err=%v", i, ch, err)
+		}
+	}
+	if m, err := repo.PausedTasks(ctx); err != nil || !m[task.ID] || len(m) != 1 {
+		t.Fatalf("paused tasks %v %v", m, err)
+	}
+	for i, want := range []bool{true, false} {
+		if ch, err := repo.SetTaskPaused(ctx, task.ID, false, "u1", t0); err != nil || ch != want {
+			t.Fatalf("resume #%d changed=%v err=%v", i, ch, err)
+		}
+	}
+	if p, _ := repo.TaskPaused(ctx, task.ID); p {
+		t.Fatal("still paused")
+	}
+}

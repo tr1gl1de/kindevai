@@ -285,7 +285,14 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
+	paused, err := s.Repo.PausedTasks(ctx) // KIN-533: paused tasks keep their place and get nothing
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
 	for _, r := range startEntries(ready) {
+		if paused[r.ID] {
+			continue
+		}
 		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
 			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
@@ -358,6 +365,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			t.BlockedFrom == domain.TaskRunning
 		if t.State != domain.TaskRunning && !blockedForRunner {
 			return nil // blocked for something else, or finishing: not the scheduler's business
+		}
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil || paused {
+			return err // KIN-533: an attempt already running finishes its step; no new step is claimed meanwhile
 		}
 		rev, err := s.Repo.Revision(ctx, e.TaskID, e.PlanRevision)
 		if err != nil {

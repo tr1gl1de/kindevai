@@ -61,7 +61,7 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     return {
       ...own,
-      under: cards ? <>{own?.under}<ActionCards actions={cards} /></> : own?.under,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} /></> : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,

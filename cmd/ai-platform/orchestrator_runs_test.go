@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -21,6 +22,10 @@ type fakeFlow struct {
 	calls []string
 	tasks map[string]workflowdomain.Task // by request key: what the first try created
 	err   error
+	// interruptErr is what InterruptTask answers.
+	interruptErr error
+	// raiseErr maps a task id to what RaiseTaskAs answers for it.
+	raiseErr map[string]error
 }
 
 func (f *fakeFlow) log(p auth.Principal, format string, a ...any) {
@@ -48,11 +53,15 @@ func (f *fakeFlow) CancelTaskAs(_ context.Context, p auth.Principal, id, _ strin
 }
 func (f *fakeFlow) InterruptTask(_ context.Context, p auth.Principal, id, _, key string) (workflowapp.Interrupted, error) {
 	f.log(p, "interrupt %s key=%s", id, key)
-	return workflowapp.Interrupted{}, f.err
+	return workflowapp.Interrupted{}, f.interruptErr
 }
 func (f *fakeFlow) PostAgentNoteKeyed(_ context.Context, p auth.Principal, id, text, key string) (workflowdomain.AgentNote, bool, error) {
 	f.log(p, "note %s %q key=%s", id, text, key)
 	return workflowdomain.AgentNote{}, false, f.err
+}
+func (f *fakeFlow) ReviseStepsAs(_ context.Context, p auth.Principal, id string, steps json.RawMessage, msg string) (workflowdomain.PlanRevision, error) {
+	f.log(p, "revise %s %s msg=%s", id, steps, msg)
+	return workflowdomain.PlanRevision{}, f.err
 }
 func (f *fakeFlow) PauseTaskAs(_ context.Context, p auth.Principal, id string) (workflowdomain.Task, error) {
 	f.log(p, "pause %s", id)
@@ -64,6 +73,9 @@ func (f *fakeFlow) ResumeTaskAs(_ context.Context, p auth.Principal, id string) 
 }
 func (f *fakeFlow) RaiseTaskAs(_ context.Context, p auth.Principal, id string) (workflowdomain.Task, error) {
 	f.log(p, "raise %s", id)
+	if err := f.raiseErr[id]; err != nil {
+		return workflowdomain.Task{}, err
+	}
 	return workflowdomain.Task{}, f.err
 }
 
@@ -77,17 +89,18 @@ func TestExecutorMapsActionsToCommandsAsTheActor(t *testing.T) {
 		{Type: orchdomain.ActionCreateTask, Title: "T", Text: "do"},
 		{Type: orchdomain.ActionCancelTask, TaskID: "a"},
 		{Type: orchdomain.ActionInterruptTask, TaskID: "b"},
-		{Type: orchdomain.ActionRevisePlan, TaskID: "c", Text: "n"},
+		{Type: orchdomain.ActionNoteTask, TaskID: "c", Text: "n"},
+		{Type: orchdomain.ActionRevisePlan, TaskID: "c2", Steps: json.RawMessage(`[{"key":"a"}]`)},
 		{Type: orchdomain.ActionPauseTask, TaskID: "d"},
 		{Type: orchdomain.ActionResumeTask, TaskID: "e"},
 		{Type: orchdomain.ActionReorder, TaskIDs: []string{"x", "y"}},
 		{Type: orchdomain.ActionAnswer, TaskID: "f", Text: "hi"},
 	} {
-		if err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
+		if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
 			t.Fatalf("%s: %v", a.Type, err)
 		}
 	}
-	want := []string{"u1:create p1 T key=act1", "u1:plan t-new", "u1:cancel a", "u1:interrupt b key=act1", `u1:note c "n" key=act1`,
+	want := []string{"u1:create p1 T key=act1", "u1:plan t-new", "u1:cancel a", "u1:interrupt b key=act1", `u1:note c "n" key=act1`, `u1:revise c2 [{"key":"a"}] msg=act1`,
 		"u1:pause d", "u1:resume e", "u1:raise y", "u1:raise x"}
 	if fmt.Sprint(f.calls) != fmt.Sprint(want) {
 		t.Fatalf("calls %v", f.calls)
@@ -101,7 +114,7 @@ func TestExecutorIsIdempotentOnActionID(t *testing.T) {
 	e := orchestratorExecutor{f}
 	a := orchdomain.Action{Type: orchdomain.ActionCreateTask, Title: "T"}
 	for i := 0; i < 2; i++ {
-		if err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
+		if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, a); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,11 +129,11 @@ func TestExecutorIsIdempotentOnActionID(t *testing.T) {
 	}
 	// A state the action already reached is success; a refusal of the person's rights is not.
 	f.err = fmt.Errorf("pause: %w", workflowdomain.ErrInvalidTransition)
-	if err := e.Execute(t.Context(), "act2", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); err != nil {
+	if _, err := e.Execute(t.Context(), "act2", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); err != nil {
 		t.Fatal(err)
 	}
 	f.err = errForbidden
-	if err := e.Execute(t.Context(), "act3", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); !errors.Is(err, errForbidden) {
+	if _, err := e.Execute(t.Context(), "act3", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); !errors.Is(err, errForbidden) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -163,3 +176,43 @@ func (f reconcilerFunc) Reconciled(_ context.Context, _ string, r protocol.Recon
 }
 
 var errForbidden = errors.New("forbidden")
+
+// KIN-539: a reorder moves what it can and lists the tasks it skipped; interrupting a paused or finished task fails with
+// its own reason.
+func TestExecutorReorderSkipsAndInterruptReason(t *testing.T) {
+	t.Parallel()
+	f := &fakeFlow{tasks: map[string]workflowdomain.Task{},
+		raiseErr: map[string]error{"b": fmt.Errorf("done: %w", workflowdomain.ErrInvalidTransition)}}
+	e := orchestratorExecutor{f}
+	res, err := e.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionReorder, TaskIDs: []string{"a", "b", "c"}})
+	if err != nil || res != "skipped (not queued): b" || fmt.Sprint(f.calls) != "[u1:raise c u1:raise b u1:raise a]" {
+		t.Fatalf("%q %v %v", res, err, f.calls)
+	}
+	f.raiseErr["c"] = errors.New("storage down")
+	if _, err := e.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionReorder, TaskIDs: []string{"a", "c"}}); err == nil {
+		t.Fatal("a real failure must not be skipped")
+	}
+	f.interruptErr = workflowapp.ErrNotInterruptible
+	_, err = e.Execute(t.Context(), "act2", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionInterruptTask, TaskID: "d"})
+	var ee *orchdomain.ExecError
+	if !errors.As(err, &ee) || ee.Reason != orchdomain.ReasonNotInterruptible {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// KIN-539 restart: a run a runner still holds that this process does not know is cancelled there; the workflow never sees it.
+func TestReconcilerCancelsUnknownOrchestratorRuns(t *testing.T) {
+	t.Parallel()
+	var got protocol.ReconcileResponse
+	var cancelled []string
+	r := orchestratorReconciler{inner: reconcilerFunc(func(resp protocol.ReconcileResponse) { got = resp }), runs: &orchapp.Runs{},
+		cancel: func(_ context.Context, runner, step string, fence int64, reason string) error {
+			cancelled = append(cancelled, fmt.Sprint(runner, step, fence, reason))
+			return nil
+		}}
+	err := r.Reconciled(t.Context(), "r1", protocol.ReconcileResponse{Attempts: []protocol.AttemptStatus{
+		{Step: "orch-old", Fence: 9, Running: true}, {Step: "orch-done", Fence: 3, Result: "execution.completed"}, {Step: "s1", Running: true}}})
+	if err != nil || fmt.Sprint(cancelled) != "[r1orch-old9unknown]" || len(got.Attempts) != 1 || got.Attempts[0].Step != "s1" {
+		t.Fatalf("%v %v %+v", err, cancelled, got)
+	}
+}

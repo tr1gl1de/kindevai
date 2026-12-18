@@ -34,6 +34,7 @@ const (
 	MaxPromptBytes   = 48 << 10
 	MaxHistory       = 20
 	MaxTaskLines     = 60
+	MaxStepsText     = 3 << 10 // bytes of one task's plan steps in the prompt
 )
 
 // Run is one orchestrator run of a project. The state lives in memory: a run lost with the process leaves its messages
@@ -111,7 +112,9 @@ func ParseReply(output string) Reply {
 
 // TaskLine is a task of the project the model may name in an action. Title is untrusted text.
 type TaskLine struct {
-	ID, Title, State string
+	ID, Key, Title, State string
+	// Steps is the running task's current plan steps as JSON (bounded by the caller), what a revise_plan replaces.
+	Steps string
 }
 
 // PromptInput is everything a run's prompt is built from. Messages are the pending ones (oldest first); History the
@@ -151,7 +154,14 @@ func Prompt(in PromptInput) string {
 			tl.WriteString("...\n")
 			break
 		}
-		fmt.Fprintf(&tl, "- id=%s state=%s title=%s\n", oneLine(t.ID, MaxIDLen), oneLine(t.State, 32), oneLine(t.Title, 120))
+		fmt.Fprintf(&tl, "- id=%s state=%s title=%s", oneLine(t.ID, MaxIDLen), oneLine(t.State, 32), oneLine(t.Title, 120))
+		if t.Key != "" {
+			fmt.Fprintf(&tl, " key=%s", oneLine(t.Key, 64))
+		}
+		tl.WriteString("\n")
+		if t.Steps != "" {
+			fmt.Fprintf(&tl, "  steps=%s\n", oneLine(t.Steps, MaxStepsText))
+		}
 	}
 	if tl.Len() == 0 {
 		tl.WriteString("(no tasks)")
@@ -178,10 +188,14 @@ const rules = `
   "actions" may be empty or absent; at most 20. Each action is an object with a "type" and only the keys of that type:
   - {"type":"create_task","title":"...","text":"<what to build>"}   a new task that is planned right away; use it for non-trivial changes
   - {"type":"cancel_task","taskId":"..."}   {"type":"interrupt_task","taskId":"..."}   {"type":"pause_task","taskId":"..."}   {"type":"resume_task","taskId":"..."}
-  - {"type":"revise_plan","taskId":"...","text":"<a note the running task's agent reads at its next attempt>"}
+  - {"type":"note_task","taskId":"...","text":"<a note the running task's agent reads at its next attempt>"}
+  - {"type":"revise_plan","taskId":"...","steps":[...]}   replaces the steps of a RUNNING task's plan with the full list in the same JSON format as its "steps=" above; only steps that have not started may change, and the plan may not grow its scope or risk
   - {"type":"reorder","taskIds":["...","..."]}   the first id runs first
   - {"type":"answer","taskId":"...","text":"..."}   a remark about one task
   Use only task ids listed above. Never repeat secrets, tokens or environment values.
+- cancel_task, interrupt_task, revise_plan and create_task run on their own only when the owner's message names the task (its id or key)
+  or asks for the new task; otherwise the platform shows them to the owner as a card to confirm. interrupt_task fails for a task that is
+  paused or finished (not_interruptible).
 `
 
 func transcript(ms []Message) string {

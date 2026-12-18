@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"time"
 
+	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	orchhttp "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/httpapi"
 	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
@@ -30,10 +34,10 @@ const orchestratorTick = 5 * time.Second
 
 // wireOrchestratorRuns connects the orchestrator to the workflow, the runner channel and the HTTP handler, and starts
 // the loop until ctx ends; the returned stop waits for it. Call after wireExecution and attachScopeCheck.
-func wireOrchestratorRuns(ctx context.Context, d *sql.DB, svc *orchapp.Service, h *orchhttp.Handler, wf *workflowapp.Service,
-	ch *runnersapp.Channel, logger *slog.Logger) (stop func()) {
-	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d}, Tools: orchestratorTools{wf},
-		Logger: logger}
+func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.UserRepository, svc *orchapp.Service, h *orchhttp.Handler,
+	wf *workflowapp.Service, ch *runnersapp.Channel, logger *slog.Logger) (stop func()) {
+	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d, wf}, Tools: orchestratorTools{wf},
+		Actors: orchestratorActors{shareAccounts{users}}, Logger: logger}
 	svc.Executor = orchestratorExecutor{wf}
 	h.Runs = runs
 	if base, ok := ch.Executions.(runnerExecutions); ok {
@@ -45,12 +49,16 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, svc *orchapp.Service, 
 		ch.Scope = orchestratorScope{ScopeChecker: sc, runs: runs}
 	}
 	if rc := ch.Reconciler; rc != nil {
-		ch.Reconciler = orchestratorReconciler{inner: rc}
+		ch.Reconciler = orchestratorReconciler{inner: rc, runs: runs, cancel: wf.CancelOneOff}
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		// Messages no reply answered before a restart are answered now.
+		if err := runs.Recover(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("orchestrator recovery", "err", err)
+		}
 		t := time.NewTicker(orchestratorTick)
 		defer t.Stop()
 		for {
@@ -81,25 +89,47 @@ func (p orchestratorPlacer) Cancel(ctx context.Context, runnerID, stepID string,
 	return p.wf.CancelOneOff(ctx, runnerID, stepID, fence, reason)
 }
 
-// orchestratorBrief lists the project's unfinished tasks and the latest finished ones (the model names tasks by id).
-type orchestratorBrief struct{ d *sql.DB }
+// orchestratorActors rebuilds a principal from the account after a restart (a disabled account is none).
+type orchestratorActors struct{ a shareAccounts }
+
+func (o orchestratorActors) Principal(ctx context.Context, userID string) (auth.Principal, error) {
+	return o.a.SharePrincipal(ctx, userID)
+}
+
+// orchestratorBrief lists the project's latest tasks (the model names tasks by id) with their YouTrack issue key, and a running
+// task's current plan steps, which a revision replaces.
+type orchestratorBrief struct {
+	d  *sql.DB
+	wf *workflowapp.Service
+}
 
 func (b orchestratorBrief) Tasks(ctx context.Context, projectID string) ([]orchdomain.TaskLine, error) {
 	rows, err := db.Conn(ctx, b.d).QueryContext(ctx,
-		`SELECT id, title, state FROM tasks WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, projectID, orchdomain.MaxTaskLines)
+		`SELECT id, title, state, COALESCE(youtrack_issue, '') FROM tasks
+		 WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, projectID, orchdomain.MaxTaskLines)
 	if err != nil {
 		return nil, fmt.Errorf("listing the project's tasks: %w", err)
 	}
-	defer rows.Close()
+	defer rows.Close() //nolint:errcheck // read-only
 	var out []orchdomain.TaskLine
 	for rows.Next() {
 		var t orchdomain.TaskLine
-		if err := rows.Scan(&t.ID, &t.Title, &t.State); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.State, &t.Key); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].State == string(workflowdomain.TaskRunning) {
+			if out[i].Steps, err = b.wf.PlanStepsJSON(ctx, out[i].ID, orchdomain.MaxStepsText); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // orchestratorTools reads a run's tool calls from the runner's recorded events (KIN-497, KIN-540).
@@ -127,32 +157,34 @@ type orchestratorWorkflow interface {
 	CancelTaskAs(ctx context.Context, p auth.Principal, taskID, reason string) (workflowdomain.Task, error)
 	InterruptTask(ctx context.Context, p auth.Principal, taskID, message, requestKey string) (workflowapp.Interrupted, error)
 	PostAgentNoteKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string) (workflowdomain.AgentNote, bool, error)
+	ReviseStepsAs(ctx context.Context, p auth.Principal, taskID string, steps json.RawMessage, messageID string) (workflowdomain.PlanRevision, error)
 	PauseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	RaiseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 }
 
-// orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked, never with
-// more than their rights (each command checks them). It is idempotent on the action id: a retry after a crash gets the
-// task the first try created, the note it stored, or the state it reached; a state the action already reached is success.
+// orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked or confirmed,
+// never with more than their rights (each command checks them). It is idempotent on the action id: a retry after a crash
+// gets the task the first try created, the note it stored, the revision already in place or the state it reached; a state
+// the action already reached is success. Interrupting a task that is paused or finished fails with not_interruptible.
 type orchestratorExecutor struct{ wf orchestratorWorkflow }
 
-func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) error {
-	done := func(err error) error {
+func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (string, error) {
+	done := func(err error) (string, error) {
 		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
-			return nil // already cancelled, paused, resumed... by an earlier try or by hand
+			return "", nil // already cancelled, paused, resumed... by an earlier try or by hand
 		}
-		return err
+		return "", err
 	}
 	switch a.Type {
 	case orchdomain.ActionCreateTask:
 		t, err := e.wf.CreateTaskAs(ctx, actor, workflowapp.ManualTask{ProjectID: projectID, Title: a.Title, Description: a.Text,
 			RequestKey: actionID})
 		if err != nil {
-			return err
+			return "", err
 		}
 		if t.State != workflowdomain.TaskCreated { // a replay: the first try already started it
-			return nil
+			return "", nil
 		}
 		_, err = e.wf.StartPlanning(ctx, actor, t.ID)
 		return done(err)
@@ -161,10 +193,16 @@ func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID s
 		return done(err)
 	case orchdomain.ActionInterruptTask:
 		_, err := e.wf.InterruptTask(ctx, actor, a.TaskID, "The owner asks you to stop and wait for their next message.", actionID)
-		return done(err)
-	case orchdomain.ActionRevisePlan:
+		if errors.Is(err, workflowapp.ErrNotInterruptible) {
+			return "", &orchdomain.ExecError{Reason: orchdomain.ReasonNotInterruptible, Err: err}
+		}
+		return "", err
+	case orchdomain.ActionNoteTask:
 		_, _, err := e.wf.PostAgentNoteKeyed(ctx, actor, a.TaskID, a.Text, actionID)
 		return done(err)
+	case orchdomain.ActionRevisePlan:
+		_, err := e.wf.ReviseStepsAs(ctx, actor, a.TaskID, a.Steps, actionID)
+		return "", err
 	case orchdomain.ActionPauseTask:
 		_, err := e.wf.PauseTaskAs(ctx, actor, a.TaskID)
 		return done(err)
@@ -172,16 +210,27 @@ func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID s
 		_, err := e.wf.ResumeTaskAs(ctx, actor, a.TaskID)
 		return done(err)
 	case orchdomain.ActionReorder:
-		for i := len(a.TaskIDs) - 1; i >= 0; i-- { // the first id ends up first; a replay reaches the same order
+		// The first id ends up first; a replay reaches the same order. A task that cannot be raised (finished, cancelled)
+		// is skipped, not fatal: the others still move, and the skipped ids are the action's result.
+		var skipped []string
+		for i := len(a.TaskIDs) - 1; i >= 0; i-- {
 			if _, err := e.wf.RaiseTaskAs(ctx, actor, a.TaskIDs[i]); err != nil {
-				return done(err)
+				if errors.Is(err, workflowdomain.ErrInvalidTransition) {
+					skipped = append(skipped, a.TaskIDs[i])
+					continue
+				}
+				return "", err
 			}
 		}
-		return nil
+		if len(skipped) == 0 {
+			return "", nil
+		}
+		slices.Reverse(skipped)
+		return "skipped (not queued): " + strings.Join(skipped, ", "), nil
 	case orchdomain.ActionAnswer:
-		return nil // a remark: the chat already shows it
+		return "", nil // a remark: the chat already shows it
 	}
-	return fmt.Errorf("orchestrator: no executor for %q", a.Type)
+	return "", fmt.Errorf("orchestrator: no executor for %q", a.Type)
 }
 
 // ---- runner channel ----
@@ -328,16 +377,28 @@ func (s orchestratorScope) ChangesMissing(ctx context.Context, runnerID, step st
 }
 
 // orchestratorReconciler keeps the orchestrator's runs out of the workflow's reconciliation, which would stop a process it
-// does not know. A run a runner no longer has ends by its time limit.
-type orchestratorReconciler struct{ inner runnersapp.Reconciler }
+// does not know, and does the same for the runs itself: a run a runner reports as running that this process does not hold
+// as its current one (a restart lost it, or it was superseded) is cancelled on the runner, so no CLI keeps running unseen.
+type orchestratorReconciler struct {
+	inner  runnersapp.Reconciler
+	runs   *orchapp.Runs
+	cancel func(ctx context.Context, runnerID, stepID string, fence int64, reason string) error
+}
 
 func (r orchestratorReconciler) Reconciled(ctx context.Context, runnerID string, resp protocol.ReconcileResponse) error {
 	kept := resp
 	kept.Attempts = nil
+	var errs []error
 	for _, a := range resp.Attempts {
 		if !orchStep(a.Step) {
 			kept.Attempts = append(kept.Attempts, a)
+			continue
+		}
+		if a.Running && r.runs != nil && r.runs.Check(a.Step, runnerID, a.Fence) != nil && r.cancel != nil {
+			if err := r.cancel(ctx, runnerID, a.Step, a.Fence, "unknown"); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return r.inner.Reconciled(ctx, runnerID, kept)
+	return errors.Join(append(errs, r.inner.Reconciled(ctx, runnerID, kept))...)
 }

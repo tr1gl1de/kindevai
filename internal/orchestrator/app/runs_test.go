@@ -3,12 +3,14 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 )
 
 type placer struct {
@@ -277,5 +279,283 @@ func TestLiveReadsToolsFromCursorForAuthorizedOnly(t *testing.T) {
 	}
 	if err := f.runs.Kick(t.Context(), member, "p1"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("kick as member: %v", err)
+	}
+}
+
+func (f *fixture) sayAs(t *testing.T, p auth.Principal, text string) {
+	t.Helper()
+	if _, err := f.runs.Svc.PostMessage(t.Context(), p, "p1", text); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.runs.Kick(t.Context(), p, "p1"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// answer completes the newest placed run with the output.
+func (f *fixture) answer(t *testing.T, output string) {
+	t.Helper()
+	r := f.pl.reqs[len(f.pl.reqs)-1]
+	if err := f.runs.Complete(t.Context(), r.StepID, "r1", r.Fence, output, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) statuses() map[domain.Status]int {
+	out := map[domain.Status]int{}
+	for _, a := range f.repo.acts {
+		out[a.Status]++
+	}
+	return out
+}
+
+func act(typ, task string) string { return `{"type":"` + typ + `","taskId":"` + task + `"}` }
+
+// KIN-539 injection: a destructive action for a task the owner did not name is held as a card, not run; a named one runs.
+func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "please look at the queue")
+	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]},`+
+		`{"type":"create_task","title":"x"},`+act("pause_task", "t1")+`]}`)
+	if len(f.ex.got) != 1 || f.ex.got[0].Type != domain.ActionPauseTask {
+		t.Fatalf("only the harmless action may run: %+v", f.ex.got)
+	}
+	if st := f.statuses(); st[domain.StatusPending] != 4 || st[domain.StatusApplied] != 1 {
+		t.Fatalf("statuses %v", st)
+	}
+	f.say(t, "now cancel t1 and interrupt t1, revise the plan of t1")
+	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]}]}`)
+	if len(f.ex.got) != 4 {
+		t.Fatalf("named actions did not run: %+v", f.ex.got)
+	}
+	// A task id inside a longer token is not named.
+	f.say(t, "cancel t10")
+	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)
+	if len(f.ex.got) != 4 {
+		t.Fatal("a longer id named a shorter one")
+	}
+}
+
+func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "cancel t1 and create new tasks")
+	var parts []string
+	for i := 0; i < 5; i++ {
+		parts = append(parts, act("cancel_task", "t1"), `{"type":"create_task","title":"x"}`)
+	}
+	f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
+	if len(f.ex.got) != app.MaxDestructivePerRun+app.MaxCreatesPerRun {
+		t.Fatalf("ran %d", len(f.ex.got))
+	}
+	if st := f.statuses(); st[domain.StatusPending] != 4 {
+		t.Fatalf("beyond the caps they wait for a tap: %v", st)
+	}
+}
+
+func TestHourlyRateLimitOfActionsRunningOnTheirOwn(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "x")
+	for done := 0; done < app.MaxAutoPerHour; {
+		var parts []string
+		for i := 0; i < domain.MaxActionsPerRun && done+i < app.MaxAutoPerHour; i++ {
+			parts = append(parts, act("pause_task", "t1"))
+		}
+		f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
+		done += len(parts)
+		f.say(t, "more")
+	}
+	if len(f.ex.got) != app.MaxAutoPerHour {
+		t.Fatalf("ran %d", len(f.ex.got))
+	}
+	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
+	if len(f.ex.got) != app.MaxAutoPerHour || f.statuses()[domain.StatusRejected] != 1 || f.repo.acts[len(f.repo.acts)-1].Reason != domain.ReasonRateLimited {
+		t.Fatalf("over the limit: ran %d, %v", len(f.ex.got), f.statuses())
+	}
+	f.now = f.now.Add(time.Hour + time.Second)
+	f.say(t, "later")
+	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
+	if len(f.ex.got) != app.MaxAutoPerHour+1 {
+		t.Fatal("the hour did not reset")
+	}
+}
+
+// One tap runs a held action through the same path, with the confirming user as the actor; dismissing runs nothing.
+func TestConfirmAndDismissHeldActions(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "look around")
+	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`]}`)
+	held := f.repo.acts
+	if len(held) != 2 || held[0].Status != domain.StatusPending || len(f.ex.got) != 0 {
+		t.Fatalf("held %+v", held)
+	}
+	ctx := t.Context()
+	f.runs.Svc.Access = access{"p1/u-owner": true, "p1/u-second": true}
+	second := auth.Principal{UserID: "u-second", Login: "second"}
+	rec, err := f.runs.Svc.Confirm(ctx, second, "p1", held[0].ID)
+	if err != nil || rec.Status != domain.StatusApplied || len(f.ex.got) != 1 || f.ex.actors[0] != "u-second" {
+		t.Fatalf("%+v %v actors %v", rec, err, f.ex.actors)
+	}
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[0].ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("a second tap: %v", err)
+	}
+	if rec, err = f.runs.Svc.Dismiss(ctx, owner, "p1", held[1].ID); err != nil || rec.Status != domain.StatusDismissed || len(f.ex.got) != 1 {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[1].ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("confirm after dismiss: %v", err)
+	}
+	if _, err := f.runs.Svc.Confirm(ctx, member, "p1", held[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("a stranger: %v", err)
+	}
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p2", held[0].ID); !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another project: %v", err)
+	}
+	kinds := map[string]int{}
+	for _, e := range f.au.entries {
+		kinds[e.Kind]++
+	}
+	if kinds[app.KindActionHeld] != 2 || kinds[app.KindActionConfirmed] != 1 || kinds[app.KindActionDismissed] != 1 {
+		t.Fatalf("audit %v", kinds)
+	}
+}
+
+// Two authors: a run answers one author's messages and acts only under that author; the other's lines wait for their own run.
+func TestRunActsOnlyUnderTheAuthorOfTheMessagesItAnswers(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.runs.Svc.Access = access{"p1/u-owner": true, "p1/u-second": true}
+	second := auth.Principal{UserID: "u-second", Login: "second"}
+	f.say(t, "pause t1")
+	f.sayAs(t, second, "resume t1")
+	if len(f.pl.reqs) != 1 {
+		t.Fatalf("runs %d", len(f.pl.reqs))
+	}
+	if strings.Contains(f.pl.reqs[0].Prompt, "[user] resume t1") && strings.Contains(strings.SplitN(f.pl.reqs[0].Prompt, "## The owner's new messages", 2)[1], "resume t1\n</owner>") {
+		t.Fatal("the second author's line is in the owner's request block")
+	}
+	f.answer(t, `{"reply":"a","actions":[`+act("pause_task", "t1")+`]}`)
+	if len(f.pl.reqs) != 2 {
+		t.Fatalf("the second author's message was not answered: %d runs", len(f.pl.reqs))
+	}
+	f.answer(t, `{"reply":"b","actions":[`+act("resume_task", "t1")+`]}`)
+	if fmt.Sprint(f.ex.actors) != "[u-owner u-second]" {
+		t.Fatalf("actors %v", f.ex.actors)
+	}
+	// A line of someone without rights is never a request.
+	f2 := newRuns(t)
+	f2.runs.Svc.Access = access{"p1/u-owner": true}
+	if _, err := f2.runs.Svc.PostMessage(t.Context(), owner, "p1", "x"); err != nil {
+		t.Fatal(err)
+	}
+	f2.runs.Svc.Access = access{} // the author was removed
+	if err := f2.runs.Recover(t.Context()); err != nil || len(f2.pl.reqs) != 0 {
+		t.Fatalf("a run for a line of someone without rights: %v %d", err, len(f2.pl.reqs))
+	}
+}
+
+type resolver map[string]auth.Principal
+
+func (r resolver) Principal(_ context.Context, id string) (auth.Principal, error) {
+	if p, ok := r[id]; ok {
+		return p, nil
+	}
+	return auth.Principal{}, domain.ErrNotFound
+}
+
+// Restart: nothing is in memory; the unanswered messages are found in the chat and answered, the answered ones are not.
+func TestRecoverAnswersUnansweredMessagesAfterARestart(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "alpha")
+	f.answer(t, `{"reply":"a"}`)
+	f.say(t, "beta")
+	// The process restarts: a new Runs on the same store knows nothing of the run.
+	n := int64(500)
+	again := &app.Runs{Svc: f.runs.Svc, Placer: f.pl, Brief: brief{}, Actors: resolver{owner.UserID: owner}, NewFence: func() int64 { n++; return n }}
+	f.pl.reqs = nil
+	if err := again.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.pl.reqs) != 1 {
+		t.Fatalf("runs %d", len(f.pl.reqs))
+	}
+	p := f.pl.reqs[0].Prompt
+	if !strings.Contains(strings.SplitN(p, "## The owner's new messages", 2)[1], "beta") || strings.Contains(strings.SplitN(p, "## The owner's new messages", 2)[1], "alpha") {
+		t.Fatalf("wrong messages asked:\n%s", p)
+	}
+	// The old run's late answer is stale for the new process.
+	old := &app.Runs{Svc: f.runs.Svc, Placer: f.pl, Brief: brief{}}
+	if err := old.Check("orch-gone", "r1", 1); !errors.Is(err, domain.ErrStaleRun) {
+		t.Fatal(err)
+	}
+	// Once answered, a further restart finds nothing to do.
+	r := f.pl.reqs[0]
+	if err := again.Complete(t.Context(), r.StepID, "r1", r.Fence, `{"reply":"b"}`, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.pl.reqs = nil
+	if err := again.Recover(t.Context()); err != nil || len(f.pl.reqs) != 0 {
+		t.Fatalf("%v %d", err, len(f.pl.reqs))
+	}
+}
+
+// A failed run is run again by itself, a bounded number of times; the owner is never asked to send the message twice.
+func TestFailedRunRestartsByItselfWithinTheBound(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "x")
+	for i := 0; i < app.MaxAttempts; i++ {
+		r := f.pl.reqs[len(f.pl.reqs)-1]
+		if err := f.runs.Fail(t.Context(), r.StepID, "r1", r.Fence, "the CLI crashed"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(f.pl.reqs) != app.MaxAttempts {
+		t.Fatalf("runs %d", len(f.pl.reqs))
+	}
+	if txt := lastRole(f, domain.RoleAssistant); strings.Contains(strings.ToLower(txt), "send") || strings.Contains(txt, "Trying again") {
+		t.Fatalf("last notice %q", txt)
+	}
+	// A new message tries again.
+	f.say(t, "y")
+	if len(f.pl.reqs) != app.MaxAttempts+1 {
+		t.Fatal("a new message does not restart")
+	}
+	// A run that timed out and one that changed files restart too.
+	f2 := newRuns(t)
+	f2.say(t, "x")
+	f2.now = f2.now.Add(time.Minute + app.Grace + time.Second)
+	f2.runs.Tick(t.Context())
+	if len(f2.pl.reqs) != 2 {
+		t.Fatalf("timeout did not restart: %d", len(f2.pl.reqs))
+	}
+	r := f2.pl.reqs[1]
+	if err := f2.runs.ChangedFiles(t.Context(), r.StepID, "r1", r.Fence); err != nil || len(f2.pl.reqs) != 3 {
+		t.Fatalf("changed files did not restart: %v %d", err, len(f2.pl.reqs))
+	}
+}
+
+// The lock is not held while actions run: an executor that waits for another message (Kick) does not deadlock.
+func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "pause t1")
+	kicked := make(chan error, 1)
+	f.ex.hook = func() {
+		go func() { kicked <- f.runs.Kick(context.Background(), owner, "p1") }()
+		select {
+		case err := <-kicked:
+			kicked <- err
+		case <-time.After(2 * time.Second):
+			t.Error("Kick blocked while an action ran")
+		}
+	}
+	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
+	if err := <-kicked; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,8 +1,12 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
 // KIN-539: a project's one-off run is a read-only chat assignment with the answer cap, only to a runner that runs chat
@@ -43,5 +47,58 @@ func TestPlaceOneOffIsAReadOnlyChatAssignment(t *testing.T) {
 	e.svc.PlaceOneOff(t.Context(), run)
 	if as := e.chatAssigned(); len(as) != 1 || as[0].Resume != "" {
 		t.Fatalf("session continued on another runner: %+v", as)
+	}
+}
+
+// KIN-539: the orchestrator's revise_plan goes through ReviseRunningPlan with all of its checks, under the actor's rights.
+func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
+	t.Parallel()
+	e, _ := revisionEnv(t)
+	ctx := t.Context()
+	owner := auth.Principal{UserID: "owner"}
+	steps := func(extra ...domain.PlanStep) json.RawMessage {
+		b, err := json.Marshal(append(onlyStep().Steps, extra...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, json.RawMessage(`[{"key":"only","bogus":1}]`), "m1"); err == nil {
+		t.Fatal("an unknown field was accepted")
+	}
+	// Widening: a scope outside the approved plan is refused and nothing changes.
+	wide := domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{".github/"}}
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(wide), "m1"); err == nil {
+		t.Fatal("a widening revision was applied")
+	}
+	if task, _ := e.state(t, e.task.ID); task.PlanRevision != 1 {
+		t.Fatalf("revision %d", task.PlanRevision)
+	}
+	next := domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}}
+	rev, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1")
+	if err != nil || rev.Number() != 2 {
+		t.Fatalf("%v %v", rev, err)
+	}
+	// The same call again (an executor retry) adds no third revision.
+	if rev, err = e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1"); err != nil || rev.Number() != 2 {
+		t.Fatalf("retry: %v %v", rev, err)
+	}
+	if got, err := e.svc.PlanStepsJSON(ctx, e.task.ID, 1<<20); err != nil || got == "" {
+		t.Fatalf("steps json %q %v", got, err)
+	}
+	if got, _ := e.svc.PlanStepsJSON(ctx, e.task.ID, 5); got != "" {
+		t.Fatal("too long steps are left out")
+	}
+	// A paused task is refused.
+	if _, err := e.svc.PauseTaskAs(ctx, owner, e.task.ID); err != nil {
+		t.Fatal(err)
+	}
+	more := domain.PlanStep{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"src/y_test.go"}, DependsOn: []string{"only"}}
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next, more), "m2"); err == nil {
+		t.Fatal("a paused task was revised")
+	}
+	// A stranger may not.
+	if _, err := e.svc.ReviseStepsAs(ctx, auth.Principal{UserID: "zoe"}, e.task.ID, steps(next, more), "m2"); err == nil {
+		t.Fatal("a stranger revised the plan")
 	}
 }

@@ -3492,11 +3492,14 @@ export interface OrchestratorAction {
   id: string;
   cursor: number;
   type: string;
-  status: "accepted" | "rejected" | "applied" | "failed";
-  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`), not words. */
+  /** `pending_confirmation`: waits for a tap (confirm runs it as the person who taps, dismiss drops it). */
+  status: "accepted" | "rejected" | "applied" | "failed" | "pending_confirmation" | "dismissed";
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`), not words. */
   reason?: string;
   payloadHash: string;
   payload: string;
+  /** What the executed action reported (the ids a reorder skipped): the platform's own text. */
+  result?: string;
   /** The chat line the action came from. */
   messageId?: string;
   createdAt: string;

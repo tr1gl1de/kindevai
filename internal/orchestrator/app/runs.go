@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,24 @@ const (
 	// Grace is added to the runner's time limit before the Control Plane gives up on a silent run.
 	Grace = time.Minute
 )
+
+// Limits on what the model's output does on its own (KIN-539). Beyond them an action is held for the owner's tap or refused.
+const (
+	// MaxDestructivePerRun: cancel_task, interrupt_task and revise_plan that run without a tap, per run.
+	MaxDestructivePerRun = 3
+	// MaxCreatesPerRun: create_task that run without a tap, per run.
+	MaxCreatesPerRun = 3
+	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
+	MaxAutoPerHour = 30
+	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
+	MaxAttempts = 3
+)
+
+// ActorResolver rebuilds the principal of a user (after a restart nobody's request is at hand). Optional: without one
+// only authors seen since the process started can act.
+type ActorResolver interface {
+	Principal(ctx context.Context, userID string) (auth.Principal, error)
+}
 
 // Placer sends a run to a runner of the project. The adapter runs it read-only (the chat role) whatever the prompt says.
 type Placer interface {
@@ -78,22 +97,31 @@ type Runs struct {
 	Svc      *Service
 	Placer   Placer
 	Brief    Briefer
-	Tools    ToolSource // optional
+	Tools    ToolSource    // optional
+	Actors   ActorResolver // optional
 	Logger   *slog.Logger
 	NewFence func() int64
 
 	mu       sync.Mutex
 	projects map[string]*projectState
+	actors   map[string]auth.Principal // authors seen in a request since the start
+
+	limMu  sync.Mutex
+	autoAt map[string][]time.Time // per project: when actions ran on their own in the last hour
 }
 
 type projectState struct {
-	run       *domain.Run
-	actor     auth.Principal // who the next run acts for: the newest message's author, authenticated by the request
-	covered   int64          // messages up to this Seq are answered (0: not known yet)
+	run *domain.Run
+	// The run answers the messages of ONE author: its actions run under that author's principal and rights, and the
+	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text.
+	author    auth.Principal
+	ownerText string            // the author's messages the run answers (untrusted-for-intent checks read this)
+	keys      map[string]string // task id -> its issue key, for "the owner named it"
+	messageID string            // the newest message the run answers
+	prompt    string            // of the waiting run
 	session   SessionRef
-	again     bool   // messages arrived while the run was active
-	prompt    string // of the waiting run
-	messageID string // the newest message the run answers
+	again     bool // messages arrived while the run was active
+	failures  int  // runs in a row that ended without an answer
 	since     time.Time
 	deadline  time.Time
 	// last is the run shown by the live view after it ended.
@@ -120,23 +148,59 @@ func (r *Runs) log() *slog.Logger {
 }
 
 // Kick tells the loop that p wrote to the project's chat: it starts a run, or queues the message for the active one.
-// p comes from the authenticated request; its rights on the project are checked here and again at every action.
+// p comes from the authenticated request; its rights on the project are checked here and again at every action. The
+// run's actor is never replaced while it is active: a later message waits for the next run.
 func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) error {
 	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
 		return err
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.actors == nil {
+		r.actors = map[string]auth.Principal{}
+	}
+	r.actors[p.UserID] = p
 	st := r.state(projectID)
-	st.actor = p
 	if st.run != nil {
 		st.again = true
 		return nil
 	}
+	st.failures = 0
 	return r.start(ctx, projectID, st)
 }
 
-// start builds the prompt from the unanswered messages and places the run. The caller holds r.mu.
+// Recover starts the runs of the projects whose chat holds messages no reply answered (after a restart or a crash).
+func (r *Runs) Recover(ctx context.Context) error {
+	ids, err := r.Svc.Repo.ProjectsWithUnanswered(ctx)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var errs []error
+	for _, pid := range ids {
+		if st := r.state(pid); st.run == nil {
+			if err := r.start(ctx, pid, st); err != nil {
+				errs = append(errs, fmt.Errorf("project %s: %w", pid, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, bool) {
+	if p, ok := r.actors[userID]; ok {
+		return p, true
+	}
+	if r.Actors != nil {
+		if p, err := r.Actors.Principal(ctx, userID); err == nil {
+			return p, true
+		}
+	}
+	return auth.Principal{}, false
+}
+
+// start builds the prompt from the oldest unanswered messages of one author and places the run. The caller holds r.mu.
 func (r *Runs) start(ctx context.Context, projectID string, st *projectState) error {
 	msgs, err := r.Svc.Repo.Messages(ctx, projectID, 0, domain.MaxHistory+50)
 	if err != nil {
@@ -145,45 +209,68 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 { // oldest first
 		msgs[i], msgs[j] = msgs[j], msgs[i]
 	}
-	if st.covered == 0 { // after a restart: what the last reply followed was answered
-		for _, m := range msgs {
-			if m.Role == domain.RoleAssistant {
-				st.covered = m.Seq
-			}
-		}
+	answered, err := r.Svc.Repo.AnsweredUpTo(ctx, projectID)
+	if err != nil {
+		return err
 	}
-	var pending, history []domain.Message
+	var group []domain.Message
+	author := ""
+	inGroup := map[int64]bool{}
 	for _, m := range msgs {
-		m.Text = redact.Lines(m.Text)
-		switch {
-		case m.Seq > st.covered && m.Role == domain.RoleUser:
-			pending = append(pending, m)
-		case m.Seq <= st.covered || m.Role != domain.RoleUser:
-			history = append(history, m)
+		if m.Role != domain.RoleUser || m.Seq <= answered {
+			continue
 		}
+		if author == "" {
+			author = m.AuthorID
+		}
+		if m.AuthorID != author {
+			break // another person's words wait for the next run: they are context here, never intent
+		}
+		group = append(group, m)
+		inGroup[m.Seq] = true
 	}
-	if len(pending) == 0 {
+	if len(group) == 0 {
 		return nil
+	}
+	actor, ok := r.actor(ctx, author)
+	if !ok {
+		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
+		return nil
+	}
+	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil {
+		return err
+	} else if !can {
+		return nil // a line of someone who may not use the orchestrator is never a request
+	}
+	var history []domain.Message
+	var own strings.Builder
+	for _, m := range msgs {
+		if inGroup[m.Seq] {
+			continue
+		}
+		m.Text = redact.Lines(m.Text)
+		history = append(history, m)
+	}
+	for i := range group {
+		own.WriteString(group[i].Text + "\n")
+		group[i].Text = redact.Lines(group[i].Text)
 	}
 	history = history[max(len(history)-domain.MaxHistory, 0):]
 	tasks, err := r.Brief.Tasks(ctx, projectID)
 	if err != nil {
 		return err
 	}
+	keys := map[string]string{}
 	for i := range tasks {
+		keys[tasks[i].ID] = tasks[i].Key
 		tasks[i].Title = redact.Text(tasks[i].Title)
 	}
-	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting,
-		Covers: pending[len(pending)-1].Seq}
-	prompt := domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: pending, Resumed: st.session.ID != ""})
+	last := group[len(group)-1]
+	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
 	st.run, st.again, st.since = run, false, r.Svc.Now()
-	st.pending(prompt, pending[len(pending)-1].ID)
+	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
+	st.prompt = domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""})
 	return r.place(ctx, st)
-}
-
-// pending remembers what a waiting run needs to be placed again.
-func (st *projectState) pending(prompt, messageID string) {
-	st.prompt, st.messageID = prompt, messageID
 }
 
 func (r *Runs) fence() int64 {
@@ -233,13 +320,25 @@ func (r *Runs) Tick(ctx context.Context) {
 	}
 }
 
-// finish ends the run as failed and tells the chat. The caller holds r.mu.
+// finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
+// the owner is never asked to send them twice. The caller holds r.mu.
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why string) {
 	run := st.run
 	run.State = domain.RunFailed
 	st.run, st.last, st.again = nil, run, false
-	if _, err := r.Svc.AddAssistantMessage(ctx, projectID, "The orchestrator could not answer: "+oneLine(why)+". Send your message again."); err != nil {
+	st.failures++
+	retry := st.failures < MaxAttempts
+	text := "The orchestrator could not answer: " + oneLine(why) + "."
+	if retry {
+		text += " Trying again."
+	}
+	if _, err := r.Svc.AddAssistantMessage(ctx, projectID, text, 0); err != nil {
 		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
+	}
+	if retry {
+		if err := r.start(ctx, projectID, st); err != nil {
+			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
+		}
 	}
 }
 
@@ -302,36 +401,38 @@ func (r *Runs) ChangedFiles(ctx context.Context, step, runnerID string, fence in
 }
 
 // Complete applies the run's answer, only while the run is RUNNING under this runner and fence. The output and the
-// session id are the runner's untrusted report.
+// session id are the runner's untrusted report. The lock is not held while actions run: they may be slow.
 func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64, output, session string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	pid, st, err := r.current(step, runnerID, fence)
 	if err != nil {
+		r.mu.Unlock()
 		return err
 	}
-	run := st.run
-	actor, messageID := st.actor, st.messageID
-	reply := domain.ParseReply(output)
-	text := redact.Lines(reply.Text)
-	if text == "" {
-		text = "Done."
-	}
-	if reply.Dropped > 0 {
-		text += fmt.Sprintf("\n\n(%d more actions were dropped: at most %d per answer.)", reply.Dropped, domain.MaxActionsPerRun)
-	}
-	// Mark the run over first: a failure below must not run the same actions twice.
+	run, actor, text, keys, messageID := st.run, st.author, st.ownerText, st.keys, st.messageID
+	// Over first: a failure below must not run the same actions twice.
 	run.State = domain.RunAnswered
-	st.run, st.last = nil, run
-	st.covered = run.Covers
+	st.run, st.last, st.failures = nil, run, 0
 	if session != "" {
 		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
 	}
-	if _, err := r.Svc.AddAssistantMessage(ctx, pid, text); err != nil {
+	r.mu.Unlock()
+
+	reply := domain.ParseReply(output)
+	out := redact.Lines(reply.Text)
+	if out == "" {
+		out = "Done."
+	}
+	if reply.Dropped > 0 {
+		out += fmt.Sprintf("\n\n(%d more actions were dropped: at most %d per answer.)", reply.Dropped, domain.MaxActionsPerRun)
+	}
+	_, err = r.Svc.AddAssistantMessage(ctx, pid, out, run.Covers)
+	if err != nil {
 		return fmt.Errorf("storing the reply: %w", err)
 	}
+	policy := r.policy(pid, text, keys)
 	for _, raw := range reply.Actions {
-		rec, err := r.Svc.Submit(ctx, actor, pid, messageID, raw)
+		rec, err := r.Svc.SubmitWith(ctx, actor, pid, messageID, raw, policy)
 		if errors.Is(err, domain.ErrNotFound) {
 			// The author lost the right to use the project: audited by Submit, nothing stored; the rest is not tried.
 			r.log().Warn("orchestrator actions refused: caller may not use the project", "project", pid)
@@ -341,13 +442,94 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 			r.log().Warn("orchestrator action not decided", "project", pid, "type", rec.Type, "err", err)
 		}
 	}
-	if st.again {
-		st.again = false
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st.run == nil { // a message may have started the next run meanwhile
 		if err := r.start(ctx, pid, st); err != nil {
 			r.log().Warn("orchestrator next run not started", "project", pid, "err", err)
 		}
 	}
 	return nil
+}
+
+// policy decides which of a run's actions run on their own (KIN-539). The model's output is untrusted: repository files,
+// task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So only
+// the owner's own words authorise the dangerous ones: cancel, interrupt and a plan revision run without a tap only for a
+// task the owner's message names (its id or key), create_task only when the message asks for something new; every other
+// one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
+// bound what even a named or asked-for action can do in a burst.
+func (r *Runs) policy(projectID, ownerText string, keys map[string]string) Policy {
+	destructive, creates := 0, 0
+	return func(a domain.Action) (Verdict, string) {
+		switch a.Type {
+		case domain.ActionAnswer:
+			return VerdictRun, ""
+		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
+			if !mentions(ownerText, a.TaskID) && !mentions(ownerText, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
+				return VerdictHold, ""
+			}
+			destructive++
+		case domain.ActionCreateTask:
+			if !asksForTask(ownerText) || creates >= MaxCreatesPerRun {
+				return VerdictHold, ""
+			}
+			creates++
+		}
+		if !r.allowAuto(projectID) {
+			return VerdictReject, domain.ReasonRateLimited
+		}
+		return VerdictRun, ""
+	}
+}
+
+// allowAuto counts one action that runs on its own against the project's hourly limit.
+func (r *Runs) allowAuto(projectID string) bool {
+	r.limMu.Lock()
+	defer r.limMu.Unlock()
+	if r.autoAt == nil {
+		r.autoAt = map[string][]time.Time{}
+	}
+	now := r.Svc.Now()
+	kept := r.autoAt[projectID][:0]
+	for _, t := range r.autoAt[projectID] {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= MaxAutoPerHour {
+		r.autoAt[projectID] = kept
+		return false
+	}
+	r.autoAt[projectID] = append(kept, now)
+	return true
+}
+
+var wantsTask = regexp.MustCompile(`(?i)(creat|add|new|make|build|implement|write|fix|start|task|созда|добав|нов|сдела|реализ|напиш|исправ|запуст|задач)`)
+
+// asksForTask is the cheap intent check: the owner's words speak of making something.
+func asksForTask(text string) bool { return wantsTask.MatchString(text) }
+
+// mentions reports whether text contains needle as a whole token (not inside a longer id or key).
+func mentions(text, needle string) bool {
+	if needle == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], needle)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(needle)
+		if (i == 0 || !isIDByte(text[i-1])) && (end == len(text) || !isIDByte(text[end])) {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+func isIDByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
 }
 
 // Live is what a reader of the project's chat sees of the current (or latest) run.

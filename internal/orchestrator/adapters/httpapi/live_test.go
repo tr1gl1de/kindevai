@@ -14,6 +14,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
@@ -78,5 +79,52 @@ func TestPostStartsRunAndLiveServesToolsFromCursor(t *testing.T) {
 		if rec := do(mux, c.user, "GET", c.path, ""); rec.Code != c.code {
 			t.Fatalf("%q %s: %d", c.user, c.path, rec.Code)
 		}
+	}
+}
+
+// KIN-539: confirm and dismiss are routes of the people who may use the project; a decided action is a 409.
+func TestConfirmAndDismissRoutes(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x')"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	svc := &app.Service{Repo: sqlite.New(d), Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}, Tx: db.Transactor{DB: d},
+		Access: access{}, Tasks: noTasks{}, Now: time.Now, NewID: func() string { n++; return fmt.Sprint("id", n) }}
+	mux := http.NewServeMux()
+	(&httpapi.Handler{Service: svc}).Register(mux)
+	hold := func(domain.Action) (app.Verdict, string) { return app.VerdictHold, "" }
+	var recs []domain.ActionRecord
+	for range 2 {
+		rec, err := svc.SubmitWith(t.Context(), auth.Principal{UserID: "owner"}, "p1", "", []byte(`{"type":"create_task","title":"x"}`), hold)
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, rec)
+	}
+	base := "/api/projects/p1/orchestrator/actions/"
+	if rec := do(mux, "stranger", "POST", base+recs[0].ID+"/confirm", "{}"); rec.Code != http.StatusNotFound {
+		t.Fatalf("stranger %d", rec.Code)
+	}
+	if rec := do(mux, "", "POST", base+recs[0].ID+"/confirm", "{}"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous %d", rec.Code)
+	}
+	var v httpapi.ActionView
+	rec := do(mux, "owner", "POST", base+recs[0].ID+"/dismiss", "{}")
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Status != "dismissed" {
+		t.Fatalf("dismiss %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(mux, "owner", "POST", base+recs[0].ID+"/confirm", "{}"); rec.Code != http.StatusConflict {
+		t.Fatalf("decided twice %d", rec.Code)
+	}
+	if rec := do(mux, "owner", "POST", base+"nope/confirm", "{}"); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown %d", rec.Code)
+	}
+	// With no executor wired the confirmed action is accepted and nothing else happens.
+	rec = do(mux, "owner", "POST", base+recs[1].ID+"/confirm", "{}")
+	v = httpapi.ActionView{}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Status != "accepted" {
+		t.Fatalf("confirm %d %s", rec.Code, rec.Body)
 	}
 }

@@ -61,15 +61,69 @@ func (r *fakeRepo) AddAction(_ context.Context, a domain.ActionRecord) (domain.A
 	r.acts = append(r.acts, a)
 	return a, nil
 }
-func (r *fakeRepo) SetActionStatus(_ context.Context, id string, s domain.Status, reason string) error {
+func (r *fakeRepo) SetActionOutcome(_ context.Context, id string, s domain.Status, reason, result string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.acts {
 		if r.acts[i].ID == id {
-			r.acts[i].Status, r.acts[i].Reason = s, reason
+			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result = s, reason, result
 		}
 	}
 	return nil
+}
+func (r *fakeRepo) Action(_ context.Context, id string) (domain.ActionRecord, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.acts {
+		if a.ID == id {
+			return a, nil
+		}
+	}
+	return domain.ActionRecord{}, domain.ErrNotFound
+}
+func (r *fakeRepo) ClaimAction(_ context.Context, id string, from, to domain.Status) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range r.acts {
+		if r.acts[i].ID == id && r.acts[i].Status == from {
+			r.acts[i].Status = to
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (r *fakeRepo) AnsweredUpTo(_ context.Context, pid string) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var n int64
+	for _, m := range r.msgs {
+		if m.ProjectID == pid && m.Role == domain.RoleAssistant {
+			n = max(n, m.AnswersUpTo)
+		}
+	}
+	return n, nil
+}
+func (r *fakeRepo) ProjectsWithUnanswered(_ context.Context) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range r.msgs {
+		if m.Role != domain.RoleUser || seen[m.ProjectID] {
+			continue
+		}
+		var ans int64
+		for _, a := range r.msgs {
+			if a.ProjectID == m.ProjectID && a.Role == domain.RoleAssistant {
+				ans = max(ans, a.AnswersUpTo)
+			}
+		}
+		if m.Seq > ans {
+			seen[m.ProjectID] = true
+			out = append(out, m.ProjectID)
+		}
+	}
+	return out, nil
 }
 func (r *fakeRepo) Actions(_ context.Context, pid string, before int64, limit int) ([]domain.ActionRecord, error) {
 	r.mu.Lock()
@@ -116,15 +170,27 @@ func (t tasks) ProjectOf(_ context.Context, id string) (string, error) {
 }
 
 type exec struct {
-	ids []string
-	got []domain.Action
-	err error
+	hook   func()
+	mu     sync.Mutex
+	actors []string
+	result string
+	ids    []string
+	got    []domain.Action
+	err    error
 }
 
-func (e *exec) Execute(_ context.Context, id, _ string, _ auth.Principal, a domain.Action) error {
+func (e *exec) Execute(_ context.Context, id, _ string, p auth.Principal, a domain.Action) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.ids = append(e.ids, id)
 	e.got = append(e.got, a)
-	return e.err
+	e.actors = append(e.actors, p.UserID)
+	if e.hook != nil {
+		e.mu.Unlock()
+		e.hook()
+		e.mu.Lock()
+	}
+	return e.result, e.err
 }
 
 var (

@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -47,15 +48,17 @@ type PostMessageRequest struct {
 
 // ActionView is one decided action. The payload is the model's own text: shown, never interpreted by the client.
 type ActionView struct {
-	ID          string    `json:"id"`
-	Cursor      int64     `json:"cursor"`
-	Type        string    `json:"type"`
-	Status      string    `json:"status"`
-	Reason      string    `json:"reason,omitempty"`
-	PayloadHash string    `json:"payloadHash"`
-	Payload     string    `json:"payload"`
-	MessageID   string    `json:"messageId,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID          string `json:"id"`
+	Cursor      int64  `json:"cursor"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
+	PayloadHash string `json:"payloadHash"`
+	Payload     string `json:"payload"`
+	// Result is what the executed action reported (the ids a reorder skipped...): the platform's own text.
+	Result    string    `json:"result,omitempty"`
+	MessageID string    `json:"messageId,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // ActionsView is a page of actions, newest first.
@@ -70,6 +73,8 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/projects/{id}/orchestrator/messages", h.post)
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/actions", h.actions)
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/live", h.live)
+	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/confirm", h.confirm)
+	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/dismiss", h.dismiss)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -203,10 +208,37 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := ActionsView{Actions: make([]ActionView, 0, len(list)), NextBefore: next}
 	for _, a := range list {
-		out.Actions = append(out.Actions, ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
-			PayloadHash: a.PayloadHash, Payload: a.Payload, MessageID: a.MessageID, CreatedAt: a.CreatedAt})
+		out.Actions = append(out.Actions, actionView(a))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func actionView(a domain.ActionRecord) ActionView {
+	return ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
+		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt}
+}
+
+// confirm is POST .../orchestrator/actions/{action}/confirm: one tap runs a held action under the caller's own rights
+// (KIN-539). 404: no such action or project; 409: it is not waiting (decided already). Dismiss is the same route shape.
+func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
+	h.decide(w, r, h.Service.Confirm)
+}
+
+func (h *Handler) dismiss(w http.ResponseWriter, r *http.Request) {
+	h.decide(w, r, h.Service.Dismiss)
+}
+
+func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.Context, auth.Principal, string, string) (domain.ActionRecord, error)) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	rec, err := f(r.Context(), p, r.PathValue("id"), r.PathValue("action"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, actionView(rec))
 }
 
 func messageView(m domain.Message) MessageView {
@@ -225,6 +257,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
+	case errors.Is(err, domain.ErrConflict):
+		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action is not waiting for a decision")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
 	default:

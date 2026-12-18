@@ -43,7 +43,9 @@ type Message struct {
 	AuthorID  string // the user for RoleUser
 	Text      string
 	Key       string // idempotency key of a system post; empty for typed messages
-	CreatedAt time.Time
+	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
+	AnswersUpTo int64
+	CreatedAt   time.Time
 }
 
 // NewUserMessage validates a message typed by a user.
@@ -64,6 +66,9 @@ const (
 	StatusAccepted Status = "accepted"
 	StatusApplied  Status = "applied"
 	StatusFailed   Status = "failed"
+	// StatusPending: a destructive or unnamed action waits for a person's tap (Confirm) or dismissal (Dismiss); nothing ran.
+	StatusPending   Status = "pending_confirmation"
+	StatusDismissed Status = "dismissed"
 )
 
 // Reason codes of a rejection (stable, shown to the owner).
@@ -72,6 +77,10 @@ const (
 	ReasonForbidden     = "forbidden"
 	ReasonForeignTask   = "task_not_in_project"
 	ReasonExecuteFailed = "execute_failed"
+	// ReasonNotInterruptible: the task does not work (paused, finished...), so nothing would read the interrupt.
+	ReasonNotInterruptible = "not_interruptible"
+	ReasonRateLimited      = "rate_limited"
+	ReasonNeedsConfirm     = "needs_confirmation"
 )
 
 // ActionRecord is the stored decision on one action. Payload is kept (bounded) so the owner sees what was asked;
@@ -89,7 +98,21 @@ type ActionRecord struct {
 	Payload     string
 	ActorID     string
 	CreatedAt   time.Time
+	// Result is what running the action reported: the ids a reorder skipped...
+	Result string
 }
+
+// ErrConflict: the action is not waiting for a decision (decided already, or never held).
+var ErrConflict = errors.New("conflict")
+
+// ExecError is an executor's failure with the stable reason the owner sees.
+type ExecError struct {
+	Reason string
+	Err    error
+}
+
+func (e *ExecError) Error() string { return e.Reason + ": " + e.Err.Error() }
+func (e *ExecError) Unwrap() error { return e.Err }
 
 // ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
 // runner is told to stop it.

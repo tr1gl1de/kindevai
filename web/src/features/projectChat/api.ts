@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
+import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { mergeToolCalls } from "../taskChat/api";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
@@ -148,5 +148,18 @@ export function useRunStream(projectId: string, enabled: boolean) {
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
     refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),
     refetchIntervalInBackground: false,
+  });
+}
+
+/**
+ * KIN-539: one tap on a held action's card. Confirm runs it under the tapping person's own rights; dismiss drops it. A
+ * second tap (or another device's) is a 409: the list is read again and shows what it became.
+ */
+export function useDecideAction(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: "confirm" | "dismiss" }) =>
+      api<OrchestratorAction>("POST", `${actionsPath(projectId)}/${encodeURIComponent(id)}/${decision}`, {}),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["project-actions", projectId] }),
   });
 }

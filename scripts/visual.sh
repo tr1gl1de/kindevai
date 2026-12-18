@@ -53,6 +53,8 @@ cpus=${VISUAL_CPUS:-4}
 # web/e2e/__screenshots__ for the workflow to upload.
 limit=${VISUAL_TIMEOUT:-1500}
 [[ $limit =~ ^[1-9][0-9]*$ ]] || die "VISUAL_TIMEOUT must be a number of seconds, got '$limit'"
+marker="$root/web/e2e/__screenshots__/INCOMPLETE"
+rm -f "$marker" # of an earlier stopped run
 rc=0
 docker run --rm --init --network none --ipc=host --cpus "$cpus" --memory 6g \
   --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI="${CI:-}" --env VISUAL_WORKERS="${VISUAL_WORKERS:-}" \
@@ -61,5 +63,7 @@ docker run --rm --init --network none --ipc=host --cpus "$cpus" --memory 6g \
   "$IMAGE" timeout "$limit" node node_modules/@playwright/test/cli.js test ${args[@]+"${args[@]}"} "$@" || rc=$?
 if [ "$rc" = 124 ]; then
   echo "visual: the run did not finish in ${limit}s and was stopped (not a screenshot difference): narrow it with VARIANTS/SCREENS, or raise VISUAL_TIMEOUT. What was recorded so far is kept." >&2
+  # The marker travels with the uploaded baselines: `make test-visual-pull` refuses a partial set (FORCE=1 overrides).
+  mkdir -p "$(dirname "$marker")" && echo "stopped by VISUAL_TIMEOUT=${limit}s" >"$marker"
 fi
 exit "$rc"

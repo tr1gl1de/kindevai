@@ -37,10 +37,12 @@ jobs:
   # ends well inside its limit and a failing shard still uploads what it recorded. Each variant sits in exactly one
   # shard (scripts/visual.test.sh checks it); the terminal check has its own. The artifacts are visual-baselines-<shard>:
   # `make test-visual-pull` merges them into one set.
-  visual:
+  visual-shard:
+    name: visual-shard (${{ matrix.shard }})
     if: github.event_name != 'pull_request' || github.event.label.name == 'visual'
     runs-on: ubuntu-24.04
-    # A shard takes ~6 min; the container stops it at VISUAL_TIMEOUT (20 min), the job at 25: the upload steps still run.
+    # A shard takes 6-10 min; the container stops it at VISUAL_TIMEOUT (15 min, and leaves a marker the pull refuses),
+    # the job at 25: setup and the upload steps always have the remaining time.
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -59,7 +61,7 @@ jobs:
     env:
       VARIANTS: ${{ matrix.variants }}
       SCREENS: ${{ matrix.screens }}
-      VISUAL_TIMEOUT: "1200"
+      VISUAL_TIMEOUT: "900"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -119,6 +121,18 @@ jobs:
           name: visual-report-${{ matrix.shard }}
           path: web/playwright-report
           retention-days: 14
+
+  # One stable status name for the whole suite: green only when every shard is.
+  visual:
+    needs: visual-shard
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.label.name == 'visual') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.visual-shard.result }}
+        run: test "$SHARDS" = success
 
   # KIN-183/KIN-184: the investor demo path end to end, on its own fresh demo seed.
   demo-flow:

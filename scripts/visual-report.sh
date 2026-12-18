@@ -31,6 +31,8 @@ case ${1:-} in
     ;;
   diffs)
     [ -n "$changed" ] || { echo "nothing differs"; exit 0; }
+    changed=$(grep '\.png$' <<<"$changed" || true) # not the INCOMPLETE marker of visual.sh
+    [ -n "$changed" ] || { echo "no picture differs"; exit 0; }
     screens=$(sed 's|.*/||; s|\.png$||' <<<"$changed" | sort -u | { grep -vx terminal || true; } | tr '\n' ' ')
     variants=$(sed 's|/[^/]*$||; s|.*/||' <<<"$changed" | sort -u | { grep -vx terminal || true; } | tr '\n' ' ')
     git -C "$root" checkout --quiet -- "$shots"

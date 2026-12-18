@@ -29,6 +29,7 @@ const (
 	KindApproved        = "approval.approved"
 	KindRejected        = "approval.rejected"
 	KindSuperseded      = "approval.superseded"
+	KindReworked        = "approval.reworked" // KIN-516: the Owner sent the pull request back with a comment
 	KindPolicyUpdated   = "risk_policy.updated"
 )
 
@@ -131,6 +132,9 @@ type Workflow interface {
 	// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that may no longer have it
 	// (KIN-479), in the caller's transaction.
 	RevokeBypass(ctx context.Context, projectID string) error
+	// ReopenForRework returns the VERIFYING task on revision rev to implementation with the Owner's comment (KIN-516),
+	// in the caller's transaction; domain.ErrReworkExhausted when the rounds are used up.
+	ReopenForRework(ctx context.Context, taskID string, rev int, comment string) error
 }
 
 // ChangedFiles are the files of one repository the agents changed; Truncated: the report was incomplete.
@@ -662,6 +666,9 @@ type Detail struct {
 	Related     []domain.Approval
 	CanDecide   bool
 	Member      string // the login of the member who started the task (KIN-384), "" for others' tasks
+	// Fingerprint identifies the changes of a pending merge request as shown now (KIN-516): approving sends it back as
+	// DecideInput.Reviewed, so a diff that moved since is refused as stale. "" for other requests.
+	Fingerprint string
 }
 
 // Get returns an approval p may see (domain.ErrNotFound otherwise).
@@ -698,6 +705,13 @@ func (s *Service) Get(ctx context.Context, p auth.Principal, id string) (Detail,
 	}
 	if d.Related, err = s.Repo.ForTask(ctx, a.TaskID); err != nil {
 		return Detail{}, err
+	}
+	if a.Scope == domain.ScopeIntegrateDev && a.Reason == domain.ReasonPlan && a.State == domain.StatePending {
+		changed, err := s.Workflow.ChangedFiles(ctx, a.TaskID, a.Revision)
+		if err != nil {
+			return Detail{}, err
+		}
+		d.Fingerprint = fingerprint(changed)
 	}
 	if s.Autonomy != nil {
 		m, err := s.Autonomy.MemberTask(ctx, a.TaskID)

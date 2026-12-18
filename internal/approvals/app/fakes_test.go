@@ -150,6 +150,8 @@ type fakeWorkflow struct {
 	cancelled []string
 	changed   map[string][]ChangedFiles // by task: what the agents really changed (KIN-514)
 	revoked   []string                  // projects whose permission bypass was revoked (KIN-479)
+	reworked  []string                  // comments sent back with a rework (KIN-516)
+	reworkErr error
 }
 
 func newFakeWorkflow() *fakeWorkflow {
@@ -431,6 +433,24 @@ func (f *fakeFacts) Repositories(context.Context, string) ([]RepositoryFact, err
 	return f.repos, nil
 }
 func (f *fakeFacts) ExternalTracker(context.Context, string) (bool, error) { return f.external, nil }
+
+func (w *fakeWorkflow) ReopenForRework(_ context.Context, taskID string, rev int, comment string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	t := w.tasks[taskID]
+	if w.reworkErr != nil {
+		return w.reworkErr
+	}
+	if t.PlanRevision != rev {
+		return domain.ErrStaleRevision
+	}
+	if t.State != TaskVerifying {
+		return domain.ErrNotReady
+	}
+	t.State = "RUNNING"
+	w.reworked = append(w.reworked, comment)
+	return nil
+}
 
 func (w *fakeWorkflow) setHead(task, head string) {
 	w.mu.Lock()

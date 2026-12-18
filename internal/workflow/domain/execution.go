@@ -264,6 +264,10 @@ type Step struct {
 	// told to the implementer of the current CI fix round.
 	CIRound    int
 	CIFeedback string
+	// ReworkRound counts the Owner's rework rounds of the published branch (KIN-516, rework.go); ReworkFeedback is the
+	// Owner's comment (untrusted), told to the implementer of the current round.
+	ReworkRound    int
+	ReworkFeedback string
 	// The conflict resolution rounds (KIN-389, conflict.go): ConflictRound counts them; Resolving is on while one
 	// runs (ResolveFrom is the AttemptBase it set back on a stop); Conflicts are the paths the latest round's merge left;
 	// ConflictStop why the latest round stopped for a person ("" otherwise); ConflictAllowed a person's leave for the

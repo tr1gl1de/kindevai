@@ -9,18 +9,20 @@ import { errorMessage } from "../../ui/errors";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { awaitingAnswer, oldestFirst, useProjectChat, usePostProjectMessage } from "./api";
+import { oldestFirst, useAwaiting, useProjectChat, usePostProjectMessage } from "./api";
 import "./projectChat.css";
 
-/** The server's limit of one message, in characters (internal/orchestrator/domain MaxTextLen). */
-export const MAX_CHARS = 4000;
+/** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
+export const MAX_BYTES = 8000;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+const EMPTY: ChatMessage[] = [];
 
 /**
  * Extension points for the action cards and the live answer (KIN-543): `decorate` adds `under` / `activity` / `actions`
  * to the line a stored message becomes; `tail` are lines after the stored ones (the answer being streamed).
  */
 export interface ProjectChatSlots {
-  decorate?: (m: ProjectChatMessage) => Partial<ChatMessage>;
+  decorate?: (m: ProjectChatMessage) => Pick<ChatMessage, "under" | "activity" | "actions">;
   tail?: ChatMessage[];
 }
 
@@ -28,7 +30,7 @@ export interface ProjectChatSlots {
  * The project's orchestrator chat: one conversation per project, the same on every device (it lives on the server).
  * Words are text only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
  */
-export function ProjectChat({ projectId, userId, decorate, tail = [] }: { projectId: string; userId: string } & ProjectChatSlots) {
+export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { projectId: string; userId: string } & ProjectChatSlots) {
   const { t } = useTranslation();
   const q = useProjectChat(projectId);
   const stored = oldestFirst(q.data?.pages);
@@ -36,6 +38,7 @@ export function ProjectChat({ projectId, userId, decorate, tail = [] }: { projec
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     return {
+      ...decorate?.(m),
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
@@ -43,11 +46,12 @@ export function ProjectChat({ projectId, userId, decorate, tail = [] }: { projec
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
       body: <p className="project-chat-text">{m.text}</p>,
       meta: <>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></>,
-      ...decorate?.(m),
     };
   });
-  const all = [...lines, ...tail];
-  if (awaitingAnswer(stored)) {
+  const waiting = useAwaiting(stored);
+  const taken = new Set([...stored.map((m) => m.id), "waiting"]);
+  const all = [...lines, ...tail.filter((x) => !taken.has(x.id))];
+  if (waiting) {
     all.push({ id: "waiting", author: "agent", text: t("projectChat.waiting"), body: <p>{t("projectChat.waiting")}</p>, streaming: true });
   }
 
@@ -81,7 +85,7 @@ function Sender({ projectId }: { projectId: string }) {
   const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
   const send = (value: string) => {
     if (busy.current || post.isPending) return;
-    const wrong = !value ? t("projectChat.emptyMessage") : [...value].length > MAX_CHARS ? t("projectChat.tooLong", { max: MAX_CHARS }) : undefined;
+    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong", { max: MAX_BYTES, half: MAX_BYTES / 2 }) : undefined;
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
@@ -102,7 +106,7 @@ function Sender({ projectId }: { projectId: string }) {
   return (
     <>
       <FormAlert message={failed} />
-      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} hint={t("projectChat.hint", { max: MAX_CHARS })}
+      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} hint={t("projectChat.hint", { max: MAX_BYTES, half: MAX_BYTES / 2 })}
         value={text} onChange={setText} onSend={send} sending={post.isPending} sendEmpty quiet />
     </>
   );

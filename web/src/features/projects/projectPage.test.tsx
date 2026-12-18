@@ -306,4 +306,14 @@ describe("project page (KIN-160)", () => {
     expect(await screen.findByRole("heading", { name: "Project chat" })).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Message to the orchestrator" })).toBeInTheDocument();
   });
+
+  it("sends a member who opens the chat's address to the project, without asking for the chat (KIN-542)", async () => {
+    let asked = 0;
+    server.use(http.get("/api/projects/p1/orchestrator/messages", () => { asked++; return json({ messages: [], nextBefore: 0 }); }));
+    setup(bob, { ...web, myRole: "member" });
+    await renderApp("/projects/p1/chat");
+    await screen.findByRole("tablist", { name: "Project sections" });
+    expect(screen.queryByRole("textbox", { name: "Message to the orchestrator" })).toBeNull();
+    expect(asked).toBe(0);
+  });
 });

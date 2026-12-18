@@ -1,11 +1,11 @@
 // KIN-542: the project chat — history restore, send, older pages, error and empty states; EN and RU, axe, phone width.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 import { createQueryClient } from "../../app/queryClient";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
@@ -135,5 +135,32 @@ describe("project chat (KIN-542)", () => {
     expect(awaitingAnswer([msg("1", 1, "user", "q"), msg("2", 2, "assistant", "a")], now)).toBe(false);
     expect(awaitingAnswer([msg("1", 1, "user", "q")], now + 3 * 60_000)).toBe(false);
     expect(oldestFirst([page([msg("b", 2, "user", "b")]), page([msg("a", 1, "user", "a")])]).map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
+  it("counts the limit in UTF-8 bytes, as the server does", async () => {
+    let posts = 0;
+    server.use(http.get(base, () => json(page([]))), http.post(base, () => { posts++; return HttpResponse.json({}, { status: 201 }); }));
+    await show();
+    const user = userEvent.setup();
+    const box = await screen.findByRole("textbox", { name: "Message to the orchestrator" });
+    // 4001 Cyrillic letters are 4001 characters but 8002 bytes: refused, though under 8000 characters.
+    await fill(user, box, "ж".repeat(4001));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(/The message is too long/)).toBeInTheDocument();
+    expect(posts).toBe(0);
+  });
+
+  it("stops waiting when the wait runs out, without any other change", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const at = new Date(Date.now() - 119_000).toISOString();
+      server.use(http.get(base, () => json(page([msg("m1", 1, "user", "Question", { createdAt: at })]))));
+      await show();
+      expect(await screen.findByText("Waiting for the answer…")).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      await waitFor(() => expect(screen.queryByText("Waiting for the answer…")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

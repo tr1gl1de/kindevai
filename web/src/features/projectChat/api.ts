@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 
@@ -31,16 +32,42 @@ export function oldestFirst(pages: ProjectChatPage[] | undefined): ProjectChatMe
   return (pages ?? []).flatMap((p) => p.messages).reverse();
 }
 
+/** When the question at the end stops being awaited, in ms since the epoch; null when no question is open. */
+export function awaitingUntil(list: ProjectChatMessage[]): number | null {
+  const last = list.at(-1);
+  return last && last.role === "user" ? Date.parse(last.createdAt) + WAIT_MS : null;
+}
+
 /** The last line is a question that is not answered yet and is recent. */
 export function awaitingAnswer(list: ProjectChatMessage[], now = Date.now()): boolean {
   const last = list.at(-1);
   return !!last && last.role === "user" && now - Date.parse(last.createdAt) < WAIT_MS;
 }
 
+/** `awaitingAnswer`, re-evaluated when the wait runs out: the "waiting" line goes away without any other change. */
+export function useAwaiting(list: ProjectChatMessage[]): boolean {
+  const until = awaitingUntil(list);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (until === null || until - Date.now() <= 0) return;
+    const id = window.setTimeout(() => setNow(Date.now()), until - Date.now() + 5);
+    return () => window.clearTimeout(id);
+  }, [until]);
+  return until !== null && now < until;
+}
+
 export function usePostProjectMessage(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (text: string) => api<ProjectChatMessage>("POST", path(projectId), { text }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: keys.chat(projectId) }),
+    onSuccess: (m) => {
+      // The line shows at once, without waiting for the next read; the read then confirms it.
+      qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
+        if (!old || old.pages.length === 0 || old.pages.some((pg) => pg.messages.some((x) => x.id === m.id))) return old;
+        const [first, ...rest] = old.pages;
+        return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
+      });
+      void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+    },
   });
 }

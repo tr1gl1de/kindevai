@@ -5503,11 +5503,10 @@ export const en = {
   projectChat: {
     open: "Chat",
     title: "Project chat",
-    back: "Project",
     history: "Messages of the project chat",
     label: "Message to the orchestrator",
     placeholder: "Describe what you want done, or ask about the project",
-    hint: "Enter sends, Shift+Enter starts a new line. Up to {{max}} characters.",
+    hint: "Enter sends, Shift+Enter starts a new line. Up to {{max}} bytes: about {{max}} Latin or {{half}} Cyrillic letters.",
     you: "You",
     someone: "A colleague",
     orchestrator: "Orchestrator",
@@ -5515,7 +5514,7 @@ export const en = {
     older: "Show older messages",
     waiting: "Waiting for the answer…",
     emptyMessage: "Write a message first.",
-    tooLong: "The message is longer than {{max}} characters.",
+    tooLong: "The message is too long: at most {{max}} bytes, about {{max}} Latin or {{half}} Cyrillic letters.",
     unavailable: "The chat is not available to you. Only project managers can use it.",
   },
   board: {

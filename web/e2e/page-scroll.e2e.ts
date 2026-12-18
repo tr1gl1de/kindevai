@@ -61,9 +61,10 @@ for (const name of mainScreens) {
   });
 }
 
-// A window too short for a pane (a phone on its side with a desktop width): the page flows and the window scrolls to the
-// page's end, never past it.
-test("a very short desktop window scrolls the page itself, without an empty area", async ({ page }, info) => {
+// A window too short for a pane (a phone on its side with a desktop width): the workbench frame (KIN-391) stays one
+// screen tall and the page scrolls inside its pane to its very end, never past it and never into an empty area. (The
+// classic frame let the window flow here; the workbench has no such mode, see KIN-559.)
+test("a very short desktop window keeps the frame one screen and scrolls the page inside its pane", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop-light-en", "one variant: the rule depends on the window's size only");
   const v = info.project.metadata as Variant;
   const s = screens.find((x) => x.name === "task-plan")!;
@@ -72,9 +73,18 @@ test("a very short desktop window scrolls the page itself, without an empty area
   await page.goto(s.path(ids()));
   await settle(page);
   const m = await measure(page);
-  expect(await page.locator("#main").evaluate((main) => getComputedStyle(main).overflowY), "main does not scroll on its own").toBe("visible");
-  expect(m.scrollHeight, "the window scrolls").toBeGreaterThan(m.innerHeight);
-  expect(m.scrollHeight, `empty area below the content: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.contentBottom + 1);
+  expect(m.scrollHeight, `the window has nothing to scroll: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.innerHeight + 1);
+  const end = await page.locator("#main").evaluate((main) => {
+    const overflowY = getComputedStyle(main).overflowY;
+    const before = main.scrollHeight > main.clientHeight;
+    main.scrollTo(0, main.scrollHeight);
+    const last = main.lastElementChild!.getBoundingClientRect().bottom;
+    return { overflowY, before, last: Math.round(last), paneBottom: Math.round(main.getBoundingClientRect().bottom) };
+  });
+  expect(end.overflowY, "main is the page's scroll pane").toBe("auto");
+  expect(end.before, "the page does not fit the short pane, so it scrolls").toBe(true);
+  expect(end.last, "the page's end is in view at the end of its scroll, with no empty area below it").toBeLessThanOrEqual(end.paneBottom);
+  expect(end.last, "no empty area below the page's end").toBeGreaterThan(end.paneBottom - 120);
 });
 
 // The new view (?shell=ide, KIN-391): the frame is exactly one screen, the document has nothing to scroll and no empty

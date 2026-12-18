@@ -11,7 +11,7 @@ import (
 )
 
 // runningEnv: a RUNNING task (one step "only" on api, scope src/) with a discussion turn waiting for its answer.
-func runningEnv(t *testing.T) (planEnv, domain.PlanningRun) {
+func planRunningEnv(t *testing.T) (planEnv, domain.PlanningRun) {
 	t.Helper()
 	e, _, run := planDecisionEnv(t)
 	if _, err := e.svc.StartExecution(t.Context(), e.task.ID); err != nil {
@@ -37,7 +37,7 @@ func withStep(s domain.PlanStep) domain.Plan {
 
 func TestRunningTask_RevisionAppliesWithoutApproval(t *testing.T) {
 	t.Parallel()
-	e, run := runningEnv(t)
+	e, run := planRunningEnv(t)
 	ctx := t.Context()
 	planned := e.events.accepted
 	next := withStep(domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}})
@@ -80,7 +80,7 @@ func TestRunningTask_WideningRevisionIsRejected(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			e, run := runningEnv(t)
+			e, run := planRunningEnv(t)
 			if err := e.complete(t, run, asJSON(t, withStep(step))); err != nil {
 				t.Fatal(err)
 			}
@@ -96,7 +96,7 @@ func TestRunningTask_WideningRevisionIsRejected(t *testing.T) {
 
 func TestRunningTask_RaisedRiskAndStartedStepChangesAreRejected(t *testing.T) {
 	t.Parallel()
-	e, run := runningEnv(t)
+	e, run := planRunningEnv(t)
 	e.policy.raise = domain.RiskL2 // any change of the risk is refused
 	if err := e.complete(t, run, asJSON(t, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}))); err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestRunningTask_RaisedRiskAndStartedStepChangesAreRejected(t *testing.T) {
 
 func TestRunningTask_RevisionDropsPendingStepAndChangesNothingRunning(t *testing.T) {
 	t.Parallel()
-	e, _ := runningEnv(t)
+	e, _ := planRunningEnv(t)
 	ctx := t.Context()
 	two := withStep(domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/"}, DependsOn: []string{"only"}})
 	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p", "m1"); err != nil {
@@ -135,7 +135,7 @@ func TestRunningTask_RevisionDropsPendingStepAndChangesNothingRunning(t *testing
 
 func TestRunningTask_NonMemberCannotDiscuss(t *testing.T) {
 	t.Parallel()
-	e, _ := runningEnv(t)
+	e, _ := planRunningEnv(t)
 	if _, err := e.svc.PostMessage(t.Context(), auth.Principal{UserID: "zoe", Login: "zoe"}, e.task.ID, "add a step"); !errors.Is(err, ErrForbidden) && !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("a non-member wrote to a running task")
 	}
@@ -143,7 +143,7 @@ func TestRunningTask_NonMemberCannotDiscuss(t *testing.T) {
 
 func TestRunningTask_LoweredRiskIsRejected(t *testing.T) {
 	t.Parallel()
-	e, _ := runningEnv(t)
+	e, _ := planRunningEnv(t)
 	e.policy.lower = true // the evaluator returns L0 for an L1 plan
 	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1")
 	var ve *domain.ValidationError
@@ -154,7 +154,7 @@ func TestRunningTask_LoweredRiskIsRejected(t *testing.T) {
 
 func TestRunningTask_RevisionWhilePausedIsRejected(t *testing.T) {
 	t.Parallel()
-	e, _ := runningEnv(t)
+	e, _ := planRunningEnv(t)
 	if _, err := e.svc.Repo.SetTaskPaused(t.Context(), e.task.ID, true, "owner", t0); err != nil {
 		t.Fatal(err)
 	}

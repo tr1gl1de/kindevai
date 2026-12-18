@@ -60,3 +60,22 @@ export const useRetryMerge = (id: string) =>
 /** The Owner's explicit merge of pull requests without CI checks (KIN-113); the merge gate still applies. */
 export const useMergeWithoutCI = (id: string) =>
   useTaskAction(id, () => api<TaskDetail>("POST", `${path(id)}/merge-without-ci`, { confirm: true }));
+
+/** KIN-533: a person pauses a queued or running task: it keeps its state and the scheduler hands it nothing. */
+export const usePauseTask = (id: string) => useTaskAction(id, () => api<TaskDetail>("POST", `${path(id)}/pause`, {}));
+/** KIN-533: lifts the pause (the same endpoint resumes a task BLOCKED on CI, KIN-105). */
+export const useResumeTask = (id: string) => useTaskAction(id, () => api<TaskDetail>("POST", `${path(id)}/resume`, {}));
+
+/** KIN-532: what the interrupt did; the status says whether the attempt is being stopped or the message waits. */
+export interface InterruptResult {
+  status: "stopping" | "queued" | "queued_for_implementer";
+  steps: string[];
+}
+/** KIN-532: a message to a working task, read now: the running attempt stops at a safe point and resumes with it. */
+export function useInterruptTask(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (message: string) => api<InterruptResult>("POST", `${path(id)}/interrupt`, { message }),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.all }),
+  });
+}

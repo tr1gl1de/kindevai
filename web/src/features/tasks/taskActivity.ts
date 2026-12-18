@@ -16,6 +16,28 @@ export interface TaskActions {
 const PLANNING_ACTIVE = ["PREPARING", "QUEUED", "RUNNING"];
 const CAN_PLAN = ["CREATED", "FAILED", "READY", "AWAITING_APPROVAL", "ANALYZING"];
 
+/** KIN-551: the controls of a working task, beside the header's actions: the viewer works with the task. */
+export interface TaskControls {
+  /** KIN-532: a message to a task that works (running, verifying, blocked): the attempt stops at a safe point. */
+  interrupt: boolean;
+  /** KIN-533: a queued or running task that is not paused. */
+  pause: boolean;
+  /** KIN-533: a paused task. */
+  resume: boolean;
+}
+
+export function taskControls(d: TaskDetail): TaskControls {
+  const s = d.task.state;
+  const none = { interrupt: false, pause: false, resume: false };
+  if (!canWork(d)) return none;
+  const paused = !!d.task.paused;
+  return {
+    interrupt: s === "RUNNING" || s === "VERIFYING" || s === "BLOCKED",
+    pause: !paused && (s === "READY" || s === "RUNNING"),
+    resume: paused && !isTerminal(s),
+  };
+}
+
 /**
  * The request to decide now: the plan (or the files beyond it) before the merge it leads to. A merge into dev is
  * requested together with the plan, but the server refuses it before verification, so until then it is no next step.

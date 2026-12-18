@@ -35,7 +35,7 @@ func (p *placer) Cancel(_ context.Context, _, step string, _ int64, reason strin
 type brief struct{}
 
 func (brief) Tasks(context.Context, string) ([]domain.TaskLine, error) {
-	return []domain.TaskLine{{ID: "t1", Title: "Do it", State: "running"}}, nil
+	return []domain.TaskLine{{ID: "t1", Key: "KIN-9", LocalKey: "LOC-5", Title: "Do it", State: "running"}, {ID: "t2", LocalKey: "OTH-5", Title: "Other", State: "running"}}, nil
 }
 
 type fixture struct {
@@ -334,6 +334,22 @@ func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
 	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)
 	if len(f.ex.got) != 4 {
 		t.Fatal("a longer id named a shorter one")
+	}
+}
+
+// KIN-554: every key the UI shows names the task (id, YouTrack key, local-board key); a same-numbered key of another card does not.
+func TestEveryShownKeyNamesTheTask(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		say  string
+		runs bool
+	}{{"cancel t1", true}, {"cancel KIN-9", true}, {"cancel LOC-5", true}, {"cancel LOC-50", false}, {"cancel 5", false}, {"cancel OTH-5", false}} {
+		f := newRuns(t)
+		f.say(t, c.say)
+		f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)
+		if ran := len(f.ex.got) == 1; ran != c.runs {
+			t.Errorf("%q: ran=%v want %v", c.say, ran, c.runs)
+		}
 	}
 }
 

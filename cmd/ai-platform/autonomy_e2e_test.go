@@ -43,38 +43,33 @@ func (e *acceptanceEnv) greenCI(t *testing.T, taskID, delivery string) {
 	e.checkSuite(t, taskID, delivery, "success")
 }
 
-// "Work alone up to dev": an L3 issue runs and merges with nobody asked, only on green CI; both steps are on the
-// task with who allowed them, and nothing names main/master.
-func TestAcceptanceDevPresetMergesWithoutAsking(t *testing.T) {
+// "Work alone up to dev" (KIN-514): an L3 issue starts and works with nobody asked; its merge into dev waits for the
+// Owner's review (Full still asks at L2 and higher). The start is on the task with who allowed it.
+func TestAcceptanceDevPresetStartsWithoutAskingAndMergeWaits(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
 	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true})
 	task := e.issueTask(t, workflow.RiskL3)
-	if task.State != workflow.TaskReady || len(e.asked(t, task.ID)) != 0 {
+	if task.State != workflow.TaskReady || !slices.Equal(e.asked(t, task.ID), []approvals.Scope{approvals.ScopeIntegrateDev}) {
 		t.Fatalf("plan: %s, asked %v", task.State, e.asked(t, task.ID))
 	}
 	e.implementAndPublish(t, task.ID)
-	if err := e.cp.wf.ReconcileCI(t.Context()); err != nil { // CI still runs
+	e.greenCI(t, task.ID, "delivery-1")
+	eventually(t, "the merge held for integrate_dev", func() bool {
+		arts, err := e.cp.wf.TaskChangeSet(t.Context(), task.ID)
+		return err == nil && len(arts) == 1 && arts[0].Merge == workflow.MergeWaiting && strings.Contains(arts[0].MergeError, "integrate_dev")
+	})
+	if merges, _, _ := e.gh.snapshot(); len(merges) != 0 {
+		t.Fatalf("merged without the Owner: %v", merges)
+	}
+	e.approve(t, e.pendingApproval(t, task.ID, approvals.ScopeIntegrateDev))
+	if err := e.cp.wf.ReconcileCI(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if merges, _, _ := e.gh.snapshot(); len(merges) != 0 {
-		t.Fatalf("merged before CI was green: %v", merges)
-	}
-	e.greenCI(t, task.ID, "delivery-1")
 	e.completed(t, task.ID)
 	v, err := e.cp.approvals.TaskAutonomy(t.Context(), ownerP, task.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var did []approvals.AutoAction
-	for _, a := range v.Actions {
-		did = append(did, a.Action)
-		if a.EnabledBy != ownerP.Login || a.EnabledAt.IsZero() {
-			t.Errorf("%+v does not say who allowed it", a)
-		}
-	}
-	if !slices.Equal(did, []approvals.AutoAction{approvals.AutoStart, approvals.AutoMerge}) {
-		t.Errorf("recorded %v", did)
+	if err != nil || len(v.Actions) != 1 || v.Actions[0].Action != approvals.AutoStart || v.Actions[0].EnabledBy != ownerP.Login {
+		t.Errorf("recorded %+v %v", v.Actions, err)
 	}
 }
 
@@ -83,7 +78,7 @@ func TestAcceptanceTighteningReachesARunningTask(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
 	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true})
-	task := e.issueTask(t, workflow.RiskL2)
+	task := e.issueTask(t, workflow.RiskL1)
 	e.publish(t, task.ID)
 	e.autonomy(t, approvals.Autonomy{})
 	e.pullRequestOpened(t, task.ID)
@@ -140,7 +135,7 @@ func TestAcceptanceMainPresetOpensThePullRequestIntoMain(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
 	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true, ReleasePR: true})
-	task := e.issueTask(t, workflow.RiskL2)
+	task := e.issueTask(t, workflow.RiskL1)
 	e.implementAndPublish(t, task.ID)
 	e.greenCI(t, task.ID, "delivery-1")
 	e.cp.waitTask(t, task.ID, func(d workflowapp.TaskDetail) bool { return d.Task.State == workflow.TaskCompleted })

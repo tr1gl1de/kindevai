@@ -259,6 +259,7 @@ func (s *Step) LastReview() (Attempt, Review, bool) {
 func (s *Step) RetryFeedback() string {
 	var b strings.Builder
 	b.WriteString(s.ciFeedback())
+	b.WriteString(s.reworkFeedback())
 	b.WriteString(s.conflictFeedback())
 	if s.Phase == PhaseImplement && s.Round > 0 {
 		if _, r, ok := s.LastReview(); ok {

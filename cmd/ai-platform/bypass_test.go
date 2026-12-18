@@ -19,7 +19,6 @@ func TestTheOwnersBypassReachesTheAssignmentAndIsRevoked(t *testing.T) {
 	t.Parallel()
 	cp, runnerID := plannerCP(t, plannerRouter{})
 	cp.wf.Agents = reviewRouter{}
-	cp.wf.Runners.(*onePool).strict = true
 	ctx := t.Context()
 	acks := []approvals.Exposure{approvals.ExposureUnknownVisibility, approvals.ExposureExternalTracker, approvals.ExposureCLIPermissionBypass}
 	if _, err := cp.approvals.SetAutonomy(ctx, ownerP, "p1", approvalsapp.AutonomyInput{

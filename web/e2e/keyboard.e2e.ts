@@ -8,7 +8,7 @@ import { screens } from "./support/screens";
 // end of the page: nothing keeps the focus. Takes no pictures.
 test.use({ storageState: JSON.parse(process.env.VISUAL_STATE ?? "{}") });
 
-const walks = ["overview", "inbox", "approval", "board", "issue", "tasks", "task-blocked", "machines", "machine-access", "github-runners", "server-policy", "settings", "users", "account-notifications"];
+const walks = ["overview", "inbox", "approval", "board", "issue", "tasks", "task-blocked", "task-chat", "machines", "machine-access", "github-runners", "server-policy", "settings", "users", "account-notifications"];
 
 interface Stop {
   what: string;
@@ -48,8 +48,8 @@ const stop = (page: Page) =>
         (!!el.parentElement && el.parentElement.matches(":focus-within") && getComputedStyle(el.parentElement).outlineStyle !== "none" &&
           parseFloat(getComputedStyle(el.parentElement).outlineWidth) >= 1),
       inView: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
-      // KIN-501: the floating "Jump to latest" button of a chat list never overlaps a focused fold head, not even by an edge (a message action under it: KIN-502).
-      jump: el.classList.contains("activity-fold-head") && [...document.querySelectorAll(".message-list-jump")].some((j) => {
+      // KIN-501: the floating "Jump to latest" button of a chat list never overlaps anything focused in the message list, not even by an edge (KIN-502).
+      jump: !!el.closest(".message-list") && [...document.querySelectorAll(".message-list-jump")].some((j) => {
         const b = j.getBoundingClientRect();
         return b.width > 0 && box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top;
       }),
@@ -69,7 +69,10 @@ for (const name of walks) {
     expect((await stop(page))?.what, "the first stop").toContain("skip-link");
     const bad: string[] = [];
     let stops = 1;
+    let sawJump = false;
     for (; stops < 250; stops++) {
+      // The overlap check proves something only if the button was there at some point of the walk.
+      sawJump ||= (await page.locator(".message-list-jump").count()) > 0;
       await page.keyboard.press("Tab");
       const at = await stop(page);
       if (!at) break; // past the last control: the browser's own
@@ -77,6 +80,8 @@ for (const name of walks) {
       if (wrong.length) bad.push(`${at.what}: ${wrong.join(", ")}`);
     }
     expect(bad).toEqual([]);
+    // On the phone the approval chat overflows its box; on the wide screen it fits.
+    if (name === "approval" && info.project.name === "mobile-dark-ru") expect(sawJump, "the jump button showed during the walk").toBe(true);
     expect(stops, "the walk ends").toBeLessThan(250);
     expect(stops, "controls on the page").toBeGreaterThan(8);
   });

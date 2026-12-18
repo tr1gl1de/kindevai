@@ -15,22 +15,13 @@
 .card .card {
   border-radius: var(--radius-sm);
 }
-/* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
-@media (hover: hover) {
-  .cards > .card {
-    transition:
-      transform var(--motion-fast) var(--ease-enter),
-      box-shadow var(--motion-fast) var(--ease-enter);
-  }
-  .cards > .card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 12%, transparent);
-  }
-}
+/* KIN-485: cards lie flat and still (KIN-161's hover lift is gone: a card is not a button, and a lift on every card is a
+   template, not feedback). What a card holds answers the pointer. */
 .card h2 {
   margin-top: 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
 }
 /* KIN-339 (ui/StatTile): figures side by side, two to a row in a narrow place. */
 .stats {
@@ -123,15 +114,21 @@
   gap: var(--space-8);
   min-height: var(--control-h);
   padding: 0 var(--space-16);
-  border: 1px solid var(--border-strong);
+  border: var(--control-border) solid var(--border-strong);
   border-radius: var(--radius-full);
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .segmented label:has(input:checked) {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
-  font-weight: 600;
+  background-color: color-mix(in srgb, var(--accent) var(--tint), transparent);
+}
+.segmented label:hover:not(:has(input:checked)) {
+  background-color: var(--state-hover);
 }
 /* KIN-337: without the radio dots the pill shows the focus itself. */
 .segmented label:has(.visually-hidden:focus-visible) {
@@ -197,10 +194,5 @@
   :root:not([data-tg]) [data-density="compact"] .card-rows > .card:focus-visible {
     outline-offset: -3px;
     border-radius: var(--radius-sm);
-  }
-  /* KIN-466: the dashboard's tiles do not lift in compact density (rows over tiles, nothing to hover-animate). */
-  :root:not([data-tg]) [data-density="compact"] .cards > .card:hover {
-    transform: none;
-    box-shadow: none;
   }
 }

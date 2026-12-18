@@ -979,6 +979,8 @@ export interface ApprovalDetail {
   changes: PlanChange[];
   related: Approval[];
   canDecide: boolean;
+  /** KIN-516: fingerprint of a pending merge request's changes; sent as `reviewed` with the approve. */
+  fingerprint?: string;
 }
 
 /** POST /api/approvals/{id}/approve|reject: the revision and hash the Owner reviewed. */
@@ -986,6 +988,8 @@ export interface DecisionRequest {
   planRevision: number;
   planHash: string;
   comment: string;
+  /** KIN-516: the changes fingerprint the Owner reviewed; the merge is refused as stale when the changes moved. */
+  reviewed?: string;
 }
 
 export interface RiskRule {
@@ -1009,8 +1013,8 @@ export interface AutonomySwitches {
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
   /**
-   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts; the runner grants it only inside
-   * the verified strict-egress sandbox. Absent (an older server): off.
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts, with or without a sandbox (the sandbox and
+   * the proxy are optional extras that still apply where enabled). Absent (an older server): off.
    */
   bypassPermissions?: boolean;
   /**
@@ -1020,8 +1024,11 @@ export interface AutonomySwitches {
   autoDecide?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
+export type AutonomyLevel = "review" | "full" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
   preset: AutonomyPreset;
+  /** KIN-511: "With review" or "Full"; custom is a stored legacy combination (the old "dev"). */
+  level: AutonomyLevel;
   setBy: string;
   /** null: never set, the default applies */
   setAt: string | null;
@@ -1800,6 +1807,7 @@ export type DiscussionNotice =
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
@@ -3297,6 +3305,8 @@ export interface TaskChatWait {
 
 /** GET /api/tasks/{id}/chat. */
 export interface TaskChat {
+  /** KIN-516: the review card while the merge into dev waits for the Owner. */
+  review?: ReviewCardData | null;
   messages: TaskChatMessage[];
   /** The task's QUEUED or RUNNING turn (one at a time). */
   active: TaskChatTurn | null;
@@ -3321,35 +3331,6 @@ export interface TaskChatLive {
   thinking: AttemptThinking;
   /** KIN-497: the turn's tool calls so far. */
   tools?: ToolCalls;
-}
-
-/** One layer of agent settings (KIN-425): Claude's permission lines, Codex's sandbox and network. */
-export interface AgentSettingsLayer {
-  allow: string[];
-  deny: string[];
-  ask: string[];
-  codexSandbox?: string;
-  codexNetwork?: boolean;
-}
-
-/** GET /api/projects/{id}/agent-settings (KIN-425): the effective agent settings per repository and runner. */
-export interface EffectiveAgentSettings {
-  canApprove: boolean;
-  repositories: {
-    repository: string;
-    files: { path: string; sha256: string }[];
-    /** The repository's own lines (untrusted text): deny and ask narrow, allow lines need the machine or an approval. */
-    repo: AgentSettingsLayer;
-    /** Allow lines a runner dropped (or an approval kept) for the file's current content. */
-    /** Masked for a secret (secret): shown, cannot be approved. */
-    dropped: { line: string; approved: boolean; secret: boolean; runners: { id: string; name: string }[] }[];
-    approval: { path: string; sha256: string; allow: string[]; by: string; at: string; stale: boolean } | null;
-    more: number;
-    /** The permission mode of the newest run: approvals apply only in "safe" ("" unknown). */
-    mode: string;
-    seenAt: string;
-  }[];
-  runners: { id: string; name: string; machine: AgentSettingsLayer; seenAt: string }[];
 }
 
 /** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
@@ -3378,6 +3359,8 @@ export interface AgentDecision {
   state: AgentDecisionState;
   /** The option id answered. */
   answer?: string;
+  /** KIN-515: the owner's answer in their own words instead of an option: plain text, render as text. */
+  answerText?: string;
   /** The user id who answered. */
   answeredBy?: string;
   /** Why it expired or was cancelled: "runner_lost" or a server sentence. */
@@ -3417,3 +3400,42 @@ export interface TrackerAction {
 export interface TrackerActions {
   actions: TrackerAction[];
 }
+
+// KIN-516: the review card of the task chat.
+/** KIN-516: the review card of the task chat (GET /api/tasks/{id}/chat → `review`); null when no merge waits for the Owner. */
+export interface ReviewPull {
+  repository: string;
+  branch: string;
+  base?: string;
+  number: number;
+  /** http(s) only; opened with rel="noopener". */
+  url?: string;
+  files: string[];
+  filesTotal: number;
+  /** Lines added and removed, when the server knows them (it never asks GitHub for them). */
+  additions?: number;
+  deletions?: number;
+  ci: "passed" | "failed" | "pending";
+  ciDetail?: string;
+  merged: boolean;
+}
+
+export interface ReviewCardData {
+  approvalId: string;
+  /** Fingerprint of the changes the card shows: Merge sends it as `reviewed`; a changed diff is refused as stale. */
+  fingerprint: string;
+  planRevision: number;
+  planHash: string;
+  risk: string;
+  /** Only the Owner merges or sends back. */
+  canDecide: boolean;
+  ci: "passed" | "failed" | "pending";
+  pulls: ReviewPull[];
+  reviewer: { verdict: "approve" | "changes_requested"; summary: string; findings: number } | null;
+  reworkRound: number;
+  reworkLimit: number;
+  /** Sensitive paths of the changes and files outside the plan's scope; present when there are any (KIN-514). */
+  sensitivePaths?: string[];
+  outsidePlan?: string[];
+}
+

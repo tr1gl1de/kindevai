@@ -76,9 +76,9 @@ describe("workbench (KIN-391)", () => {
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /User menu/ }));
-    await user.click(screen.getByRole("link", { name: "Try the new view" }));
+    await user.click(await screen.findByRole("link", { name: "Try the new view" }));
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("ide")); // written by an effect after the view switched
     await user.click(screen.getByRole("link", { name: "Back to the old view" }));
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(localStorage.getItem("kindevai.shell")).toBeNull();
@@ -93,7 +93,7 @@ describe("workbench (KIN-391)", () => {
     const user = userEvent.setup();
     await renderApp("/tasks?state=RUNNING#top");
     await user.click(await screen.findByRole("button", { name: /User menu/ }));
-    const link = screen.getByRole("link", { name: "Try the new view" });
+    const link = await screen.findByRole("link", { name: "Try the new view" });
     expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
   });
 

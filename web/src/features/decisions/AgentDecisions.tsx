@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { isApiError, isStepUpCancelled } from "../../api/client";
 import type { AgentDecision, TaskDetail } from "../../api/types";
-import { DecisionCard } from "../../ui/DecisionCard";
+import { DecisionCard, WORDS } from "../../ui/DecisionCard";
 import { errorMessage } from "../../ui/errors";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { formatDateTime } from "../../ui/format";
@@ -25,6 +25,10 @@ export interface DecisionLine {
 }
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
+/** KIN-518: while the plan can still change, the planner may offer options in the plan discussion. */
+const PLANNING = ["READY", "AWAITING_APPROVAL"];
+/** The step key of a request asked in the plan discussion (not a step of the execution). */
+const PLANNER_KEY = "planner";
 
 /**
  * KIN-481: the agent's decision requests of a task as lines of the talk in the right panel (and the phone's talk
@@ -34,7 +38,7 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
  */
 export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false): { lines: DecisionLine[]; around: ReactNode } {
   const { t } = useTranslation();
-  const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state));
+  const q = useTaskDecisions(d.task.id, WORKING.includes(d.task.state) || PLANNING.includes(d.task.state));
   const list = q.data?.decisions ?? [];
   const canAnswer = !!q.data?.canAnswer;
   const said = useSay(q.data?.decisions);
@@ -46,7 +50,7 @@ export function useDecisionLines(d: TaskDetail, userId: string, openOnly = false
       author: "notice",
       authorName: t("chat.agent"),
       text: x.question,
-      body: <Decision taskId={d.task.id} d={x} step={steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
+      body: <Decision taskId={d.task.id} d={x} step={x.stepKey === PLANNER_KEY ? t("decisions.stepPlanner") : steps.get(x.stepId)} canAnswer={canAnswer} userId={userId} onClosed={() => void q.refetch()} />,
     } satisfies ChatMessage,
   }));
   const failed = q.isError && !q.data && !decisionsOff(q.error);
@@ -91,7 +95,7 @@ function useSay(list: AgentDecision[] | undefined): string {
         const q = x.question.replace(/\s+/g, " ").trim();
         asked.push(t("decisions.announceNew", { question: q.length > SAY_CHARS ? `${q.slice(0, SAY_CHARS).trimEnd()}…` : q }));
       } else if (x.state === "answered") {
-        closed.push(t("decisions.announceAnswered", { option: optionLabel(t, x, x.answer ?? "") }));
+        closed.push(x.answerText ? t("decisions.announceAnsweredWords") : t("decisions.announceAnswered", { option: optionLabel(t, x, x.answer ?? "") }));
       } else if (x.state === "expired") closed.push(t("decisions.announceExpired"));
       else if (x.state === "cancelled") closed.push(t("decisions.announceCancelled"));
     }
@@ -117,12 +121,12 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
   const [sending, setSending] = useState<string | undefined>();
   // Set at once, before React shows the answer as being sent: a second press in the same moment sends nothing more.
   const busy = useRef(false);
-  const send = (option: string) => {
+  const send = (option: string, text?: string) => {
     if (busy.current) return;
     busy.current = true;
     setFailed(undefined);
-    setSending(option);
-    answer.mutate({ decision: d.id, option }, {
+    setSending(text !== undefined ? WORDS : option);
+    answer.mutate(text !== undefined ? { decision: d.id, text } : { decision: d.id, option }, {
       onSettled: () => {
         busy.current = false;
         setSending(undefined);
@@ -165,7 +169,7 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       heading={d.state === "open"
         ? d.kind === "confirm" ? t("decisions.headingConfirm") : t("decisions.heading")
         : d.kind === "confirm" ? t("decisions.headingConfirmClosed") : t("decisions.headingClosed")}
-      context={step && t("decisions.step", { step })}
+      context={step && (d.stepKey === PLANNER_KEY ? step : t("decisions.step", { step }))}
       question={d.question}
       options={d.options.map((o) => ({ ...o, label: optionLabel(t, d, o.id) }))}
       recommended={d.recommended}
@@ -174,6 +178,8 @@ function Decision({ taskId, d, step, canAnswer, userId, onClosed }: {
       canAnswer={canAnswer}
       sending={sending}
       onAnswer={send}
+      onAnswerText={d.kind === "choice" ? (text) => send("", text) : undefined}
+      answerText={d.answerText}
       status={status}
       error={<FormAlert message={failed} />}
     />

@@ -429,6 +429,7 @@ function ConflictNotice({ m }: { m: DiscussionMessage }) {
   );
 }
 
+const optionsPrefix = "the offered options were not accepted: ";
 const rejectedPrefix = "the proposed plan was not accepted: ";
 
 function noticeText(t: TFunction, m: DiscussionMessage): string {
@@ -436,6 +437,10 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
     case "plan_rejected":
       return t("planDiscussion.notices.plan_rejected", {
         reason: m.text.startsWith(rejectedPrefix) ? m.text.slice(rejectedPrefix.length) : m.text,
+      });
+    case "options_rejected":
+      return t("planDiscussion.notices.options_rejected", {
+        reason: m.text.startsWith(optionsPrefix) ? m.text.slice(optionsPrefix.length) : m.text,
       });
     case "plan_outdated":
     case "plan_not_applied":

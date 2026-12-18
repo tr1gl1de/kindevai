@@ -336,7 +336,7 @@ function RunIssue({ project, shortName, onDone }: { project: Project; shortName:
   async function submit() {
     setFormError(undefined);
     if (!issueId.trim()) {
-      show({ issueId: t("form.required") });
+      show({ issueId: t("form.enter.issueId") });
       return;
     }
     try {
@@ -344,7 +344,7 @@ function RunIssue({ project, shortName, onDone }: { project: Project; shortName:
       notify(t("intake.runQueued", { issueId: e.issueId }));
       onDone();
     } catch (err) {
-      if (isApiError(err, "validation")) show({ issueId: fieldError(t, err.detail) });
+      if (isApiError(err, "validation")) show({ issueId: fieldError(t, err.detail, "issueId") });
       else setFormError(errorMessage(t, err));
     }
   }

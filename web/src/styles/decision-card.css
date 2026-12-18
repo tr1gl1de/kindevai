@@ -215,3 +215,29 @@
     transition: none;
   }
 }
+.decision-card-words,
+.decision-card-words-form {
+  display: grid;
+  gap: var(--space-8);
+  padding: 0 var(--space-16);
+}
+.decision-card-words-form {
+  justify-items: start;
+}
+.decision-card-words-label {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: 700;
+  color: var(--success);
+}
+.decision-card-words-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--success);
+  border-radius: var(--radius);
+  padding: var(--space-8) var(--space-12);
+}
+.decision-card-words-form .field {
+  width: 100%;
+}

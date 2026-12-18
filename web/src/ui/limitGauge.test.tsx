@@ -70,4 +70,10 @@ describe("LimitGauge", () => {
     rerender(<LimitGauge label="Память" value={8} limit={8} unit="ГБ" />);
     expect(screen.getByText("Лимит исчерпан")).toBeInTheDocument();
   });
+
+  it("KIN-414: a function unit reads grammatically for 1 and for many", async () => {
+    const step = (n: number) => (n === 1 ? "step" : "steps");
+    await renderWithI18n(<LimitGauge label="Steps" value={1} limit={1} unit={step} />);
+    expect(screen.getByRole("progressbar", { name: "Steps" })).toHaveAttribute("aria-valuetext", "1 of 1 step (100%)");
+  });
 });

@@ -75,8 +75,8 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
     setError(undefined);
     const missing: Partial<Record<(typeof fields)[number], string>> = {};
     if (!repository) missing.repository = t("setupGuide.repositoryRequired");
-    if (repository && into === NEW && !projectName.trim()) missing.project = t("form.required");
-    if (!branch.trim()) missing.branch = t("form.required");
+    if (repository && into === NEW && !projectName.trim()) missing.project = t("form.enter.projectName");
+    if (!branch.trim()) missing.branch = t("form.enter.branch");
     if (Object.keys(missing).length) return show(missing);
     let projectId = into;
     try {
@@ -88,7 +88,7 @@ function Choose({ app, projects }: { app: GitHubApp; projects: Project[] }) {
     } catch (err) {
       if (isApiError(err, "slug_taken")) show({ project: t("setupGuide.projectTaken") });
       else if (isApiError(err, "repository_exists")) show({ repository: t("integrations.repoExists") });
-      else if (isApiError(err, "validation") && err.field === "integrationBranch") show({ branch: fieldError(t, err.detail) });
+      else if (isApiError(err, "validation") && err.field === "integrationBranch") show({ branch: fieldError(t, err.detail, "integrationBranch") });
       else if (isApiError(err, "validation") && (err.field === "name" || err.field === "slug") && projectId === NEW)
         show({ project: validationMessage(t, err.detail) ?? t("errors.unknown") });
       else setError(errorMessage(t, err));

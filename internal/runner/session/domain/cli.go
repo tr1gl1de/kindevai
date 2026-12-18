@@ -22,10 +22,6 @@ const (
 var (
 	// ErrInvalidAgentRequest: a malformed CLI run request.
 	ErrInvalidAgentRequest = errors.New("invalid agent request")
-	// ErrBypassWithoutSandbox: the permission bypass was asked for outside the verified strict-egress sandbox (owner
-	// decision 24.11.2026, KB KIN-A-21: the CLI is refused, never run on the host with the bypass).
-	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox " +
-		"(give this runner a strict network profile, or switch the project's CLI permission bypass off)")
 )
 
 // MaxAgentTimeout bounds one CLI run.
@@ -46,7 +42,7 @@ type AgentRequest struct {
 	Project, Task string
 	// Model is the CLI's model name or alias; empty: the CLI's default.
 	Model string
-	// BypassPermissions asks for the CLI's permission bypass (only granted inside the strict-egress sandbox).
+	// BypassPermissions asks for the CLI's permission bypass (the owner's switch; implementers only, inside the sandbox when one is enabled).
 	BypassPermissions bool
 	// Timeout bounds the run (wall clock); the process group is stopped when it passes.
 	Timeout time.Duration
@@ -84,12 +80,9 @@ type AgentRequest struct {
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
 	// Repo are the repository's sanitised agent settings, read from the base's head (KIN-423); Rules are what the CLI
-	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo, the machine's settings in the CLI's HOME).
+	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo; the machine's settings in the CLI's HOME).
 	Repo  RepoRules
 	Rules AgentRules
-	// Approvals are the Owner's approvals of widening lines from the assignment (KIN-425): EffectiveRules applies one
-	// only to the file of Repo with exactly its hash.
-	Approvals []SettingsApproval
 	// What the CLI loads besides its own user settings (KIN-437), set by the adapter: Ext are the operator's hooks and
 	// MCP servers the run may use (the runner's opt-in cut by the floor, AgentExtensions.For); MCPConfig is Claude's
 	// file of the operator's MCP servers ("" none) and CodexMCPServers the machine's Codex servers to switch off when
@@ -214,16 +207,14 @@ const (
 	PermissionsReadOnly Permissions = "read-only"
 )
 
-// ChoosePermissions decides the run's permission mode: the bypass only when the run is confined by the verified
-// strict-egress sandbox (its preflight passed); asking for it elsewhere is refused, never downgraded silently.
-func ChoosePermissions(bypass, strictEgress bool) (Permissions, error) {
-	switch {
-	case !bypass:
-		return PermissionsSafe, nil
-	case strictEgress:
-		return PermissionsBypass, nil
+// ChoosePermissions decides the run's permission mode (KIN-513, KB KIN-A-21): the bypass whenever the owner asked
+// for it, with or without the strict-egress sandbox (the sandbox is an optional extra; a sandbox the owner did
+// enable is enforced elsewhere, fail-closed, whatever the permission mode). A reviewer's read-only mode is applied by the caller afterwards.
+func ChoosePermissions(bypass bool) Permissions {
+	if bypass {
+		return PermissionsBypass
 	}
-	return "", ErrBypassWithoutSandbox
+	return PermissionsSafe
 }
 
 // EventKind is the kind of a parsed CLI event.

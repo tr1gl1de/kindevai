@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/approvals/adapters/httpapi"
-	"github.com/tr1gl1de/kindevai/internal/approvals/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 	wf "github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -19,6 +18,7 @@ func TestApprovingL2PlanNeedsStepUp(t *testing.T) {
 	s := newStack(t)
 	ctx := t.Context()
 	task, _ := s.wf.CreateTask(ctx, "p1", "Add billing tables", "", "u-bob")
+	s.hold(t, task.ID)
 	_, _ = s.wf.StartAnalysis(ctx, task.ID)
 	rev, err := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL1, "v1", "db/migrations"), "planner")
 	if err != nil || rev.Risk() != wf.RiskL2 {
@@ -55,6 +55,7 @@ func TestRejectingAndLowRiskApprovalsNeedNoStepUp(t *testing.T) {
 	s.api.StepUp = nil // any step-up would be refused
 	ctx := t.Context()
 	task, _ := s.wf.CreateTask(ctx, "p1", "Add billing tables", "", "u-bob")
+	s.hold(t, task.ID)
 	_, _ = s.wf.StartAnalysis(ctx, task.ID)
 	rev, _ := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL1, "v1", "db/migrations"), "planner")
 	a := pendingExecute(t, s.list(t, "owner", "?state=pending"))
@@ -63,36 +64,6 @@ func TestRejectingAndLowRiskApprovalsNeedNoStepUp(t *testing.T) {
 		t.Fatalf("reject = %d %v", w.Code, body)
 	}
 
-	low, _ := s.wf.CreateTask(ctx, "p1", "Docs", "", "u-bob")
-	_, _ = s.wf.StartAnalysis(ctx, low.ID)
-	if _, err := s.wf.SubmitPlan(ctx, low.ID, plan(wf.RiskL0, "s", "docs"), "planner"); err != nil {
-		t.Fatal(err)
-	}
-	ex, err := s.wf.StartExecution(ctx, low.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	step := ex.StepByKey("backend").ID
-	l, err := s.wf.Claim(ctx, step, "r1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.wf.StartStep(ctx, step, "r1", l.Fence); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.apv.CheckChanges(ctx, app.StepChanges{StepID: step, RunnerID: "r1", Fence: l.Fence,
-		Changed: []string{"docs/a.md", "notes/b.md"}}); err != nil {
-		t.Fatal(err)
-	}
-	req := pendingExecute(t, s.list(t, "owner", "?state=pending&taskId="+low.ID))
-	if req["risk"] != "L0" && req["risk"] != "L1" {
-		t.Fatalf("scope request risk = %v, want L0/L1", req["risk"])
-	}
-	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+req["id"].(string)+"/approve",
-		map[string]any{"planRevision": 1, "planHash": req["planHash"], "comment": ""})
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve L0/L1 without a step-up service = %d %v", w.Code, body)
-	}
 }
 
 // KIN-441 AC: without a step-up service an L2/L3 approval is refused (fail closed).
@@ -102,6 +73,7 @@ func TestApprovingL2PlanRefusedWithoutStepUpService(t *testing.T) {
 	s.api.StepUp = nil
 	ctx := t.Context()
 	task, _ := s.wf.CreateTask(ctx, "p1", "Add billing tables", "", "u-bob")
+	s.hold(t, task.ID)
 	_, _ = s.wf.StartAnalysis(ctx, task.ID)
 	rev, _ := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL1, "v1", "db/migrations"), "planner")
 	a := pendingExecute(t, s.list(t, "owner", "?state=pending"))
@@ -119,6 +91,7 @@ func TestApprovingL3PlanNeedsItsOwnStepUp(t *testing.T) {
 	s := newStack(t)
 	ctx := t.Context()
 	task, _ := s.wf.CreateTask(ctx, "p1", "Auth rework", "", "u-bob")
+	s.hold(t, task.ID)
 	_, _ = s.wf.StartAnalysis(ctx, task.ID)
 	rev, err := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL3, "v1", "internal/auth"), "planner")
 	if err != nil || rev.Risk() != wf.RiskL3 {

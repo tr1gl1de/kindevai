@@ -67,7 +67,7 @@ does not block). Never merge on a timeout, an error or a pending required check.
 - Git guard hook: never name `main`/`master` as a push/merge target; no `gh api` writes; `gh pr edit` fails
   (deprecation of classic Projects) — so set the PR body once at `gh pr create`, and post later updates as a PR comment
   (`gh pr comment <pr> --body-file …`). YouTrack comments go through `YC`; `task-time.sh flush` falls back to the
-  project's default work item type when a stage's type is missing.
+  project's default work item type when a stage's type is missing. `TT pause`/`TT resume` around long waits; `TT flush` retries, exits non-zero on failure (rerun it) and prints posted now / previously posted / total — report the total, not the last post.
 - `curl --noproxy '*'` for the local server. Docker image builds don't work in WSL; CI builds the image.
 
 ## Report (≤150 words, nothing else)

@@ -80,6 +80,22 @@ func TestDecisionsRoundTrip(t *testing.T) {
 	if open, _ := repo.OpenDecisions(ctx, 10); len(open) != 0 {
 		t.Fatalf("still open %+v", open)
 	}
+	// KIN-515: an answer in the owner's own words round-trips in the same column, apart from any option id.
+	words := domain.NewDecision("d-words", got.DecisionRef, got.Request, t0, time.Hour)
+	words.Fence++
+	if created, err := repo.CreateDecision(ctx, words); err != nil || !created {
+		t.Fatalf("create: %v %v", created, err)
+	}
+	if _, err := words.AnswerText("None of them: use a queue.\nSecond line", "u1", t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveDecision(ctx, words); err != nil {
+		t.Fatal(err)
+	}
+	if back, err := repo.Decision(ctx, words.ID); err != nil || back.State != domain.DecisionAnswered || back.Choice != "" ||
+		back.Text != "None of them: use a queue.\nSecond line" {
+		t.Fatalf("words %+v %v", back, err)
+	}
 	if _, err := repo.Decision(ctx, "nope"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
@@ -130,5 +146,28 @@ func TestTheTakenRecommendationIsStored(t *testing.T) {
 	}
 	if n, err := repo.StepAutoDecisions(ctx, "other"); err != nil || n != 0 {
 		t.Fatalf("other step %d %v", n, err)
+	}
+}
+
+// KIN-518: a second open request of the same step (another fence) is not stored and is no error: the completion that
+// offered it goes on instead of failing.
+func TestCreateDecisionSecondOpenOfAStepIsNotStored(t *testing.T) {
+	t.Parallel()
+	d, _ := testDB(t)
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	task, _ := running(t, svc)
+	req := domain.DecisionRequest{Kind: domain.DecisionChoice, Question: "Q?",
+		Options: []domain.DecisionOption{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}}
+	mk := func(id string, fence int64) domain.Decision {
+		return domain.NewDecision(id, domain.DecisionRef{TaskID: task.ID, ProjectID: task.ProjectID, ExecutionID: "planner_r1",
+			StepID: "planner_r1", StepKey: "planner", Fence: fence, RunnerID: "r1"}, req, fixed(), time.Hour)
+	}
+	ctx := t.Context()
+	if created, err := repo.CreateDecision(ctx, mk("d1", 1)); err != nil || !created {
+		t.Fatalf("first: %v %v", created, err)
+	}
+	if created, err := repo.CreateDecision(ctx, mk("d2", 2)); err != nil || created {
+		t.Fatalf("second open: %v %v", created, err)
 	}
 }

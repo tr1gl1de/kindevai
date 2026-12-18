@@ -83,7 +83,9 @@ describe("waiting for you", () => {
     try {
       server.use(http.get("/api/blockers", () => json(blockers(Array.from({ length: 8 }, (_, i) => blocker({ id: `b${i}`, taskId: `x${i}` }))))));
       await renderApp("/");
-      expect(within(await region("Waiting for you · 8")).getAllByRole("listitem")).toHaveLength(shown);
+      const card = await region("Waiting for you · 8");
+      expect(within(card).getAllByRole("listitem")).toHaveLength(shown);
+      expect(within(card).getByRole("link", { name: "Show all 8" })).toHaveAttribute("href", "/inbox");
     } finally {
       restore();
     }
@@ -115,6 +117,64 @@ describe("waiting for you", () => {
     const card = await region("Waiting for you");
     expect(await within(card).findByRole("alert")).toHaveTextContent(/Some of it could not be loaded/);
     expect(within(card).queryByText("Nothing is waiting for you.")).not.toBeInTheDocument();
+  });
+
+  const secret = { set: true, updatedAt: "2026-12-07T10:00:00Z" };
+  const failed = {
+    baseUrl: "https://acme.youtrack.cloud", appId: 1, token: secret, privateKey: secret, webhookSecret: secret, updatedAt: "2026-12-07T10:00:00Z",
+    lastDeliveryAt: null, check: { status: "failed", detail: "", requestedAt: null, checkedAt: "2026-12-07T14:00:00Z" },
+  };
+  const broken = (both: boolean) =>
+    http.get("/api/integrations", () => json({ youtrack: failed, github: both ? failed : null }));
+
+  it("counter includes a failed integration row", async () => {
+    serve();
+    server.use(broken(false));
+    await renderApp("/");
+    const card = await region("Waiting for you · 4");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("counter equals row count with inbox entries plus broken connections", async () => {
+    serve();
+    server.use(broken(true));
+    await renderApp("/");
+    const card = await region("Waiting for you · 5");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("the sidebar badge and the status bar show the same number as the card for an owner with a broken connection", async () => {
+    serve();
+    server.use(broken(true));
+    await renderApp("/");
+    await region("Waiting for you · 5");
+    expect(await screen.findByText("5 items")).toBeInTheDocument();
+  });
+
+  it("the status bar of the new view counts the broken connection too", async () => {
+    serve();
+    server.use(broken(true));
+    await renderApp("/?shell=ide");
+    expect(await screen.findByRole("link", { name: /\b5\b/, description: undefined }, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it("counter excludes integration rows while the integrations did not load, and says so", async () => {
+    serve();
+    server.use(http.get("/api/integrations", () => apiError(500, "internal")));
+    await renderApp("/");
+    const card = await region("Waiting for you · 3");
+    expect(await within(card).findByRole("alert")).toHaveTextContent(/Some of it could not be loaded/);
+    expect(within(card).getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("member without owner role: counter ignores integrations", async () => {
+    signedIn(member);
+    server.use(broken(true));
+    await renderApp("/");
+    const card = await region("Waiting for you");
+    expect(await within(card).findByText("Nothing is waiting for you.")).toBeInTheDocument();
+    expect(within(card).queryAllByRole("listitem")).toHaveLength(0);
+    expect(card).toHaveAccessibleName("Waiting for you");
   });
 
   it("names what an alert is about when its words do not arrive", async () => {

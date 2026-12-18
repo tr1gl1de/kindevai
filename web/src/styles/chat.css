@@ -372,7 +372,9 @@
   overflow-y: auto;
   border: 0;
   background: transparent;
-  line-height: 1.5;
+  box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
+  font-size: var(--size-body); /* the chat's text keeps the body size in compact density (KIN-485) */
+  line-height: var(--leading-body);
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 /* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */

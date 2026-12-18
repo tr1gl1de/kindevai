@@ -84,7 +84,7 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
       rememberStart(pathname);
       leaveTo(`${path}?lang=${i18n.language.startsWith("ru") ? "ru" : "en"}`);
     } catch (err) {
-      if (isApiError(err, "validation") && err.field === "organization") show({ organization: fieldError(t, err.detail) });
+      if (isApiError(err, "validation") && err.field === "organization") show({ organization: fieldError(t, err.detail, "organization") });
       else if (isApiError(err, "github_app_connected")) setError(t("githubConnect.err_connected"));
       else if (isApiError(err, "manifest_busy")) setError(t("githubConnect.err_busy"));
       else setError(errorMessage(t, err));
@@ -94,7 +94,7 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   function onSubmit(ev: FormEvent) {
     ev.preventDefault();
     if (account === "organization" && !organization.trim()) {
-      show({ organization: t("form.required") });
+      show({ organization: t("form.enter.organization") });
       return;
     }
     if (app) setConfirm(true);

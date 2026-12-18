@@ -47,10 +47,12 @@ export function useTaskDecisions(taskId: string, live: boolean) {
 export function useAnswerDecision(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ decision, option }: { decision: string; option: string }) =>
-      api<AgentDecision>("POST", `${path(taskId)}/${encodeURIComponent(decision)}/answer`, { option }),
+    mutationFn: ({ decision, option, text }: { decision: string; option?: string; text?: string }) =>
+      api<AgentDecision>("POST", `${path(taskId)}/${encodeURIComponent(decision)}/answer`, text !== undefined ? { text } : { option }),
     onSuccess: (d) =>
       qc.setQueryData<AgentDecisions>(key(taskId), (old) => old && { ...old, decisions: old.decisions.map((x) => (x.id === d.id ? d : x)) }),
-    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: key(taskId) }), qc.invalidateQueries({ queryKey: taskKeys.one(taskId) })]),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: key(taskId) }), qc.invalidateQueries({ queryKey: taskKeys.one(taskId) }),
+      // KIN-518: an answer to the planner's options is the owner's next message of the plan discussion.
+      qc.invalidateQueries({ queryKey: ["plan-discussion"] })]),
   });
 }

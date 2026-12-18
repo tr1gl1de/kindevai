@@ -35,8 +35,6 @@ type AgentCommand struct {
 	ResumeMissed bool
 	// RuleFiles are the files the CLI loads as rules (KIN-437), for the attempt's report.
 	RuleFiles domain.RuleFiles
-	// Settings is what the run made of the agent settings (KIN-425), for the attempt's report.
-	Settings domain.SettingsReport
 }
 
 // AgentFollow says where a follower sends what the CLI writes.

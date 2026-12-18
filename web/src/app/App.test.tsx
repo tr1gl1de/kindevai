@@ -34,19 +34,16 @@ describe("first-run setup", () => {
     await fill(user, screen.getByLabelText("Setup token"), "tok");
     await fill(user, screen.getByLabelText("Owner login"), "owner");
     await fill(user, screen.getByLabelText("Password"), "short");
-    await fill(user, screen.getByLabelText("Repeat password"), "different");
     await fill(user, screen.getByLabelText("Platform name"), "Acme AI");
     await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     const pw = screen.getByLabelText("Password");
     expect(pw).toHaveAttribute("aria-invalid", "true");
     expect(pw).toHaveFocus();
-    expect(screen.getByLabelText("Repeat password")).toHaveAccessibleDescription(/do not match/i);
-    expect(screen.getByRole("alert")).toHaveTextContent(/fix 2 fields/i);
+    expect(screen.queryByLabelText(/repeat/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/fix 1 field/i);
 
     await user.clear(pw);
     await fill(user, pw, "correct horse battery");
-    await user.clear(screen.getByLabelText("Repeat password"));
-    await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
 
     // KIN-146: the Owner continues with the guided setup.
@@ -65,7 +62,6 @@ describe("first-run setup", () => {
     await fill(user, await screen.findByLabelText("Setup token"), "bad");
     await fill(user, screen.getByLabelText("Owner login"), "owner");
     await fill(user, screen.getByLabelText("Password"), "correct horse battery");
-    await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Platform name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     const token = await screen.findByLabelText("Setup token");
@@ -218,7 +214,6 @@ describe("session handling", () => {
     await fill(user, await screen.findByLabelText("Setup token"), "tok");
     await fill(user, screen.getByLabelText("Owner login"), "owner");
     await fill(user, screen.getByLabelText("Password"), "correct horse battery");
-    await fill(user, screen.getByLabelText("Repeat password"), "correct horse battery");
     await fill(user, screen.getByLabelText("Platform name"), "Acme");
     await user.click(screen.getByRole("button", { name: "Create Owner and finish setup" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in" })).toBeInTheDocument();

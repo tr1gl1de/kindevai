@@ -62,7 +62,6 @@ function setup(me: Me = owner, project: Project = web) {
         columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),
     ),
     http.get("/api/projects/p1/agents", () => json({ agents: [], bindings: [] })),
-    http.get("/api/projects/p1/agent-settings", () => json({ canApprove: true, repositories: [], runners: [] })), // KIN-425
   );
   return { queried: () => queried };
 }
@@ -112,7 +111,7 @@ describe("project page (KIN-160)", () => {
       ),
       http.get("/api/projects/p1/autonomy", () =>
         json({
-          project: { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", setBy: "owner", setAt: null },
+          project: { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", level: "custom", setBy: "owner", setAt: null },
           repositories: [], pause: { by: "owner", at: "2026-12-12T10:00:00Z" }, exposures: [], canEdit: true,
         }),
       ),
@@ -122,7 +121,7 @@ describe("project page (KIN-160)", () => {
     expect(within(card).getByRole("link", { name: "acme/web" })).toHaveAttribute("href", "/projects/p1/repositories");
     expect(within(card).getByRole("link", { name: "build-01" })).toHaveAttribute("href", "/machines/r1?tab=access");
     expect(within(card).queryByText(/build-0[23]/)).not.toBeInTheDocument(); // another project's, and a revoked one
-    expect(within(card).getByRole("link", { name: "Work alone up to dev" })).toHaveAttribute("href", "/projects/p1/autonomy");
+    expect(within(card).getByRole("link", { name: "Full (no release PR)" })).toHaveAttribute("href", "/projects/p1/autonomy");
     expect(within(card).getByText("Paused")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: "bob, alice" })).toHaveAttribute("href", "/projects/p1/members");
   });

@@ -25,6 +25,8 @@ var (
 	// ErrNotReady: the task is not in a state where this approval can take effect (e.g. integrate_dev before
 	// verification, or the task was closed).
 	ErrNotReady = errors.New("task is not ready for this decision")
+	// ErrReworkExhausted: the step has had its last rework round (KIN-516); the approval stays pending.
+	ErrReworkExhausted = errors.New("no rework round left")
 )
 
 // ValidationError reports invalid input for one field with a stable code.
@@ -270,7 +272,10 @@ func (p Policy) match(targets []Target, keep func(Rule) bool) []Finding {
 			for _, pat := range r.Patterns {
 				// A glob entry matches through its literal prefix or through its own text (path.Match lets "*.sql"
 				// match the segment "*.sql").
-				if MatchPattern(pat, t.Path) || (t.glob != "" && MatchPattern(pat, t.glob)) {
+				// Case is folded (KIN-514): ".Github/workflows/x.yml" is a workflow file on a case-insensitive checkout;
+				// matching more can only make the gate stricter.
+				lp := strings.ToLower(pat)
+				if MatchPattern(lp, strings.ToLower(t.Path)) || (t.glob != "" && MatchPattern(lp, strings.ToLower(t.glob))) {
 					out = append(out, Finding{Category: r.Category, Risk: r.Risk, Pattern: pat,
 						Repository: t.Repository, Path: shown})
 					break // one finding per rule and target

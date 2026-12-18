@@ -96,7 +96,7 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
       <div className="parallel-form">
         <Slider
           label={t("runners.parallelLabel")}
-          unit={t("ui.units.steps")}
+          unit={(n) => t("ui.units.steps", { count: n })}
           min={PARALLEL_RANGE.min}
           max={PARALLEL_RANGE.max}
           step={PARALLEL_RANGE.step}

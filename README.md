@@ -778,9 +778,8 @@ ai-runner fingerprint                                    # compare with the runn
   checked at once, red CI blocks again, a repository without CI gets another 30 minutes) or **Retry merge**
   (`POST /api/tasks/{id}/retry-merge`, after a refused merge). Neither skips the merge gate. A head without check
   runs is judged by its commit statuses (KIN-436, with the App's *Commit statuses: read*): any status means CI is there.
-- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — "Ask me at every
-  step" (the default), "Work alone up to dev", "Work alone and open a pull request into main", or single switches (start without plan
-  approval, merge into dev without approval, pull request into main, **Require CI**); a repository may differ and the strictest one decides for a task
+- Agent autonomy (KIN-291): the project's **Autonomy** tab says how far agents go without asking — two levels, "With review" (the default: the agent plans, codes and opens the pull request into dev, you review and merge)
+  and "Full" (it also merges into dev and keeps a pull request into main open; only you merge main), plus **Require CI** (KIN-511); a repository may differ and the strictest one decides for a task
   that touches several. Only the Owner changes it, with a step-up and an audit entry (old → new); project admins read it.
   The setting is read at the moment of each start and merge, so a tighter one reaches running tasks, while a question
   the Owner was already asked stays theirs. Automatic merges still need green CI and an approving independent review.
@@ -793,12 +792,12 @@ ai-runner fingerprint                                    # compare with the runn
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
 - Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
   permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
-  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — but only on a
-  runner with a strict network profile whose sandbox the platform verified; any other runner refuses the attempt with the
-  reason and never falls back to a weaker mode. Reviewers, planners and chats still only read, the repository's deny rules
+  implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — with or without
+  the strict network sandbox (KIN-513: the sandbox is an optional extra; without one the CLI has the runner user's
+  rights on the host, so enable it only for repositories you trust). Where the Owner did assign a strict network profile
+  the sandbox must still verify, otherwise the attempt is refused (fail-closed). Reviewers, planners and chats still only read, the repository's deny rules
   still hold, and a pause, "ask me" or a member's task the Owner decides keep it off; every repository the attempt works on
-  or reads must allow it. With it on, the step goes only to a runner with a strict network profile and otherwise waits with
-  the reason. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
+  or reads must allow it. Switching it off (or pausing, or "ask me") takes it back at once: attempts given it are cancelled
   (`bypass_revoked`, no retry used) and run again without it. Switching it on is the Owner's, with its own warning
   (`cli_permission_bypass`) besides the project's, a step-up and an audit entry; nothing in a task, a repository or an
   agent's output can turn it on.
@@ -874,8 +873,8 @@ ai-runner fingerprint                                    # compare with the runn
   runner's PATH with the runner user's HOME (its local login) and a clean environment, as `ai-runner agent-exec` in the
   attempt's process group: the prompt/context package is a file in the attempt's state directory (outside the
   worktree) read on stdin, the CLI's output goes to files there (read on after a runner restart, nothing is sent
-  twice) and the timeout (default 2 h) holds without the runner. The permission bypass is granted only inside the
-  verified strict egress sandbox (KIN-31), refused elsewhere. The CLI's typed events (session, text, tool use, result,
+  twice) and the timeout (default 2 h) holds without the runner. The permission bypass is the Owner's switch (implementers only); a strict egress
+  sandbox (KIN-31) is optional and, when assigned, must verify. The CLI's typed events (session, text, tool use, result,
   failure) appear in the attempt's log; its usage (tokens, cost, turns), native session id and CLI version are stored
   per attempt and shown next to the agent time. A usage limit or logout (`cli_limit`) parks the step and BLOCKs the task
   (reason `cli_limit`, an alert) until the limit resets (30 min when the CLI names no time) — or at once on another permitted CLI or runner,
@@ -1157,14 +1156,7 @@ strict attempt gets its proxy adapter back on the same socket, or is stopped and
 sandbox; even there Claude does not load the repository's own `.claude/settings*.json` (only the runner user's settings).
 A repository's settings are read from the base branch and may only narrow permissions.
 
-**Agent settings in the panel** (KIN-425): a project's **AI agents** tab (Owner and project admins) shows, per
-repository, what its `.claude/settings.json` and `.codex/config.toml` narrow, the allow lines that were dropped because
-the runner's own settings do not grant them, and each runner's settings, as the runners reported them on the last run.
-The Owner can approve chosen dropped lines of `.claude/settings.json` for exactly its current content (its SHA-256),
-after a password or passkey confirmation; the approval is audited and travels with each assignment of that repository.
-The runner applies it only in the normal (safe) mode and only to the file it read itself with that very hash: once the
-file changes, the approval no longer applies and the panel marks it out of date. Codex widening (a wider sandbox,
-network on) cannot be approved.
+**Agent settings** (KIN-510): the repository's own `.claude/settings.json` and `.codex/config.toml` are the source of truth. The Control Plane keeps no copy of them and has no approval of settings lines; to change what an agent may do, change the repository's settings (or the runner's).
 
 **Rules the agent follows** (KIN-437, every mode, Claude Code and Codex): the repository's and the runner machine's.
 Claude gets copies of the repository's `CLAUDE.md`, `.claude/CLAUDE.md` and `.claude/rules/*.md` in the attempt's state

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	approvals "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	trackerhttp "github.com/tr1gl1de/kindevai/internal/tracker/adapters/httpapi"
@@ -113,6 +114,7 @@ func (e *acceptanceEnv) planCard(t *testing.T, taskID string, wants ...string) {
 func TestCardFromTheBoardToTheMergeWithoutYouTrack(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
+	e.autonomy(t, approvals.Autonomy{Merge: true}) // KIN-508: the risk policy merges only where Merge is on
 	ctx := t.Context()
 	for _, q := range []string{
 		"INSERT INTO users(id, login, password_hash, platform_role, created_at) VALUES ('m1', 'mia', 'h', 'user', '2026-11-25T00:00:00Z'), ('a1', 'ada', 'h', 'user', '2026-11-25T00:00:00Z')",

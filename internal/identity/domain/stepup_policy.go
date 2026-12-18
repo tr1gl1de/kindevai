@@ -84,9 +84,6 @@ var stepUpRegistry = map[string]stepUpPolicy{
 	"runner_projects":         {TierDangerous, "runner_projects"},   // change a runner's projects
 	"repository_add":          {TierDangerous, "repository_add"},    // add repositories to a project (one or a batch)
 	"repository_update":       {TierDangerous, "repository_update"}, // change a repository's branches and role
-	// KIN-425: approve widening lines of a repository's agent settings file: single use, these lines and hash only.
-	"agent_settings_widen": {TierDangerous, "agent_settings_widen"},
-
 	// KIN-452: the remaining security settings. Only the loosening direction asks (enabling, opening, lifting); the
 	// emergency stop is a safety brake and never has a scope. Anything granting access, secrets or trust is dangerous.
 	"network_profile":         {TierDangerous, "network_profile"},         // create ("new") or change a profile: proxy, credentials, egress rules

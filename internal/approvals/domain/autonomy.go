@@ -7,12 +7,14 @@ import (
 
 // Agent autonomy (KIN-291, KB KIN-A-20): what the Owner lets the platform do without asking, per project and, where
 // set, per repository. The zero value asks, which is the behaviour of every project without a setting. It never lifts
-// the independent review, a red CI, the approved file scope, the sandbox or the network checks, and there is no
+// the independent review, a red CI, the sandbox or the network checks, and there is no
 // setting for merging or pushing to main/master: the platform cannot do that at all, only open a pull request there.
+// Since KIN-514 nothing is asked before a start (only a task's "ask me" and a pause hold it) and files beyond the plan
+// scope do not stop a step; the risk of the files really changed gates the merge into dev instead.
 
 // Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
 type Autonomy struct {
-	Start bool // run a plan without the Owner's approval
+	Start bool // vestigial: stored and read, but ignored for starts since KIN-514 (a start is never asked about)
 	Merge bool // merge into the integration branch without the Owner's approval
 	// RequireCI never merges a repository that has no CI at all (KIN-436). Off, such a repository is merged like after
 	// a green CI once the merge is allowed; a red, running or configured-but-silent check always holds the merge.
@@ -54,6 +56,41 @@ func (a Autonomy) Preset() Preset {
 		return PresetDev
 	}
 	return PresetCustom
+}
+
+// Level is what the UI and API call an autonomy (KIN-511): "With review" (the agent plans, implements and opens the
+// pull request, the Owner merges) or "Full" (it also merges into dev and keeps a release PR into main open; only a
+// person merges main). Custom is a stored combination that is neither, such as the legacy "dev" preset.
+type Level string
+
+// Levels.
+const (
+	LevelReview Level = "review"
+	LevelFull   Level = "full"
+	LevelCustom Level = "custom"
+)
+
+// Level is the level the switches amount to; like Preset it ignores RequireCI, Bypass and AutoDecide.
+func (a Autonomy) Level() Level {
+	a.RequireCI, a.Bypass, a.AutoDecide = false, false, false
+	switch {
+	case a == Autonomy{} || a == Autonomy{Start: true}:
+		return LevelReview
+	case a.Start && a.Merge && a.ReleasePR:
+		return LevelFull
+	}
+	return LevelCustom
+}
+
+// LevelSwitches are the switches a saved level stores; custom stores nothing of its own (the zero value).
+func LevelSwitches(l Level) Autonomy {
+	switch l {
+	case LevelReview:
+		return Autonomy{Start: true}
+	case LevelFull:
+		return Autonomy{Start: true, Merge: true, ReleasePR: true}
+	}
+	return Autonomy{}
 }
 
 func (a Autonomy) and(b Autonomy) Autonomy {

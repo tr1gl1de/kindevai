@@ -181,7 +181,7 @@ func TestConfinedAttemptRunsInItsSandbox(t *testing.T) {
 	if len(c.got) != 1 || c.got[0].Project != "P1" {
 		t.Fatalf("confined %+v", c.got)
 	}
-	if s := l.launched[0]; s.Sandbox != box || s.PermitBypass() != nil {
+	if s := l.launched[0]; s.Sandbox != box {
 		t.Fatalf("launch spec %+v", s)
 	}
 	if box.count() != 0 {
@@ -192,18 +192,7 @@ func TestConfinedAttemptRunsInItsSandbox(t *testing.T) {
 	waitFor(t, "sandbox released", func() bool { return box.count() == 1 })
 }
 
-// Owner decision (KB KIN-A-11/KIN-A-21): a permission bypass only inside a verified strict egress sandbox.
-func TestPermitBypassOnlyInASandbox(t *testing.T) {
-	t.Parallel()
-	if err := (LaunchSpec{}).PermitBypass(); !errors.Is(err, ErrBypassUnconfined) {
-		t.Fatalf("unconfined PermitBypass = %v", err)
-	}
-	if err := (LaunchSpec{Sandbox: &fakeSandbox{}}).PermitBypass(); err != nil {
-		t.Fatalf("confined PermitBypass = %v", err)
-	}
-}
-
-// Not strict (Confine returns no sandbox): the attempt runs as before, and may not bypass permissions.
+// Not strict (Confine returns no sandbox): the attempt runs as before, and (KIN-513: the bypass is not tied to a sandbox).
 func TestUnconfinedAttemptRunsWithoutBypass(t *testing.T) {
 	t.Parallel()
 	x, l, _, _ := newExecutor(domain.Policy{})
@@ -211,7 +200,7 @@ func TestUnconfinedAttemptRunsWithoutBypass(t *testing.T) {
 	if err := x.Assign(t.Context(), assignment("P1")); err != nil {
 		t.Fatal(err)
 	}
-	if s := l.launched[0]; s.Sandbox != nil || !errors.Is(s.PermitBypass(), ErrBypassUnconfined) {
+	if s := l.launched[0]; s.Sandbox != nil {
 		t.Fatalf("launch spec %+v", s)
 	}
 	x.KillAll()

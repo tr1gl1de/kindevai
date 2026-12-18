@@ -10,7 +10,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 )
@@ -190,5 +192,44 @@ func TestSwapHook(t *testing.T) {
 		return boom
 	}); !errors.Is(err, boom) || read(t, b.Exe) != "old" {
 		t.Fatalf("Swap = %v, exe %q", err, read(t, b.Exe))
+	}
+}
+
+// KIN-526: the new binary was just written; exec says ETXTBSY while a forked child still holds it open. Smoke retries.
+func TestSmokeRetriesATextFileBusy(t *testing.T) {
+	t.Parallel()
+	v, _ := protocol.ParseVersion("1.5.0")
+	calls, slept := 0, 0
+	b := Binary{Exe: "/x/ai-runner", Sleep: func(time.Duration) { slept++ }, Run: func(context.Context, string, ...string) ([]byte, error) {
+		if calls++; calls < 3 {
+			return nil, &os.PathError{Op: "fork/exec", Path: "/x/ai-runner.new", Err: syscall.ETXTBSY}
+		}
+		return []byte("ai-runner 1.5.0 linux/amd64\n"), nil
+	}}
+	if err := b.Smoke(context.Background(), v); err != nil || calls != 3 || slept != 2 {
+		t.Fatalf("err %v calls %d slept %d", err, calls, slept)
+	}
+}
+
+func TestSmokeGivesUpOnAPersistentlyBusyFile(t *testing.T) {
+	t.Parallel()
+	v, _ := protocol.ParseVersion("1.5.0")
+	b := Binary{Exe: "/x/ai-runner", Sleep: func(time.Duration) {}, Run: func(context.Context, string, ...string) ([]byte, error) {
+		return nil, syscall.ETXTBSY
+	}}
+	if err := b.Smoke(context.Background(), v); !errors.Is(err, ErrSmoke) || !errors.Is(err, syscall.ETXTBSY) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func TestSmokeReturnsTheContextErrorOnCancel(t *testing.T) {
+	t.Parallel()
+	v, _ := protocol.ParseVersion("1.5.0")
+	ctx, cancel := context.WithCancel(context.Background())
+	b := Binary{Exe: "/x/ai-runner", Sleep: func(time.Duration) { cancel() }, Run: func(context.Context, string, ...string) ([]byte, error) {
+		return nil, syscall.ETXTBSY
+	}}
+	if err := b.Smoke(ctx, v); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
 	}
 }

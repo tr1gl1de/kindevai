@@ -368,3 +368,87 @@ func TestReleasedRunnerCancelsTheDecision(t *testing.T) {
 		t.Fatalf("restart %+v", a)
 	}
 }
+
+// KIN-515: the owner answers a choice in their own words; the session resumes with the text as untrusted data.
+func TestAnswerDecision_FreeTextResumes(t *testing.T) {
+	t.Parallel()
+	e, store, audit, task := decisionEnv(t)
+	ctx := t.Context()
+	ask(t, e, task.ID, askChoice)
+	got, _ := e.svc.TaskDecisions(ctx, decider, task.ID)
+	d := got.Decisions[0]
+	if _, err := e.svc.CheckAnswerDecisionTextAs(ctx, decider, task.ID, d.ID, "  "); !errors.Is(err, domain.ErrDecisionAnswer) {
+		t.Fatalf("empty: %v", err)
+	}
+	ans, changed, err := e.svc.AnswerDecisionTextAs(ctx, decider, task.ID, d.ID, "Neither: use a queue.")
+	if err != nil || !changed || ans.State != domain.DecisionAnswered || ans.Text != "Neither: use a queue." || ans.Choice != "" {
+		t.Fatalf("answer %+v %v %v", ans, changed, err)
+	}
+	if a := audit.last(KindDecisionAnswered); a.Details["text"] != "true" || a.Details["option"] != "" || a.Actor.ID != "owner" {
+		t.Fatalf("audit %+v", a)
+	}
+	if dd, _ := store.Decision(ctx, d.ID); dd.Text != "Neither: use a queue." {
+		t.Fatalf("stored %+v", dd)
+	}
+	e.pool.set("p1", cliRunner("r2", "claude", "codex"), cliRunner("r1", "claude", "codex"))
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || a[0].Resume != "sess-1" || !strings.Contains(a[0].Prompt, `<untrusted source="decision-answer"`) ||
+		!strings.Contains(a[0].Prompt, "Neither: use a queue.") {
+		t.Fatalf("resumed assignment %+v", a)
+	}
+}
+
+func TestAnswerDecision_FreeText_StaleDuplicateRejected(t *testing.T) {
+	t.Parallel()
+	e2, _, audit2, task := decisionEnv(t)
+	ctx := t.Context()
+	ask(t, e2, task.ID, askChoice)
+	got, _ := e2.svc.TaskDecisions(ctx, decider, task.ID)
+	d := got.Decisions[0]
+	if _, _, err := e2.svc.AnswerDecisionTextAs(ctx, decider, "other-task", d.ID, "x"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another task's id: %v", err)
+	}
+	if _, changed, err := e2.svc.AnswerDecisionTextAs(ctx, decider, task.ID, d.ID, "use a queue"); err != nil || !changed {
+		t.Fatalf("answer: %v %v", changed, err)
+	}
+	n := len(audit2.entries)
+	if _, changed, err := e2.svc.AnswerDecisionTextAs(ctx, decider, task.ID, d.ID, "use a queue"); err != nil || changed || len(audit2.entries) != n {
+		t.Fatalf("duplicate: %v %v", changed, err)
+	}
+	if _, _, err := e2.svc.AnswerDecisionTextAs(ctx, decider, task.ID, d.ID, "something else"); !errors.Is(err, domain.ErrDecisionClosed) {
+		t.Fatalf("other text: %v", err)
+	}
+	if _, _, err := e2.svc.AnswerDecisionAs(ctx, decider, task.ID, d.ID, "files"); !errors.Is(err, domain.ErrDecisionClosed) {
+		t.Fatalf("option after text: %v", err)
+	}
+}
+
+func TestAnswerDecision_FreeText_OwnerOnly(t *testing.T) {
+	t.Parallel()
+	e, _, _, task := decisionEnv(t)
+	ctx := t.Context()
+	ask(t, e, task.ID, askChoice)
+	got, _ := e.svc.TaskDecisions(ctx, decider, task.ID)
+	d := got.Decisions[0]
+	if _, _, err := e.svc.AnswerDecisionTextAs(ctx, auth.Principal{UserID: "zoe"}, task.ID, d.ID, "hi"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("outsider: %v", err)
+	}
+	if _, err := e.svc.CheckAnswerDecisionTextAs(ctx, auth.Principal{UserID: "zoe"}, task.ID, d.ID, "hi"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("outsider check: %v", err)
+	}
+}
+
+// KIN-515: a question the agent asks when it finishes is the same decision request: a paused step and an open card.
+func TestFinishQuestionCreatesDecisionRequest(t *testing.T) {
+	t.Parallel()
+	e, _, _, task := decisionEnv(t)
+	st := ask(t, e, task.ID, askChoice)
+	if st.State != domain.StepWaiting || st.WaitReason != domain.WaitDecision {
+		t.Fatalf("step %s %s", st.State, st.WaitReason)
+	}
+	got, err := e.svc.TaskDecisions(t.Context(), decider, task.ID)
+	if err != nil || len(got.Decisions) != 1 || got.Decisions[0].State != domain.DecisionOpen || !got.CanAnswer {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

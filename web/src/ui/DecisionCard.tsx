@@ -1,7 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Badge, type Tone } from "./Badge";
-import { BareButton } from "./Button";
+import { BareButton, Button } from "./Button";
+import { Field } from "./Field";
+import { TextArea } from "./Input";
 import { Icon } from "./Icon";
 import { decisionsIcon, doneIcon } from "./icons";
 import { Spinner } from "./Spinner";
@@ -33,11 +35,20 @@ export interface DecisionCardProps {
   /** The option whose answer is on its way: the others take no press. */
   sending?: string;
   onAnswer?: (id: string) => void;
+  /** KIN-515: the reader may answer in their own words instead (a choice only): a text field and Send under the options. */
+  onAnswerText?: (text: string) => void;
+  /** The reader's own words an answered request was closed with: shown as plain text. */
+  answerText?: string;
+  /** The longest answer the server takes, in characters. */
+  textLimit?: number;
   /** The last line: until when it waits, who answered and when, why it closed. */
   status?: ReactNode;
   /** What went wrong with an answer (feedback FormAlert). */
   error?: ReactNode;
 }
+
+/** `sending` while an answer in words is on its way (not an option id: those are lowercase). */
+export const WORDS = "text:";
 
 const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "success", expired: "neutral", cancelled: "neutral" };
 
@@ -52,9 +63,11 @@ const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "succ
  * is sent the others are `aria-disabled` (they keep the focus, ux.md). A closed request lists the options as text with
  * the chosen one marked in words. Every text of the agent is text, never markup.
  */
-export function DecisionCard({ heading, context, question, options, recommended, state, answer, canAnswer, sending, onAnswer, status, error }: DecisionCardProps) {
+export function DecisionCard({ heading, context, question, options, recommended, state, answer, canAnswer, sending, onAnswer,
+  onAnswerText, answerText, textLimit = 2000, status, error }: DecisionCardProps) {
   const { t } = useTranslation();
   const id = useId();
+  const [words, setWords] = useState("");
   const open = state === "open";
   const pickable = open && canAnswer && !!onAnswer;
   // The focus was in the card (a button pressed): when the buttons go away (answered, closed elsewhere) it would fall to
@@ -147,6 +160,37 @@ export function DecisionCard({ heading, context, question, options, recommended,
           ))}
         </ul>
       )}
+      {!open && answerText && (
+        <div className="decision-card-words">
+          <span className="decision-card-words-label">{t("decisionCard.ownWords")}</span>
+          <p className="decision-card-words-text">{answerText}</p>
+        </div>
+      )}
+      {pickable && onAnswerText && (
+        <form className="decision-card-words-form" onSubmit={(e) => {
+          e.preventDefault();
+          const text = words.trim();
+          if (text && !sending) onAnswerText(text);
+        }}>
+          <Field label={t("decisionCard.wordsLabel")} hint={t("decisionCard.wordsHint")} measure="full">
+            {(c) => (
+              <TextArea {...c} rows={3} value={words} maxLength={textLimit} aria-disabled={!!sending || undefined}
+                onChange={(e) => setWords(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }} />
+            )}
+          </Field>
+          <Button type="submit" variant="secondary" loading={sending === WORDS} loadingText={t("decisionCard.sending")}
+            disabled={!words.trim() || (!!sending && sending !== WORDS)}>
+            {t("decisionCard.send")}
+          </Button>
+        </form>
+      )}
+      <output className="visually-hidden">{sending ? t("decisionCard.sendingAnnounce") : ""}</output>
       {status && <div ref={statusRef} tabIndex={-1} className="decision-card-status">{status}</div>}
       {error}
     </section>

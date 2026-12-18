@@ -29,7 +29,6 @@ type fakeAgents struct {
 	err       error // Prepare fails
 	followErr error // Follow fails
 	rules     domain.RuleFiles
-	settings  domain.SettingsReport
 	missed    bool // the adapter found no session to resume (KIN-455: Codex) and runs a fresh one
 }
 
@@ -45,7 +44,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
 	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
-		Timeout: req.Timeout, RuleFiles: f.rules, Settings: f.settings, ResumeMissed: f.missed && req.Resume != ""}, nil
+		Timeout: req.Timeout, RuleFiles: f.rules, ResumeMissed: f.missed && req.Resume != ""}, nil
 }
 
 type fakeFollower struct {
@@ -224,31 +223,76 @@ func TestCLICancelIsReportedAsBefore(t *testing.T) {
 	}
 }
 
-func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
+// KIN-513: no network profile (no sandbox) is not an error; the owner's bypass runs the implementer's CLI on the host.
+func TestBypassImplementerWithoutProfile(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox != nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// The bypass inside a verified sandbox is unchanged.
+func TestBypassImplementerInTheSandbox(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{box: &fakeSandbox{}}
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox == nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// KIN-513: a strict profile whose sandbox is not verified refuses the attempt (fail-closed); the bypass never
+// downgrades that, the CLI never starts.
+func TestStrictProfileFailClosed(t *testing.T) {
 	t.Parallel()
 	x, l, _, ev, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{err: errors.New("strict_egress_unsupported: unsupported on darwin")}
 	a := cliAssignment(domain.AgentClaude)
-	a.BypassPermissions, a.Role = true, domain.RoleImplementer // KIN-479: only an implementer may ask for it
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
 	if err := x.Assign(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	if l.count() != 0 || len(ag.prepared) != 0 {
-		t.Fatal("the CLI ran with the bypass outside the sandbox")
+		t.Fatal("the CLI ran although its required sandbox was not verified")
 	}
-	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") ||
-		!strings.Contains(f.body, "strict network profile") { // KIN-479: the reason says what to do
-		t.Fatalf("last event %+v", f)
+	if f := failure(t, ev.last()); f.Code != protocol.FailureNetwork {
+		t.Fatalf("failure %+v, want code network", f)
 	}
+}
 
-	x2, l2, _, _, ag2 := newCLIExecutor()
-	x2.Egress = &fakeConfiner{box: &fakeSandbox{}}
-	if err := x2.Assign(t.Context(), a); err != nil {
-		t.Fatal(err)
+// KIN-513: a reviewer and a planner never get the bypass, even when asked: refused before anything runs.
+func TestReadOnlyNeverBypasses(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{domain.RoleReviewer, "planner", ""} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			x, l, _, _, ag := newCLIExecutor()
+			a := cliAssignment(domain.AgentClaude)
+			a.Role, a.BypassPermissions = role, true
+			if role == domain.RoleReviewer {
+				a.Base, a.DiffBase, a.DiffHead, a.TestCommand = "dev", "abc1", "def2", ""
+			}
+			if err := x.Assign(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			if l.count() != 0 || len(ag.prepared) != 0 {
+				t.Fatalf("role %q ran with the bypass asked", role)
+			}
+		})
 	}
-	if len(ag2.perms) != 1 || ag2.perms[0] != domain.PermissionsBypass || l2.launched[0].Sandbox == nil {
-		t.Fatalf("perms %v", ag2.perms)
-	}
-	l2.proc(0).end(domain.Exit{})
 }
 
 // KIN-285: a CLI removed after the Control Plane chose this runner does not fail the task. The attempt is held with a
@@ -676,53 +720,23 @@ func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
 	}
 }
 
-// AC (KIN-425): the Owner's approvals reach the CLI's request from the assignment (bounded: at most
-// MaxSettingsApprovals of at most MaxApprovedLines lines), and the attempt's report says what was made of the settings.
-func TestSettingsApprovalsReachTheRequestAndTheReportSaysWhatApplied(t *testing.T) {
+// AC (KIN-509): the attempt's report carries no settings part any more.
+func TestReportCarriesNoSettings(t *testing.T) {
 	t.Parallel()
-	h := strings.Repeat("a", 64)
-	var many []protocol.SettingsApproval
-	for range protocol.MaxSettingsApprovals + 2 {
-		many = append(many, protocol.SettingsApproval{Path: domain.RepoClaudeSettings, SHA256: h,
-			Allow: make([]string, protocol.MaxApprovedLines+5)})
-	}
-	got := settingsApprovals(many)
-	if len(got) != protocol.MaxSettingsApprovals || len(got[0].Allow) != protocol.MaxApprovedLines {
-		t.Fatalf("approvals not bounded: %d, %d lines", len(got), len(got[0].Allow))
-	}
-
-	x, l, _, ev, ag := newCLIExecutor()
-	secret := "Bash(curl -H 'Authorization: Bearer abcdef0123456789abcdef0123456789':*)"
-	ag.settings = domain.SettingsReport{RepoFiles: []domain.SettingsDigest{{Path: domain.RepoClaudeSettings, SHA256: h}},
-		Repo:    domain.SettingsLayer{Allow: []string{"Bash(make lint)", secret}, Deny: []string{"Bash(rm:*)"}},
-		Machine: domain.SettingsLayer{Allow: []string{"Read"}, Deny: []string{secret}}, Approved: []string{"Bash(make lint)"},
-		Dropped: []string{secret}, Mode: domain.PermissionsSafe}
+	x, l, _, ev, _ := newCLIExecutor()
 	a := cliAssignment(domain.AgentClaude)
-	a.SettingsApprovals = []domain.SettingsApproval{{Path: domain.RepoClaudeSettings, SHA256: h, Allow: []string{"Bash(make lint)"}}}
 	if err := x.Assign(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "launch", func() bool { return l.count() == 1 })
-	ag.mu.Lock()
-	req := ag.prepared[0]
-	ag.mu.Unlock()
-	if len(req.Approvals) != 1 || req.Approvals[0].SHA256 != h {
-		t.Fatalf("request approvals %+v", req.Approvals)
-	}
 	l.proc(0).end(domain.Exit{})
 	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
 	var body struct{ Agent *protocol.AgentReport }
 	if err := json.Unmarshal([]byte(ev.ofKind(protocol.EventCompleted)[0].body), &body); err != nil {
 		t.Fatal(err)
 	}
-	s := body.Agent.Settings
-	if s == nil || !slices.Equal(s.Approved, []string{"Bash(make lint)"}) || s.RepoFiles[0].SHA256 != h ||
-		!slices.Equal(s.Repo.Deny, []string{"Bash(rm:*)"}) || !slices.Equal(s.Machine.Allow, []string{"Read"}) || s.Mode != "safe" {
-		t.Fatalf("settings report %+v", s)
-	}
-	// Review: a line with a secret never leaves the runner as it is (repository and machine lines alike).
-	if b, _ := json.Marshal(s); strings.Contains(string(b), "abcdef0123456789") {
-		t.Errorf("a secret in the settings report: %s", b)
+	if body.Agent == nil || body.Agent.Settings != nil {
+		t.Fatalf("report %+v", body.Agent)
 	}
 }
 

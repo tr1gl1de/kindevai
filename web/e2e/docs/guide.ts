@@ -136,7 +136,7 @@ export const shots: Shot[] = [
       await page.getByLabel(t("setup.platformName")).fill("Acme Kindevai");
     },
     crop: (page) => page.locator("main"),
-    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.passwordRepeat"), field("setup.platformName"), button("setup.submit")],
+    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.platformName"), button("setup.submit")],
   },
   { key: "setup-guide", screen: visual("setup-cli"), crop: (page) => page.locator(".setup-card") },
   { key: "overview", screen: { path: () => "/" }, height: 820 },
@@ -346,10 +346,10 @@ export const shots: Shot[] = [
     screen: visual("project-autonomy"),
     act: async (page, t) => {
       await page.getByRole("button", { name: t("autonomy.change"), exact: true }).click();
-      await page.getByRole("radio", { name: t("autonomy.preset_dev") }).check();
+      await page.getByRole("radio", { name: t("autonomy.level_full") }).check();
     },
     crop: dialog,
-    marks: [choice("autonomy.preset_dev"), button("autonomy.save")],
+    marks: [choice("autonomy.level_full"), button("autonomy.save")],
   },
 
   // The first task

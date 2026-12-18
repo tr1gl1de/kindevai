@@ -22,7 +22,8 @@ func putFile(t *testing.T, dir, rel, body string) {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+	// the file may be executed next: no fork may hold its write descriptor (ETXTBSY, KIN-525)
+	if err := writeFileAtomic(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }

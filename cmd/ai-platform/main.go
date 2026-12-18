@@ -19,7 +19,6 @@ import (
 	"syscall"
 	"time"
 
-	agentsettingshttp "github.com/tr1gl1de/kindevai/internal/agentsettings/adapters/httpapi"
 	identitydomain "github.com/tr1gl1de/kindevai/internal/identity/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -230,6 +229,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
+	wirePasswordGuard(integ, identity, inst) // KIN-388
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
@@ -266,10 +266,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	wireReadAccess(inst, integ, netSvc, apv.Workflow, channel)                                    // KIN-329 reading a project's other repositories
 	attachCheckoutSource(channel, integ.GitHub, runnerReads(inst))                                // KIN-29 worktree base + repository token
 	attachScopeCheck(channel, apv.Approvals, apv.Workflow)                                        // KIN-51 changed files vs the approved scope
-	// KIN-425: effective agent settings per project and repository, the Owner's approval of widening lines.
-	modules = append(modules, wireAgentSettings(inst, audit, apv.Workflow, channel, agentsettingshttp.StepUpFunc(stepUp.HTTP.RequireStepUp), logger))
-	wirePlanner(apv.Workflow, inst, msg, integ)                                   // KIN-34 planner runs and their context package
-	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger) // KIN-123/124 plan chat attachments
+	wirePlanner(apv.Workflow, inst, msg, integ)                                                   // KIN-34 planner runs and their context package
+	files, err := wireAttachments(apv.Workflow, inst, attLimits, channel, logger)                 // KIN-123/124 plan chat attachments
 	if err != nil {
 		return err
 	}

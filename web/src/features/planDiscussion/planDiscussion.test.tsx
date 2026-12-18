@@ -586,7 +586,7 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
     // KIN-408 follow-up (KIN-279 page height): the values in one line, the sliders on demand.
-    expect(within(section).getByText("Characters per message: 4,000 chars · Messages per task: 20 msg · Messages per hour per person: 30 msg · Answer timeout: 11 min")).toBeInTheDocument();
+    expect(within(section).getByText("Characters per message: 4,000 chars · Messages per task: 20 messages · Messages per hour per person: 30 messages · Answer timeout: 11 min")).toBeInTheDocument();
     const fold = within(section).getByText("Change the limits").closest("details")!;
     expect(fold).not.toHaveAttribute("open");
     await user.click(within(section).getByText("Change the limits"));
@@ -692,7 +692,7 @@ describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
     await waitFor(() => expect(saved).toHaveLength(2));
     // B went without A's refused value; A's slider is back at the saved value.
     expect(saved[1]).toEqual({ ...limits, answerTimeoutSec: 3600 });
-    await waitFor(() => expect(within(section).getByRole("slider", { name: "Messages per hour per person" })).toHaveAttribute("aria-valuetext", "30 msg"));
+    await waitFor(() => expect(within(section).getByRole("slider", { name: "Messages per hour per person" })).toHaveAttribute("aria-valuetext", "30 messages"));
     // The same value again is sent again.
     const again = within(section).getByRole("slider", { name: "Messages per hour per person" });
     again.focus();

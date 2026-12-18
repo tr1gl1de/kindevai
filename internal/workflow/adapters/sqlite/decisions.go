@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -27,11 +28,13 @@ func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (boo
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO decision_requests(`+decisionCols+`)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(step_id, fence) DO NOTHING`,
 		d.ID, d.TaskID, d.ProjectID, d.ExecutionID, d.StepID, d.StepKey, d.Fence, d.RunnerID, d.Agent, d.Session,
-		string(d.Request.Kind), d.Request.Question, string(opts), d.Request.Recommended, string(d.State), d.Choice, d.AnsweredBy,
+		string(d.Request.Kind), d.Request.Question, string(opts), d.Request.Recommended, string(d.State), answerColumn(d), d.AnsweredBy,
 		d.Reason, ts(d.CreatedAt), ts(d.ExpiresAt), nullTS(d.ClosedAt), d.ResumedFence, d.Auto)
 	switch {
 	case db.IsForeignKeyViolation(err):
 		return false, fmt.Errorf("task %s: %w", d.TaskID, domain.ErrNotFound)
+	case db.IsUniqueViolation(err):
+		return false, nil // the step already has another open request (decision_requests_one_open): nothing is stored
 	case err != nil:
 		return false, fmt.Errorf("creating decision request: %w", err)
 	}
@@ -45,7 +48,7 @@ func (r *Repository) CreateDecision(ctx context.Context, d domain.Decision) (boo
 // SaveDecision stores the request's state, answer and delivery; domain.ErrNotFound for an unknown id.
 func (r *Repository) SaveDecision(ctx context.Context, d domain.Decision) error {
 	res, err := db.Conn(ctx, r.db).ExecContext(ctx, `UPDATE decision_requests SET state = ?, answer = ?, answered_by = ?,
-		reason = ?, closed_at = ?, resumed_fence = ?, auto = ? WHERE id = ?`, string(d.State), d.Choice, d.AnsweredBy, d.Reason,
+		reason = ?, closed_at = ?, resumed_fence = ?, auto = ? WHERE id = ?`, string(d.State), answerColumn(d), d.AnsweredBy, d.Reason,
 		nullTS(d.ClosedAt), d.ResumedFence, d.Auto, d.ID)
 	if err != nil {
 		return fmt.Errorf("saving decision request %s: %w", d.ID, err)
@@ -114,6 +117,7 @@ func (r *Repository) decisions(ctx context.Context, where string, args ...any) (
 			return nil, fmt.Errorf("reading decision request: %w", err)
 		}
 		d.Request.Kind, d.State = domain.DecisionKind(kind), domain.DecisionState(state)
+		d.Choice, d.Text = splitAnswer(d.Choice)
 		if err := json.Unmarshal([]byte(opts), &d.Request.Options); err != nil {
 			return nil, fmt.Errorf("reading decision request %s options: %w", d.ID, err)
 		}
@@ -132,4 +136,22 @@ func (r *Repository) decisions(ctx context.Context, where string, args ...any) (
 		return nil, fmt.Errorf("reading decision requests: %w", err)
 	}
 	return out, nil
+}
+
+// textAnswerPrefix marks an answer in the owner's own words (KIN-515) in the answer column. An option id is lowercase
+// letters, digits, - or _, so it can never start with it: no migration is needed.
+const textAnswerPrefix = "text:"
+
+func answerColumn(d domain.Decision) string {
+	if d.Text != "" {
+		return textAnswerPrefix + d.Text
+	}
+	return d.Choice
+}
+
+func splitAnswer(col string) (choice, text string) {
+	if rest, ok := strings.CutPrefix(col, textAnswerPrefix); ok {
+		return "", rest
+	}
+	return col, ""
 }

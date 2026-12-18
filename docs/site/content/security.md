@@ -196,8 +196,8 @@ reads it.
 
 ## What the agent thinks { #thinking }
 
-While an attempt runs, its line on the task's page has a folded block **Thinking** (also the planner's attempt and the
-plan chat). It shows what Claude Code or Codex says about its thinking.
+While an attempt runs, the panel **Talk with the agent** beside the task has a folded block **Thinking** (also for the
+planner's attempt in the plan chat). It shows what Claude Code or Codex says about its thinking.
 
 - **Live only.** The runner cuts the thoughts out of the CLI's output before anything is written to its disk and sends
   them apart from the log. The Control Plane holds the last 32 KB per attempt in memory and deletes them when the attempt

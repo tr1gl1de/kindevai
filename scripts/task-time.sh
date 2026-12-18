@@ -23,22 +23,19 @@ pf="$f.paused"   # type of the paused segment, present only while paused
 now=${TASK_TIME_NOW:-$(date +%s)}   # TASK_TIME_NOW: fixed clock for tests
 
 # Every command but status reads and rewrites the segment file, and executors run in parallel on one machine: serialize
-# them per task. flock where it exists (Linux), else a mkdir lock (macOS has no flock). Waits up to 300 s.
-lockdir="$f.lock.d"
+# them per task with an exclusive kernel lock (released when the process ends, so a killed holder leaves nothing behind):
+# flock(1) where it exists (Linux), else python3's fcntl.flock (macOS has no flock(1)) by re-executing this script under
+# the lock. Waits indefinitely: a flush is bounded by its retries.
 if [ "$cmd" != status ]; then
   if [ -z "${TASK_TIME_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then   # TASK_TIME_NO_FLOCK: test the macOS path
     exec 9>"$f.lock"; flock -w 300 9 || { echo "$id: could not lock $f.lock" >&2; exit 1; }
-  else
-    i=0
-    until mkdir "$lockdir" 2>/dev/null; do
-      owner=$(cat "$lockdir/pid" 2>/dev/null || true)
-      if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then   # stale only if the same dead pid is seen twice, so a lock just released and retaken is left alone
-        sleep 0.3; [ "$(cat "$lockdir/pid" 2>/dev/null || true)" != "$owner" ] || rm -rf "$lockdir"; continue
-      fi   # stale lock
-      i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock $lockdir" >&2; exit 1; }
-      sleep 0.1
-    done
-    echo $$ >"$lockdir/pid"; trap 'rm -rf "$lockdir"' EXIT
+  elif [ -z "${TASK_TIME_LOCKED:-}" ]; then
+    TASK_TIME_LOCKED=1 exec python3 -c '
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.set_inheritable(fd, True)
+os.execv(sys.argv[2], sys.argv[2:])' "$f.lock" "$0" "$@"
   fi
 fi
 

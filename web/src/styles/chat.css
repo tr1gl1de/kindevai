@@ -5,12 +5,10 @@
    --radius-lg; a corner inside another is the outer radius less the gap between them, so both stay concentric.
    KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
 
-/* The chat's cards (a message, the composer, a suggestion), defined once (owner, 18.12.2026): a soft lift — the ink token at
-   a low alpha, both themes — and a corner a step under the card radius (the owner asked for smaller corners), which the
-   compact density scales with --radius-lg. */
+/* The soft lift of the chat's cards (a message, the composer, a suggestion), defined once (owner, 18.12.2026): the ink
+   token at a low alpha, both themes. */
 :root {
   --chat-lift: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 8%, transparent), 0 4px 16px -8px color-mix(in srgb, var(--shadow-ink) 16%, transparent);
-  --chat-radius: calc(var(--radius-lg) - var(--space-4));
 }
 
 /* The list fills its column and scrolls inside it; the screen gives the column its height. */
@@ -64,7 +62,7 @@
 .message-bubble {
   max-width: min(85%, var(--width-text));
   padding: var(--space-8) var(--space-16);
-  border-radius: var(--chat-radius) var(--chat-radius) var(--radius-sm) var(--chat-radius); /* KIN-431: the message surface */
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); /* KIN-431: the message surface */
   /* A tint of the ink: it shows on the ground and on a surface (the workbench panel), in both themes. */
   background: color-mix(in srgb, var(--text) 6%, var(--surface));
   border: 1px solid transparent;
@@ -79,7 +77,7 @@
 /* The agent's answer: a full-width card on the panel's surface, its corner mirrored to the bubble's. */
 .message-agent > .message-answer {
   padding: var(--space-12) var(--space-16);
-  border-radius: var(--chat-radius) var(--chat-radius) var(--chat-radius) var(--radius-sm);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
   background: var(--surface);
   border: 1px solid var(--border);
   box-shadow: var(--chat-lift);
@@ -380,7 +378,7 @@
   gap: var(--space-8);
   padding: var(--space-8);
   border: 1px solid var(--border);
-  border-radius: var(--chat-radius); /* KIN-431: the message surface */
+  border-radius: var(--radius-lg); /* KIN-431: the message surface */
   background: var(--surface);
   box-shadow: var(--chat-lift);
 }
@@ -404,7 +402,7 @@
   box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
   font-size: var(--size-body); /* the chat's text keeps the body size in compact density (KIN-485) */
   line-height: var(--leading-body);
-  border-radius: calc(var(--chat-radius) - var(--space-8)); /* KIN-431: concentric inside the composer */
+  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 /* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */
 .composer-text::placeholder {
@@ -439,15 +437,15 @@
   text-decoration: underline wavy;
   text-underline-offset: 0.2em;
 }
-/* Send: a round key at the row's end, a pill like the actions beside it; the main one is ink on the ground (14:1 in both
-   themes), as in the owner's sample. A quiet composer (KIN-277: the page's main button is elsewhere) keeps the secondary
-   colours in the same round shape. */
+/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470), so it reads round at this
+   size; the main one is ink on the ground (14:1 in both themes), as in the owner's sample. A quiet composer (KIN-277:
+   the page's main button is elsewhere) keeps the secondary colours in the same shape. */
 .composer-send {
   flex: none;
   margin-left: auto;
   inline-size: var(--control-h);
   padding: 0;
-  border-radius: var(--radius-full);
+  border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 .button.primary.composer-send {
   background: var(--text);
@@ -509,7 +507,7 @@
   min-block-size: var(--control-h);
   padding: var(--space-12) var(--space-16);
   border: 1px solid var(--border);
-  border-radius: var(--chat-radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--chat-lift);

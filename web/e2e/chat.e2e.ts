@@ -27,7 +27,7 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   await open(page, info.project.metadata as Variant);
   const styles = await page.evaluate(() => document.querySelectorAll("style").length);
   const log = page.getByRole("log", { name: "Chat about the task" });
-  const box = page.getByRole("textbox", { name: "Message to the agent" });
+  const box = page.getByRole("textbox", { name: "Message to the agent", exact: true });
   await expect.poll(() => fromEnd(log)).toBeLessThan(2); // opens at the newest message
 
   await box.focus();
@@ -50,7 +50,7 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   await expect.poll(() => fromEnd(log)).toBeLessThan(2);
 
   await stop.click();
-  await expect(page.getByRole("button", { name: "Send" }).last()).toBeVisible();
+  await expect(page.locator("form", { has: box }).getByRole("button", { name: "Send" })).toBeVisible();
   await expect(log.getByRole("article", { name: "Agent" }).last()).not.toHaveAttribute("aria-busy");
   await expect(page.locator(".gallery-chat output").first()).toHaveText(/^Answer ready: /);
 
@@ -61,7 +61,7 @@ test("Enter sends, Shift+Enter starts a line, the answer streams in view and Sto
   await page.keyboard.press("Enter");
   await expect(log.getByRole("article", { name: "You" })).toHaveCount(4);
   // It answers to the end by itself: Send comes back.
-  await expect(page.getByRole("button", { name: "Send" }).last()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("form", { has: box }).getByRole("button", { name: "Send" })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(".gallery-chat output").first()).toHaveText(/^Answer ready: The plan keeps two steps/);
 
   expect(await page.evaluate(() => document.querySelectorAll("style").length)).toBe(styles);
@@ -85,7 +85,7 @@ test("a step opens with Enter and Space, stays open while the answer streams wit
 
   // The reader opens the live thinking of an answer being written: it stays open while words stream into it, and neither
   // its row nor the composer under the list moves (the list only follows the end).
-  const box = page.getByRole("textbox", { name: "Message to the agent" });
+  const box = page.getByRole("textbox", { name: "Message to the agent", exact: true });
   await box.fill("Is the retry tested?");
   await page.keyboard.press("Enter");
   const answer = log.getByRole("article", { name: "Agent" }).last();
@@ -114,7 +114,7 @@ test("the list stays where the reader scrolled to, and Jump to latest brings the
   test.skip(info.project.name !== "desktop-light-en", "one variant is enough: the behaviour does not change with them");
   await open(page, info.project.metadata as Variant);
   const log = page.getByRole("log", { name: "Chat about the task" });
-  const box = page.getByRole("textbox", { name: "Message to the agent" });
+  const box = page.getByRole("textbox", { name: "Message to the agent", exact: true });
   const jump = page.getByRole("button", { name: "Jump to latest" });
   await expect(jump).toHaveCount(0);
 
@@ -128,7 +128,7 @@ test("the list stays where the reader scrolled to, and Jump to latest brings the
   // An answer comes while the reader is above: the list does not move.
   await log.getByRole("article", { name: "Agent" }).last().getByRole("button", { name: "Retry answer" }).evaluate((b: HTMLElement) => b.click());
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send" }).last()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("form", { has: box }).getByRole("button", { name: "Send" })).toBeVisible({ timeout: 20_000 });
   expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
   await expect(jump).toBeVisible();
 
@@ -169,8 +169,9 @@ test("on a phone the chat fits 320 px, its targets are 44 px, and axe finds noth
   await chat.scrollIntoViewIfNeeded();
   // Nothing of the chat reaches past the screen's edge (the gallery's other parts are checked at 390 px by the suite).
   const past = await chat.evaluate((root) => [root, ...root.querySelectorAll("*")]
-    // A long line of code scrolls inside its block.
-    .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5 && !el.closest(".visually-hidden, pre > *"))
+    // A long line of code scrolls inside its block, a wide table inside its frame (markdown.css): the agent's answer is a
+    // padded card, so at 320 px a Russian table is wider than its room and scrolls, as designed.
+    .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 0.5 && !el.closest(".visually-hidden, pre > *, .md-table > *"))
     .map((el) => `${el.tagName.toLowerCase()}.${el.className}`));
   expect(past).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

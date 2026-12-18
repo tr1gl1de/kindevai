@@ -9,8 +9,9 @@ import { moveUpIcon, pauseIcon, pinIcon, runIcon, interruptIcon, unpinIcon } fro
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
 import { usePauseTask, useResumeTask } from "../tasks/api";
-import { QUEUES_KEY, useQueueOrder, type OrderAction } from "./api";
-import { hasActions, rowActions } from "./model";
+import { QUEUES_KEY } from "./api";
+import { useQueueOrder, type OrderAction } from "./orderApi";
+import { hasActions, rowActions } from "./rowActions";
 
 const InterruptDialog = lazy(() => import("../tasks/InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 
@@ -50,7 +51,7 @@ export function QueueActions({ it }: { it: QueueItem }) {
 
   return (
     <div className="queue-actions">
-      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG), not a <fieldset> */}
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG) */}
       <div role="group" aria-label={t("queues.actionsFor", { title: it.taskTitle })} className="queue-actions-bar">
         {can.raise && <Button size="sm" variant="ghost" icon={<Icon of={moveUpIcon} />} disabled={busy} onClick={() => reorder("raise")}>{t("queues.raise")}</Button>}
         {can.pin && <Button size="sm" variant="ghost" icon={<Icon of={pinIcon} />} disabled={busy} onClick={() => reorder("pin")}>{t("queues.pin")}</Button>}

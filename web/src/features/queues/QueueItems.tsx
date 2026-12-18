@@ -1,4 +1,5 @@
-import { useId } from "react";
+import type { TFunction } from "i18next";
+import { lazy, Suspense, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { QueueItem, RunnerQueue } from "../../api/types";
@@ -10,10 +11,15 @@ import { pauseIcon, pinIcon } from "../../ui/icons";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
-import { coarse, isHeld, waitDetail, waitLabel } from "./model";
+import { coarse, isHeld, waitDetail } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
-import { QueueActions } from "./QueueActions";
 import "./queues.css";
+
+// The row actions load with the first row that has any (they bring the order, pause and interrupt code with them).
+const QueueActions = lazy(() => import("./QueueActions").then((m) => ({ default: m.QueueActions })));
+
+/** A wait reason in words; a reason from a newer server than this page reads as a plain "Waiting", never as a key. */
+export const waitLabel = (t: TFunction, reason: string) => t(`queues.wait_${reason}`, { defaultValue: t("queues.wait_other") });
 
 /** What the rows need beyond the item: names of projects and runners (a member gets no host names). */
 export interface QueueNames {
@@ -71,7 +77,7 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
           </p>
           {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
           {(it.status === "running" || !isHeld(it)) && !it.paused && <Eta it={it} duration={duration} />}
-          <QueueActions it={it} />
+          <Suspense fallback={null}><QueueActions it={it} /></Suspense>
         </div>
       </article>
     </li>

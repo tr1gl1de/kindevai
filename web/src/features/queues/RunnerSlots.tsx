@@ -10,7 +10,7 @@ import { useRunnerAction } from "../runners/api";
 import { parallelRange } from "../runners/parallel";
 import { useRunners } from "../runners/queries";
 import { QUEUES_KEY } from "./api";
-import { slotPips } from "./model";
+import { slotPips } from "./rowActions";
 import { RunnerLoad } from "./QueueItems";
 
 /**
@@ -55,7 +55,7 @@ function SlotsStepper({ r, name, ceiling }: { r: RunnerQueue; name: string; ceil
     );
   };
   return (
-    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG), not a <fieldset>
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons, not form fields: a named group (APG)
     <div className="slots-stepper" role="group" aria-label={t("queues.slotsFor", { name })}>
       <Button size="sm" aria-label={t("queues.slotsFewer")} disabled={action.isPending || now <= 1} onClick={() => set(now - 1)}>−</Button>
       <output className="slots-value" aria-label={t("queues.slotsValue", { count: now })}>{now}</output>

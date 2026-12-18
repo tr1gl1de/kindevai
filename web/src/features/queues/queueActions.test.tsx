@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AgentQueues, Me, Project, QueueItem, Runner } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
-import { rowActions } from "./model";
+import { rowActions } from "./rowActions";
 
 // KIN-544: the queue page's controls: raise, pin, pause, resume, interrupt, and a runner's slots.
 

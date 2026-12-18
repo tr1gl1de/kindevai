@@ -47,7 +47,7 @@
   font-weight: 600;
 }
 
-/* KIN-544: running work side by side, row actions and a runner's slots. Touch targets stay 44px high on a phone. */
+/* KIN-544: running work side by side, row actions and a runner's slots. Small buttons keep their 44px touch targets (buttons.css). */
 .queue-items.queue-side {
   display: grid;
   gap: 0 var(--space-16);
@@ -61,9 +61,6 @@
   flex-wrap: wrap;
   gap: var(--space-4);
   margin-inline: calc(var(--space-8) * -1);
-}
-.queue-actions-bar .button {
-  min-height: 44px;
 }
 .queue-actions .field-error {
   margin: var(--space-4) 0 0;
@@ -94,10 +91,6 @@
   align-items: center;
   gap: var(--space-8);
   margin-inline-start: auto;
-}
-.slots-stepper .button {
-  min-width: 44px;
-  min-height: 44px;
 }
 .slots-value {
   min-width: 2ch;

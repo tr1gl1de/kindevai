@@ -117,6 +117,39 @@ describe("waiting for you", () => {
     expect(within(card).queryByText("Nothing is waiting for you.")).not.toBeInTheDocument();
   });
 
+  const secret = { set: true, updatedAt: "2026-12-07T10:00:00Z" };
+  const failed = {
+    baseUrl: "https://acme.youtrack.cloud", appId: 1, token: secret, privateKey: secret, webhookSecret: secret, updatedAt: "2026-12-07T10:00:00Z",
+    lastDeliveryAt: null, check: { status: "failed", detail: "", requestedAt: null, checkedAt: "2026-12-07T14:00:00Z" },
+  };
+  const broken = (both: boolean) =>
+    http.get("/api/integrations", () => json({ youtrack: failed, github: both ? failed : null }));
+
+  it("counter includes a failed integration row", async () => {
+    serve();
+    server.use(broken(false));
+    await renderApp("/");
+    const card = await region("Waiting for you · 4");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("counter equals row count with inbox entries plus broken connections", async () => {
+    serve();
+    server.use(broken(true));
+    await renderApp("/");
+    const card = await region("Waiting for you · 5");
+    expect(within(card).getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  it("member without owner role: counter ignores integrations", async () => {
+    signedIn(member);
+    server.use(broken(true));
+    await renderApp("/");
+    const card = await region("Waiting for you");
+    expect(await within(card).findByText("Nothing is waiting for you.")).toBeInTheDocument();
+    expect(within(card).queryAllByRole("listitem")).toHaveLength(0);
+  });
+
   it("names what an alert is about when its words do not arrive", async () => {
     serve();
     const load = vi.spyOn(catalogue, "loadFullCatalogue").mockRejectedValue(new Error("offline"));

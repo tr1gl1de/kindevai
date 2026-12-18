@@ -52,7 +52,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
   const held = blockers.data?.summary;
   return (
     <Card
-      title={<Counted n={inbox.length}>{t("nav.inbox")}</Counted>}
+      title={<Counted n={items.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
       actions={
         <>

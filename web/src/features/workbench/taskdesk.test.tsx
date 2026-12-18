@@ -93,6 +93,9 @@ describe("task desk (KIN-393)", () => {
     expect(within(checks).getByText("1 remark")).toBeInTheDocument();
     const prs = within(main).getByRole("region", { name: "Pull requests" });
     expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
+    // KIN-558: the desk's own links are 44 px touch targets on a phone (base.css .touch-link).
+    expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveClass("touch-link");
+    expect(main.querySelector("dl.details a")).toHaveClass("touch-link");
     // One place each (KIN-399): the pull request in its section, the review in "What was done".
     expect(within(main).getAllByRole("link", { name: /#7/ })).toHaveLength(1);
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");

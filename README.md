@@ -1286,20 +1286,25 @@ conversation everywhere, with a live line showing the steps of the running turn.
 - **Automatic or a card.** Answers, pause, resume, reorder and notes run at once. Cancel, interrupt and plan revision run at
   once only for a task the message **names** (task id, YouTrack key or board key); a new task only when the message asks for
   one. Anything else becomes a card with **Confirm** (runs with the confirming manager's rights) and **Dismiss**; an
-  unconfirmed card expires after 24 h. This keeps text from task titles or repository files from steering the model into
-  destructive actions. Caps: 3 destructive and 3 creating actions per run, 30 automatic actions per project per hour.
+  unconfirmed card expires after 24 h. This lowers the risk that text from task titles or repository files steers the model into
+  destructive actions; it is a safeguard, not a guarantee (see Limits below). Caps: 3 destructive and 3 creating actions per run, 30 automatic actions per project per hour.
 - **Restart:** messages no reply answered are picked up again after a restart.
-- **Task controls** (task and queue pages, the same as the chat uses): **Interrupt** stops the agent at a safe point and
-  resumes it with your message, keeping the worktree; **Pause / Resume** per task; a running task's plan can be revised
+- **Task controls** (task and queue pages, the same as the chat uses): **Interrupt** stops the agent at a safe point (it waits at most 2 minutes for the current tool call) and
+  resumes it with your message, keeping the worktree; **Pause / Resume** per task (only READY and RUNNING tasks can be paused; a READY one is simply not started; managers and the member who created the task may pause or resume); a running task's plan can be revised
   without a new approval, but never widened (no new scope, capabilities, migrations or parallelism, no dropped review);
   **Raise** and **Pin** change the start order, never taking a running step back.
 - **Parallel work:** independent tasks start together on free runner slots; tasks touching the same area, or two that add
   migrations, wait one after another and the queue says why. A runner gives 6 steps at once by default; the Owner sets the
-  limit per runner up to the platform ceiling (`--runner-slot-ceiling`, default 6).
+  limit per runner up to the platform ceiling (`--runner-slot-ceiling`, 1..64, default 6).
 - **Finish summary:** when a task is done, failed or needs review, a summary with the PR link is posted to the chat and sent
   to Telegram in your language.
 - **History:** the Owner's settings `orchestrator.keep_messages` (default 500) and `orchestrator.keep_action_days` (default 90)
-  bound what is kept.
+  bound what is kept (messages 50..100000, days 1..3650; an out-of-range value falls back to the default and logs a warning). An action is kept while it is younger than the limit or while its message is still in the chat.
+
+**Limits.** The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
+redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. Running
+`create_task` without a card rests on a loose intent heuristic (the message sounds like asking for something new); tightening it
+is being tightened in KIN-556.
 
 User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
 

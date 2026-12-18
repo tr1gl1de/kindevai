@@ -25,8 +25,8 @@ It works with **your** rights: you could do the same by hand, and nothing it wri
 
 ## When it acts alone and when it asks you
 
-Text in task titles or in repository files can try to steer the assistant. So the dangerous actions run at once only when
-**your own message** asks for them:
+Text in task titles or in repository files can try to steer the assistant. To lower that risk, the dangerous actions run at
+once only when **your own message** asks for them (a safeguard, not a guarantee, see [Limits](#limits)):
 
 - **Cancel, interrupt, revise a plan:** at once only for a task your message names, by task id, YouTrack key (`KIN-12`) or
   board key. For any other task you get a card.
@@ -46,9 +46,9 @@ works, the chat shows a live line with its steps.
 
 These are buttons on the task page. The assistant uses the same actions.
 
-- **Interrupt:** type a message; the agent stops at a safe point (after the current tool call), your work is kept, and it
+- **Interrupt:** type a message; the agent stops at a safe point (it waits at most 2 minutes for the current tool call), your work is kept, and it
   carries on at once with your message. The attempt is recorded as interrupted, not failed.
-- **Pause / Resume:** the task keeps its state and files; a running step finishes, the next one waits. After **Resume** the
+- **Pause / Resume:** only a task that is waiting to start or running can be paused; one waiting to start is simply not started. Managers, or the member who created the task, may pause and resume it. The task keeps its state and files; a running step finishes, the next one waits. After **Resume** the
   task takes a free slot in the normal order.
 - **Change the plan:** a message can add a step or an instruction to a running task without a new approval. It may never
   widen what was approved: no new folders, capabilities or migrations, no more parallel work, no skipped review. A change that
@@ -60,7 +60,7 @@ These are buttons on the task page. The assistant uses the same actions.
   or two tasks that both add database migrations, wait for each other one by one. They do not fail; the queue row says why
   (for example *Waits for another task that changes the same code* or *Waits for another task with database migrations*). See [Blockers and queue](blockers.md).
 - A machine runs **6 steps at once** by default. On the machine's page the Owner can set a lower number for it. The platform
-  ceiling is 6 and can be changed with `--runner-slot-ceiling`, see [All settings](configuration.md).
+  ceiling is 6 by default and can be set from 1 to 64 with `--runner-slot-ceiling`, see [All settings](configuration.md).
 - On the queue page, **Raise** moves a task to the front of its priority, **Pin** puts it before everything. Neither takes a
   slot from a step that already runs.
 
@@ -71,6 +71,15 @@ sent to Telegram in your language, once per change.
 
 ## How long history is kept
 
-Per project the chat keeps the newest 500 messages and the action records for 90 days. The Owner can change this with the
-settings `orchestrator.keep_messages` and `orchestrator.keep_action_days`. Unanswered messages and cards waiting for you are never removed
+Per project the chat keeps the newest 500 messages (50 to 100000), and an action record stays while it is younger than 90 days
+(1 to 3650) or while its message is still in the chat. The Owner can change this with the settings
+`orchestrator.keep_messages` and `orchestrator.keep_action_days`; a value out of range falls back to the default and logs a warning. Unanswered messages and cards waiting for you are never removed
 early.
+
+## Limits
+
+- The assistant's CLI can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
+  redaction of secrets.
+- "Names a task" means the task id or key appears in the text of the person who wrote the message.
+- Running *create a task* without a card rests on a loose check that the message sounds like asking for something new.
+  It is being tightened in KIN-556.

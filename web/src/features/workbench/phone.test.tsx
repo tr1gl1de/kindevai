@@ -18,7 +18,7 @@ const detail: TaskDetail = {
 } as TaskDetail;
 
 function serve() {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/tasks/t1", () => json(detail)),
@@ -99,7 +99,7 @@ describe("hybrid on a phone (KIN-395)", () => {
   it("leads the chat's address to the task page's chat tab in the classic shell", async () => {
     restore = stubViewport(390);
     serve();
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1/chat");
     expect(await screen.findByRole("tab", { name: "Ask the agent" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
   });

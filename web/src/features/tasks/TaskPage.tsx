@@ -252,7 +252,8 @@ export function stages(steps: Step[]): Step[][] {
   return out.filter(Boolean);
 }
 
-function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
+/** The steps with their attempts, logs and thinking: the classic page's tab and the workbench desk's (KIN-564). */
+export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const e = d.execution;
   return (

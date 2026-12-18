@@ -2,12 +2,15 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 
 // KIN-396: the hybrid shell (KIN-372) is the shell. `?shell=classic` keeps the old frame in this browser while it is still
-// there (to compare, or if something is missing), `?shell=ide` comes back.
+// there (to compare, or if something is missing), `?shell=ide` comes back. KIN-564: the choice lives in sessionStorage,
+// not localStorage: a pasted `?shell=classic` link (or the user menu's "old view") lasts this browser tab only, it never
+// switches a person's shell for good. A choice an earlier version kept in localStorage is dropped, not honoured.
 const KEY = "kindevai.shell";
 
 function classic(): boolean {
   try {
-    return localStorage.getItem(KEY) === "classic";
+    localStorage.removeItem(KEY); // KIN-564: the old sticky choice
+    return sessionStorage.getItem(KEY) === "classic";
   } catch {
     return false; // storage blocked: the hybrid
   }
@@ -20,8 +23,8 @@ export function useWorkbenchFlag(): boolean {
   useEffect(() => {
     if (asked !== "ide" && asked !== "classic") return;
     try {
-      if (asked === "classic") localStorage.setItem(KEY, "classic");
-      else localStorage.removeItem(KEY);
+      if (asked === "classic") sessionStorage.setItem(KEY, "classic");
+      else sessionStorage.removeItem(KEY);
     } catch {
       // storage blocked: the choice lasts while the address carries it
     }

@@ -20,13 +20,14 @@ import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
-import { chatIcon, tasksIcon } from "../../ui/icons";
+import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
+import { StepsSection } from "../tasks/TaskPage";
 import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
 import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
 import { decidable } from "../tasks/taskActivity";
@@ -79,6 +80,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const approvals = useTaskApprovals(task.id, d.canManage);
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
@@ -88,14 +90,18 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
   // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
-  const tab = params.get("tab") === "chat" ? "chat" : "task";
+  // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
+  const asked = params.get("tab");
+  const tab = asked === "chat" || asked === "steps" ? asked : "task";
+  const stepsOpen = asked === "steps" || location.hash === taskCIHash;
   const select = (id: string) => {
     const next = new URLSearchParams(params);
-    if (id === "chat") next.set("tab", "chat");
+    if (id === "chat" || id === "steps") next.set("tab", id);
     else next.delete("tab");
     const search = next.toString();
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
+  const steps = <StepsSection d={d} isOwner={isOwner} />;
   const summary = (
     <div className="stack">
       <TaskAutonomy taskId={task.id} state={task.state} />
@@ -126,6 +132,12 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           </Suspense>
         </ChunkErrorBoundary>
       </Folded>
+      {/* KIN-564: no tab on a phone or in the Mini App: the steps are a section of the screen, open when linked (?tab=steps). */}
+      {talkScreen && (
+        <Folded title={t("tasks.stepsTitle")} open={stepsOpen} id="desk-steps">
+          {steps}
+        </Folded>
+      )}
       {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
       <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
@@ -166,6 +178,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             icon: tasksIcon,
             content: summary,
           },
+          { id: "steps", label: t("tasks.stepsTitle"), icon: stepsIcon, content: steps },
           {
             id: "chat",
             label: t("workbench.deskChat"),
@@ -253,11 +266,11 @@ function Decision({ a }: { a: Approval }) {
   );
 }
 
-function Folded({ title, children }: { title: string; children: ReactNode }) {
+function Folded({ title, children, open, id: anchor }: { title: string; children: ReactNode; open?: boolean; id?: string }) {
   const id = useId();
   return (
-    <section className="card" aria-labelledby={id}>
-      <details>
+    <section className="card" aria-labelledby={id} id={anchor}>
+      <details open={open || undefined}>
         <summary id={id} className="wb-fold-title">{title}</summary>
         {children}
       </details>

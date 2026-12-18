@@ -44,6 +44,16 @@ describe("workbench (KIN-391)", () => {
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
 
+  it("KIN-564: a classic choice kept for good by an earlier version no longer holds, and ?shell=classic lasts the tab only", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    sessionStorage.removeItem("kindevai.shell");
+    localStorage.setItem("kindevai.shell", "classic");
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+  });
+
   it("KIN-433: the workbench frame opts in to compact density by itself", async () => {
     restore = stubViewport(1440);
     signedIn();
@@ -64,13 +74,13 @@ describe("workbench (KIN-391)", () => {
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
     expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
-    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+    expect(sessionStorage.getItem("kindevai.shell")).toBeNull();
     await expectAccessible(container);
   });
 
   it("is on by default, also in a production build", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
-    localStorage.removeItem("kindevai.shell");
+    sessionStorage.removeItem("kindevai.shell");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -81,24 +91,24 @@ describe("workbench (KIN-391)", () => {
   it("lets the user leave for the old view and come back from the user menu", async () => {
     restore = stubViewport(1440);
     signedIn();
-    localStorage.removeItem("kindevai.shell"); // the suites' default is the classic frame; this one starts from a fresh browser
+    sessionStorage.removeItem("kindevai.shell"); // the suites' default is the classic frame; this one starts from a fresh browser
     const user = userEvent.setup();
     await renderApp("/");
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
     await user.click(screen.getByRole("link", { name: "Back to the old view" }));
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic"));
+    await waitFor(() => expect(sessionStorage.getItem("kindevai.shell")).toBe("classic"));
     await user.click(screen.getByRole("button", { name: /User menu/ }));
     await user.click(await screen.findByRole("link", { name: "Try the new view" }));
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBeNull());
+    await waitFor(() => expect(sessionStorage.getItem("kindevai.shell")).toBeNull());
   });
 
   it("keeps the page's query and hash when switching", async () => {
     restore = stubViewport(1440);
     signedIn();
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     const user = userEvent.setup();
     await renderApp("/tasks?state=RUNNING#top");
     await user.click(await screen.findByRole("button", { name: /User menu/ }));
@@ -109,13 +119,13 @@ describe("workbench (KIN-391)", () => {
   it("leads the talk's address to the task in the classic view", async () => {
     restore = stubViewport(1440);
     signedIn();
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1/talk");
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });
 
   it("keeps the classic shell on phones", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(390);
     signedIn();
     await renderApp("/");
@@ -124,7 +134,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("opens a tab per task, remembers them, and closing the current one goes to its neighbour", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t2", title: "Export CSV" }]));
     restore = stubViewport(1440);
     signedIn();
@@ -139,7 +149,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("folds panels with the toggles and Alt+1, Alt+2, Alt+0, and remembers the choice", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -160,7 +170,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("changes a panel's width with the splitter's keys, within its bounds, and remembers it", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -177,7 +187,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("shows one side panel at a time below 1280 px", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1100);
     signedIn();
     await renderApp("/");
@@ -190,7 +200,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("opens search with a double Shift, as in Rider", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     const page = stubViewport(1440);
     const box = stubContainerWidth(600); // the palette's list measures itself
     restore = () => {
@@ -206,7 +216,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("leaves Alt+digit and Shift alone while typing in a field", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -222,7 +232,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("survives broken remembered values and hands the focus to the toggle when a panel folds", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, "null");
     localStorage.setItem(`kindevai.workbench.left.${owner.id}`, JSON.stringify("wide"));
     restore = stubViewport(1440);
@@ -236,7 +246,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("adds no tab for a task that cannot be read", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     server.use(http.get("/api/tasks/gone", () => apiError(404, "not_found")));
@@ -247,7 +257,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("keeps the frame and the page when the window crosses 1024 px", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     const view = stubViewport(1440);
     restore = view;
     signedIn();
@@ -276,7 +286,7 @@ describe("workbench (KIN-391)", () => {
     it("shows a manager the chat in the right pane, and leads the chat's own address there", async () => {
       restore = stubViewport(1440);
       serveProject("owner");
-      localStorage.removeItem("kindevai.shell");
+      sessionStorage.removeItem("kindevai.shell");
       await renderApp("/projects/p1/chat");
       const right = await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
       expect(await within(right).findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 })).toBeInTheDocument();
@@ -287,7 +297,7 @@ describe("workbench (KIN-391)", () => {
     it("keeps the runner card for a member", async () => {
       restore = stubViewport(1440);
       serveProject("member");
-      localStorage.removeItem("kindevai.shell");
+      sessionStorage.removeItem("kindevai.shell");
       localStorage.setItem("kindevai.workbench.rightOpenElsewhere.u2", "true");
       await renderApp("/projects/p1");
       await screen.findByRole("heading", { level: 1, name: "Web" }, { timeout: 15_000 });
@@ -327,7 +337,7 @@ describe("workbench skeleton: floating panels and pills", () => {
   };
 
   it("draws the rail, both side panels and the centre as floating panels", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");

@@ -17,7 +17,7 @@ trackNotifications();
 // KIN-396: the hybrid shell is the default; the suites written for the classic frame keep testing it (?shell=classic),
 // and the workbench's own suites choose the hybrid (features/workbench).
 beforeEach(() => {
-  if (typeof localStorage !== "undefined") localStorage.setItem("kindevai.shell", "classic"); // node-environment files have none
+  if (typeof sessionStorage !== "undefined") sessionStorage.setItem("kindevai.shell", "classic"); // node-environment files have none
 });
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));

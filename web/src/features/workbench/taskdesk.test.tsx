@@ -43,7 +43,7 @@ const task = (state: TaskDetail["task"]["state"]): TaskDetail => ({
 }) as TaskDetail;
 
 function serve(d: TaskDetail, approvals: Approval[] = []) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   const detail: ApprovalDetail = { approval, task: { id: "t1", title: "Add billing", state: d.task.state, planRevision: 2 }, revision,
     previous: null, changes: [], related: [approval], canDecide: true };
   server.use(
@@ -112,7 +112,7 @@ describe("task desk (KIN-393)", () => {
   it("KIN-421: the classic task page has the chat tab too", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
     await renderApp("/tasks/t1?tab=chat");
     expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
@@ -122,7 +122,7 @@ describe("task desk (KIN-393)", () => {
   it("keeps the classic task page for a browser that chose the classic frame", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("tablist")).toBeInTheDocument();
   });
@@ -159,5 +159,36 @@ describe("task desk (KIN-393)", () => {
     expect(facts).toHaveTextContent("Автор demo"); // "Кто запустил" once a planner ran; no gender brackets either way
     expect(facts).toHaveTextContent("YouTrack ATLAS-105");
     expect(facts.textContent).not.toMatch(/\(а\)/);
+  });
+
+  // KIN-564: attempts, steps and the interrupt states are reachable in the workbench, not only on the classic page.
+  const interrupted = (): TaskDetail => {
+    const d = task("RUNNING");
+    const e = d.execution!;
+    e.steps = [{ ...step, state: "RUNNING", attempts: [
+      { ...step.attempts[0]!, number: 1, state: "RUNNING", finishedAt: null, interruptPending: true },
+      { ...step.attempts[0]!, number: 2, state: "CANCELLED", interrupted: true },
+    ] }];
+    return d;
+  };
+
+  it("KIN-564: on a computer the steps are a tab with the attempts and the interrupt states", async () => {
+    restore = stubViewport(1440);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    expect(await screen.findByRole("tab", { name: "Steps" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("list", { name: /api/ })).toBeInTheDocument();
+    expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
+    expect(screen.getByText(/Interrupted by you/)).toBeInTheDocument();
+  });
+
+  it("KIN-564: on a phone the steps are a folded section of the screen, open when linked", async () => {
+    restore = stubViewport(390);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(screen.queryByRole("tab", { name: "Steps" })).toBeNull();
+    expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
+    expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
   });
 });

@@ -193,7 +193,14 @@ type Task struct {
 	// with a card keeps its text on the card.
 	Description string
 	Version     int64 // optimistic concurrency, maintained by the repository
+	// Paused: a person paused the task (KIN-533). It is a flag beside the state, not a state: the task keeps its
+	// state and worktree, the scheduler hands it nothing. Not stored with the task; set by the reads that show it.
+	Paused bool
 }
+
+// CanPause reports whether the task may be paused (KIN-533): it is queued (READY) or running. A BLOCKED task is not
+// paused (its block has its own alerts and resume), nor is a task in planning, approval, verification or finished.
+func (t Task) CanPause() bool { return t.State == TaskReady || t.State == TaskRunning }
 
 // MaxTaskDescription bounds a task's description (bytes): what the planner gets of it is not cut.
 const MaxTaskDescription = MaxContextIssueText

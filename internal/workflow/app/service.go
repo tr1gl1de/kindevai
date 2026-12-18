@@ -71,6 +71,11 @@ type Repository interface {
 	// priority (KIN-251): what Schedule puts in the start order.
 	ExecutionQueue(ctx context.Context) ([]StartEntry, error)
 	ReadyQueue(ctx context.Context) ([]StartEntry, error)
+	// SetTaskPaused sets or clears the pause of a task (KIN-533) and reports whether that changed it; by is the user.
+	SetTaskPaused(ctx context.Context, taskID string, paused bool, by string, at time.Time) (bool, error)
+	// TaskPaused reports the pause of one task; PausedTasks lists the ids of every paused one.
+	TaskPaused(ctx context.Context, taskID string) (bool, error)
+	PausedTasks(ctx context.Context) (map[string]bool, error)
 	TasksInState(ctx context.Context, s domain.TaskState) ([]string, error)
 	// ExecutionsHeldBy lists running executions with a step whose claim or unknown attempt is the runner's.
 	ExecutionsHeldBy(ctx context.Context, runnerID string) ([]string, error)
@@ -628,6 +633,11 @@ func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Exe
 		if err != nil {
 			return fmt.Errorf("plan revision %d: %w", t.PlanRevision, err)
 		}
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil {
+			return err
+		} else if paused {
+			return ErrStartHeld // KIN-533: a person paused it; Resume lets it start in the normal order
+		}
 		if s.Starts != nil && t.State == domain.TaskReady {
 			switch d, err := s.Starts.AuthorizeStart(ctx, *t, rev); {
 			case err != nil:
@@ -741,6 +751,12 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 	t, err := s.Repo.Task(ctx, e.TaskID)
 	if err != nil {
 		return err
+	}
+	if to == domain.TaskVerifying {
+		// KIN-533: a paused task does not move on to verification, CI and the merge; Resume does it.
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil || paused {
+			return err
+		}
 	}
 	from := t.State
 	if t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning {

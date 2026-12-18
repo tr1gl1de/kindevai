@@ -1069,3 +1069,49 @@ func decisionJSON(r *domain.DecisionRequest) (string, error) {
 	}
 	return string(b), nil
 }
+
+// SetTaskPaused implements app.Repository (KIN-533): it sets or clears the task's pause and reports whether that
+// changed anything.
+func (r *Repository) SetTaskPaused(ctx context.Context, taskID string, paused bool, by string, at time.Time) (bool, error) {
+	var res sql.Result
+	var err error
+	if paused {
+		res, err = db.Conn(ctx, r.db).ExecContext(ctx,
+			`INSERT INTO task_pauses (task_id, paused_by, paused_at) VALUES (?, NULLIF(?, ''), ?) ON CONFLICT (task_id) DO NOTHING`,
+			taskID, by, ts(at))
+	} else {
+		res, err = db.Conn(ctx, r.db).ExecContext(ctx, `DELETE FROM task_pauses WHERE task_id = ?`, taskID)
+	}
+	if err != nil {
+		return false, fmt.Errorf("setting the pause of task %s: %w", taskID, err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// TaskPaused implements app.Repository.
+func (r *Repository) TaskPaused(ctx context.Context, taskID string) (bool, error) {
+	var n int
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx, `SELECT COUNT(*) FROM task_pauses WHERE task_id = ?`, taskID).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("reading the pause of task %s: %w", taskID, err)
+	}
+	return n > 0, nil
+}
+
+// PausedTasks implements app.Repository.
+func (r *Repository) PausedTasks(ctx context.Context) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := each(ctx, db.Conn(ctx, r.db), `SELECT task_id FROM task_pauses`, func(rows *sql.Rows) error {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		out[id] = true
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing paused tasks: %w", err)
+	}
+	return out, nil
+}

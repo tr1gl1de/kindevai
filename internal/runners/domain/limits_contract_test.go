@@ -17,7 +17,7 @@ var updateGolden = flag.Bool("update", false, "rewrite the golden files in testd
 // web/src/features/runners/parallel.ts together.
 func TestParallelStepsContract(t *testing.T) {
 	t.Parallel()
-	accepts := func(n int) bool { r := Runner{Status: StatusApproved}; return r.SetMaxParallelSteps(n) == nil }
+	accepts := func(n int) bool { r := Runner{Status: StatusApproved}; return r.SetMaxParallelSteps(n, 0) == nil }
 	top := 0
 	for n := 1; n <= 1000; n++ {
 		if accepts(n) {

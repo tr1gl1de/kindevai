@@ -52,7 +52,7 @@ production/infra secrets, deleting YouTrack data, or a genuine spec contradictio
   `YT article update` with the full preserved body.
 - Journal: fetch `KIN-A-28` right before writing, insert a new entry directly after `<!-- entries -->`, update.
   Entry: `**<ID> — <summary>** · <date> · PR #n · <spent> (оценка <est>)` + 2–4 bullets: done / verified / docs.
-- `TT flush <ID> "<one-line summary>"` → posts time as work items (retried; non-zero exit and segments kept on failure — rerun it). It prints `posted now / previously posted / total`; the last post is not the total. `TT pause <ID>` / `TT resume <ID>` while waiting (CI, owner) so idle time is not counted; `TT status <ID>` shows totals and the unposted part.
+- `TT flush <ID> "<one-line summary>"` → posts time as work items (retried; non-zero exit and segments kept on failure — rerun it). It prints `posted now / previously posted / total`; the last post is not the total. `TT pause <ID>` before waiting (CI, owner; always before reporting READY) and `TT resume <ID>` after,  so idle time is not counted; `TT status <ID>` shows totals and the unposted part.
 - Final issue comment (`scripts/yt-comment.py <ID> @final.md`, not `gh api`): what changed, PR link, how verified, spent vs estimate. Then `YT issue command "Stage Review" <ID>`.
 - Never target `main`/`master`.
 

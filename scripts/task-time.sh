@@ -31,10 +31,7 @@ if [ "$cmd" != status ]; then
   else
     i=0; [ -z "${TASK_TIME_LOCK_TRACE:-}" ] || echo "$$ start $(date +%s.%N)" >>"$TASK_TIME_LOCK_TRACE"
     until mkdir "$lockdir" 2>/dev/null; do
-      # a lock is stale only when it is far older than any flush could take (a holder killed with SIGKILL); a pid
-      # liveness check would race with a lock just released and retaken
-      if [ -n "$(find "$lockdir" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then [ -z "${TASK_TIME_LOCK_TRACE:-}" ] || echo "$$ STALE-RM $(date +%s.%N) $(stat -c %y "$lockdir" 2>&1)" >>"$TASK_TIME_LOCK_TRACE"; rm -rf "$lockdir"; continue; fi
-      i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock $lockdir" >&2; exit 1; }
+      i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock after 300 s; if no task-time.sh is running, remove $lockdir" >&2; exit 1; }
       sleep 0.1
     done
     trap 'rm -rf "$lockdir"; [ -z "${TASK_TIME_LOCK_TRACE:-}" ] || echo "$$ released $(date +%s.%N)" >>"$TASK_TIME_LOCK_TRACE"' EXIT

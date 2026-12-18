@@ -196,6 +196,8 @@ type Task struct {
 	// Paused: a person paused the task (KIN-533). It is a flag beside the state, not a state: the task keeps its
 	// state and worktree, the scheduler hands it nothing. Not stored with the task; set by the reads that show it.
 	Paused bool
+	// Pinned: a person pinned the task to the head of the start order (KIN-538); also a read-side flag.
+	Pinned bool
 }
 
 // CanPause reports whether the task may be paused (KIN-533): it is queued (READY) or running. A BLOCKED task is not

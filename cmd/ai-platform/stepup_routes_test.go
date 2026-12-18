@@ -195,6 +195,9 @@ var unguardedRoutes = map[string]string{
 	"POST /api/tasks/{id}/resume":                           "routine",
 	"POST /api/tasks/{id}/retry":                            "routine",
 	"POST /api/tasks/{id}/retry-merge":                      "routine",
+	"POST /api/tasks/{id}/raise":                            "routine", // KIN-538: reversible queue order, like pause
+	"POST /api/tasks/{id}/pin":                              "routine",
+	"POST /api/tasks/{id}/unpin":                            "routine",
 	"POST /api/tasks/{id}/pause":                            "routine", // KIN-533: reversible, like cancel and resume
 	"POST /api/telegram/link":                               "routine",
 	"POST /api/telegram/link/cancel":                        "routine",

@@ -57,7 +57,7 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
   async function submit() {
     setFormError(undefined);
     if (!current && !shortName.trim()) {
-      show({ shortName: t("form.required") });
+      show({ shortName: t("form.enter.shortName") });
       return;
     }
     try {
@@ -72,7 +72,7 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
       if (isApiError(err, "short_name_taken")) show({ shortName: t("integrations.shortNameTaken") });
       else if (isApiError(err, "youtrack_project_unknown")) show({ shortName: t("integrations.youtrackUnknown", { shortName: shortName.trim().toUpperCase() }) });
       else if (isApiError(err, "youtrack_projects_pending")) show({ shortName: t("integrations.youtrackStillReading") });
-      else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail) });
+      else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail, "shortName") });
       else setFormError(errorMessage(t, err));
     }
   }

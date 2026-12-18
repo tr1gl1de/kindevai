@@ -116,7 +116,7 @@ function LinkWithPassword({ result, message }: { result: string; message: (err: 
     ev.preventDefault();
     setFormError(undefined);
     if (!passwordless && !password) {
-      show({ password: t("form.required") });
+      show({ password: t("form.enter.password") });
       return;
     }
     await submit();

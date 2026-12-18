@@ -55,7 +55,7 @@ export function ProfileForm({ profile, onDone }: { profile: NetworkProfile | nul
   async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<FormField, string>> = {};
-    if (!v.name.trim()) missing.name = t("form.required");
+    if (!v.name.trim()) missing.name = t("form.enter.profileName");
     if (strict && !v.proxy.trim()) missing.proxy = codeMessage(t, "strict_requires_proxy");
     const rules = parseAllow(v.allow);
     if (!rules) missing.allow = t("network.allowSyntax");

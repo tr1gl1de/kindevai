@@ -123,7 +123,7 @@ describe("Security page (KIN-151)", () => {
     const name = within(dialog).getByLabelText("Passkey name");
     expect(name).toHaveFocus();
     await user.click(within(dialog).getByRole("button", { name: "Create passkey" }));
-    expect(name).toHaveAccessibleDescription(/Fill in this field/);
+    expect(name).toHaveAccessibleDescription(/Enter a name for the passkey/);
     await fill(user, name, "Home desktop");
     await expectAccessible(container);
     await user.click(within(dialog).getByRole("button", { name: "Create passkey" }));

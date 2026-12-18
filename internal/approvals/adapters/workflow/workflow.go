@@ -23,6 +23,8 @@ func translate(err error) error {
 		return errors.Join(domain.ErrNotFound, err)
 	case errors.Is(err, wf.ErrStaleRevision), errors.Is(err, wf.ErrStaleFence):
 		return errors.Join(domain.ErrStaleRevision, err)
+	case errors.Is(err, wf.ErrReworkBudgetExhausted):
+		return errors.Join(domain.ErrReworkExhausted, err)
 	case errors.Is(err, wf.ErrInvalidTransition), errors.Is(err, wf.ErrAttemptUnknown):
 		return errors.Join(domain.ErrNotReady, err)
 	}
@@ -106,6 +108,12 @@ func (p Port) ResumeStep(ctx context.Context, stepID string) error {
 	return translate(p.Svc.ResumeHeldStep(ctx, stepID))
 }
 
+// ReopenForRework sends the VERIFYING task back to implementation with the Owner's comment (KIN-516).
+func (p Port) ReopenForRework(ctx context.Context, taskID string, rev int, comment string) error {
+	_, err := p.Svc.ReopenForRework(ctx, taskID, rev, comment)
+	return translate(err)
+}
+
 func (p Port) CancelTask(ctx context.Context, taskID, reason string) error {
 	_, err := p.Svc.CancelTask(ctx, taskID, reason)
 	return translate(err)
@@ -149,6 +157,13 @@ func (h Hooks) RequestStart(ctx context.Context, t wf.Task, rev wf.PlanRevision)
 func (h Hooks) AuthorizeStart(ctx context.Context, t wf.Task, rev wf.PlanRevision) (wfapp.StartDecision, error) {
 	d, err := h.Svc.AuthorizeStart(ctx, planEvent(t, rev))
 	return wfapp.StartDecision(d), err
+}
+
+// PendingMerge tells the task chat's review card which merge waits for the Owner, and what to review it by (KIN-516).
+func (h Hooks) PendingMerge(ctx context.Context, taskID string) (wfapp.PendingMerge, bool, error) {
+	m, ok, err := h.Svc.MergeReview(ctx, taskID)
+	return wfapp.PendingMerge{ApprovalID: m.Approval.ID, Revision: m.Approval.Revision, PlanHash: m.Approval.PlanHash,
+		Risk: string(m.Risk), Fingerprint: m.Fingerprint, Sensitive: m.Sensitive, Outside: m.Outside}, ok, err
 }
 
 // AuthorizeMerge, MayMergeWithoutCI, Merged and AutoActions implement the workflow's IntegrateGate.

@@ -110,7 +110,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
         <dl className="details">
           <dt>{t("tasks.project")}</dt>
           <dd>
-            <Link to={tasksPath(task)}>{projectName}</Link>
+            <Link to={tasksPath(task)} className="touch-link">{projectName}</Link>
           </dd>
           <dt>{t("tasks.createdAt")}</dt>
           <dd><RelativeTime iso={task.createdAt} /></dd>
@@ -207,7 +207,7 @@ function PullRequests({ prs }: { prs: PullRequest[] }) {
         {prs.map((p) => (
           <li key={`${p.repository} ${p.branch}`} className="row">
             {p.url && p.number ? (
-              <ExternalLink href={p.url}>{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
+              <ExternalLink href={p.url} className="touch-link">{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
             ) : (
               <strong>{p.repository}</strong>
             )}

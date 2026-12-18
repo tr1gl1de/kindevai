@@ -13,6 +13,7 @@ import (
 
 	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	orchhttp "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/httpapi"
+	orchdb "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
 	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -53,6 +54,9 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.User
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	retention := &orchapp.Retention{Repo: orchdb.New(d), Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
+	retentionDone := make(chan struct{})
+	go func() { defer close(retentionDone); retention.Run(ctx) }()
 	go func() {
 		defer close(done)
 		// Messages no reply answered before a restart are answered now.
@@ -70,8 +74,11 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.User
 			}
 		}
 	}()
-	return func() { cancel(); <-done }
+	return func() { cancel(); <-done; <-retentionDone }
 }
+
+// orchestratorRetentionPause lets other writers in between history pruning batches.
+const orchestratorRetentionPause = 10 * time.Millisecond
 
 // orchestratorPlacer sends a run to a runner through the workflow's routing (the task chat's chain and limits).
 type orchestratorPlacer struct{ wf *workflowapp.Service }

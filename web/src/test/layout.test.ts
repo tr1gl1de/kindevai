@@ -531,4 +531,9 @@ describe("atoms (KIN-485)", () => {
       "none",
     ]);
   });
+
+  // KIN-558: a long tab title never squeezes the close button under the 24 px of axe's target-size rule.
+  it("keeps the open-tab close button from shrinking", () => {
+    expect(decl(".wb-tab-close", "flex")).toBe("none");
+  });
 });

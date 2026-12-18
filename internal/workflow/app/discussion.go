@@ -71,9 +71,9 @@ func (s *Service) discussionOn() error {
 	return nil
 }
 
-// discussable: a task with a plan that may still change (READY or AWAITING_APPROVAL).
+// discussable: a task with a plan that may still change (READY or AWAITING_APPROVAL, or RUNNING: KIN-534).
 func discussable(t domain.Task) error {
-	if t.PlanRevision == 0 || t.State != domain.TaskReady && t.State != domain.TaskAwaitingApproval {
+	if t.PlanRevision == 0 || t.State != domain.TaskReady && t.State != domain.TaskAwaitingApproval && t.State != domain.TaskRunning {
 		return fmt.Errorf("task %s: discuss the plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 	}
 	return nil
@@ -829,6 +829,18 @@ func (s *Service) applyProposedPlan(ctx context.Context, t domain.Task, m domain
 	if m.PlanRevision != t.PlanRevision {
 		return domain.NoticePlanOutdated, planOutcome{text: fmt.Sprintf(
 			"the proposed plan was written for revision %d, but revision %d is current; it was not applied", m.PlanRevision, t.PlanRevision)}
+	}
+	if t.State == domain.TaskRunning { // KIN-534: no approval; the revision may not widen what the plan allows
+		rev, err := s.ReviseRunningPlan(ctx, t.ID, plan, PlannerAuthorPrefix+run.Agent, m.ID)
+		var ve *domain.ValidationError
+		switch {
+		case errors.As(err, &ve):
+			return domain.NoticePlanRejected, planOutcome{text: "the proposed plan was not accepted: " + err.Error()}
+		case err != nil:
+			return "", planOutcome{err: err}
+		}
+		return domain.NoticeRevisionCreated, planOutcome{revision: rev.Number(), text: fmt.Sprintf(
+			"revision %d was created from the answer (risk %s); it applies to the steps that have not started, without an approval", rev.Number(), rev.Risk())}
 	}
 	if t.CanAcceptPlan() != nil {
 		return domain.NoticePlanNotApplied, planOutcome{text: "the task's state no longer takes a new plan; it was not applied"}

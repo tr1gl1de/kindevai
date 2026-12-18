@@ -6013,6 +6013,7 @@ export const en = {
     sending: "Sending…",
     cancel: "Cancel",
     reworked: "Sent back to the agent. It works on the same pull request.",
+    alreadySent: "Already sent back to the agent.",
     working: "Working…",
     ownerOnly: "Only the Owner merges or sends this back. You can ask the agent in the chat.",
   },

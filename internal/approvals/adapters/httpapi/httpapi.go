@@ -150,6 +150,8 @@ type DetailView struct {
 	Changes   []ChangeView   `json:"changes"`
 	Related   []ApprovalView `json:"related"`
 	CanDecide bool           `json:"canDecide"`
+	// Fingerprint of the changes of a pending merge request: send it as `reviewed` with the approve (KIN-516).
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // DecisionRequest is the body of approve and reject: the revision and hash the Owner reviewed.
@@ -366,7 +368,7 @@ func detailView(d app.Detail) DetailView {
 	out := DetailView{Approval: approval,
 		Task:     TaskView{ID: d.Task.ID, Title: d.Task.Title, State: d.Task.State, PlanRevision: d.Task.PlanRevision},
 		Revision: revisionView(d.Revision), Changes: changeViews(d.Changes),
-		Related: make([]ApprovalView, 0, len(d.Related)), CanDecide: d.CanDecide}
+		Related: make([]ApprovalView, 0, len(d.Related)), CanDecide: d.CanDecide, Fingerprint: d.Fingerprint}
 	if d.Previous != nil {
 		pv := revisionView(*d.Previous)
 		out.Previous = &pv

@@ -76,7 +76,7 @@ func TestReopenForRework_CommentFencedAsUntrusted(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := e.Step(id)
-	if n := len([]rune(s.ReworkFeedback)); n > maxReworkFeedback {
+	if n := len([]rune(s.ReworkFeedback)); n != maxReworkFeedback {
 		t.Fatalf("feedback %d runes", n)
 	}
 	fb := s.RetryFeedback()
@@ -85,5 +85,19 @@ func TestReopenForRework_CommentFencedAsUntrusted(t *testing.T) {
 	}
 	if !strings.Contains(fb, "owner comment") {
 		t.Fatalf("no label: %q", fb)
+	}
+}
+
+func TestReopenForRework_ControlCharactersAreStripped(t *testing.T) {
+	t.Parallel()
+	e, id := published(t)
+	if err := e.ReopenForRework(id, "a\x00b\x1b[31mred\r\n\tc`d", t0); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.Step(id).ReworkFeedback; got != "ab[31mred\n\tc`d" {
+		t.Fatalf("%q", got)
+	}
+	if fb := e.Step(id).RetryFeedback(); strings.ContainsAny(fb, "\x00\x1b\r") || strings.Count(fb, "```") != 2 {
+		t.Fatalf("%q", fb)
 	}
 }

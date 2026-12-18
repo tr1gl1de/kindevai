@@ -47,24 +47,32 @@ type ReviewCardView struct {
 	OutsidePlan    []string         `json:"outsidePlan,omitempty"`
 }
 
+// reviewCardView is the card for a reader: the Owner decides, so only they get the approval's id, hash and fingerprint,
+// the file and path names, the CI text and the reviewer's words. Anyone else who sees the task gets the summary
+// (pull request, counts, CI state, verdict) and nothing they could use to decide.
 func reviewCardView(c *app.ReviewCard, owner bool) *ReviewCardView {
 	if c == nil {
 		return nil
 	}
-	v := &ReviewCardView{ApprovalID: c.Approval.ApprovalID, PlanRevision: c.Approval.Revision, PlanHash: c.Approval.PlanHash,
-		Risk: c.Approval.Risk, Fingerprint: c.Approval.Fingerprint, CanDecide: owner,
-		SensitivePaths: c.Approval.Sensitive, OutsidePlan: c.Approval.Outside, CI: string(c.CI), Pulls: make([]ReviewPullView, 0, len(c.Pulls)),
-		ReworkRound: c.ReworkRound, ReworkLimit: c.ReworkLimit}
+	v := &ReviewCardView{PlanRevision: c.Approval.Revision, Risk: c.Approval.Risk, CanDecide: owner, CI: string(c.CI),
+		Pulls: make([]ReviewPullView, 0, len(c.Pulls)), ReworkRound: c.ReworkRound, ReworkLimit: c.ReworkLimit}
+	if owner {
+		v.ApprovalID, v.PlanHash, v.Fingerprint = c.Approval.ApprovalID, c.Approval.PlanHash, c.Approval.Fingerprint
+		v.SensitivePaths, v.OutsidePlan = c.Approval.Sensitive, c.Approval.Outside
+	}
 	for _, p := range c.Pulls {
-		files := p.Files
-		if files == nil {
-			files = []string{}
+		pv := ReviewPullView{Repository: p.Repository, Branch: p.Branch, Base: p.Base, Number: p.Number, URL: p.URL,
+			Files: []string{}, FilesTotal: max(p.FilesTotal, len(p.Files)), CI: string(p.CI), Merged: p.Merged}
+		if owner {
+			pv.Files, pv.CIDetail = append(pv.Files, p.Files...), p.CIDetail
 		}
-		v.Pulls = append(v.Pulls, ReviewPullView{Repository: p.Repository, Branch: p.Branch, Base: p.Base, Number: p.Number,
-			URL: p.URL, Files: files, FilesTotal: p.FilesTotal, CI: string(p.CI), CIDetail: p.CIDetail, Merged: p.Merged})
+		v.Pulls = append(v.Pulls, pv)
 	}
 	if r := c.Reviewer; r != nil {
-		v.Reviewer = &ReviewerView{Verdict: string(r.Verdict), Summary: r.Summary, Findings: r.Findings}
+		v.Reviewer = &ReviewerView{Verdict: string(r.Verdict), Findings: r.Findings}
+		if owner {
+			v.Reviewer.Summary = r.Summary
+		}
 	}
 	return v
 }

@@ -166,3 +166,30 @@ func TestReviewCard_MergeWithStaleFingerprintIsRefusedAndCardRefreshed(t *testin
 		t.Fatalf("approve of the refreshed card: %+v %v", got, err)
 	}
 }
+
+// Pinned: an approve without `reviewed` binds the approval to the changes as they are at the click (the Telegram and
+// Mini App approve do not send one yet); with one, the changes must be the ones the Owner saw.
+func TestDecide_WithoutReviewedBindsTheDiffAtClickTime(t *testing.T) {
+	t.Parallel()
+	e, a := verified(t)
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Head: "h1", Files: []string{"a.go"}}}}
+	got, err := e.svc.Decide(t.Context(), owner, a.ID, DecideInput{Approve: true, Revision: a.Revision, PlanHash: a.PlanHash})
+	if err != nil || got.Reviewed != fingerprint(e.wf.changed["t1"]) {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// The approvals page binds its approve to what it shows: the detail carries the fingerprint of a pending merge.
+func TestGet_PendingMergeCarriesTheFingerprint(t *testing.T) {
+	t.Parallel()
+	e, a := verified(t)
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Head: "h1", Files: []string{"a.go"}}}}
+	d, err := e.svc.Get(t.Context(), owner, a.ID)
+	if err != nil || d.Fingerprint == "" || d.Fingerprint != fingerprint(e.wf.changed["t1"]) {
+		t.Fatalf("%q %v", d.Fingerprint, err)
+	}
+	e.wf.setHead("t1", "h2")
+	if d2, _ := e.svc.Get(t.Context(), owner, a.ID); d2.Fingerprint == d.Fingerprint {
+		t.Fatal("the fingerprint did not follow the diff")
+	}
+}

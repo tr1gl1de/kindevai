@@ -666,6 +666,9 @@ type Detail struct {
 	Related     []domain.Approval
 	CanDecide   bool
 	Member      string // the login of the member who started the task (KIN-384), "" for others' tasks
+	// Fingerprint identifies the changes of a pending merge request as shown now (KIN-516): approving sends it back as
+	// DecideInput.Reviewed, so a diff that moved since is refused as stale. "" for other requests.
+	Fingerprint string
 }
 
 // Get returns an approval p may see (domain.ErrNotFound otherwise).
@@ -702,6 +705,13 @@ func (s *Service) Get(ctx context.Context, p auth.Principal, id string) (Detail,
 	}
 	if d.Related, err = s.Repo.ForTask(ctx, a.TaskID); err != nil {
 		return Detail{}, err
+	}
+	if a.Scope == domain.ScopeIntegrateDev && a.Reason == domain.ReasonPlan && a.State == domain.StatePending {
+		changed, err := s.Workflow.ChangedFiles(ctx, a.TaskID, a.Revision)
+		if err != nil {
+			return Detail{}, err
+		}
+		d.Fingerprint = fingerprint(changed)
 	}
 	if s.Autonomy != nil {
 		m, err := s.Autonomy.MemberTask(ctx, a.TaskID)

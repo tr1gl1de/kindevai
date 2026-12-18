@@ -64,12 +64,30 @@ func reworkTask(t *testing.T) (stack, *reworkWF, string, map[string]any) {
 	return s, w, task.ID, merge
 }
 
+func TestReviewRework_NonOwnerForbiddenOverHTTP(t *testing.T) {
+	t.Parallel()
+	s, w, id, m := reworkTask(t)
+	body := map[string]any{"planRevision": m["planRevision"], "planHash": m["planHash"], "comment": "rename it"}
+	for _, u := range []string{"alice", "bob", "carol", "nobody"} {
+		rec, out := s.do(t, u, "POST", "/api/tasks/"+id+"/review/rework", body)
+		if rec.Code != http.StatusForbidden && rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: %d %v", u, rec.Code, out)
+		}
+	}
+	if len(w.comment) != 0 {
+		t.Fatal("a non-owner reworked")
+	}
+	if rec, _ := s.do(t, "owner", "POST", "/api/approvals/"+m["id"].(string)+"/approve", map[string]any{}); rec.Code == http.StatusOK {
+		t.Fatal("an empty approve passed")
+	}
+}
+
 func TestReviewRework_OwnerOnlyAndStepUp(t *testing.T) {
 	t.Parallel()
 	s, w, id, m := reworkTask(t)
 	body := map[string]any{"planRevision": m["planRevision"], "planHash": m["planHash"], "comment": "rename it"}
 	for _, u := range []string{"alice", "bob", "carol"} {
-		if rec, _ := s.do(t, u, "POST", "/api/tasks/"+id+"/review/rework", body); rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+		if rec, _ := s.do(t, u, "POST", "/api/tasks/"+id+"/review/rework", body); rec.Code != http.StatusForbidden {
 			t.Fatalf("%s: %d", u, rec.Code)
 		}
 	}

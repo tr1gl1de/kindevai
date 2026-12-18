@@ -31,7 +31,9 @@ export function useApprovalReview(id: string) {
     task,
     thread: thread.data,
     // Always the revision and the hash of the request on the screen: the server refuses any other.
-    decide: ({ approve, comment }) => decide.mutateAsync({ approve, comment, planRevision: d.approval.planRevision, planHash: d.approval.planHash }),
+    decide: ({ approve, comment }) => decide.mutateAsync({ approve, comment, planRevision: d.approval.planRevision, planHash: d.approval.planHash,
+      // A merge is approved for the changes on screen (KIN-516): a diff that moved since is refused as stale.
+      ...(approve && d.fingerprint ? { reviewed: d.fingerprint } : {}) }),
     ask: (text) => post.mutateAsync({ text, attachments: [] }),
   };
   // The request is shown with what stands above and beside it, so that nothing moves under a hand that reaches for a button.

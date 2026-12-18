@@ -1,6 +1,6 @@
 // KIN-516: the review card in the task chat — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
@@ -60,5 +60,18 @@ describe("review card in the task chat (KIN-516)", () => {
     expect(bodies[0]).toMatchObject({ planRevision: 1, reviewed: "fp-old" });
     expect(await screen.findByText(/1 file outside the plan: docs\/new\.md/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  });
+
+  it("a retried rework whose first try went through says it was already sent, not an error", async () => {
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json(chat(card("fp1")))),
+      http.post("/api/tasks/t1/review/rework", () => HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 })),
+    );
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Rework" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "What should change?" }), "rename it");
+    await userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Pull request ready for your review" })).getByRole("status")).toHaveTextContent("Already sent back to the agent."));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

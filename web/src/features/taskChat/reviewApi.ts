@@ -1,7 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import type { Approval, ReviewCardData } from "../../api/types";
 import { useDecide } from "../approvals/api";
+
+/** What `rework` answers when an earlier try of the same send already went through. */
+export const ALREADY_SENT = "already_sent";
 
 /**
  * KIN-516: what the review card does. Merge is the existing approval of the merge into dev (owner only, step-up as
@@ -11,9 +14,14 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
   const qc = useQueryClient();
   const decide = useDecide(card.approvalId);
   const rework = useMutation({
-    mutationFn: (comment: string) =>
+    // A retry after a lost answer finds nothing pending (409 not_ready): the first try went through, which is no error.
+    mutationFn: (comment: string): Promise<Approval | typeof ALREADY_SENT> =>
       api<Approval>("POST", `/api/tasks/${encodeURIComponent(taskId)}/review/rework`,
-        { planRevision: card.planRevision, planHash: card.planHash, comment, requestKey: crypto.randomUUID() }),
+        { planRevision: card.planRevision, planHash: card.planHash, comment, requestKey: crypto.randomUUID() })
+        .catch((e: unknown) => {
+          if (e instanceof ApiError && e.code === "not_ready") return ALREADY_SENT;
+          throw e;
+        }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });

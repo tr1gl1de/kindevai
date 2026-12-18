@@ -979,6 +979,8 @@ export interface ApprovalDetail {
   changes: PlanChange[];
   related: Approval[];
   canDecide: boolean;
+  /** KIN-516: fingerprint of a pending merge request's changes; sent as `reviewed` with the approve. */
+  fingerprint?: string;
 }
 
 /** POST /api/approvals/{id}/approve|reject: the revision and hash the Owner reviewed. */

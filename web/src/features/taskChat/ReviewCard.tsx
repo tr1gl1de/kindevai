@@ -7,6 +7,7 @@ import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import type { ReviewCardData } from "../../api/types";
+import { ALREADY_SENT } from "./reviewApi";
 import "./reviewCard.css";
 
 const MAX_COMMENT = 4000;
@@ -59,8 +60,8 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error }: Revi
     const text = comment.trim();
     if (!text || busy) return;
     try {
-      await onRework(text);
-      setSaid(t("reviewCard.reworked"));
+      const sent = await onRework(text);
+      setSaid(t(sent === ALREADY_SENT ? "reviewCard.alreadySent" : "reviewCard.reworked"));
       setAsking(false);
       setComment("");
     } catch {

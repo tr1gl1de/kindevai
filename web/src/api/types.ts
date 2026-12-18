@@ -3467,6 +3467,18 @@ export interface ProjectChatMessage {
   createdAt: string;
 }
 
+/** KIN-539: GET .../orchestrator/live?toolsAfter= — the current (or latest) orchestrator run and its tool calls after the cursor. `state` is empty when there is no run. Calls are the CLI's untrusted text. */
+export interface OrchestratorLive {
+  runId?: string;
+  state?: "waiting" | "running" | "answered" | "failed";
+  running: boolean;
+  tools?: ToolCalls;
+  /** What to send as `toolsAfter` next: a log place, not a count. */
+  toolsNext: number;
+  /** More calls wait (cut by the size cap): read again at once. */
+  toolsCapped?: boolean;
+}
+
 /** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
 export interface ProjectChatPage {
   messages: ProjectChatMessage[];

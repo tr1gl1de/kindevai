@@ -1,7 +1,8 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { OrchestratorActionsPage, ProjectChatMessage, ProjectChatPage } from "../../api/types";
+import type { OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
+import { mergeToolCalls } from "../taskChat/api";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
@@ -91,6 +92,61 @@ export function useProjectActions(projectId: string, waiting: boolean, enabled: 
     getNextPageParam: (last) => last.nextBefore || undefined,
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
     refetchInterval: waiting ? ACTIVE_POLL_MS : false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+const livePath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/live`;
+/** A run is followed this often while it waits or runs (the runner sends about once a second); idle, rarely. */
+export const LIVE_POLL_MS = 1500;
+export const LIVE_IDLE_MS = 10_000;
+
+/** What the reader has gathered of the current run: its calls merged by id and the cursor to ask on with. */
+export interface RunStream {
+  runId?: string;
+  state?: OrchestratorLive["state"];
+  running: boolean;
+  tools?: ToolCalls;
+  capped: boolean;
+  toolsAfter: number;
+}
+
+/** Adds a read to what was gathered; a different run starts from nothing (its cursor is its own). */
+export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunStream {
+  const same = !!was && was.runId === r.runId;
+  return {
+    runId: r.runId,
+    state: r.state,
+    running: r.running,
+    tools: mergeToolCalls(same ? was.tools : undefined, r.tools),
+    capped: !!r.toolsCapped,
+    toolsAfter: r.toolsNext,
+  };
+}
+
+/**
+ * KIN-539: follows the project's orchestrator run — its steps (tool calls, KIN-540 cursor) — while the tab is shown,
+ * asking only for what came after the last read. A capped read is followed by another at once. A refusal (403/404)
+ * is not retried; nothing is read when `enabled` is false.
+ */
+export function useRunStream(projectId: string, enabled: boolean) {
+  const qc = useQueryClient();
+  const key = ["project-live", projectId] as const;
+  return useQuery({
+    queryKey: key,
+    enabled,
+    queryFn: async ({ signal }) => {
+      let was = qc.getQueryData<RunStream>(key);
+      let r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=${was?.toolsAfter ?? 0}`, undefined, signal);
+      if (was && r.runId !== was.runId && was.toolsAfter > 0) {
+        // Another run: the old cursor means nothing to it.
+        was = undefined;
+        r = await api<OrchestratorLive>("GET", `${livePath(projectId)}?toolsAfter=0`, undefined, signal);
+      }
+      return gatherRun(was, r);
+    },
+    retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
+    refetchInterval: (q) => (q.state.data?.state === "running" || q.state.data?.state === "waiting" ? (q.state.data.capped ? 200 : LIVE_POLL_MS) : LIVE_IDLE_MS),
     refetchIntervalInBackground: false,
   });
 }

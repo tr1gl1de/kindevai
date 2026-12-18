@@ -11,7 +11,8 @@ import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { ActionCards, byMessage } from "./ActionCards";
-import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage } from "./api";
+import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
+import { ProjectStream } from "./ProjectStream";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -71,7 +72,13 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
     };
   });
   const taken = new Set([...stored.map((m) => m.id), "waiting"]);
-  const all = [...lines, ...tail.filter((x) => !taken.has(x.id))];
+  // KIN-539: the run's steps, live; a stable id per run, dropped when the stored line of the same id exists.
+  const run = useRunStream(projectId, !q.isError).data;
+  const stream: ChatMessage[] =
+    run?.runId && (run.running || run.state === "waiting" || (run.tools?.calls.length ?? 0) > 0)
+      ? [{ id: `stream-${run.runId}`, author: "agent", text: "", body: <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> }]
+      : EMPTY;
+  const all = [...lines, ...[...stream, ...tail].filter((x) => !taken.has(x.id))];
   if (waiting) {
     all.push({ id: "waiting", author: "agent", text: t("projectChat.waiting"), body: <p>{t("projectChat.waiting")}</p>, streaming: true });
   }

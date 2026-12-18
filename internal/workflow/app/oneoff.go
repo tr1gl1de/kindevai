@@ -30,6 +30,8 @@ type OneOffPlacement struct {
 	RunnerID string
 	Agent    string
 	Resumed  bool
+	// Waiting is the routing's reason when nothing could take the run (placed false).
+	Waiting string
 	// Timeout is the run's time limit (the task chat's answer limit).
 	Timeout int64 // seconds
 }
@@ -44,8 +46,9 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t := domain.Task{ProjectID: r.ProjectID}
 		sess := chatSession{Session: r.Resume, RunnerID: r.ResumeRunner, Agent: r.ResumeAgent}
-		cand, choice, _, ok, err := s.routeChat(ctx, t, sess)
+		cand, choice, why, ok, err := s.routeChat(ctx, t, sess)
 		if err != nil || !ok {
+			out.Waiting = string(why.Code) // says why nothing was sent
 			return err
 		}
 		resume := ""

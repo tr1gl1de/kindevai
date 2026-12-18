@@ -135,7 +135,7 @@ func TestAnsweredPositionAndHeldActionClaims(t *testing.T) {
 		t.Fatalf("a failure notice answered the messages: %v", got)
 	}
 
-	rec, err := svc.SubmitWith(ctx, p, "p1", "", []byte(`{"type":"create_task","title":"x"}`), func(domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+	rec, err := svc.SubmitWith(ctx, p, "p1", "", []byte(`{"type":"create_task","title":"x"}`), func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
 	if err != nil || rec.Status != domain.StatusPending {
 		t.Fatalf("%+v %v", rec, err)
 	}

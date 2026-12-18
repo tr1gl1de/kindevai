@@ -22,6 +22,24 @@ touch "$f"
 pf="$f.paused"   # type of the paused segment, present only while paused
 now=${TASK_TIME_NOW:-$(date +%s)}   # TASK_TIME_NOW: fixed clock for tests
 
+# Every command but status reads and rewrites the segment file, and executors run in parallel on one machine: serialize
+# them per task. flock where it exists (Linux), else a mkdir lock (macOS has no flock). Waits up to 300 s.
+lockdir="$f.lock.d"
+if [ "$cmd" != status ]; then
+  if [ -z "${TASK_TIME_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then   # TASK_TIME_NO_FLOCK: test the macOS path
+    exec 9>"$f.lock"; flock -w 300 9 || { echo "$id: could not lock $f.lock" >&2; exit 1; }
+  else
+    i=0
+    until mkdir "$lockdir" 2>/dev/null; do
+      owner=$(cat "$lockdir/pid" 2>/dev/null || true)
+      if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then rm -rf "$lockdir"; continue; fi   # stale lock
+      i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock $lockdir" >&2; exit 1; }
+      sleep 0.1
+    done
+    echo $$ >"$lockdir/pid"; trap 'rm -rf "$lockdir"' EXIT
+  fi
+fi
+
 yt_type() { case "$1" in dev) echo "Разработка";; test) echo "Тестирование";; docs) echo "Документирование";;
   research) echo "Исследование";; *) echo "unknown type $1 (dev|test|docs|research)" >&2; exit 1;; esac; }
 
@@ -50,7 +68,10 @@ print(json.dumps(item))' "$types" "$2" "$3" "$4" "$now") || return 1
   printf '%s' "$body" | python3 "$YT" api POST "issues/$1/timeTracking/workItems" -D - >/dev/null
 }
 
-close_open() { awk -v t="$now" 'BEGIN{OFS="\t"} $3=="-"{$3=t} {print}' "$f" >"$f.tmp" && mv "$f.tmp" "$f"; }
+# rewrite the segment file through a unique temp file (callers hold the lock)
+rewrite() { local tmp; tmp=$(mktemp "$f.XXXXXX") && awk "$@" "$f" >"$tmp" && mv "$tmp" "$f"; }
+close_open() { rewrite -v t="$now" 'BEGIN{OFS="\t"} $3=="-"{$3=t} {print}'; }
+# a segment's stable id is "<type>-<start epoch>"
 
 # post_retry id minutes stage-name text: post_item up to $TASK_TIME_RETRIES times
 post_retry() {
@@ -68,6 +89,7 @@ case "$cmd" in
     close_open; rm -f "$pf"; printf '%s\t%s\t-\t0\n' "$type" "$now" >>"$f"; echo "$id: $type started" ;;
   stop) close_open; rm -f "$pf"; echo "$id: stopped" ;;
   pause)
+    [ ! -s "$pf" ] || { echo "$id: already paused ($(cat "$pf")), use resume" >&2; exit 1; }
     type=$(awk '$3=="-"{t=$1} END{print t}' "$f")
     [ -n "$type" ] || { echo "$id: nothing running to pause" >&2; exit 1; }
     close_open; printf '%s\n' "$type" >"$pf"; echo "$id: paused $type" ;;
@@ -75,8 +97,12 @@ case "$cmd" in
     [ -s "$pf" ] || { echo "$id: not paused" >&2; exit 1; }
     type=$(cat "$pf"); close_open; rm -f "$pf"; printf '%s\t%s\t-\t0\n' "$type" "$now" >>"$f"; echo "$id: resumed $type" ;;
   status)
-    awk -v n="$now" '{e=($3=="-")?n:$3; d=e-$2; m=int((d+59)/60); tot[$1]+=m; all+=m; if(!$4){un[$1]+=d}
-      printf "%-9s %s  %4d min %s%s\n",$1,strftime("%F %H:%M",$2),m,($3=="-")?"(open) ":"",($4)?"posted":"unposted"}
+    fmt() { date -d "@$1" '+%F %H:%M' 2>/dev/null || date -r "$1" '+%F %H:%M'; }   # GNU or BSD date
+    while read -r ty st en po; do
+      e=${en/#-/$now}; m=$(((e - st + 59) / 60))
+      printf '%-9s %s  %4d min %s%s\n' "$ty" "$(fmt "$st")" "$m" "$([ "$en" = - ] && echo '(open) ')" "$([ "$po" = 1 ] && echo posted || echo unposted)"
+    done <"$f"
+    awk -v n="$now" '{e=($3=="-")?n:$3; d=e-$2; m=int((d+59)/60); tot[$1]+=m; all+=m; if(!$4){un[$1]+=d}}
       END{for(k in tot) printf "total %-9s %d min\n",k,tot[k]; printf "total all       %d min\n",all;
           for(k in un){u=int((un[k]+59)/60); printf "unposted %-9s %d min\n",k,u; ua+=u} printf "unposted all       %d min\n",ua}' "$f"
     [ ! -s "$pf" ] || echo "paused: $(cat "$pf") (task-time.sh resume $id)" ;;
@@ -87,17 +113,24 @@ case "$cmd" in
     text=${3:-}; rc=0; summary=""
     # unposted closed segments, one post per type with the minutes rounded up; lines are marked by number after a
     # successful post, so a failure of one type cannot cause a duplicate post or lose another type's segments
+    # work items already in YouTrack: a crash between a POST and marking its segments posted must not post them twice,
+    # so every work item text carries the ids of its segments, and segments found there are only marked
+    have=$(python3 "$YT" api GET "issues/$id/timeTracking/workItems" -P 'fields=text' 2>/dev/null || true)
+    for sid in $(awk '$4==0 && $3!="-"{print $1 "-" $2}' "$f"); do
+      case "$have" in *"$sid "*|*"$sid]"*) rewrite -v ls="$sid" 'BEGIN{OFS="\t"} $1 "-" $2==ls{$4=1} {print}'; echo "$id: segment $sid already in YouTrack, marked posted";; esac
+    done
     for type in $(awk '$4==0 && $3!="-"{print $1}' "$f" | sort -u); do
-      lines=$(awk -v ty="$type" '$1==ty && $4==0 && $3!="-"{printf "%s ", NR}' "$f")
+      ids=$(awk -v ty="$type" '$1==ty && $4==0 && $3!="-"{printf "%s-%s ", $1, $2}' "$f")
       min=$(awk -v ty="$type" '$1==ty && $4==0 && $3!="-"{s+=$3-$2} END{print int((s+59)/60)}' "$f")
       if [ "$min" -gt 0 ]; then
         name=$(yt_type "$type")
-        if ! post_retry "$id" "$min" "$name" "$text"; then
+        if ! post_retry "$id" "$min" "$name" "${text:+$text }[tt:${ids% }]"; then
           echo "$id: FAILED to post ${min}m $name, segments kept for the next flush" >&2; rc=1; summary="$summary FAILED ${min}m $name;"; continue
         fi
+        [ -z "${TASK_TIME_CRASH_AFTER_POST:-}" ] || exit 99   # test hook: die before the segments are marked
         echo "$id: posted ${min}m $name"; summary="$summary posted ${min}m $name;"
       fi
-      awk -v ls="$lines" 'BEGIN{OFS="\t"; n=split(ls,a," "); for(i=1;i<=n;i++) m[a[i]]=1} NR in m{$4=1} {print}' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+      rewrite -v ls="$ids" 'BEGIN{OFS="\t"; n=split(ls,a," "); for(i=1;i<=n;i++) m[a[i]]=1} ($1 "-" $2) in m{$4=1} {print}'
     done
     if [ "${TASK_TIME_REPORT:-}" = 1 ] && [ -n "$summary" ]; then
       python3 "$(dirname "$0")/yt-comment.py" "$id" "task-time flush:$summary" >/dev/null 2>&1 || echo "warning: flush report comment failed" >&2

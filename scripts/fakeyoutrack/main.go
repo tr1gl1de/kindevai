@@ -110,6 +110,19 @@ func main() {
 			_ = enc.Encode(map[string]any{"id": "9-1"})
 			return
 		}
+		if issueID, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/issues/"), "/timeTracking/workItems"); ok && r.Method == http.MethodGet && *writes != "" {
+			items := []any{} // the work items POSTed so far, for duplicate checks
+			data, _ := os.ReadFile(*writes)
+			for _, line := range strings.Split(string(data), "\n") {
+				path, body, _ := strings.Cut(line, " ")
+				var item map[string]any
+				if path == "/api/issues/"+issueID+"/timeTracking/workItems" && json.Unmarshal([]byte(body), &item) == nil {
+					items = append(items, item)
+				}
+			}
+			_ = enc.Encode(items)
+			return
+		}
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return

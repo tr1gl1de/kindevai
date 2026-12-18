@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Tests for task-time.sh (KIN-490): flush maps stages to the work item types a project has, and falls back to the default
 # type when one is missing, against scripts/fakeyoutrack. Run: make test-scripts
-set -u
+set -u; [ -z "${DEBUG:-}" ] || set -x
 here=$(cd "$(dirname "$0")" && pwd)
 script="$here/task-time.sh"
 tmp=$(mktemp -d)
-trap '[ -z "${fake_pid:-}" ] || kill "$fake_pid" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap 'for p in ${fake_pids:-}; do kill "$p" 2>/dev/null; done; rm -rf "$tmp"' EXIT
 export NO_PROXY='*' no_proxy='*'
 . "$here/fakeyt.lib.sh"
 
@@ -29,7 +29,7 @@ check() { echo "FAIL: $*"; fail=1; }
 n=0
 # flush_case <types the project has> <stage> -> prints the recorded work item request; exit code of flush in $rc
 flush_case() {
-  n=$((n + 1)); [ -z "${fake_pid:-}" ] || kill "$fake_pid" 2>/dev/null; start_fake "$1"
+  n=$((n + 1)); start_fake "$1"
   local repo="$tmp/r$n"; git init -q "$repo"
   # a closed 10-minute segment of the stage, not yet posted
   mkdir -p "$repo/.git/kindevai-time"; printf '%s\t1000\t1600\t0\n' "$2" >"$repo/.git/kindevai-time/KIN-7.tsv"
@@ -83,8 +83,6 @@ out=$(TASK_TIME_NOW=2100 tt resume KIN-7); [ $? = 0 ] && check "resume without p
 [ $rc = 0 ] || check "flush after pause/resume exit $rc: $out"
 grep -q '"minutes": *15' "$writes" || check "flush posted wrong minutes: $(cat "$writes")"
 
-new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=60 tt pause KIN-7 >/dev/null
-out=$(TASK_TIME_NOW=70 tt pause KIN-7); case "$out" in *"nothing running"*) ;; *) check "double pause: $out";; esac
 
 # flush failure: non-zero, segment file kept unposted, retried; later flush posts exactly once
 new_repo; printf 'dev\t1000\t1600\t0\ntest\t2000\t2300\t0\n' >"$seg"; : >"$writes"; : >"$tmp/failpost"
@@ -112,6 +110,44 @@ tt flush KIN-7 "" >/dev/null; [ "$(rcount)" = 1 ] || check "kept segment not pos
 # an open segment is posted by flush too
 new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; : >"$writes"; TASK_TIME_NOW=1200 tt flush KIN-7 "" >/dev/null
 grep -q '"minutes": *20' "$writes" || check "open segment not flushed: $(cat "$writes")"
+
+# double pause is refused with a clear message
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=60 tt pause KIN-7 >/dev/null
+out=$(TASK_TIME_NOW=70 tt pause KIN-7); [ $? != 0 ] && case "$out" in *"already paused"*) ;; *) check "double pause message: $out";; esac
+
+# concurrency: two flushes at once post each segment once
+new_repo; printf 'dev\t1000\t1600\t0\ntest\t2000\t2300\t0\n' >"$seg"; : >"$writes"
+(cd "$repo" && "$script" flush KIN-7 a >/dev/null 2>&1) & p1=$!
+(cd "$repo" && "$script" flush KIN-7 b >/dev/null 2>&1) & p2=$!; wait $p1 $p2
+[ "$(rcount)" = 2 ] || check "two concurrent flushes: want 2 posts, got $(rcount)"
+# the same with the mkdir lock (macOS has no flock)
+new_repo; printf 'dev\t1000\t1600\t0\ntest\t2000\t2300\t0\n' >"$seg"; : >"$writes"
+(cd "$repo" && TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 a >/dev/null 2>&1) & p1=$!
+(cd "$repo" && TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 b >/dev/null 2>&1) & p2=$!; wait $p1 $p2
+[ "$(rcount)" = 2 ] || check "mkdir lock: want 2 posts, got $(rcount)"
+[ ! -d "$seg.lock.d" ] || check "mkdir lock left behind"
+# a start during a (retrying) flush is not lost
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; : >"$writes"; : >"$tmp/failpost"
+(cd "$repo" && TASK_TIME_RETRY_SLEEP=1 "$script" flush KIN-7 a >/dev/null 2>&1) & p1=$!; sleep 0.5
+(cd "$repo" && TASK_TIME_NOW=5000 "$script" start KIN-7 test >/dev/null 2>&1) & p2=$!; sleep 0.5; rm -f "$tmp/failpost"; wait $p1 $p2
+grep -q '^test	5000	-	0$' "$seg" || check "segment started during flush was lost: $(cat "$seg")"
+[ "$(rcount)" = 1 ] || check "flush during start: want 1 post, got $(rcount)"
+awk '$1=="dev"{exit !($4==1)}' "$seg" || check "dev segment not marked posted"
+# a crash after the POST, before marking: the next flush must not post again (even with another segment closed since)
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; : >"$writes"
+(cd "$repo" && TASK_TIME_CRASH_AFTER_POST=1 "$script" flush KIN-7 a >/dev/null 2>&1); [ $? = 99 ] || check "crash hook did not fire"
+printf 'test\t3000\t3300\t0\n' >>"$seg"
+out=$(tt flush KIN-7 a); [ "$(rcount)" = 2 ] || check "crash after POST: want 1 dev + 1 new test post, got $(rcount): $(cat "$writes")"
+grep -q 'already in YouTrack' <<<"$out" || check "crash recovery not reported: $out"
+
+# TASK_TIME_REPORT=1 posts the flush result as a comment
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; : >"$writes"
+out=$(cd "$repo" && TASK_TIME_REPORT=1 "$script" flush KIN-7 a 2>&1)
+grep -q '/api/issues/KIN-7/comments .*posted 10m' "$writes" || check "report comment not posted: $(cat "$writes") / $out"
+
+# status works without gawk (date-based formatting)
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; out=$(TASK_TIME_NOW=2000 tt status KIN-7)
+case "$out" in *"1970-01-01"*"10 min unposted"*) ;; *) check "status format: $out";; esac
 
 [ "$fail" = 0 ] && echo "task-time.test.sh: ok"
 exit "$fail"

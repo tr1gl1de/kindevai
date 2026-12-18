@@ -98,7 +98,7 @@ func (s *Service) ResumeTaskAs(ctx context.Context, p auth.Principal, taskID str
 // syncFinishedWhilePaused moves a running task whose execution finished during the pause on to verification (syncTask
 // held it back).
 func (s *Service) syncFinishedWhilePaused(ctx context.Context, t domain.Task) error {
-	if t.State != domain.TaskRunning && !(t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning) {
+	if t.State != domain.TaskRunning && (t.State != domain.TaskBlocked || t.BlockedFrom != domain.TaskRunning) {
 		return nil
 	}
 	e, err := s.Repo.LatestExecution(ctx, t.ID)

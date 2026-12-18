@@ -88,6 +88,8 @@ type Service struct {
 	Sessions Disconnector
 	// Attempts ends the runner's attempts when it is disabled or revoked (KIN-63; nil: no workflow wired).
 	Attempts Attempts
+	// SlotCeiling is the highest parallel-step limit the Owner can set (KIN-537; 0: domain.DefaultParallelSteps).
+	SlotCeiling int
 }
 
 // Attempts is the workflow as disable and revoke need it (KIN-63): ReleaseRunner joins the caller's transaction,
@@ -499,7 +501,7 @@ func (s *Service) trial(ctx context.Context, actor auth.Principal, id string, op
 // The scheduler applies the lower of it and the runner's --max-parallel-steps.
 func (s *Service) SetMaxParallelSteps(ctx context.Context, actor auth.Principal, id string, n int) (RunnerView, error) {
 	return s.change(ctx, actor, id, KindMaxParallelChanged, func(_ context.Context, r *domain.Runner, _ time.Time) (map[string]string, error) {
-		if err := r.SetMaxParallelSteps(n); err != nil {
+		if err := r.SetMaxParallelSteps(n, s.SlotCeiling); err != nil {
 			return nil, err
 		}
 		v := "runner flag"

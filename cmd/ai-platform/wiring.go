@@ -280,15 +280,16 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 	}
 	runnerMgmt := &runnershttp.Handler{
 		Service: &runnersapp.Service{
-			Repo:     runnersdb.New(inst.DB),
-			Projects: runnerProjects{svc},
-			Tx:       db.Transactor{DB: inst.DB},
-			Audit:    audit.Service,
-			Rand:     rand.Reader,
-			Now:      time.Now,
-			NewID:    rand.Text,
-			Logger:   logger,
-			Sessions: hub, // disable/revoke close the runner's live gateway connection
+			Repo:        runnersdb.New(inst.DB),
+			Projects:    runnerProjects{svc},
+			Tx:          db.Transactor{DB: inst.DB},
+			Audit:       audit.Service,
+			Rand:        rand.Reader,
+			Now:         time.Now,
+			NewID:       rand.Text,
+			Logger:      logger,
+			Sessions:    hub,             // disable/revoke close the runner's live gateway connection
+			SlotCeiling: tel.SlotCeiling, // KIN-537
 		},
 		Limiter:   ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
 		Logger:    logger,

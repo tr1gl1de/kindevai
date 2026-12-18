@@ -85,7 +85,8 @@ func (h *Handler) withPresence(v RunnerView, p map[string]app.Presence) RunnerVi
 	if v.Capabilities != nil {
 		flag = v.Capabilities.MaxParallelSteps
 	}
-	v.EffectiveMaxParallelSteps = domain.EffectiveMaxParallelSteps(owner, flag)
+	v.EffectiveMaxParallelSteps = domain.EffectiveMaxParallelSteps(owner, flag, h.slotCeiling())
+	v.ParallelStepsCeiling = domain.ParallelCeiling(h.slotCeiling())
 	return v
 }
 
@@ -296,4 +297,12 @@ func (h *Handler) storageMachine(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// slotCeiling is the platform's parallel-step ceiling the views report (KIN-537).
+func (h *Handler) slotCeiling() int {
+	if h.Service == nil {
+		return 0
+	}
+	return h.Service.SlotCeiling
 }

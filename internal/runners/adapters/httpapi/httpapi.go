@@ -99,6 +99,8 @@ type RunnerView struct {
 	// scheduler applies, the lower of it and the runner's reported flag (0: no limit).
 	MaxParallelSteps          *int `json:"maxParallelSteps"`
 	EffectiveMaxParallelSteps int  `json:"effectiveMaxParallelSteps"`
+	// ParallelStepsCeiling is the highest limit the Owner can set (KIN-537).
+	ParallelStepsCeiling int `json:"parallelStepsCeiling"`
 	// KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported).
 	Usage []UsageSnapshotView `json:"usage"`
 	// KIN-231: the agent release the runner reported on its last connect (else the one it enrolled with), how it

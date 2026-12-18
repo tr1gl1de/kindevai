@@ -2845,7 +2845,7 @@ export const en = {
     accessTitle: "Turn off or revoke",
     accessHint: "Disable pauses the machine until you enable it again; Revoke rejects its key for good.",
     parallelTitle: "Parallel steps",
-    parallelHint: "The scheduler gives this machine at most the lower of your limit and the runner's own --max-parallel-steps. Your limit can only lower the runner's flag, never raise it.",
+    parallelHint: "The scheduler gives this machine at most the lower of your limit and the runner's own --max-parallel-steps. With neither set, a runner gets 6 steps at once; the platform's ceiling (6 by default) caps both. Your limit can only lower the runner's flag, never raise it.",
     parallelFlag: "Runner's flag",
     parallelFlagUnknown: "Not reported yet",
     parallelEffective: "Effective limit",

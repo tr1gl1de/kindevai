@@ -561,6 +561,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	}
 	apv := newApprovals(inst, s.msg, audit, integ, logger)
 	s.wf, s.apv = apv.Workflow, apv.Approvals
+	s.wf.StartAllReady = true // the fixtures are tasks that run side by side whatever they touch (KIN-536)
 	s.apv.Now, s.apv.NewID = clk.Now, ids.Next
 	wirePlanner(s.wf, inst, s.msg, integ)
 	wirePublishing(s.wf, inst, s.msg, integ.GitHub)

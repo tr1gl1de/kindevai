@@ -34,7 +34,8 @@ export default defineConfig({
     // KIN-542: +130 B (measured 490258 B) for the project chat's lazy chunks in the shell: preload maps, the right-panel hook and the chat-in-panel context.
     // KIN-536: +20 B for the three queue wait labels (task_overlap, migration_lane, task_slots) in EN and RU.
     // KIN-551: +26 B (measured 490296 B): the task header's pause/resume/interrupt wiring; the interrupt dialog is a lazy chunk.
-    bundleBudget({ limit: 490_350, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-544: +470 B (measured 490816 B): the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
+    bundleBudget({ limit: 490_820, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

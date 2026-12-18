@@ -166,3 +166,43 @@ func toolSummary(input string) string {
 func toolLine(s string) string {
 	return cleanToolText(strings.Join(strings.Fields(s), " "), MaxToolCallSummary, false)
 }
+
+// MaxLiveToolBytes caps the text of the tool calls one live read returns (KIN-540).
+const MaxLiveToolBytes = 32 << 10
+
+// Since is the calls a live reader has not seen (KIN-540; the task chat now, the orchestrator run's chat the same way).
+// after is the cursor of the last read (0: from the start): calls that began at or after it are returned, the newest
+// ones within maxBytes of text (at least one; Earlier says older ones were left out). next is the cursor to ask on with:
+// the start of the oldest call that has not ended (it may end by the next read), else just after the newest call; with
+// nothing to return it is after. The cursor is the call's start time in Unix nanoseconds, so it survives a reconnect and
+// a server restart; a stale cursor only re-sends calls, which the reader merges by their id.
+func (c ToolCalls) Since(after int64, maxBytes int) (out ToolCalls, next int64) {
+	var fresh []ToolCall
+	for _, x := range c.Calls {
+		if x.At.UnixNano() >= after {
+			fresh = append(fresh, x)
+		}
+	}
+	if len(fresh) == 0 {
+		return ToolCalls{}, after
+	}
+	size, from := 0, len(fresh)
+	for from > 0 {
+		x := fresh[from-1]
+		n := len(x.ID) + len(x.Tool) + len(x.Summary) + len(x.Input) + len(x.Output) + 64
+		if size+n > maxBytes && from < len(fresh) {
+			break
+		}
+		size += n
+		from--
+	}
+	out = ToolCalls{Calls: fresh[from:], Earlier: from > 0 || (after == 0 && c.Earlier)}
+	next = out.Calls[len(out.Calls)-1].At.UnixNano() + 1
+	for _, x := range out.Calls {
+		if x.Status == ToolRunning {
+			next = x.At.UnixNano()
+			break
+		}
+	}
+	return out, next
+}

@@ -233,3 +233,35 @@ func TestToolCallsEarlierOnlyWhenMoreEventsExist(t *testing.T) {
 		}
 	}
 }
+
+// KIN-540 AC: a running turn's tool calls come within one poll of the relay's log, and a reader that reconnects with its
+// cursor gets only what is new (a call still running comes again), never the whole turn.
+func TestTaskChatLiveToolsAreIncremental(t *testing.T) {
+	t.Parallel()
+	e := newChatEnv()
+	ctx := t.Context()
+	log := &toolLog{}
+	e.svc.Tools = log
+	task, turn := e.askChat(t, "Why?")
+	e.pool.set("p1", chatRunner("r1"))
+	e.schedule(t)
+	c := e.turn(t, turn.ID)
+	log.set(c.StepID(), c.Fence, toolUse("a", "Read", `{"file_path":"db.sql"}`, t0), toolResult("a", "ok", t0.Add(time.Second)),
+		toolUse("b", "Bash", `{"command":"git log"}`, t0.Add(2*time.Second)))
+	first, err := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{})
+	if err != nil || first.Tools == nil || len(first.Tools.Calls) != 2 || first.ToolsNext != t0.Add(2*time.Second).UnixNano() {
+		t.Fatalf("first read %+v %v", first, err)
+	}
+	log.set(c.StepID(), c.Fence, toolUse("a", "Read", `{"file_path":"db.sql"}`, t0), toolResult("a", "ok", t0.Add(time.Second)),
+		toolUse("b", "Bash", `{"command":"git log"}`, t0.Add(2*time.Second)), toolResult("b", "log", t0.Add(3*time.Second)),
+		toolUse("c", "Edit", `{"file_path":"x"}`, t0.Add(4*time.Second)))
+	next, err := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{Tools: first.ToolsNext})
+	if err != nil || next.Tools == nil || len(next.Tools.Calls) != 2 || next.Tools.Calls[0].ID != "b" || next.Tools.Calls[0].Status != domain.ToolDone ||
+		next.Tools.Calls[1].ID != "c" || next.ToolsNext != t0.Add(4*time.Second).UnixNano() {
+		t.Fatalf("incremental read %+v %v", next, err)
+	}
+	quiet, err := e.svc.TaskChatLiveFrom(ctx, chatMember, task.ID, turn.ID, LiveCursors{Tools: t0.Add(5 * time.Second).UnixNano()})
+	if err != nil || quiet.Tools != nil || quiet.ToolsNext != t0.Add(5*time.Second).UnixNano() {
+		t.Fatalf("nothing new %+v %v", quiet, err)
+	}
+}

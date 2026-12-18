@@ -109,3 +109,54 @@ func TestToolCallsDropFormatCharacters(t *testing.T) {
 		t.Fatalf("call %+v", got)
 	}
 }
+
+// KIN-540 AC: a reader that reconnects asks for the calls after its cursor and gets only the new ones, plus a call that
+// was still running (it may have ended since); the cursor moves on and never goes back.
+func TestToolCallsSinceIsIncremental(t *testing.T) {
+	t.Parallel()
+	all := PairToolCalls([]ToolEvent{
+		useAt("a", "Read", `{"file_path":"x"}`, 0), resultAt("a", "ok", false, 1),
+		useAt("b", "Bash", `{"command":"ls"}`, 2),
+	}, true)
+	first, next := all.Since(0, MaxLiveToolBytes)
+	if len(first.Calls) != 2 || first.Earlier || next != toolT0.Add(2*time.Second).UnixNano() {
+		t.Fatalf("first read: %+v next %d", first, next) // the cursor stops at the running call
+	}
+	again, next2 := all.Since(next, MaxLiveToolBytes)
+	if len(again.Calls) != 1 || again.Calls[0].ID != "b" || next2 != next {
+		t.Fatalf("running call is sent again: %+v %d", again, next2)
+	}
+	done := PairToolCalls([]ToolEvent{
+		useAt("a", "Read", `{"file_path":"x"}`, 0), resultAt("a", "ok", false, 1),
+		useAt("b", "Bash", `{"command":"ls"}`, 2), resultAt("b", "files", false, 3),
+		useAt("c", "Edit", `{"file_path":"y"}`, 4), resultAt("c", "ok", false, 5),
+	}, true)
+	got, next3 := done.Since(next, MaxLiveToolBytes)
+	if len(got.Calls) != 2 || got.Calls[0].ID != "b" || got.Calls[0].Status != ToolDone || next3 != toolT0.Add(4*time.Second).UnixNano()+1 {
+		t.Fatalf("after the run moved on: %+v %d", got, next3)
+	}
+	none, next4 := done.Since(next3, MaxLiveToolBytes)
+	if len(none.Calls) != 0 || next4 != next3 {
+		t.Fatalf("nothing new: %+v %d", none, next4)
+	}
+}
+
+// KIN-540 AC: the output of one read is capped; the newest calls win and Earlier says older ones were left out.
+func TestToolCallsSinceIsCapped(t *testing.T) {
+	t.Parallel()
+	var evs []ToolEvent
+	for i := range 20 {
+		id := string(rune('a' + i))
+		evs = append(evs, useAt(id, "Bash", `{"command":"x"}`, 2*i), resultAt(id, strings.Repeat("o", MaxToolCallOutput), false, 2*i+1))
+	}
+	got, next := PairToolCalls(evs, true).Since(0, 8<<10)
+	if n := len(got.Calls); n == 0 || n >= 20 || !got.Earlier || got.Calls[n-1].ID != "t" {
+		t.Fatalf("cap: %d calls, earlier %v", len(got.Calls), got.Earlier)
+	}
+	if next != toolT0.Add(38*time.Second).UnixNano()+1 {
+		t.Fatalf("next %d", next)
+	}
+	if one, _ := PairToolCalls(evs, true).Since(0, 1); len(one.Calls) != 1 {
+		t.Fatalf("at least the newest call: %d", len(one.Calls))
+	}
+}

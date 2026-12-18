@@ -40,13 +40,25 @@ type ChatLive struct {
 	Thinking AttemptThinking
 	// Tools are the turn's tool calls so far (KIN-497); nil: none, or the turn does not run.
 	Tools *domain.ToolCalls
+	// ToolsNext is the cursor to ask the tool calls on with (KIN-540); 0 when the turn runs no tools.
+	ToolsNext int64
 }
+
+// LiveCursors are where a reader left off: the answer's and the thinking's positions, and the tool calls' cursor.
+type LiveCursors struct{ Answer, Thinking, Tools int64 }
 
 // TaskChatLive returns the turn of the task with its answer after the position `after` and its thinking after
 // thinkingAfter, for anyone who sees the task (domain.ErrNotFound otherwise, also for a turn of another task). Once the
 // turn is not RUNNING both are ThinkingEnded and nothing live is shown: the stored chat (TaskChat) is the answer.
 // Nothing is recorded and nothing is called outside the process.
 func (s *Service) TaskChatLive(ctx context.Context, p auth.Principal, taskID, turnID string, after, thinkingAfter int64) (ChatLive, error) {
+	return s.TaskChatLiveFrom(ctx, p, taskID, turnID, LiveCursors{Answer: after, Thinking: thinkingAfter})
+}
+
+// TaskChatLiveFrom is TaskChatLive with the tool calls' cursor too (KIN-540): only the calls the reader has not seen
+// are returned, bounded (domain.MaxLiveToolBytes), so a phone that slept catches up without the whole turn again.
+func (s *Service) TaskChatLiveFrom(ctx context.Context, p auth.Principal, taskID, turnID string, cur LiveCursors) (ChatLive, error) {
+	after, thinkingAfter := cur.Answer, cur.Thinking
 	if err := s.taskChatOn(); err != nil {
 		return ChatLive{}, err
 	}
@@ -102,8 +114,16 @@ func (s *Service) TaskChatLive(ctx context.Context, p auth.Principal, taskID, tu
 			out.Thinking = th
 		}
 	}
-	if out.Tools, err = s.toolCalls(ctx, c.StepID(), c.Fence, true); err != nil {
+	all, err := s.toolCalls(ctx, c.StepID(), c.Fence, true)
+	if err != nil {
 		return ChatLive{}, err
+	}
+	if all != nil {
+		fresh, next := all.Since(cur.Tools, domain.MaxLiveToolBytes)
+		out.ToolsNext = next
+		if len(fresh.Calls) > 0 {
+			out.Tools = &fresh
+		}
 	}
 	return out, nil
 }

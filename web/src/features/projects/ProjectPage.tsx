@@ -6,7 +6,7 @@ import type { Me, Project } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon, type IconNode } from "../../ui/Icon";
-import { agentIcon, autonomyIcon, boardIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
+import { agentIcon, autonomyIcon, boardIcon, chatIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
 import { Tabs } from "../../ui/Tabs";
 import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -32,6 +32,9 @@ import "./projects.css";
 
 const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
 
+// KIN-542: `/projects/:id/chat` is the orchestrator chat, a page of its own inside this route (no extra route in the app's startup chunk).
+const ProjectChatPage = lazy(() => import("../projectChat/ProjectChatPage").then((m) => ({ default: m.ProjectChatPage })));
+
 const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").then((m) => ({ default: m.ReadAccessPanel }))); // KIN-329
 
 /** The project page's sections (KIN-160), each a tab and a deep link `/projects/:id/<tab>`. */
@@ -50,7 +53,7 @@ const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
-  const { id = "" } = useParams();
+  const { id = "", tab } = useParams();
   const project = useProject(id);
 
   const back = { to: "/projects", label: t("projects.back"), className: "tap-link" };
@@ -58,6 +61,13 @@ export function ProjectPage({ me }: { me: Me }) {
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) {
     return <PageError title={t("projects.detailTitle")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
+  }
+  if (tab === "chat") {
+    return (
+      <Suspense fallback={<PageSkeleton back={back} title={t("projectChat.title")} />}>
+        <ProjectChatPage me={me} project={project.data} />
+      </Suspense>
+    );
   }
   return (
     // Keyed by project: following a link to another project starts with fresh forms, not this one's drafts.
@@ -142,10 +152,19 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
         title={p.name}
         status={<RoleLabel role={p.myRole} />}
         secondary={
-          <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
-            <Icon of={boardIcon} />
-            {t("board.open")}
-          </Link>
+          <>
+            <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+              <Icon of={boardIcon} />
+              {t("board.open")}
+            </Link>
+            {/* KIN-542: the orchestrator chat, for those who manage the project (the server answers 404 to others). */}
+            {manages && (
+              <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/chat`}>
+                <Icon of={chatIcon} />
+                {t("projectChat.open")}
+              </Link>
+            )}
+          </>
         }
         menu={{ label: t("projectPage.more", { project: p.name }), items: [{ id: "mute", label: t("projectPage.notifications"), onSelect: () => setMuting(true) }] }}
       />

@@ -3439,3 +3439,20 @@ export interface ReviewCardData {
   outsidePlan?: string[];
 }
 
+
+/** KIN-542: one line of a project's orchestrator chat (shared by everybody who may manage the project). */
+export interface ProjectChatMessage {
+  id: string;
+  /** Position in the project's chat; the page cursor. */
+  cursor: number;
+  role: "user" | "assistant" | "system";
+  authorId?: string;
+  text: string;
+  createdAt: string;
+}
+
+/** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
+export interface ProjectChatPage {
+  messages: ProjectChatMessage[];
+  nextBefore: number;
+}

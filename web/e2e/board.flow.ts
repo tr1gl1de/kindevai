@@ -19,7 +19,7 @@ test("the board moves cards by mouse and keyboard, filters in the URL and create
 
   // From the project page to its board.
   await page.goto("/projects");
-  await page.getByRole("link", { name: "Acme Payments" }).first().click();
+  await page.getByRole("main").getByRole("link", { name: "Acme Payments" }).first().click(); // the side list names projects too
   await page.getByRole("link", { name: "Open board" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Acme Payments board" })).toBeVisible();
   await expect(column(page, "In progress").getByText("Over WIP limit.")).toBeVisible();

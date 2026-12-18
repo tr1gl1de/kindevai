@@ -113,6 +113,8 @@ func ParseReply(output string) Reply {
 // TaskLine is a task of the project the model may name in an action. Title is untrusted text.
 type TaskLine struct {
 	ID, Key, Title, State string
+	// LocalKey is the key of the task's local-board card ("LOC-5"), empty for a task without one.
+	LocalKey string
 	// Steps is the running task's current plan steps as JSON (bounded by the caller), what a revise_plan replaces.
 	Steps string
 }

@@ -105,7 +105,9 @@ type orchestratorBrief struct {
 
 func (b orchestratorBrief) Tasks(ctx context.Context, projectID string) ([]orchdomain.TaskLine, error) {
 	rows, err := db.Conn(ctx, b.d).QueryContext(ctx,
-		`SELECT id, title, state, COALESCE(youtrack_issue, '') FROM tasks
+		`SELECT id, title, state, COALESCE(youtrack_issue, ''),
+		 COALESCE((SELECT s.key || '-' || i.number FROM tracker_issues i JOIN tracker_settings s ON s.project_id = i.project_id
+		  WHERE i.id = tasks.local_issue_id), '') FROM tasks
 		 WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, projectID, orchdomain.MaxTaskLines)
 	if err != nil {
 		return nil, fmt.Errorf("listing the project's tasks: %w", err)
@@ -114,7 +116,7 @@ func (b orchestratorBrief) Tasks(ctx context.Context, projectID string) ([]orchd
 	var out []orchdomain.TaskLine
 	for rows.Next() {
 		var t orchdomain.TaskLine
-		if err := rows.Scan(&t.ID, &t.Title, &t.State, &t.Key); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.State, &t.Key, &t.LocalKey); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

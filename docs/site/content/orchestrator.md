@@ -1,6 +1,3 @@
----
-icon: kindevai/autonomy
----
 # Project chat
 
 **Run the project by writing to it.** Each project has a chat. You say what you want in plain words, and an AI assistant

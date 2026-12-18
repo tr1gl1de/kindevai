@@ -307,6 +307,8 @@ export interface Runner {
   maxParallelSteps?: number | null;
   /** The limit the scheduler applies: the lower of the Owner's and the runner's flag; 0 = no limit. */
   effectiveMaxParallelSteps?: number;
+  /** The highest limit the Owner can set (KIN-537). */
+  parallelStepsCeiling?: number;
   /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
   usage?: CLIUsageSnapshot[];
   /** KIN-231: the agent release reported on the last connect (else the enrollment one), compared with the Control Plane's. */
@@ -1297,6 +1299,8 @@ export interface Task {
   issue?: IssueRef;
   state: TaskState;
   blockReason?: WaitReason;
+  /** A person paused the task (KIN-533): it keeps its state, the scheduler hands it nothing. Only the detail read sets it. */
+  paused?: boolean;
   reason?: string;
   planRevision: number;
   /** The repository chosen for the task: planning starts there (KIN-325). */

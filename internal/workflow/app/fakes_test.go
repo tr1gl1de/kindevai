@@ -13,6 +13,7 @@ import (
 
 // memRepo is an in-memory Repository with the same optimistic-concurrency contract as the SQLite one.
 type memRepo struct {
+	paused    map[string]bool // paused tasks (KIN-533)
 	released  map[string]bool // tasks that let go of their YouTrack issue
 	mu        sync.Mutex
 	tasks     map[string]domain.Task
@@ -56,6 +57,37 @@ func (r *memRepo) ReadyQueue(ctx context.Context) ([]StartEntry, error) {
 		out = append(out, StartEntry{ID: id, Priority: r.priorities[id], Since: r.tasks[id].CreatedAt})
 	}
 	return out, err
+}
+
+func (r *memRepo) SetTaskPaused(_ context.Context, id string, paused bool, _ string, _ time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.paused == nil {
+		r.paused = map[string]bool{}
+	}
+	if r.paused[id] == paused {
+		return false, nil
+	}
+	r.paused[id] = paused
+	return true, nil
+}
+
+func (r *memRepo) TaskPaused(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.paused[id], nil
+}
+
+func (r *memRepo) PausedTasks(_ context.Context) (map[string]bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]bool{}
+	for id, p := range r.paused {
+		if p {
+			out[id] = true
+		}
+	}
+	return out, nil
 }
 
 func revKey(taskID string, n int) string { return fmt.Sprintf("%s/%d", taskID, n) }

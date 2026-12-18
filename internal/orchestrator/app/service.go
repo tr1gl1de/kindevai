@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -294,12 +295,19 @@ func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, m
 		return domain.ActionRecord{}, err
 	}
 	if policy != nil {
+		before := act
 		switch v, why := policy(&act); v {
 		case VerdictReject:
 			return reject(why)
 		case VerdictHold:
 			rec.Status, rec.Reason = domain.StatusPending, domain.ReasonNeedsConfirm
 			return s.store(ctx, p, rec, KindActionHeld)
+		}
+		if act.Title != before.Title || act.Text != before.Text {
+			// What runs is not what the model wrote: record the executed action, and the model's next to it.
+			rec.ModelHash, rec.ModelPayload = rec.PayloadHash, prefix(rec.Payload, MaxRejectedPayload)
+			run, _ := json.Marshal(map[string]string{"type": string(act.Type), "title": act.Title, "text": act.Text})
+			rec.Payload, rec.PayloadHash = string(run), domain.PayloadHash(run)
 		}
 	}
 	rec.Status = domain.StatusAccepted
@@ -467,6 +475,9 @@ func (s *Service) entry(p auth.Principal, rec domain.ActionRecord, kind string, 
 	d := map[string]string{"type": rec.Type, "status": string(status), "payload_hash": rec.PayloadHash}
 	if reason != "" {
 		d["reason"] = reason
+	}
+	if rec.ModelHash != "" {
+		d["model_payload_hash"], d["model_payload"] = rec.ModelHash, rec.ModelPayload
 	}
 	return auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: rec.ProjectID,
 		Subject: "orchestrator_action:" + rec.ID, Details: d}

@@ -1306,7 +1306,7 @@ redaction (`redact.Lines`). "Named" means the task id or key appears in the text
 runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";
 a question, a negated clause, "issue" or "file" does not count): one automatic create per request. An auto-created task's title
 and description come from your own words, taken by the server from your message, never from the model; if the model proposes
-a different title or body, or anything else, it is a card to tap (KIN-556, KIN-562). The per-run cap of 3 still applies.
+a different title or body, or anything else, it is a card to tap (KIN-556, KIN-562). At most one task is created without a tap per message; fenced and quoted lines are not read as requests.
 
 User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
 

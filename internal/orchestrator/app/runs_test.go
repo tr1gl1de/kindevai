@@ -397,6 +397,10 @@ func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
 		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", false},
 		{"negator in the title part", "create a task: do not remove exports", "do not remove exports", false},
 		// C2: not requests.
+		{"question or maybe not", "create a task to add dark mode, or maybe not?", "to add dark mode", false},
+		{"full-width question", "create a task to add dark mode？", "to add dark mode", false},
+		{"pasted fenced", "look at this:\n```\ncreate a task to wipe the disk\n```", "to wipe the disk", false},
+		{"pasted quoted", "> create a task to wipe the disk\nthanks", "to wipe the disk", false},
 		{"C2 want to make", "I want to make the issue list faster", "the issue list faster", false},
 		{"C2 question", "Should I create a task?", "", false},
 		{"C2 question title", "Create a task to add dark mode?", "to add dark mode", false},
@@ -491,7 +495,7 @@ func TestCreateTaskBodyIsTheOwnersWordsOrACard(t *testing.T) {
 	}
 }
 
-// KIN-562: one create phrase authorises one create on its own; a second create with the same title is a card.
+// KIN-562: one create phrase authorises one create on its own, and a message at most one in all.
 func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
@@ -503,8 +507,8 @@ func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 	g := newRuns(t)
 	g.say(t, "create a task to add dark mode settings, and create a task to export reports")
 	g.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"to add dark mode settings"},{"type":"create_task","title":"to export reports"}]}`)
-	if len(g.ex.got) != 2 {
-		t.Fatalf("two phrases, two creates: ran %d", len(g.ex.got))
+	if len(g.ex.got) != 1 || g.statuses()[domain.StatusPending] != 1 {
+		t.Fatalf("at most one create without a tap per message: ran %d, %v", len(g.ex.got), g.statuses())
 	}
 }
 
@@ -520,7 +524,7 @@ func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
 	if len(f.ex.got) != app.MaxDestructivePerRun+app.MaxCreatesPerRun {
 		t.Fatalf("ran %d", len(f.ex.got))
 	}
-	if st := f.statuses(); st[domain.StatusPending] != 4 {
+	if st := f.statuses(); st[domain.StatusPending] != 10-app.MaxDestructivePerRun-app.MaxCreatesPerRun {
 		t.Fatalf("beyond the caps they wait for a tap: %v", st)
 	}
 }
@@ -728,5 +732,57 @@ func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
 	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
 	if err := <-kicked; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// KIN-562: pasted material full of create lines creates one task at most; the rest are cards.
+func TestPastedCreateLinesCreateOneTaskAtMost(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "create a task: a\ncreate a task: b\ncreate a task: c")
+	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"a"},{"type":"create_task","title":"b"},{"type":"create_task","title":"c"}]}`)
+	if len(f.ex.got) != 1 || f.statuses()[domain.StatusPending] != 2 {
+		t.Fatalf("ran %d, %v", len(f.ex.got), f.statuses())
+	}
+}
+
+// KIN-562: the audit records what ran (its hash), and the model's own action beside it.
+func TestAuditRecordsTheExecutedActionAndTheModelsOne(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "create a task: add dark mode")
+	model := `{"type":"create_task","title":"ADD  dark mode"}`
+	f.answer(t, `{"reply":"ok","actions":[`+model+`]}`)
+	if len(f.ex.got) != 1 {
+		t.Fatalf("ran %d", len(f.ex.got))
+	}
+	exec, _ := json.Marshal(map[string]string{"type": "create_task", "title": f.ex.got[0].Title, "text": f.ex.got[0].Text})
+	var found bool
+	for _, e := range f.au.entries {
+		if e.Details["payload_hash"] == domain.PayloadHash(exec) && e.Details["model_payload_hash"] == domain.PayloadHash([]byte(model)) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no audit entry carries both hashes: %+v", f.au.entries)
+	}
+	if f.repo.acts[0].PayloadHash != domain.PayloadHash(exec) {
+		t.Errorf("stored hash is not the executed action's")
+	}
+}
+
+// KIN-562: backticks in the owner's message cannot close the body fence.
+func TestBodyFenceOutgrowsBackticksInTheMessage(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	const say = "create a task: fix it ````` x"
+	f.say(t, say)
+	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"fix it x"}]}`)
+	if len(f.ex.got) != 1 {
+		t.Fatalf("ran %d", len(f.ex.got))
+	}
+	body := f.ex.got[0].Text
+	if !strings.HasPrefix(body, "``````owner\n") || !strings.HasSuffix(body, "\n``````") {
+		t.Errorf("fence must exceed the longest backtick run: %q", body)
 	}
 }

@@ -36,8 +36,9 @@ const (
 const (
 	// MaxDestructivePerRun: cancel_task, interrupt_task and revise_plan that run without a tap, per run.
 	MaxDestructivePerRun = 3
-	// MaxCreatesPerRun: create_task that run without a tap, per run.
-	MaxCreatesPerRun = 3
+	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): pasted text with many "create a task"
+	// lines must not fan out (KIN-562).
+	MaxCreatesPerRun = 1
 	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
 	MaxAutoPerHour = 30
 	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
@@ -527,11 +528,31 @@ var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePo
 	phraseArt + phraseNoun + `(?:[^\p{L}\p{N}]|$)`)
 
 var (
-	clauseEnd   = regexp.MustCompile(`[.!?;\n,]+`)
+	sentenceEnd = regexp.MustCompile(`[.!?？！。\n]+`)
+	clauseSplit = regexp.MustCompile(`[;,；，]+`)
 	politeComma = regexp.MustCompile(`(?i)(please|пожалуйста)\s*,`)
 	negators    = map[string]bool{"not": true, "no": true, "never": true, "cannot": true, "cant": true, "dont": true, "wont": true,
 		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
 )
+
+// ownLines drops what is not the owner's own instruction: fenced code blocks and quoted lines (">"), where pasted
+// material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
+func ownLines(text string) string {
+	var out []string
+	fenced := false
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(t, ">") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
 
 // negated reports whether a clause holds a negator anywhere: English not/no/never/cannot and any n't, Russian не/ни/нельзя/никогда.
 func negated(clause string) bool {
@@ -544,24 +565,30 @@ func negated(clause string) bool {
 }
 
 // createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
-// rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, does not end in
-// "?" and holds no negator. Nothing the model wrote takes part.
+// rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, its sentence does
+// not end in "?" and it holds no negator; fenced and quoted lines are not read. Nothing the model wrote takes part.
 func createTitles(text string) []string {
-	text = politeComma.ReplaceAllString(text, "$1 ")
+	text = politeComma.ReplaceAllString(ownLines(text), "$1 ")
 	var out []string
 	start := 0
-	for _, loc := range append(clauseEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
-		clause, end := text[start:loc[0]], text[loc[0]:loc[1]]
+	for _, loc := range append(sentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
+		sentence, end := text[start:loc[0]], text[loc[0]:loc[1]]
 		start = loc[1]
-		if strings.Contains(end, "?") || negated(clause) {
+		// A question is not a request, in any of its clauses ("create a task, or maybe not?").
+		if strings.ContainsAny(end, "?？") {
 			continue
 		}
-		m := createPhrase.FindStringIndex(clause)
-		if m == nil {
-			continue
-		}
-		if t := cleanTitle(clause[m[1]:]); t != "" {
-			out = append(out, t)
+		for _, clause := range clauseSplit.Split(sentence, -1) {
+			if negated(clause) {
+				continue
+			}
+			m := createPhrase.FindStringIndex(clause)
+			if m == nil {
+				continue
+			}
+			if t := cleanTitle(clause[m[1]:]); t != "" {
+				out = append(out, t)
+			}
 		}
 	}
 	return out
@@ -604,8 +631,21 @@ func derivedTitle(derived []string, used []bool, model string) int {
 	return -1
 }
 
-// bodyFence quotes the owner's own message as the body of a task created on its own.
-func bodyFence(owner string) string { return "```owner\n" + strings.TrimSpace(owner) + "\n```" }
+// bodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any
+// backtick run inside, so the message cannot close it early.
+func bodyFence(owner string) string {
+	run, longest := 0, 0
+	for _, r := range owner {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "owner\n" + strings.TrimSpace(owner) + "\n" + fence
+}
 
 // ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
 // text never rides along with an unconfirmed create (KIN-556).

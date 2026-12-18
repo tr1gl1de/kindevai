@@ -214,6 +214,7 @@ html:has(.workbench) body {
   text-decoration: none;
 }
 .wb-tab-close {
+  flex: none; /* a long title never squeezes the button under the 24 px of WCAG 2.5.8 */
   display: grid;
   place-items: center;
   width: 28px;

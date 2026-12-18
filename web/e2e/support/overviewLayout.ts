@@ -9,14 +9,70 @@ export interface OverviewLayout {
   deltas: string[];
   /** Rows of KPI tiles with unequal heights or an empty cell: "row N: …". */
   rows: string[];
-  /** The bottom of the metrics, the fourth block: everything up to it answers "what now" (KIN-273). */
+  /** The bottom of the metrics, the fourth block: everything up to it, counted from the page's top, answers "what now" (KIN-273). */
   metricsBottom: number;
-  /** The bottom of the overview's content in document pixels. */
+  /** The bottom of the overview's content, counted from the page's top. */
   contentBottom: number;
 }
 
-export function measureOverview(page: Page): Promise<OverviewLayout> {
-  return page.evaluate(() => {
+/**
+ * KIN-557: the top of the page's own content in document pixels: the top of the main pane plus its padding. The shell's
+ * chrome above it (top bar, open-tasks strip, 113 px in the hybrid shell, KIN-396) is not the page, so a page budget
+ * counts from here, as it did when the page began at the top of the document. Runs in the browser.
+ */
+export function pageTopInDocument(): number {
+  const main = document.getElementById("main");
+  if (!main) return 0;
+  return Math.round(main.getBoundingClientRect().top + window.scrollY - main.scrollTop + (parseFloat(getComputedStyle(main).paddingTop) || 0));
+}
+
+/**
+ * Runs `body(pageTop)` in the browser with the page's top read in the same evaluation, so a pane that scrolls between two
+ * reads cannot skew the difference. `body` must not use anything outside itself (it is sent as source).
+ */
+export function inPageFrame<T>(page: Page, body: (pageTop: number) => T): Promise<T> {
+  return page.evaluate(`(${body.toString()})((${pageTopInDocument.toString()})())`) as Promise<T>;
+}
+
+/**
+ * KIN-549/KIN-557: what the centre column is taller than its page by. The centre's own border sits outside its content
+ * box, so it is not a stretch (the 1 px frame of a floating panel, 2 px in all); a pane stretching the row is. Runs in
+ * the browser.
+ */
+export function centreStretch(): number {
+  const main = document.getElementById("main");
+  const centre = document.querySelector<HTMLElement>(".wb-centre");
+  if (!main || !centre) return 0;
+  const others = [...centre.children].filter((c) => c !== main).reduce((h, c) => h + c.getBoundingClientRect().height, 0);
+  return Math.round(centre.clientHeight - others - main.getBoundingClientRect().height);
+}
+
+/**
+ * KIN-549/KIN-557: the blank part at the pane's scrollable end under the page's last content, less the pane's padding
+ * (the KIN-505 failure: an empty dvh-sized box, which does not count as content). Only a pane that scrolls has one: a short page in a tall pane is free room,
+ * not a tail. Runs in the browser.
+ */
+export function blankTail(): number {
+  const main = document.getElementById("main");
+  if (!main || main.scrollHeight <= main.clientHeight) return 0;
+  const end = main.getBoundingClientRect().top - main.scrollTop + main.scrollHeight;
+  let last = 0;
+  for (const el of main.querySelectorAll<HTMLElement>("*")) {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    if (r.height <= 0 || cs.position === "fixed") continue;
+    // Only what shows: text of its own, media or a control, or a border. An empty box (a dvh-sized spacer) is the tail itself.
+    const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim());
+    const media = /^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|SELECT|TEXTAREA|HR|PROGRESS|METER)$/i.test(el.tagName);
+    const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 && cs.getPropertyValue(`border-${side.toLowerCase()}-style`) !== "none");
+    if (own || media || border) last = Math.max(last, r.bottom);
+  }
+  const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+  return Math.round(end - pad - last);
+}
+
+export async function measureOverview(page: Page): Promise<OverviewLayout> {
+  return inPageFrame(page, (pageTop): OverviewLayout => {
     const deltas: string[] = [];
     for (const d of document.querySelectorAll<HTMLElement>(".stat-delta")) {
       const cs = getComputedStyle(d);
@@ -46,6 +102,6 @@ export function measureOverview(page: Page): Promise<OverviewLayout> {
     const main = document.querySelector("main");
     const last = main?.lastElementChild?.getBoundingClientRect();
     const metrics = document.querySelector(".kpi-section")?.getBoundingClientRect();
-    return { deltas, rows, metricsBottom: Math.round((metrics?.bottom ?? 0) + window.scrollY), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY) };
+    return { deltas, rows, metricsBottom: Math.round((metrics?.bottom ?? 0) + window.scrollY - pageTop), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY - pageTop) };
   });
 }

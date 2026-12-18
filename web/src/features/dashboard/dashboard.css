@@ -124,6 +124,16 @@ p.overview-facts {
   gap: var(--space-12) var(--space-16);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
 }
+/* KIN-557: three meters in a row once the card is wide enough for a label and its value (Claude Code 96%), in the
+   hybrid shell's half-width card as well; narrower, as many as fit 9 rem. */
+.capacity-card {
+  container: capacity / inline-size;
+}
+@container capacity (min-width: 24rem) {
+  .capacity-meters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .capacity-problems {
   display: grid;
   gap: var(--space-4);

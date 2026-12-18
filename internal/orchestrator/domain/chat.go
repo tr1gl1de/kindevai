@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -47,6 +48,7 @@ type Message struct {
 
 // NewUserMessage validates a message typed by a user.
 func NewUserMessage(id string, s Session, authorID, text string, at time.Time) (Message, error) {
+	text = strings.TrimSpace(text)
 	if text == "" || len(text) > MaxTextLen {
 		return Message{}, ErrInvalidMessage
 	}
@@ -69,7 +71,6 @@ const (
 	ReasonMalformed     = "malformed"
 	ReasonForbidden     = "forbidden"
 	ReasonForeignTask   = "task_not_in_project"
-	ReasonNoExecutor    = "not_executed"
 	ReasonExecuteFailed = "execute_failed"
 )
 

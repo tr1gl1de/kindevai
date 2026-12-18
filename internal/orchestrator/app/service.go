@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -21,6 +23,10 @@ const (
 	KindActionApplied  = "orchestrator.action_applied"
 	KindActionFailed   = "orchestrator.action_failed"
 )
+
+// MaxRejectedPayload bounds the payload kept of a rejected action, in bytes: a rejected one is the model's (or an
+// attacker's) text, so only a prefix is stored and listed; the hash keeps identifying all of it.
+const MaxRejectedPayload = 2 << 10
 
 // List bounds.
 const (
@@ -65,7 +71,8 @@ type Tasks interface {
 // Executor carries out an accepted action on the caller's behalf. Optional: without one an accepted action stays
 // accepted (a later task wires the executors).
 type Executor interface {
-	Execute(ctx context.Context, projectID string, actor auth.Principal, a domain.Action) error
+	// Execute must be idempotent on actionID: a retry after a crash between running and recording the outcome runs it again.
+	Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a domain.Action) error
 }
 
 // Service is the orchestrator's application service.
@@ -75,7 +82,8 @@ type Service struct {
 	Tx       TxRunner
 	Access   Access
 	Tasks    Tasks
-	Executor Executor // optional
+	Executor Executor     // optional
+	Logger   *slog.Logger // optional
 	Now      func() time.Time
 	NewID    func() string
 }
@@ -210,17 +218,17 @@ func clamp(n int) int {
 
 // Submit decides one raw action (a JSON object the model produced) on behalf of the signed-in caller in a project. The
 // decision is stored and audited whatever it is. A rejected action returns its record with Status rejected and a nil
-// error; only a failure to store or audit is an error. The caller's rights come from p alone.
+// error, except when the caller may not use the project: that is audited only (no row, no ID) and returns the record
+// with domain.ErrNotFound, so a caller can tell it from a stored decision. Any other error is a failure to store or
+// audit. The caller's rights come from p alone.
 func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte) (domain.ActionRecord, error) {
 	rec := domain.ActionRecord{
 		ProjectID: projectID, MessageID: messageID, Type: "unknown", PayloadHash: domain.PayloadHash(payload),
 		Payload: string(payload), ActorID: p.UserID, CreatedAt: s.Now(),
 	}
-	if len(payload) > domain.MaxPayload {
-		rec.Payload = "" // never store what the parser refuses to read
-	}
 	reject := func(reason string) (domain.ActionRecord, error) {
 		rec.Status, rec.Reason = domain.StatusRejected, reason
+		rec.Payload = prefix(rec.Payload, MaxRejectedPayload) // the hash identifies the rest
 		return s.store(ctx, p, rec, KindActionRejected)
 	}
 
@@ -233,7 +241,11 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messa
 		rec.Status, rec.Reason = domain.StatusRejected, domain.ReasonForbidden
 		e := s.entry(p, rec, KindActionRejected, rec.Status, rec.Reason)
 		e.Subject = "project:" + projectID
-		return rec, s.Tx.InTx(ctx, func(ctx context.Context) error { return s.Audit.Record(ctx, e) })
+		rec.Payload = ""
+		if err := s.Tx.InTx(ctx, func(ctx context.Context) error { return s.Audit.Record(ctx, e) }); err != nil {
+			return rec, err
+		}
+		return rec, domain.ErrNotFound
 	}
 	act, err := domain.ParseAction(payload)
 	if err != nil {
@@ -256,7 +268,10 @@ func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messa
 	}
 	// Run outside the decision's transaction: a slow or failing executor never loses the audit trail.
 	status, kind, reason := domain.StatusApplied, KindActionApplied, ""
-	if err := s.Executor.Execute(ctx, projectID, p, act); err != nil {
+	if err := s.Executor.Execute(ctx, rec.ID, projectID, p, act); err != nil {
+		if s.Logger != nil {
+			s.Logger.Warn("orchestrator action failed", "action", rec.ID, "type", rec.Type, "project", projectID, "err", err)
+		}
 		status, kind, reason = domain.StatusFailed, KindActionFailed, domain.ReasonExecuteFailed
 	}
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -296,4 +311,11 @@ func (s *Service) entry(p auth.Principal, rec domain.ActionRecord, kind string, 
 	}
 	return auditapp.Entry{Actor: auditapp.UserActor(p), Kind: kind, ProjectID: rec.ProjectID,
 		Subject: "orchestrator_action:" + rec.ID, Details: d}
+}
+
+func prefix(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "")
 }

@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strings"
 )
 
@@ -60,14 +62,61 @@ type Action struct {
 	Text    string
 }
 
-// rawAction is the wire form. Unknown fields (a "role", a "projectId", a "permissions" the model made up) make the
-// action malformed: the schema has no place for them, so they can neither be read nor widen anything.
-type rawAction struct {
-	Type    string   `json:"type"`
-	TaskID  string   `json:"taskId"`
-	TaskIDs []string `json:"taskIds"`
-	Title   string   `json:"title"`
-	Text    string   `json:"text"`
+// fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
+// "projectId" or a "permissions" the model made up, so it can neither be read nor widen anything.
+var fields = map[ActionType][]string{
+	ActionCreateTask:    {"type", "title", "text"},
+	ActionCancelTask:    {"type", "taskId"},
+	ActionInterruptTask: {"type", "taskId"},
+	ActionPauseTask:     {"type", "taskId"},
+	ActionResumeTask:    {"type", "taskId"},
+	ActionRevisePlan:    {"type", "taskId", "text"},
+	ActionAnswer:        {"type", "taskId", "text"},
+	ActionReorder:       {"type", "taskIds"},
+}
+
+// decodeObject reads one JSON object into its raw members. Keys are matched exactly (encoding/json would fold case) and
+// a repeated key is refused.
+func decodeObject(payload []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, invalid("not an action object")
+	}
+	m := map[string]json.RawMessage{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			return nil, invalid("not an action object")
+		}
+		if _, dup := m[key]; dup {
+			return nil, invalid("repeated key")
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, invalid("not an action object")
+		}
+		m[key] = v
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, invalid("not an action object")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, invalid("trailing data")
+	}
+	return m, nil
+}
+
+func str(m map[string]json.RawMessage, k string) (string, error) {
+	raw, ok := m[k]
+	if !ok {
+		return "", nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", invalid("%s must be a string", k)
+	}
+	return s, nil
 }
 
 // PayloadHash is the SHA-256 (hex) of the action exactly as received, valid or not: the audit trail can prove which
@@ -83,20 +132,36 @@ func ParseAction(payload []byte) (Action, error) {
 	if len(payload) > MaxPayload {
 		return Action{}, invalid("payload too large")
 	}
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.DisallowUnknownFields()
-	var r rawAction
-	if err := dec.Decode(&r); err != nil {
-		return Action{}, invalid("not a valid action object")
+	m, err := decodeObject(payload)
+	if err != nil {
+		return Action{}, err
 	}
-	if dec.More() {
-		return Action{}, invalid("trailing data")
+	typ, err := str(m, "type")
+	if err != nil {
+		return Action{}, err
 	}
-	a := Action{Type: ActionType(r.Type), TaskID: strings.TrimSpace(r.TaskID), TaskIDs: r.TaskIDs,
-		Title: strings.TrimSpace(r.Title), Text: strings.TrimSpace(r.Text)}
+	a := Action{Type: ActionType(typ)}
 	if !allowed(a.Type) {
 		return Action{}, invalid("unknown action type")
 	}
+	for k := range m {
+		if !slices.Contains(fields[a.Type], k) {
+			return Action{}, invalid("%s takes no %q", a.Type, k)
+		}
+	}
+	var terr [3]error
+	a.TaskID, terr[0] = str(m, "taskId")
+	a.Title, terr[1] = str(m, "title")
+	a.Text, terr[2] = str(m, "text")
+	if err := errors.Join(terr[:]...); err != nil {
+		return Action{}, invalid("a field has the wrong type")
+	}
+	if raw, ok := m["taskIds"]; ok {
+		if err := json.Unmarshal(raw, &a.TaskIDs); err != nil {
+			return Action{}, invalid("taskIds must be a list of strings")
+		}
+	}
+	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), strings.TrimSpace(a.Title), strings.TrimSpace(a.Text)
 	if len(a.TaskID) > MaxIDLen || len(a.Title) > MaxTitleLen || len(a.Text) > MaxTextLen {
 		return Action{}, invalid("a field is too long")
 	}
@@ -104,9 +169,6 @@ func ParseAction(payload []byte) (Action, error) {
 	case ActionCreateTask:
 		if a.Title == "" {
 			return Action{}, invalid("create_task needs a title")
-		}
-		if a.TaskID != "" || len(a.TaskIDs) > 0 {
-			return Action{}, invalid("create_task takes no task id")
 		}
 	case ActionRevisePlan, ActionAnswer:
 		if a.TaskID == "" || a.Text == "" {

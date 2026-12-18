@@ -32,6 +32,7 @@ func newOrchestrator(d *sql.DB, projects *projectsapp.Service, audit *auditModul
 		Tasks:  orchestratorTasks{d},
 		Now:    time.Now,
 		NewID:  rand.Text,
+		Logger: logger,
 	}
 	return &orchhttp.Handler{Service: svc, Logger: logger}, svc
 }

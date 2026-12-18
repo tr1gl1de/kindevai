@@ -90,3 +90,7 @@ type ActionRecord struct {
 	ActorID     string
 	CreatedAt   time.Time
 }
+
+// ErrStaleRun: the runner's report is not about the project's current run (another fence, runner or state); the
+// runner is told to stop it.
+var ErrStaleRun = errors.New("stale orchestrator run")

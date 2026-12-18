@@ -1,0 +1,343 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	orchhttp "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/httpapi"
+	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
+	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
+	workflowhttp "github.com/tr1gl1de/kindevai/internal/workflow/adapters/httpapi"
+	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
+	workflowdomain "github.com/tr1gl1de/kindevai/internal/workflow/domain"
+)
+
+// The orchestrator's runs (KIN-539): a chat message becomes a read-only CLI run on a runner (the chat role, so the runner
+// refuses writes whatever the prompt says), whose one JSON answer is applied by orchapp.Runs: the reply into the chat,
+// every action through Submit and then the executor below, under the rights of the person who wrote.
+
+// orchestratorTick is how often waiting runs are placed and silent ones ended.
+const orchestratorTick = 5 * time.Second
+
+// wireOrchestratorRuns connects the orchestrator to the workflow, the runner channel and the HTTP handler, and starts
+// the loop until ctx ends; the returned stop waits for it. Call after wireExecution and attachScopeCheck.
+func wireOrchestratorRuns(ctx context.Context, d *sql.DB, svc *orchapp.Service, h *orchhttp.Handler, wf *workflowapp.Service,
+	ch *runnersapp.Channel, logger *slog.Logger) (stop func()) {
+	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d}, Tools: orchestratorTools{wf},
+		Logger: logger}
+	svc.Executor = orchestratorExecutor{wf}
+	h.Runs = runs
+	if base, ok := ch.Executions.(runnerExecutions); ok {
+		ch.Executions = orchestratorExecutions{runnerExecutions: base, runs: runs}
+	} else {
+		panic("wireOrchestratorRuns: the channel's executions are not runnerExecutions")
+	}
+	if sc := ch.Scope; sc != nil {
+		ch.Scope = orchestratorScope{ScopeChecker: sc, runs: runs}
+	}
+	if rc := ch.Reconciler; rc != nil {
+		ch.Reconciler = orchestratorReconciler{inner: rc}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(orchestratorTick)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				runs.Tick(ctx)
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
+// orchestratorPlacer sends a run to a runner through the workflow's routing (the task chat's chain and limits).
+type orchestratorPlacer struct{ wf *workflowapp.Service }
+
+func (p orchestratorPlacer) Place(ctx context.Context, r orchapp.PlaceRequest) (orchapp.Placement, bool, error) {
+	pl, ok, err := p.wf.PlaceOneOff(ctx, workflowapp.OneOffRun{ProjectID: r.ProjectID, StepID: r.StepID, Fence: r.Fence,
+		Prompt: r.Prompt, Resume: r.Session.ID, ResumeRunner: r.Session.RunnerID, ResumeAgent: r.Session.Agent})
+	if err != nil || !ok {
+		return orchapp.Placement{}, false, err
+	}
+	return orchapp.Placement{RunnerID: pl.RunnerID, Agent: pl.Agent, Timeout: time.Duration(pl.Timeout) * time.Second}, true, nil
+}
+
+func (p orchestratorPlacer) Cancel(ctx context.Context, runnerID, stepID string, fence int64, reason string) error {
+	return p.wf.CancelOneOff(ctx, runnerID, stepID, fence, reason)
+}
+
+// orchestratorBrief lists the project's unfinished tasks and the latest finished ones (the model names tasks by id).
+type orchestratorBrief struct{ d *sql.DB }
+
+func (b orchestratorBrief) Tasks(ctx context.Context, projectID string) ([]orchdomain.TaskLine, error) {
+	rows, err := db.Conn(ctx, b.d).QueryContext(ctx,
+		`SELECT id, title, state FROM tasks WHERE project_id = ? ORDER BY created_at DESC LIMIT ?`, projectID, orchdomain.MaxTaskLines)
+	if err != nil {
+		return nil, fmt.Errorf("listing the project's tasks: %w", err)
+	}
+	defer rows.Close()
+	var out []orchdomain.TaskLine
+	for rows.Next() {
+		var t orchdomain.TaskLine
+		if err := rows.Scan(&t.ID, &t.Title, &t.State); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// orchestratorTools reads a run's tool calls from the runner's recorded events (KIN-497, KIN-540).
+type orchestratorTools struct{ wf *workflowapp.Service }
+
+func (t orchestratorTools) Tools(ctx context.Context, stepID string, fence, cursor int64, running bool) (orchapp.ToolsPage, error) {
+	calls, next, capped, err := t.wf.OneOffToolCalls(ctx, stepID, fence, cursor, running)
+	if err != nil {
+		return orchapp.ToolsPage{}, err
+	}
+	page := orchapp.ToolsPage{Next: next, Capped: capped}
+	if v := workflowhttp.ToolCallsOf(calls); v != nil { // a typed nil would be sent as null
+		page.Calls = v
+	}
+	return page, nil
+}
+
+// ---- executor ----
+
+// orchestratorWorkflow is the workflow's commands an action maps to; every one takes the acting principal and checks
+// their rights itself.
+type orchestratorWorkflow interface {
+	CreateTaskAs(ctx context.Context, p auth.Principal, in workflowapp.ManualTask) (workflowdomain.Task, error)
+	StartPlanning(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+	CancelTaskAs(ctx context.Context, p auth.Principal, taskID, reason string) (workflowdomain.Task, error)
+	InterruptTask(ctx context.Context, p auth.Principal, taskID, message, requestKey string) (workflowapp.Interrupted, error)
+	PostAgentNoteKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string) (workflowdomain.AgentNote, bool, error)
+	PauseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+	ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+	RaiseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+}
+
+// orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked, never with
+// more than their rights (each command checks them). It is idempotent on the action id: a retry after a crash gets the
+// task the first try created, the note it stored, or the state it reached; a state the action already reached is success.
+type orchestratorExecutor struct{ wf orchestratorWorkflow }
+
+func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) error {
+	done := func(err error) error {
+		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
+			return nil // already cancelled, paused, resumed... by an earlier try or by hand
+		}
+		return err
+	}
+	switch a.Type {
+	case orchdomain.ActionCreateTask:
+		t, err := e.wf.CreateTaskAs(ctx, actor, workflowapp.ManualTask{ProjectID: projectID, Title: a.Title, Description: a.Text,
+			RequestKey: actionID})
+		if err != nil {
+			return err
+		}
+		if t.State != workflowdomain.TaskCreated { // a replay: the first try already started it
+			return nil
+		}
+		_, err = e.wf.StartPlanning(ctx, actor, t.ID)
+		return done(err)
+	case orchdomain.ActionCancelTask:
+		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
+		return done(err)
+	case orchdomain.ActionInterruptTask:
+		_, err := e.wf.InterruptTask(ctx, actor, a.TaskID, "The owner asks you to stop and wait for their next message.", actionID)
+		return done(err)
+	case orchdomain.ActionRevisePlan:
+		_, _, err := e.wf.PostAgentNoteKeyed(ctx, actor, a.TaskID, a.Text, actionID)
+		return done(err)
+	case orchdomain.ActionPauseTask:
+		_, err := e.wf.PauseTaskAs(ctx, actor, a.TaskID)
+		return done(err)
+	case orchdomain.ActionResumeTask:
+		_, err := e.wf.ResumeTaskAs(ctx, actor, a.TaskID)
+		return done(err)
+	case orchdomain.ActionReorder:
+		for i := len(a.TaskIDs) - 1; i >= 0; i-- { // the first id ends up first; a replay reaches the same order
+			if _, err := e.wf.RaiseTaskAs(ctx, actor, a.TaskIDs[i]); err != nil {
+				return done(err)
+			}
+		}
+		return nil
+	case orchdomain.ActionAnswer:
+		return nil // a remark: the chat already shows it
+	}
+	return fmt.Errorf("orchestrator: no executor for %q", a.Type)
+}
+
+// ---- runner channel ----
+
+// orchestratorExecutions answers the runner channel for the orchestrator's runs and leaves every other step to the
+// workflow. The embedded value carries all the optional interfaces (push, merge...) for ordinary steps.
+type orchestratorExecutions struct {
+	runnerExecutions
+	runs *orchapp.Runs
+}
+
+// orchStep reports an orchestrator run's step id.
+func orchStep(step string) bool {
+	_, ok := orchdomain.RunIDOf(step)
+	return ok
+}
+
+func runError(err error) error {
+	if errors.Is(err, orchdomain.ErrStaleRun) {
+		return errors.Join(runnersdomain.ErrStaleAttempt, err)
+	}
+	return err
+}
+
+func (o orchestratorExecutions) CheckAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if orchStep(step) {
+		return runError(o.runs.Check(step, runnerID, fence))
+	}
+	return o.runnerExecutions.CheckAttempt(ctx, runnerID, step, fence)
+}
+
+func (o orchestratorExecutions) StartAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time, agent string) error {
+	if orchStep(step) { // running since its assignment
+		return runError(o.runs.Check(step, runnerID, fence))
+	}
+	return o.runnerExecutions.StartAttempt(ctx, runnerID, step, fence, at, agent)
+}
+
+func (o orchestratorExecutions) RenewAttempt(ctx context.Context, runnerID, step string, fence int64) error {
+	if orchStep(step) {
+		return runError(o.runs.Check(step, runnerID, fence))
+	}
+	return o.runnerExecutions.RenewAttempt(ctx, runnerID, step, fence)
+}
+
+func (o orchestratorExecutions) CompleteAttempt(ctx context.Context, runnerID, step string, fence int64, at time.Time) error {
+	if orchStep(step) { // the channel ends a run with its report (CompleteAttemptWithReport); none came
+		return runError(o.runs.Complete(ctx, step, runnerID, fence, "", ""))
+	}
+	return o.runnerExecutions.CompleteAttempt(ctx, runnerID, step, fence, at)
+}
+
+func (o orchestratorExecutions) CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, at time.Time,
+	rep *protocol.AgentReport) (bool, error) {
+	if !orchStep(step) {
+		return o.runnerExecutions.CompleteAttemptWithReport(ctx, runnerID, step, fence, at, rep)
+	}
+	var out, session string
+	if rep != nil {
+		out, session = rep.Result, rep.Session
+	}
+	return true, runError(o.runs.Complete(ctx, step, runnerID, fence, out, session))
+}
+
+func (o orchestratorExecutions) FailAttempt(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if orchStep(step) {
+		return runError(o.runs.Fail(ctx, step, runnerID, fence, reason))
+	}
+	return o.runnerExecutions.FailAttempt(ctx, runnerID, step, fence, reason, at)
+}
+
+func (o orchestratorExecutions) FailAttemptWithCode(ctx context.Context, runnerID, step string, fence int64, code, reason string, at time.Time) error {
+	if orchStep(step) {
+		return runError(o.runs.Fail(ctx, step, runnerID, fence, reason))
+	}
+	return o.runnerExecutions.FailAttemptWithCode(ctx, runnerID, step, fence, code, reason, at)
+}
+
+func (o orchestratorExecutions) HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error {
+	if orchStep(step) {
+		return runError(o.runs.Fail(ctx, step, runnerID, fence, reason))
+	}
+	return o.runnerExecutions.HoldAttemptForNetwork(ctx, runnerID, step, fence, reason, at)
+}
+
+func (o orchestratorExecutions) HoldAttemptForCLILimit(ctx context.Context, runnerID, step string, fence int64, cause, reason string,
+	resetsAt, at time.Time) error {
+	if orchStep(step) {
+		return runError(o.runs.Fail(ctx, step, runnerID, fence, reason))
+	}
+	return o.runnerExecutions.HoldAttemptForCLILimit(ctx, runnerID, step, fence, cause, reason, resetsAt, at)
+}
+
+func (o orchestratorExecutions) RecordAgentReport(ctx context.Context, runnerID, step string, fence int64, rep protocol.AgentReport) error {
+	if orchStep(step) { // the answer comes with the run's end
+		return runError(o.runs.Check(step, runnerID, fence))
+	}
+	return o.runnerExecutions.RecordAgentReport(ctx, runnerID, step, fence, rep)
+}
+
+func (o orchestratorExecutions) RecordTests(ctx context.Context, runnerID, step string, fence int64, t protocol.TestResult) error {
+	if orchStep(step) {
+		return runError(o.runs.Check(step, runnerID, fence))
+	}
+	return o.runnerExecutions.RecordTests(ctx, runnerID, step, fence, t)
+}
+
+// A read-only run never pushes or merges: such a report is refused.
+func (o orchestratorExecutions) RecordPush(ctx context.Context, runnerID, step string, fence int64, p protocol.WorkspacePushed) error {
+	if orchStep(step) {
+		return errors.Join(runnersdomain.ErrEventRejected, errors.New("an orchestrator run does not push"))
+	}
+	return o.runnerExecutions.RecordPush(ctx, runnerID, step, fence, p)
+}
+
+func (o orchestratorExecutions) RecordConflicts(ctx context.Context, runnerID, step string, fence int64, m protocol.MergeReport) error {
+	if orchStep(step) {
+		return errors.Join(runnersdomain.ErrEventRejected, errors.New("an orchestrator run does not merge"))
+	}
+	return o.runnerExecutions.RecordConflicts(ctx, runnerID, step, fence, m)
+}
+
+// orchestratorScope stops a run whose CLI changed files: it may only read.
+type orchestratorScope struct {
+	runnersapp.ScopeChecker
+	runs *orchapp.Runs
+}
+
+func (s orchestratorScope) CheckChanges(ctx context.Context, runnerID, step string, fence int64, ch protocol.WorkspaceChanges) error {
+	if !orchStep(step) {
+		return s.ScopeChecker.CheckChanges(ctx, runnerID, step, fence, ch)
+	}
+	if len(ch.Files) == 0 && ch.FilesTotal == 0 && !ch.Truncated {
+		return runError(s.runs.Check(step, runnerID, fence))
+	}
+	return runError(s.runs.ChangedFiles(ctx, step, runnerID, fence))
+}
+
+func (s orchestratorScope) ChangesMissing(ctx context.Context, runnerID, step string, fence int64) error {
+	if orchStep(step) {
+		return runError(s.runs.Check(step, runnerID, fence))
+	}
+	return s.ScopeChecker.ChangesMissing(ctx, runnerID, step, fence)
+}
+
+// orchestratorReconciler keeps the orchestrator's runs out of the workflow's reconciliation, which would stop a process it
+// does not know. A run a runner no longer has ends by its time limit.
+type orchestratorReconciler struct{ inner runnersapp.Reconciler }
+
+func (r orchestratorReconciler) Reconciled(ctx context.Context, runnerID string, resp protocol.ReconcileResponse) error {
+	kept := resp
+	kept.Attempts = nil
+	for _, a := range resp.Attempts {
+		if !orchStep(a.Step) {
+			kept.Attempts = append(kept.Attempts, a)
+		}
+	}
+	return r.inner.Reconciled(ctx, runnerID, kept)
+}

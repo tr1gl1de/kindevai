@@ -16,7 +16,11 @@ type PendingMerge struct {
 	ApprovalID string
 	Revision   int
 	PlanHash   string
-	Risk       string
+	Risk       string // the merge's effective risk
+	// Fingerprint identifies the changes the card shows; Merge sends it back and a changed diff is refused as stale.
+	Fingerprint string
+	Sensitive   []string // sensitive paths the project's policy found in the changes
+	Outside     []string // changed files outside the plan's scope
 }
 
 // MergeReviewReader is the approvals context's answer to "which merge waits for the Owner"; an IntegrateGate may

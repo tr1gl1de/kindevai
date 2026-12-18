@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
+import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -15,6 +15,8 @@ import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
 import { newRequestKey } from "../request/requestKey";
+import { ReviewCard } from "./ReviewCard";
+import { useReviewActions } from "./reviewApi";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
 import "./taskChat.css";
 
@@ -145,6 +147,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
     <>
       {chat.messages.length === 0 && <p className="muted task-chat-intro">{t("taskChat.intro")}</p>}
       <MessageList label={t("taskChat.history")} messages={shown} />
+      {chat.review && <Review taskId={taskId} card={chat.review} />}
       <Waiting chat={chat} />
       {chat.canAsk ? (
         <>
@@ -162,6 +165,12 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       )}
     </>
   );
+}
+
+/** KIN-516: the pull request into dev waits for the Owner: decide here, ask the agent in the composer below. */
+function Review({ taskId, card }: { taskId: string; card: ReviewCardData }) {
+  const actions = useReviewActions(taskId, card);
+  return <ReviewCard card={card} onMerge={actions.merge} onRework={actions.rework} busy={actions.busy} error={actions.error} />;
 }
 
 /** The answer being written: what came so far, the thinking and the tool calls (KIN-497) folded over it. */

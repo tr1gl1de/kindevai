@@ -100,7 +100,7 @@ func TestTaskChat_QuestionDoesNotChangeApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	th, err := e.svc.TaskChat(t.Context(), chatOwner, task.ID)
-	if err != nil || th.Active == nil || th.Review == nil || th.Review.Approval != *e.pending {
+	if err != nil || th.Active == nil || th.Review == nil || th.Review.Approval.ApprovalID != e.pending.ApprovalID {
 		t.Fatalf("thread %+v %v", th, err)
 	}
 	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskVerifying {

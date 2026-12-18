@@ -6,7 +6,7 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import type { ReviewCardData } from "./reviewTypes";
+import type { ReviewCardData } from "../../api/types";
 import "./reviewCard.css";
 
 const MAX_COMMENT = 4000;

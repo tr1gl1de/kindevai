@@ -30,12 +30,13 @@ type ReviewerView struct {
 // ReviewCardView is TaskChatView.review (null when no merge waits for the Owner). Merge is the pending integrate_dev
 // approval (POST /api/approvals/{approvalId}/approve with the planRevision and planHash), Rework is
 // POST /api/tasks/{id}/review/rework with the same two and a required comment; canDecide is false for everyone but the
-// Owner. sensitivePaths and outsidePlan are absent until the merge risk gate reports them.
+// Owner. sensitivePaths and outsidePlan are present when the changes have any.
 type ReviewCardView struct {
 	ApprovalID     string           `json:"approvalId"`
 	PlanRevision   int              `json:"planRevision"`
 	PlanHash       string           `json:"planHash"`
 	Risk           string           `json:"risk"`
+	Fingerprint    string           `json:"fingerprint"` // send as `reviewed` with the approve
 	CanDecide      bool             `json:"canDecide"`
 	CI             string           `json:"ci"`
 	Pulls          []ReviewPullView `json:"pulls"`
@@ -51,7 +52,8 @@ func reviewCardView(c *app.ReviewCard, owner bool) *ReviewCardView {
 		return nil
 	}
 	v := &ReviewCardView{ApprovalID: c.Approval.ApprovalID, PlanRevision: c.Approval.Revision, PlanHash: c.Approval.PlanHash,
-		Risk: c.Approval.Risk, CanDecide: owner, CI: string(c.CI), Pulls: make([]ReviewPullView, 0, len(c.Pulls)),
+		Risk: c.Approval.Risk, Fingerprint: c.Approval.Fingerprint, CanDecide: owner,
+		SensitivePaths: c.Approval.Sensitive, OutsidePlan: c.Approval.Outside, CI: string(c.CI), Pulls: make([]ReviewPullView, 0, len(c.Pulls)),
 		ReworkRound: c.ReworkRound, ReworkLimit: c.ReworkLimit}
 	for _, p := range c.Pulls {
 		files := p.Files

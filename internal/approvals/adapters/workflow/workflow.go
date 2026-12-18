@@ -159,10 +159,11 @@ func (h Hooks) AuthorizeStart(ctx context.Context, t wf.Task, rev wf.PlanRevisio
 	return wfapp.StartDecision(d), err
 }
 
-// PendingMerge tells the task chat's review card which merge waits for the Owner (KIN-516).
+// PendingMerge tells the task chat's review card which merge waits for the Owner, and what to review it by (KIN-516).
 func (h Hooks) PendingMerge(ctx context.Context, taskID string) (wfapp.PendingMerge, bool, error) {
-	a, ok, err := h.Svc.PendingMerge(ctx, taskID)
-	return wfapp.PendingMerge{ApprovalID: a.ID, Revision: a.Revision, PlanHash: a.PlanHash, Risk: string(a.Risk)}, ok, err
+	m, ok, err := h.Svc.MergeReview(ctx, taskID)
+	return wfapp.PendingMerge{ApprovalID: m.Approval.ID, Revision: m.Approval.Revision, PlanHash: m.Approval.PlanHash,
+		Risk: string(m.Risk), Fingerprint: m.Fingerprint, Sensitive: m.Sensitive, Outside: m.Outside}, ok, err
 }
 
 // AuthorizeMerge, MayMergeWithoutCI, Merged and AutoActions implement the workflow's IntegrateGate.

@@ -6,10 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { expectAccessible } from "../../test/render";
 import { ReviewCard, type ReviewCardProps } from "./ReviewCard";
-import type { ReviewCardData } from "./reviewTypes";
+import type { ReviewCardData } from "../../api/types";
 
 const card = (over: Partial<ReviewCardData> = {}): ReviewCardData => ({
-  approvalId: "ap1", planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
+  approvalId: "ap1", fingerprint: "fp1", planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
   pulls: [{ repository: "acme/api", branch: "feature/x", base: "dev", number: 7, url: "https://github.com/acme/api/pull/7",
     files: ["src/a.go", "src/b.go"], filesTotal: 2, ci: "passed", merged: false }],
   reviewer: { verdict: "approve", summary: "Looks right.", findings: 2 }, reworkRound: 0, reworkLimit: 3, ...over,

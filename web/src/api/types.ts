@@ -986,6 +986,8 @@ export interface DecisionRequest {
   planRevision: number;
   planHash: string;
   comment: string;
+  /** KIN-516: the changes fingerprint the Owner reviewed; the merge is refused as stale when the changes moved. */
+  reviewed?: string;
 }
 
 export interface RiskRule {
@@ -3301,6 +3303,8 @@ export interface TaskChatWait {
 
 /** GET /api/tasks/{id}/chat. */
 export interface TaskChat {
+  /** KIN-516: the review card while the merge into dev waits for the Owner. */
+  review?: ReviewCardData | null;
   messages: TaskChatMessage[];
   /** The task's QUEUED or RUNNING turn (one at a time). */
   active: TaskChatTurn | null;
@@ -3394,3 +3398,42 @@ export interface TrackerAction {
 export interface TrackerActions {
   actions: TrackerAction[];
 }
+
+// KIN-516: the review card of the task chat.
+/** KIN-516: the review card of the task chat (GET /api/tasks/{id}/chat → `review`); null when no merge waits for the Owner. */
+export interface ReviewPull {
+  repository: string;
+  branch: string;
+  base?: string;
+  number: number;
+  /** http(s) only; opened with rel="noopener". */
+  url?: string;
+  files: string[];
+  filesTotal: number;
+  /** Lines added and removed, when the server knows them (it never asks GitHub for them). */
+  additions?: number;
+  deletions?: number;
+  ci: "passed" | "failed" | "pending";
+  ciDetail?: string;
+  merged: boolean;
+}
+
+export interface ReviewCardData {
+  approvalId: string;
+  /** Fingerprint of the changes the card shows: Merge sends it as `reviewed`; a changed diff is refused as stale. */
+  fingerprint: string;
+  planRevision: number;
+  planHash: string;
+  risk: string;
+  /** Only the Owner merges or sends back. */
+  canDecide: boolean;
+  ci: "passed" | "failed" | "pending";
+  pulls: ReviewPull[];
+  reviewer: { verdict: "approve" | "changes_requested"; summary: string; findings: number } | null;
+  reworkRound: number;
+  reworkLimit: number;
+  /** Sensitive paths of the changes and files outside the plan's scope; present when there are any (KIN-514). */
+  sensitivePaths?: string[];
+  outsidePlan?: string[];
+}
+

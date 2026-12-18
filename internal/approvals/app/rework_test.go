@@ -125,3 +125,44 @@ func TestReviewRework_NeverApprovesOrMerges(t *testing.T) {
 		t.Fatalf("merge grant %+v %v", g, err)
 	}
 }
+
+func TestMergeReview_FingerprintSensitiveAndOutsidePlan(t *testing.T) {
+	t.Parallel()
+	e, _ := verified(t)
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Head: "h1", Files: []string{"db/migrations/001.sql", "README.md"}}}}
+	m, ok, err := e.svc.MergeReview(t.Context(), "t1")
+	if err != nil || !ok || m.Fingerprint == "" {
+		t.Fatalf("%+v %v %v", m, ok, err)
+	}
+	if !slices.Contains(m.Outside, "README.md") || slices.Contains(m.Outside, "db/migrations/001.sql") {
+		t.Fatalf("outside %v", m.Outside)
+	}
+	if !slices.Contains(m.Sensitive, "db/migrations/001.sql") {
+		t.Fatalf("sensitive %v", m.Sensitive)
+	}
+}
+
+// The Merge button sends the fingerprint of the diff the card showed: a diff that moved since is refused as stale,
+// the approval stays pending and a fresh card carries the new fingerprint.
+func TestReviewCard_MergeWithStaleFingerprintIsRefusedAndCardRefreshed(t *testing.T) {
+	t.Parallel()
+	e, a := verified(t)
+	e.wf.changed = map[string][]ChangedFiles{"t1": {{Repository: "api", Head: "h1", Files: []string{"db/migrations/001.sql"}}}}
+	shown, _, err := e.svc.MergeReview(t.Context(), "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.wf.setHead("t1", "h2") // the agent pushed again after the Owner opened the card
+	in := DecideInput{Approve: true, Revision: a.Revision, PlanHash: a.PlanHash, Reviewed: shown.Fingerprint}
+	if _, err := e.svc.Decide(t.Context(), owner, a.ID, in); !errors.Is(err, domain.ErrStaleRevision) {
+		t.Fatalf("stale approve: %v", err)
+	}
+	fresh, ok, err := e.svc.MergeReview(t.Context(), "t1")
+	if err != nil || !ok || fresh.Fingerprint == shown.Fingerprint || fresh.Approval.State != domain.StatePending {
+		t.Fatalf("refreshed card %+v %v %v", fresh, ok, err)
+	}
+	in.Reviewed = fresh.Fingerprint
+	if got, err := e.svc.Decide(t.Context(), owner, a.ID, in); err != nil || got.State != domain.StateApproved {
+		t.Fatalf("approve of the refreshed card: %+v %v", got, err)
+	}
+}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -90,4 +91,67 @@ func cutComment(s string) string {
 		return string(r[:500]) + "…"
 	}
 	return s
+}
+
+// MergeReview is what the review card shows of the pending merge request (KIN-516): the fingerprint of the changes it
+// shows (Merge sends it back, a changed diff is refused as stale), the effective risk of the merge, the sensitive
+// paths the project's policy found and the changed files outside the plan's scope.
+type MergeReview struct {
+	Approval    domain.Approval
+	Fingerprint string
+	Risk        domain.Risk
+	Sensitive   []string
+	Outside     []string
+}
+
+const maxReviewPaths = 50
+
+// MergeReview returns the task's pending merge request with what the Owner reviews it by.
+func (s *Service) MergeReview(ctx context.Context, taskID string) (MergeReview, bool, error) {
+	a, ok, err := s.PendingMerge(ctx, taskID)
+	if err != nil || !ok {
+		return MergeReview{}, false, err
+	}
+	ev, err := s.currentPlan(ctx, taskID)
+	if err != nil {
+		return MergeReview{}, false, err
+	}
+	st, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return MergeReview{}, false, err
+	}
+	out := MergeReview{Approval: a, Fingerprint: st.Fingerprint, Risk: st.Risk}
+	for _, f := range st.Findings {
+		if f.Path != "" {
+			out.Sensitive = append(out.Sensitive, domain.DisplayPath(f.Path))
+		}
+	}
+	changed, err := s.Workflow.ChangedFiles(ctx, taskID, ev.Revision)
+	if err != nil {
+		return MergeReview{}, false, err
+	}
+	for _, c := range changed {
+		var scope []string
+		for _, step := range ev.Plan.Steps {
+			if step.Repository == c.Repository {
+				scope = append(scope, step.Scope...)
+			}
+		}
+		for _, f := range c.Files {
+			if !domain.InScope(scope, f) {
+				out.Outside = append(out.Outside, domain.DisplayPath(f))
+			}
+		}
+	}
+	out.Sensitive, out.Outside = capPaths(out.Sensitive), capPaths(out.Outside)
+	return out, true, nil
+}
+
+func capPaths(ps []string) []string {
+	slices.Sort(ps)
+	ps = slices.Compact(ps)
+	if len(ps) > maxReviewPaths {
+		ps = append(ps[:maxReviewPaths], fmt.Sprintf("(+%d more)", len(ps)-maxReviewPaths))
+	}
+	return ps
 }

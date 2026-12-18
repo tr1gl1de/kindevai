@@ -1,0 +1,64 @@
+// KIN-516: the review card in the task chat — Merge sends the reviewed fingerprint; a moved diff is refused and the card refreshed.
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import type { ReviewCardData, TaskChat as Chat } from "../../api/types";
+import { createQueryClient } from "../../app/queryClient";
+import { createI18n, loadFullCatalogue } from "../../i18n";
+import { json, owner, server } from "../../test/msw";
+import { TaskChat } from "./TaskChat";
+
+const card = (fingerprint: string, over: Partial<ReviewCardData> = {}): ReviewCardData => ({
+  approvalId: "ap1", fingerprint, planRevision: 1, planHash: "h".repeat(64), risk: "L2", canDecide: true, ci: "passed",
+  pulls: [{ repository: "acme/api", branch: "feature/x", base: "dev", number: 7, url: "https://github.com/acme/api/pull/7",
+    files: ["src/a.go"], filesTotal: 1, ci: "passed", merged: false }],
+  reviewer: { verdict: "approve", summary: "ok", findings: 0 }, reworkRound: 0, reworkLimit: 3, ...over,
+});
+const chat = (review: ReviewCardData | null): Chat => ({ review, messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 });
+
+async function show() {
+  server.use(http.get("/api/auth/me", () => json(owner)));
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const i18n = await createI18n({ lng: "en" });
+  await loadFullCatalogue(i18n);
+  render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <TaskChat taskId="t1" canManage />
+        </MemoryRouter>
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("review card in the task chat (KIN-516)", () => {
+  it("shows no card without a waiting merge", async () => {
+    server.use(http.get("/api/tasks/t1/chat", () => json(chat(null))));
+    await show();
+    await screen.findByRole("textbox");
+    expect(screen.queryByText("Pull request ready for your review")).not.toBeInTheDocument();
+  });
+
+  it("sends the fingerprint with Merge; a moved diff is refused as stale and the card is refreshed", async () => {
+    let current = "fp-old";
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.get("/api/tasks/t1/chat", () => json(chat(card(current, current === "fp-old" ? {} : { outsidePlan: ["docs/new.md"] })))),
+      http.post("/api/approvals/ap1/approve", async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        current = "fp-new"; // the agent pushed again after the card was read
+        return HttpResponse.json({ error: "stale_revision", message: "stale" }, { status: 409 });
+      }),
+    );
+    await show();
+    await userEvent.click(await screen.findByRole("button", { name: "Merge into dev" }));
+    expect(bodies[0]).toMatchObject({ planRevision: 1, reviewed: "fp-old" });
+    expect(await screen.findByText(/1 file outside the plan: docs\/new\.md/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  });
+});

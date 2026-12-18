@@ -124,6 +124,9 @@ type TaskDetail struct {
 	// CanWork: p may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384): the managers,
 	// and the member who created it. WhyNot says what is in the way of a member.
 	CanWork bool
+	// CanStop (KIN-551): p may pause and resume the task: the managers, and the member who created it, also after the
+	// Owner stopped members' starts (as mayStop decides).
+	CanStop bool
 	WhyNot  WorkRefusal
 	// StartedBy is the login of whoever started the agent last, or created the task before any start.
 	StartedBy string
@@ -159,12 +162,19 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	if !ok {
 		return TaskDetail{}, domain.ErrNotFound
 	}
+	if t.Paused, err = s.Repo.TaskPaused(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
+	if t.Pinned, err = s.Repo.TaskPinned(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
 	d := TaskDetail{Task: t, CanManage: p.Owner || role == RoleOwner || role == RoleProjectAdmin,
 		CanMergeWithoutCI: p.Owner}
 	if d.WhyNot, err = s.workRefusal(ctx, p, role, t); err != nil {
 		return TaskDetail{}, err
 	}
 	d.CanWork = d.WhyNot == ""
+	d.CanStop = d.CanManage || (t.CreatedBy != "" && t.CreatedBy == p.UserID)
 	if t.PlanRevision > 0 {
 		rev, err := s.Repo.Revision(ctx, t.ID, t.PlanRevision)
 		if err != nil {

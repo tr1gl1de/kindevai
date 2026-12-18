@@ -68,3 +68,6 @@ func (h *Handler) attemptTools(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, toolCallsView(c)) // Cache-Control: no-store
 }
+
+// ToolCallsOf is the JSON view of calls for another context's live endpoint (KIN-539); nil when there are none.
+func ToolCallsOf(c *domain.ToolCalls) *ToolCallsView { return toolCallsPtr(c) }

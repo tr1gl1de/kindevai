@@ -285,7 +285,15 @@ func (s *Service) Schedule(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
-	for _, r := range startEntries(ready) {
+	paused, err := s.Repo.PausedTasks(ctx) // KIN-533: paused tasks keep their place and get nothing
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	startable, err := s.startableNow(ctx, startEntries(ready), paused)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, r := range startable {
 		if _, err := s.StartExecution(ctx, r.ID); err != nil && !errors.Is(err, domain.ErrInvalidTransition) &&
 			!errors.Is(err, domain.ErrConflict) && !errors.Is(err, ErrStartHeld) {
 			errs = append(errs, fmt.Errorf("starting task %s: %w", r.ID, err))
@@ -358,6 +366,9 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			t.BlockedFrom == domain.TaskRunning
 		if t.State != domain.TaskRunning && !blockedForRunner {
 			return nil // blocked for something else, or finishing: not the scheduler's business
+		}
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil || paused {
+			return err // KIN-533: an attempt already running finishes its step; no new step is claimed meanwhile
 		}
 		rev, err := s.Repo.Revision(ctx, e.TaskID, e.PlanRevision)
 		if err != nil {
@@ -460,6 +471,7 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 			if err := s.decisionsCarried(ctx, st, &a, answers, c.ID, l.Fence); err != nil { // KIN-480
 				return err
 			}
+			resumeInterrupted(st, &a, c.ID) // KIN-532
 			if a.Role == domain.StepRolePublisher {
 				if a.ForbiddenFiles, err = s.attachmentDigests(ctx, t); err != nil {
 					return err
@@ -479,6 +491,18 @@ func (s *Service) scheduleExecution(ctx context.Context, id string) error {
 		}
 		return s.blockIfStuck(ctx, &e, &t, why)
 	})
+}
+
+// resumeInterrupted gives the first claim after an interrupt (KIN-532), on the runner that holds the interrupted attempt's
+// session and branch and with the same CLI, the session to resume; the person's message is a note in the prompt
+// (stepAssignment). A reviewer or publisher resumes nothing, and an answer to a decision request comes first.
+func resumeInterrupted(st *domain.Step, a *Assignment, runnerID string) {
+	if a.Resume != "" || a.Role == domain.StepRoleReviewer || a.Role == domain.StepRolePublisher {
+		return
+	}
+	if session, holder, agent, ok := st.InterruptedSession(); ok && holder == runnerID && agent == a.Agent {
+		a.Resume = session
+	}
 }
 
 // runnerLoad returns the candidates with their recent failures (KIN-76) and the steps each runner holds (KIN-65).

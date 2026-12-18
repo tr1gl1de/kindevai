@@ -291,6 +291,11 @@ export const shots: Shot[] = [
   {
     key: "repository-list",
     screen: { path: (ids) => `/projects/${ids.project}/repositories` },
+    // KIN-542: the project's chat stands in the right panel and narrows the centre to the card layout; the table needs the room.
+    act: async (page, t) => {
+      const toggle = page.getByRole("button", { name: t("workbench.toggleRight") });
+      if ((await toggle.getAttribute("aria-pressed")) === "true") await toggle.click();
+    },
     crop: (page, t) => page.getByRole("region", { name: t("integrations.repositories"), exact: true }).getByRole("table"),
     marks: [labelled("repositories.edit"), at("ui.details", (s) => s.locator(".details-toggle").first())],
   },
@@ -416,7 +421,7 @@ export const shots: Shot[] = [
     act: async (page, t) => {
       await page.goto("/tasks?state=all");
       await page.getByRole("link", { name: "Save cards for returning customers" }).first().click();
-      await page.getByRole("heading", { name: t("taskPage.activity") }).waitFor();
+      await page.getByRole("heading", { name: t("tasks.doneTitle") }).waitFor(); // KIN-396: the task without code
     },
     crop: main,
     height: 900,

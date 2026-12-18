@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { forgetDrafts } from "../features/request/forget";
 import "./dialog";
 import "./resizeObserver";
@@ -13,6 +13,12 @@ import { dropNotifications, trackNotifications } from "./notifications";
 configure({ asyncUtilTimeout: 5_000 });
 
 trackNotifications();
+
+// KIN-396: the hybrid shell is the default; the suites written for the classic frame keep testing it (?shell=classic),
+// and the workbench's own suites choose the hybrid (features/workbench).
+beforeEach(() => {
+  if (typeof localStorage !== "undefined") localStorage.setItem("kindevai.shell", "classic"); // node-environment files have none
+});
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {

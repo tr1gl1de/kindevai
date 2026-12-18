@@ -3,7 +3,23 @@
    The floating skeleton: the rail, the side panels and the centre are rounded panels lying on the page with a gap
    between them, never divider lines; the top bar and the status line sit on the page itself. Its one main action is
    a dark pill (the ink pair), unless the Telegram Mini App sets its own button colour. */
+/* The window has nothing to scroll in this view: no rubber band on the page, and a pane scrolled to its end keeps the
+   wheel to itself instead of handing it on to the window. */
+html:has(.workbench),
+html:has(.workbench) body {
+  overscroll-behavior: none;
+}
+.wb-rail,
+.wb-panel-body,
+.wb-main {
+  overscroll-behavior: contain;
+}
+/* Relative and hidden: an absolute part (a visually hidden label or live region) stays inside its pane and scrolls with it,
+   instead of standing at its place in the page and stretching the window below the frame (the empty area under it). The
+   body's safe-area padding is taken off, as in the classic frame. */
 .workbench {
+  position: relative;
+  overflow: hidden;
   --primary: var(--tg-theme-button-color, var(--ink-fill));
   --primary-text: var(--tg-theme-button-text-color, var(--ink-fill-text));
   --primary-hover: var(--tg-theme-button-color, var(--ink-fill-hover));
@@ -13,7 +29,7 @@
   grid-template-areas: "top top top top" "rail left centre right" "status status status status";
   gap: var(--frame-gap);
   box-sizing: border-box;
-  height: 100dvh;
+  height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   padding: 0 var(--frame-gap) var(--frame-gap);
   background: var(--bg);
 }
@@ -48,6 +64,7 @@
 
 .wb-rail {
   grid-area: rail;
+  position: relative;
   overflow-y: auto;
 }
 .wb-rail ul {
@@ -109,6 +126,7 @@
   grid-area: right;
 }
 .wb-panel-body {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow-y: auto;
@@ -146,6 +164,7 @@
   min-height: 0;
 }
 .wb-main {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

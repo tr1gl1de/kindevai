@@ -13,6 +13,7 @@ import (
 
 // memRepo is an in-memory Repository with the same optimistic-concurrency contract as the SQLite one.
 type memRepo struct {
+	paused    map[string]bool // paused tasks (KIN-533)
 	released  map[string]bool // tasks that let go of their YouTrack issue
 	mu        sync.Mutex
 	tasks     map[string]domain.Task
@@ -22,6 +23,7 @@ type memRepo struct {
 	since     time.Time      // RecentFailures' last argument
 	// priorities are the cards' priorities by task id (ExecutionQueue, ReadyQueue).
 	priorities map[string]trackerdomain.Priority
+	order      map[string]memOrder // KIN-538
 }
 
 func newMemRepo() *memRepo {
@@ -42,7 +44,7 @@ func (r *memRepo) ExecutionQueue(ctx context.Context) ([]StartEntry, error) {
 	var out []StartEntry
 	for _, id := range ids {
 		e := r.execs[id]
-		out = append(out, StartEntry{ID: id, Priority: r.priorities[e.TaskID], Since: e.CreatedAt})
+		out = append(out, r.ordered(e.TaskID, StartEntry{ID: id, Priority: r.priorities[e.TaskID], Since: e.CreatedAt}))
 	}
 	return out, err
 }
@@ -53,9 +55,40 @@ func (r *memRepo) ReadyQueue(ctx context.Context) ([]StartEntry, error) {
 	defer r.mu.Unlock()
 	var out []StartEntry
 	for _, id := range ids {
-		out = append(out, StartEntry{ID: id, Priority: r.priorities[id], Since: r.tasks[id].CreatedAt})
+		out = append(out, r.ordered(id, StartEntry{ID: id, Priority: r.priorities[id], Since: r.tasks[id].CreatedAt}))
 	}
 	return out, err
+}
+
+func (r *memRepo) SetTaskPaused(_ context.Context, id string, paused bool, _ string, _ time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.paused == nil {
+		r.paused = map[string]bool{}
+	}
+	if r.paused[id] == paused {
+		return false, nil
+	}
+	r.paused[id] = paused
+	return true, nil
+}
+
+func (r *memRepo) TaskPaused(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.paused[id], nil
+}
+
+func (r *memRepo) PausedTasks(_ context.Context) (map[string]bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]bool{}
+	for id, p := range r.paused {
+		if p {
+			out[id] = true
+		}
+	}
+	return out, nil
 }
 
 func revKey(taskID string, n int) string { return fmt.Sprintf("%s/%d", taskID, n) }
@@ -648,5 +681,54 @@ func (r *memRepo) ForgetRequestKey(_ context.Context, taskID string) error {
 	t := r.tasks[taskID]
 	t.RequestKey = ""
 	r.tasks[taskID] = t
+	return nil
+}
+
+// ordered applies the task's pin and raise to a queue entry (r.mu held).
+func (r *memRepo) ordered(taskID string, e StartEntry) StartEntry {
+	if o, ok := r.order[taskID]; ok {
+		e.Pinned = o.pinned
+		if !o.raised.IsZero() {
+			e.Since = o.raised
+		}
+	}
+	return e
+}
+
+type memOrder struct{ pinned, raised time.Time }
+
+func (r *memRepo) SetTaskPin(_ context.Context, id string, pinned bool, at time.Time) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.order == nil {
+		r.order = map[string]memOrder{}
+	}
+	o := r.order[id]
+	if pinned != o.pinned.IsZero() {
+		return false, nil
+	}
+	o.pinned = time.Time{}
+	if pinned {
+		o.pinned = at
+	}
+	r.order[id] = o
+	return true, nil
+}
+
+func (r *memRepo) TaskPinned(_ context.Context, id string) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.order[id].pinned.IsZero(), nil
+}
+
+func (r *memRepo) SetTaskRaise(_ context.Context, id string, since time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.order == nil {
+		r.order = map[string]memOrder{}
+	}
+	o := r.order[id]
+	o.raised = since
+	r.order[id] = o
 	return nil
 }

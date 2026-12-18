@@ -117,6 +117,9 @@ const (
 	WaitForDecision          QueueWait = "decision"               // the owner's answer to the agent's question (KIN-480)
 	WaitPlanningContext      QueueWait = "planning_context"       // the planner's issue context is being fetched
 	WaitPaused               QueueWait = "paused"                 // maintenance mode: nothing starts
+	WaitTaskOverlap          QueueWait = "task_overlap"           // a READY task touches what an earlier or running task touches (KIN-536)
+	WaitMigrationLane        QueueWait = "migration_lane"         // another task adds migrations: one at a time
+	WaitTaskSlots            QueueWait = "task_slots"             // every runner slot of the project is taken
 )
 
 // Queue item kinds and statuses.
@@ -151,6 +154,7 @@ type QueueItem struct {
 	ProjectID string
 	Issue     domain.IssueRef        // the task's card or YouTrack issue (zero: a manual task)
 	Priority  trackerdomain.Priority // the card's; "" without a card (queued as normal)
+	Pinned    bool                   // a person pinned the task to the head of the start order (KIN-538)
 	StepKey   string
 	StepTitle string
 	Phase     string // domain.QueuePhase*
@@ -343,7 +347,7 @@ func (r *replay) routeCache(projectID string) map[[2]string]AgentRoute {
 
 func (r *replay) run(ctx context.Context, st QueueState) error {
 	for _, p := range inStartOrder(st.Planning, func(p QueuedPlanning) StartEntry {
-		return StartEntry{ID: p.Run.ID, Priority: p.Priority, Since: p.Run.CreatedAt}
+		return orderOf(p.Task, StartEntry{ID: p.Run.ID, Priority: p.Priority, Since: p.Run.CreatedAt})
 	}) {
 		if err := r.planning(ctx, p); err != nil {
 			return err
@@ -353,15 +357,21 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 	type work struct {
 		QueuedExecution
 		kind string
+		hold *startHold // a READY task the scheduler leaves for later (KIN-536): queued, claims nothing
 	}
 	var works []work
 	for _, x := range st.Executions {
 		x.Execution = x.Execution.Clone()
-		works = append(works, work{x, QueueItemStep})
+		works = append(works, work{QueuedExecution: x, kind: QueueItemStep})
 	}
-	for _, x := range inStartOrder(st.Ready, func(x QueuedTask) StartEntry {
-		return StartEntry{ID: x.Task.ID, Priority: x.Priority, Since: x.Task.CreatedAt}
-	}) {
+	readyInOrder := inStartOrder(st.Ready, func(x QueuedTask) StartEntry {
+		return orderOf(x.Task, StartEntry{ID: x.Task.ID, Priority: x.Priority, Since: x.Task.CreatedAt})
+	})
+	holds, err := r.startHolds(ctx, readyInOrder, st.Executions) // KIN-536: the READY tasks the scheduler leaves for later
+	if err != nil {
+		return err
+	}
+	for _, x := range readyInOrder {
 		n := 0
 		e := domain.NewExecution("ready/"+x.Task.ID, x.Revision, func() string {
 			n++
@@ -369,11 +379,23 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 		}, r.now)
 		t := x.Task
 		t.State = domain.TaskRunning // StartExecution's transition
-		works = append(works, work{QueuedExecution{Execution: e, Task: t, Revision: x.Revision, Priority: x.Priority}, QueueItemTask})
+		w := work{QueuedExecution: QueuedExecution{Execution: e, Task: t, Revision: x.Revision, Priority: x.Priority}, kind: QueueItemTask}
+		if h, wait := holds[x.Task.ID]; wait {
+			w.hold = &h
+			w.Task = x.Task // not simulated as started
+		}
+		works = append(works, w)
 	}
 	for _, w := range inStartOrder(works, func(w work) StartEntry {
-		return StartEntry{ID: w.Execution.ID, Priority: w.Priority, Since: w.Execution.CreatedAt}
+		return orderOf(w.Task, StartEntry{ID: w.Execution.ID, Priority: w.Priority, Since: w.Execution.CreatedAt})
 	}) {
+		if w.hold != nil {
+			t := w.Task
+			r.queue(QueueItem{ID: t.ID, Kind: QueueItemTask, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
+				Issue: t.Issue(), Priority: w.Priority, Status: QueueWaiting, Wait: w.hold.Wait, WaitDetail: w.hold.Detail,
+				Since: t.CreatedAt})
+			continue
+		}
 		if err := r.execution(ctx, w.QueuedExecution, w.kind); err != nil {
 			return err
 		}
@@ -381,7 +403,7 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 	for _, x := range st.Held {
 		t := x.Task
 		it := QueueItem{ID: t.ID, Kind: QueueItemHeld, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
-			Issue: t.Issue(), Priority: x.Priority, Status: QueueWaiting, Wait: WaitForApproval, WaitDetail: t.Reason.Detail, Since: t.UpdatedAt}
+			Issue: t.Issue(), Priority: x.Priority, Pinned: t.Pinned, Status: QueueWaiting, Wait: WaitForApproval, WaitDetail: t.Reason.Detail, Since: t.UpdatedAt}
 		if !t.BlockedAt.IsZero() {
 			it.Since = t.BlockedAt
 		}
@@ -391,6 +413,46 @@ func (r *replay) run(ctx context.Context, st QueueState) error {
 		r.queued = append(r.queued, it)
 	}
 	return nil
+}
+
+// startHolds replays the scheduler's choice of READY tasks to start (waves.go): the ones it leaves, with why.
+func (r *replay) startHolds(ctx context.Context, ready []QueuedTask, running []QueuedExecution) (map[string]startHold, error) {
+	if r.s.StartAllReady {
+		return nil, nil
+	}
+	var items []startItem
+	for i, x := range ready {
+		if x.Task.Paused {
+			continue
+		}
+		rev := x.Revision
+		items = append(items, startItem{Task: x.Task, Wave: r.s.waveTask(ctx, x.Task, &rev, rankBase+i, i)})
+	}
+	if len(items) == 0 {
+		return nil, nil
+	}
+	inFlight := map[string][]startItem{}
+	for i, x := range running {
+		rev := x.Revision
+		inFlight[x.Task.ProjectID] = append(inFlight[x.Task.ProjectID], startItem{Task: x.Task,
+			Wave:             r.s.waveTask(ctx, x.Task, &rev, rankBase+len(ready)+i, 0),
+			BlockedForRunner: x.Task.State == domain.TaskBlocked && routedWait(x.Task.BlockReason)})
+	}
+	free := map[string]int{}
+	for _, it := range items {
+		p := it.Task.ProjectID
+		if _, ok := free[p]; ok {
+			continue
+		}
+		cands, err := r.candidates(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		free[p] = freeSlots(cands, r.held, r.s.slotCeiling(),
+			slices.ContainsFunc(inFlight[p], func(x startItem) bool { return x.BlockedForRunner }))
+	}
+	_, holds := decideStarts(items, inFlight, free)
+	return holds, nil
 }
 
 // planning replays schedulePlanningRun's routing (planner runs take no step slot).
@@ -417,7 +479,7 @@ func (r *replay) planning(ctx context.Context, p QueuedPlanning) error {
 		}
 	}
 	it := QueueItem{ID: run.ID, Kind: QueueItemPlanning, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
-		Issue: t.Issue(), Priority: p.Priority, Phase: domain.QueuePhasePlan, Agent: run.Agent, Since: run.CreatedAt}
+		Issue: t.Issue(), Priority: p.Priority, Pinned: t.Pinned, Phase: domain.QueuePhasePlan, Agent: run.Agent, Since: run.CreatedAt}
 	if run.State == domain.PlanningRunning {
 		it.Status, it.RunnerID, it.StartedAt = QueueRunning, run.RunnerID, &run.UpdatedAt
 		it.Elapsed = max(0, r.now.Sub(run.UpdatedAt))
@@ -533,7 +595,7 @@ func (r *replay) execution(ctx context.Context, x QueuedExecution, kind string) 
 			since = t.UpdatedAt
 		}
 		return QueueItem{ID: id, Kind: kind, TaskID: t.ID, TaskTitle: t.Title, ProjectID: t.ProjectID,
-			Issue: t.Issue(), Priority: x.Priority, StepKey: st.Key,
+			Issue: t.Issue(), Priority: x.Priority, Pinned: t.Pinned, StepKey: st.Key,
 			StepTitle: st.Title, Phase: st.QueuePhase(), Agent: st.Agent, PinnedRunner: st.PinnedRunner, Since: since}
 	}
 	for i := range e.Steps {
@@ -857,4 +919,13 @@ func (r *replay) view(sees func(projectID string) bool, paused, owner bool) Agen
 	}
 	slices.SortFunc(out.Agents, func(a, b AgentQueue) int { return strings.Compare(a.Agent, b.Agent) })
 	return out
+}
+
+// orderOf applies the task's pin and raise (KIN-538) to a start entry, as the repository's queue reads do.
+func orderOf(t domain.Task, e StartEntry) StartEntry {
+	e.Pinned = t.PinnedAt
+	if !t.RaisedSince.IsZero() {
+		e.Since = t.RaisedSince
+	}
+	return e
 }

@@ -128,18 +128,46 @@ for (const s of screens) {
         for (const bar of document.querySelectorAll<HTMLElement>(".gh-bulkbar, .gh-policy .form-footer.sticky")) bar.style.setProperty("position", "static");
         window.scrollTo(0, 0);
       });
+      // KIN-549: before the frame is freed, look at it as it is. The last thing in the pane ends within a padding of the
+      // pane's scrollable end: no blank tail, no empty dvh-sized box left under the content (the KIN-505 failure).
+      const tail = await page.evaluate(() => {
+        const main = document.getElementById("main");
+        if (!main) return 0;
+        const end = main.getBoundingClientRect().top - main.scrollTop + main.scrollHeight;
+        let last = 0;
+        for (const el of main.querySelectorAll<HTMLElement>("*")) {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && getComputedStyle(el).position !== "fixed") last = Math.max(last, r.bottom);
+        }
+        const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+        return Math.round(end - pad - last);
+      });
+      expect.soft(tail, "blank tail under the page's last content in its pane (px)").toBeLessThanOrEqual(48);
       // KIN-505: from 1024 px the page scrolls inside the one-screen frame, not the window. For the full-page picture the
       // frame lets the page flow, as it does on paper: every dvh-based height stays as on screen, and the picture shows the
       // whole page. Checked, so a pane that still scrolls cannot crop the picture unnoticed.
+      // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
+      // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
       // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
       const cropped = await page.evaluate(() => {
-        const shell = document.querySelector<HTMLElement>(".shell");
         const main = document.getElementById("main");
-        shell?.style.setProperty("height", "auto", "important");
-        shell?.style.setProperty("overflow", "visible", "important");
+        for (const frame of document.querySelectorAll<HTMLElement>(".shell, .workbench")) {
+          frame.style.setProperty("height", "auto", "important");
+          frame.style.setProperty("overflow", "visible", "important");
+        }
+        for (const pane of document.querySelectorAll<HTMLElement>(".wb-rail, .wb-left, .wb-right")) pane.style.setProperty("contain", "size", "important");
         main?.style.setProperty("overflow-y", "visible", "important");
         return main ? main.scrollHeight - main.clientHeight : 0;
       });
+      // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
+      const stretch = await page.evaluate(() => {
+        const main = document.getElementById("main");
+        const centre = document.querySelector<HTMLElement>(".wb-centre");
+        if (!main || !centre) return 0;
+        const others = [...centre.children].filter((c) => c !== main).reduce((h, c) => h + c.getBoundingClientRect().height, 0);
+        return Math.round(centre.getBoundingClientRect().height - others - main.getBoundingClientRect().height);
+      });
+      expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.

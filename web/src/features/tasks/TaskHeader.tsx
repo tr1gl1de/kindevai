@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -19,12 +19,14 @@ import { blockerDetail, destination, detailIsAnswer } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
 import {
-  tasksPath, useCancelTask, useMergeWithoutCI, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
+  tasksPath, useCancelTask, useMergeWithoutCI, usePauseTask, useResumeTask, useMockRun, usePlanTask, useResumeCI, useRetryMerge, useRetryTask,
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
-import { canWork, decidable, taskActions, type TaskActionId } from "./taskActivity";
+import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
+// KIN-551: opened on demand only, so it stays out of the first load (the bundle budget).
+const InterruptDialog = lazy(() => import("./InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
@@ -61,6 +63,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
       <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
         <TaskStateBadge state={task.state} />
+        {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
       </div>
       {decision ? (
         decision
@@ -75,7 +78,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain} />)}
         </div>
         {!canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>}
-        {canWork(d) && (
+        {(canWork(d) || canStop(d)) && (
           <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
         )}
       </div>
@@ -114,7 +117,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
           <AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} />
         </li>
       </ul>
-      {decision && canWork(d) && (
+      {decision && (canWork(d) || canStop(d)) && (
         <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner} />
       )}
     </header>
@@ -229,6 +232,10 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   const retryMerge = useRetryMerge(task.id);
   const mergeWithoutCI = useMergeWithoutCI(task.id);
   const cancel = useCancelTask(task.id);
+  const pause = usePauseTask(task.id);
+  const unpause = useResumeTask(task.id);
+  const controls = taskControls(d);
+  const [interrupting, setInterrupting] = useState(false);
   const mock = useMockRun(task.id);
   const showDemo = useMockControls() && task.state === "CREATED";
   const [confirming, setConfirming] = useState<TaskActionId | "demo">();
@@ -281,7 +288,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
   const repositories = useRepositoryChoices(primary === "planAI" ? task.projectId : "").data;
   const noRepository = primary === "planAI" && repositories?.length === 0;
   const inMenu = more.filter((a) => a !== "cancel");
-  if (!primary && more.length === 0 && !showDemo) return null;
+  if (!primary && more.length === 0 && !showDemo && !controls.interrupt && !controls.pause && !controls.resume) return null;
 
   return (
     <div className="task-actions-bar">
@@ -314,6 +321,27 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
             {label("cancel")}
           </Button>
         )}
+        {controls.interrupt && (
+          <Button variant="secondary" onClick={() => { setError(undefined); setInterrupting(true); }}>
+            {t("tasks.interrupt")}
+          </Button>
+        )}
+        {controls.pause && (
+          <Button variant="secondary" loading={pause.isPending} onClick={() => {
+            setError(undefined);
+            pause.mutate(undefined, done(t("tasks.pauseDone")));
+          }}>
+            {t("tasks.pause")}
+          </Button>
+        )}
+        {controls.resume && (
+          <Button variant="primary" loading={unpause.isPending} onClick={() => {
+            setError(undefined);
+            unpause.mutate(undefined, done(t("tasks.resumeDone")));
+          }}>
+            {t("tasks.resumeTask")}
+          </Button>
+        )}
         {inMenu.length > 0 && (
           <Menu
             label={t("taskPage.more")}
@@ -325,6 +353,11 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
         <p className="muted small task-action-hint">{t(isOwner ? "tasks.noRepository" : "tasks.noRepositoryAsk")}</p>
       ) : (
         primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
+      )}
+      {interrupting && (
+        <Suspense fallback={null}>
+          <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />
+        </Suspense>
       )}
       {confirming === "demo" && (
         <ConfirmDialog

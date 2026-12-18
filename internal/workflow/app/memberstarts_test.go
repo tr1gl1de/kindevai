@@ -94,7 +94,7 @@ func TestAMemberStopsTheirTaskAfterTheRightIsGone(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 	d, err := e.svc.TaskDetail(t.Context(), ivan, task.ID)
-	if err != nil || d.CanWork || d.WhyNot != RefusedStartsOff || d.StartedBy != "ivan" {
+	if err != nil || d.CanWork || !d.CanStop || d.WhyNot != RefusedStartsOff || d.StartedBy != "ivan" {
 		t.Fatalf("detail %+v %v", d, err)
 	}
 	if _, err := e.svc.CancelTaskAs(t.Context(), ivan, task.ID, "stop"); err != nil {
@@ -125,7 +125,7 @@ func TestEveryStartNamesThePerson(t *testing.T) {
 		t.Fatalf("told %v, want %v", st.started, want)
 	}
 	d, err := e.svc.TaskDetail(t.Context(), olga, task.ID)
-	if err != nil || d.StartedBy != "ivan" || d.CanWork || d.WhyNot != RefusedNotYours || d.CanManage {
+	if err != nil || d.StartedBy != "ivan" || d.CanWork || d.CanStop || d.WhyNot != RefusedNotYours || d.CanManage {
 		t.Fatalf("another member sees %+v %v", d, err)
 	}
 }

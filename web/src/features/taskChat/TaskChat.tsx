@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
@@ -28,12 +28,13 @@ import "./taskChat.css";
  * failed one can be sent again, a waiting or running one stopped, the last question edited and sent anew. Attachments
  * are off. Every text of the agent is untrusted: ui/Markdown keeps it safe.
  */
-export function TaskChat({ taskId, canManage }: { taskId: string; canManage: boolean }) {
+export function TaskChat({ taskId, canManage, screen = false }: { taskId: string; canManage: boolean; screen?: boolean }) {
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
+  const root = useFillView<HTMLElement>(screen);
   return (
-    <section className="task-chat" aria-label={t("taskChat.title")}>
+    <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
         <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} />
       ) : q.isError ? (
@@ -43,6 +44,24 @@ export function TaskChat({ taskId, canManage }: { taskId: string; canManage: boo
       )}
     </section>
   );
+}
+
+/**
+ * KIN-428: as a screen the chat takes what is left of the view below its own top edge (its block-size, measured, not
+ * guessed): header, back link and title above it are whatever they are in this shell and language. Measured again when the
+ * window or Telegram's viewport changes; the keyboard's room is taken by the composer's own inset (ui/Composer).
+ */
+function useFillView<T extends HTMLElement>(on: boolean) {
+  const el = useRef<T>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!on || !node) return;
+    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(node.getBoundingClientRect().top))}px - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [on]);
+  return el;
 }
 
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {

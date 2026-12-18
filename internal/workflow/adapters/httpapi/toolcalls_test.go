@@ -33,9 +33,9 @@ func TestToolCallsAPI(t *testing.T) {
 	svc.Access = access{"member": {"p1": "member"}, "guest": {"p1": ""}, "outsider": {"p2": app.RoleOwner}}
 	at := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
 	svc.Tools = stepTools{
-		{ID: "a", Tool: "Bash", Input: `{"command":"<b>ls</b>"}`, At: at},
-		{Result: true, ID: "a", Output: "<script>x</script>", Failed: true, At: at.Add(1500 * time.Millisecond)},
-		{ID: "b", Tool: "Read", Input: `{"file_path":"a.go"}`, At: at.Add(2 * time.Second)},
+		{Seq: 1, ID: "a", Tool: "Bash", Input: `{"command":"<b>ls</b>"}`, At: at},
+		{Seq: 2, Result: true, ID: "a", Output: "<script>x</script>", Failed: true, At: at.Add(1500 * time.Millisecond)},
+		{Seq: 3, ID: "b", Tool: "Read", Input: `{"file_path":"a.go"}`, At: at.Add(2 * time.Second)},
 	}
 	ctx := t.Context()
 	task, err := svc.CreateTask(ctx, "p1", "Chat", "", "member")

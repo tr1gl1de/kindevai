@@ -79,6 +79,33 @@ git fetch --quiet origin "$base" 2>/dev/null || true
 start=$(git rev-parse --verify --quiet "origin/$base" || git rev-parse --verify --quiet "$base") \
   || { echo "base branch '$base' not found (create dev first, or BASE=main for bootstrap)" >&2; exit 1; }
 
+# `git worktree add` and `git config` write shared metadata (.git/config, .git/worktrees); concurrent invocations race
+# on those files. Serialise creation per repository with an exclusive kernel lock on a file in the common git dir, the
+# same mechanism as task-time.sh: released by the kernel when the holder exits or is killed, so nothing stale is left
+# behind. flock(1) where it exists (Linux), else python3's fcntl.flock (macOS has no flock(1)) by re-executing this
+# script under the lock. TASK_WORKTREE_NO_FLOCK forces the python path (tests); TASK_WORKTREE_NO_LOCK disables locking
+# (tests: negative control); TASK_WORKTREE_IN_LOCK=<cmd> runs inside the critical section (tests: overlap detector).
+lock="$(cd "$(git rev-parse --git-common-dir)" && pwd)/task-worktree.lock"
+if [ -z "${TASK_WORKTREE_NO_LOCK:-}" ]; then
+  if [ -z "${TASK_WORKTREE_NO_FLOCK:-}" ] && command -v flock >/dev/null 2>&1; then
+    exec 9>>"$lock"
+    flock -w 300 9 || {
+      echo "could not lock $lock within 300s (held by pid $(cat "$lock" 2>/dev/null || echo unknown))." >&2
+      echo "It is a kernel lock released when its holder exits; stop that task-worktree.sh run to free it." >&2
+      exit 1
+    }
+  elif [ -z "${TASK_WORKTREE_LOCKED:-}" ]; then
+    TASK_WORKTREE_LOCKED=1 exec python3 -c '
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.set_inheritable(fd, True)
+os.execv(sys.argv[2], sys.argv[2:])' "$lock" "$0" "$@"
+  fi
+  echo $$ >"$lock" # informational only (names the holder in a timeout message); the kernel lock is the truth
+fi
+[ -z "${TASK_WORKTREE_IN_LOCK:-}" ] || eval "$TASK_WORKTREE_IN_LOCK"
+
 if [ -d "$dir" ]; then
   echo "exists: $dir"
 else

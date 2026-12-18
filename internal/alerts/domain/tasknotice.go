@@ -83,7 +83,7 @@ func (t NotificationType) Task() bool {
 // TaskEvent is one event of a task: only numbers and short codes, never free text from the CLI.
 type TaskEvent struct {
 	Kind        TaskEventKind `json:"kind"`
-	PullRequest int           `json:"pullRequest,omitempty"` // pr_opened
+	PullRequest int           `json:"pullRequest,omitempty"` // pr_opened, merged (KIN-541)
 	Base        string        `json:"base,omitempty"`        // release_pr: main or master
 	Revision    int           `json:"revision,omitempty"`    // awaiting_approval
 	Reason      string        `json:"reason,omitempty"`      // blocked: the reason category (runner, network, …)
@@ -271,6 +271,10 @@ func eventLine(l Language, e TaskEvent) string {
 		return pick(fmt.Sprintf("Pull request #%d opened into dev.", e.PullRequest),
 			fmt.Sprintf("Открыт pull request #%d в dev.", e.PullRequest))
 	case TaskEventMerged:
+		if e.PullRequest > 0 { // KIN-541
+			return pick(fmt.Sprintf("Merged into dev (pull request #%d): the task is done.", e.PullRequest),
+				fmt.Sprintf("Смержено в dev (pull request #%d): задача выполнена.", e.PullRequest)) + autoLine(l, e.Auto)
+		}
 		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
 	case TaskEventReleasePR:
 		base := "main"

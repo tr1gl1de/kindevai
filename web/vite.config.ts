@@ -36,7 +36,8 @@ export default defineConfig({
     // KIN-551: +26 B (measured 490296 B): the task header's pause/resume/interrupt wiring; the interrupt dialog is a lazy chunk.
     // KIN-428: +391 B for the task chat screen's route, its lazy chunk's preload map and the Back button's chat case.
     // KIN-539: +1 B over (measured 490751 B): the audit labels of the held-action kinds (core catalogue) and the run stream hook in the shell.
-    bundleBudget({ limit: 490_800, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-544: +470 B: the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
+    bundleBudget({ limit: 491_270, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

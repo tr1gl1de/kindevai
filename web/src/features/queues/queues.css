@@ -46,3 +46,60 @@
 .queue-item-title {
   font-weight: 600;
 }
+
+/* KIN-544: running work side by side, row actions and a runner's slots. Small buttons keep their 44px touch targets (buttons.css). */
+.queue-items.queue-side {
+  display: grid;
+  gap: 0 var(--space-16);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+}
+.queue-actions {
+  margin-top: var(--space-4);
+}
+.queue-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-inline: calc(var(--space-8) * -1);
+}
+.queue-actions .field-error {
+  margin: var(--space-4) 0 0;
+}
+.runner-slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8) var(--space-12);
+  margin: var(--space-8) 0;
+}
+.slot-pips {
+  display: inline-flex;
+  gap: var(--space-4);
+}
+.slot-pip {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-full);
+}
+.slot-pip-busy {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+.slots-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-8);
+  margin-inline-start: auto;
+}
+.slots-value {
+  min-width: 2ch;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slot-pip {
+    transition: background-color var(--motion-fast) var(--ease-enter);
+  }
+}

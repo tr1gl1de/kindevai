@@ -14,3 +14,5 @@ export function useAgentQueues(pollMs = QUEUES_POLL_MS, enabled = true) {
     refetchIntervalInBackground: false, // a hidden tab (or a minimised Mini App) does not poll
   });
 }
+
+export const QUEUES_KEY = ["agent-queues"] as const;

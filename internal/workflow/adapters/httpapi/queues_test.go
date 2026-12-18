@@ -88,7 +88,8 @@ func (queuesAccess) Visible(context.Context, auth.Principal) (map[string]string,
 
 type nothingHeld struct{ app.Repository }
 
-func (nothingHeld) HeldSteps(context.Context) (map[string]int, error) { return nil, nil }
+func (nothingHeld) HeldSteps(context.Context) (map[string]int, error)    { return nil, nil }
+func (nothingHeld) PausedTasks(context.Context) (map[string]bool, error) { return nil, nil }
 func (nothingHeld) RecentFailures(context.Context, time.Time) (map[string]int, error) {
 	return nil, nil
 }

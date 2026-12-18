@@ -38,4 +38,7 @@ export const coarse = (ms: number) => (ms < 60_000 ? ms : Math.round(ms / 60_000
 
 /** Wait reasons whose detail from the scheduler adds something the reason does not say (a CLI, a date, an error). */
 const WITH_DETAIL: readonly QueueWaitReason[] = ["no_compatible_runner", "no_agent", "cli_limit", "network", "ci", "task_overlap", "migration_lane"];
-export const waitDetail = (it: QueueItem) => (it.waitReason && WITH_DETAIL.includes(it.waitReason) ? it.waitDetail : undefined);
+const known = (r: string) => (WAIT_REASONS as readonly string[]).includes(r);
+/** A reason this UI has no words for yet (the scheduler learned a new one) shows the scheduler's own detail. */
+export const waitDetail = (it: QueueItem) =>
+  it.waitReason && (WITH_DETAIL.includes(it.waitReason) || !known(it.waitReason)) ? it.waitDetail : undefined;

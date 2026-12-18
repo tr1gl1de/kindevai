@@ -242,8 +242,9 @@ const (
 )
 
 // Policy decides, before an accepted action runs, whether it runs on its own. The model's output only ever reaches
-// Submit through one: it is where destructive or unnamed actions are held for a tap (KIN-539).
-type Policy func(domain.Action) (Verdict, string)
+// Submit through one: it is where destructive or unnamed actions are held for a tap (KIN-539). It may rewrite the action
+// it lets run (KIN-562: an auto-created task gets the server-derived title and body).
+type Policy func(*domain.Action) (Verdict, string)
 
 // Submit is SubmitWith with every well-formed action run at once: for callers whose input is trusted.
 func (s *Service) Submit(ctx context.Context, p auth.Principal, projectID, messageID string, payload []byte) (domain.ActionRecord, error) {
@@ -293,7 +294,7 @@ func (s *Service) SubmitWith(ctx context.Context, p auth.Principal, projectID, m
 		return domain.ActionRecord{}, err
 	}
 	if policy != nil {
-		switch v, why := policy(act); v {
+		switch v, why := policy(&act); v {
 		case VerdictReject:
 			return reject(why)
 		case VerdictHold:

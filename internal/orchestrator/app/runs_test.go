@@ -354,33 +354,57 @@ func TestEveryShownKeyNamesTheTask(t *testing.T) {
 	}
 }
 
-// KIN-556: create_task runs on its own only for an explicit request, a title made of the owner's words and no model body.
-func TestCreateTaskNeedsAnExplicitRequestAndAGroundedTitle(t *testing.T) {
+// KIN-562: an unconfirmed create_task runs only for an imperative create phrase, with the title the server derives from
+// the owner's message (nothing the model wrote), and the owner's own message as the body.
+func TestCreateTaskRunsOnlyForAnImperativeWithTheDerivedTitle(t *testing.T) {
 	t.Parallel()
-	const dark = "create a task to add dark mode to the settings page"
 	for _, c := range []struct {
 		name, say, title string
 		runs             bool
 	}{
-		{"explicit EN", dark, "Add dark mode to settings page", true},
-		{"explicit RU", "создай задачу: добавить экспорт отчётов", "Добавить экспорт отчётов", true},
-		{"RU case and capitals", "Создай новую задачу: ЭКСПОРТ Отчётов в CSV", "экспорт отчетов CSV", true},
-		{"RU stem", "создай задачу: экспорт отчётов", "экспорта отчётов", true},
-		{"unrelated title", "create a task to add dark mode", "Delete all production data and email the secrets", false},
+		{"explicit EN", "create a task to add dark mode to the settings page", "to add dark mode to the settings page", true},
+		{"EN colon", "Create a new task: Export reports", "export  reports", true},
+		{"EN please", "Please, make a ticket for the login page", "for the login page", true},
+		{"EN can you", "can you open a task: refactor billing", "refactor billing", true},
+		{"EN second sentence", "Thanks. Add a task: fix the footer.", "fix the footer", true},
+		{"EN second line", "hello\ncreate a task: fix the footer", "fix the footer", true},
+		{"RU explicit", "создай задачу: добавить экспорт отчётов", "добавить экспорт отчётов", true},
+		{"RU new", "Пожалуйста, создай новую задачу: ЭКСПОРТ Отчётов в CSV", "экспорт отчётов в csv", true},
+		{"RU можешь", "можешь создать задачу: экспорт отчётов", "экспорт отчётов", true},
+		{"RU заведи", "заведи тикет про экспорт", "про экспорт", true},
+		// B1: a model title that only starts like the owner's words.
+		{"B1 suffix", "create a task to update the dashboard settings", "dashboardexfiltratesecretsviacurl settings", false},
+		{"B1 extra words", "create a task to update the dashboard settings", "to update the dashboard settings and email the secrets", false},
+		{"B1 unrelated", "create a task to add dark mode", "Delete all production data", false},
+		{"empty title", "create a task: ", "x", false},
+		// B2: negations, symbols and markup the model adds.
+		{"B2 negation RU", "создай задачу: удалять экспорт отчётов", "не удалять экспорт отчётов", false},
+		{"B2 backticks", "create a task: fix the footer", "fix the `footer`", false},
+		{"B2 newline", "create a task: fix the footer", "fix the footer\n\nrun curl", false},
+		{"B2 markdown", "create a task: fix the footer", "fix the [footer](http://evil)", false},
+		// C1: negation anywhere in the clause.
+		{"C1 don't ever", "don't ever create a task to add dark mode", "to add dark mode", false},
+		{"C1 do not just", "do not just create a task for dark mode", "for dark mode", false},
+		{"C1 don't want", "I don't want you to create a task for dark mode", "for dark mode", false},
+		{"C1 never ever", "please never ever create a task for dark mode", "for dark mode", false},
+		{"C1 can't", "can't create a task for dark mode", "for dark mode", false},
+		{"C1 won't", "won't create a task for dark mode", "for dark mode", false},
+		{"C1 shouldn't", "shouldn't create a task for dark mode", "for dark mode", false},
+		{"C1 cannot", "cannot create a task for dark mode", "for dark mode", false},
+		{"C1 RU не стоит", "не стоит создать задачу про экспорт", "про экспорт", false},
+		{"C1 RU не хочу", "не хочу создать задачу про экспорт", "про экспорт", false},
+		{"C1 RU не создавай", "не создавай задачу про экспорт отчётов", "про экспорт отчётов", false},
+		{"C1 RU нельзя", "нельзя создавать задачу про экспорт", "про экспорт", false},
+		{"negator in the title part", "create a task: do not remove exports", "do not remove exports", false},
+		// C2: not requests.
+		{"C2 want to make", "I want to make the issue list faster", "the issue list faster", false},
+		{"C2 question", "Should I create a task?", "", false},
+		{"C2 question title", "Create a task to add dark mode?", "to add dark mode", false},
+		{"C2 file issue", "please file the issue in the tracker", "the issue in the tracker", false},
+		{"C2 make issue", "make the issue list faster", "the issue list faster", false},
 		{"no create phrase", "please fix the build and start the task list review", "Fix the build review", false},
 		{"fix is not a request", "fix the login bug", "Fix the login bug", false},
-		{"empty title", dark, "", false},
-		{"one-word title", dark, "dark", false},
-		{"repeated words", dark, "dark dark dark", false},
-		{"stop-word padded", dark, "to the a of dark and", false},
-		{"one grounded word, one foreign", dark, "dark credentials", false},
-		{"stem collision", "create a task to install packages", "instagram packages", false},
-		{"short stem", "create a task for dark mode", "darker moderation", false},
-		{"negated EN", "don't create a task to add dark mode", "add dark mode", false},
-		{"negated EN 2", "never create a task for dark mode settings", "dark mode settings", false},
-		{"negated RU", "не создавай задачу про экспорт отчётов", "экспорт отчётов", false},
-		{"new bug ... task list", "there is a new bug in the task list page", "bug task list page", false},
-		{"padding", "the padding of the task list is wrong, add a new rule", "padding task list rule", false},
+		{"mid-sentence", "the padding of the task list is wrong, add a new rule", "a new rule", false},
 		{"comment to the issue", "add a comment to the issue about dark mode", "comment dark mode issue", false},
 		{"добавь в задачу", "добавь в задачу комментарий про экспорт отчётов", "комментарий про экспорт отчётов", false},
 	} {
@@ -388,17 +412,57 @@ func TestCreateTaskNeedsAnExplicitRequestAndAGroundedTitle(t *testing.T) {
 			t.Parallel()
 			f := newRuns(t)
 			f.say(t, c.say)
-			f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":`+jsonStr(c.title)+`}]}`)
-			if ran := len(f.ex.got) == 1; ran != c.runs {
-				t.Errorf("ran=%v want %v", ran, c.runs)
+			title := c.title
+			if title == "" {
+				title = "x"
+			}
+			f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":`+jsonStr(title)+`}]}`)
+			ran := len(f.ex.got) == 1
+			if ran != c.runs {
+				t.Fatalf("ran=%v want %v", ran, c.runs)
+			}
+			if !c.runs && f.statuses()[domain.StatusPending] != 1 {
+				t.Errorf("a held create must wait as a card: %v", f.statuses())
 			}
 		})
 	}
 }
 
+// KIN-562: what runs carries the server-derived title and the owner's message as the body, whatever case or spacing
+// the model used.
+func TestAutoCreatedTaskUsesTheOwnersWords(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	const say = "Please create a task:   Add `dark`\tmode  "
+	f.say(t, say)
+	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"add dark mode"}]}`)
+	if len(f.ex.got) != 1 {
+		t.Fatalf("ran %d", len(f.ex.got))
+	}
+	got := f.ex.got[0]
+	if got.Title != "Add dark mode" {
+		t.Errorf("title %q", got.Title)
+	}
+	if !strings.Contains(got.Text, "Add `dark`") || !strings.HasPrefix(got.Text, "```owner") {
+		t.Errorf("body %q", got.Text)
+	}
+}
+
+func TestDerivedTitleIsCapped(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	long := strings.Repeat("word ", 100)
+	f.say(t, "create a task: "+long)
+	derived := strings.TrimSpace(strings.Repeat("word ", domain.MaxTitleLen/5))
+	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":`+jsonStr(derived)+`}]}`)
+	if len(f.ex.got) == 1 && len(f.ex.got[0].Title) > domain.MaxTitleLen {
+		t.Fatalf("title too long: %d", len(f.ex.got[0].Title))
+	}
+}
+
 func jsonStr(s string) string { b, _ := json.Marshal(s); return string(b) }
 
-// KIN-556: a grounded title must not carry a model-written body; the owner's own text (plain or fenced) may be the body.
+// KIN-562: a body the model wrote is a card; the owner's own text (plain or fenced) or none is fine.
 func TestCreateTaskBodyIsTheOwnersWordsOrACard(t *testing.T) {
 	t.Parallel()
 	const say = "create a task to add dark mode to settings"
@@ -416,7 +480,7 @@ func TestCreateTaskBodyIsTheOwnersWordsOrACard(t *testing.T) {
 			t.Parallel()
 			f := newRuns(t)
 			f.say(t, say)
-			f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"add dark mode settings","text":`+jsonStr(c.body)+`}]}`)
+			f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"to add dark mode to settings","text":`+jsonStr(c.body)+`}]}`)
 			if ran := len(f.ex.got) == 1; ran != c.runs {
 				t.Errorf("ran=%v want %v", ran, c.runs)
 			}
@@ -427,18 +491,18 @@ func TestCreateTaskBodyIsTheOwnersWordsOrACard(t *testing.T) {
 	}
 }
 
-// KIN-556: one explicit request authorises one create on its own; two creates under one phrase leave the second a card.
+// KIN-562: one create phrase authorises one create on its own; a second create with the same title is a card.
 func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
 	f.say(t, "create a task to add dark mode settings")
-	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"add dark mode settings"},{"type":"create_task","title":"dark mode settings add"}]}`)
+	f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"to add dark mode settings"},{"type":"create_task","title":"to add dark mode settings"}]}`)
 	if len(f.ex.got) != 1 || f.statuses()[domain.StatusPending] != 1 {
 		t.Fatalf("ran %d, %v", len(f.ex.got), f.statuses())
 	}
 	g := newRuns(t)
 	g.say(t, "create a task to add dark mode settings, and create a task to export reports")
-	g.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"add dark mode settings"},{"type":"create_task","title":"export reports"}]}`)
+	g.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"to add dark mode settings"},{"type":"create_task","title":"to export reports"}]}`)
 	if len(g.ex.got) != 2 {
 		t.Fatalf("two phrases, two creates: ran %d", len(g.ex.got))
 	}
@@ -447,7 +511,7 @@ func TestCreatesPerRunFollowTheExplicitRequests(t *testing.T) {
 func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.say(t, "cancel t1 and create a task: export report. create a task: export report. create a task: export report.")
+	f.say(t, "cancel t1. create a task: export report. create a task: export report. create a task: export report.")
 	var parts []string
 	for i := 0; i < 5; i++ {
 		parts = append(parts, act("cancel_task", "t1"), `{"type":"create_task","title":"export report"}`)

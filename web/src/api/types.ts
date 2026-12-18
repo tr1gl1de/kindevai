@@ -3163,7 +3163,10 @@ export type QueueWaitReason =
   | "ci"
   | "decision"
   | "planning_context"
-  | "paused";
+  | "paused"
+  | "task_overlap"
+  | "migration_lane"
+  | "task_slots";
 export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
 
 /** An ETA estimate from the median agent time of the phase and CLI (estimate is always true: never a promise). */

@@ -394,6 +394,11 @@ func DiscussionPrompt(in DiscussionInput) string {
 		"valid against this JSON Schema (plan " + PlanSchemaVersion + "); propose the risk honestly — the platform's policy may raise it, never lower it:\n")
 	rules.Write(planSchemaFor(in.Repositories, in.Reads))
 	rules.WriteString("\n")
+	if in.Task.State == TaskRunning {
+		rules.WriteString("- The task is RUNNING: a revised plan needs no approval but applies only to steps that have not started. " +
+			"Keep every started step with its key and fields unchanged; add or change only steps that have not started, and stay within " +
+			"the repositories, capabilities, scopes and risk of the current plan — a revision that widens them is rejected.\n")
+	}
 
 	var head strings.Builder
 	head.WriteString("# Plan discussion of this task\n" + fence("task", "title", strings.Join(strings.Fields(in.Task.Title), " ")))

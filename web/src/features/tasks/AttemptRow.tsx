@@ -117,6 +117,8 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
           </dl>
         }
       />
+      {a.interruptPending && <p className="muted attempt-note" role="status">{t("tasks.attemptInterruptPending")}</p>}
+      {a.interrupted && <p className="muted attempt-note">{t("tasks.attemptInterrupted")}</p>}
       {a.error && <p className="field-error attempt-error">{a.error}</p>}
     </>
   );

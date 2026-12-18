@@ -1272,6 +1272,8 @@ export const en = {
     usage: "CLI usage",
     usageValue: "{{tokens}} tokens · {{cost}} · {{turns}} turns",
     usageTitle: "{{input}} input, {{output}} output, {{cacheRead}} cache read, {{cacheWrite}} cache write tokens",
+    attemptInterruptPending: "Stopping at a safe point…",
+    attemptInterrupted: "Interrupted by you; resumed with your message",
     usageSession: "session {{session}}",
     usageVersion: "CLI {{version}}",
     ruleFiles: "Rule files",

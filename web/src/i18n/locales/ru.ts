@@ -1268,6 +1268,8 @@ export const ru: Messages = {
     usage: "Расход CLI",
     usageValue: "{{tokens}} токенов · {{cost}} · ходов: {{turns}}",
     usageTitle: "токены: {{input}} ввод, {{output}} вывод, {{cacheRead}} чтение кэша, {{cacheWrite}} запись кэша",
+    attemptInterruptPending: "Останавливается в безопасной точке…",
+    attemptInterrupted: "Прервано вами; продолжено с вашим сообщением",
     usageSession: "сессия {{session}}",
     usageVersion: "CLI {{version}}",
     ruleFiles: "Файлы правил",

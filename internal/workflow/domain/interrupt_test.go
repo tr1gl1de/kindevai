@@ -125,3 +125,31 @@ func TestInterruptedNeedsTheRequest(t *testing.T) {
 		t.Fatalf("asking twice: %+v", again)
 	}
 }
+
+// KIN-532: only a reviewer runs: nothing to stop, but the execution is working (the message waits for an implementer).
+func TestInterruptWithOnlyAReviewerRunning(t *testing.T) {
+	t.Parallel()
+	e, id := reviewExecution(t)
+	implement(t, &e, id)
+	runPhase(t, &e, id, "r1", StepClaim{Agent: AgentChoice{Agent: "claude"}, Review: true}) // the reviewer
+	if got := e.RequestInterrupt(); len(got) != 0 || !e.Working() {
+		t.Fatalf("targets %+v working %v", got, e.Working())
+	}
+}
+
+// KIN-532: the mark is a state, not an error: a pending attempt says so, an interrupted one is recognised.
+func TestInterruptMarkIsAState(t *testing.T) {
+	t.Parallel()
+	e, id, fence := runningImpl(t)
+	e.RequestInterrupt()
+	s := e.Step(id)
+	if a := s.Attempts[len(s.Attempts)-1]; !a.InterruptPending() || a.Interrupted() {
+		t.Fatalf("pending: %+v", a)
+	}
+	if err := e.Interrupted(id, "r1", fence, t0); err != nil {
+		t.Fatal(err)
+	}
+	if a := s.Attempts[len(s.Attempts)-1]; a.InterruptPending() || !a.Interrupted() {
+		t.Fatalf("ended: %+v", a)
+	}
+}

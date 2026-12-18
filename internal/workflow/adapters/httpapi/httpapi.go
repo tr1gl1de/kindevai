@@ -98,18 +98,22 @@ func timeView(t app.TaskTime) TimeView {
 
 // AttemptView is one runner launch of a step, with its agent and work period (runner clock).
 type AttemptView struct {
-	Number        int        `json:"number"`
-	RunnerID      string     `json:"runnerId"`
-	Fence         int64      `json:"fence"`
-	State         string     `json:"state"`
-	Error         string     `json:"error,omitempty"`
-	StartedAt     time.Time  `json:"startedAt"`
-	FinishedAt    *time.Time `json:"finishedAt"`
-	Agent         string     `json:"agent,omitempty"`
-	WorkStartedAt *time.Time `json:"workStartedAt"`
-	WorkEndedAt   *time.Time `json:"workEndedAt"`
-	WorkStatus    string     `json:"workStatus"`
-	WorkMs        int64      `json:"workMs"`
+	Number   int    `json:"number"`
+	RunnerID string `json:"runnerId"`
+	Fence    int64  `json:"fence"`
+	State    string `json:"state"`
+	Error    string `json:"error,omitempty"`
+	// InterruptPending: the Owner interrupted the attempt and its runner has not stopped it yet (the mark is not an
+	// error, so Error is empty then). Interrupted: the attempt ended at the Owner's interrupt (KIN-532).
+	InterruptPending bool       `json:"interruptPending,omitempty"`
+	Interrupted      bool       `json:"interrupted,omitempty"`
+	StartedAt        time.Time  `json:"startedAt"`
+	FinishedAt       *time.Time `json:"finishedAt"`
+	Agent            string     `json:"agent,omitempty"`
+	WorkStartedAt    *time.Time `json:"workStartedAt"`
+	WorkEndedAt      *time.Time `json:"workEndedAt"`
+	WorkStatus       string     `json:"workStatus"`
+	WorkMs           int64      `json:"workMs"`
 	// What the AI CLI reported (KIN-79): its native session, model, CLI version and usage; omitted for the mock
 	// agent.
 	Session    string     `json:"session,omitempty"`
@@ -747,6 +751,14 @@ func taskView(t domain.Task) TaskView {
 		UpdatedAt: t.UpdatedAt}
 }
 
+// attemptError is the error an attempt shows: the interrupt's marks are states of their own, not errors (KIN-532).
+func attemptError(a domain.Attempt) string {
+	if a.InterruptPending() || a.Interrupted() {
+		return ""
+	}
+	return a.Error
+}
+
 func orEmpty(xs []string) []string {
 	if xs == nil {
 		return []string{}
@@ -768,7 +780,8 @@ func executionView(e domain.Execution, now time.Time, manager bool) *ExecutionVi
 			st, d := a.Work(now)
 			rules, hidden := ruleFilesView(a.Report.Rules, manager)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
-				State: string(a.State), Error: a.Error, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
+				State: string(a.State), Error: attemptError(a), InterruptPending: a.InterruptPending(), Interrupted: a.Interrupted(),
+				StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
 				WorkStartedAt: a.WorkStart, WorkEndedAt: a.WorkEnd, WorkStatus: string(st), WorkMs: d.Milliseconds(),
 				Session: a.Report.Session, Model: a.Report.Model, CLIVersion: a.Report.Version, Usage: usageView(a.Report.Usage),
 				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus(), Rules: rules,

@@ -31,6 +31,9 @@ var ErrNoDispatcher = errors.New("workflow: no runner dispatcher to stop the att
 const (
 	InterruptStopping = "stopping"
 	InterruptQueued   = "queued"
+	// InterruptQueuedForImplementer: only a reviewer or a publisher runs, which cannot read a message; the next
+	// implementation attempt does.
+	InterruptQueuedForImplementer = "queued_for_implementer"
 )
 
 // Interrupted is what InterruptTask did: the note that carries the message and the attempts it asked to stop.
@@ -103,8 +106,11 @@ func (s *Service) InterruptTask(ctx context.Context, p auth.Principal, taskID, m
 					out.Steps = append(out.Steps, st.Key)
 				}
 			}
-			if len(targets) > 0 {
+			switch {
+			case len(targets) > 0:
 				out.Status = InterruptStopping
+			case e.Working():
+				out.Status = InterruptQueuedForImplementer
 			}
 		}
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskInterrupted, ProjectID: t.ProjectID,

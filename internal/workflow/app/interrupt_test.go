@@ -120,14 +120,11 @@ func TestInterruptOfANonRunningTaskIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.pool.set("p1", cliRunner("r1", "claude", "codex"))
-	e.schedule(t) // CLAIMED, the runner has not started it
-	e.disp.take()
-	got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", "")
-	if err != nil || got.Status != InterruptQueued || len(got.Steps) != 0 {
-		t.Fatalf("a claimed step: %+v %v", got, err)
+	if got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", ""); err != nil || got.Status != InterruptQueued {
+		t.Fatalf("no attempt yet: %+v %v", got, err)
 	}
-	if c := e.disp.take(); len(c) != 0 || len(notes.notes) != 1 {
-		t.Fatalf("commands %v, notes %d", c, len(notes.notes))
+	if len(notes.notes) != 1 {
+		t.Fatalf("notes %d", len(notes.notes))
 	}
 	if _, err := e.svc.CancelTask(ctx, task.ID, "stop"); err != nil {
 		t.Fatal(err)
@@ -268,7 +265,14 @@ func TestInterruptOfOneStepDoesNotCoverAnother(t *testing.T) {
 	if _, err := e2.svc.InterruptTask(ctx, noteOwner, task2.ID, "now", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := e2.svc.StartStepAt(ctx, b.ID, b.RunnerID, b.Fence, e2.clock.now, "codex"); err != nil { // B starts after the request
+	// B was only claimed: its claim was taken back; it is claimed again and starts after the request
+	e2.schedule(t)
+	_, ex2 = e2.state(t, task2.ID)
+	b = ex2.Steps[1]
+	if b.State != domain.StepClaimed {
+		t.Fatalf("step b %s", b.State)
+	}
+	if err := e2.svc.StartStepAt(ctx, b.ID, b.RunnerID, b.Fence, e2.clock.now, "codex"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e2.svc.FailStepAt(ctx, b.ID, b.RunnerID, b.Fence, "cancelled: interrupted", e2.clock.now); err != nil {
@@ -348,6 +352,44 @@ func TestInterruptedStepOfAnotherCLIStartsFresh(t *testing.T) {
 	e.schedule(t)
 	a := e.disp.takeAssigned()
 	if len(a) != 1 || a[0].Agent != "claude" || a[0].Resume != "" || !strings.Contains(a[0].Prompt, interruptWords) {
+		t.Fatalf("assignment %+v", a)
+	}
+}
+
+// KIN-532: an interrupt of a CLAIMED step (the prompt is sent, the attempt has not started) takes the claim back and cancels
+// it, so the next claim's prompt carries the message: the correction is not lost when the attempt then succeeds.
+func TestInterruptOfAClaimedStepReachesTheNextAttempt(t *testing.T) {
+	t.Parallel()
+	e, notes := notesEnv()
+	task := e.task(t, onlyStep())
+	ctx := t.Context()
+	if _, err := e.svc.StartExecution(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.pool.set("p1", cliRunner("r1", "claude", "codex"))
+	e.schedule(t)
+	_, ex := e.state(t, task.ID)
+	claimed := ex.Steps[0]
+	if first := e.disp.takeAssigned(); len(first) != 1 || strings.Contains(first[0].Prompt, interruptWords) {
+		t.Fatalf("first assignment %+v", first)
+	}
+	got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, "")
+	if err != nil || got.Status != InterruptStopping || len(got.Steps) != 1 {
+		t.Fatalf("interrupt %+v %v", got, err)
+	}
+	if c := e.disp.take(); len(c) != 1 || !strings.HasPrefix(c[0], "cancel r1 "+claimed.ID+"/1 ") {
+		t.Fatalf("commands %v", c)
+	}
+	if _, ex = e.state(t, task.ID); ex.Steps[0].State != domain.StepReady || ex.Steps[0].RunnerID != "" {
+		t.Fatalf("step %s runner %q", ex.Steps[0].State, ex.Steps[0].RunnerID)
+	}
+	// the old claim is stale: a late start of the first attempt is refused
+	if err := e.svc.StartStepAt(ctx, claimed.ID, "r1", claimed.Fence, e.clock.now, "codex"); err == nil {
+		t.Fatal("the released claim started")
+	}
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || a[0].Fence != claimed.Fence+1 || !strings.Contains(a[0].Prompt, interruptWords) || len(notes.notes) != 1 {
 		t.Fatalf("assignment %+v", a)
 	}
 }

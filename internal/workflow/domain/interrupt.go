@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -34,8 +35,13 @@ const InterruptRequestedMark = "interrupt requested: waiting for the agent to st
 
 // RequestInterrupt marks the attempts an interrupt of the execution stops — the RUNNING implementations (a reviewer and a
 // publisher have no prompt that could carry the message) — and returns them for the runners' cancel. The attempt ends
-// when its runner reports the stop (Interrupted). Asking again marks (and returns) the same attempts: the command is
-// deduplicated by its id.
+// when its runner reports the stop (Interrupted). A CLAIMED implementation, whose prompt was sent but whose attempt has
+// not started, is taken back at once: its claim is released (READY again, as TakeBypass does), the token goes stale and
+// the next claim's prompt carries the message. Asking again marks (and returns) the same running attempts: the command
+// is deduplicated by its id.
+//
+// The mark is the Error of the RUNNING attempt (the column otherwise holds why an attempt ended); views must not show it
+// as an error (InterruptPending).
 func (e *Execution) RequestInterrupt() []AgentReleased {
 	if e.State != ExecutionRunning {
 		return nil
@@ -44,14 +50,33 @@ func (e *Execution) RequestInterrupt() []AgentReleased {
 	for i := range e.Steps {
 		s := &e.Steps[i]
 		role := s.attemptRole()
-		a := s.lastAttempt()
-		if s.State != StepRunning || s.RunnerID == "" || a == nil || a.State != AttemptRunning || (role != "" && role != StepRoleImplementer) {
+		if s.RunnerID == "" || (role != "" && role != StepRoleImplementer) {
 			continue
 		}
-		a.Error = InterruptRequestedMark
-		out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+		switch a := s.lastAttempt(); {
+		case s.State == StepClaimed:
+			out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+			s.move(StepReady)
+			s.RunnerID = ""
+		case s.State == StepRunning && a != nil && a.State == AttemptRunning:
+			a.Error = InterruptRequestedMark
+			out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+		}
 	}
 	return out
+}
+
+// Working reports whether a step holds a runner now (claimed or running), whatever its role: with no interrupt target
+// among them, the message waits for an implementer's next attempt.
+func (e *Execution) Working() bool {
+	return e.State == ExecutionRunning && slices.ContainsFunc(e.Steps, func(s Step) bool {
+		return s.RunnerID != "" && (s.State == StepClaimed || s.State == StepRunning)
+	})
+}
+
+// InterruptPending reports an attempt whose Error is the interrupt's mark: the runner has not yet reported the stop.
+func (a Attempt) InterruptPending() bool {
+	return a.State == AttemptRunning && a.Error == InterruptRequestedMark
 }
 
 // InterruptRequested reports an attempt of runnerID under fence that RequestInterrupt marked and that still runs (or whose

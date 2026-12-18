@@ -123,3 +123,16 @@ type noDispatch struct{}
 func (noDispatch) Assign(context.Context, string, app.Assignment) error { return nil }
 
 func (noDispatch) Cancel(context.Context, string, string, int64, string) error { return nil }
+
+// KIN-532: the interrupt's marks are states in the attempt's view, not errors: the pending mark and the interrupted end
+// show an empty error with a flag; a real error stays.
+func TestAttemptViewShowsInterruptStatesNotErrors(t *testing.T) {
+	t.Parallel()
+	pending := domain.Attempt{State: domain.AttemptRunning, Error: domain.InterruptRequestedMark}
+	ended := domain.Attempt{State: domain.AttemptCancelled, Error: domain.InterruptedReason}
+	failed := domain.Attempt{State: domain.AttemptFailed, Error: "boom"}
+	if attemptError(pending) != "" || !pending.InterruptPending() || attemptError(ended) != "" || !ended.Interrupted() ||
+		attemptError(failed) != "boom" {
+		t.Fatal("interrupt marks leak as errors")
+	}
+}

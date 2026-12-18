@@ -1335,6 +1335,10 @@ export interface Attempt {
   fence: number;
   state: AttemptState;
   error?: string;
+  /** KIN-532: the Owner interrupted the attempt and its runner has not stopped it yet (`error` is empty then). */
+  interruptPending?: boolean;
+  /** KIN-532: the attempt ended at the Owner's interrupt (cancelled, not failed; `error` is empty). */
+  interrupted?: boolean;
   startedAt: string;
   finishedAt: string | null;
   /** CLI adapter that ran the attempt, e.g. "mock". */

@@ -3330,15 +3330,19 @@ export interface TaskChatPosted {
 }
 
 /**
- * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the answer as it is written and the
+ * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter=&toolsAfter= (KIN-420, KIN-540): the answer as it is written and the
  * thinking apart, live only. Both are "ended" once the turn is not RUNNING: the stored answer counts then.
  */
 export interface TaskChatLive {
   turn: TaskChatTurn;
   answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
   thinking: AttemptThinking;
-  /** KIN-497: the turn's tool calls so far. */
+  /** KIN-497: the turn's tool calls; KIN-540: only those after the toolsAfter cursor (merge by id). */
   tools?: ToolCalls;
+  /** KIN-540: send as toolsAfter on the next read; a log place, not a count or a time. */
+  toolsNext?: number;
+  /** KIN-540: more calls wait, cut by the size cap; the next read gets them (oldest first). */
+  toolsCapped?: boolean;
 }
 
 /** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */

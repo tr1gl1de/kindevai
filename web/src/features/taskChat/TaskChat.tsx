@@ -32,8 +32,7 @@ export function TaskChat({ taskId, canManage, screen = false }: { taskId: string
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
-  const root = useRef<HTMLElement>(null);
-  useFillView(root, screen);
+  const root = useFillView<HTMLElement>(screen);
   return (
     <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
@@ -48,19 +47,21 @@ export function TaskChat({ taskId, canManage, screen = false }: { taskId: string
 }
 
 /**
- * KIN-428: as a screen the chat takes what is left of the view below its own top edge (`--chat-top`, measured, not
+ * KIN-428: as a screen the chat takes what is left of the view below its own top edge (its block-size, measured, not
  * guessed): header, back link and title above it are whatever they are in this shell and language. Measured again when the
  * window or Telegram's viewport changes; the keyboard's room is taken by the composer's own inset (ui/Composer).
  */
-function useFillView(el: { current: HTMLElement | null }, on: boolean) {
+function useFillView<T extends HTMLElement>(on: boolean) {
+  const el = useRef<T>(null);
   useLayoutEffect(() => {
     const node = el.current;
     if (!on || !node) return;
-    const measure = () => node.style.setProperty("--chat-top", `${Math.max(0, Math.round(node.getBoundingClientRect().top + window.scrollY))}px`);
+    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(node.getBoundingClientRect().top))}px - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [el, on]);
+  }, [on]);
+  return el;
 }
 
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {

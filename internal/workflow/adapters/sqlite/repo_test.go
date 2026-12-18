@@ -975,3 +975,44 @@ func TestTaskPauseRoundTrip(t *testing.T) {
 		t.Fatal("still paused")
 	}
 }
+
+// KIN-538: pin and raise are rows beside the task; the queue reads return them, also from a reopened database.
+func TestTaskQueueOrderPersists(t *testing.T) {
+	t.Parallel()
+	d, path := testDB(t)
+	svc := service(d, fixed)
+	repo := sqlite.New(d)
+	ctx := t.Context()
+	task, _ := running(t, svc)
+	for i, want := range []bool{true, false} {
+		if ch, err := repo.SetTaskPin(ctx, task.ID, true, t0.Add(time.Minute)); err != nil || ch != want {
+			t.Fatalf("pin #%d changed=%v err=%v", i, ch, err)
+		}
+	}
+	if err := repo.SetTaskRaise(ctx, task.ID, t0.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	check := func(r *sqlite.Repository) {
+		t.Helper()
+		q, err := r.ExecutionQueue(ctx)
+		if err != nil || len(q) != 1 || !q[0].Pinned.Equal(t0.Add(time.Minute)) || !q[0].Since.Equal(t0.Add(-time.Hour)) {
+			t.Fatalf("queue %+v %v", q, err)
+		}
+		if p, err := r.TaskPinned(ctx, task.ID); err != nil || !p {
+			t.Fatalf("pinned %v %v", p, err)
+		}
+	}
+	check(repo)
+	d.Close()
+	check(sqlite.New(openDB(t, path)))
+	again := sqlite.New(openDB(t, path))
+	if ch, err := again.SetTaskPin(ctx, task.ID, false, t0); err != nil || !ch {
+		t.Fatalf("unpin %v %v", ch, err)
+	}
+	if ch, _ := again.SetTaskPin(ctx, task.ID, false, t0); ch {
+		t.Fatal("second unpin changed")
+	}
+	if q, _ := again.ExecutionQueue(ctx); !q[0].Pinned.IsZero() || !q[0].Since.Equal(t0.Add(-time.Hour)) {
+		t.Fatalf("after unpin %+v", q)
+	}
+}

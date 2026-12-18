@@ -557,28 +557,34 @@ const cardPriority = `coalesce((SELECT i.priority FROM tracker_issues i
 
 // ExecutionQueue implements app.Repository.
 func (r *Repository) ExecutionQueue(ctx context.Context) ([]app.StartEntry, error) {
-	return r.startEntries(ctx, "listing running executions", `SELECT e.id, `+cardPriority+`, e.created_at FROM executions e
-		JOIN tasks t ON t.id = e.task_id WHERE e.state = 'RUNNING' ORDER BY e.created_at, e.id`)
+	return r.startEntries(ctx, "listing running executions", `SELECT e.id, `+cardPriority+`, coalesce(o.raised_since, e.created_at), o.pinned_at FROM executions e
+		JOIN tasks t ON t.id = e.task_id LEFT JOIN task_queue_order o ON o.task_id = t.id WHERE e.state = 'RUNNING' ORDER BY e.created_at, e.id`)
 }
 
 // ReadyQueue implements app.Repository.
 func (r *Repository) ReadyQueue(ctx context.Context) ([]app.StartEntry, error) {
-	return r.startEntries(ctx, "listing ready tasks", `SELECT t.id, `+cardPriority+`, t.created_at FROM tasks t
-		WHERE t.state = 'READY' ORDER BY t.created_at, t.id`)
+	return r.startEntries(ctx, "listing ready tasks", `SELECT t.id, `+cardPriority+`, coalesce(o.raised_since, t.created_at), o.pinned_at FROM tasks t
+		LEFT JOIN task_queue_order o ON o.task_id = t.id WHERE t.state = 'READY' ORDER BY t.created_at, t.id`)
 }
 
-// startEntries reads (id, priority, created_at) rows.
+// startEntries reads (id, priority, arrival, pinned_at) rows.
 func (r *Repository) startEntries(ctx context.Context, op, q string) ([]app.StartEntry, error) {
 	var out []app.StartEntry
 	err := each(ctx, db.Conn(ctx, r.db), q, func(rows *sql.Rows) error {
 		var e app.StartEntry
 		var created string
-		if err := rows.Scan(&e.ID, &e.Priority, &created); err != nil {
+		var pinned sql.NullString
+		if err := rows.Scan(&e.ID, &e.Priority, &created, &pinned); err != nil {
 			return err
 		}
 		var err error
 		if e.Since, err = parseTS(created); err != nil {
 			return fmt.Errorf("%s: %w", e.ID, err)
+		}
+		if pinned.Valid {
+			if e.Pinned, err = parseTS(pinned.String); err != nil {
+				return fmt.Errorf("%s: %w", e.ID, err)
+			}
 		}
 		out = append(out, e)
 		return nil
@@ -1159,4 +1165,43 @@ func (r *Repository) PausedTasks(ctx context.Context) (map[string]bool, error) {
 		return nil, fmt.Errorf("listing paused tasks: %w", err)
 	}
 	return out, nil
+}
+
+// SetTaskPin implements app.Repository (KIN-538).
+func (r *Repository) SetTaskPin(ctx context.Context, taskID string, pinned bool, at time.Time) (bool, error) {
+	c := db.Conn(ctx, r.db)
+	var res sql.Result
+	var err error
+	if pinned {
+		res, err = c.ExecContext(ctx, `INSERT INTO task_queue_order (task_id, pinned_at) VALUES (?, ?)
+			ON CONFLICT (task_id) DO UPDATE SET pinned_at = excluded.pinned_at WHERE pinned_at IS NULL`, taskID, ts(at))
+	} else {
+		res, err = c.ExecContext(ctx, `UPDATE task_queue_order SET pinned_at = NULL WHERE task_id = ? AND pinned_at IS NOT NULL`, taskID)
+	}
+	if err != nil {
+		return false, fmt.Errorf("setting the pin of task %s: %w", taskID, err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// TaskPinned implements app.Repository.
+func (r *Repository) TaskPinned(ctx context.Context, taskID string) (bool, error) {
+	var n int
+	err := db.Conn(ctx, r.db).QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM task_queue_order WHERE task_id = ? AND pinned_at IS NOT NULL`, taskID).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("reading the pin of task %s: %w", taskID, err)
+	}
+	return n > 0, nil
+}
+
+// SetTaskRaise implements app.Repository.
+func (r *Repository) SetTaskRaise(ctx context.Context, taskID string, since time.Time) error {
+	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO task_queue_order (task_id, raised_since) VALUES (?, ?)
+		ON CONFLICT (task_id) DO UPDATE SET raised_since = excluded.raised_since`, taskID, ts(since))
+	if err != nil {
+		return fmt.Errorf("raising task %s: %w", taskID, err)
+	}
+	return nil
 }

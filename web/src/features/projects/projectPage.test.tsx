@@ -287,4 +287,33 @@ describe("project page (KIN-160)", () => {
     expect(await screen.findByRole("link", { name: "Все задачи проекта" })).toBeInTheDocument();
     await expectAccessible(container);
   });
+
+  it("leads managers to the project chat and keeps members away from it (KIN-542)", async () => {
+    server.use(http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })));
+    setup();
+    const first = await renderApp("/projects/p1");
+    expect(await screen.findByRole("link", { name: "Chat" })).toHaveAttribute("href", "/projects/p1/chat");
+    first.unmount();
+
+    setup(bob, { ...web, myRole: "member" });
+    const second = await renderApp("/projects/p1");
+    await screen.findByRole("tablist", { name: "Project sections" });
+    expect(screen.queryByRole("link", { name: "Chat" })).not.toBeInTheDocument();
+    second.unmount();
+
+    setup();
+    await renderApp("/projects/p1/chat");
+    expect(await screen.findByRole("heading", { name: "Project chat" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Message to the orchestrator" })).toBeInTheDocument();
+  });
+
+  it("sends a member who opens the chat's address to the project, without asking for the chat (KIN-542)", async () => {
+    let asked = 0;
+    server.use(http.get("/api/projects/p1/orchestrator/messages", () => { asked++; return json({ messages: [], nextBefore: 0 }); }));
+    setup(bob, { ...web, myRole: "member" });
+    await renderApp("/projects/p1/chat");
+    await screen.findByRole("tablist", { name: "Project sections" });
+    expect(screen.queryByRole("textbox", { name: "Message to the orchestrator" })).toBeNull();
+    expect(asked).toBe(0);
+  });
 });

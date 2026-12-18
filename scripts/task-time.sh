@@ -7,10 +7,13 @@
 #   task-time.sh flush KIN-12 ["comment"]              close the open segment, post every unposted segment as a work item
 #                                                      (retried; on failure exit 1 and the segments stay unposted)
 #   task-time.sh status KIN-12                         segments, totals, and the part not yet posted (what flush will post)
-# Env: TASK_TIME_RETRIES (default 3), TASK_TIME_RETRY_SLEEP seconds (default 2), TASK_TIME_REPORT=1 posts the flush
+# Warnings (flush prints them in its summary line and in the TASK_TIME_REPORT comment; pause/start print them too) only
+# point at likely under- or over-recording: a missing dev segment, a single stage type, a pause never resumed, an open
+# segment older than TASK_TIME_STALE_HOURS (default 4). They correct nothing: fix the segments (start/stop) yourself.
+# Env: TASK_TIME_STALE_HOURS, TASK_TIME_RETRIES (default 3), TASK_TIME_RETRY_SLEEP seconds (default 2), TASK_TIME_REPORT=1 posts the flush
 # result as an issue comment through scripts/yt-comment.py (best effort).
 set -euo pipefail
-YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1)}
+YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1 || true)}   # empty: flush refuses, see below
 store="$(git rev-parse --path-format=absolute --git-common-dir)/kindevai-time"
 mkdir -p "$store"
 
@@ -82,15 +85,25 @@ post_retry() {
   done
 }
 
+# stale_warn: text when a segment has been open longer than TASK_TIME_STALE_HOURS (an executor that died or was left
+# running keeps counting, which would over-record idle time)
+stale_warn() {
+  awk -v n="$now" -v h="${TASK_TIME_STALE_HOURS:-4}" '$3=="-" && n-$2 > h*3600 {printf " the open %s segment is %d h old, was the work abandoned? (stop or pause it);", $1, (n-$2)/3600}' "$f"
+}
+
 case "$cmd" in
   start)
     type=${3:?type: dev|test|docs|research}; yt_type "$type" >/dev/null
+    # same type already running: no-op, so a repeated start does not split the segment
+    if [ ! -s "$pf" ] && awk -v t="$type" '$1==t && $3=="-"{f=1} END{exit !f}' "$f"; then echo "$id: $type already running"; exit 0; fi
+    [ ! -s "$pf" ] || echo "$id: WARNING: was paused ($(cat "$pf")), start ends the pause and counts from now" >&2
     close_open; rm -f "$pf"; printf '%s\t%s\t-\t0\n' "$type" "$now" >>"$f"; echo "$id: $type started" ;;
   stop) close_open; rm -f "$pf"; echo "$id: stopped" ;;
   pause)
     [ ! -s "$pf" ] || { echo "$id: already paused ($(cat "$pf")), use resume" >&2; exit 1; }
     type=$(awk '$3=="-"{t=$1} END{print t}' "$f")
     [ -n "$type" ] || { echo "$id: nothing running to pause" >&2; exit 1; }
+    w=$(stale_warn); [ -z "$w" ] || echo "$id: WARNING:$w" >&2
     close_open; printf '%s\n' "$type" >"$pf"; echo "$id: paused $type" ;;
   resume)
     [ -s "$pf" ] || { echo "$id: not paused" >&2; exit 1; }
@@ -106,6 +119,16 @@ case "$cmd" in
           for(k in un){u=int((un[k]+59)/60); printf "unposted %-9s %d min\n",k,u; ua+=u} printf "unposted all       %d min\n",ua}' "$f"
     [ ! -s "$pf" ] || echo "paused: $(cat "$pf") (task-time.sh resume $id)" ;;
   flush)
+    warn=""
+    # KIN-550: executors that skip a `start`, end a phase paused or die leave a wrong total; say so in the summary
+    [ ! -s "$pf" ] || warn="$warn paused since the last segment closed, time after the pause is not counted (resume it if work continued);"
+    awk '$1=="dev"{f=1} END{exit !f}' "$f" || warn="$warn no dev segment recorded, stage starts were probably skipped;"
+    [ "$(awk '{t[$1]=1} END{print length(t)}' "$f")" -gt 1 ] || warn="$warn only one stage type recorded;"
+    warn="$warn$(stale_warn)"
+    # no yt.py (plugin missing): nothing can be posted, keep every segment unposted
+    if [ -z "$YT" ] || [ ! -f "$YT" ]; then
+      close_open; rm -f "$pf"; echo "$id: yt.py not found, set YT_PY; segments kept unposted" >&2; exit 1
+    fi
     close_open; rm -f "$pf"
     secs() { awk '$4==1{s+=$3-$2} END{print s+0}' "$f"; }; mins() { echo $((($1 + 59) / 60)); }
     before=$(secs)
@@ -131,12 +154,12 @@ case "$cmd" in
       fi
       rewrite -v ls="$ids" 'BEGIN{OFS="\t"; n=split(ls,a," "); for(i=1;i<=n;i++) m[a[i]]=1} ($1 "-" $2) in m{$4=1} {print}'
     done
-    if [ "${TASK_TIME_REPORT:-}" = 1 ] && [ -n "$summary" ]; then
-      python3 "$(dirname "$0")/yt-comment.py" "$id" "task-time flush:$summary" >/dev/null 2>&1 || echo "warning: flush report comment failed" >&2
+    if [ "${TASK_TIME_REPORT:-}" = 1 ] && [ -n "$summary$warn" ]; then
+      python3 "$(dirname "$0")/yt-comment.py" "$id" "task-time flush:$summary${warn:+ WARNING:$warn}" >/dev/null 2>&1 || echo "warning: flush report comment failed" >&2
     fi
     # summary, so a small last post is not read as the whole time: posted now / previously posted / total
     after=$(secs); tot=$(awk '$3!="-"{s+=$3-$2} END{print s+0}' "$f")
-    echo "$id: flush summary: posted now $(mins $((after - before))) min, previously posted $(mins "$before") min, total $(mins "$tot") min$([ "$rc" = 0 ] || echo " (UNPOSTED $(mins $((tot - after))) min, flush failed)")"
+    echo "$id: flush summary: posted now $(mins $((after - before))) min, previously posted $(mins "$before") min, total $(mins "$tot") min$([ "$rc" = 0 ] || echo " (UNPOSTED $(mins $((tot - after))) min, flush failed)")$([ -z "$warn" ] || echo " WARNING:$warn")"
     exit "$rc" ;;
   *) echo "unknown command $cmd" >&2; exit 1 ;;
 esac

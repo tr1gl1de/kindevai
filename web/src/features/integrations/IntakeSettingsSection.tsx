@@ -178,7 +178,7 @@ function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () =>
   async function submit() {
     setFormError(undefined);
     if (!secret.trim()) {
-      show({ webhookSecret: t("form.required") });
+      show({ webhookSecret: t("form.enter.webhookSecret") });
       return;
     }
     try {
@@ -188,7 +188,7 @@ function Webhook({ settings, onDone }: { settings: IntakeSettings; onDone: () =>
       onDone();
     } catch (err) {
       save.reset();
-      if (isApiError(err, "validation")) show({ webhookSecret: fieldError(t, err.detail) });
+      if (isApiError(err, "validation")) show({ webhookSecret: fieldError(t, err.detail, "webhookSecret") });
       else setFormError(errorMessage(t, err));
     }
   }
@@ -357,8 +357,8 @@ function LinkUser({ onDone }: { onDone: () => void }) {
   async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<(typeof linkFields)[number], string>> = {};
-    if (!values.login.trim()) missing.login = t("form.required");
-    if (!values.youtrackLogin.trim()) missing.youtrackLogin = t("form.required");
+    if (!values.login.trim()) missing.login = t("form.enter.intakeLogin");
+    if (!values.youtrackLogin.trim()) missing.youtrackLogin = t("form.enter.youtrackLogin");
     if (Object.keys(missing).length) {
       show(missing);
       return;
@@ -370,7 +370,7 @@ function LinkUser({ onDone }: { onDone: () => void }) {
     } catch (err) {
       const f = isApiError(err) ? err.field : undefined;
       if (isApiError(err, "youtrack_login_taken")) show({ youtrackLogin: t("intake.loginTaken") });
-      else if (isApiError(err, "validation") && (f === "login" || f === "youtrackLogin")) show({ [f]: fieldError(t, err.detail) });
+      else if (isApiError(err, "validation") && (f === "login" || f === "youtrackLogin")) show({ [f]: fieldError(t, err.detail, f === "login" ? "intakeLogin" : f) });
       else setFormError(errorMessage(t, err));
     }
   }

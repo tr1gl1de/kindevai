@@ -45,7 +45,7 @@ export function ChangePasswordForm({ temporary, firstPassword = false, onDone }:
     ev.preventDefault();
     setFormError(undefined);
     const e: FieldErrors<F> = {};
-    if (!firstPassword && !values.current) e.current = t("form.required");
+    if (!firstPassword && !values.current) e.current = t("form.enter.currentPassword");
     const n = [...values.next].length;
     if (n < 12) e.next = t("validation.password_too_short");
     else if (n > 256) e.next = t("validation.password_too_long");

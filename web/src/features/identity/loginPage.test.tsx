@@ -144,4 +144,14 @@ describe("sign-in page (KIN-151)", () => {
     expect(screen.getByRole("button", { name: "Войти по логину и паролю" })).toHaveAttribute("aria-expanded", "false");
     await expectAccessible(container);
   });
+
+  // KIN-358: an empty required field says what to enter, not "Fill in this field".
+  it("TestRequiredMessageNamesField_Login: names the login and the password", async () => {
+    methods({ password: true, telegram: null, passkey: false });
+    await renderApp("/", "en");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(await screen.findByLabelText("Login")).toHaveAccessibleDescription(/Enter your login/);
+    expect(screen.getByLabelText("Password")).toHaveAccessibleDescription(/Enter your password/);
+  });
 });

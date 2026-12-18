@@ -30,7 +30,7 @@ export function RepositoryForm({ project, repo, onDone }: { project: Project; re
   async function submit() {
     setFormError(undefined);
     if (!values.integrationBranch.trim()) {
-      show({ integrationBranch: t("form.required") });
+      show({ integrationBranch: t("form.enter.integrationBranch") });
       return;
     }
     try {

@@ -200,9 +200,9 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
   async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<(typeof ghFields)[number], string>> = {};
-    if (!appId.trim()) missing.appId = t("form.required");
-    if (!app && !privateKey.trim()) missing.privateKey = t("form.required");
-    if (!app && !webhookSecret.trim()) missing.webhookSecret = t("form.required");
+    if (!appId.trim()) missing.appId = t("form.enter.appId");
+    if (!app && !privateKey.trim()) missing.privateKey = t("form.enter.privateKey");
+    if (!app && !webhookSecret.trim()) missing.webhookSecret = t("form.enter.webhookSecret");
     if (Object.keys(missing).length) {
       show(missing);
       return;
@@ -218,7 +218,7 @@ export function ManualForm({ app, onDone }: { app: GitHubApp | null; onDone?: ()
     } catch (err) {
       save.reset();
       const f = isApiError(err) ? err.field : undefined;
-      if (isApiError(err, "validation") && (f === "appId" || f === "privateKey" || f === "webhookSecret")) show({ [f]: fieldError(t, err.detail) });
+      if (isApiError(err, "validation") && (f === "appId" || f === "privateKey" || f === "webhookSecret")) show({ [f]: fieldError(t, err.detail, f) });
       else setFormError(errorMessage(t, err));
     }
   }

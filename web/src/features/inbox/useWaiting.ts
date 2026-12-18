@@ -4,7 +4,8 @@ import type { BlockerList } from "../../api/types";
 import { useAlerts } from "../alerts/queries";
 import { useApprovals } from "../approvals/api";
 import { useMe } from "../identity/api";
-import { collectWaiting } from "./waiting";
+import { useIntegrations } from "../integrations/queries";
+import { collectWaiting, failedConnections } from "./waiting";
 
 const MINUTE = 60_000;
 
@@ -25,5 +26,8 @@ export function useWaiting(pollMs = MINUTE) {
   const blockers = useMyBlockers(pollMs);
   const alerts = useAlerts("active", pollMs);
   const items = collectWaiting({ approvals: approvals.data, blockers: blockers.data?.blockers, alerts: alerts.data, owner });
-  return { owner, approvals, blockers, alerts, items };
+  // The Owner's broken connections wait for them too (KIN-359); one query, shared with the Overview, so every counter agrees.
+  const integrations = useIntegrations({ enabled: owner, interval: pollMs });
+  const count = items.length + (owner ? failedConnections(integrations.data).length : 0);
+  return { owner, approvals, blockers, alerts, integrations, items, count };
 }

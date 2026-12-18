@@ -124,7 +124,7 @@ function PasskeysSection() {
 
   function checkedName(): string | null {
     const n = name.trim();
-    if (!n) setNameError(tc("form.required"));
+    if (!n) setNameError(tc("form.enter.passkeyName"));
     else if ([...n].length > MAX_NAME) setNameError(t("security.passkeys.nameTooLong"));
     else return n;
     nameRef.current?.focus();
@@ -375,7 +375,7 @@ function PasswordSection({ hasPassword, removal, passkeys, linked }: {
   async function onRemove() {
     if (remove.isPending) return; // a double Enter must not spend two attempts
     if (!current) {
-      setFieldError(tc("form.required"));
+      setFieldError(tc("form.enter.currentPassword"));
       currentRef.current?.focus();
       return;
     }

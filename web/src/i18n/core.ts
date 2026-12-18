@@ -24,7 +24,12 @@ export const CORE_KEYS = [
   "errors.cross_origin",
   "errors.not_found",
   "errors.maintenance",
-  "form.",
+  "form.summary_", // KIN-358: only the first-paint form texts; the field-specific form.enter.* of lazy pages load with the rest
+  "form.required",
+  "form.submitting",
+  "form.enter.username",
+  "form.enter.password",
+  "form.enter.setupToken",
   "overview.",
   "workspace.treeLabel", // KIN-271: the panel's card loads with the rest, when the panel opens
   "workspace.projects",

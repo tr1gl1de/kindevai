@@ -128,11 +128,14 @@ test("the whole columns that fit show with the edge of the next one, and a wide 
       return { whole: cols.filter((c) => c.right <= box.right + 1).length, total: cols.length, edge: cols.find((c) => c.right > box.right + 1)?.left ?? null, right: box.right, width: box.width, narrowest: Math.min(...cols.map((c) => c.width)) };
     });
   const narrow = await measure();
+  expect(narrow.width, "the board is at least two columns and a gap wide").toBeGreaterThanOrEqual(2 * 240 + 12);
   expect(narrow.narrowest, "a column keeps its 240 px").toBeGreaterThanOrEqual(240);
   expect(narrow.whole, "at least two whole columns beside the open side panels").toBeGreaterThanOrEqual(2);
   expect(narrow.whole, "the board scrolls sideways: not every column fits at 1440 px").toBeLessThan(narrow.total);
   expect(narrow.edge, "the edge of the next column shows").toBeLessThan(narrow.right - 8);
-  await page.keyboard.press("Alt+0"); // both side panels folded
+  await page.keyboard.press("Alt+0"); // both side panels folded (Workbench useShellKeys)
+  await expect(page.locator("#wb-toggle-right"), "Alt+0 folds the right panel").toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#wb-toggle-left"), "Alt+0 folds the left panel").toHaveAttribute("aria-pressed", "false");
   await page.setViewportSize({ width: 1920, height: 1000 });
   await expect.poll(async () => (await measure()).whole).toBe(narrow.total);
 });

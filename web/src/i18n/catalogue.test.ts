@@ -102,3 +102,22 @@ describe("catalogue copy (KIN-165)", () => {
     expect(days).toEqual(["1 день", "2 дня", "5 дней", "11 дней", "21 день"]);
   });
 });
+
+// KIN-358: the field-specific "required" messages.
+describe("form.enter messages (KIN-358)", () => {
+  const enter = (r: object) => Object.keys((r as { form: { enter: object } }).form.enter).sort();
+
+  it("EN and RU have the same form.enter keys", () => {
+    expect(enter(resources.ru.translation)).toEqual(enter(resources.en.translation));
+  });
+
+  it("every form.enter key a feature names exists", async () => {
+    const files = import.meta.glob("../features/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const known = new Set(enter(resources.en.translation));
+    const used = Object.entries(files)
+      .filter(([f]) => !/\.test\./.test(f))
+      .flatMap(([, src]) => [...src.matchAll(/form\.enter\.([A-Za-z]+)/g)].map((m) => m[1]!));
+    expect(used.length).toBeGreaterThan(10);
+    expect(used.filter((k) => !known.has(k))).toEqual([]);
+  });
+});

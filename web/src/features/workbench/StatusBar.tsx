@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import { otherShell } from "./flag";
+import { shellChoice, otherShell } from "./flag";
 import { useWaiting } from "../inbox/useWaiting";
 
 /** The last line (RFC KIN-A-35 §36): what waits for the person, where the agents' queue is, and the way back to the old view
@@ -13,7 +13,7 @@ export function StatusBar() {
     <footer className="wb-status" aria-label={t("workbench.status")}>
       <Link to="/inbox">{waiting > 0 ? t("workbench.waiting", { count: waiting }) : t("workbench.nothingWaits")}</Link>
       <Link to="/queues">{t("workbench.queue")}</Link>
-      <Link to={otherShell(location, true)} replace className="wb-status-back">{t("userMenu.oldView")}</Link>
+      <Link to={otherShell(location, true)} replace state={shellChoice} className="wb-status-back">{t("userMenu.oldView")}</Link>
     </footer>
   );
 }

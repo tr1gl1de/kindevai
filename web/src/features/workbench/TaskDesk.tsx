@@ -27,7 +27,7 @@ import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
 import { TaskRequest } from "../request/TaskRequest";
-import { StepsSection } from "../tasks/TaskPage";
+import { StepsSection } from "../tasks/StepsSection";
 import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
 import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
 import { decidable } from "../tasks/taskActivity";
@@ -80,7 +80,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const approvals = useTaskApprovals(task.id, d.canManage);
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const location = useLocation();
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
@@ -93,7 +92,8 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
   const asked = params.get("tab");
   const tab = asked === "chat" || asked === "steps" ? asked : "task";
-  const stepsOpen = asked === "steps" || location.hash === taskCIHash;
+  // #ci needs no tab here: the pull requests with their CI stand in the header, always shown, and scroll into view.
+  const stepsOpen = asked === "steps";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
     if (id === "chat" || id === "steps") next.set("tab", id);

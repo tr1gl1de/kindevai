@@ -7,7 +7,7 @@ import type { Approval, AttemptWorkspace, Blocker, Me, PlanningRun, Project, Ste
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { boardKey } from "../tracker/board/api";
-import { stages } from "./TaskPage";
+import { stages } from "./StepsSection";
 
 const member: Me = { id: "u2", login: "bob", role: "user", mustChangePassword: false };
 const alpha: Project = { id: "p1", slug: "alpha", name: "Alpha", myRole: "owner", createdAt: "2026-11-24T10:00:00Z" };

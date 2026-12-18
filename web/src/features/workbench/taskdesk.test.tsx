@@ -1,5 +1,6 @@
 // KIN-393: the task in the workbench's centre — what is needed first, what was done in plain words, no code anywhere.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
@@ -190,5 +191,40 @@ describe("task desk (KIN-393)", () => {
     expect(screen.queryByRole("tab", { name: "Steps" })).toBeNull();
     expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
     expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
+  });
+
+  it("KIN-564: a stopping attempt turns into an interrupted one when the task refreshes", async () => {
+    restore = stubViewport(1440);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    expect(await screen.findByText(/Stopping at a safe point/, {}, { timeout: 15_000 })).toBeInTheDocument();
+    const later = interrupted();
+    later.execution!.steps[0]!.attempts[0] = { ...later.execution!.steps[0]!.attempts[0]!, interruptPending: false, state: "CANCELLED", interrupted: true, finishedAt: "2026-12-15T10:06:00Z" };
+    server.use(http.get("/api/tasks/t1", () => json(later)));
+    await waitFor(() => expect(screen.queryByText(/Stopping at a safe point/)).toBeNull(), { timeout: 9_000 });
+    expect(screen.getAllByText(/Interrupted by you/)).toHaveLength(2);
+  }, 30_000);
+
+  it("KIN-564: on a 375 px phone the folded steps open by a tap, without the link", async () => {
+    restore = stubViewport(375);
+    serve(interrupted());
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(screen.queryByRole("list", { name: /api/ })).toBeNull(); // folded: not in the accessible tree
+    await userEvent.click(await screen.findByText("Steps", { selector: "summary" }));
+    expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
+  });
+
+  it("KIN-564: #ci lands on the pull requests with their CI, on a computer and on a phone", async () => {
+    for (const width of [1440, 375]) {
+      restore = stubViewport(width);
+      serve(task("VERIFYING"));
+      const { unmount } = await renderApp("/tasks/t1#ci");
+      const heading = await screen.findByRole("heading", { level: 2, name: /Pull request/i }, { timeout: 15_000 });
+      expect(heading).toBeVisible();
+      await waitFor(() => expect(heading).toHaveFocus());
+      unmount();
+      restore();
+    }
   });
 });

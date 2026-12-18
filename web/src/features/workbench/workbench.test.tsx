@@ -44,14 +44,24 @@ describe("workbench (KIN-391)", () => {
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
 
-  it("KIN-564: a classic choice kept for good by an earlier version no longer holds, and ?shell=classic lasts the tab only", async () => {
+  it("KIN-564: a menu choice survives a new session, a link's ?shell=classic does not", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    sessionStorage.removeItem("kindevai.shell");
+    await renderApp("/?shell=classic");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("kindevai.shell")).toBe("classic");
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+  });
+
+  it("KIN-564: a choice kept by an earlier version is honoured and not deleted on read", async () => {
     restore = stubViewport(1440);
     signedIn();
     sessionStorage.removeItem("kindevai.shell");
     localStorage.setItem("kindevai.shell", "classic");
     await renderApp("/");
-    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(localStorage.getItem("kindevai.shell")).toBe("classic");
   });
 
   it("KIN-433: the workbench frame opts in to compact density by itself", async () => {
@@ -74,7 +84,7 @@ describe("workbench (KIN-391)", () => {
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
     expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
-    expect(sessionStorage.getItem("kindevai.shell")).toBeNull();
+    expect(sessionStorage.getItem("kindevai.shell")).toBe("ide");
     await expectAccessible(container);
   });
 
@@ -98,11 +108,11 @@ describe("workbench (KIN-391)", () => {
     await user.click(screen.getByRole("link", { name: "Back to the old view" }));
     await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    await waitFor(() => expect(sessionStorage.getItem("kindevai.shell")).toBe("classic"));
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic")); // the menu: kept for good
     await user.click(screen.getByRole("button", { name: /User menu/ }));
     await user.click(await screen.findByRole("link", { name: "Try the new view" }));
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    await waitFor(() => expect(sessionStorage.getItem("kindevai.shell")).toBeNull());
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBeNull());
   });
 
   it("keeps the page's query and hash when switching", async () => {

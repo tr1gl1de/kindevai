@@ -9,7 +9,7 @@ import { BareButton } from "../ui/Button";
 import { Select } from "../ui/Input";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
-import { otherShell, useWorkbenchFlag } from "../features/workbench/flag";
+import { shellChoice, otherShell, useWorkbenchFlag } from "../features/workbench/flag";
 import { Icon } from "../ui/Icon";
 import { openIcon, signOutIcon } from "../ui/icons";
 
@@ -90,7 +90,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             <NavIcon page="notifications" />
             {t("nav.notifications")}
           </Link>
-          <Link to={otherShell(location, ide)} replace className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
+          <Link to={otherShell(location, ide)} replace state={shellChoice} className="user-menu-item user-menu-shell" onClick={() => setOpenOn(null)}>
             {t(ide ? "userMenu.oldView" : "userMenu.newView")}
           </Link>
           <div className="user-menu-fields">

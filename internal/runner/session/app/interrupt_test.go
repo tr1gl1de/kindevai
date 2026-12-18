@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,5 +129,102 @@ func TestInterruptKeepsTheWorktreesWorkOnTheBranch(t *testing.T) {
 	kinds := ev.kinds()
 	if i, j := slices.Index(kinds, protocol.EventWorkspaceChanges), slices.Index(kinds, protocol.EventFailed); i < 0 || j < i {
 		t.Fatalf("events %v: the changes are reported before the end", kinds)
+	}
+}
+
+// KIN-532: a tool call that never gets its result (killed, or running very long) does not hold the interrupt for ever:
+// at the deadline the CLI is stopped anyway.
+func TestInterruptStopsAtTheDeadlineWhenTheToolCallNeverEnds(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	l.termExit = true
+	x.InterruptWait = 100 * time.Millisecond
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	ag.live(0, domain.AgentEvent{Kind: domain.EventToolUse, Tool: "Bash", ToolID: "t1"})
+	interruptCommand(t, x, "S1", 1)
+	if f := failedWith(t, ev); f.Reason != "cancelled: interrupted" {
+		t.Fatalf("failure %+v", f)
+	}
+}
+
+// KIN-532: the owner sees the stop wait for the tool call in the attempt's log.
+func TestInterruptReportsThatItWaits(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	l.termExit = true
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	ag.live(0, domain.AgentEvent{Kind: domain.EventToolUse, ToolID: "t1"})
+	interruptCommand(t, x, "S1", 1)
+	waitFor(t, "pending event", func() bool {
+		for _, e := range ev.ofKind(protocol.EventAgent) {
+			if strings.Contains(e.body, "interrupt_pending") {
+				return true
+			}
+		}
+		return false
+	})
+	ag.live(0, domain.AgentEvent{Kind: domain.EventToolResult, ToolID: "t1"})
+	failedWith(t, ev)
+}
+
+// KIN-532: after a runner restart the calls in flight are unknown (the follower starts beyond the offsets read): the
+// interrupt does not stop the CLI at once, in the middle of a call it cannot see, but at its deadline.
+func TestInterruptOfAnAdoptedRunWaitsForTheDeadline(t *testing.T) {
+	t.Parallel()
+	var sp safePoint
+	sp.unknown = true
+	reached := sp.ask()
+	select {
+	case <-reached:
+		t.Fatal("an adopted run counted as at a safe point")
+	default:
+	}
+	sp.observe(domain.AgentEvent{Kind: domain.EventToolResult})
+	select {
+	case <-reached:
+		t.Fatal("an adopted run reached the safe point by a result")
+	default:
+	}
+}
+
+// KIN-532: an interrupt after a cancel (the attempt is already stopping) changes nothing: the attempt ends cancelled
+// for the cancel's reason.
+func TestInterruptAfterACancelIsIgnored(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, _ := newCLIExecutor()
+	l.termExit = true
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	x.Cancel("S1", 1, protocol.CancelCancelled)
+	interruptCommand(t, x, "S1", 1)
+	if f := failedWith(t, ev); f.Reason != "cancelled: cancelled" {
+		t.Fatalf("failure %+v", f)
+	}
+}
+
+// KIN-532: a cancel while an interrupt waits for the safe point stops the attempt for the cancel's reason at once, and
+// the safe point reached later stops nothing twice.
+func TestCancelWhileAnInterruptWaits(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	l.termExit = true
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	ag.live(0, domain.AgentEvent{Kind: domain.EventToolUse, ToolID: "t1"})
+	interruptCommand(t, x, "S1", 1)
+	x.Cancel("S1", 1, protocol.CancelCancelled)
+	if f := failedWith(t, ev); f.Reason != "cancelled: cancelled" {
+		t.Fatalf("failure %+v", f)
+	}
+	ag.live(0, domain.AgentEvent{Kind: domain.EventToolResult, ToolID: "t1"})
+	time.Sleep(50 * time.Millisecond)
+	if n := len(ev.ofKind(protocol.EventFailed)); n != 1 {
+		t.Fatalf("%d terminal events", n)
 	}
 }

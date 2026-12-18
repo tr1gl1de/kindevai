@@ -20,8 +20,11 @@ type InterruptRequest struct {
 
 // InterruptView answers it: the note that carries the message and the steps whose attempts were asked to stop.
 type InterruptView struct {
-	Note  AgentNoteView `json:"note"`
-	Steps []string      `json:"steps"`
+	Note AgentNoteView `json:"note"`
+	// Status is "stopping" (the running attempts are asked to stop at a safe point) or "queued" (none runs at this
+	// moment: the message is delivered at the task's next start).
+	Status string   `json:"status"`
+	Steps  []string `json:"steps"`
 }
 
 func (h *Handler) registerInterrupt(mux httpx.Router) {
@@ -40,7 +43,10 @@ func (h *Handler) interruptTask(w http.ResponseWriter, r *http.Request) {
 	got, err := h.Service.InterruptTask(r.Context(), p, r.PathValue("id"), req.Message, req.RequestKey)
 	switch {
 	case errors.Is(err, app.ErrNotInterruptible):
-		httpx.WriteError(w, http.StatusConflict, "not_interruptible", "no agent is running on this task right now: there is nothing to interrupt")
+		httpx.WriteError(w, http.StatusConflict, "not_interruptible", "the task does not work: there is nothing to interrupt")
+		return
+	case errors.Is(err, app.ErrNoDispatcher):
+		httpx.WriteError(w, http.StatusServiceUnavailable, "runners_unavailable", "runners cannot be reached from this process")
 		return
 	case err != nil:
 		h.notesFail(w, err)
@@ -55,5 +61,5 @@ func (h *Handler) interruptTask(w http.ResponseWriter, r *http.Request) {
 		steps = []string{}
 	}
 	httpx.WriteJSON(w, status, InterruptView{Note: AgentNoteView{ID: got.Note.ID, Author: got.Note.Author, Text: got.Note.Text,
-		CreatedAt: got.Note.CreatedAt}, Steps: steps})
+		CreatedAt: got.Note.CreatedAt}, Status: got.Status, Steps: steps})
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -85,14 +86,12 @@ func TestInterruptAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/tasks/" + task.ID + "/interrupt"
+	svc.Dispatcher = noDispatch{}
 	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusConflict {
 		t.Fatalf("a READY task: %d", code)
 	}
 	if _, err := svc.StartExecution(ctx, task.ID); err != nil {
 		t.Fatal(err)
-	}
-	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusConflict {
-		t.Fatalf("no attempt runs yet: %d", code)
 	}
 	if code := call(t, srv, "viewer", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusForbidden && code != http.StatusNotFound {
 		t.Fatalf("viewer: %d", code)
@@ -106,8 +105,21 @@ func TestInterruptAPI(t *testing.T) {
 	if code := call(t, srv, "owner", http.MethodPost, "/api/tasks/nope/interrupt", `{"message":"stop"}`, nil); code != http.StatusNotFound {
 		t.Fatalf("unknown task: %d", code)
 	}
+	// no attempt runs yet: the message waits for the next one (202, queued)
+	var queued InterruptView
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop"}`, &queued); code != http.StatusAccepted || queued.Status != "queued" ||
+		queued.Note.Text != "stop" || len(queued.Steps) != 0 {
+		t.Fatalf("queued: %d %+v", code, queued)
+	}
 	var seen AgentNotesView
-	if code := call(t, srv, "owner", http.MethodGet, "/api/tasks/"+task.ID+"/notes", "", &seen); code != http.StatusOK || len(seen.Notes) != 0 {
-		t.Fatalf("a refused interrupt left a note: %d %+v", code, seen)
+	if code := call(t, srv, "owner", http.MethodGet, "/api/tasks/"+task.ID+"/notes", "", &seen); code != http.StatusOK || len(seen.Notes) != 1 {
+		t.Fatalf("only the accepted interrupt left a note: %d %+v", code, seen)
 	}
 }
+
+// noDispatch is a dispatcher that sends nothing.
+type noDispatch struct{}
+
+func (noDispatch) Assign(context.Context, string, app.Assignment) error { return nil }
+
+func (noDispatch) Cancel(context.Context, string, string, int64, string) error { return nil }

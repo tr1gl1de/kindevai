@@ -218,6 +218,9 @@ type Executor struct {
 	ReturnTimeout time.Duration
 	// Sessions removes a finished task's CLI sessions (KIN-239); nil: the runner keeps none.
 	Sessions SessionPurger
+	// InterruptWait is how long an interrupt waits for the safe point (no tool call in flight) before it stops the CLI
+	// anyway (KIN-532); DefaultInterruptWait when zero.
+	InterruptWait time.Duration
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -1773,6 +1776,7 @@ func (x *Executor) Recover(ctx context.Context) error {
 			continue
 		}
 		r := &run{rec: rec, done: make(chan struct{})}
+		r.safe.unknown = true // KIN-532: the tool calls in flight before the restart are not known: an interrupt waits for its deadline
 		r.stream = x.Events.Attempt(rec.Step, rec.Fence, rec.Reserved, x.reserver(r))
 		if rec.PID == 0 {
 			x.releaseWorkspace(r)

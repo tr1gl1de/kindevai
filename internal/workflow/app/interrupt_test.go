@@ -103,7 +103,8 @@ func TestInterruptIsRefusedForWhoMayNotWork(t *testing.T) {
 	}
 }
 
-// KIN-532 AC: a task that does not run an agent attempt is refused with a clear error; the message is not stored.
+// KIN-532 AC: a task that does not work is refused with a clear error and the message is not stored; one that works but runs
+// no attempt at this moment (nothing started yet, a claimed step) keeps the message for its next attempt ("queued", no cancel).
 func TestInterruptOfANonRunningTaskIsRefused(t *testing.T) {
 	t.Parallel()
 	e, notes := notesEnv()
@@ -112,19 +113,61 @@ func TestInterruptOfANonRunningTaskIsRefused(t *testing.T) {
 	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", ""); !errors.Is(err, ErrNotInterruptible) {
 		t.Fatalf("a READY task: %v", err)
 	}
+	if len(notes.notes) != 0 {
+		t.Fatal("a refused interrupt stored its message")
+	}
 	if _, err := e.svc.StartExecution(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", ""); !errors.Is(err, ErrNotInterruptible) {
-		t.Fatalf("no step runs yet: %v", err)
-	}
 	e.pool.set("p1", cliRunner("r1", "claude", "codex"))
 	e.schedule(t) // CLAIMED, the runner has not started it
-	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", ""); !errors.Is(err, ErrNotInterruptible) {
-		t.Fatalf("a claimed step: %v", err)
+	e.disp.take()
+	got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "hi", "")
+	if err != nil || got.Status != InterruptQueued || len(got.Steps) != 0 {
+		t.Fatalf("a claimed step: %+v %v", got, err)
 	}
-	if !strings.Contains(ErrNotInterruptible.Error(), "no running attempt") || len(notes.notes) != 0 || len(e.disp.take()) != 1 {
-		t.Fatalf("notes %d", len(notes.notes))
+	if c := e.disp.take(); len(c) != 0 || len(notes.notes) != 1 {
+		t.Fatalf("commands %v, notes %d", c, len(notes.notes))
+	}
+	if _, err := e.svc.CancelTask(ctx, task.ID, "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "late", ""); !errors.Is(err, ErrNotInterruptible) {
+		t.Fatalf("a cancelled task: %v", err)
+	}
+}
+
+// KIN-532: the step between attempts after an interrupt (READY) takes the next message as a note too: it is read by the
+// next attempt, nothing is sent to a runner.
+func TestInterruptInTheGapIsQueued(t *testing.T) {
+	t.Parallel()
+	e, notes, _, task, st := runningEnv(t)
+	ctx := t.Context()
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "first", ""); err != nil {
+		t.Fatal(err)
+	}
+	e.disp.take()
+	if err := e.svc.FailStepAt(ctx, st.ID, "r1", st.Fence, "cancelled: interrupted", e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "second", "")
+	if err != nil || got.Status != InterruptQueued {
+		t.Fatalf("%+v %v", got, err)
+	}
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || !strings.Contains(a[0].Prompt, "first") || !strings.Contains(a[0].Prompt, "second") || len(notes.notes) != 2 {
+		t.Fatalf("assignment %+v", a)
+	}
+}
+
+// KIN-532: no dispatcher is checked first: nothing is stored.
+func TestInterruptWithoutADispatcherStoresNothing(t *testing.T) {
+	t.Parallel()
+	e, notes, _, task, _ := runningEnv(t)
+	e.svc.Dispatcher = nil
+	if _, err := e.svc.InterruptTask(t.Context(), noteOwner, task.ID, "hi", ""); !errors.Is(err, ErrNoDispatcher) || len(notes.notes) != 0 {
+		t.Fatalf("%v, notes %d", err, len(notes.notes))
 	}
 }
 
@@ -159,18 +202,133 @@ func TestInterruptIsIdempotentByRequestKey(t *testing.T) {
 	}
 }
 
-// KIN-532: "cancelled: interrupted" from a runner without a person's unread note behind it is an ordinary failure: the
-// retry budget counts it.
-func TestInterruptedReportWithoutANoteIsAFailure(t *testing.T) {
+// KIN-532: "cancelled: interrupted" from a runner that no interrupt asked to stop is an ordinary failure, charged to the
+// retry budget — also when a plain note of the person waits unread.
+func TestForgedInterruptedReportIsAFailure(t *testing.T) {
 	t.Parallel()
 	e, _, _, task, st := runningEnv(t)
-	if err := e.svc.FailStepAt(t.Context(), st.ID, "r1", st.Fence, "cancelled: interrupted", e.clock.now); err != nil {
+	ctx := t.Context()
+	if _, err := e.svc.PostAgentNote(ctx, noteOwner, task.ID, "just a note"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.FailStepAt(ctx, st.ID, "r1", st.Fence, "cancelled: interrupted", e.clock.now); err != nil {
 		t.Fatal(err)
 	}
 	_, ex := e.state(t, task.ID)
 	last := ex.Steps[0].Attempts[len(ex.Steps[0].Attempts)-1]
 	if last.State != domain.AttemptFailed || last.Interrupted() {
 		t.Fatalf("attempt %s %q", last.State, last.Error)
+	}
+}
+
+// KIN-532: an interrupt marks the attempts it stops, not the task's others: a runner of step B cannot end its attempt as
+// interrupted because step A was interrupted.
+func TestInterruptOfOneStepDoesNotCoverAnother(t *testing.T) {
+	t.Parallel()
+	e, _ := notesEnv()
+	plan := domain.Plan{Risk: domain.RiskL1, MaxParallel: 2, Summary: "s", Steps: []domain.PlanStep{
+		{Key: "a", Title: "A", Repository: "api", Scope: []string{"src/"}}, {Key: "b", Title: "B", Repository: "web", Scope: []string{"web/"}}}}
+	task := e.task(t, plan)
+	ctx := t.Context()
+	if _, err := e.svc.StartExecution(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.pool.set("p1", cliRunner("r1", "claude", "codex"), cliRunner("r2", "claude", "codex"))
+	e.schedule(t)
+	e.disp.take()
+	_, ex := e.state(t, task.ID)
+	for _, st := range ex.Steps {
+		if err := e.svc.StartStepAt(ctx, st.ID, st.RunnerID, st.Fence, e.clock.now, "codex"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the owner interrupts; then step A alone has the interrupt on its attempt, a forged report of step B is a failure
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, "now", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, ex = e.state(t, task.ID)
+	for _, st := range ex.Steps {
+		if a := st.Attempts[len(st.Attempts)-1]; a.Error != domain.InterruptRequestedMark {
+			t.Fatalf("step %s attempt %q: both running attempts are asked to stop", st.Key, a.Error)
+		}
+	}
+	// a step B whose attempt was not running when asked (claimed only) is not marked: a new env step
+	e2, _ := notesEnv()
+	task2 := e2.task(t, plan)
+	if _, err := e2.svc.StartExecution(ctx, task2.ID); err != nil {
+		t.Fatal(err)
+	}
+	e2.pool.set("p1", cliRunner("r1", "claude", "codex"), cliRunner("r2", "claude", "codex"))
+	e2.schedule(t)
+	_, ex2 := e2.state(t, task2.ID)
+	a, b := ex2.Steps[0], ex2.Steps[1]
+	if err := e2.svc.StartStepAt(ctx, a.ID, a.RunnerID, a.Fence, e2.clock.now, "codex"); err != nil { // only A runs
+		t.Fatal(err)
+	}
+	if _, err := e2.svc.InterruptTask(ctx, noteOwner, task2.ID, "now", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e2.svc.StartStepAt(ctx, b.ID, b.RunnerID, b.Fence, e2.clock.now, "codex"); err != nil { // B starts after the request
+		t.Fatal(err)
+	}
+	if err := e2.svc.FailStepAt(ctx, b.ID, b.RunnerID, b.Fence, "cancelled: interrupted", e2.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	_, ex2 = e2.state(t, task2.ID)
+	if last := ex2.Steps[1].Attempts[len(ex2.Steps[1].Attempts)-1]; last.State != domain.AttemptFailed {
+		t.Fatalf("step B's forged end: %s %q", last.State, last.Error)
+	}
+}
+
+// KIN-532: the runner that holds the interrupted step is disabled or revoked: the step is released like any pinned
+// step, starts on another runner without the session, and its prompt still carries the message.
+func TestInterruptedStepOfAReleasedRunnerStartsElsewhere(t *testing.T) {
+	t.Parallel()
+	e, _, _, task, st := runningEnv(t)
+	ctx := t.Context()
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.disp.take()
+	if err := e.svc.FailStepAt(ctx, st.ID, "r1", st.Fence, "cancelled: interrupted", e.clock.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ReleaseRunner(ctx, "r1", ReleaseDisabled); err != nil {
+		t.Fatal(err)
+	}
+	_, ex := e.state(t, task.ID)
+	if ex.Steps[0].PinnedRunner != "" || ex.Steps[0].State != domain.StepReady {
+		t.Fatalf("step %s pinned %q", ex.Steps[0].State, ex.Steps[0].PinnedRunner)
+	}
+	e.pool.set("p1", cliRunner("r2", "claude", "codex"))
+	e.schedule(t)
+	a := e.disp.takeAssigned()
+	if len(a) != 1 || a[0].Resume != "" || !strings.Contains(a[0].Prompt, interruptWords) {
+		t.Fatalf("assignment %+v", a)
+	}
+}
+
+// KIN-532: the runner goes away before it reports the stop: the attempt is released with it (a lost attempt, as for any
+// attempt), the step is not stuck, and the message is read by the next attempt wherever it runs.
+func TestRunnerLostBeforeItReportsTheStop(t *testing.T) {
+	t.Parallel()
+	e, _, _, task, _ := runningEnv(t)
+	ctx := t.Context()
+	if _, err := e.svc.InterruptTask(ctx, noteOwner, task.ID, interruptWords, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.disp.take()
+	if err := e.svc.ReleaseRunner(ctx, "r1", ReleaseRevoked); err != nil {
+		t.Fatal(err)
+	}
+	_, ex := e.state(t, task.ID)
+	if s := ex.Steps[0]; s.State != domain.StepReady || s.RunnerID != "" || s.PinnedRunner != "" {
+		t.Fatalf("step %s runner %q pinned %q", s.State, s.RunnerID, s.PinnedRunner)
+	}
+	e.pool.set("p1", cliRunner("r2", "claude", "codex"))
+	e.schedule(t)
+	if a := e.disp.takeAssigned(); len(a) != 1 || !strings.Contains(a[0].Prompt, interruptWords) {
+		t.Fatalf("assignment %+v", a)
 	}
 }
 

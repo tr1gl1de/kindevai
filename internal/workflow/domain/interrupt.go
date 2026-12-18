@@ -27,32 +27,55 @@ func (a Attempt) Interrupted() bool {
 	return a.State == AttemptCancelled && a.Error == InterruptedReason
 }
 
-// InterruptTargets are the attempts an interrupt of the execution stops: the RUNNING implementations (a reviewer and a
-// publisher have no prompt that could carry the message). Nothing changes yet: the attempt ends when its runner
-// reports the stop (Interrupted).
-func (e *Execution) InterruptTargets() []AgentReleased {
+// InterruptRequestedMark is the Error of a RUNNING attempt the Control Plane asked to stop for an interrupt. Only the
+// Control Plane sets it (never a runner's report), so a runner cannot end an attempt "interrupted" on its own, and it
+// covers exactly that attempt: not a plain note, not another step of the task.
+const InterruptRequestedMark = "interrupt requested: waiting for the agent to stop"
+
+// RequestInterrupt marks the attempts an interrupt of the execution stops — the RUNNING implementations (a reviewer and a
+// publisher have no prompt that could carry the message) — and returns them for the runners' cancel. The attempt ends
+// when its runner reports the stop (Interrupted). Asking again marks (and returns) the same attempts: the command is
+// deduplicated by its id.
+func (e *Execution) RequestInterrupt() []AgentReleased {
 	if e.State != ExecutionRunning {
 		return nil
 	}
 	var out []AgentReleased
 	for i := range e.Steps {
 		s := &e.Steps[i]
-		if role := s.attemptRole(); s.State == StepRunning && s.RunnerID != "" && (role == "" || role == StepRoleImplementer) {
-			out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
+		role := s.attemptRole()
+		a := s.lastAttempt()
+		if s.State != StepRunning || s.RunnerID == "" || a == nil || a.State != AttemptRunning || (role != "" && role != StepRoleImplementer) {
+			continue
 		}
+		a.Error = InterruptRequestedMark
+		out = append(out, AgentReleased{StepID: s.ID, RunnerID: s.RunnerID, Fence: s.Fence})
 	}
 	return out
 }
 
+// InterruptRequested reports an attempt of runnerID under fence that RequestInterrupt marked and that still runs (or whose
+// outcome is unknown): the end its runner reports is the interrupt's.
+func (e *Execution) InterruptRequested(stepID, runnerID string, fence int64) bool {
+	s := e.Step(stepID)
+	if s == nil || e.State != ExecutionRunning || s.RunnerID != runnerID || s.Fence != fence || !reportable(s) {
+		return false
+	}
+	a := s.lastAttempt()
+	return a != nil && a.Fence == fence && a.Error == InterruptRequestedMark
+}
+
 // Interrupted ends the attempt of runnerID under fence, which the runner stopped at an interrupt: it is recorded
 // cancelled with InterruptedReason (the retry budget stays), the claim is released and the step is READY at once, pinned to
-// the runner that holds its branch and CLI session. The workspace was finished by the runner before it reported.
+// the runner that holds its branch and CLI session (a pinned runner that is disabled, revoked or lost for good releases
+// the step like any pinned step: it then starts on another runner, without the session). The workspace was finished by
+// the runner before it reported. An attempt no interrupt asked to stop is ErrInvalidTransition.
 func (e *Execution) Interrupted(stepID, runnerID string, fence int64, now time.Time) error {
 	s, err := e.holder(stepID, runnerID, fence, "interrupt")
 	if err != nil {
 		return err
 	}
-	if !reportable(s) {
+	if !e.InterruptRequested(stepID, runnerID, fence) {
 		return invalidStep(s, "interrupt")
 	}
 	s.finishAttempt(AttemptCancelled, InterruptedReason, now)
@@ -73,5 +96,5 @@ func (s *Step) InterruptedSession() (session, runnerID, agent string, ok bool) {
 	return a.Report.Session, a.RunnerID, a.Agent, true
 }
 
-// ErrNotInterruptible: the task has no attempt of an agent that can be interrupted now.
-var ErrNotInterruptible = fmt.Errorf("no running attempt to interrupt: %w", ErrInvalidTransition)
+// ErrNotInterruptible: the task does not work (it is not running or blocked), so nothing would read a message.
+var ErrNotInterruptible = fmt.Errorf("the task does not work: nothing to interrupt: %w", ErrInvalidTransition)

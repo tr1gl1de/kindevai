@@ -707,7 +707,7 @@ func attemptsEqual(a, b domain.Execution) bool {
 			return false
 		}
 		for j := range x.Attempts {
-			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
+			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Error != b.Error || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
@@ -887,10 +887,8 @@ func (s *Service) FailStep(ctx context.Context, stepID, runnerID string, fence i
 
 // FailStepAt is FailStep with the event's time on the runner's clock, which ends the attempt's agent time.
 func (s *Service) FailStepAt(ctx context.Context, stepID, runnerID string, fence int64, msg string, at time.Time) error {
-	err := s.updateExecution(ctx, stepID, func(ctx context.Context, e *domain.Execution, now time.Time) error {
-		if ok, err := s.interruptEnds(ctx, e, stepID, runnerID, fence, msg); err != nil { // KIN-532
-			return err
-		} else if ok {
+	err := s.updateExecution(ctx, stepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+		if domain.InterruptedReport(msg) && e.InterruptRequested(stepID, runnerID, fence) { // KIN-532
 			if err := e.Interrupted(stepID, runnerID, fence, now); err != nil {
 				return refusedReport{err}
 			}

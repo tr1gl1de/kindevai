@@ -1114,6 +1114,7 @@ export const en = {
     talkWorkingOn: "The agent works on “{{step}}”",
     talkEmptyWorking: "Nothing said yet. Write to the agent what it should keep in mind, for example a name to use or a case not to forget: it reads it at the start of its next attempt.",
     talkEmptyDone: "Nothing was said about this task.",
+    talkWelcome: "Talk to the agent while it works",
     talkOpen: "Talk with the agent",
     talkBack: "Back to the task",
     talkNoPlan: "The talk starts with the plan: plan the task first.",

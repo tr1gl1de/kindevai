@@ -144,7 +144,7 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
     <div className="chat-column wb-talk-chat">
       {loading && nothingSaid ? (
         <Skeleton />
-      ) : nothingSaid && <ChatWelcome text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
+      ) : nothingSaid && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}

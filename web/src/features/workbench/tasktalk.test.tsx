@@ -196,6 +196,14 @@ describe("talk with the agent (KIN-394)", () => {
     expect(await within(panel).findByText(/Nothing said yet\. Write to the agent what it should keep in mind/)).toBeInTheDocument();
   });
 
+  it("greets an empty talk with a title over the hint, while the agent works", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    expect(await within(panel).findByText("Talk to the agent while it works")).toBeInTheDocument();
+  });
+
   it("the new composer in the right panel: a round Send named by its word, Enter and the button both send", async () => {
     restore = stubViewport(1440);
     const posted = serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });

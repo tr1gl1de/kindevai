@@ -39,3 +39,21 @@ describe("audit kind labels", () => {
     expect(missing).toEqual([]);
   });
 });
+
+// KIN-436: every reason code of the merge gate has a label in both locales, so a held or blocked merge reads in the
+// reader's language.
+describe("merge gate reason codes", () => {
+  const src = readFileSync(join(internalDir, "workflow/app/ci.go"), "utf8");
+  const codes = [...src.matchAll(/\bReason\w+\s*=\s*"([a-z_]+)"/g)].map((m) => m[1]!);
+
+  it("finds the codes", () => {
+    expect(codes).toEqual(expect.arrayContaining(["no_ci", "required_missing", "branch_behind", "draft"]));
+  });
+
+  it.each([
+    ["en", en.audit as unknown as Record<string, unknown>],
+    ["ru", ru.audit as unknown as Record<string, unknown>],
+  ])("names every code in %s", (_lang, audit) => {
+    expect(codes.filter((c) => typeof audit[`reason_${c}`] !== "string")).toEqual([]);
+  });
+});

@@ -23,6 +23,8 @@ func translate(err error) error {
 		return errors.Join(domain.ErrNotFound, err)
 	case errors.Is(err, wf.ErrStaleRevision), errors.Is(err, wf.ErrStaleFence):
 		return errors.Join(domain.ErrStaleRevision, err)
+	case errors.Is(err, wf.ErrReworkBudgetExhausted):
+		return errors.Join(domain.ErrReworkExhausted, err)
 	case errors.Is(err, wf.ErrInvalidTransition), errors.Is(err, wf.ErrAttemptUnknown):
 		return errors.Join(domain.ErrNotReady, err)
 	}
@@ -74,6 +76,11 @@ func (p Port) ApprovePlan(ctx context.Context, taskID string, n int, hash string
 	return translate(err)
 }
 
+// RevokeBypass takes the permission bypass from the project's attempts that may no longer have it (KIN-479).
+func (p Port) RevokeBypass(ctx context.Context, projectID string) error {
+	return translate(p.Svc.RevokeBypass(ctx, projectID))
+}
+
 func (p Port) RejectPlan(ctx context.Context, taskID string, n int, hash string) error {
 	_, err := p.Svc.RejectPlan(ctx, taskID, n, hash)
 	return translate(err)
@@ -99,6 +106,12 @@ func (p Port) HoldStep(ctx context.Context, stepID, runnerID string, fence int64
 
 func (p Port) ResumeStep(ctx context.Context, stepID string) error {
 	return translate(p.Svc.ResumeHeldStep(ctx, stepID))
+}
+
+// ReopenForRework sends the VERIFYING task back to implementation with the Owner's comment (KIN-516).
+func (p Port) ReopenForRework(ctx context.Context, taskID string, rev int, comment string) error {
+	_, err := p.Svc.ReopenForRework(ctx, taskID, rev, comment)
+	return translate(err)
 }
 
 func (p Port) CancelTask(ctx context.Context, taskID, reason string) error {
@@ -146,6 +159,13 @@ func (h Hooks) AuthorizeStart(ctx context.Context, t wf.Task, rev wf.PlanRevisio
 	return wfapp.StartDecision(d), err
 }
 
+// PendingMerge tells the task chat's review card which merge waits for the Owner, and what to review it by (KIN-516).
+func (h Hooks) PendingMerge(ctx context.Context, taskID string) (wfapp.PendingMerge, bool, error) {
+	m, ok, err := h.Svc.MergeReview(ctx, taskID)
+	return wfapp.PendingMerge{ApprovalID: m.Approval.ID, Revision: m.Approval.Revision, PlanHash: m.Approval.PlanHash,
+		Risk: string(m.Risk), Fingerprint: m.Fingerprint, Sensitive: m.Sensitive, Outside: m.Outside}, ok, err
+}
+
 // AuthorizeMerge, MayMergeWithoutCI, Merged and AutoActions implement the workflow's IntegrateGate.
 func (h Hooks) AuthorizeMerge(ctx context.Context, taskID string) (wfapp.MergeGrant, error) {
 	g, err := h.Svc.AuthorizeMerge(ctx, taskID)
@@ -172,6 +192,28 @@ func (h Hooks) MayOpenReleasePR(ctx context.Context, taskID, repository string) 
 		return nil, err
 	}
 	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// MayBypassPermissions implements the workflow's PermissionGate (KIN-479): the Owner's CLI permission bypass switch.
+func (h Hooks) MayBypassPermissions(ctx context.Context, taskID string, repositories []string) (bool, error) {
+	return h.Svc.MayBypassPermissions(ctx, taskID, repositories)
+}
+
+// MayTakeRecommended implements the workflow's DecisionGate (KIN-482): the Owner's switch to take the agent's
+// recommended option instead of waiting; nil when the Owner answers.
+func (h Hooks) MayTakeRecommended(ctx context.Context, taskID string, repositories []string) (*wfapp.Allowance, error) {
+	s, err := h.Svc.MayTakeRecommended(ctx, taskID, repositories)
+	if err != nil || s == nil {
+		return nil, err
+	}
+	return &wfapp.Allowance{By: s.By, At: s.At}, nil
+}
+
+// RecommendedTaken journals and audits the recommended option taken for a decision request (KIN-482).
+func (h Hooks) RecommendedTaken(ctx context.Context, taskID, repository, decisionID, option string, revision int, risk string,
+	by wfapp.Allowance) error {
+	return h.Svc.RecommendedTaken(ctx, taskID, repository, decisionID, option, revision, domain.Risk(risk),
+		domain.AutonomySetting{By: by.By, At: by.At})
 }
 
 // ReleasePROpened records the pull request into main/master.
@@ -219,3 +261,16 @@ var (
 	_ wfapp.StartGate     = Hooks{}
 	_ wfapp.IntegrateGate = Hooks{}
 )
+
+// ChangedFiles is the files the task's agents changed for plan revision revision (KIN-514).
+func (p Port) ChangedFiles(ctx context.Context, taskID string, revision int) ([]app.ChangedFiles, error) {
+	cf, err := p.Svc.TaskChangedFiles(ctx, taskID, revision)
+	if err != nil {
+		return nil, translate(err)
+	}
+	out := make([]app.ChangedFiles, 0, len(cf))
+	for _, c := range cf {
+		out = append(out, app.ChangedFiles{Repository: c.Repository, Files: c.Files, Truncated: c.Truncated, Head: c.Head})
+	}
+	return out, nil
+}

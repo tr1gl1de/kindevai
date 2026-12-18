@@ -1124,3 +1124,53 @@ func TestTestEvidenceIsRecordedRedacted(t *testing.T) {
 		t.Fatalf("stored body %s", red)
 	}
 }
+
+// reportedWorkflow ends "chat_" attempts with their report (KIN-419) and keeps what it got.
+type reportedWorkflow struct {
+	*fakeWorkflow
+	got *[]string
+}
+
+func (w reportedWorkflow) CompleteAttemptWithReport(_ context.Context, _, step string, fence int64, at time.Time,
+	r *protocol.AgentReport) (bool, error) {
+	if !strings.HasPrefix(step, "chat_") {
+		return false, nil
+	}
+	w.mu.Lock()
+	*w.got = append(*w.got, fmt.Sprintf("%s/%d %s", step, fence, r.Result))
+	w.mu.Unlock()
+	return true, w.op("complete", step, fence, "", "done")
+}
+
+func (w reportedWorkflow) RecordAgentReport(_ context.Context, _, step string, _ int64, _ protocol.AgentReport) error {
+	w.mu.Lock()
+	*w.got = append(*w.got, "recorded "+step)
+	w.mu.Unlock()
+	return nil
+}
+
+// KIN-419 review: a chat turn's end and its answer reach the workflow in one call, in the event's transaction, masked;
+// other attempts keep the ordinary path.
+func TestReportedCompleterGetsTheMaskedReportWithTheEnd(t *testing.T) {
+	t.Parallel()
+	e := newChannelEnv()
+	var got []string
+	e.ch.Executions = reportedWorkflow{e.wf, &got}
+	e.wf.fence["chat_t1"], e.wf.state["chat_t1"] = 1, "running"
+	e.wf.fence["s2"], e.wf.state["s2"] = 1, "running"
+	sess, _ := newSession("r1")
+	done, _ := json.Marshal(protocol.Completed{Agent: &protocol.AgentReport{Result: "use token=ghp_Ab1Cd2Ef3Gh4Ij5Kl6Mn7 here"}})
+	for i, step := range []string{"chat_t1", "s2"} {
+		ev := protocol.Event{Epoch: "sp", Seq: int64(i + 1), Base: int64(i), Step: step, Fence: 1, AttemptSeq: 1,
+			Kind: protocol.EventCompleted, At: 1_000, Body: done}
+		if err := handle(t, e.ch, sess, protocol.TypeEvent, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.wf.mu.Lock()
+	defer e.wf.mu.Unlock()
+	if len(got) != 2 || !strings.HasPrefix(got[0], "chat_t1/1 use token=") || strings.Contains(got[0], "ghp_") || got[1] != "recorded s2" ||
+		e.wf.state["chat_t1"] != "done" || e.wf.state["s2"] != "done" {
+		t.Fatalf("got %q, states %v", got, e.wf.state)
+	}
+}

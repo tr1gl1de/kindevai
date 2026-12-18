@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,6 +64,8 @@ type stack struct {
 	wf  *wfapp.Service
 	apv *app.Service
 	api *httpapi.Handler
+	// refuse: the default fake step-up asks for every scope; while false it confirms approvals and risk policies (KIN-441).
+	refuse *atomic.Bool
 }
 
 func newStack(t *testing.T) stack {
@@ -87,6 +90,18 @@ func newStack(t *testing.T) stack {
 	apv.Workflow = bridge.Port{Svc: w}
 	mux := http.NewServeMux()
 	api := &httpapi.Handler{Service: apv}
+	refuse := &atomic.Bool{}
+	api.StepUp = func(scope func(*http.Request) string, next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sc := scope(r); refuse.Load() || !strings.HasPrefix(sc, "approval") && !strings.HasPrefix(sc, "risk_policy:") {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusForbidden)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "step_up_required", "scope": sc})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	api.Register(mux)
 	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if p, ok := people[r.Header.Get("X-Test-User")]; ok {
@@ -94,7 +109,7 @@ func newStack(t *testing.T) stack {
 		}
 		mux.ServeHTTP(rw, r)
 	})
-	return stack{h: h, d: d, wf: w, apv: apv, api: api}
+	return stack{h: h, d: d, wf: w, apv: apv, api: api, refuse: refuse}
 }
 
 func (s stack) do(t *testing.T, user, method, path string, body any) (*httptest.ResponseRecorder, map[string]any) {
@@ -127,6 +142,15 @@ func (s stack) list(t *testing.T, user, query string) []map[string]any {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// hold makes the Owner hold the task ("ask me"): since KIN-514 the only thing that asks before a start.
+func (s stack) hold(t *testing.T, taskID string) {
+	t.Helper()
+	s.apv.Autonomy, s.apv.Facts = approvalsdb.New(s.d), facts{}
+	if _, err := s.apv.SetAskMe(t.Context(), people["owner"], taskID, true); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func plan(risk wf.Risk, summary string, scope ...string) wf.Plan {
@@ -164,6 +188,7 @@ func TestApprovalCenterFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.hold(t, task.ID)
 	if _, err := s.wf.StartAnalysis(ctx, task.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +342,7 @@ func TestRiskPolicyAPI(t *testing.T) {
 }
 
 // A runner reports changes beyond the approved scope: the step stops and waits for the Owner (SQLite end to end).
-func TestScopeViolationStopsTheStep(t *testing.T) {
+func TestFilesOutsideTheScopeNoLongerStopTheStep(t *testing.T) {
 	t.Parallel()
 	s := newStack(t)
 	ctx := t.Context()
@@ -344,21 +369,13 @@ func TestScopeViolationStopsTheStep(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.wf.Execution(ctx, ex.ID)
-	if st := got.Step(step); st.State != wf.StepWaiting || st.WaitReason != wf.WaitApproval {
+	if st := got.Step(step); st.State != wf.StepRunning {
 		t.Fatalf("step = %+v", st)
 	}
-	req := pendingExecute(t, s.list(t, "owner", "?state=pending"))
-	if req["reason"] != "scope_exceeded" || req["stepKey"] != "backend" {
-		t.Fatalf("scope request = %v", req)
-	}
-	w, body := s.do(t, "owner", http.MethodPost, "/api/approvals/"+req["id"].(string)+"/approve",
-		map[string]any{"planRevision": 1, "planHash": req["planHash"], "comment": ""})
-	if w.Code != http.StatusOK {
-		t.Fatalf("approve scope = %d %v", w.Code, body)
-	}
-	got, _ = s.wf.Execution(ctx, ex.ID)
-	if got.Step(step).State != wf.StepReady {
-		t.Fatalf("step after approval = %s", got.Step(step).State)
+	for _, it := range s.list(t, "owner", "?state=pending") {
+		if it["reason"] == "scope_exceeded" || it["scope"] == "execute" {
+			t.Fatalf("asked about the changed files: %v", it)
+		}
 	}
 }
 

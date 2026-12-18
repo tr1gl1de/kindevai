@@ -665,7 +665,7 @@ func TestAgentReportIsStoredWithTheAttempt(t *testing.T) {
 	if err := e.svc.RecordAgentReport(t.Context(), st.ID, "r1", st.Fence, r); err != nil {
 		t.Fatal(err)
 	}
-	if _, ex := e.state(t, task.ID); ex.Steps[0].Attempts[0].Report != r {
+	if _, ex := e.state(t, task.ID); !ex.Steps[0].Attempts[0].Report.Equal(r) {
 		t.Fatalf("attempt %+v", ex.Steps[0].Attempts[0])
 	}
 	if err := e.svc.RecordAgentReport(t.Context(), st.ID, "r9", st.Fence, r); !errors.Is(err, domain.ErrStaleFence) {

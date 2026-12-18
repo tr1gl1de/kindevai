@@ -50,3 +50,14 @@ func TestSchedulableCarriesLimitAndDisk(t *testing.T) {
 		t.Fatalf("limits %+v", got)
 	}
 }
+
+// KIN-31: a runner whose strict profile cannot verify its sandbox is dropped; strict-verified and profile-less runners stay
+// (KIN-513: the bypass needs no strict runner).
+func TestSchedulableDropsUnverifiedStrictRunners(t *testing.T) {
+	t.Parallel()
+	cs := []runnersapp.Candidate{{ID: "verified", StrictEgress: true}, {ID: "unverified"}, {ID: "loose"}}
+	got := schedulable(cs, func(id string) bool { return id != "loose" })
+	if len(got) != 2 || got[0].ID != "verified" || got[1].ID != "loose" {
+		t.Fatalf("%+v", got)
+	}
+}

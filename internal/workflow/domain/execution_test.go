@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -700,11 +701,65 @@ func TestRecordAgentReportKeepsTheUsageOfTheAttempt(t *testing.T) {
 	if !e.RecordAgentReport(id, "r1", l.Fence, r) {
 		t.Fatal("not recorded")
 	}
-	if got := e.StepByKey("backend").Attempts[0].Report; got != r {
+	if got := e.StepByKey("backend").Attempts[0].Report; !got.Equal(r) {
 		t.Fatalf("report %+v", got)
 	}
 	if e.RecordAgentReport(id, "r1", l.Fence, r) {
 		t.Fatal("the same report changed the attempt again")
+	}
+}
+
+// AC (KIN-437): the rule files the CLI loaded are kept with the attempt, bounded (count, path), with only known
+// sources and kinds and well-formed hashes.
+func TestRecordAgentReportKeepsTheRuleFiles(t *testing.T) {
+	t.Parallel()
+	e := newExecution(t, 2)
+	id := e.StepByKey("backend").ID
+	l, _ := e.Claim(id, "r1", t0, ttl)
+	if err := e.Start(id, "r1", l.Fence, t0, ttl); err != nil {
+		t.Fatal(err)
+	}
+	h := strings.Repeat("b", 64)
+	r := AgentReport{Session: "s", RulesMore: 2}
+	r.Rules = append(r.Rules, RuleFile{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
+		RuleFile{Source: "machine", Kind: "skill", Path: strings.Repeat("p", 400), SHA256: "nothex"},
+		RuleFile{Source: "elsewhere", Kind: "memory", Path: "x"}, RuleFile{Source: "machine", Kind: "secret", Path: "y"},
+		RuleFile{Source: "machine", Kind: "rule", Path: "z", Status: "odd"})
+	for i := range MaxRuleFiles {
+		r.Rules = append(r.Rules, RuleFile{Source: "repository", Kind: "rule", Path: fmt.Sprintf(".claude/rules/%d.md", i)})
+	}
+	if !e.RecordAgentReport(id, "r1", l.Fence, r) {
+		t.Fatal("not recorded")
+	}
+	got := e.StepByKey("backend").Attempts[0].Report
+	if len(got.Rules) != MaxRuleFiles || got.RulesMore != 2+3+2 {
+		t.Fatalf("rules %d more %d", len(got.Rules), got.RulesMore)
+	}
+	if got.Rules[0] != (RuleFile{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h}) ||
+		len(got.Rules[1].Path) > MaxRuleFilePath || got.Rules[1].SHA256 != "" || got.Rules[2].Kind != "rule" {
+		t.Fatalf("rules %+v", got.Rules[:3])
+	}
+	if e.RecordAgentReport(id, "r1", l.Fence, r) {
+		t.Fatal("the same report changed the attempt again")
+	}
+}
+
+// AC (KIN-449): a repository agent the CLI loaded is kept with the attempt's rule files like the other kinds.
+func TestRecordAgentReportKeepsRepositoryAgents(t *testing.T) {
+	t.Parallel()
+	e := newExecution(t, 2)
+	id := e.StepByKey("backend").ID
+	l, _ := e.Claim(id, "r1", t0, ttl)
+	if err := e.Start(id, "r1", l.Fence, t0, ttl); err != nil {
+		t.Fatal(err)
+	}
+	f := RuleFile{Source: "repository", Kind: "agent", Path: ".claude/agents/helper.md", SHA256: strings.Repeat("c", 64)}
+	cut := RuleFile{Source: "repository", Kind: "agent", Path: ".claude/agents/long.md", Status: "truncated"} // applied, cut
+	if !e.RecordAgentReport(id, "r1", l.Fence, AgentReport{Session: "s", Rules: []RuleFile{f, cut}}) {
+		t.Fatal("not recorded")
+	}
+	if got := e.StepByKey("backend").Attempts[0].Report; len(got.Rules) != 2 || got.Rules[0] != f || got.Rules[1] != cut || got.RulesMore != 0 {
+		t.Fatalf("rules %+v more %d", got.Rules, got.RulesMore)
 	}
 }
 

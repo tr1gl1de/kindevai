@@ -100,8 +100,17 @@ type WorkspaceRequest struct {
 	BranchHead string
 	// Merge: merge the head of Base into the work branch and leave the conflicts to the CLI (KIN-389).
 	Merge bool
+	// CommitMessage is the message of the commit of work the CLI leaves uncommitted (KIN-438).
+	CommitMessage string
+	// Identity is the attempt's commit identity (KIN-438; zero: the workspace's neutral one).
+	Identity domain.GitIdentity
 	// Progress gets the preparation's phases (protocol.Preparing*) as it reaches them (KIN-71).
 	Progress func(phase string)
+	// Settings gets the repository's sanitised agent settings read from the base's head (KIN-423), before Prepare
+	// returns; the CLI gets them intersected with the machine's (KIN-424).
+	Settings func(domain.RepoRules)
+	// GitDir gets the worktree's administrative directory before Prepare returns (KIN-488): Claude's git is pinned to it.
+	GitDir func(string)
 }
 
 // Workspaces prepares and finishes attempt worktrees (the workspace context's Manager).
@@ -161,6 +170,9 @@ const DefaultGrace = 5 * time.Second
 
 // Executor runs assignments (session context).
 type Executor struct {
+	// Identity chooses an attempt's commit identity from the GitHub App's bot the assignment names (KIN-438): the
+	// runner's own when it has one. Nil: the bot's.
+	Identity func(bot domain.GitIdentity) domain.GitIdentity
 	Launcher Launcher
 	Journal  Journal
 	Events   Events
@@ -181,6 +193,9 @@ type Executor struct {
 	// TestsTimeout bounds the review loop's test run after an implementer's CLI (KIN-35; 0: agent-exec's default).
 	TestsTimeout time.Duration
 	Logger       *slog.Logger
+	// Resumable tells whether a chat turn's session can be resumed (KIN-418); nil: never, the turn answers in a fresh
+	// session.
+	Resumable SessionFinder
 	// Thoughts takes the CLIs' thinking to show it live (KIN-371); nil: it is dropped.
 	Thoughts *Thoughts
 	// KnownSecrets returns secret values the runner holds besides the assignment's git token (proxy passwords,
@@ -241,12 +256,22 @@ type run struct {
 	// outbox is the attempt's outbox (KIN-132; "" none) and outputs what became of its files (nil until returned).
 	outbox  string
 	outputs *domain.OutputsResult
+	// trackerActions is the agent's tracker actions file as it is sent (KIN-478; nil none), read with the outputs.
+	trackerActions json.RawMessage
+	// decision is the agent's decision request as it is sent (KIN-480; nil none), read with the outputs.
+	decision json.RawMessage
 	// stopReturn stops the uploads of the attempt's files while they run (a cancel after the process ended).
 	stopReturn context.CancelFunc
 	done       chan struct{}
 	// result is the terminal event kind once the process ended but reporting it failed; the run stays listed
 	// (with the result) and the report is retried.
 	result string
+	// tokens is the CLI run's token budget (KIN-418), observed from the follower's goroutine only; overC carries why it
+	// was passed to guardBudget, and overBudget is why the run was stopped at it ("" while it is within), guarded by the
+	// executor's lock.
+	tokens     domain.TokenBudget
+	overC      chan string
+	overBudget string
 }
 
 func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
@@ -259,6 +284,13 @@ func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
 	}
 	r.rec = rec
 	return nil
+}
+
+// record is a copy of the attempt's journal record.
+func (r *run) record() domain.Record {
+	r.recMu.Lock()
+	defer r.recMu.Unlock()
+	return r.rec
 }
 
 func (r *run) key() key {
@@ -305,7 +337,11 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		as := domain.Assignment{Step: a.Step, Fence: a.Fence, Execution: a.Execution, Task: a.Task,
 			Project: a.Project, Repository: a.Repository, Scope: a.Scope, Adapter: a.Adapter, Scenario: a.Scenario, Base: a.Base,
 			Model: a.Model, Role: a.Role, Prompt: a.Prompt, Resume: a.Resume, BypassPermissions: a.BypassPermissions,
-			TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge}
+			TokenBudget: a.MaxTokens, TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, BranchHead: a.BranchHead, Merge: a.Merge,
+			CommitMessage: a.CommitMessage}
+		if a.BotIdentity != nil {
+			as.BotIdentity = domain.GitIdentity{Name: a.BotIdentity.Name, Email: a.BotIdentity.Email}
+		}
 		for _, f := range a.Attachments {
 			as.Attachments = append(as.Attachments, domain.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 				SHA256: f.SHA256, Kind: f.Kind, Token: domain.NewSecret(f.Token)})
@@ -504,7 +540,12 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 			r.outbox = cmd.Collect
 		}
 		if err := r.save(x.Journal, func(rec *domain.Record) {
-			rec.Agent = a.Adapter
+			rec.Agent, rec.TokenBudget, rec.AgentDir, rec.AgentState, rec.Chat = a.Adapter, a.TokenBudget, cmd.Dir, dir, a.Chat()
+			rec.Resumed, rec.ResumeMissed = a.Resume != "" && !cmd.ResumeMissed, cmd.ResumeMissed
+			if !cmd.RuleFiles.Empty() {
+				rf := cmd.RuleFiles
+				rec.RuleFiles = &rf
+			}
 			if r.outbox != "" {
 				rec.OutputsToken = a.OutputsToken.Reveal()
 			}
@@ -568,22 +609,27 @@ func (x *Executor) launch(ctx context.Context, r *run, a domain.Assignment, dir,
 	return nil
 }
 
-// prepareAgent decides the CLI's permission mode (the bypass only inside the strict egress sandbox, KIN-31: asked
-// for elsewhere the attempt fails, the CLI never runs) and prepares its command.
+// prepareAgent decides the CLI's permission mode (the bypass when the owner switched it on, with or without the
+// sandbox, KIN-513; a required sandbox that is not verified refused the attempt earlier, KIN-31) and prepares its command.
 func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbox Sandbox) (AgentCommand, error) {
 	if x.Agents == nil {
 		return AgentCommand{}, fmt.Errorf("%w: %s", ErrNoAgent, a.Adapter)
 	}
-	perms, err := domain.ChoosePermissions(a.BypassPermissions, (LaunchSpec{Sandbox: sandbox}).PermitBypass() == nil)
-	if err != nil {
-		return AgentCommand{}, err
-	}
+	perms := domain.ChoosePermissions(a.BypassPermissions)
 	if a.ReadOnly() {
 		perms = domain.PermissionsReadOnly // a reviewer only reads, whatever else was asked (KIN-35)
 	}
-	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Model: a.Model,
+	req := domain.AgentRequest{Agent: a.Adapter, Workdir: workdir, Resume: a.Resume, Project: a.Project, Task: a.Task, Model: a.Model,
 		BypassPermissions: a.BypassPermissions, Timeout: a.AgentTimeout(), Confined: sandbox != nil,
-		ShowThinking: x.Thoughts.Wanted()}
+		ShowThinking: x.Thoughts.Wanted(), StreamAnswer: a.Chat() && x.Thoughts.AnswersWanted(), Repo: a.RepoRules,
+		Identity: x.identity(a), GitDir: a.GitDir, GitRepositories: a.GitRepositories()}
+	missed := false
+	if a.Chat() && a.Resume != "" && (x.Resumable == nil || !x.Resumable.Resumable(SessionQuery{Project: a.Project, Task: a.Task,
+		Agent: a.Adapter, Session: a.Resume, Dir: dir, Workdir: workdir, Confined: sandbox != nil})) {
+		// KIN-418: the attempt's session is gone (expired, purged, another runner's): a fresh session answers from the
+		// context package the prompt already holds.
+		req.Resume, missed = "", true
+	}
 	if len(a.Delivered.Files) > 0 { // the attachments (KIN-124): readable outside the worktree, listed in the prompt
 		req.AddDirs = []string{a.Delivered.Dir}
 		if sandbox != nil { // an archive is parsed and unpacked only inside the sandbox
@@ -600,17 +646,49 @@ func (x *Executor) prepareAgent(a domain.Assignment, dir, workdir string, sandbo
 	}
 	prompt := x.reviewPrompt(a, workdir) + x.mergePrompt(a, workdir) + a.Readable.PromptSection() +
 		a.Delivered.PromptSection(sandbox != nil)
+	if missed {
+		prompt += ChatFreshNote
+	}
 	if x.Outputs != nil && a.OutputsToken.Reveal() != "" && !a.ReadOnly() {
 		// The outbox (KIN-132): in the state directory, outside the worktree, already visible in the sandbox.
 		req.Outputs = filepath.Join(dir, domain.OutputsDir)
-		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits())
+		prompt += domain.OutputsPrompt(req.Outputs, x.Outputs.OutputLimits()) +
+			domain.TrackerActionsPrompt(filepath.Join(req.Outputs, domain.TrackerActionsFile)) +
+			domain.DecisionPrompt(filepath.Join(req.Outputs, domain.DecisionRequestFile)) // KIN-480
 	}
 	if !a.ReadOnly() {
 		// agent-exec runs it after a successful CLI and the follower reports its result (KIN-35).
 		req.TestCommand, req.TestsTimeout = a.TestCommand, x.TestsTimeout
 	}
-	return x.Agents.Prepare(dir, req, prompt, perms)
+	cmd, err := x.Agents.Prepare(dir, req, prompt, perms)
+	if err == nil && cmd.ResumeMissed && !missed {
+		x.logger().Warn("the session to resume is not kept on this runner: the CLI runs a fresh session", "step", a.Step,
+			"fence", a.Fence, "agent", a.Adapter)
+	}
+	cmd.ResumeMissed = cmd.ResumeMissed || missed
+	return cmd, err
 }
+
+// sessionEnded tells the session finder about the CLI session a run ended (KIN-418): an attempt's is remembered for
+// the task's chat turns, a chat turn's leftovers are removed.
+func (x *Executor) sessionEnded(r *run, session string) {
+	rec := r.record()
+	if x.Resumable == nil || rec.Task == "" || rec.Agent == "" || rec.AgentDir == "" {
+		return
+	}
+	q := SessionQuery{Project: rec.Project, Task: rec.Task, Agent: rec.Agent, Session: session, Dir: rec.AgentState,
+		Workdir: rec.AgentDir, Confined: rec.Sandbox != nil, Resumed: rec.Resumed}
+	switch {
+	case rec.Chat:
+		x.Resumable.Forget(q)
+	case session != "":
+		x.Resumable.Remember(q)
+	}
+}
+
+// ChatFreshNote ends the prompt of a chat turn whose session could not be resumed (KIN-418).
+const ChatFreshNote = "\n\n(This runner no longer holds the session of the task's attempt: you answer in a fresh session. " +
+	"Rely on the context above and read the working directory; say so when something cannot be known from it.)\n"
 
 // untrustedTagRe finds anything that could open or close an <untrusted> fence (any case, spaces), as the Control
 // Plane's prompts neutralise it (workflow domain fence).
@@ -675,11 +753,21 @@ func (x *Executor) mergePrompt(a domain.Assignment, workdir string) string {
 func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout, stderr io.Writer) AgentFollower {
 	k := r.key()
 	var onThought func(thoughts.Piece)
-	if x.Thoughts != nil {
+	switch {
+	case x.Thoughts == nil:
+	case r.record().Chat: // KIN-420: a chat turn's answer is shown while it is written
+		onThought = x.Thoughts.beginChat(k, r.known)
+	default:
 		onThought = x.Thoughts.begin(k, r.known)
 	}
+	var observe func(domain.AgentEvent)
+	if limit := r.record().TokenBudget; limit > 0 { // KIN-418
+		r.tokens, r.overC = domain.TokenBudget{Limit: limit, Agent: r.agent}, make(chan string, 1)
+		observe = func(e domain.AgentEvent) { observeTokens(r, e) }
+		x.guardBudget(r)
+	}
 	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
-		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) },
+		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) }, Observe: observe,
 		Progress: func(o domain.OutputOffsets) {
 			if x.closed.Load() {
 				return // the output is no longer sent (guard): the next runner process reads on from the last offsets
@@ -696,15 +784,56 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	return f
 }
 
+// observeTokens counts the run's tokens (from the follower's goroutine, which alone touches r.tokens) and hands the
+// reason to guardBudget once they pass the budget. It never blocks: the follower must not wait for the executor's lock.
+func observeTokens(r *run, e domain.AgentEvent) {
+	if !r.tokens.Observe(e) {
+		return
+	}
+	select {
+	case r.overC <- r.tokens.Reason():
+	default: // already handed over
+	}
+}
+
+// guardBudget stops the run once its tokens passed its budget (KIN-418): it then fails with code budget, its usage so
+// far in the report. Called with x.mu held (as follow is).
+func (x *Executor) guardBudget(r *run) {
+	life := x.lifetime()
+	x.wg.Go(func() {
+		var reason string
+		select {
+		case <-r.done:
+			return
+		case <-life.Done(): // Close: the next runner process counts the run again from its output
+			return
+		case reason = <-r.overC:
+		}
+		x.mu.Lock()
+		defer x.mu.Unlock()
+		if x.closed.Load() || ended(r) || r.overBudget != "" || r.cancelled != "" {
+			return
+		}
+		k := r.key()
+		x.logger().Warn("CLI run over its token budget; stopping it", "step", k.step, "fence", k.fence, "reason", reason)
+		r.overBudget = reason
+		x.terminate(r, reason)
+	})
+}
+
 // emitAgent sends one CLI event (masked and bounded like the output it summarises). It is best effort: an event
-// the spool cannot take is logged, the raw output and the run's result still carry it.
+// the spool cannot take is logged, the raw output and the run's result still carry it. Usage steps stay on the
+// runner (the token budget counts them); the run's usage goes with its end.
 func (x *Executor) emitAgent(r *run, e domain.AgentEvent) {
-	if x.closed.Load() {
+	if x.closed.Load() || e.Kind == domain.EventUsage {
 		return
 	}
 	pe := protocol.AgentEvent{Kind: string(e.Kind), Session: r.ident(e.Session, 128), Model: r.ident(e.Model, 128),
 		Version: r.ident(e.Version, 64), Text: domain.Truncate(r.mask(e.Text), protocol.MaxAgentText), Tool: r.ident(e.Tool, 128),
-		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), Usage: usage(e.Usage)}
+		Input: domain.Truncate(r.mask(e.Input), protocol.MaxAgentInput), ID: r.ident(e.ToolID, 128), Failed: e.Failed, Usage: usage(e.Usage)}
+	if e.Kind == domain.EventToolResult { // KIN-497: masked whole (above), then cut: a secret across the bound never leaks a part
+		pe.Text = domain.Truncate(r.mask(e.Text), domain.MaxToolOutput)
+	}
 	if f := e.Failure; f != nil {
 		pe.Code, pe.Cause, pe.Message = string(f.Code), r.ident(f.Cause, 32), domain.Truncate(r.mask(f.Message), domain.MaxErrorMessage)
 		if !f.ResetsAt.IsZero() {
@@ -729,8 +858,14 @@ func usage(u *domain.Usage) *protocol.AgentUsage {
 // carries its cause and reset time).
 func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	rep := &protocol.AgentReport{Session: r.ident(res.Session, 128), Model: r.ident(res.Model, 128),
-		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs)}
+		Version: r.ident(res.Version, 64), Usage: usage(&res.Usage), Outputs: outputsReport(r.outputs),
+		ResumeMissed: r.record().ResumeMissed}
+	if rf := r.record().RuleFiles; rf != nil {
+		rep.Rules, rep.RulesMore = ruleFilesReport(*rf)
+	}
 	if res.Failure == nil {
+		rep.TrackerActions = r.trackerActions // KIN-478: only a run that completed asks for tracker actions
+		rep.Decision = r.decision             // KIN-480: … and for a decision
 		rep.Result = domain.Truncate(r.mask(res.Text), protocol.MaxAgentResult-len("…"))
 		fitResult(rep)
 		return protocol.EventCompleted, protocol.Completed{Agent: rep}
@@ -748,16 +883,44 @@ func (r *run) agentEnd(res domain.AgentResult) (string, any) {
 	return protocol.EventFailed, body
 }
 
+// ruleFilesReport is the report's list of rule files (KIN-437), bounded again: the journal is the runner's own, but
+// the protocol's limits are checked where they are sent.
+func ruleFilesReport(rf domain.RuleFiles) ([]protocol.RuleFile, int) {
+	var out []protocol.RuleFile
+	more := rf.More
+	for _, f := range rf.Files {
+		if len(out) == protocol.MaxRuleFiles {
+			more++
+			continue
+		}
+		out = append(out, protocol.RuleFile{Source: string(f.Source), Kind: f.Kind,
+			Path: domain.Truncate(f.Path, protocol.MaxRuleFilePath), SHA256: f.SHA256, Status: f.Status})
+	}
+	return out, more
+}
+
 // fitResult cuts the final answer until the execution.completed body fits the channel's limit (escaped control
-// characters may grow it up to six times); a margin is left for the event envelope.
+// characters may grow it up to six times); a margin is left for the event envelope. Should the rest still not fit,
+// the tracker actions (KIN-478) are dropped next; the decision request (KIN-480, at most 8 KiB) is kept.
 func fitResult(rep *protocol.AgentReport) {
 	const room = protocol.MaxBodyBytes - 1<<10
-	for rep.Result != "" {
+	for {
 		b, err := json.Marshal(protocol.Completed{Agent: rep})
 		if err == nil && len(b) <= room {
 			return
 		}
-		rep.Result = domain.Truncate(rep.Result, len(rep.Result)/2)
+		switch {
+		case rep.Result != "":
+			cut := domain.Truncate(rep.Result, len(rep.Result)/2)
+			if len(cut) >= len(rep.Result) { // the mark of the cut is as long as what is left
+				cut = ""
+			}
+			rep.Result = cut
+		case rep.TrackerActions != nil:
+			rep.TrackerActions = nil
+		default:
+			return
+		}
 	}
 }
 
@@ -826,7 +989,7 @@ func (x *Executor) prepareAndLaunch(ctx context.Context, r *run, a domain.Assign
 	var workdir, failure string
 	var err error
 	if a.Base != "" {
-		workdir, a.Readable, failure, err = x.prepareWorkspace(ctx, a, r)
+		workdir, a.Readable, a.RepoRules, a.GitDir, failure, err = x.prepareWorkspace(ctx, a, r)
 	}
 	if failure == "" && err == nil && len(a.Attachments) > 0 {
 		a.Delivered, failure = x.deliverAttachments(ctx, a, r, dir)
@@ -1005,14 +1168,16 @@ func (p *preparing) end() {
 
 // prepareWorkspace creates the attempt's worktree and reports it. failure: why the attempt fails (to be reported);
 // err: the attempt could not be recorded or reported and is dropped.
-func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads, failure string, err error) {
+func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r *run) (dir string, reads domain.Reads,
+	repo domain.RepoRules, gitDir, failure string, err error) {
 	progress := x.startProgress(r)
 	var prep protocol.WorkspacePrepared
 	err = errors.New("this runner has no workspace manager")
 	if x.Workspaces != nil {
 		dir, prep, err = x.Workspaces.Prepare(ctx, WorkspaceRequest{Step: a.Step, Fence: a.Fence, Task: a.Task,
 			Repository: a.Repository, Base: a.Base, Token: a.Token, ReadOnly: a.ReadOnly(), BranchHead: a.BranchHead,
-			Merge: a.Merge, Progress: progress.set})
+			Merge: a.Merge, CommitMessage: a.CommitMessage, Identity: x.identity(a), Progress: progress.set, Settings: func(s domain.RepoRules) { repo = s },
+			GitDir: func(d string) { gitDir = d }})
 	}
 	if err == nil && len(a.Reads) > 0 {
 		progress.set(protocol.PreparingFetching)
@@ -1025,20 +1190,20 @@ func (x *Executor) prepareWorkspace(ctx context.Context, a domain.Assignment, r 
 	progress.end()
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errPrepareTimeout) {
-			return "", reads, fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
+			return "", reads, repo, "", fmt.Sprintf("%v after %s", errPrepareTimeout, x.prepareTimeout()), nil
 		}
 		if ctx.Err() == nil {
 			x.logger().Warn("preparing the workspace", "step", a.Step, "fence", a.Fence, "err", err)
 		}
-		return "", reads, r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
+		return "", reads, repo, "", r.mask("workspace: " + err.Error()), nil // a cancel's reason replaces it (prepareAndLaunch)
 	}
 	if err := r.save(x.Journal, func(rec *domain.Record) { rec.Workdir = dir }); err != nil {
-		return "", reads, "", fmt.Errorf("recording the workspace: %w", err)
+		return "", reads, repo, "", "", fmt.Errorf("recording the workspace: %w", err)
 	}
 	if err := r.stream.Emit(protocol.EventWorkspacePrepared, prep); err != nil {
-		return "", reads, "", fmt.Errorf("emitting workspace.prepared: %w", err)
+		return "", reads, repo, "", "", fmt.Errorf("emitting workspace.prepared: %w", err)
 	}
-	return dir, reads, "", nil
+	return dir, reads, repo, gitDir, "", nil
 }
 
 // prepareReads copies the repositories the agent may read; without a workspace manager that can, all are missing.
@@ -1238,6 +1403,14 @@ func (r *run) networkFailure(why string, end any) protocol.Failure {
 	return f
 }
 
+// budgetFailure is the end of a CLI run stopped at its token budget (KIN-418): code budget, the CLI's report (its
+// usage so far) kept.
+func (r *run) budgetFailure(why string, end any) protocol.Failure {
+	f := r.networkFailure(why, end)
+	f.Code = protocol.FailureBudget
+	return f
+}
+
 // guardEgress stops the attempt when its sandbox reports at runtime that the egress is no longer the verified
 // one (KIN-81; the adapter has already cut every connection).
 func (x *Executor) guardEgress(r *run) {
@@ -1411,6 +1584,9 @@ func (x *Executor) watch(r *run) {
 			v := r.follower.Finish(exit, cancelled)
 			res = &v
 			x.Thoughts.end(r.key())
+			if !x.closed.Load() {
+				x.sessionEnded(r, v.Session)
+			}
 		}
 		summary := ""
 		if r.sandbox != nil {
@@ -1437,7 +1613,7 @@ func (x *Executor) watch(r *run) {
 		close(r.done)
 		x.mu.Lock()
 		ok, reason := domain.Outcome(exit, r.cancelled)
-		network, cancelled := r.network, r.cancelled
+		network, cancelled, overBudget := r.network, r.cancelled, r.overBudget
 		x.mu.Unlock()
 		if res != nil && cancelled == "" && !x.returnOutputs(r) {
 			return // the runner stops: the next runner process returns the rest from the journal record
@@ -1451,6 +1627,8 @@ func (x *Executor) watch(r *run) {
 		}
 		if network != "" {
 			kind, body = protocol.EventFailed, r.networkFailure(network, body)
+		} else if overBudget != "" {
+			kind, body = protocol.EventFailed, r.budgetFailure(overBudget, body)
 		}
 		for {
 			if x.closed.Load() {
@@ -1708,4 +1886,12 @@ func (x *Executor) KillAll() {
 	}
 	x.mu.Unlock()
 	x.wg.Wait()
+}
+
+// identity is the commit identity of an attempt (KIN-438).
+func (x *Executor) identity(a domain.Assignment) domain.GitIdentity {
+	if x.Identity == nil {
+		return a.BotIdentity
+	}
+	return x.Identity(a.BotIdentity)
 }

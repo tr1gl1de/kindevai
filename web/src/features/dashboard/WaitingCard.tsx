@@ -52,7 +52,7 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
   const held = blockers.data?.summary;
   return (
     <Card
-      title={<Counted n={inbox.length}>{t("nav.inbox")}</Counted>}
+      title={<Counted n={items.length}>{t("nav.inbox")}</Counted>}
       className="waiting-card"
       actions={
         <>
@@ -73,6 +73,9 @@ export function WaitingCard({ waiting, owner, alertText, primary }: { waiting: W
             <Row key={i.key} i={i} alertText={alertText} primary={primary && n === 0} />
           ))}
         </ul>
+      )}
+      {items.length > shown.length && (
+        <p><Link to="/inbox">{t("overview.waitingAll", { count: items.length })}</Link></p>
       )}
     </Card>
   );

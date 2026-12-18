@@ -159,6 +159,9 @@ export interface RecoveryPreview {
   passkeys: { id: string; name: string; createdAt: string }[];
   /** KIN-196: the linked Telegram account, unlinked on recovery unless kept. */
   telegram?: { id: number; username?: string; linkedAt: string } | null;
+  /** KIN-443: the Owner has a password (recovery sets a new one); a passwordless Owner may enrol a passkey instead. */
+  hasPassword?: boolean;
+  passkeyEnrolment?: boolean;
 }
 
 export interface RecoverRequest {
@@ -976,6 +979,8 @@ export interface ApprovalDetail {
   changes: PlanChange[];
   related: Approval[];
   canDecide: boolean;
+  /** KIN-516: fingerprint of a pending merge request's changes; sent as `reviewed` with the approve. */
+  fingerprint?: string;
 }
 
 /** POST /api/approvals/{id}/approve|reject: the revision and hash the Owner reviewed. */
@@ -983,6 +988,8 @@ export interface DecisionRequest {
   planRevision: number;
   planHash: string;
   comment: string;
+  /** KIN-516: the changes fingerprint the Owner reviewed; the merge is refused as stale when the changes moved. */
+  reviewed?: string;
 }
 
 export interface RiskRule {
@@ -1001,13 +1008,27 @@ export interface RiskPolicy {
 export interface AutonomySwitches {
   start: boolean;
   merge: boolean;
-  mergeWithoutCi: boolean;
+  /** KIN-436: never merge a repository without CI checks; off, one without any is merged like after green CI. */
+  requireCi: boolean;
   /** KIN-292: after a merge, keep a pull request into main/master open. */
   releasePr: boolean;
+  /**
+   * KIN-479: full autonomy, the implementer's AI CLI runs without its permission prompts, with or without a sandbox (the sandbox and
+   * the proxy are optional extras that still apply where enabled). Absent (an older server): off.
+   */
+  bypassPermissions?: boolean;
+  /**
+   * KIN-482: when the agent asks for a decision, take the option it recommends instead of waiting (L0/L1 choices only;
+   * a confirmation, an L2/L3 plan or a question without a recommendation still waits). Absent (an older server): off.
+   */
+  autoDecide?: boolean;
 }
 export type AutonomyPreset = "ask" | "dev" | "main" | "custom";
+export type AutonomyLevel = "review" | "full" | "custom";
 export interface AutonomySetting extends AutonomySwitches {
   preset: AutonomyPreset;
+  /** KIN-511: "With review" or "Full"; custom is a stored legacy combination (the old "dev"). */
+  level: AutonomyLevel;
   setBy: string;
   /** null: never set, the default applies */
   setAt: string | null;
@@ -1016,7 +1037,8 @@ export interface AutonomyHold {
   by: string;
   at: string;
 }
-export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker";
+/** cli_permission_bypass (KIN-479) is never listed by the server: the page adds it when the bypass is switched on. */
+export type AutonomyExposure = "public_repository" | "unknown_visibility" | "external_tracker" | "cli_permission_bypass";
 /** GET/PUT /api/projects/{id}/autonomy; a repository's own is null while it follows the project. */
 export interface ProjectAutonomy {
   project: AutonomySetting;
@@ -1046,7 +1068,7 @@ export interface MemberStarts {
 export interface MemberStartsNotice {
   projects: { id: string; name: string }[];
 }
-export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr";
+export type AutoAction = "start" | "merge" | "merge_without_ci" | "release_pr" | "decision";
 /** GET/PUT /api/tasks/{id}/autonomy. */
 export interface TaskAutonomy {
   inForce: AutonomySetting;
@@ -1259,7 +1281,7 @@ export type TaskState =
   | "BLOCKED"
   | "FAILED"
   | "CANCELLED";
-export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci";
+export type WaitReason = "runner" | "network" | "approval" | "cli_limit" | "agent" | "ci" | "decision";
 export type StepState = "PENDING" | "READY" | "CLAIMED" | "RUNNING" | "SUCCEEDED" | "WAITING" | "FAILED" | "CANCELLED";
 export type AttemptState = "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED" | "UNKNOWN";
 /** How far agent time is known: no CLI ran, still running, recorded, or a period lacks an end or a usable time. */
@@ -1331,6 +1353,22 @@ export interface Attempt {
   role?: "implementer" | "reviewer" | "publisher";
   round?: number;
   testStatus?: TestStatus;
+  /** The files the CLI loaded as rules (KIN-437): paths and hashes, never their content; rulesMore counts the rest. */
+  rules?: RuleFile[];
+  rulesMore?: number;
+  /** The runner machine's rule files, left out for a viewer who does not manage the project. */
+  machineRulesHidden?: number;
+}
+
+/** A file an attempt's AI CLI loaded as rules (KIN-437). */
+export interface RuleFile {
+  source: "repository" | "machine";
+  kind: "memory" | "rule" | "skill" | "agent" | "settings" | "mcp";
+  /** Repository-relative, or under "~/" on the runner. */
+  path: string;
+  sha256?: string;
+  /** Why the file did not apply: a symlink or other non-regular file (never read), too large, past the bounds. */
+  status?: "not_regular" | "too_large" | "over_limit" | "truncated";
 }
 
 /** Test evidence of an implementation, measured by the runner (KIN-35). */
@@ -1450,8 +1488,16 @@ export interface TaskRevision {
   tests: string[];
   docs: string[];
   repositories?: PlanRepository[];
+  /** Capabilities the platform removed from the planner's steps: no runner reports them (KIN-405). */
+  droppedCapabilities?: DroppedCapability[];
   createdBy: string;
   createdAt: string;
+}
+
+/** A capability the platform dropped from a step (KIN-405). */
+export interface DroppedCapability {
+  step: string;
+  capability: string;
 }
 
 export type PlanningState = "PREPARING" | "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
@@ -1566,8 +1612,12 @@ export interface PullRequest {
   ciNoChecksSince?: string;
   /** Minutes without any check run after which the task is blocked rather than merged. */
   ciNoChecksBlockMinutes?: number;
-  /** The Owner merges this head without CI (KIN-113); it holds while the head has no check run. */
+  /** Without any check, the head is merged like after green CI after this long unless CI is required (KIN-436). */
+  ciNoChecksMergeMinutes?: number;
+  /** This head is merged without CI (the Owner's, KIN-113, or the setting's); it holds while the head has no check run. */
   ciWaived?: boolean;
+  /** "no_ci_checks": merged without CI by the project's setting, as no CI checks are configured (KIN-436). */
+  ciWaivedReason?: "no_ci_checks";
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
   mergeError?: string;
@@ -1718,6 +1768,8 @@ export type AgentHoldCause = "rate_limit" | "auth" | "billing";
 export interface AgentCooldown {
   runnerId: string;
   agent: AgentCli;
+  /** KIN-408: when the hold began (null: stored before the start was kept). */
+  startedAt: string | null;
   /** End of the hold; for a parked hold only an upper bound. */
   until: string;
   reason: string;
@@ -1749,12 +1801,13 @@ export interface ProjectAgentSettings {
 
 /* Plan discussion with the AI (KIN-43 API, KIN-44 UI). Message texts are untrusted: render them as text. */
 export type DiscussionRole = "user" | "assistant" | "system";
-export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED";
+export type DiscussionStatus = "PENDING" | "DELIVERED" | "ANSWERED" | "FAILED" | "CANCELLED";
 export type DiscussionNotice =
   | "revision_created"
   | "plan_rejected"
   | "plan_outdated"
   | "plan_not_applied"
+  | "options_rejected"
   | "conflict_resolved"
   | "conflict_stopped";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
@@ -1786,6 +1839,30 @@ export interface DiscussionMessage {
   attachments?: DiscussionAttachment[];
   /** Files the AI returned with an answer (KIN-131). */
   artifacts?: Artifact[];
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
+}
+
+/**
+ * One tool call of the agent (KIN-497): the tool, a one-line summary of its input (a command, a path), the input and
+ * output (bounded, masked). `status` is absent when the turn ended without a result; `durationMs` once it ended. Every
+ * string is the runner's untrusted text: render it as text only.
+ */
+export interface ToolCall {
+  id?: string;
+  tool: string;
+  summary?: string;
+  input?: string;
+  output?: string;
+  status?: "running" | "done" | "failed";
+  at: string;
+  durationMs?: number;
+}
+
+/** A turn's or an attempt's newest tool calls, oldest first; `earlier`: older ones were left out. */
+export interface ToolCalls {
+  calls: ToolCall[];
+  earlier?: boolean;
 }
 
 /** What an attachment is to the planner's CLI (sniffed from its bytes on the server). */
@@ -1857,6 +1934,10 @@ export interface DiscussionLimits {
   maxMessagesPerPlan: number;
   maxMessagesPerHour: number;
   answerTimeoutSec: number;
+  /** The task chat's per-answer cap (KIN-417) and queue timeout (KIN-419); 0 or absent in a PUT keeps the stored value. */
+  chatAnswerTimeoutSec?: number;
+  chatAnswerTokens?: number;
+  chatQueueTimeoutSec?: number;
 }
 
 export interface DiscussionThread {
@@ -2943,6 +3024,7 @@ export type BlockerAction =
   | "start_runner"
   | "enable_runner"
   | "add_runner"
+  | "install_tool"
   | "restore_cli"
   | "enable_agent"
   | "check_network"
@@ -3018,6 +3100,19 @@ export interface Blocker {
   actionable: boolean;
   /** Actionable, or the blocked card is assigned to the caller. */
   mine: boolean;
+  /** no_runner (KIN-405): the tools no runner of the project has, and its online runners without some of them. */
+  missingTools?: string[];
+  lackingRunners?: BlockerRunner[];
+}
+
+/** An online runner of the project without some of the tools a step needs; its name only for the Owner. */
+export interface BlockerRunner {
+  id: string;
+  name?: string;
+  missing: string[];
+  /** Its reported GOOS (linux, darwin) and WSL2: they choose the install commands. */
+  os?: string;
+  wsl?: boolean;
 }
 
 /** GET /api/blockers?projectId=&issue=&taskId=&mine=1&kind=a,b&who=&sort=age|impact — at most 500. The summary counts
@@ -3054,6 +3149,7 @@ export type QueueWaitReason =
   | "network"
   | "approval"
   | "ci"
+  | "decision"
   | "planning_context"
   | "paused";
 export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
@@ -3162,3 +3258,184 @@ export type CardAttachmentErrorCode =
   | "empty_file"
   | "quota_exceeded"
   | "upload_busy";
+
+/** KIN-417: a task chat question's current turn (one send of it). */
+export type TaskChatTurnState = "QUEUED" | "RUNNING" | "ANSWERED" | "FAILED" | "CANCELLED";
+
+export interface TaskChatTurn {
+  id: string;
+  state: TaskChatTurnState;
+  /** Counts the question's sends: 2 after one retry. */
+  number: number;
+  /** FAILED: why, in the server's words. */
+  reason?: string;
+  agent?: string;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  endedAt?: string;
+}
+
+/** A question (role user, with its turn) or an answer (role assistant). `text` is untrusted. */
+export interface TaskChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  author: string;
+  text: string;
+  replyTo?: string;
+  agent?: string;
+  model?: string;
+  usage?: AgentUsage;
+  workMs?: number;
+  createdAt: string;
+  turn?: TaskChatTurn;
+  /** KIN-421: the CLI could not resume its session and answered in a fresh one. */
+  freshSession?: boolean;
+  /** KIN-497: the tool calls of the turn that wrote an answer (the newest answers only). */
+  tools?: ToolCalls;
+}
+
+/** Why the active turn is QUEUED; `detail` only for the Owner and the project's managers. */
+export type TaskChatWaitCode = "no_runner" | "no_agent" | "cli_limit" | "busy";
+
+export interface TaskChatWait {
+  code: TaskChatWaitCode;
+  detail?: string;
+}
+
+/** GET /api/tasks/{id}/chat. */
+export interface TaskChat {
+  /** KIN-516: the review card while the merge into dev waits for the Owner. */
+  review?: ReviewCardData | null;
+  messages: TaskChatMessage[];
+  /** The task's QUEUED or RUNNING turn (one at a time). */
+  active: TaskChatTurn | null;
+  wait: TaskChatWait | null;
+  canAsk: boolean;
+  maxMessageChars: number;
+}
+
+/** POST …/chat/messages and …/retry. */
+export interface TaskChatPosted {
+  message: TaskChatMessage;
+  wait: TaskChatWait | null;
+}
+
+/**
+ * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the answer as it is written and the
+ * thinking apart, live only. Both are "ended" once the turn is not RUNNING: the stored answer counts then.
+ */
+export interface TaskChatLive {
+  turn: TaskChatTurn;
+  answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
+  thinking: AttemptThinking;
+  /** KIN-497: the turn's tool calls so far. */
+  tools?: ToolCalls;
+}
+
+/** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
+export interface AgentDecisionOption {
+  id: string;
+  label: string;
+  detail?: string;
+}
+
+export type AgentDecisionKind = "choice" | "confirm";
+export type AgentDecisionState = "open" | "answered" | "expired" | "cancelled";
+
+/**
+ * One decision request of an agent (KIN-480): `choice` offers 2–6 options, `confirm` the platform's confirm and deny.
+ * The question, labels and details are the agent's untrusted text: render as plain text only.
+ */
+export interface AgentDecision {
+  id: string;
+  stepId: string;
+  stepKey: string;
+  fence: number;
+  kind: AgentDecisionKind;
+  question: string;
+  options: AgentDecisionOption[];
+  recommended?: string;
+  state: AgentDecisionState;
+  /** The option id answered. */
+  answer?: string;
+  /** KIN-515: the owner's answer in their own words instead of an option: plain text, render as text. */
+  answerText?: string;
+  /** The user id who answered. */
+  answeredBy?: string;
+  /** Why it expired or was cancelled: "runner_lost" or a server sentence. */
+  reason?: string;
+  createdAt: string;
+  expiresAt: string;
+  closedAt?: string;
+}
+
+/** GET /api/tasks/{id}/decisions: newest first; canAnswer when the caller may answer an open one. */
+export interface AgentDecisions {
+  decisions: AgentDecision[];
+  canAnswer: boolean;
+}
+
+/**
+ * KIN-487: one tracker action the agent asked for (KIN-477), as GET /api/tasks/{id}/tracker-actions lists them, oldest
+ * first. kind, issue, stage, commit and text are the agent's untrusted words: render as plain text (text is cut at 200
+ * characters, textCut says so). status: applied | rejected | pending; reason is a stable code the UI translates.
+ */
+export interface TrackerAction {
+  stepId?: string;
+  kind: string;
+  issue?: string;
+  stage?: string;
+  commit?: string;
+  /** A GitHub address, only for a well-formed commit of the step's repository. */
+  commitUrl?: string;
+  text?: string;
+  textCut?: boolean;
+  status: "applied" | "rejected" | "pending";
+  reason?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TrackerActions {
+  actions: TrackerAction[];
+}
+
+// KIN-516: the review card of the task chat.
+/** KIN-516: the review card of the task chat (GET /api/tasks/{id}/chat → `review`); null when no merge waits for the Owner. */
+export interface ReviewPull {
+  repository: string;
+  branch: string;
+  base?: string;
+  number: number;
+  /** http(s) only; opened with rel="noopener". */
+  url?: string;
+  files: string[];
+  filesTotal: number;
+  /** Lines added and removed, when the server knows them (it never asks GitHub for them). */
+  additions?: number;
+  deletions?: number;
+  ci: "passed" | "failed" | "pending";
+  ciDetail?: string;
+  merged: boolean;
+}
+
+export interface ReviewCardData {
+  approvalId: string;
+  /** Fingerprint of the changes the card shows: Merge sends it as `reviewed`; a changed diff is refused as stale. */
+  fingerprint: string;
+  planRevision: number;
+  planHash: string;
+  risk: string;
+  /** Only the Owner merges or sends back. */
+  canDecide: boolean;
+  ci: "passed" | "failed" | "pending";
+  pulls: ReviewPull[];
+  reviewer: { verdict: "approve" | "changes_requested"; summary: string; findings: number } | null;
+  reworkRound: number;
+  reworkLimit: number;
+  /** Sensitive paths of the changes and files outside the plan's scope; present when there are any (KIN-514). */
+  sensitivePaths?: string[];
+  outsidePlan?: string[];
+}
+

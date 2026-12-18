@@ -64,7 +64,7 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 ## 4. Approve { #approve }
 
-A plan that waits shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
+The agent starts on its own. It asks you before starting only if you set "Ask me" on the task (or a member started it without permission). With review, the merge into dev waits for you. What waits shows up under **Waiting for you → Decisions**, and in [Telegram](telegram.md) if it is connected.
 
 ![Decisions: 1 the menu item with the number of things that wait, 2 a plan that waits](shot:approvals)
 

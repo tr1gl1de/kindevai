@@ -42,6 +42,15 @@ describe("workbench (KIN-391)", () => {
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
 
+  it("KIN-433: the workbench frame opts in to compact density by itself", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/?shell=ide");
+    await waitFor(() => expect(document.querySelector(".workbench")).not.toBeNull());
+    expect(document.querySelector(".workbench")).toHaveAttribute("data-density", "compact");
+    expect(document.querySelector(".shell")).toBeNull();
+  });
+
   it("comes back with ?shell=ide, with rail, panels, tabs and status line", async () => {
     restore = stubViewport(1440);
     signedIn();
@@ -64,6 +73,43 @@ describe("workbench (KIN-391)", () => {
     signedIn();
     await renderApp("/");
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+  });
+
+  // KIN-401 + KIN-396: the way between the views is in the user menu, in both directions, and stays chosen.
+  it("lets the user leave for the old view and come back from the user menu", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.removeItem("kindevai.shell"); // the suites' default is the classic frame; this one starts from a fresh browser
+    const user = userEvent.setup();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic"));
+    await user.click(screen.getByRole("button", { name: /User menu/ }));
+    await user.click(await screen.findByRole("link", { name: "Try the new view" }));
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBeNull());
+  });
+
+  it("keeps the page's query and hash when switching", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem("kindevai.shell", "classic");
+    const user = userEvent.setup();
+    await renderApp("/tasks?state=RUNNING#top");
+    await user.click(await screen.findByRole("button", { name: /User menu/ }));
+    const link = await screen.findByRole("link", { name: "Try the new view" });
+    expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
+  });
+
+  it("leads the talk's address to the task in the classic view", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.setItem("kindevai.shell", "classic");
+    await renderApp("/tasks/t1/talk");
+    expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });
 
   it("keeps the classic shell on phones", async () => {

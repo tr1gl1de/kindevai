@@ -1,16 +1,17 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Avatar } from "../ui/Avatar";
 import { Badge, LevelBadge } from "../ui/Badge";
 import { BrandLogo } from "../ui/BrandLogo";
 import { BareButton, Button, IconButton, type ButtonVariant } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { Checkbox, Radio, Switch } from "../ui/Choice";
+import { Chip } from "../ui/Chip";
+import { Checkbox, Radio, RadioGroup, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
 import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
 import { Figure } from "../ui/Figure";
 import { Icon } from "../ui/Icon";
-import { boardIcon } from "../ui/icons";
+import { boardIcon, warningIcon } from "../ui/icons";
 import { Input, Select, TextArea } from "../ui/Input";
 import { Kibi } from "../ui/Kibi";
 import { Progress } from "../ui/Progress";
@@ -18,6 +19,7 @@ import { RelativeTime } from "../ui/RelativeTime";
 import { Skeleton } from "../ui/Skeleton";
 import { Spinner } from "../ui/Spinner";
 import { Tag } from "../ui/Tag";
+import { Tooltip } from "../ui/Tooltip";
 import { Group, nothing, Part, Refresh, SHOWN, Specimen } from "./parts";
 import type { Strings } from "./strings";
 
@@ -25,6 +27,7 @@ const VARIANTS: readonly ButtonVariant[] = ["primary", "secondary", "ghost", "da
 /** Every atom of web/src/ui in every state (KIN-333). */
 export function Atoms({ s }: { s: Strings }) {
   const [on, setOn] = useState(true);
+  const [ask, setAsk] = useState(false);
   const [done, setDone] = useState(false);
   const [count, setCount] = useState(3);
   const [recent] = useState(() => new Date(Date.now() - 3 * 60_000).toISOString());
@@ -94,43 +97,50 @@ export function Atoms({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.choice}>
-        {([["Checkbox", Checkbox], ["Radio", Radio]] as const).map(([name, Control]) => (
-          <Part key={name} name={name}>
-            <Specimen label={s.off}>
-              <Control checked={false} onChange={nothing}>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.on}>
-              <Control checked onChange={nothing}>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.focus}>
-              <Control checked onChange={nothing} data-show="focus-visible">{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.disabled}>
-              <Control checked disabled>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.busy}>
-              <Control checked busy>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.hint}>
-              <Control checked onChange={nothing} hint={s.optionHint}>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.invalid}>
-              <Control checked={false} onChange={nothing} error={s.optionError}>{s.option}</Control>
-            </Specimen>
-            <Specimen label={s.note}>
-              <Control checked onChange={nothing} note={s.optionHint}>{s.option}</Control>
-            </Specimen>
-          </Part>
-        ))}
+        {(["Checkbox", "Radio"] as const).map((name) => {
+          return (
+            <Part key={name} name={name}>
+              {name === "Checkbox" && (
+                <Specimen label={s.play}>
+                  <Checkbox checked={ask} onCheckedChange={setAsk}>{s.option}</Checkbox>
+                </Specimen>
+              )}
+              <Specimen label={s.off}>
+                <ChoiceSpecimen kind={name} checked={false}>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.on}>
+                <ChoiceSpecimen kind={name} checked>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.focus}>
+                <ChoiceSpecimen kind={name} checked data-show="focus-visible">{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.disabled}>
+                <ChoiceSpecimen kind={name} checked disabled>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.busy}>
+                <ChoiceSpecimen kind={name} checked busy>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.hint}>
+                <ChoiceSpecimen kind={name} checked hint={s.optionHint}>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.invalid}>
+                <ChoiceSpecimen kind={name} checked={false} error={s.optionError}>{s.option}</ChoiceSpecimen>
+              </Specimen>
+              <Specimen label={s.note}>
+                <ChoiceSpecimen kind={name} checked note={s.optionHint}>{s.option}</ChoiceSpecimen>
+              </Specimen>
+            </Part>
+          );
+        })}
         <Part name="Switch">
           <Specimen label={s.play}>
-            <Switch checked={on} onChange={(e) => setOn(e.target.checked)}>{s.mute}</Switch>
+            <Switch checked={on} onCheckedChange={setOn}>{s.mute}</Switch>
           </Specimen>
           <Specimen label={s.off}>
-            <Switch checked={false} onChange={nothing}>{s.mute}</Switch>
+            <Switch checked={false} onCheckedChange={nothing}>{s.mute}</Switch>
           </Specimen>
           <Specimen label={s.focus}>
-            <Switch checked onChange={nothing} data-show="focus-visible">{s.mute}</Switch>
+            <Switch checked onCheckedChange={nothing} data-show="focus-visible">{s.mute}</Switch>
           </Specimen>
           <Specimen label={s.disabled}>
             <Switch checked disabled>{s.mute}</Switch>
@@ -139,7 +149,7 @@ export function Atoms({ s }: { s: Strings }) {
             <Switch checked busy>{s.mute}</Switch>
           </Specimen>
           <Specimen label={s.hint}>
-            <Switch checked onChange={nothing} hint={s.optionHint}>{s.mute}</Switch>
+            <Switch checked onCheckedChange={nothing} hint={s.optionHint}>{s.mute}</Switch>
           </Specimen>
         </Part>
       </Group>
@@ -209,6 +219,24 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
           <Specimen label={s.empty}>
             <Tag>{s.value}</Tag>
+          </Specimen>
+        </Part>
+        <Part name="Tooltip">
+          <Specimen label={s.pointOrTab}>
+            <Tooltip text={s.tipText}>
+              <IconButton label={s.refresh} icon={<Refresh />} />
+            </Tooltip>
+          </Specimen>
+        </Part>
+        <Part name="Chip">
+          <Specimen label={s.rest}>
+            <Chip>{s.value}</Chip>
+          </Specimen>
+          <Specimen label="code">
+            <Chip code>internal/login/**</Chip>
+          </Specimen>
+          <Specimen label={s.icon}>
+            <Chip code icon={warningIcon} missing>docker</Chip>
           </Specimen>
         </Part>
         <Part name="LevelBadge">
@@ -335,5 +363,18 @@ export function Atoms({ s }: { s: Strings }) {
         </Part>
       </Group>
     </>
+  );
+}
+
+type SpecimenProps = { checked: boolean; children: ReactNode; disabled?: boolean; busy?: boolean; hint?: string; error?: string; note?: string; "data-show"?: string };
+
+/** A checkbox, or a radio as the option of a group of one (KIN-434), checked or not. */
+function ChoiceSpecimen({ kind, checked, ...p }: SpecimenProps & { kind: "Checkbox" | "Radio" }) {
+  return kind === "Radio" ? (
+    <RadioGroup legend={kind} hideLegend value={checked ? "x" : undefined} onValueChange={nothing}>
+      <Radio value="x" {...p} />
+    </RadioGroup>
+  ) : (
+    <Checkbox checked={checked} onCheckedChange={nothing} {...p} />
   );
 }

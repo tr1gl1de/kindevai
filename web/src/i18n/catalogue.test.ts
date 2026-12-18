@@ -21,7 +21,7 @@ const ALLOWED_LATIN = new Set([
   "Caddy", "Windows", "WSL2", "macOS", "Linux", "iPhone", "Android", "ChatGPT", "Markdown", "asciicast",
   // abbreviations and formats
   "CLI", "CI", "CPU", "PR", "IP", "IPv4", "IPv6", "VPN", "URL", "ID", "API", "HTTP", "HTTPS", "DNS", "TLS", "JSON", "PDF",
-  "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
+  "CSV", "CIDR", "PATH", "PIN", "UI", "README", "SHA-256", "Ed25519", "L0", "L1", "L2", "L3", "L2/L3", "I/O", "PEM", "POST",
   // KIN-218: servers — hardware and remote-access abbreviations, systems and command names (commands «quoted»)
   "CPU", "SSH", "OpenSSH", "Ubuntu", "Debian", "Actions", "arm64", "v2", "sudo", "root", "systemd", "apt", "curl", "cgroup",
   // git branch names and keyboard keys
@@ -100,5 +100,24 @@ describe("catalogue copy (KIN-165)", () => {
     const i18n = await createI18n({ lng: "ru" });
     const days = [1, 2, 5, 11, 21].map((count) => i18n.t("overview.days", { count }));
     expect(days).toEqual(["1 день", "2 дня", "5 дней", "11 дней", "21 день"]);
+  });
+});
+
+// KIN-358: the field-specific "required" messages.
+describe("form.enter messages (KIN-358)", () => {
+  const enter = (r: object) => Object.keys((r as { form: { enter: object } }).form.enter).sort();
+
+  it("EN and RU have the same form.enter keys", () => {
+    expect(enter(resources.ru.translation)).toEqual(enter(resources.en.translation));
+  });
+
+  it("every form.enter key a feature names exists", async () => {
+    const files = import.meta.glob("../features/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    const known = new Set(enter(resources.en.translation));
+    const used = Object.entries(files)
+      .filter(([f]) => !/\.test\./.test(f))
+      .flatMap(([, src]) => [...src.matchAll(/form\.enter\.([A-Za-z]+)/g)].map((m) => m[1]!));
+    expect(used.length).toBeGreaterThan(10);
+    expect(used.filter((k) => !known.has(k))).toEqual([]);
   });
 });

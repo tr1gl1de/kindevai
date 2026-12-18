@@ -6,7 +6,7 @@ import type { TaskAutonomy, TaskDetail } from "../../api/types";
 import { json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 
-const dev = { start: true, merge: true, mergeWithoutCi: false, releasePr: false, preset: "dev", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
+const dev = { start: true, merge: true, requireCi: false, releasePr: false, preset: "dev", level: "custom", setBy: "max", setAt: "2026-12-12T10:00:00Z" } as const;
 const detail = {
   task: { id: "t1", projectId: "p1", title: "Add login", state: "VERIFYING", planRevision: 1, createdAt: "2026-12-12T10:00:00Z",
     updatedAt: "2026-12-12T10:00:00Z" },
@@ -39,6 +39,8 @@ describe("agent autonomy on the task page", () => {
         { action: "merge", planRevision: 2, repository: "acme/web", at: "2026-12-12T10:40:00Z", enabledBy: "max", enabledAt: "2026-12-12T10:00:00Z" },
         { action: "release_pr", planRevision: 2, repository: "acme/web", url: "https://github.com/acme/web/pull/40", at: "2026-12-12T10:41:00Z",
           enabledBy: "max", enabledAt: "2026-12-12T10:00:00Z" },
+        { action: "merge_without_ci", planRevision: 2, repository: "acme/docs", at: "2026-12-12T10:42:00Z", enabledBy: "",
+          enabledAt: "0001-01-01T00:00:00Z" },
       ],
     });
     const { container } = await renderApp("/tasks/t1");
@@ -46,6 +48,8 @@ describe("agent autonomy on the task page", () => {
     const [start, merge] = within(done).getAllByRole("listitem");
     expect(start).toHaveTextContent(/Started plan revision 2.*allowed by the project's setting of max/);
     expect(merge).toHaveTextContent(/Merged into dev: acme\/web/);
+    expect(within(done).getAllByRole("listitem")[3]).toHaveTextContent(
+      /Merged without CI \(no CI checks configured\): acme\/docs.*CI is not required in this project/);
     expect(within(done).getByRole("link", { name: "Pull request into main: acme/web" })).toHaveAttribute("href", "https://github.com/acme/web/pull/40");
     expect(screen.getByText(/Automatic work in this project is paused/)).toBeInTheDocument();
     await expectAccessible(container);
@@ -62,5 +66,18 @@ describe("agent autonomy on the task page", () => {
     expect(await screen.findByRole("checkbox", { name: "Ask me about this task" })).toBeChecked();
     await user.click(screen.getByRole("checkbox", { name: "Ask me about this task" }));
     expect(await screen.findByRole("alertdialog", { name: /confirm/i })).toBeInTheDocument();
+  });
+
+  it("lists the agent's recommended option taken for its question, in English and Russian (KIN-482)", async () => {
+    setup({ actions: [{ action: "decision", planRevision: 1, repository: "acme/web", at: "2026-12-17T10:00:00Z", enabledBy: "max",
+      enabledAt: "2026-12-17T09:00:00Z" }] });
+    const { container, unmount } = await renderApp("/tasks/t1");
+    const done = await screen.findByRole("region", { name: "Done without your approval" });
+    expect(within(done).getByRole("listitem")).toHaveTextContent(
+      /The agent asked for a decision and took the option it recommended: acme\/web.*allowed by the project's setting of max/);
+    await expectAccessible(container);
+    unmount();
+    await renderApp("/tasks/t1", "ru");
+    expect(await screen.findByText(/Агент спросил о решении и взял вариант, который сам советовал: acme\/web/)).toBeInTheDocument();
   });
 });

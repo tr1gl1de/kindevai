@@ -72,9 +72,8 @@ No version of Claude Code or Codex? Go on: the panel [installs one for you](cli-
 | 1 | **Setup token** | The token from the terminal | a long line of letters | Step 1. It works for one hour |
 | 2 | **Owner login** | Your name for signing in | `maria` | Make it up: 3–64 characters, a–z, digits, `.`, `-`, `_`. It starts with a letter or a digit |
 | 3 | **Password** | At least 12 characters | four random words | Your password manager |
-| 4 | **Repeat password** | The same password | | |
-| 5 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
-| 6 | **Create Owner and finish setup** | Click it | | |
+| 4 | **Platform name** | Any name | `Acme Kindevai` | Make it up. It is shown in the panel and in messages |
+| 5 | **Create Owner and finish setup** | Click it | | |
 
 **You should see** the setup guide: six steps up to your first finished task, the first one already done. The menu shows
 how far you are, so you can leave and come back. Later you find it under **Settings → Setup guide**.

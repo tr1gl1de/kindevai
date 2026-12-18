@@ -116,9 +116,10 @@ async function wizard(page: Page, t: T, n: number) {
   if (n > 2) {
     await page.getByRole("radio", { name: "acme-payments/checkout-web" }).check();
     await next.click();
-    await page.getByLabel(t("ghDeploy.count")).fill("1");
-    await page.getByLabel(t("ghDeploy.cpu")).fill("2");
-    await page.getByLabel(t("ghDeploy.memory")).fill("4");
+    // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
+    for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
+      await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
+    }
   }
   if (n > 3) await next.click();
 }
@@ -135,7 +136,7 @@ export const shots: Shot[] = [
       await page.getByLabel(t("setup.platformName")).fill("Acme Kindevai");
     },
     crop: (page) => page.locator("main"),
-    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.passwordRepeat"), field("setup.platformName"), button("setup.submit")],
+    marks: [field("setup.token"), field("setup.login"), field("setup.password"), field("setup.platformName"), button("setup.submit")],
   },
   { key: "setup-guide", screen: visual("setup-cli"), crop: (page) => page.locator(".setup-card") },
   { key: "overview", screen: { path: () => "/" }, height: 820 },
@@ -146,7 +147,7 @@ export const shots: Shot[] = [
     screen: visual("integrations-github-new"),
     act: async (page, t) => page.getByRole("button", { name: t("githubConnect.connect") }).click(),
     crop: (page, t) => page.getByRole("form", { name: t("githubConnect.form") }),
-    marks: [at("githubConnect.account", (s, t) => s.getByRole("group", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
+    marks: [at("githubConnect.account", (s, t) => s.getByRole("radiogroup", { name: t("githubConnect.account") })), choice("githubConnect.administration"), button("githubConnect.connect")],
   },
   {
     key: "github-install",
@@ -345,10 +346,10 @@ export const shots: Shot[] = [
     screen: visual("project-autonomy"),
     act: async (page, t) => {
       await page.getByRole("button", { name: t("autonomy.change"), exact: true }).click();
-      await page.getByRole("radio", { name: t("autonomy.preset_dev") }).check();
+      await page.getByRole("radio", { name: t("autonomy.level_full") }).check();
     },
     crop: dialog,
-    marks: [choice("autonomy.preset_dev"), button("autonomy.save")],
+    marks: [choice("autonomy.level_full"), button("autonomy.save")],
   },
 
   // The first task

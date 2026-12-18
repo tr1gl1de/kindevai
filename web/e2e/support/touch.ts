@@ -3,7 +3,8 @@ import type { Page } from "@playwright/test";
 // KIN-155 (asked by KIN-163): on phones and in the Mini App every tap target is at least 44×44 px (the app's --tap).
 // What counts as the target:
 // - buttons, standalone links, summary, select, [role=button|tab|menuitem|switch];
-// - a checkbox, radio or file input wrapped in (or named by) a <label>: the label's box;
+// - a checkbox, radio or file input, or a [role=checkbox|radio|switch] box (KIN-434), wrapped in (or named by) a
+//   <label>: the label's box;
 // - a stretched link (its ::after covers the row card, DataTable on phones): the card's box;
 // - links inside running text are exempt (WCAG 2.5.8 "inline" exception), as are hidden and off-screen elements
 //   (the skip link until focused).
@@ -34,7 +35,9 @@ export async function smallTouchTargets(page: Page, min = TAP): Promise<SmallTar
     };
     const box = (el: Element): DOMRect => {
       const type = (el as HTMLInputElement).type;
-      if (el.tagName === "INPUT" && (type === "checkbox" || type === "radio" || type === "file")) {
+      // KIN-434: the boxes of ui/Choice are Radix buttons with these roles, wrapped in their label like an input.
+      const choice = /^(checkbox|radio|switch)$/.test(el.getAttribute("role") ?? "");
+      if ((el.tagName === "INPUT" && (type === "checkbox" || type === "radio" || type === "file")) || choice) {
         const label = el.closest("label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
         if (label) return label.getBoundingClientRect();
       }

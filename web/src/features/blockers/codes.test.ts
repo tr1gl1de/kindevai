@@ -37,7 +37,7 @@ const sorted = (xs: readonly string[]) => [...xs].sort();
 
 describe("blocker and queue codes", () => {
   it("reads the codes of the Go code", () => {
-    expect([kinds.length, actions.length, who.length, waits.length, availability.length, phases.length]).toEqual([23, 19, 6, 16, 5, 4]);
+    expect([kinds.length, actions.length, who.length, waits.length, availability.length, phases.length]).toEqual([23, 20, 6, 17, 5, 4]);
   });
 
   it("knows every code of the API", () => {

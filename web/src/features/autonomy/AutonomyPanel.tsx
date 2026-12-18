@@ -1,9 +1,9 @@
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AutonomyPreset, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
+import type { AutonomyExposure, AutonomyLevel, AutonomySetting, AutonomySwitches, ProjectAutonomy, ProjectRepository } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Card, Section } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ExternalLink } from "../../ui/ExternalLink";
@@ -15,13 +15,11 @@ import { FieldGroup } from "../../ui/FieldGroup";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { useFirstLoad } from "../../ui/useFirstLoad";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useProjectIntegrations } from "../integrations/api";
 import { docsUrl } from "../runners/install";
 import { useProjectAutonomy, useSaveAutonomy, useSetPause } from "./api";
 import { MembersCard } from "./MembersCard";
-import { loosens, pick, resultKeys } from "./result";
+import { levelLabel, loosens, pick, resultKeys } from "./result";
 import "./autonomy.css";
 
 /**
@@ -73,7 +71,7 @@ export function AutonomyPanel({ projectId, isOwner }: { projectId: string; isOwn
 function Now({ a }: { a: ProjectAutonomy }) {
   const { t } = useTranslation();
   return (
-    <Card title={t(`autonomy.preset_${a.project.preset}`)} headingLevel={3}>
+    <Card title={levelLabel(t, a.project)} headingLevel={3}>
       {a.pause && <p className="muted">{t("autonomy.whenResumed")}</p>}
       <WhatHappens s={a.project} />
       {a.exposures.length > 0 && (loosens(ASK, a.project) || a.repositories.some((r) => loosens(ASK, r.inForce))) && (
@@ -96,14 +94,16 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
     s.start ? "alone_start" : "alone_startLowRisk",
     s.merge ? "alone_merge" : "alone_mergeLowRisk",
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
+    ...(s.bypassPermissions ? (["alone_bypass"] as const) : []),
+    ...(s.autoDecide ? (["alone_autoDecide"] as const) : []),
   ] as const;
   return (
     <div className="autonomy-steps">
       <Steps title={t("autonomy.alone")} steps={alone.map((k) => t(`autonomy.${k}`))} />
       {asks.length > 0 && <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />}
       <Steps title={t("autonomy.never")} steps={[t("autonomy.never_main")]} />
-      {/* True of every merge, the ones the Owner approves included. */}
-      {s.mergeWithoutCi && <p>{t("autonomy.resultWithoutCi")}</p>}
+      {/* True of every merge, the ones the Owner approves included (KIN-436). */}
+      <p>{t(s.requireCi ? "autonomy.resultRequireCi" : "autonomy.resultWithoutCi")}</p>
     </div>
   );
 }
@@ -164,7 +164,7 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
       header: t("autonomy.mode"),
       render: (r) => (
         <>
-          <strong>{r.own ? t(`autonomy.preset_${r.own.preset}`) : t("autonomy.followProject")}</strong>
+          <strong>{r.own ? levelLabel(t, r.own) : t("autonomy.followProject")}</strong>
           {r.own && <p className="muted small">{resultKeys(r.own).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
           {r.own?.setAt && <SetBy s={r.own} />}
         </>
@@ -196,16 +196,22 @@ function PerRepository({ a, onChange }: { a: ProjectAutonomy; onChange: (reposit
 }
 
 interface Draft extends AutonomySwitches {
-  mode: AutonomyPreset;
+  mode: AutonomyLevel;
 }
-const ASK: AutonomySwitches = { start: false, merge: false, mergeWithoutCi: false, releasePr: false };
 
-const toDraft = (s: AutonomySetting): Draft => ({ mode: s.preset, start: s.start, merge: s.merge, mergeWithoutCi: s.mergeWithoutCi, releasePr: s.releasePr });
+const ASK: AutonomySwitches = { start: false, merge: false, requireCi: false, releasePr: false, bypassPermissions: false, autoDecide: false };
 
+const toDraft = (s: AutonomySetting): Draft => ({ mode: s.level, start: s.start, merge: s.merge, requireCi: s.requireCi, releasePr: s.releasePr,
+  bypassPermissions: !!s.bypassPermissions, autoDecide: !!s.autoDecide });
+
+/**
+ * The draft as the API takes it. "Require CI", the CLI permission bypass (KIN-479) and how the agent's questions are
+ * answered (KIN-482) belong to every mode.
+ */
 function switches(d: Draft): AutonomySwitches {
-  if (d.mode === "ask") return ASK;
-  if (d.mode === "custom") return { start: d.start, merge: d.merge, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.releasePr };
-  return { start: true, merge: true, mergeWithoutCi: d.mergeWithoutCi, releasePr: d.mode === "main" };
+  const own = { requireCi: d.requireCi, bypassPermissions: !!d.bypassPermissions, autoDecide: !!d.autoDecide };
+  if (d.mode === "custom") return { start: d.start, merge: d.merge, releasePr: d.releasePr, ...own }; // legacy, kept as stored
+  return { start: true, merge: d.mode === "full", releasePr: d.mode === "full", ...own };
 }
 
 /** Changes the project's setting, or one repository's: the rest is sent back as it is. */
@@ -224,8 +230,9 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   // A repository without a setting of its own follows the project: null.
   const [initial] = useState<Draft | null>(() => (repository === null ? toDraft(a.project) : own ? toDraft(own) : null));
   const [d, setD] = useState(initial);
+  // Only a stored legacy combination is offered as a third choice, so it can be kept until the owner picks a level.
+  const legacy = initial?.mode === "custom" ? (repository === null ? a.project : own) : undefined;
   const [warning, setWarning] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   const next = {
@@ -239,30 +246,36 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
   };
   const loosening =
     loosens(a.project, next.project) || a.repositories.some((r) => loosens(r.inForce, next.repositories[r.repository] ?? next.project));
+  // KIN-479: switching the CLI permission bypass on always has its own warning, whatever else the project exposes.
+  const gainsBypass =
+    (!!next.project.bypassPermissions && !a.project.bypassPermissions) ||
+    a.repositories.some((r) => !!(next.repositories[r.repository] ?? next.project).bypassPermissions && !r.inForce.bypassPermissions);
+  const warnings: AutonomyExposure[] = [
+    ...(loosening ? a.exposures.map((e) => e.code) : []),
+    ...(gainsBypass ? (["cli_permission_bypass"] as const) : []),
+  ];
 
   async function put() {
     setError(undefined);
     try {
-      await save.mutateAsync({ ...next, acknowledged: loosening ? a.exposures.map((e) => e.code) : [] });
+      await save.mutateAsync({ ...next, acknowledged: warnings });
       notify(t("autonomy.saved"));
       onDone();
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setWarning(false);
     }
   }
 
   function submit() {
-    if (loosening && a.exposures.length > 0) setWarning(true);
+    if (warnings.length > 0) setWarning(true);
     else void put();
   }
 
-  const choice = (mode: AutonomyPreset | "", label: string, hint: string) => (
-    <Radio key={mode} className="autonomy-choice" name={`${id}-mode`} checked={(d?.mode ?? "") === mode} note={hint}
-      onChange={() => setD(mode ? { ...(d ?? toDraft(a.project)), mode } : null)}>
+  // "project": the repository follows the project's level (no draft of its own).
+  const choice = (mode: AutonomyLevel | "project", label: string, hint: string) => (
+    <Radio key={mode} className="autonomy-choice" value={mode} note={hint}>
       <strong>{label}</strong>
     </Radio>
   );
@@ -279,11 +292,21 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
         onSubmit={submit}
         onClose={onDone}
       >
-        <FieldGroup layout="spaced" legend={t("autonomy.title")} hideLegend>
-          {repository !== null && choice("", t("autonomy.followProject"), t(`autonomy.preset_${a.project.preset}`))}
-          {(["ask", "dev", "main", "custom"] as const).map((mode) => choice(mode, t(`autonomy.preset_${mode}`), t(`autonomy.presetHint_${mode}`)))}
-        </FieldGroup>
+        <RadioGroup layout="spaced" legend={t("autonomy.title")} hideLegend name={`${id}-mode`} value={d?.mode ?? "project"}
+          onValueChange={(mode) => {
+            if (mode === "project") return setD(null);
+            const base = d ?? initial ?? toDraft(a.project);
+            // The legacy choice stands for this setting's own stored steps, not for the project's.
+            const legacySteps = mode === "custom" && initial?.mode === "custom" ? { start: initial.start, merge: initial.merge, releasePr: initial.releasePr } : {};
+            setD({ ...base, ...legacySteps, mode });
+          }}>
+          {repository !== null && choice("project", t("autonomy.followProject"), levelLabel(t, a.project))}
+          {(["review", "full"] as const).map((mode) => choice(mode, t(`autonomy.level_${mode}`), t(`autonomy.levelHint_${mode}`)))}
+          {legacy && choice("custom", levelLabel(t, legacy), t("autonomy.levelHint_custom"))}
+        </RadioGroup>
         {d && <Switches d={d} onChange={setD} />}
+        {d && <DecideField d={d} onChange={setD} />}
+        {d && <BypassField d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
           <h3 id={`${id}-result`}>{t("autonomy.resultTitle")}</h3>
@@ -293,39 +316,28 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
       {warning && (
         <ConfirmDialog
           title={t("autonomy.warnTitle")}
-          text={t("autonomy.warnText")}
+          text={t(warnings.some((w) => w !== "cli_permission_bypass") ? "autonomy.warnText" : "autonomy.warnTextBypass")}
           confirmLabel={t("autonomy.warnConfirm")}
           cancelLabel={t("autonomy.cancel")}
           busy={save.isPending}
           onConfirm={() => void put()}
           onCancel={() => setWarning(false)}
         >
-          <Exposures a={a} />
+          <Exposures a={a} bypass={gainsBypass} />
         </ConfirmDialog>
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpSave")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void put();
-          }}
-        />
       )}
     </>
   );
 }
 
-function Exposures({ a }: { a: ProjectAutonomy }) {
+function Exposures({ a, bypass }: { a: ProjectAutonomy; bypass?: boolean }) {
   const { t } = useTranslation();
   return (
     <ul>
       {a.exposures.map((e) => (
         <li key={e.code}>{t(`autonomy.warn_${e.code}`, { repositories: e.repositories.join(", ") })}</li>
       ))}
+      {bypass && <li>{t("autonomy.warn_cli_permission_bypass")}</li>}
     </ul>
   );
 }
@@ -335,19 +347,66 @@ function SetBy({ s }: { s: AutonomySetting }) {
   return <p className="muted small">{t("autonomy.setBy", { by: s.setBy, at: formatDateTime(s.setAt ?? "", i18n.language) })}</p>;
 }
 
-/** The steps of a custom setting, and the separate "no CI" switch of anything that does not ask at every step. */
+/** The separate "require CI" switch of every level (KIN-436). */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
-  if (d.mode === "ask") return null;
-  const keys = d.mode === "custom" ? (["start", "merge", "releasePr", "mergeWithoutCi"] as const) : (["mergeWithoutCi"] as const);
   return (
     <FieldGroup layout="spaced" legend={t("autonomy.steps")} hideLegend>
-      {keys.map((k) => (
-        <Checkbox key={k} checked={d[k]} note={k === "mergeWithoutCi" && t("autonomy.switchHint_mergeWithoutCi")}
-          onChange={(e) => onChange({ ...d, [k]: e.target.checked })}>
-          {t(`autonomy.switch_${k}`)}
-        </Checkbox>
+      <Checkbox checked={d.requireCi} note={t("autonomy.switchHint_requireCi")} onCheckedChange={(on) => onChange({ ...d, requireCi: on })}>
+        {t("autonomy.switch_requireCi")}
+      </Checkbox>
+    </FieldGroup>
+  );
+}
+
+/**
+ * What happens when the agent asks the owner to decide (KIN-482): a question of its own, two plain answers. The hint of
+ * each says where the answer comes from and what always still waits, so nobody reads "take" as "never ask".
+ */
+function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <RadioGroup layout="spaced" className="autonomy-question" legend={t("autonomy.decideLegend")} name={`${id}-decide`}
+      value={d.autoDecide ? "take" : "wait"} onValueChange={(v) => onChange({ ...d, autoDecide: v === "take" })}>
+      {(["wait", "take"] as const).map((v) => (
+        <Radio key={v} className="autonomy-choice" value={v} note={t(`autonomy.decideHint_${v}`)}>
+          <strong>{t(`autonomy.decide_${v}`)}</strong>
+        </Radio>
       ))}
+    </RadioGroup>
+  );
+}
+
+/**
+ * Full autonomy of the AI CLI (KIN-479): a question of its own, apart from which steps need you. Checked, it says at once
+ * what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
+ */
+function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const warnId = `${id}-warn`;
+  const on = !!d.bypassPermissions;
+  return (
+    <FieldGroup legend={t("autonomy.bypassLegend")} className="autonomy-question">
+      <Checkbox checked={on} aria-describedby={on ? warnId : undefined} note={t("autonomy.switchHint_bypassPermissions")} onCheckedChange={(v) => onChange({ ...d, bypassPermissions: v })}>
+        {t("autonomy.switch_bypassPermissions")}
+      </Checkbox>
+      {on && (
+        <div className="autonomy-bypass-means">
+          <p id={warnId} className="autonomy-bypass-warning">
+            <strong>{t("autonomy.bypassWarnTitle")}</strong> {t("autonomy.bypassWarn")}
+          </p>
+          <p id={id}>
+            <strong>{t("autonomy.bypassMeans")}</strong>
+          </p>
+          <ul aria-labelledby={id}>
+            {(["sandbox", "refused", "steer", "readOnly", "revoke", "steps"] as const).map((k) => (
+              <li key={k}>{t(`autonomy.bypassMeans_${k}`)}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </FieldGroup>
   );
 }
@@ -357,7 +416,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
   const notify = useNotify();
   const pause = useSetPause(projectId);
   const [confirm, setConfirm] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
 
   async function set(paused: boolean) {
@@ -366,9 +424,7 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
       await pause.mutateAsync(paused);
       notify(t(paused ? "autonomy.paused" : "autonomy.resumed"));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(errorMessage(t, err));
+      setError(errorMessage(t, err));
     } finally {
       setConfirm(false);
     }
@@ -406,18 +462,6 @@ function PauseCard({ projectId, a }: { projectId: string; a: ProjectAutonomy }) 
           busy={pause.isPending}
           onConfirm={() => void set(false)}
           onCancel={() => setConfirm(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("autonomy.stepUpResume")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void set(false);
-          }}
         />
       )}
     </>

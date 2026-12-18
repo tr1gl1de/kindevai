@@ -106,7 +106,7 @@ describe("security review after recovery (KIN-199)", () => {
     const confirm = await screen.findByRole("alertdialog", { name: "Revoke all 3 items?" });
     await user.click(within(confirm).getByRole("button", { name: "Revoke all 3 items" }));
     const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(stepUp).toHaveAccessibleDescription(/Revoke 3 items from the security review/i);
+    expect(stepUp).toHaveAccessibleDescription(/Revoking items from the security review is a sensitive action/);
     await fill(user, screen.getByLabelText("Your password"), "a brand new owner secret");
     await user.click(screen.getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(s.calls()).toBe(2));

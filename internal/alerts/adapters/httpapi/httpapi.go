@@ -61,7 +61,7 @@ type PreferencesView struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/alerts", h.list)
 	mux.HandleFunc("POST /api/alerts/{id}/{action}", h.act)
 	mux.HandleFunc("GET /api/alerts/{id}/analysis-task", h.previewAnalysis)

@@ -42,6 +42,7 @@ the authoritative list of your version.
 | `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | allow one-time/TTL share links at `<public-url>/s/<token>` |
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | also notify at 90% of a CLI usage window |
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | show live what the agent of a running attempt thinks; it is never stored. `false`: runners neither send it nor ask the CLI for it |
+| `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | show a task chat answer while the AI CLI writes it, separately from the thinking; it is never stored, only the finished answer is. `false`: the answer appears when it is complete |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | record runner terminal output (never input) as asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | days recordings are kept |
 

@@ -15,8 +15,6 @@ import { TextField } from "../../ui/Field";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { useRecheckRunner, useRunnerChecks, useSetRunnerCheck } from "../network/runnerChecks";
 
 type State = "undecided" | "legacy" | "skip" | "passed" | "failed" | "unknown";
@@ -59,7 +57,6 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
   const set = useSetRunnerCheck(runner.id);
   const recheck = useRecheckRunner(runner.id);
   const [confirmSkip, setConfirmSkip] = useState(false);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; body: RunnerCheckRequest }>();
   const [error, setError] = useState<string>();
   const state = stateOf(c);
   const name = runner.hostname;
@@ -74,9 +71,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       await set.mutateAsync(body);
       notify(t(`egressCheck.saved_${body.mode}`, { name }));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp({ ...su, body });
-      else setError(saveError(err));
+      setError(saveError(err));
     } finally {
       setConfirmSkip(false);
     }
@@ -155,7 +150,7 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
       <Checkbox
         checked={c.mode === "skip"}
         disabled={set.isPending}
-        onChange={(e) => (e.target.checked ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
+        onCheckedChange={(on) => (on ? setConfirmSkip(true) : void save({ mode: c.supported && c.expectedIpv4 ? "check" : "undecided" }))}
         hint={t("egressCheck.skipHint")}
       >
         {t("egressCheck.skip")}
@@ -175,18 +170,6 @@ function Check({ runner, check: c }: { runner: Runner; check: RunnerCheck }) {
           busy={set.isPending}
           onConfirm={() => void save({ mode: "skip" })}
           onCancel={() => setConfirmSkip(false)}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t(stepUp.body.mode === "skip" ? "egressCheck.stepUpSkip" : "egressCheck.stepUpUnskip", { name })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void save(stepUp.body);
-          }}
         />
       )}
     </>

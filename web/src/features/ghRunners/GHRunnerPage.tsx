@@ -12,15 +12,14 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
-import { formatBytes, formatDateTime, formatDuration } from "../../ui/format";
+import { formatDateTime, formatDuration } from "../../ui/format";
+import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { Skeleton } from "../../ui/Skeleton";
 import { Toolbar } from "../../ui/Toolbar";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
 import { canRun, cores, reasonCode } from "./model";
@@ -164,7 +163,6 @@ function Actions({ r }: { r: GHRunner }) {
   const [confirm, setConfirm] = useState<GHRunnerOp | null>(null);
   // KIN-223: the start of a dind runner of a public repository was refused until the Owner accepts the risk.
   const [askPublicDind, setAskPublicDind] = useState(false);
-  const [stepUp, setStepUp] = useState<{ op: GHRunnerOp; publicDind: boolean; scope: string; methods: StepUpMethod[] }>();
   const [error, setError] = useState<string>();
   const label = (o: GHRunnerOp) => t(`ghRunners.action_${o === "force-stop" ? "force_stop" : o}`);
 
@@ -174,9 +172,7 @@ function Actions({ r }: { r: GHRunner }) {
       await op.mutateAsync(publicDind && o === "start" ? { op: "start", confirmPublicDind: true } : o);
       notify(t("ghRunners.queued", { action: label(o), name: r.name }));
     } catch (e) {
-      const su = stepUpRequired(e);
-      if (su) setStepUp({ op: o, publicDind, ...su });
-      else if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
+      if (o === "start" && !publicDind && isApiError(e, "public_repository_dind")) setAskPublicDind(true);
       else setError(opErrorMessage(t, e));
     } finally {
       setConfirm(null);
@@ -247,19 +243,6 @@ function Actions({ r }: { r: GHRunner }) {
           onCancel={() => setAskPublicDind(false)}
         />
       )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("ghRunners.stepUpAction", { action: label(stepUp.op), name: r.name })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            const { op: o, publicDind } = stepUp;
-            setStepUp(undefined);
-            void run(o, publicDind);
-          }}
-        />
-      )}
     </section>
   );
 }
@@ -275,7 +258,7 @@ function Resources({ r }: { r: GHRunner }) {
       <DescriptionList
         items={[
           { label: t("ghRunners.cpuLimitLabel"), value: t("ghRunners.cpuLimit", { cpu: cores(r.resources.cpuMillis, lng) }) },
-          { label: t("ghRunners.memoryLimitLabel"), value: formatBytes(limit, lng) },
+          { label: t("ghRunners.memoryLimitLabel"), value: formatGib(limit, lng, t("ghPolicy.unitShort_gib")) },
           {
             label: t("ghRunners.cpuUsageLabel"),
             value: r.usage ? t("ghRunners.usageCpu", { percent: Math.round(r.usage.cpuPercent * 10) / 10 }) : t("ghRunners.usageUnknown"),
@@ -287,7 +270,7 @@ function Resources({ r }: { r: GHRunner }) {
         value={pct}
         valueText={
           r.usage
-            ? t("ghRunners.usageMemory", { used: formatBytes(r.usage.memoryBytes, lng), limit: formatBytes(limit, lng) })
+            ? t("ghRunners.usageMemory", { used: formatGib(r.usage.memoryBytes, lng, t("ghPolicy.unitShort_gib")), limit: formatGib(limit, lng, t("ghPolicy.unitShort_gib")) })
             : t("ghRunners.usageUnknown")
         }
         tone={meterTone(pct)}

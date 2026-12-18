@@ -56,20 +56,29 @@ type StepUpView struct {
 	ID        string    `json:"id,omitempty"`
 	Scope     string    `json:"scope"`
 	Method    string    `json:"method"`
+	Tier      string    `json:"tier"`      // KIN-440: dangerous (single use) | sensitive (reusable for 5 min)
 	ExpiresAt time.Time `json:"expiresAt"` // of the challenge while pending, of the grant once granted
 	// Options are the WebAuthn request options of a pending passkey step-up, for navigator.credentials.get().
 	Options json.RawMessage `json:"options,omitempty"`
 }
 
+// tierOf is the tier of scope for answers; an invalid scope counts as dangerous (KIN-440).
+func tierOf(scope string) string { return string(domain.StepUpScope(scope).Tier()) }
+
+// familyOf is the scope's reuse family (KIN-440): a sensitive grant covers every scope of it for the window.
+func familyOf(scope string) string { return domain.StepUpScope(scope).Family() }
+
 // StepUpRequiredBody is the 403 answer of RequireStepUp.
 type StepUpRequiredBody struct {
 	httpx.ErrorBody
 	Scope   string                `json:"scope"`
+	Tier    string                `json:"tier"`   // KIN-440: dangerous | sensitive (one grant covers 5 min of sensitive actions)
+	Family  string                `json:"family"` // KIN-442: the sensitive scopes one grant covers; the web panel shares a prompt by it
 	Methods []domain.StepUpMethod `json:"methods"`
 }
 
 // Register mounts the routes.
-func (h *StepUpHandler) Register(mux *http.ServeMux) {
+func (h *StepUpHandler) Register(mux httpx.Router) {
 	mux.Handle("/api/auth/step-up", httpx.Allow([]string{http.MethodGet, http.MethodPost}, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			h.methods(w, r)
@@ -171,7 +180,7 @@ func (h *StepUpHandler) password(w http.ResponseWriter, r *http.Request, p auth.
 		h.fail(w, r, p, err)
 	default:
 		httpx.WriteJSON(w, http.StatusOK, StepUpView{Status: string(domain.ChallengeGranted), Scope: string(g.Scope),
-			Method: string(g.Method), ExpiresAt: g.ExpiresAt})
+			Method: string(g.Method), Tier: tierOf(string(g.Scope)), ExpiresAt: g.ExpiresAt})
 	}
 }
 
@@ -187,7 +196,7 @@ func (h *StepUpHandler) telegram(w http.ResponseWriter, r *http.Request, p auth.
 		return
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, StepUpView{Status: string(domain.ChallengePending), ID: c.ID,
-		Scope: string(c.Scope), Method: string(domain.StepUpTelegram), ExpiresAt: c.ExpiresAt})
+		Scope: string(c.Scope), Method: string(domain.StepUpTelegram), Tier: tierOf(string(c.Scope)), ExpiresAt: c.ExpiresAt})
 }
 
 // passkey begins (no challengeId) or finishes a passkey step-up. Every challenge problem — unknown, used, expired,
@@ -218,7 +227,7 @@ func (h *StepUpHandler) passkey(w http.ResponseWriter, r *http.Request, p auth.P
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, StepUpView{Status: string(domain.ChallengePending), ID: b.ChallengeID,
-			Scope: string(b.Scope), Method: string(domain.StepUpPasskey), ExpiresAt: b.ExpiresAt, Options: b.Options})
+			Scope: string(b.Scope), Method: string(domain.StepUpPasskey), Tier: tierOf(string(b.Scope)), ExpiresAt: b.ExpiresAt, Options: b.Options})
 		return
 	}
 	g, err := h.Service.FinishPasskey(r.Context(), rp, p, sessionHash(r), in.Scope, in.ChallengeID, in.Credential, client)
@@ -231,7 +240,7 @@ func (h *StepUpHandler) passkey(w http.ResponseWriter, r *http.Request, p auth.P
 		h.fail(w, r, p, err)
 	default:
 		httpx.WriteJSON(w, http.StatusOK, StepUpView{Status: string(domain.ChallengeGranted), Scope: string(g.Scope),
-			Method: string(g.Method), ExpiresAt: g.ExpiresAt})
+			Method: string(g.Method), Tier: tierOf(string(g.Scope)), ExpiresAt: g.ExpiresAt})
 	}
 }
 
@@ -268,7 +277,8 @@ func (h *StepUpHandler) status(w http.ResponseWriter, r *http.Request) {
 		h.internal(w, "loading step-up challenge", err)
 		return
 	}
-	v := StepUpView{Status: string(st), ID: c.ID, Scope: string(c.Scope), Method: string(domain.StepUpTelegram), ExpiresAt: c.ExpiresAt}
+	v := StepUpView{Status: string(st), ID: c.ID, Scope: string(c.Scope), Method: string(domain.StepUpTelegram),
+		Tier: tierOf(string(c.Scope)), ExpiresAt: c.ExpiresAt}
 	if st == domain.ChallengeGranted && c.DecidedAt != nil {
 		v.ExpiresAt = c.DecidedAt.Add(domain.StepUpGrantTTL)
 	}
@@ -292,6 +302,8 @@ func (h *StepUpHandler) RequireStepUp(scope func(*http.Request) string, next htt
 		switch {
 		case err == nil:
 			next.ServeHTTP(w, r)
+		case errors.Is(err, domain.ErrStepUpScopeUnregistered): // a wiring bug: fail loudly, never a silent lockout
+			h.internal(w, "unregistered step-up scope "+sc, err)
 		case errors.Is(err, domain.ErrStepUpRequired), errors.Is(err, domain.ErrStepUpScope):
 			h.WriteRequired(w, r, p, sc)
 		default:
@@ -314,5 +326,5 @@ func (h *StepUpHandler) WriteRequired(w http.ResponseWriter, r *http.Request, p 
 	}
 	httpx.WriteJSON(w, http.StatusForbidden, StepUpRequiredBody{
 		ErrorBody: httpx.ErrorBody{Error: "step_up_required", Message: msg},
-		Scope:     scope, Methods: m})
+		Scope:     scope, Tier: tierOf(scope), Family: familyOf(scope), Methods: m})
 }

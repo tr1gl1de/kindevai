@@ -132,19 +132,23 @@ type EnrollRequest = protocol.EnrollRequest
 type EnrollResult = protocol.EnrollResult
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST "+EnrollPath, h.enroll)
 	mux.HandleFunc("GET /api/runners/enrollment-tokens", h.listTokens)
-	mux.HandleFunc("POST /api/runners/enrollment-tokens", h.createToken)
-	mux.HandleFunc("POST /api/runners/enrollment-tokens/{id}/revoke", h.revokeToken)
+	mux.HandleFunc("POST /api/runners/enrollment-tokens", h.guarded(func(*http.Request) string { return EnrollmentTokenScope },
+		func(_ context.Context, p auth.Principal, _ string) error { return h.Service.CheckOwner(p) }, h.createToken))
+	mux.HandleFunc("POST /api/runners/enrollment-tokens/{id}/revoke", h.guarded(func(r *http.Request) string {
+		return EnrollmentTokenRevokeScope(r.PathValue("id"))
+	}, h.Service.CheckRevokeToken, h.revokeToken))
 	mux.HandleFunc("GET /api/runners", h.list)
 	mux.HandleFunc("GET /api/runners/{id}", h.get)
-	mux.HandleFunc("POST /api/runners/{id}/approve", h.withProjects(h.Service.Approve))
-	mux.HandleFunc("PUT /api/runners/{id}/projects", h.withProjects(h.Service.SetProjects))
+	mux.HandleFunc("POST /api/runners/{id}/approve", h.withProjects(h.Service.CheckApprove, ApproveScope, h.Service.Approve))
+	mux.HandleFunc("PUT /api/runners/{id}/projects", h.withProjects(h.Service.CheckSetProjects, ProjectsScope, h.Service.SetProjects))
 	mux.HandleFunc("PUT /api/runners/{id}/max-parallel-steps", h.setMaxParallelSteps)
 	mux.HandleFunc("POST /api/runners/{id}/disable", h.action(h.Service.Disable))
 	mux.HandleFunc("POST /api/runners/{id}/enable", h.action(h.Service.Enable))
-	mux.HandleFunc("POST /api/runners/{id}/revoke", h.action(h.Service.Revoke))
+	mux.HandleFunc("POST /api/runners/{id}/revoke", h.guarded(func(r *http.Request) string { return RevokeScope(r.PathValue("id")) },
+		h.Service.CheckRevoke, h.action(h.Service.Revoke)))
 	if h.Usage != nil {
 		mux.HandleFunc("GET /api/runners/{id}/usage", h.runnerUsage)
 		mux.HandleFunc("POST /api/runners/{id}/usage/refresh", h.refreshUsage)
@@ -318,7 +322,10 @@ type (
 	runnerOp   func(ctx context.Context, actor auth.Principal, id string) (app.RunnerView, error)
 )
 
-func (h *Handler) withProjects(op projectsOp) http.HandlerFunc {
+// withProjects decodes the projects, refuses what check refuses, then runs op after a fresh step-up for scope of the
+// runner (KIN-441: approving a runner and changing its projects are dangerous).
+func (h *Handler) withProjects(check func(context.Context, auth.Principal, string, []string) error, scope func(string) string,
+	op projectsOp) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principal(w, r)
 		if !ok {
@@ -332,12 +339,19 @@ func (h *Handler) withProjects(op projectsOp) http.HandlerFunc {
 		if !httpx.DecodeJSON(w, r, &in) {
 			return
 		}
-		v, err := op(r.Context(), p, r.PathValue("id"), in.ProjectIDs)
-		if err != nil {
+		id := r.PathValue("id")
+		if err := check(r.Context(), p, id, in.ProjectIDs); err != nil {
 			h.fail(w, err)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
+		h.confirm(w, r, scope(id), func(w http.ResponseWriter, r *http.Request) {
+			v, err := op(r.Context(), p, id, in.ProjectIDs)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, h.decorate(r.Context(), runnerView(v)))
+		})
 	}
 }
 

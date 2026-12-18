@@ -35,3 +35,20 @@ paths:
   do in the page. A new tab names its own (`TabItem.icon`, `Tab icon`).
 - reactbits.dev is an example of the look only. Its licence (MIT + Commons Clause) forbids redistributing the components,
   ported versions included, and this repo is public: never copy, port or install them.
+
+## Design skill and precedence (KIN-475, owner 17.12.2026)
+- Every new or reshaped UI component, screen and chat is designed with the skill `frontend-design:frontend-design`
+  (load it before writing the markup and CSS). Atoms first (`web/src/ui`), then a visual baseline. If the skill is
+  unavailable, stop and report it; never skip it silently. The PR body carries the line `design skill used: yes/no`
+  (there is no PR template, so it is required here) for every PR that touches UI.
+- Precedence, stated once (it covers `ux.md`, `docs/brand` and KB `KIN-A-25`):
+  1. Fixed, never changed by the skill: the brand **colours** (palette and colour tokens), the brand **concept**
+     (`docs/brand`, KB `KIN-A-25`) and the KIN-411 shell skeleton (frame with tabs, left grouped list, centre task
+     page, right chat panel). The skill restyles the components inside these blocks, not the skeleton.
+  2. Everything else (layout inside blocks, composition, typography, spacing, motion, component details) follows the
+     skill. Where the skill and `ux.md` / the brand text disagree on these, the skill wins. Change the non-colour tokens
+     in `web/src/styles/tokens.css` and the docs to match, never hard-code a value in a component; when tokens or brand
+     docs change, sync KB `KIN-A-25` / `KIN-A-35` in the same task.
+  3. Non-negotiable even over the skill: every `ux.md` rule that implements WCAG 2.2 AA or ARIA (axe), touch-target
+     size, focus, `prefers-reduced-motion` and state feedback; EN + RU strings; sanitised untrusted agent output; no
+     foreign brands, logos or assets; and the layering rules above. The skill cannot override these.

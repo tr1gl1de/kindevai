@@ -30,6 +30,19 @@ type Agents struct {
 	// Usage receives the CLI limit windows seen in an attempt's output (KIN-141), apart from its events: observing
 	// them never changes the attempt. Nil: not observed.
 	Usage func(limits.Snapshot)
+	// Sessions copies the Codex session a run resumes into the attempt's own CODEX_HOME (KIN-455, *Resume); nil: a
+	// Codex run resumes nothing.
+	Sessions CodexSeeder
+	// GitCredentials scopes the operator's git credentials for the programs of a Claude run outside the bypass
+	// (KIN-495, gitcreds.go).
+	GitCredentials GitCredentials
+}
+
+// CodexSeeder copies a session of the task's attempts into an attempt's CODEX_HOME.
+type CodexSeeder interface {
+	// SeedCodex copies the rollout of session into home's sessions directory when an attempt of project/task ran it
+	// on this runner (in the same kind of run: confined or not); false when there is none to copy.
+	SeedCodex(project, task, session string, confined bool, home string) bool
 }
 
 var _ app.Agents = (*Agents)(nil)
@@ -65,20 +78,60 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 	if err := writePrompt(req.PromptFile, prompt); err != nil {
 		return app.AgentCommand{}, err
 	}
+	if req.Agent == domain.AgentClaude { // the repository's rules and skills, copied outside the worktree (KIN-437)
+		if err := copyRepoRules(dir, &req, p); err != nil {
+			return app.AgentCommand{}, err
+		}
+	}
+	if req.Agent == domain.AgentCodex { // its own CODEX_HOME, which trusts no project (KIN-426)
+		req.CodexHome = filepath.Join(dir, CodexHomeDir)
+	}
 	c, err := a.Command(req, p)
 	if err != nil {
 		return app.AgentCommand{}, err
+	}
+	missed := false
+	if req.CodexHome != "" && req.Resume != "" &&
+		(g.Sessions == nil || !g.Sessions.SeedCodex(req.Project, req.Task, req.Resume, req.Confined, req.CodexHome)) {
+		// KIN-455: the home gets only the session it resumes, one of the task's kept ones. None (another runner's, one
+		// kept before this runner had a store for it): Codex would end at once, so a fresh session runs from the
+		// context the prompt holds.
+		req.Resume, missed = "", true
+		if err := writePrompt(req.PromptFile, prompt+app.ChatFreshNote); err != nil {
+			return app.AgentCommand{}, err
+		}
+		if c, err = a.Command(req, p); err != nil {
+			return app.AgentCommand{}, err
+		}
 	}
 	if err := makeThoughtsPipe(dir); err != nil {
 		return app.AgentCommand{}, err
 	}
 	cmd := app.AgentCommand{Path: c.Path, Args: c.Args, Env: c.Env, Dir: c.Dir, PromptFile: req.PromptFile,
-		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs}
+		Timeout: req.Timeout, Unpack: req.Unpack, Collect: req.Outputs, RuleFiles: c.RuleFiles, ResumeMissed: missed}
+	if req.Agent == domain.AgentClaude && p != domain.PermissionsBypass && req.GitDir != "" { // KIN-488, gitpin.go
+		pinned := false
+		if cmd.Env, pinned, err = pinGit(dir, req.Workdir, req.GitDir, cmd.Env); err != nil {
+			return app.AgentCommand{}, err
+		}
+		if !pinned { // no git on the PATH to pin: the whole environment is isolated, as without a git directory (KIN-494)
+			cmd.Env = append(append([]string{}, cmd.Env...), isolatedGitEnv()...)
+		} else if !g.GitCredentials.Operator { // a tool's git: the operator's credentials only in scope (KIN-495)
+			if cmd.Env, err = scopeGitCredentials(dir, g.GitCredentials, req.GitRepositories, cmd.Env); err != nil {
+				return app.AgentCommand{}, err
+			}
+		}
+	}
+	if env := req.Identity.Env(); env != nil { // KIN-438: the agent's commits are by the attempt's commit identity
+		cmd.Env = append(append([]string{}, cmd.Env...), env...)
+	}
 	if req.Outputs != "" { // the outbox (KIN-132): named to the CLI, collected by agent-exec after it
 		if err := os.Mkdir(req.Outputs, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 			return app.AgentCommand{}, fmt.Errorf("creating the outbox: %w", err)
 		}
-		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs)
+		cmd.Env = append(append([]string{}, cmd.Env...), domain.OutputsEnv+"="+req.Outputs,
+			domain.TrackerActionsEnv+"="+filepath.Join(req.Outputs, domain.TrackerActionsFile),   // KIN-478
+			domain.DecisionRequestEnv+"="+filepath.Join(req.Outputs, domain.DecisionRequestFile)) // KIN-480
 	}
 	if req.TestCommand != "" {
 		// The test command goes to a file in the attempt's state directory, outside the worktree (KIN-35).
@@ -88,6 +141,35 @@ func (g *Agents) Prepare(dir string, req domain.AgentRequest, prompt string, p d
 		}
 	}
 	return cmd, nil
+}
+
+// copyRepoRules copies the repository's memory and rules (unless another added directory has a CLAUDE.md of its own,
+// which ClaudeMemoryEnv would load too), its skills and — except in read-only, where the Task tool is denied and no
+// subagent runs — its agents into the attempt's state directory dir.
+func copyRepoRules(dir string, req *domain.AgentRequest, p domain.Permissions) error {
+	req.MemoryDir, req.SkillsPlugin, req.Copied = "", "", nil
+	if !otherMemory(*req) {
+		mem := filepath.Join(dir, MemoryDirName)
+		ok, files, err := BuildMemoryDir(req.Workdir, mem)
+		if err != nil {
+			return err
+		}
+		req.Copied = append(req.Copied, files...)
+		if ok {
+			req.MemoryDir = mem
+		}
+	}
+	plugin := filepath.Join(dir, SkillsPluginDir)
+	ok, files, err := BuildSkillsPlugin(req.Workdir, plugin,
+		PluginOptions{Agents: p != domain.PermissionsReadOnly})
+	if err != nil {
+		return err
+	}
+	req.Copied = append(req.Copied, files...)
+	if ok {
+		req.SkillsPlugin = plugin
+	}
+	return nil
 }
 
 // Secrets are the CLI login values the runner passes to its CLIs (the stored tokens): masked in attempt output, also
@@ -300,6 +382,9 @@ func (f *follower) flushLine() {
 func (f *follower) parse(line []byte, send bool) {
 	for _, e := range f.parser.Parse(line) {
 		f.tr.Apply(e)
+		if f.h.Observe != nil { // every event, a re-read one too (KIN-418: the token budget counts them all)
+			f.h.Observe(e)
+		}
 		if send && f.h.OnEvent != nil {
 			f.h.OnEvent(e)
 		}

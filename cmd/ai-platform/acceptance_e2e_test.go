@@ -583,6 +583,7 @@ func (e *acceptanceEnv) completed(t *testing.T, taskID string) {
 func TestAcceptanceL0IssueIsMergedIntoDev(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 2)
+	e.autonomy(t, approvals.Autonomy{Merge: true}) // KIN-508: the risk policy merges only where Merge is on
 	task := e.issueTask(t, workflow.RiskL0)
 	if task.State != workflow.TaskReady {
 		t.Fatalf("L0 plan: %s", task.State)
@@ -629,20 +630,14 @@ func TestAcceptancePublishBeforeTheRepositoryIsReadOpensThePullRequest(t *testin
 
 // AC (KIN-42): an L2 issue waits for the Owner twice: the plan is executed only after its approval, and green CI
 // never merges until the Owner approved the merge into dev (picked up by the CI reconciliation).
-func TestAcceptanceL2IssueIsMergedOnlyAfterTheOwnersApprovals(t *testing.T) {
+func TestAcceptanceL2IssueIsMergedOnlyAfterTheOwnersApproval(t *testing.T) {
 	t.Parallel()
 	e := newAcceptanceEnv(t, 0)
 	task := e.issueTask(t, workflow.RiskL2)
-	if task.State != workflow.TaskAwaitingApproval {
+	// KIN-514: an L2 plan starts at once; only the merge into dev waits for the Owner.
+	if task.State != workflow.TaskReady {
 		t.Fatalf("L2 plan: %s", task.State)
 	}
-	if err := e.cp.wf.Schedule(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if d := e.cp.detail(t, task.ID); d.Execution != nil {
-		t.Fatalf("executed before the approval: %s", describe(d))
-	}
-	e.approve(t, e.pendingApproval(t, task.ID, approvals.ScopeExecute))
 	e.implementAndPublish(t, task.ID)
 	e.gh.set(func(f *acceptGitHub) { f.conclusion = "success" })
 	if out := e.checkSuite(t, task.ID, "delivery-1", "success"); out != integrationsapp.WebhookAccepted {
@@ -679,6 +674,7 @@ func TestAcceptanceDevMovedBeforeTheMergeBlocksTheTask(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newAcceptanceEnv(t, 0)
+			e.autonomy(t, approvals.Autonomy{Merge: true}) // KIN-508
 			task := e.issueTask(t, workflow.RiskL0)
 			e.implementAndPublish(t, task.ID)
 			e.gh.set(func(f *acceptGitHub) {

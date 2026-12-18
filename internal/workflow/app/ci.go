@@ -96,7 +96,9 @@ type PullRequestCheck struct {
 	Unknown  bool // GitHub has not worked it out yet
 	HasCI    bool // the base branch has check runs or workflow files: the repository does have CI
 	Conflict bool // it conflicts with its base
-	Blocked  bool // a rule of the repository holds it: a required review or check
+	Blocked  bool // a rule of the repository holds it: a required review or check that has not passed
+	Behind   bool // KIN-436: its branch is behind its base and the repository requires it to be up to date
+	Draft    bool // KIN-436: it is a draft
 	Merged   bool // somebody merged it on GitHub
 }
 
@@ -114,6 +116,10 @@ type MergeGrant struct {
 	Autonomy *Allowance // set when nobody approved the merge and the project's autonomy allows it
 }
 
+// NoCIChecksConfigured is the reason a merge did not wait for CI by the project's setting (KIN-436): the repository
+// has no check run, commit status, workflow or required check at all.
+const NoCIChecksConfigured = "no CI checks configured"
+
 // Automatic actions as IntegrateGate records them.
 const (
 	AutoMerge          = "merge"
@@ -125,7 +131,9 @@ type IntegrateGate interface {
 	// AuthorizeMerge decides whether the task's current plan revision may be merged into dev now: approved by the
 	// Owner, granted by the risk policy (L0/L1) or by the project's autonomy.
 	AuthorizeMerge(ctx context.Context, taskID string) (MergeGrant, error)
-	// MayMergeWithoutCI: the repository's setting allows merging although it has no CI; nil when it does not.
+	// MayMergeWithoutCI: a repository without CI may be merged like after a green CI (KIN-436: unless its project
+	// requires CI, is paused or the task asks the Owner); nil when it may not. The merge itself still needs
+	// AuthorizeMerge.
 	MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*Allowance, error)
 	// Merged records a merge (AutoMerge, AutoMergeWithoutCI) the autonomy allowed.
 	Merged(ctx context.Context, taskID, action, repository, head string, by Allowance) error
@@ -265,7 +273,7 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 	if err != nil {
 		return err
 	}
-	waive, noWaiver, err := s.mayWaiveCI(ctx, task, a, st)
+	waive, noWaiver, noWaiverCode, err := s.mayWaiveCI(ctx, task, a, st)
 	if err != nil {
 		return err
 	}
@@ -345,13 +353,15 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 			why := fmt.Sprintf("no CI check runs on %s (%s) for %s: the repository seems to have no CI, and nothing is "+
 				"merged without it; add CI and resume, or the Owner merges it without CI", cur.Branch, cur.HeadSHA,
 				domain.NoCIBlockAfter)
+			code := ReasonNoCI
 			if noWaiver != "" {
-				why += " (the project merges repositories without CI by itself, but " + noWaiver + ")"
+				why += " (a repository without CI checks is merged by itself, but " + noWaiver + ")"
+				code = noWaiverCode // KIN-436: what GitHub holds it for, translated in the audit view
 			}
 			if err := s.blockOnCI(ctx, &t, why); err != nil {
 				return err
 			}
-			return s.record(ctx, withReasonCode(mergeEntry(t, cur, KindCIMissing, why), ReasonNoCI))
+			return s.record(ctx, withReasonCode(mergeEntry(t, cur, KindCIMissing, why), code))
 		}
 		return nil
 	})
@@ -378,11 +388,15 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 		feedback += "\n\nOutput of the failed checks:\n" + output
 	}
 	var exhausted bool
+	var round int
 	err = s.applyExecution(ctx, e, func(_ context.Context, e *domain.Execution, now time.Time) error {
 		err := e.ReopenForCI(a.StepID, feedback, now)
 		if errors.Is(err, domain.ErrCIBudgetExhausted) {
 			exhausted = true
 			return nil
+		}
+		if err == nil {
+			round = e.Step(a.StepID).CIRound // read right after the reopen, not through a shared slice (KIN-343)
 		}
 		return err
 	})
@@ -412,7 +426,7 @@ func (s *Service) ciFailed(ctx context.Context, t *domain.Task, a domain.GitArti
 		return err
 	}
 	entry.Kind = KindCIFixStarted
-	entry.Details["round"] = strconv.Itoa(e.Step(a.StepID).CIRound + 1) // e is the execution before the reopen
+	entry.Details["round"] = strconv.Itoa(round)
 	return s.record(ctx, entry)
 }
 
@@ -595,6 +609,9 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		entry.Details["approvedBy"] = grant.Basis
 		if !target.CIPassedOnHead() {
 			entry.Details["ciWaived"] = "true"
+			if withoutCI != nil {
+				entry.Details["ciWaivedReason"] = NoCIChecksConfigured
+			}
 		}
 		if grant.Autonomy != nil {
 			if serr := s.Integrate.Merged(ctx, t.ID, AutoMerge, a.Repository, a.HeadSHA, *grant.Autonomy); serr != nil {
@@ -663,44 +680,51 @@ func (s *Service) stillAllowed(ctx context.Context, executionID string, a domain
 	return ok, err
 }
 
-// mayWaiveCI decides, before the transaction that records a CI result, whether the project's autonomy merges the
-// artifact without CI (KIN-291): the head has had no check run for NoCIMergeAfter, the repository's setting allows it
-// and GitHub confirms that there is nothing to wait for. why says what GitHub objects to.
-func (s *Service) mayWaiveCI(ctx context.Context, t domain.Task, a domain.GitArtifact, st CIStatus) (ok bool, why string, err error) {
+// mayWaiveCI decides, before the transaction that records a CI result, whether the artifact is merged without CI
+// (KIN-291, KIN-436): the head has had no check run for NoCIMergeAfter, the project does not require CI and GitHub
+// confirms that there is nothing to wait for. why says what GitHub objects to.
+func (s *Service) mayWaiveCI(ctx context.Context, t domain.Task, a domain.GitArtifact, st CIStatus) (ok bool, why, code string, err error) {
 	if s.Integrate == nil || !st.NoChecks || t.State != domain.TaskVerifying || a.CIWaivedOnHead() ||
 		a.NoChecksFor(s.now()) < domain.NoCIMergeAfter {
-		return false, "", nil
+		return false, "", "", nil
 	}
 	var may *Allowance
 	if err := s.Tx.InTx(ctx, func(ctx context.Context) (err error) {
 		may, err = s.Integrate.MayMergeWithoutCI(ctx, t.ID, a.Repository)
 		return err
 	}); err != nil || may == nil {
-		return false, "", err
+		return false, "", "", err
 	}
 	c, err := s.CI.CheckPullRequest(ctx, MergeRequest{ProjectID: t.ProjectID, Repository: a.Repository, Number: a.PRNumber,
 		HeadSHA: a.HeadSHA, Base: a.PRBase})
 	if errors.Is(err, ErrHeadMoved) {
-		return false, "the pull request's head moved", nil
+		return false, "the pull request's head moved", ReasonNoCI, nil
 	}
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
-	why = c.withoutCIObjection()
-	return why == "", why, nil
+	why, code = c.withoutCIObjection()
+	return why == "", why, code, nil
 }
 
-// withoutCIObjection says why a pull request without check runs is not one of a repository without CI ("": it is).
-func (c PullRequestCheck) withoutCIObjection() string {
+// withoutCIObjection says why a pull request without check runs is not one of a repository without CI ("": it is),
+// with its reason code.
+func (c PullRequestCheck) withoutCIObjection() (why, code string) {
 	switch {
 	case c.HasCI:
-		return "the target branch has CI checks or workflows, so this repository does have CI"
+		return "the target branch has CI checks or workflows, so this repository does have CI", ReasonHasCI
+	case c.Draft:
+		return "the pull request is a draft on GitHub", ReasonDraft
+	case c.Behind:
+		return "the pull request's branch is behind its base, and GitHub requires it to be up to date", ReasonBranchBehind
+	case c.Blocked:
+		return "a required check or review is configured on GitHub and has not passed yet", ReasonRequiredMissing
 	case c.NotGreen:
-		return "a status on the pull request is not green"
+		return "a status on the pull request is not green", ReasonStatusNotGreen
 	case !c.Clean:
-		return "GitHub does not report the pull request as ready to merge"
+		return "GitHub does not report the pull request as ready to merge", ReasonNotReady
 	}
-	return ""
+	return "", ""
 }
 
 // checkUnattended asks GitHub once more before a merge the Owner did not approve (KIN-291): a commit status that is
@@ -722,7 +746,7 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 			return s.startResolution(ctx, executionID, target, "the pull request conflicts with "+target.PRBase)
 		})
 	}
-	why := ""
+	why, code := "", ReasonStatusNotGreen
 	switch {
 	case c.NotGreen:
 		why = "a status on the pull request is not green"
@@ -730,12 +754,12 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 		why = "GitHub is still checking the pull request"
 	}
 	if withoutCI && why == "" {
-		why = c.withoutCIObjection()
+		why, code = c.withoutCIObjection()
 	}
 	if why == "" {
 		return true, nil
 	}
-	return false, s.holdMerge(ctx, executionID, target, why, ReasonStatusNotGreen, withoutCI)
+	return false, s.holdMerge(ctx, executionID, target, why, code, withoutCI)
 }
 
 // holdMerge records that GitHub's view of the pull request holds the merge; after NoCIBlockAfter for the same reason the task
@@ -797,24 +821,26 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 		if err != nil {
 			return false, err
 		}
-		why := ""
+		why, code := "", ReasonStatusNotGreen
 		switch {
 		case c.Merged:
 		case c.Conflict: // KIN-389: the agent resolves it (one repository at a time, in merge order) before any merge
 			return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
 				return s.startResolution(ctx, executionID, a, "it conflicts with "+a.PRBase)
 			})
+		case c.Draft, c.Behind:
+			why, code = c.withoutCIObjection()
 		case c.Blocked:
-			why = "a rule of the repository holds it on GitHub: a required review or check"
+			why, code = "a rule of the repository holds it on GitHub: a required review or check", ReasonRequiredMissing
 		case c.NotGreen:
 			why = "a status on the pull request is not green"
 		case c.Unknown:
 			why = "GitHub is still checking the pull request"
 		case a.CIWaivedByPolicy:
-			why = c.withoutCIObjection()
+			why, code = c.withoutCIObjection()
 		}
 		if why != "" {
-			return false, s.holdMerge(ctx, executionID, a, why, ReasonStatusNotGreen, a.CIWaivedByPolicy)
+			return false, s.holdMerge(ctx, executionID, a, why, code, a.CIWaivedByPolicy)
 		}
 	}
 	return true, nil
@@ -920,6 +946,12 @@ const (
 	ReasonAutonomyPaused          = "autonomy_paused"  // KIN-291
 	ReasonStatusNotGreen          = "status_not_green" // KIN-291: GitHub shows a status that is not green
 	ReasonOthersNotReady          = "others_not_ready" // KIN-327: the first merge waits for every pull request of the task
+	// KIN-436: why a pull request without check runs is not one of a repository without CI.
+	ReasonHasCI           = "has_ci"           // the base branch has checks or workflows
+	ReasonRequiredMissing = "required_missing" // a required check or review has not passed
+	ReasonBranchBehind    = "branch_behind"    // the branch is behind its base, which must be up to date
+	ReasonDraft           = "draft"            // the pull request is a draft
+	ReasonNotReady        = "not_ready"        // GitHub does not call it ready to merge
 )
 
 // withReasonCode adds the reason's code to an audit entry's details.

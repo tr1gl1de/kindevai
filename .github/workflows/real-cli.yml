@@ -1,0 +1,52 @@
+name: Real CLI
+# KIN-476: the runner's integration tests against the real Claude Code (TestRealClaude*: the safe mode's read-only git,
+# what a repository can load or run). The regular integration job has no Claude Code, so there they skip, and the PR
+# checks see only a model of Claude Code's permission matching (gitreadonly_test.go). This job installs the CLI and
+# runs them against a fake Messages API: no API key, no network beyond npm. Not a merge condition: weekly, by hand
+# (Run workflow; pick a version), and on a PR that changes the rules or these tests. Red = the installed Claude Code
+# matches or refuses differently from what the runner relies on: fix the rules, or note the version in the tests.
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      claude:
+        description: Claude Code version (npm @anthropic-ai/claude-code)
+        default: latest
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/real-cli.yml"
+      - "internal/runner/session/adapters/cliagent/gitreadonly.go"
+      - "internal/runner/session/adapters/cliagent/gitpin.go"
+      - "internal/runner/session/adapters/cliagent/gitcreds.go"
+      - "internal/runner/session/adapters/cliagent/claude.go"
+      - "internal/runner/session/adapters/cliagent/real*_integration_test.go"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-cli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  claude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/go
+        with:
+          cache: integration
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: Install Claude Code
+        env:
+          VERSION: ${{ inputs.claude || 'latest' }}
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$VERSION"
+          claude --version
+      - name: Real CLI tests
+        run: go test -tags integration -count=1 -run 'TestRealClaude' -v ./internal/runner/session/adapters/cliagent/

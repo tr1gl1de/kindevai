@@ -22,14 +22,20 @@
     transparent
   );
 }
+/* KIN-485: one weight in every state and the mark drawn by ::after, so a tab never changes its size when chosen; the
+   mark is a rounded bar inset from the tab's edges that grows from its middle. */
 .tab {
+  position: relative;
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
+  font-weight: var(--weight-label);
   color: var(--muted);
   background: none;
   border: 0;
-  border-bottom: 3px solid transparent;
-  padding: var(--space-8) var(--space-16);
-  min-height: var(--tap);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  padding: var(--control-pad-y) var(--space-16);
+  min-height: var(--control-h);
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
@@ -37,13 +43,29 @@
   cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-enter),
-    border-color var(--motion-fast) var(--ease-enter);
+    background-color var(--motion-fast) var(--ease-enter);
+}
+.tab::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--space-8) 0;
+  height: 3px; /* the mark of the current tab, as the nav's (3:1 against the page) */
+  border-radius: var(--radius-full) var(--radius-full) 0 0;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform var(--motion-base) var(--ease-move);
+}
+.tab:focus-visible {
+  outline-offset: -3px;
 }
 .tab > svg {
   flex: none;
 }
 .tab:hover {
   color: var(--text);
+}
+.tab:hover:not([aria-selected="true"], [aria-current="page"]) {
+  background-color: var(--state-hover);
 }
 /* KIN-247: views of one menu entry that are pages of their own: links that look like tabs. */
 a.tab {
@@ -52,8 +74,10 @@ a.tab {
 .tab[aria-current="page"],
 .tab[aria-selected="true"] {
   color: var(--text);
-  font-weight: 700;
-  border-bottom-color: var(--accent);
+}
+.tab[aria-current="page"]::after,
+.tab[aria-selected="true"]::after {
+  transform: none;
 }
 .tab-panel {
   padding-top: var(--space-16);
@@ -66,7 +90,6 @@ a.tab {
 /* KIN-375: on a phone the icon stands over its word, as in the tab bar, so a row holds as many tabs as it did without icons. */
 @media (max-width: 600px) {
   .tab {
-    position: relative;
     flex-direction: column;
     gap: 0;
   }

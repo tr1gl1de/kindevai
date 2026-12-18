@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DEMO_PASSWORD } from "./support/demo";
 import { signIn } from "./support/flow";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-246: the card page clicked through on a fresh `make demo` seed (playwright.demo.config.ts): open a card from the
 // board, edit it with a preview, survive someone else's edit without losing the text, comment, link (a cycle is
@@ -12,6 +14,7 @@ const region = (page: Page, name: string) => page.getByRole("region", { name, ex
 
 // KIN-344: two short lists share a line on a phone; the repository has long names and a hint, so it takes the whole line.
 test("on a phone the repository to start in is as wide as the card's other full-width fields", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto("/issues/PAY-5");
@@ -24,6 +27,7 @@ test("on a phone the repository to start in is as wide as the card's other full-
 });
 
 test("a card is opened from the board, edited, discussed, linked and given a file", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   await page.getByRole("link", { name: "Board", exact: true }).click();
   await page.getByRole("link", { name: "Show refund status on the order page" }).click();
@@ -88,6 +92,7 @@ test("a card is opened from the board, edited, discussed, linked and given a fil
 });
 
 test("the agent runs from a card, a blocked card needs the Owner's word, earlier runs stay reachable", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
   await page.goto("/issues/PAY-5");
   const agent = region(page, "Agent");

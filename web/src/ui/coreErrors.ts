@@ -8,6 +8,8 @@ import { isApiError } from "../api/client";
 export function coreErrorMessage(t: TFunction, e: unknown): string {
   if (!isApiError(e)) return t("errors.unknown");
   switch (e.code) {
+    case "step_up_cancelled": // KIN-442: not an error; the step-up prompt has said that nothing was changed
+      return "";
     case "network":
       return t("errors.network");
     case "rate_limited":

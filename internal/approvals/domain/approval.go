@@ -110,12 +110,15 @@ type Approval struct {
 	ProposedRisk Risk
 	Findings     []Finding
 	Resolution   *Resolution
-	State        State
-	ApproverID   string // user id; "" for the policy
-	Approver     string // login at decision time, or PolicyApprover
-	Comment      string
-	RequestedAt  time.Time
-	DecidedAt    *time.Time
+	// Reviewed binds an approved integrate_dev decision to the changes the Owner reviewed (KIN-514): a fingerprint of
+	// the head commits and changed files at the decision. "" for approvals made before it existed.
+	Reviewed    string
+	State       State
+	ApproverID  string // user id; "" for the policy
+	Approver    string // login at decision time, or PolicyApprover
+	Comment     string
+	RequestedAt time.Time
+	DecidedAt   *time.Time
 }
 
 // NewRequest validates r and returns a pending approval.
@@ -246,6 +249,10 @@ func (a *Approval) Decide(d Decision, now time.Time) error {
 	a.ApproverID, a.Approver, a.Comment, a.DecidedAt = d.Approver.ID, d.Approver.Login, comment, &now
 	return nil
 }
+
+// NeedsStepUp reports whether this decision needs a fresh step-up of the Owner (KIN-441): approving at L2/L3 does,
+// for execute and integrate_dev alike; approving at L0/L1 and every rejection do not.
+func (a Approval) NeedsStepUp(approve bool) bool { return approve && a.Risk.RequiresApproval() }
 
 // Supersede retires a pending approval (a newer plan revision, or the task ended). Decided ones keep their record.
 func (a *Approval) Supersede(now time.Time) {

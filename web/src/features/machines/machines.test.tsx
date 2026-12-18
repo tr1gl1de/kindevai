@@ -171,6 +171,7 @@ describe("what a machine still needs, on its first tab", () => {
     );
     const { container } = await renderApp("/machines/r1");
     const load = await screen.findByRole("region", { name: "Load" });
+    expect(within(load).getByRole("progressbar", { name: "Disk /data" }).closest("ul")).toHaveClass("card-rows"); // meters are rows in compact density (KIN-468)
     // The main disk and the one that is filling up; the rest is on the Work tab.
     expect(within(load).getAllByRole("progressbar").map((b) => b.getAttribute("aria-label") ?? b.getAttribute("aria-labelledby") ?? "")).toHaveLength(5);
     expect(within(load).getByRole("progressbar", { name: "Disk /data" })).toBeInTheDocument();
@@ -291,15 +292,15 @@ describe("what a machine still needs, on its first tab", () => {
 });
 
 /** Every action of the former server and runner pages, and the tab it is on now. */
-const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton", string | RegExp][] = [
+const ACTIONS: [string, string, "button" | "link" | "checkbox" | "spinbutton" | "slider" | "radio", string | RegExp][] = [
   ["overview", "AI CLIs", "button", "Install Codex"],
   ["overview", "Runner", "button", "Update runner"],
   ["work", "Work", "link", "Open the whole queue"],
   ["github", "GitHub runners", "link", "Manage GitHub runners"],
   ["github", "GitHub runners", "link", "Deploy runners"],
   ["limits", "CLI limits", "button", "Refresh"],
-  ["limits", "Parallel steps", "spinbutton", "Owner's limit"],
-  ["limits", "Parallel steps", "button", "Save limit"],
+  ["limits", "Parallel steps", "slider", "Owner's limit"],
+  ["limits", "Parallel steps", "radio", "8"],
   ["limits", "Resource policy", "link", "Edit policy, budget and schedule"],
   ["storage", "Repository mirrors", "button", /unused mirrors/],
   ["access", "Projects this machine may work on", "button", "Save projects"],

@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import type { PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
+import type { Blocker, BlockerRunner, Execution, PlanningRun, TaskDetail, TaskRevision } from "../../api/types";
 import { formatDateTime } from "../../ui/format";
-import { RiskBadge } from "../approvals/badges";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { taskChatHash } from "../telegram/webapp";
 import { useMachineName } from "../runners/queries";
 import { revisionPath, useTaskApprovals } from "./api";
 import { AttemptDisclosure } from "./AttemptRow";
 import { PlanRepositories } from "./PlanRepositories";
+import { PlanView, type StepLive, type StepTools } from "./PlanView";
+import { useTaskBlockers } from "../blockers/api";
+import { InstallTools } from "../blockers/BlockerItem";
 import { canWork } from "./taskActivity";
 import { PlanningBadge } from "./workBadges";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -37,7 +39,7 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
         {t("tasks.planTitle")}
       </h2>
       {d.planning && <PlannerRun taskId={d.task.id} run={d.planning} isOwner={isOwner} />}
-      {d.revision ? <Revision taskId={d.task.id} rev={d.revision} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
+      {d.revision ? <Revision taskId={d.task.id} rev={d.revision} execution={d.execution} /> : !d.planning && <p className="muted">{t("tasks.noPlan")}</p>}
       {d.revision && (
         <DiscussionPanel taskId={d.task.id} currentRevision={d.task.planRevision} canManage={canWork(d)}
           approvals={approvals.data} focusLatest={toChat} />
@@ -46,11 +48,69 @@ export function PlanSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean })
   );
 }
 
-function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
+/** The running plan's steps by key (KIN-406 criterion 4): only an execution of this revision speaks for its steps. */
+function liveSteps(rev: TaskRevision, execution: Execution | null): Record<string, StepLive> | undefined {
+  if (!execution || execution.planRevision !== rev.number) return undefined;
+  return Object.fromEntries(execution.steps.map((s) => [s.key, { state: s.state, waitReason: s.waitReason }]));
+}
+
+/** One step's no_runner blockers as one (KIN-406 review): every tool and every machine without them, the pinned machine. */
+function mergeBlockers(bs: Blocker[]): Blocker {
+  const runners = new Map<string, BlockerRunner>();
+  for (const r of bs.flatMap((b) => b.lackingRunners ?? [])) {
+    const seen = runners.get(r.id);
+    runners.set(r.id, seen ? { ...seen, name: seen.name ?? r.name, missing: [...new Set([...seen.missing, ...r.missing])] } : r);
+  }
+  return {
+    ...bs[0]!,
+    missingTools: [...new Set(bs.flatMap((b) => b.missingTools ?? []))],
+    lackingRunners: [...runners.values()],
+    runnerId: bs.find((b) => b.runnerId)?.runnerId,
+  };
+}
+
+/**
+ * By step key: the tools in its way (KIN-405). A waiting step's no_runner blockers name the tools no machine of the
+ * project has, or — pinned to the machine that holds its work — the ones that machine lacks, with the install commands
+ * of the blockers page. A blocker is polled and can outlive the wait, so it speaks only for a step that waits now. The
+ * revision names the tools the platform left out, whatever the step's state.
+ */
+function stepTools(taskId: string, rev: TaskRevision, live: Record<string, StepLive> | undefined, blockers: Blocker[] | undefined): Record<string, StepTools> {
+  const out: Record<string, StepTools> = {};
+  const of = (key: string) => (out[key] ??= { missing: [] });
+  for (const d of rev.droppedCapabilities ?? []) of(d.step).dropped = [...(of(d.step).dropped ?? []), d.capability];
+  const byStep = new Map<string, Blocker[]>();
+  for (const b of blockers ?? []) {
+    if (b.taskId !== taskId || !b.stepKey || !b.missingTools?.length || live?.[b.stepKey]?.state !== "WAITING") continue;
+    byStep.set(b.stepKey, [...(byStep.get(b.stepKey) ?? []), b]);
+  }
+  for (const [key, bs] of byStep) {
+    const b = mergeBlockers(bs);
+    const notes = of(key);
+    notes.missing = b.missingTools ?? [];
+    // A name only the Owner sees; the others read "the machine that holds this step's work", never its id in a sentence.
+    notes.pinned = !!b.runnerId;
+    notes.machine = b.runnerId ? b.lackingRunners?.find((r) => r.id === b.runnerId)?.name : undefined;
+    notes.help = <InstallTools b={b} />;
+  }
+  return out;
+}
+
+/** Tools the platform left out of steps this revision does not have (KIN-405): nowhere else to show them. */
+function strayDropped(rev: TaskRevision) {
+  const keys = new Set(rev.steps.map((s) => s.key));
+  return (rev.droppedCapabilities ?? []).filter((d) => !keys.has(d.step));
+}
+
+function Revision({ taskId, rev, execution }: { taskId: string; rev: TaskRevision; execution: Execution | null }) {
   const { t } = useTranslation();
-  const impact = (["contracts", "migrations", "tests", "docs"] as const).filter((k) => rev[k].length > 0);
+  const live = liveSteps(rev, execution);
+  // The page above asks for the same list (TaskPage): this reads it from the cache. Blocked steps exist only while it runs.
+  const blockers = useTaskBlockers(taskId, !!live);
+  const stray = strayDropped(rev);
   return (
     <>
+      <PlanView plan={rev} live={live} tools={stepTools(taskId, rev, live, blockers.data?.blockers)} />
       <dl className="details">
         <dt>{t("tasks.revision")}</dt>
         <dd>
@@ -59,84 +119,24 @@ function Revision({ taskId, rev }: { taskId: string; rev: TaskRevision }) {
             {rev.number > 1 ? t("planDiscussion.diffLink", { n: rev.number - 1 }) : t("tasks.revisionDetails")}
           </Link>
         </dd>
-        <dt>{t("tasks.risk")}</dt>
-        <dd>
-          <RiskBadge risk={rev.risk} />
-        </dd>
-        <dt>{t("tasks.summary")}</dt>
-        <dd className="plan-summary">{rev.summary}</dd>
         <PlanRepositories repositories={rev.repositories} steps={rev.steps} />
         <dt>{t("tasks.plannedBy")}</dt>
         <dd>
           {authorLabel(t, rev.createdBy)} · <RelativeTime iso={rev.createdAt} />
         </dd>
-        {impact.map((k) => (
-          <ImpactRow key={k} label={t(`tasks.impact_${k}`)} items={rev[k]} />
-        ))}
+        {stray.length > 0 && (
+          <>
+            <dt>{t("tasks.droppedCapabilities")}</dt>
+            <dd>
+              <ul className="plain-list">
+                {stray.map((d, i) => (
+                  <li key={`${i}:${d.step}/${d.capability}`}>{t("tasks.droppedCapability", { capability: d.capability, step: d.step })}</li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
       </dl>
-      {rev.steps.length > 0 && (
-        <div className="table-wrap">
-          <table>
-            <caption>{t("tasks.planStepsCaption", { n: rev.maxParallel })}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("tasks.colStep")}</th>
-                <th scope="col">{t("tasks.repository")}</th>
-                <th scope="col">{t("tasks.colRole")}</th>
-                <th scope="col">{t("tasks.colScope")}</th>
-                <th scope="col">{t("tasks.colAfter")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rev.steps.map((s) => (
-                <tr key={s.key}>
-                  <td>
-                    {s.title}
-                    <div className="muted">
-                      <code>{s.key}</code>
-                      {s.capabilities.length > 0 && ` · ${t("tasks.needs", { caps: s.capabilities.join(", ") })}`}
-                    </div>
-                  </td>
-                  <td>
-                    <code>{s.repository}</code>
-                    {!!s.reads?.length && <div className="muted small">{t("tasks.reads", { repositories: s.reads.join(", ") })}</div>}
-                  </td>
-                  <td>{t(`tasks.role_${s.role}`)}</td>
-                  <td>
-                    {s.scope.length > 0 ? (
-                      <ul className="plain-list">
-                        {s.scope.map((p) => (
-                          <li key={p}>
-                            <code>{p}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <span className="muted">{t("tasks.scopeNone")}</span>
-                    )}
-                  </td>
-                  <td>{s.dependsOn.join(", ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </>
-  );
-}
-
-function ImpactRow({ label, items }: { label: string; items: string[] }) {
-  return (
-    <>
-      <dt>{label}</dt>
-      <dd>
-        <ul className="plain-list">
-          {items.map((x) => (
-            <li key={x}>{x}</li>
-          ))}
-        </ul>
-      </dd>
     </>
   );
 }

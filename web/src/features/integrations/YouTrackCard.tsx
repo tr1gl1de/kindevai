@@ -123,8 +123,8 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
   async function submit() {
     setFormError(undefined);
     const missing: Partial<Record<(typeof ytFields)[number], string>> = {};
-    if (!baseUrl.trim()) missing.baseUrl = t("form.required");
-    if (!connection && !token.trim()) missing.token = t("form.required");
+    if (!baseUrl.trim()) missing.baseUrl = t("form.enter.baseUrl");
+    if (!connection && !token.trim()) missing.token = t("form.enter.youtrackToken");
     if (Object.keys(missing).length) {
       show(missing);
       return;
@@ -136,7 +136,7 @@ function YouTrackForm({ connection, onDone }: { connection: YouTrackConnection |
       onDone();
     } catch (err) {
       save.reset();
-      if (isApiError(err, "validation") && (err.field === "baseUrl" || err.field === "token")) show({ [err.field]: fieldError(t, err.detail) });
+      if (isApiError(err, "validation") && (err.field === "baseUrl" || err.field === "token")) show({ [err.field]: fieldError(t, err.detail, err.field === "token" ? "youtrackToken" : "baseUrl") });
       else setFormError(errorMessage(t, err));
     }
   }

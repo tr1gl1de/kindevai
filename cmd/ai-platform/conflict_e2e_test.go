@@ -414,6 +414,12 @@ func newConflictE2E(t *testing.T) *conflictE2E {
 			Dialect: dialect, Config: cliagent.Config{Binary: filepath.Join(bin, "claude"), Home: t.TempDir()}}}}
 		return nil
 	})
+	// KIN-508: the risk policy merges L1 only where the Owner switched Merge on.
+	if _, err := cp.approvals.SetAutonomy(t.Context(), ownerP, "p1", approvalsapp.AutonomyInput{Project: approvals.Autonomy{Merge: true},
+		Acknowledged: []approvals.Exposure{approvals.ExposureExternalTracker, approvals.ExposureUnknownVisibility,
+			approvals.ExposurePublicRepository}}); err != nil {
+		t.Fatal(err)
+	}
 	return &conflictE2E{cp: cp, gh: gh, origin: origin}
 }
 
@@ -541,24 +547,6 @@ func TestConflictE2EFoundAtTheMerge(t *testing.T) {
 	}
 	if got := e.file(t, "dev", "api/login.go"); !strings.Contains(got, `"from dev", "from the task"`) {
 		t.Fatalf("dev:\n%s", got)
-	}
-}
-
-// Acceptance (KIN-389): a resolution that changes a file outside the step's approved scope is held by the scope check
-// and asks the Owner; nothing is pushed or merged meanwhile.
-func TestConflictE2EOutsideTheScopeAsksTheOwner(t *testing.T) {
-	t.Parallel()
-	e := newConflictE2E(t)
-	taskID := e.start(t, "Add the task's login rule OUTSIDE-SCOPE")
-	before := e.prOpened(t, taskID)
-	e.moved(t, e.devChanged(t))
-	e.cp.waitTask(t, taskID, heldForApproval)
-	req := e.cp.scopeRequest(t, taskID)
-	if len(req.Paths) != 1 || req.Paths[0] != "outside.txt" {
-		t.Fatalf("approval %+v", req)
-	}
-	if got := e.gh.sha(before.Branch); got != before.HeadSHA {
-		t.Fatalf("the branch moved to %s while the Owner is asked", got)
 	}
 }
 

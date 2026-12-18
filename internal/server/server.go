@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
@@ -22,6 +23,10 @@ type Options struct {
 	Modules []Module // bounded-context HTTP adapters
 	// Middleware wraps all routes (authentication, CSRF); security headers are applied outside it.
 	Middleware func(http.Handler) http.Handler
+	// Routes, when set, receives the patterns registered by every module and by this package, once, after registration
+	// (KIN-461: a test lists the routes the served Control Plane really has). It gets a copy of the list, never the
+	// router, so it cannot add routes; production leaves it nil and routing is unchanged.
+	Routes func(patterns []string)
 }
 
 // health is the body of GET /api/health.
@@ -33,7 +38,7 @@ type health struct {
 
 // Module registers a bounded context's API routes (under /api/).
 type Module interface {
-	Register(mux *http.ServeMux)
+	Register(mux httpx.Router)
 }
 
 // New returns the root HTTP handler.
@@ -41,7 +46,13 @@ func New(opts Options) http.Handler {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
-	mux := http.NewServeMux()
+	serveMux := http.NewServeMux()
+	var mux httpx.Router = serveMux
+	var rec *recorder
+	if opts.Routes != nil {
+		rec = &recorder{next: serveMux}
+		mux = rec
+	}
 	mux.Handle("/api/health", httpx.Allow([]string{http.MethodGet, http.MethodHead}, func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, http.StatusOK, health{Status: "ok", Version: opts.Version, Demo: opts.Demo})
 	}))
@@ -58,7 +69,10 @@ func New(opts Options) http.Handler {
 	}))
 	mux.Handle("/.well-known/", http.NotFoundHandler())
 	mux.Handle("/", spa(opts.Assets))
-	var h http.Handler = mux
+	if rec != nil {
+		opts.Routes(slices.Clone(rec.patterns))
+	}
+	var h http.Handler = serveMux
 	if opts.Middleware != nil {
 		h = opts.Middleware(h)
 	}
@@ -124,4 +138,20 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// recorder remembers every pattern registered through it and passes the route on to the real mux.
+type recorder struct {
+	next     httpx.Router
+	patterns []string
+}
+
+func (r *recorder) Handle(pattern string, h http.Handler) {
+	r.patterns = append(r.patterns, pattern)
+	r.next.Handle(pattern, h)
+}
+
+func (r *recorder) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	r.patterns = append(r.patterns, pattern)
+	r.next.HandleFunc(pattern, h)
 }

@@ -8,6 +8,9 @@ export const CORE_KEYS = [
   "app.",
   "nav.",
   "ui.time", // KIN-268: tables and "Learn more" are on the pages that load with the rest
+  "ui.notices", // KIN-447: the label of the notices (ui/notify.tsx), mounted with the shell
+  "ui.showPassword", // KIN-357: the sign-in form's toggle
+  "ui.hidePassword",
   "userMenu.",
   "language.",
   "login.",
@@ -21,7 +24,12 @@ export const CORE_KEYS = [
   "errors.cross_origin",
   "errors.not_found",
   "errors.maintenance",
-  "form.",
+  "form.summary_", // KIN-358: only the first-paint form texts; the field-specific form.enter.* of lazy pages load with the rest
+  "form.required",
+  "form.submitting",
+  "form.enter.username",
+  "form.enter.password",
+  "form.enter.setupToken",
   "overview.",
   "workspace.treeLabel", // KIN-271: the panel's card loads with the rest, when the panel opens
   "workspace.projects",

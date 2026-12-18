@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -203,5 +204,93 @@ func TestDiscussionPrompt(t *testing.T) {
 	if len(big) > MaxPromptBytes || !utf8.ValidString(big) || !strings.Contains(big, strings.Repeat("я", MaxDiscussionMessageChars)) ||
 		!strings.Contains(big, "the newest question") || !strings.Contains(big, "## Rules") {
 		t.Fatalf("bounded prompt: %d bytes, message kept %v", len(big), strings.Contains(big, "я"))
+	}
+}
+
+// KIN-459: Cancel takes back a PENDING or DELIVERED message only; a cancelled one may be sent again.
+func TestMessageCancelStateMachine(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, from := range []MessageStatus{MessagePending, MessageDelivered} {
+		m := DiscussionMessage{ID: "m", Status: from}
+		if err := m.Cancel(now); err != nil || m.Status != MessageCancelled {
+			t.Fatalf("%s: %v %s", from, err, m.Status)
+		}
+	}
+	for _, from := range []MessageStatus{MessageAnswered, MessageFailed, MessageCancelled} {
+		m := DiscussionMessage{ID: "m", Status: from}
+		if err := m.Cancel(now); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("%s: %v", from, err)
+		}
+	}
+	m := DiscussionMessage{ID: "m", Status: MessageCancelled}
+	if err := m.Resend("r2", now); err != nil || m.Status != MessagePending {
+		t.Fatalf("resend: %v %s", err, m.Status)
+	}
+}
+
+func optionsBlock(body string) string { return "Two ways.\n\n```decision\n" + body + "\n```\n" }
+
+const planOptions = `{"version":1,"kind":"choice","question":"Which store?","options":[{"id":"sqlite","label":"SQLite"},` +
+	`{"id":"files","label":"Files","detail":"No locking."}],"recommended":"sqlite"}`
+
+func TestDiscussionOptions_ParsesBoundedChoice(t *testing.T) {
+	t.Parallel()
+	req, found, err := DiscussionOptions(optionsBlock(planOptions))
+	if err != nil || !found || req.Kind != DecisionChoice || len(req.Options) != 2 || req.Recommended != "sqlite" {
+		t.Fatalf("got %+v %v %v", req, found, err)
+	}
+	if _, found, err := DiscussionOptions("Just prose, ```json {} ```"); found || err != nil {
+		t.Fatalf("no block: %v %v", found, err)
+	}
+	opts := func(n int) string {
+		var o []string
+		for i := range n {
+			o = append(o, fmt.Sprintf(`{"id":"o%d","label":"Option %d"}`, i, i))
+		}
+		return `{"version":1,"kind":"choice","question":"Q?","options":[` + strings.Join(o, ",") + `]}`
+	}
+	for name, body := range map[string]string{
+		"seven options":     opts(7),
+		"one option":        opts(1),
+		"unknown recommend": strings.Replace(planOptions, `"recommended":"sqlite"`, `"recommended":"nope"`, 1),
+		"huge label":        `{"version":1,"kind":"choice","question":"Q?","options":[{"id":"a","label":"` + strings.Repeat("x", 201) + `"},{"id":"b","label":"B"}]}`,
+		"control chars":     `{"version":1,"kind":"choice","question":"Q\u0007?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`,
+		"a confirmation":    `{"version":1,"kind":"confirm","question":"Sure?"}`,
+		"not json":          `use sqlite`,
+	} {
+		if _, found, err := DiscussionOptions(optionsBlock(body)); !found || !errors.Is(err, ErrDecisionInvalid) {
+			t.Errorf("%s: found=%v err=%v", name, found, err)
+		}
+	}
+	two := optionsBlock(planOptions) + optionsBlock(planOptions)
+	if _, found, err := DiscussionOptions(two); !found || !errors.Is(err, ErrDecisionInvalid) {
+		t.Errorf("two blocks: %v %v", found, err)
+	}
+	if got := WithoutOptionsBlock(optionsBlock(planOptions)); got != "Two ways." {
+		t.Errorf("stripped %q", got)
+	}
+}
+
+func TestDiscussionOptions_OnlyAFenceOnItsOwnLineOutsideOtherCodeCounts(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]string{
+		"inline mention":   "Use the ```decision fence only when needed, e.g. ```decision {} ```.",
+		"quoted":           "> ```decision\n> {}\n> ```\n",
+		"longer word":      "```decisionfoo\n" + planOptions + "\n```\n",
+		"inside json code": "```json\n{\"note\":1}\n```decision\n" + planOptions + "\n```\n",
+		"indented in list": "- step\n  ```decision\n" + planOptions + "\n  ```\n",
+	} {
+		if _, found, err := DiscussionOptions(answer); found || err != nil {
+			t.Errorf("%s: found=%v err=%v", name, found, err)
+		}
+		if got := WithoutOptionsBlock(answer); got != answer {
+			t.Errorf("%s: stripped", name)
+		}
+	}
+	// A real block after another code block still counts.
+	req, found, err := DiscussionOptions("```go\nx := 1\n```\n\nWhich?\n```decision\n" + planOptions + "\n```\n")
+	if err != nil || !found || len(req.Options) != 2 {
+		t.Fatalf("after code: %+v %v %v", req, found, err)
 	}
 }

@@ -7,15 +7,29 @@ import (
 
 // Agent autonomy (KIN-291, KB KIN-A-20): what the Owner lets the platform do without asking, per project and, where
 // set, per repository. The zero value asks, which is the behaviour of every project without a setting. It never lifts
-// the independent review, a red CI, the approved file scope, the sandbox or the network checks, and there is no
+// the independent review, a red CI, the sandbox or the network checks, and there is no
 // setting for merging or pushing to main/master: the platform cannot do that at all, only open a pull request there.
+// Since KIN-514 nothing is asked before a start (only a task's "ask me" and a pause hold it) and files beyond the plan
+// scope do not stop a step; the risk of the files really changed gates the merge into dev instead.
 
 // Autonomy is one setting's switches. Risk levels L0/L1 start and merge by the risk policy with or without it.
 type Autonomy struct {
-	Start          bool // run a plan without the Owner's approval
-	Merge          bool // merge into the integration branch without the Owner's approval
-	MergeWithoutCI bool // merge although the repository has no CI at all
-	ReleasePR      bool // after a merge, keep a pull request into main/master open (KIN-292); a person merges it
+	Start bool // vestigial: stored and read, but ignored for starts since KIN-514 (a start is never asked about)
+	Merge bool // merge into the integration branch without the Owner's approval
+	// RequireCI never merges a repository that has no CI at all (KIN-436). Off, such a repository is merged like after
+	// a green CI once the merge is allowed; a red, running or configured-but-silent check always holds the merge.
+	RequireCI bool
+	ReleasePR bool // after a merge, keep a pull request into main/master open (KIN-292); a person merges it
+	// Bypass is full autonomy of the AI CLI (KIN-479): an implementer's CLI runs with its own permission prompts off
+	// (--dangerously-skip-permissions and the like). The runner grants it only inside the verified strict-egress
+	// sandbox and refuses the attempt elsewhere (KB KIN-A-21); reviewers, chats and planners never get it, and the
+	// repository's deny rules still hold. Like RequireCI it is no level of autonomy, so it never changes the preset.
+	Bypass bool
+	// AutoDecide (KIN-482): when the agent asks for a decision, take the option it recommends instead of waiting for
+	// the Owner. Only a choice with a recommendation on an L0/L1 plan; a confirmation, an L2/L3 plan (where the
+	// Owner's own answer needs a step-up) or a request without a recommendation always waits. A per-decision rule,
+	// like Bypass it never changes the preset.
+	AutoDecide bool
 }
 
 // Preset names a combination in plain words.
@@ -29,9 +43,10 @@ const (
 	PresetCustom Preset = "custom"
 )
 
-// Preset is the preset the switches amount to. MergeWithoutCI describes the repository rather than a level of
-// autonomy, so it does not make "dev" custom; on its own it is never "ask", since it lifts a check.
+// Preset is the preset the switches amount to. RequireCI describes the repository, Bypass how its CLI runs and
+// AutoDecide how its questions are answered rather than a level of autonomy, so none makes a preset custom.
 func (a Autonomy) Preset() Preset {
+	a.RequireCI, a.Bypass, a.AutoDecide = false, false, false
 	switch {
 	case a == Autonomy{}:
 		return PresetAsk
@@ -43,9 +58,45 @@ func (a Autonomy) Preset() Preset {
 	return PresetCustom
 }
 
+// Level is what the UI and API call an autonomy (KIN-511): "With review" (the agent plans, implements and opens the
+// pull request, the Owner merges) or "Full" (it also merges into dev and keeps a release PR into main open; only a
+// person merges main). Custom is a stored combination that is neither, such as the legacy "dev" preset.
+type Level string
+
+// Levels.
+const (
+	LevelReview Level = "review"
+	LevelFull   Level = "full"
+	LevelCustom Level = "custom"
+)
+
+// Level is the level the switches amount to; like Preset it ignores RequireCI, Bypass and AutoDecide.
+func (a Autonomy) Level() Level {
+	a.RequireCI, a.Bypass, a.AutoDecide = false, false, false
+	switch {
+	case a == Autonomy{} || a == Autonomy{Start: true}:
+		return LevelReview
+	case a.Start && a.Merge && a.ReleasePR:
+		return LevelFull
+	}
+	return LevelCustom
+}
+
+// LevelSwitches are the switches a saved level stores; custom stores nothing of its own (the zero value).
+func LevelSwitches(l Level) Autonomy {
+	switch l {
+	case LevelReview:
+		return Autonomy{Start: true}
+	case LevelFull:
+		return Autonomy{Start: true, Merge: true, ReleasePR: true}
+	}
+	return Autonomy{}
+}
+
 func (a Autonomy) and(b Autonomy) Autonomy {
 	return Autonomy{Start: a.Start && b.Start, Merge: a.Merge && b.Merge,
-		MergeWithoutCI: a.MergeWithoutCI && b.MergeWithoutCI, ReleasePR: a.ReleasePR && b.ReleasePR}
+		RequireCI: a.RequireCI || b.RequireCI, ReleasePR: a.ReleasePR && b.ReleasePR, Bypass: a.Bypass && b.Bypass,
+		AutoDecide: a.AutoDecide && b.AutoDecide}
 }
 
 // AutonomySetting is a stored setting with who set it and when.
@@ -107,6 +158,8 @@ const (
 	AutoMerge          AutoAction = "merge"
 	AutoMergeWithoutCI AutoAction = "merge_without_ci"
 	AutoReleasePR      AutoAction = "release_pr"
+	// AutoDecision: the agent's recommended option was taken for its decision request (KIN-482).
+	AutoDecision AutoAction = "decision"
 )
 
 // AutoActionRecord keeps an automatic action with the setting that allowed it.
@@ -117,7 +170,7 @@ type AutoActionRecord struct {
 	Revision   int
 	Action     AutoAction
 	Repository string // "" for a start
-	Head       string // the merged commit's head; "" for a start
+	Head       string // the merged commit's head; the decision request's id for a decision; "" for a start
 	URL        string // the pull request of a release_pr
 	EnabledBy  string
 	EnabledAt  time.Time
@@ -137,4 +190,7 @@ const (
 	ExposurePublicRepository  Exposure = "public_repository"
 	ExposureUnknownVisibility Exposure = "unknown_visibility" // not read from GitHub yet
 	ExposureExternalTracker   Exposure = "external_tracker"   // YouTrack: the platform does not know who may write there
+	// ExposureCLIPermissionBypass is the warning of switching the AI CLI's permission bypass on (KIN-479): always
+	// confirmed, whatever else the project exposes.
+	ExposureCLIPermissionBypass Exposure = "cli_permission_bypass"
 )

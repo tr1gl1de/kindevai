@@ -28,7 +28,7 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
     <section id={taskCIHash.slice(1)} aria-labelledby="task-prs" className="section">
       <h2 id="task-prs" ref={heading} tabIndex={-1}>{t("tasks.prsTitle")}</h2>
       <MergeTogether prs={prs} />
-      <ul className="card-list">
+      <ul className="card-list card-rows">
         {prs.map((p) => (
           <li key={`${p.repository} ${p.branch}`} className="card pr-card">
             <p>
@@ -49,9 +49,11 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
             {p.state === "failed" && <p>{t("tasks.prFailed", { error: p.error ?? "" })}</p>}
             {noChecks(p) &&
               (p.ciWaived ? (
-                <p className="muted">{t("tasks.ciWaived")}</p>
+                <p className="muted">{t(p.ciWaivedReason === "no_ci_checks" ? "tasks.ciWaivedNoChecks" : "tasks.ciWaived")}</p>
               ) : (
-                <p className="muted">{t("tasks.ciNoChecks", { minutes: p.ciNoChecksBlockMinutes ?? 0 })}</p>
+                <p className="muted">
+                  {t("tasks.ciNoChecks", { minutes: p.ciNoChecksBlockMinutes ?? 0, merge: p.ciNoChecksMergeMinutes ?? 0 })}
+                </p>
               ))}
             {p.ci === "failed" && p.ciDetail && <p className="muted">{p.ciDetail}</p>}
             {p.merge === "merged" && p.mergeSha && (

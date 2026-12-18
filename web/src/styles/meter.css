@@ -27,7 +27,8 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
-.meter-label {
+.meter-label,
+.slider-label {
   font-weight: 600;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -90,4 +91,14 @@
 }
 .meter-mini .meter-track {
   height: 6px;
+}
+/* KIN-407: the words of a gauge near, at or over its limit (ui/LimitGauge), beside the detail line. */
+.gauge-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-8);
+}
+.gauge-note > strong {
+  color: var(--text);
 }

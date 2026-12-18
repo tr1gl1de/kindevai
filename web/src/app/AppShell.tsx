@@ -56,7 +56,7 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null && column);
   return (
-    <div className="shell" data-panel={!panel.shown ? "closed" : column ? "column" : "drawer"}>
+    <div data-density="compact" className="shell" data-panel={!panel.shown ? "closed" : column ? "column" : "drawer"}>
       <a className="skip-link" href="#main">
         {t("app.skipToContent")}
       </a>

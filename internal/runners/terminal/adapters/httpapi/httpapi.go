@@ -58,7 +58,7 @@ type Handler struct {
 func Scope(runnerID string) string { return "terminal:" + runnerID }
 
 // Register mounts the endpoints.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/runners/{id}/terminal", h.connect)
 	mux.HandleFunc("GET /api/runners/{id}/terminal/status", h.status)
 	mux.HandleFunc("GET /api/runners/{id}/terminal/sessions", h.sessions)

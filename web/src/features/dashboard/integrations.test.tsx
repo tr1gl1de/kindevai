@@ -105,7 +105,7 @@ describe("integrations on the overview", () => {
   it("puts a failed connection into what waits for the Owner", async () => {
     installation({ yt: youtrack("failed"), gh: github() });
     await renderApp("/");
-    const waiting = await screen.findByRole("region", { name: "Waiting for you" }); // the number is the menu's: entries of the inbox
+    const waiting = await screen.findByRole("region", { name: "Waiting for you · 1" }); // KIN-359: the number counts this row too
     expect(within(waiting).getByRole("listitem")).toHaveTextContent(/^YouTrackCheck failed · /);
     expect(within(waiting).getByRole("link", { name: "Open: YouTrack" })).toHaveAttribute("href", "/integrations");
   });

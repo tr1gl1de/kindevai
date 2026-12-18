@@ -1,0 +1,127 @@
+/* KIN-407: a limit setting (ui/Slider): the label and the value with its unit on one row, then the range with its number
+   twin. The range is the brand control colour (KIN-186), its filled part runs to the thumb; the whole row of the range is
+   44 px tall, so a finger finds it (HIG), and the browser's focus ring stays on it. */
+.slider {
+  --slider-thumb: 24px;
+  --slider-track: 8px;
+  --slider-fill: 0%;
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.slider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4); /* the spinner of a save under way */
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.slider-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-12);
+}
+.slider-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.slider-track > input {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.slider-track > input::-webkit-slider-runnable-track {
+  height: var(--slider-track);
+  border-radius: var(--radius-full);
+  background: linear-gradient(to right, var(--control) var(--slider-fill, 0%), var(--border) var(--slider-fill, 0%));
+}
+.slider-track > input::-moz-range-track {
+  height: var(--slider-track);
+  border-radius: var(--radius-full);
+  background: var(--border);
+}
+.slider-track > input::-moz-range-progress {
+  height: var(--slider-track);
+  border-radius: var(--radius-full);
+  background: var(--control);
+}
+/* The thumb: the control colour (3:1 on the page, WCAG 1.4.11), ringed by the surface so it stands out from the fill. */
+.slider-track > input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--slider-thumb);
+  height: var(--slider-thumb);
+  margin-top: calc((var(--slider-track) - var(--slider-thumb)) / 2);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--control);
+  box-shadow: 0 0 0 3px var(--surface); /* a ring that parts it from the filled track */
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.slider-track > input::-moz-range-thumb {
+  width: var(--slider-thumb);
+  height: var(--slider-thumb);
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--control);
+  box-shadow: 0 0 0 3px var(--surface); /* a ring that parts it from the filled track */
+  transition: transform var(--motion-fast) var(--ease-move);
+}
+.slider-track > input:active::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+.slider-track > input:active::-moz-range-thumb {
+  transform: scale(1.15);
+}
+.slider-track > input:disabled {
+  cursor: not-allowed;
+}
+/* The current use: a tick across the track, in the text colour; its words stand under the slider. */
+.slider-marker {
+  position: absolute;
+  top: calc(var(--control-h) / 2 - 10px);
+  width: 3px;
+  height: 20px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-full);
+  background: var(--text);
+  pointer-events: none;
+}
+.slider-ends {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  color: var(--muted);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+.slider-row > .slider-number {
+  flex: none;
+  width: 6.5rem;
+  font-variant-numeric: tabular-nums;
+}
+/* The unit the number field takes, which may differ from the one the value reads in (MB typed, GB shown). */
+.slider-unit {
+  line-height: var(--control-h); /* level with the number field */
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (max-width: 479.98px) {
+  .slider-row > .slider-number {
+    width: 5.5rem;
+  }
+}

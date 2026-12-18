@@ -40,7 +40,7 @@ type Handler struct {
 }
 
 // Register implements server.Module.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/provisioning/hostkey", h.scan)
 	mux.HandleFunc("POST /api/provisioning/known-hosts", h.confirmKey)
 	mux.HandleFunc("POST /api/provisioning/known-hosts/forget", h.forgetKey)

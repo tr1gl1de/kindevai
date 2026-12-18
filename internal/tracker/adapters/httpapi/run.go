@@ -27,7 +27,7 @@ type RunHandler struct {
 }
 
 // Register mounts the route.
-func (h *RunHandler) Register(mux *http.ServeMux) {
+func (h *RunHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/issues/{key}/run", h.run)
 }
 

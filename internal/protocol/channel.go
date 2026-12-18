@@ -134,12 +134,15 @@ type Assign struct {
 	// The CLI run (KIN-79; adapters claude and codex only). Prompt is the prompt/context package: the runner writes it
 	// to a file in the attempt's state directory, outside the worktree, and the CLI reads it on stdin. Resume is the
 	// native session id to continue (empty: a new session). BypassPermissions asks for the CLI's permission bypass,
-	// which the runner grants only inside the verified strict egress sandbox (KIN-31) and refuses elsewhere.
+	// which the runner grants to an implementer (KIN-513: with or without the optional strict egress sandbox).
 	// TimeoutSec bounds the run (0: the runner's default).
 	Prompt            string `json:"prompt,omitempty"`
 	Resume            string `json:"resume,omitempty"`
 	BypassPermissions bool   `json:"bypassPermissions,omitempty"`
 	TimeoutSec        int64  `json:"timeoutSec,omitempty"`
+	// MaxTokens is the run's token budget (KIN-418, chat.go): the runner stops the CLI once it spent more and fails the
+	// attempt with FailureBudget. 0: none. Only for a runner that advertised CapabilityChat.
+	MaxTokens int64 `json:"maxTokens,omitempty"`
 	// The review loop (KIN-35). TestCommand is the repository's test command: after the CLI ended successfully the
 	// runner runs it with /bin/sh in the worktree, inside the attempt's confinement, and reports execution.tests.
 	// DiffBase..DiffHead is the work a reviewer (Role reviewer) reviews: the runner adds the bounded diff to its
@@ -173,6 +176,39 @@ type Assign struct {
 	// Merge asks a conflict resolution's implementer (KIN-389, merge.go) to merge the head of Base into the step's work
 	// branch (continued from BranchHead) before the CLI starts. Only for a runner that advertised CapabilityMerge.
 	Merge bool `json:"merge,omitempty"`
+	// CommitMessage is the neutral message (the step's title) of the commit of work the agent leaves uncommitted
+	// (KIN-438); the agent writes its own commits. Untrusted: the runner keeps one bounded line of it.
+	CommitMessage string `json:"commitMessage,omitempty"`
+	// BotIdentity is the GitHub App's bot as a commit identity (KIN-438), added right before sending: the runner's
+	// commit identity when its operator set none and has no git identity of their own.
+	BotIdentity *GitIdentity `json:"botIdentity,omitempty"`
+	// Deprecated (KIN-509): the runner ignores it, a repository's settings apply as they are. Kept for one release so a
+	// runner and a control plane of different versions still talk; the control plane stopped sending it with KIN-510. Was: the Owner's approvals of
+	// widening lines of the repository's agent settings file (KIN-425),
+	// added right before sending: the runner applies one only to the file it read from Base's head when the path and
+	// the SHA-256 are exactly these, and only for allow lines that file has. Never trusted from the repository; an
+	// runner since KIN-509 ignores them. At most MaxSettingsApprovals.
+	SettingsApprovals []SettingsApproval `json:"settingsApprovals,omitempty"`
+}
+
+// SettingsApproval is one approval of an Assign: a repository-relative settings file, the hex SHA-256 of the content
+// it was approved for and the allow lines approved (at most MaxApprovedLines).
+type SettingsApproval struct {
+	Path   string   `json:"path"`
+	SHA256 string   `json:"sha256"`
+	Allow  []string `json:"allow"`
+}
+
+// Bounds of Assign.SettingsApprovals.
+const (
+	MaxSettingsApprovals = 4
+	MaxApprovedLines     = 32
+)
+
+// GitIdentity is a git author/committer.
+type GitIdentity struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 // FileDigest is a file by size and hex SHA-256 (KIN-229).
@@ -382,7 +418,89 @@ type AgentReport struct {
 	Result  string      `json:"result,omitempty"`
 	// Outputs is what became of the files the agent left in its outbox (KIN-132); nil when the attempt had none.
 	Outputs *OutputsReport `json:"outputs,omitempty"`
+	// ResumeMissed: the session to resume (Assign.Resume) was not found on the runner, so a chat turn (KIN-418) was
+	// answered in a fresh session from its prompt alone.
+	ResumeMissed bool `json:"resumeMissed,omitempty"`
+	// Rules are the files the CLI loaded as rules (KIN-437): the repository's and the runner machine's memory, rules,
+	// skills, settings and MCP configuration, by path and SHA-256, never their content; at most MaxRuleFiles, RulesMore
+	// counts the rest.
+	Rules     []RuleFile `json:"rules,omitempty"`
+	RulesMore int        `json:"rulesMore,omitempty"`
+	// Settings is what the runner made of the agent settings (KIN-425): the repository's settings files and lines, the
+	// allow lines dropped and those applied by an approval, and the machine's permission lines. Bounded by the runner
+	// (MaxSettingsLines per list, MaxSettingsLine per line) and checked again by the Control Plane.
+	// Deprecated (KIN-509): no longer sent by the runner; the control plane (since KIN-510) ignores it.
+	Settings *AgentSettings `json:"settings,omitempty"`
+	// TrackerActions is the agent's tracker actions file as the runner read it (KIN-477/KIN-478): JSON
+	// {"version":1,"actions":[{"kind":"close|stage|comment","issue":"KIN-7","stage":"…","commit":"<sha>","text":"…"}]},
+	// at most MaxTrackerActionsBytes. Untrusted: the Control Plane checks every action against the attempt's own project
+	// and repository before anything reaches the tracker.
+	TrackerActions json.RawMessage `json:"trackerActions,omitempty"`
+	// Decision is the agent's request for the owner's decision as the runner read it (KIN-480): JSON
+	// {"version":1,"kind":"choice|confirm","question":"…","options":[{"id":"a","label":"…","detail":"…"}],
+	// "recommended":"a"}, at most MaxDecisionBytes, sent only with a completed run. Untrusted: the Control Plane checks
+	// it, pauses the step it knows (never one the file names) and accepts only an answer that is one of the options.
+	Decision json.RawMessage `json:"decision,omitempty"`
 }
+
+// MaxTrackerActionsBytes bounds AgentReport.TrackerActions; a bigger file is not sent.
+const MaxTrackerActionsBytes = 16 << 10
+
+// MaxDecisionBytes bounds AgentReport.Decision; a bigger request is not sent.
+const MaxDecisionBytes = 8 << 10
+
+// AgentSettings is the settings part of an AgentReport.
+type AgentSettings struct {
+	RepoFiles []SettingsFile `json:"repoFiles,omitempty"`
+	Repo      SettingsLayer  `json:"repo"`
+	Machine   SettingsLayer  `json:"machine"`
+	Dropped   []string       `json:"dropped,omitempty"`
+	Approved  []string       `json:"approved,omitempty"`
+	More      int            `json:"more,omitempty"`
+	// Mode is the CLI's permission mode (safe, read-only, bypass): approved lines apply only in safe mode (Claude), so
+	// elsewhere the runner reports them in Dropped.
+	Mode string `json:"mode,omitempty"`
+}
+
+// SettingsFile is a settings file by repository-relative path and hex SHA-256.
+type SettingsFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// SettingsLayer is one layer of agent settings: Claude's permission lines, Codex's sandbox mode and network access.
+type SettingsLayer struct {
+	Allow        []string `json:"allow,omitempty"`
+	Deny         []string `json:"deny,omitempty"`
+	Ask          []string `json:"ask,omitempty"`
+	CodexSandbox string   `json:"codexSandbox,omitempty"`
+	CodexNetwork *bool    `json:"codexNetwork,omitempty"`
+}
+
+// Bounds of AgentReport.Settings.
+const (
+	MaxSettingsLines = 32
+	MaxSettingsLine  = 256
+)
+
+// RuleFile is one rule file of an AgentReport. Source is "repository" or "machine"; Kind is memory | rule | skill |
+// settings | mcp; Path is repository-relative or under "~/" (or "$CODEX_HOME/") on the runner, at most
+// MaxRuleFilePath bytes; SHA256 is hex ("" when the file was too large to hash).
+type RuleFile struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	// Status is "" for a file that applied, else why it did not: not_regular (a symlink is never read), too_large,
+	// over_limit.
+	Status string `json:"status,omitempty"`
+}
+
+// Bounds of AgentReport.Rules.
+const (
+	MaxRuleFiles    = 64
+	MaxRuleFilePath = 160
+)
 
 // OutputsReport is the attempt's agent artifacts (KIN-132, KB KIN-A-29): the files uploaded (their manifest), the
 // entries skipped with the reason (at most MaxOutputSkips, MoreSkipped counts the rest), and Lost, why the files
@@ -433,7 +551,8 @@ const (
 )
 
 // AgentEvent is the body of execution.agent: one typed event of the AI CLI (kind session | text | tool_use |
-// usage | result | failure | retrying).
+// tool_result | usage | result | failure | retrying). KIN-497: a tool_use and the tool_result that answers it share ID;
+// a result's output is Text and Failed says the tool reported an error.
 type AgentEvent struct {
 	Kind     string      `json:"kind"`
 	Session  string      `json:"session,omitempty"`
@@ -442,6 +561,8 @@ type AgentEvent struct {
 	Text     string      `json:"text,omitempty"`
 	Tool     string      `json:"tool,omitempty"`
 	Input    string      `json:"input,omitempty"`
+	ID       string      `json:"id,omitempty"`
+	Failed   bool        `json:"failed,omitempty"`
 	Usage    *AgentUsage `json:"usage,omitempty"`
 	Code     string      `json:"code,omitempty"` // failure: its code, cause and reset time
 	Cause    string      `json:"cause,omitempty"`

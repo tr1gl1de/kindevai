@@ -97,17 +97,15 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 			return Exported{}, r.Reserve(1, domain.MaxReadTotalFiles+1)
 		case "acme/fat":
 			return Exported{}, r.Check(domain.MaxReadBytes + 1)
-		case "acme/slow":
-			<-ctx.Done()
-			return Exported{}, ctx.Err()
 		}
 		return Exported{SHA: "abc"}, nil
 	})
-	m.ReadsTimeout = 100 * time.Millisecond
-	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "acme/slow", "../evil", "acme/.git"),
+	// No wall-clock deadline here: a loaded machine must not expire it before every repository is handled (KIN-448).
+	// The timeout itself is covered by TestPrepareReadsReportsATimedOutRepository.
+	rs := append(wanted("acme/ok", "acme/broken", "acme/huge", "acme/many", "acme/fat", "../evil", "acme/.git"),
 		Read{Repository: "acme/nobase"}, Read{Repository: "acme/option", Base: "--upload-pack=x"})
 	dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: rs})
-	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, context.DeadlineExceeded, domain.ErrInvalidRepository,
+	want := []error{nil, ErrFetch, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrReadTooLarge, domain.ErrInvalidRepository,
 		domain.ErrInvalidRepository, domain.ErrInvalidRef, domain.ErrInvalidRef}
 	if dir == "" || len(got) != len(want) {
 		t.Fatalf("%q %+v", dir, got)
@@ -116,6 +114,25 @@ func TestPrepareReadsReportsWhatIsMissing(t *testing.T) {
 		if !errors.Is(got[i].Err, w) || (w == nil) != (got[i].Dir != "") {
 			t.Errorf("%s: %v in %q, want %v", got[i].Repository, got[i].Err, got[i].Dir, w)
 		}
+	}
+}
+
+// KIN-448: a repository that never answers is reported as timed out next to one that answered at once; the results keep
+// the order of the request. The deadline has real margin: only the hanging repository waits for it.
+func TestPrepareReadsReportsATimedOutRepository(t *testing.T) {
+	t.Parallel()
+	m, _, _ := readManager(func(ctx context.Context, r ExportRequest) (Exported, error) {
+		if r.Repository == "acme/slow" {
+			<-ctx.Done()
+			return Exported{}, ctx.Err()
+		}
+		return Exported{SHA: "abc"}, nil
+	})
+	m.ReadsTimeout = time.Second
+	_, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/slow", "acme/ok")})
+	if len(got) != 2 || got[0].Repository != "acme/slow" || !errors.Is(got[0].Err, context.DeadlineExceeded) || got[0].Dir != "" ||
+		got[1].Repository != "acme/ok" || got[1].Err != nil || got[1].Dir == "" {
+		t.Fatalf("%+v", got)
 	}
 }
 
@@ -141,14 +158,25 @@ func TestPrepareReadsGivesNothingItCannotProtect(t *testing.T) {
 	}
 }
 
-// KIN-329 review: waiting for a preparation slot does not use up the time for fetching.
+// KIN-329 review: waiting for a preparation slot does not use up the time for fetching. The slot is held for longer than the
+// whole deadline (a lower bound, so a slow machine cannot break it); if the wait counted, the deadline would be gone.
 func TestReadsTimeoutStartsWithTheSlot(t *testing.T) {
 	t.Parallel()
 	m, _, _ := readManager(func(ctx context.Context, _ ExportRequest) (Exported, error) { return Exported{SHA: "abc"}, ctx.Err() })
-	m.MaxPreparing, m.ReadsTimeout = 1, 200*time.Millisecond
+	m.MaxPreparing, m.ReadsTimeout = 1, time.Second
 	m.slotSem() <- struct{}{}
-	time.AfterFunc(2*m.ReadsTimeout, func() { <-m.slotSem() })
-	if dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/web")}); dir == "" {
+	release := make(chan struct{})
+	go func() {
+		<-release
+		<-m.slotSem()
+	}()
+	start := time.Now()
+	time.AfterFunc(m.ReadsTimeout+50*time.Millisecond, func() { close(release) })
+	dir, got := m.PrepareReads(t.Context(), ReadsRequest{Step: "s", Fence: 1, Own: "acme/api", Reads: wanted("acme/web")})
+	if dir == "" {
 		t.Fatalf("%+v", got)
+	}
+	if time.Since(start) <= m.ReadsTimeout {
+		t.Fatalf("the slot was free before the deadline would have passed; the test proves nothing")
 	}
 }

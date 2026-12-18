@@ -11,6 +11,7 @@ import (
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -34,6 +35,10 @@ type DiscussionRepository interface {
 	// UserTurnTimes returns when the user's chat turns started since `since` (all tasks): every send of a message,
 	// each send again of a failed one too (KIN-385).
 	UserTurnTimes(ctx context.Context, userID string, since time.Time) ([]time.Time, error)
+	// MessageByRequestKey finds the author's message on the task that came with key (KIN-430); domain.ErrNotFound.
+	MessageByRequestKey(ctx context.Context, taskID, author, key string) (domain.DiscussionMessage, error)
+	// ForgetMessageRequestKey lets go of a message's request key (past its window).
+	ForgetMessageRequestKey(ctx context.Context, messageID string) error
 	DiscussionLimits(ctx context.Context) (domain.DiscussionLimits, error) // the defaults until the Owner sets them
 	SetDiscussionLimits(ctx context.Context, l domain.DiscussionLimits, by string, now time.Time) error
 }
@@ -46,6 +51,7 @@ type AuditLog interface {
 // Audit event kinds of the plan discussion.
 const (
 	KindDiscussionMessageSent     = "plan_discussion.message_sent"
+	KindDiscussionCancelled       = "plan_discussion.cancelled"
 	KindDiscussionAnswered        = "plan_discussion.answered"
 	KindDiscussionRevisionCreated = "plan_discussion.revision_created"
 	KindDiscussionLimitHit        = "plan_discussion.limit_hit"
@@ -84,17 +90,50 @@ func (s *Service) record(ctx context.Context, e auditapp.Entry) error {
 // the managers and the member who created the task write (ErrForbidden; domain.ErrNotFound for a project p does not see). A
 // limit refuses the message with a *domain.LimitError, recorded in the audit log.
 func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, text string, attachments ...string) (domain.DiscussionMessage, error) {
+	m, _, err := s.PostMessageKeyed(ctx, p, taskID, text, "", attachments...)
+	return m, err
+}
+
+// PostMessageKeyed is PostMessage with the request key of the draft (KIN-430; "": none): while the key counts, a retry
+// of the same submission gets the message the first try stored (replayed) instead of a second one, before any limit.
+func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string, attachments ...string) (domain.DiscussionMessage, bool, error) {
+	return s.postMessage(ctx, p, taskID, text, requestKey, false, attachments...)
+}
+
+// postMessage is PostMessageKeyed; decisionAnswer marks the owner's answer to the planner's own question (KIN-518):
+// it does not count toward the task's message limit, while the hourly limit still applies.
+func (s *Service) postMessage(ctx context.Context, p auth.Principal, taskID, text, requestKey string, decisionAnswer bool,
+	attachments ...string) (domain.DiscussionMessage, bool, error) {
 	if err := s.discussionOn(); err != nil {
-		return domain.DiscussionMessage{}, err
+		return domain.DiscussionMessage{}, false, err
+	}
+	if err := validRequestKey(requestKey); err != nil {
+		return domain.DiscussionMessage{}, false, err
 	}
 	var out domain.DiscussionMessage
 	var refused error
+	replayed := false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
 		t, lim, err := s.discussionTask(ctx, p, taskID)
 		if err != nil {
 			return err
 		}
 		now := s.now()
+		if requestKey != "" {
+			before, err := s.Discussion.MessageByRequestKey(ctx, t.ID, p.UserID, requestKey)
+			switch {
+			case errors.Is(err, domain.ErrNotFound):
+			case err != nil:
+				return err
+			case requestkey.Live(before.CreatedAt, now):
+				out, replayed = before, true
+				return nil
+			default:
+				if err := s.Discussion.ForgetMessageRequestKey(ctx, before.ID); err != nil {
+					return err
+				}
+			}
+		}
 		files, err := s.draftsToSend(ctx, p, t, attachments)
 		if err != nil {
 			return err
@@ -116,9 +155,12 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		if err != nil {
 			return err
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
+		}
+		if decisionAnswer {
+			n = 0
 		}
 		if err := lim.Check(inFlight, n, recent, now); errors.As(err, &le) {
 			refused = le
@@ -129,6 +171,7 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 		}
 		run := domain.NewDiscussionRun(s.NewID(), t.ID, m.ID, p.UserID, prev, now)
 		m.RunID = run.ID
+		m.RequestKey = requestKey
 		if err := s.Discussion.CreateMessage(ctx, &m); err != nil {
 			return err
 		}
@@ -154,12 +197,12 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, taskID, tex
 				"attachments": strconv.Itoa(len(files))}})
 	})
 	if err != nil {
-		return domain.DiscussionMessage{}, err
+		return domain.DiscussionMessage{}, false, err
 	}
 	if refused != nil {
-		return domain.DiscussionMessage{}, refused
+		return domain.DiscussionMessage{}, false, refused
 	}
-	return out, nil
+	return out, replayed, nil
 }
 
 // RetryMessage sends the task's latest user message again when it FAILED (a new turn). It is no new message of
@@ -199,7 +242,7 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 				break
 			}
 		}
-		recent, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -233,6 +276,63 @@ func (s *Service) RetryMessage(ctx context.Context, p auth.Principal, taskID, me
 		return domain.DiscussionMessage{}, refused
 	}
 	return out, nil
+}
+
+// CancelMessage stops the answer to a user message that waits (PENDING) or runs (DELIVERED): its author or a manager
+// of the project (KIN-459). The planner run is cancelled, a running CLI is told to stop, the message ends CANCELLED.
+func (s *Service) CancelMessage(ctx context.Context, p auth.Principal, taskID, messageID string) (domain.DiscussionMessage, error) {
+	if err := s.discussionOn(); err != nil {
+		return domain.DiscussionMessage{}, err
+	}
+	var out domain.DiscussionMessage
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		t, err := s.Repo.Task(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		m, err := s.Discussion.Message(ctx, messageID)
+		if err != nil {
+			return err
+		}
+		if m.TaskID != t.ID || m.Role != domain.RoleUser {
+			return domain.ErrNotFound
+		}
+		if m.Author == p.UserID {
+			err = s.mayWork(ctx, p, t)
+		} else {
+			err = s.mayManage(ctx, p, t.ProjectID)
+		}
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		if err := m.Cancel(now); err != nil {
+			return err
+		}
+		if err := s.Discussion.SaveMessage(ctx, &m); err != nil {
+			return err
+		}
+		if run, err := s.Planning.PlanningRun(ctx, m.RunID); err == nil && run.Kind == domain.PlanningKindDiscussion && run.State.Active() {
+			running := run.State == domain.PlanningRunning
+			if err := run.Cancel("cancelled by "+p.UserID, now); err != nil {
+				return err
+			}
+			if err := s.Planning.SavePlanningRun(ctx, &run); err != nil {
+				return err
+			}
+			if running && s.Dispatcher != nil {
+				if err := s.Dispatcher.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, CancelReasonCancelled); err != nil {
+					return err
+				}
+			}
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		out = m
+		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionCancelled, ProjectID: t.ProjectID,
+			Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID, "run": m.RunID}})
+	})
+	return out, err
 }
 
 // discussionTask loads a task p may write about and the limits.
@@ -284,6 +384,8 @@ type DiscussionThread struct {
 	CanDeleteAttachments bool
 	// Artifacts are the files each answer's turn returned (KIN-131), by answer message id.
 	Artifacts map[string][]domain.Artifact
+	// Tools are the tool calls of the turn that wrote each of the newest MaxToolTurns answers (KIN-497), by answer id.
+	Tools map[string]domain.ToolCalls
 }
 
 // RunningAttempt names a running attempt and its AI CLI.
@@ -347,6 +449,40 @@ func (s *Service) PlanDiscussion(ctx context.Context, p auth.Principal, taskID s
 	if out.Artifacts, err = s.answerArtifacts(ctx, t.ID, out.Messages); err != nil {
 		return out, err
 	}
+	if out.Tools, err = s.answerTools(ctx, out.Messages); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// answerTools are the tool calls of the turns that wrote the newest MaxToolTurns answers (KIN-497), by answer id.
+func (s *Service) answerTools(ctx context.Context, msgs []domain.DiscussionMessage) (map[string]domain.ToolCalls, error) {
+	if s.Tools == nil || s.Planning == nil {
+		return nil, nil
+	}
+	out := map[string]domain.ToolCalls{}
+	seen := 0
+	for i := len(msgs) - 1; i >= 0 && seen < MaxToolTurns; i-- {
+		m := msgs[i]
+		if m.Role != domain.RoleAssistant || m.RunID == "" {
+			continue
+		}
+		seen++
+		run, err := s.Planning.PlanningRun(ctx, m.RunID)
+		if errors.Is(err, domain.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		c, err := s.toolCalls(ctx, run.StepID(), run.Fence, false)
+		if err != nil {
+			return nil, err
+		}
+		if c != nil {
+			out[m.ID] = *c
+		}
+	}
 	return out, nil
 }
 
@@ -366,17 +502,35 @@ func (s *Service) SetDiscussionLimits(ctx context.Context, p auth.Principal, l d
 	if !p.Owner {
 		return l, ErrForbidden
 	}
-	if err := l.Validate(); err != nil {
-		return l, err
-	}
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		// A client that does not know the chat's cap (KIN-417) or queue timeout (KIN-419) keeps them.
+		if l.ChatAnswerTimeout == 0 || l.ChatAnswerTokens == 0 || l.ChatQueueTimeout == 0 {
+			cur, err := s.Discussion.DiscussionLimits(ctx)
+			if err != nil {
+				return err
+			}
+			if l.ChatAnswerTimeout == 0 {
+				l.ChatAnswerTimeout = cur.ChatAnswerTimeout
+			}
+			if l.ChatAnswerTokens == 0 {
+				l.ChatAnswerTokens = cur.ChatAnswerTokens
+			}
+			if l.ChatQueueTimeout == 0 {
+				l.ChatQueueTimeout = cur.ChatQueueTimeout
+			}
+		}
+		if err := l.Validate(); err != nil {
+			return err
+		}
 		if err := s.Discussion.SetDiscussionLimits(ctx, l, p.UserID, s.now()); err != nil {
 			return err
 		}
 		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindDiscussionLimitsChanged,
 			Subject: "settings:plan_discussion", Details: map[string]string{
 				"maxMessageChars": strconv.Itoa(l.MaxMessageChars), "maxMessagesPerPlan": strconv.Itoa(l.MaxMessagesPerPlan),
-				"maxMessagesPerHour": strconv.Itoa(l.MaxMessagesPerHour), "answerTimeout": l.AnswerTimeout.String()}})
+				"maxMessagesPerHour": strconv.Itoa(l.MaxMessagesPerHour), "answerTimeout": l.AnswerTimeout.String(),
+				"chatAnswerTimeout": l.ChatAnswerTimeout.String(), "chatAnswerTokens": strconv.Itoa(l.ChatAnswerTokens),
+				"chatQueueTimeout": l.ChatQueueTimeout.String()}})
 	})
 	return l, err
 }
@@ -595,7 +749,16 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 	if m.DeliveredAt != nil {
 		work = now.Sub(*m.DeliveredAt)
 	}
-	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, text, run.Usage, work, run.ID, now)
+	// KIN-518: options the answer offers become a decision card; the block itself is not repeated in the answer.
+	offer, offered, oerr := domain.DiscussionOptions(text)
+	if offered && oerr == nil && s.Decisions == nil {
+		oerr = errors.New("decision requests are not configured") // the block stays in the answer: nothing else shows the options
+	}
+	shown := text
+	if offered && oerr == nil {
+		shown = domain.WithoutOptionsBlock(text)
+	}
+	ans := domain.NewAnswer(s.NewID(), m, t.PlanRevision, run.Agent, run.Model, shown, run.Usage, work, run.ID, now)
 	if err := s.Discussion.CreateMessage(ctx, &ans); err != nil {
 		return err
 	}
@@ -610,6 +773,17 @@ func (s *Service) completeDiscussion(ctx context.Context, run *domain.PlanningRu
 		}
 		n := domain.NewNotice(s.NewID(), m, t.PlanRevision, notice, wording.text, created, now)
 		if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+			return err
+		}
+	}
+	if offered {
+		if oerr != nil {
+			n := domain.NewNotice(s.NewID(), m, t.PlanRevision, domain.NoticeOptionsRejected,
+				"the offered options were not accepted: "+oerr.Error(), 0, now)
+			if err := s.Discussion.CreateMessage(ctx, &n); err != nil {
+				return err
+			}
+		} else if err := s.planningDecisionAsked(ctx, t, run, offer, now); err != nil {
 			return err
 		}
 	}

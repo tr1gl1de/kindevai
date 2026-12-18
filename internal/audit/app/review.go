@@ -12,6 +12,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/audit/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // KindReviewRevoked records a bulk revocation from the security review (KIN-199). Each object's own revocation is
@@ -20,6 +21,28 @@ const KindReviewRevoked = "audit.review_revoked"
 
 // ScopeReviewRevokeAll is the step-up scope of a revocation of more than one item.
 const ScopeReviewRevokeAll = "review:revoke_all"
+
+// RevokeOneScope is the step-up scope of revoking ref alone: the scope its own endpoint asks for (KIN-441/451), so
+// the review is no way around that step-up (KIN-445); "" for a share link, whose own revocation needs none. A type
+// not listed here fails closed: it asks for ScopeReviewRevokeAll.
+func RevokeOneScope(ref domain.ReviewRef) string {
+	var action string
+	switch ref.Type {
+	case domain.ReviewShareLink:
+		return ""
+	case domain.ReviewAccount:
+		action = "user_disable"
+	case domain.ReviewInvitation:
+		action = "invitation_revoke"
+	case domain.ReviewEnrollmentToken:
+		action = "enrollment_token_revoke"
+	case domain.ReviewRunner:
+		action = "runner_revoke"
+	default:
+		return ScopeReviewRevokeAll
+	}
+	return action + ":" + stepupscope.Target(ref.ID)
+}
 
 // ReviewTarget is one reviewable type's owning context, behind its own app API: the state of an object now and its
 // revocation through the context's existing use case (which checks the actor's rights and audits it).

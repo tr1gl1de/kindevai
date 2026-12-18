@@ -143,6 +143,8 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 		return &domain.ValidationError{Field: "participants", Code: "too_many"}
 	case len(e.Event.Artifacts) > domain.MaxDocumentsPerMessage:
 		return &domain.ValidationError{Field: "artifacts", Code: "too_many"}
+	case len(e.Event.Options) > domain.MaxDecisionButtons: // KIN-498
+		return &domain.ValidationError{Field: "options", Code: "too_many"}
 	case s.Notices == nil:
 		return errors.New("task notices are not configured")
 	}
@@ -172,7 +174,16 @@ func (s *Service) NotifyTaskEvent(ctx context.Context, e TaskEventRequest) error
 			}
 		} else {
 			users = append(append(users, aud.owners...), aud.admins...)
-			if e.CreatedBy != "" && aud.sees(e.CreatedBy) {
+			switch {
+			case e.Event.Kind == domain.TaskEventDecision:
+				// KIN-482: only who may answer it: the managers, and the member the workflow names (who started the task
+				// while they may start agents), not every creator.
+				for _, u := range e.Participants {
+					if aud.sees(u) {
+						users = append(users, u)
+					}
+				}
+			case e.CreatedBy != "" && aud.sees(e.CreatedBy):
 				users = append(users, e.CreatedBy)
 			}
 		}
@@ -250,9 +261,9 @@ func (s *Service) FlushTaskNotices(ctx context.Context) (int, error) {
 	if s.Notices == nil {
 		return 0, nil
 	}
-	sent := 0
+	sent, tracked := 0, false
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
-		sent = 0
+		sent, tracked = 0, false
 		now := s.Now()
 		pending, err := s.Notices.PendingTaskNotices(ctx, noticeFlushBatch)
 		if err != nil {
@@ -290,8 +301,12 @@ func (s *Service) FlushTaskNotices(ctx context.Context) (int, error) {
 			}
 			sent += n
 		}
+		tracked = f.tracked
 		return nil
 	})
+	if err == nil && tracked && s.DecisionTracked != nil {
+		s.DecisionTracked() // KIN-498: the presses of the new buttons are read promptly
+	}
 	return sent, err
 }
 
@@ -306,6 +321,7 @@ type flush struct {
 	s        *Service
 	now      time.Time
 	projects map[string]projectInfo
+	tracked  bool // a decision message was remembered (KIN-498)
 }
 
 func (f *flush) project(ctx context.Context, id string) (projectInfo, error) {
@@ -359,6 +375,12 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 				return nil, err
 			}
 			if p.gone || !p.aud.sees(u) || !prefs.Wants(typ) || prefs.Muted(n.ProjectID) {
+				dropped = append(dropped, n.ID)
+				continue
+			}
+			if open, err := s.stillOpen(ctx, n); err != nil { // KIN-498: a request answered or closed meanwhile
+				return nil, err
+			} else if !open {
 				dropped = append(dropped, n.ID)
 				continue
 			}
@@ -433,8 +455,20 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		if s.Artifacts != nil && len(groupArtifacts(g)) > 0 {
 			ordering = chatOrderingKey(chat) // KIN-134: the files follow this message
 		}
+		dec := groupDecision(g)
+		if dec != nil && s.DecisionMessages != nil { // KIN-498: options as buttons; edited after the request closes
+			p.Actions, p.Stacked, p.Track = s.decisionButtons(dec, chat, u), true, true
+			ordering = chatOrderingKey(chat)
+		}
 		if err := f.enqueue(ctx, key, ordering, p, noticeIDs(g.Notices)); err != nil {
 			return 0, err
+		}
+		if dec != nil && s.DecisionMessages != nil {
+			if err := s.DecisionMessages.TrackDecisionMessage(ctx, DecisionMessage{Key: key, DecisionID: dec.DecisionID,
+				UserID: u, Chat: chat, Lang: prefs.Language, Payload: p, CreatedAt: f.now}); err != nil {
+				return 0, fmt.Errorf("remembering a decision message: %w", err)
+			}
+			f.tracked = true
 		}
 		if err := f.documents(ctx, u, chat, prefs, g, last.Title); err != nil {
 			return 0, err
@@ -515,6 +549,11 @@ func (s *Service) PurgeTaskNotices(ctx context.Context) (int64, error) {
 	if s.Notices == nil {
 		return 0, nil
 	}
+	if s.DecisionMessages != nil { // KIN-498
+		if err := s.purgeDecisionMessages(ctx); err != nil {
+			return 0, err
+		}
+	}
 	cutoff := s.Now().Add(-NoticeRetention)
 	var total int64
 	for {
@@ -530,3 +569,17 @@ func (s *Service) PurgeTaskNotices(ctx context.Context) (int64, error) {
 }
 
 const alertPurgePause = 10 * time.Millisecond
+
+// purgeDecisionMessages deletes the decision messages older than DecisionMessageRetention, in short batches.
+func (s *Service) purgeDecisionMessages(ctx context.Context) error {
+	cutoff := s.Now().Add(-DecisionMessageRetention)
+	for {
+		n, err := s.DecisionMessages.DeleteDecisionMessages(ctx, cutoff, noticePurgeBatch)
+		if err != nil || n < noticePurgeBatch {
+			return err
+		}
+		if err := pause(ctx, alertPurgePause); err != nil {
+			return err
+		}
+	}
+}

@@ -108,11 +108,14 @@ const (
 	// WaitCI: CI keeps failing on the task's pull request after the last CI fix round, or its merge into the
 	// integration branch failed (KIN-37); the Owner decides.
 	WaitCI WaitReason = "ci"
+	// WaitDecision: the step's agent asked the owner for a decision (KIN-480); the owner's answer resumes it.
+	WaitDecision WaitReason = "decision"
 )
 
 // Valid reports a known wait reason.
 func (r WaitReason) Valid() bool {
-	return r == WaitNetwork || r == WaitRunner || r == WaitApproval || r == WaitCLILimit || r == WaitAgent || r == WaitCI
+	return r == WaitNetwork || r == WaitRunner || r == WaitApproval || r == WaitCLILimit || r == WaitAgent || r == WaitCI ||
+		r == WaitDecision
 }
 
 // MaxReasonLen bounds the free-text detail of a reason (runes).

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
+	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -242,12 +244,33 @@ type Service struct {
 	CLILimits  CLILimits   // KIN-79: a CLI that hit its limit (KIN-33 routing cool-downs); nil: none
 	Log        AttemptLog  // attempt events for the task API (KIN-25); optional
 	// Thinking is the live thinking of running attempts (KIN-371); nil: switched off.
-	Thinking    LiveThinking
-	Tx          TxRunner
-	Now         func() time.Time
-	NewID       func() string
-	LeaseTTL    time.Duration // DefaultLeaseTTL when zero
-	MaxAttempts int           // DefaultMaxAttempts when zero
+	Thinking LiveThinking
+	// Answers is the task chat's answers while they are written (KIN-420); nil: not shown.
+	Answers LiveAnswers
+	// Tools reads the agent's tool calls of an attempt for the chats (KIN-497); nil: not shown.
+	Tools ToolLog
+	// ToolCache keeps finished attempts' tool calls (KIN-497); nil: they are read every time.
+	ToolCache *ToolCache
+	// TrackerActionsSeen receives the tracker actions an attempt's agent asked for (KIN-477, the integrations context),
+	// with the step's task, project and repository as the Control Plane knows them; nil: not taken.
+	TrackerActionsSeen func(ctx context.Context, run TrackerRun, raw []byte) error
+	// TrackerOutcomes reads what became of the task's tracker actions, oldest first (KIN-487, the integrations context):
+	// the task page lists them and the implementer's prompt tells the rejected ones; nil: none are shown or told.
+	TrackerOutcomes func(ctx context.Context, taskID string) ([]domain.TrackerOutcome, error)
+	// Logger gets the use cases' warnings that are no error of the caller (KIN-487); nil: none are logged.
+	Logger *slog.Logger
+	// Decisions stores the agents' decision requests (KIN-480); nil: an agent that asks fails its step with the reason.
+	// DecisionTTL is how long a request waits for the owner (domain.DefaultDecisionTTL when zero).
+	Decisions   DecisionRepository
+	DecisionTTL time.Duration
+	// DecisionNotices is told when a request that waited for the owner closes (KIN-498: its Telegram messages lose
+	// their option buttons and say how it ended); nil: not told.
+	DecisionNotices DecisionNotifier
+	Tx              TxRunner
+	Now             func() time.Time
+	NewID           func() string
+	LeaseTTL        time.Duration // DefaultLeaseTTL when zero
+	MaxAttempts     int           // DefaultMaxAttempts when zero
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
@@ -276,7 +299,9 @@ type Service struct {
 	Discussion DiscussionRepository
 	// AgentNotes stores the person's messages to the agent while a task works (KIN-398); nil turns them off.
 	AgentNotes AgentNoteRepository
-	Audit      AuditLog
+	// Chats stores the task chat (KIN-417; with Discussion for its limits); nil turns it off.
+	Chats TaskChatRepository
+	Audit AuditLog
 	// Attachments and AttachmentFiles store the plan chat's attachments and Uploads bounds the uploads in progress
 	// (KIN-123; with Discussion); any of them nil: the chat takes text only. AttachmentLimits are
 	// domain.DefaultAttachmentLimits when zero.
@@ -326,6 +351,11 @@ type Service struct {
 	TaskLinkBase string
 	CI           CIChecks
 	Integrate    IntegrateGate
+	// Permissions is the Owner's full-autonomy switch (KIN-479); nil: no assignment asks for the permission bypass.
+	Permissions PermissionGate
+	// AutoDecide is the Owner's "take the agent's recommended option" switch (KIN-482); nil: every decision request
+	// waits for the owner.
+	AutoDecide DecisionGate
 }
 
 // Pause reports whether the scheduler must not hand out new work (maintenance mode, KIN-41). Running attempts
@@ -444,6 +474,58 @@ func (s *Service) Execution(ctx context.Context, id string) (domain.Execution, e
 	return s.Repo.Execution(ctx, id)
 }
 
+// ChangedFiles is what the agents really changed for the plan revision of a task: per repository the union of the
+// files every attempt of the revision's steps reported (KIN-514). Truncated: a report listed fewer files than it
+// counted, so the list is incomplete.
+type ChangedFiles struct {
+	Repository string
+	Files      []string
+	Truncated  bool
+	Head       string // the head commit of the step's latest attempt that reported one
+}
+
+// TaskChangedFiles returns the changed files of the latest execution when it runs plan revision revision; nothing
+// before the task has an execution of that revision. Besides the steps it lists the head of every pull request
+// artifact of the execution (an entry without files): a conflict-resolution, CI-fix or publish commit moves the
+// head the merge would take, so the Owner's approval must notice it (KIN-514).
+func (s *Service) TaskChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error) {
+	e, err := s.Repo.LatestExecution(ctx, taskID)
+	if errors.Is(err, domain.ErrNotFound) || err == nil && e.PlanRevision != revision {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []ChangedFiles
+	for _, st := range e.Steps {
+		cf := ChangedFiles{Repository: st.Repository}
+		for _, a := range st.Attempts {
+			cf.Files = append(cf.Files, a.Files...)
+			cf.Truncated = cf.Truncated || a.FilesTotal > len(a.Files)
+			if a.HeadSHA != "" {
+				cf.Head = a.HeadSHA
+			}
+		}
+		slices.Sort(cf.Files)
+		cf.Files = slices.Compact(cf.Files)
+		if len(cf.Files) > 0 || cf.Truncated || cf.Head != "" {
+			out = append(out, cf)
+		}
+	}
+	if s.ChangeSets != nil {
+		arts, err := s.ChangeSets.TaskArtifacts(ctx, taskID)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range arts {
+			if a.ExecutionID == e.ID && a.HeadSHA != "" {
+				out = append(out, ChangedFiles{Repository: a.Repository, Head: a.HeadSHA})
+			}
+		}
+	}
+	return out, nil
+}
+
 // updateTask loads the task, applies fn and saves it in one transaction.
 func (s *Service) updateTask(ctx context.Context, id string, fn func(ctx context.Context, t *domain.Task, now time.Time) error) (domain.Task, error) {
 	var t domain.Task
@@ -494,6 +576,8 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 		if err := domain.ValidatePlan(plan, repos); err != nil {
 			return err
 		}
+		// KIN-405: a capability no runner can report would hold its step forever; it is dropped with a note instead.
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
 		risk, err := s.Policy.EffectiveRisk(ctx, t.ProjectID, plan.Normalize())
 		if err != nil {
 			return fmt.Errorf("evaluating plan risk: %w", err)
@@ -623,11 +707,12 @@ func attemptsEqual(a, b domain.Execution) bool {
 			return false
 		}
 		for j := range x.Attempts {
-			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || a.Report != b.Report ||
+			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
-				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) {
+				a.PushedBranch != b.PushedBranch || a.MergedInto != b.MergedInto || !slices.Equal(a.Unresolved, b.Unresolved) ||
+				a.DecisionError != b.DecisionError || !reflect.DeepEqual(a.Decision, b.Decision) {
 				return false
 			}
 		}
@@ -776,6 +861,9 @@ func (s *Service) CompleteStepAt(ctx context.Context, stepID, runnerID string, f
 			return refusedReport{err}
 		}
 		e.MarkWorkEnd(stepID, runnerID, fence, at, now)
+		if err := s.decisionAsked(ctx, e, stepID, runnerID, fence, now); err != nil { // KIN-480
+			return err
+		}
 		return s.cliWorked(ctx, e.Step(stepID), runnerID)
 	})
 	return s.lateWorkEnd(ctx, err, stepID, runnerID, fence, at)
@@ -1104,6 +1192,13 @@ func (i StepInfo) PlanStep() (domain.PlanStep, bool) {
 	return domain.PlanStep{}, false
 }
 
+// TrackerRun is the attempt tracker actions come from (KIN-477).
+type TrackerRun struct {
+	TaskID, StepID, RunnerID, ProjectID, Repository string
+	OwnIssue                                        string // the task's own YouTrack issue, "" for none
+	Fence                                           int64
+}
+
 // StepInfo returns the step with its task and plan revision.
 func (s *Service) StepInfo(ctx context.Context, stepID string) (StepInfo, error) {
 	e, err := s.Repo.ExecutionByStep(ctx, stepID)
@@ -1162,6 +1257,16 @@ func (s *Service) FinishedSteps(ctx context.Context, stepIDs []string) (map[stri
 	}
 	for _, id := range stepIDs {
 		if known[id] {
+			continue
+		}
+		if _, ok := domain.ChatTurnID(id); ok { // KIN-419
+			at, done, err := s.finishedChatStep(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if known[id] = true; done {
+				out[id] = at
+			}
 			continue
 		}
 		if _, ok := domain.PlanningRunID(id); ok {

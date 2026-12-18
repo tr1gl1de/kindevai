@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,6 +29,7 @@ const (
 	KindApproved        = "approval.approved"
 	KindRejected        = "approval.rejected"
 	KindSuperseded      = "approval.superseded"
+	KindReworked        = "approval.reworked" // KIN-516: the Owner sent the pull request back with a comment
 	KindPolicyUpdated   = "risk_policy.updated"
 )
 
@@ -74,6 +77,8 @@ type Repository interface {
 	Create(ctx context.Context, a domain.Approval) error // ErrDuplicatePending
 	Get(ctx context.Context, id string) (domain.Approval, error)
 	Save(ctx context.Context, a domain.Approval) error // only a pending approval changes; else ErrConflict
+	// Refresh stores the risk and findings of a pending approval (KIN-514).
+	Refresh(ctx context.Context, a domain.Approval) error
 	ForTask(ctx context.Context, taskID string) ([]domain.Approval, error)
 	List(ctx context.Context, f Filter) ([]domain.Approval, error) // newest first
 	// PendingIn lists every pending approval of the projects, oldest first (KIN-244).
@@ -122,6 +127,22 @@ type Workflow interface {
 	HoldStep(ctx context.Context, stepID, runnerID string, fence int64, msg string) error
 	ResumeStep(ctx context.Context, stepID string) error // only a step held for approval
 	CancelTask(ctx context.Context, taskID, reason string) error
+	// ChangedFiles is what the task's agents really changed for the plan revision (KIN-514); nothing before it ran.
+	ChangedFiles(ctx context.Context, taskID string, revision int) ([]ChangedFiles, error)
+	// RevokeBypass takes the AI CLI's permission bypass from the project's attempts that may no longer have it
+	// (KIN-479), in the caller's transaction.
+	RevokeBypass(ctx context.Context, projectID string) error
+	// ReopenForRework returns the VERIFYING task on revision rev to implementation with the Owner's comment (KIN-516),
+	// in the caller's transaction; domain.ErrReworkExhausted when the rounds are used up.
+	ReopenForRework(ctx context.Context, taskID string, rev int, comment string) error
+}
+
+// ChangedFiles are the files of one repository the agents changed; Truncated: the report was incomplete.
+type ChangedFiles struct {
+	Repository string
+	Files      []string
+	Truncated  bool
+	Head       string // the step's latest head commit
 }
 
 // ProjectRef is a project visible to a user, with their role ("owner" for the platform Owner).
@@ -324,15 +345,120 @@ func (s *Service) PlanAccepted(ctx context.Context, ev PlanEvent) error {
 	return nil
 }
 
-// planRequest is a request of scope for the plan revision, with the policy's findings.
+// planRequest is a request of scope for the plan revision, with the policy's findings. A merge request carries the
+// effective risk of what was really changed and the findings of those files (KIN-514).
 func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Scope) (domain.Request, error) {
 	pol, _, err := s.policy(ctx, ev.ProjectID)
 	if err != nil {
 		return domain.Request{}, err
 	}
+	risk, findings := ev.Risk, pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings
+	if scope == domain.ScopeIntegrateDev {
+		st, err := s.mergeRisk(ctx, ev)
+		if err != nil {
+			return domain.Request{}, err
+		}
+		risk, findings = st.Risk, append(findings, st.Findings...)
+	}
 	return domain.Request{ID: s.NewID(), ProjectID: ev.ProjectID, TaskID: ev.TaskID, TaskTitle: ev.TaskTitle,
-		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: ev.Risk,
-		ProposedRisk: ev.Plan.Risk, Findings: pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings}, nil
+		Revision: ev.Revision, PlanHash: ev.PlanHash, Scope: scope, Reason: domain.ReasonPlan, Risk: risk,
+		ProposedRisk: ev.Plan.Risk, Findings: findings}, nil
+}
+
+// changesNotChecked is the finding for files the policy could not be applied to: the real diff is unknown.
+const changesNotChecked = "(changed files not fully reported)"
+
+// mergeState is what the merge into dev is judged by.
+type mergeState struct {
+	Risk     domain.Risk
+	Findings []domain.Finding // of the files really changed
+	// Fingerprint identifies the changes (head commits and changed files): an approval is for the changes it reviewed.
+	Fingerprint string
+}
+
+// fingerprint is a stable digest of the changes the agents made so far.
+func fingerprint(changed []ChangedFiles) string {
+	type entry struct{ repo, head, files string }
+	es := make([]entry, 0, len(changed))
+	for _, c := range changed {
+		files := slices.Clone(c.Files)
+		slices.Sort(files)
+		es = append(es, entry{c.Repository, c.Head, fmt.Sprintf("%t\x01%s", c.Truncated, strings.Join(files, "\x01"))})
+	}
+	slices.SortFunc(es, func(a, b entry) int { // not the order the steps happen to be in
+		return strings.Compare(a.repo+"\x00"+a.head+"\x00"+a.files, b.repo+"\x00"+b.head+"\x00"+b.files)
+	})
+	h := sha256.New()
+	h.Write([]byte("kindevai-changes-v1"))
+	for _, e := range es {
+		fmt.Fprintf(h, "\x00%s\x00%s\x00%s", e.repo, e.head, e.files)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// mergeRisk is the risk the merge into dev is judged by: the plan's approved risk raised by the project's policy
+// applied to the files the agents really changed, in or out of the plan's scope (KIN-514: a file beyond the scope
+// no longer stops the step, so the merge is where it is looked at). Files that cannot be checked (a truncated
+// report, an invalid path) count as L2. The findings name the sensitive paths. Paths match case-insensitively.
+func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, error) {
+	changed, err := s.Workflow.ChangedFiles(ctx, ev.TaskID, ev.Revision)
+	if err != nil {
+		return mergeState{}, err
+	}
+	st := mergeState{Risk: ev.Risk, Fingerprint: fingerprint(changed)}
+	if len(changed) == 0 {
+		return st, nil
+	}
+	pol, _, err := s.policy(ctx, ev.ProjectID)
+	if err != nil {
+		return mergeState{}, err
+	}
+	var targets []domain.Target
+	unchecked := false
+	for _, c := range changed {
+		unchecked = unchecked || c.Truncated
+		for _, f := range c.Files {
+			if !domain.ValidChangedPath(f) {
+				unchecked = true
+				continue
+			}
+			targets = append(targets, domain.Target{Repository: c.Repository, Path: path.Clean(f)})
+		}
+	}
+	a := pol.Evaluate(ev.Risk, targets)
+	st.Risk, st.Findings = a.Risk, a.Findings
+	if unchecked {
+		if !st.Risk.AtLeast(domain.RiskL2) {
+			st.Risk = domain.RiskL2
+		}
+		st.Findings = append(st.Findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
+	}
+	return st, nil
+}
+
+// refreshPending brings a pending merge request up to date with the changes of a new round: the Owner reads the
+// risk and sensitive paths of what is to be merged now.
+func (s *Service) refreshPending(ctx context.Context, a domain.Approval, ev PlanEvent) error {
+	if a.State != domain.StatePending || a.Scope != domain.ScopeIntegrateDev || a.Reason != domain.ReasonPlan {
+		return nil
+	}
+	st, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return err
+	}
+	pol, _, err := s.policy(ctx, ev.ProjectID)
+	if err != nil {
+		return err
+	}
+	findings := append(pol.Evaluate(ev.Plan.Risk, ev.Plan.Targets()).Findings, st.Findings...)
+	if findings == nil {
+		findings = []domain.Finding{}
+	}
+	if a.Risk == st.Risk && slices.Equal(a.Findings, findings) {
+		return nil
+	}
+	a.Risk, a.Findings = st.Risk, findings
+	return s.Repo.Refresh(ctx, a)
 }
 
 func (s *Service) requestPlan(ctx context.Context, ev PlanEvent, scope domain.Scope, now time.Time, notify bool) error {
@@ -365,13 +491,20 @@ func (s *Service) TaskVerifying(ctx context.Context, taskID string, rev int) err
 			}
 			continue
 		}
+		if err := s.refreshPending(ctx, a, ev); err != nil {
+			return err
+		}
 		return s.notify(ctx, a)
 	}
-	if ownerAnswer(all, ev, domain.ScopeIntegrateDev) != "" {
+	ms, err := s.mergeRisk(ctx, ev)
+	if err != nil {
+		return err
+	}
+	if ownerAnswer(all, ev, domain.ScopeIntegrateDev, ms.Fingerprint) != "" {
 		return nil
 	}
 	st, err := s.rulesFor(ctx, ev.ProjectID, ev.TaskID, ev.Plan)
-	if err != nil || !st.ownerMerges(ev.Risk) {
+	if err != nil || !st.ownerMerges(ms.Risk) {
 		return err
 	}
 	return s.requestPlan(ctx, ev, domain.ScopeIntegrateDev, s.now(), true)
@@ -403,21 +536,12 @@ const MissingChangesReport = "(changes report not received)"
 // MaxChangedFiles bounds the files one report is checked against; a longer report stops the step anyway.
 const MaxChangedFiles = 2000
 
-// approvedExtensions lists the files approved beyond the plan scope for the step of this revision.
-func approvedExtensions(all []domain.Approval, revision int, stepKey string) []string {
-	var out []string
-	for _, a := range all {
-		if a.Reason == domain.ReasonScopeExceeded && a.State == domain.StateApproved && a.Revision == revision &&
-			a.StepKey == stepKey {
-			out = append(out, a.Paths...)
-		}
-	}
-	return out
-}
-
-// CheckChanges compares a step's changed files with its approved scope (plan scope plus approved extensions) and
-// the revision's approved risk. On a violation the step is stopped (WAITING approval) and a scope_exceeded execute
-// approval is requested from the Owner, in one transaction.
+// CheckChanges compares a step's changed files with its plan scope and the revision's approved risk and returns the
+// violation. KIN-514: files beyond the scope are information for the diff summary and review card, never a stop: the
+// step is not held and nothing is asked of the Owner (the final merge gate and the independent review cover it).
+// Only an attempt that ended without any final changes report (KIN-78) still stops the step in one transaction,
+// with a scope_exceeded request, since what it changed is unknown and nothing can be published. Stored
+// scope_exceeded approvals of older revisions stay readable and decidable.
 func (s *Service) CheckChanges(ctx context.Context, ch StepChanges) (domain.Violation, error) {
 	var v domain.Violation
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -433,39 +557,26 @@ func (s *Service) CheckChanges(ctx context.Context, ch StepChanges) (domain.Viol
 		if err != nil {
 			return err
 		}
-		all, err := s.Repo.ForTask(ctx, st.TaskID)
-		if err != nil {
-			return err
-		}
-		// Files the Owner already approved for this step are covered, whatever the policy rates them; only valid,
-		// cleaned paths can match an approved extension.
-		ext := approvedExtensions(all, st.Revision, st.Key)
 		changed := ch.Changed
 		more := max(ch.Unreported, 0)
 		if len(changed) > MaxChangedFiles {
 			more += len(changed) - MaxChangedFiles
 			changed = changed[:MaxChangedFiles]
 		}
-		changed = slices.DeleteFunc(slices.Clone(changed), func(f string) bool {
-			return domain.ValidChangedPath(f) && slices.Contains(ext, path.Clean(f))
-		})
 		v = domain.CheckChanges(st.Scope, st.Risk, pol, st.Repository, changed)
-		if more > 0 { // the rest is checked again after the approval; the step must not run on unchecked files
+		if more > 0 {
 			v.Outside = append(v.Outside, fmt.Sprintf("(+%d unreported)", more))
 		}
-		msg := "changes beyond the approved scope"
-		if ch.Missing {
-			v.Outside, msg = append(v.Outside, MissingChangesReport), "no changes report from the attempt"
-		}
-		if v.Empty() {
+		if !ch.Missing {
 			return nil
 		}
-		if err := s.Workflow.HoldStep(ctx, ch.StepID, ch.RunnerID, ch.Fence, msg); err != nil {
+		v.Outside = append(v.Outside, MissingChangesReport)
+		if err := s.Workflow.HoldStep(ctx, ch.StepID, ch.RunnerID, ch.Fence, "no changes report from the attempt"); err != nil {
 			return err
 		}
 		return s.request(ctx, domain.Request{ID: s.NewID(), ProjectID: t.ProjectID, TaskID: t.ID, TaskTitle: t.Title,
 			Revision: st.Revision, PlanHash: st.PlanHash, Scope: domain.ScopeExecute, Reason: domain.ReasonScopeExceeded,
-			StepKey: st.Key, StepID: st.StepID, Paths: v.Paths(), Risk: st.Risk, Findings: v.Sensitive}, s.now(), true)
+			StepKey: st.Key, StepID: st.StepID, Paths: []string{MissingChangesReport}, Risk: st.Risk}, s.now(), true)
 	})
 	return v, err
 }
@@ -555,6 +666,9 @@ type Detail struct {
 	Related     []domain.Approval
 	CanDecide   bool
 	Member      string // the login of the member who started the task (KIN-384), "" for others' tasks
+	// Fingerprint identifies the changes of a pending merge request as shown now (KIN-516): approving sends it back as
+	// DecideInput.Reviewed, so a diff that moved since is refused as stale. "" for other requests.
+	Fingerprint string
 }
 
 // Get returns an approval p may see (domain.ErrNotFound otherwise).
@@ -591,6 +705,13 @@ func (s *Service) Get(ctx context.Context, p auth.Principal, id string) (Detail,
 	}
 	if d.Related, err = s.Repo.ForTask(ctx, a.TaskID); err != nil {
 		return Detail{}, err
+	}
+	if a.Scope == domain.ScopeIntegrateDev && a.Reason == domain.ReasonPlan && a.State == domain.StatePending {
+		changed, err := s.Workflow.ChangedFiles(ctx, a.TaskID, a.Revision)
+		if err != nil {
+			return Detail{}, err
+		}
+		d.Fingerprint = fingerprint(changed)
 	}
 	if s.Autonomy != nil {
 		m, err := s.Autonomy.MemberTask(ctx, a.TaskID)
@@ -660,12 +781,32 @@ type DecideInput struct {
 	Revision int
 	PlanHash string
 	Comment  string
+	// Reviewed is the fingerprint of the changes the Owner looked at (KIN-516 will send it): when set and the changes
+	// are different now, an approval of the merge is refused as stale. Empty: the changes as they are at the click.
+	Reviewed string
 }
 
 // Decide approves or rejects an approval (Owner only). The decision and its effect on the workflow commit
 // together: execute approves/rejects the plan revision in the workflow (stale -> domain.ErrStaleRevision, nothing
 // is approved); integrate_dev needs the task VERIFYING on that revision; scope_exceeded resumes the held step or,
 // rejected, cancels the task.
+// CheckDecide validates the Owner's decision without saving it, so a handler can refuse a stale or invalid one before
+// asking for a step-up; needsStepUp tells whether the decision needs one (approving at L2/L3, KIN-441).
+func (s *Service) CheckDecide(ctx context.Context, p auth.Principal, id string, in DecideInput) (a domain.Approval, needsStepUp bool, err error) {
+	if !domain.CanDecide(p.Owner) {
+		return domain.Approval{}, false, domain.ErrForbidden
+	}
+	if a, err = s.Repo.Get(ctx, id); err != nil {
+		return domain.Approval{}, false, err
+	}
+	trial := a
+	if err := trial.Decide(domain.Decision{Approver: domain.Approver{ID: p.UserID, Login: p.Login}, Approve: in.Approve,
+		Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
+		return domain.Approval{}, false, err
+	}
+	return a, a.NeedsStepUp(in.Approve), nil
+}
+
 func (s *Service) Decide(ctx context.Context, p auth.Principal, id string, in DecideInput) (domain.Approval, error) {
 	if !domain.CanDecide(p.Owner) {
 		return domain.Approval{}, domain.ErrForbidden
@@ -679,6 +820,17 @@ func (s *Service) Decide(ctx context.Context, p auth.Principal, id string, in De
 		if err := a.Decide(domain.Decision{Approver: domain.Approver{ID: p.UserID, Login: p.Login}, Approve: in.Approve,
 			Revision: in.Revision, PlanHash: in.PlanHash, Comment: in.Comment}, s.now()); err != nil {
 			return err
+		}
+		if in.Approve && a.Scope == domain.ScopeIntegrateDev && a.Reason == domain.ReasonPlan {
+			// The approval is for the changes as they are now (KIN-514); a later round makes it stale.
+			changed, err := s.Workflow.ChangedFiles(ctx, a.TaskID, a.Revision)
+			if err != nil {
+				return err
+			}
+			a.Reviewed = fingerprint(changed)
+			if in.Reviewed != "" && in.Reviewed != a.Reviewed {
+				return domain.ErrStaleRevision
+			}
 		}
 		if err := s.Repo.Save(ctx, a); err != nil {
 			return err
@@ -779,14 +931,25 @@ func (s *Service) Policy(ctx context.Context, p auth.Principal, projectID string
 }
 
 // SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
-func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
+// CheckSetPolicy refuses a risk policy change before a step-up (KIN-441) for the same reasons SetPolicy would: not
+// the Owner, an unknown project, invalid rules.
+func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) error {
+	_, err := s.checkPolicy(ctx, p, projectID, rules)
+	return err
+}
+
+func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (domain.Policy, error) {
 	if !p.Owner {
-		return PolicyView{}, domain.ErrForbidden
+		return domain.Policy{}, domain.ErrForbidden
 	}
 	if _, err := s.project(ctx, p, projectID); err != nil {
-		return PolicyView{}, err
+		return domain.Policy{}, err
 	}
-	pol, err := domain.NewPolicy(rules)
+	return domain.NewPolicy(rules)
+}
+
+func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
+	pol, err := s.checkPolicy(ctx, p, projectID, rules)
 	if err != nil {
 		return PolicyView{}, err
 	}

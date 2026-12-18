@@ -30,6 +30,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 // KIN-153: the security acceptance matrix of every sign-in method, end to end through the served Control Plane
@@ -51,6 +52,9 @@ type secClient struct {
 	c    *http.Client
 	hdr  map[string]string
 	host string // Host header override ("" = the listener's)
+	// stepUpPass, when set, lets must confirm a 403 step_up_required with this password and retry once, as the web
+	// UI does (KIN-441/KIN-442); tests of the refusal itself use call.
+	stepUpPass string
 }
 
 func newSecClient(t *testing.T, base string, hdr map[string]string) *secClient {
@@ -109,6 +113,11 @@ func (c *secClient) call(method, path string, body any) secResp {
 func (c *secClient) must(want int, method, path string, body any) secResp {
 	c.t.Helper()
 	r := c.call(method, path, body)
+	if scope, _ := r.body["scope"].(string); r.code == http.StatusForbidden && want != r.code && c.stepUpPass != "" &&
+		r.body["error"] == "step_up_required" && scope != "" {
+		c.must(200, "POST", "/api/auth/step-up", map[string]string{"method": "password", "scope": scope, "password": c.stepUpPass})
+		r = c.call(method, path, body)
+	}
 	if r.code != want {
 		c.t.Fatalf("%s %s = %d %s, want %d", method, path, r.code, r.raw, want)
 	}
@@ -173,6 +182,7 @@ func startSecServer(t *testing.T, proxied bool, extra ...string) *secServer {
 	s.owner.must(201, "POST", "/api/setup", map[string]string{"token": strings.TrimSpace(string(tok)), "login": "owner",
 		"password": secOwnerPass, "platformName": "Acme"})
 	s.owner.must(200, "POST", "/api/auth/login", map[string]string{"login": "owner", "password": secOwnerPass})
+	s.owner.stepUpPass = secOwnerPass // KIN-441: account and bot-token changes need a step-up
 	return s
 }
 
@@ -468,6 +478,10 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 	_, carol := s.user(t, "carol")
 	key := newSoftKey(t)
 	pk := register(t, carol, key)
+	// KIN-443: with a single passkey the account cannot go passkey-only; a second one makes it possible.
+	carol.call("DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass}).
+		refused(t, "passkey-only with one passkey", 409, "passkey_only_needs_two")
+	register(t, carol, newSoftKey(t))
 	if r := carol.call("DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass}); r.code != 204 {
 		t.Fatalf("remove password = %d %s", r.code, r.raw)
 	}
@@ -492,7 +506,9 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 	id, opts = stepUpBegin(t, carol, "passkey:register")
 	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "passkey:register",
 		"challengeId": id, "credential": key.assert(t, opts)})
-	setPassword(carol).refused(t, "grant of another scope", 403, "step_up_required")
+	r := setPassword(carol)
+	r.refused(t, "grant of another scope", 403, "step_up_required")
+	stepuptest.Covers(t, "POST /api/auth/password", "account:password", r.code, []byte(r.raw))
 	// The right grant, replayed, and used from another session.
 	id, opts = stepUpBegin(t, carol, "account:password")
 	cred := key.assert(t, opts)
@@ -506,7 +522,8 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 	carol.must(204, "DELETE", "/api/auth/password", map[string]string{"currentPassword": secUserPass})
 	setPassword(carol).refused(t, "used grant", 403, "step_up_required")
 
-	// Password + one passkey, both removed at once from the same session: exactly one removal wins.
+	// Password + two passkeys, the password and one passkey removed at once: exactly one removal wins, since either
+	// order would leave a passkey-only account with a single passkey (KIN-443).
 	id, opts = stepUpBegin(t, carol, "account:password")
 	carol.must(200, "POST", "/api/auth/step-up", map[string]any{"method": "passkey", "scope": "account:password",
 		"challengeId": id, "credential": key.assert(t, opts)})
@@ -528,7 +545,7 @@ func TestSignInSecurityStepUpAndLastMethodGuard(t *testing.T) {
 		switch {
 		case r.code == 204:
 			ok++
-		case r.code == 409 && r.body["error"] == "last_sign_in_method":
+		case r.code == 409 && r.body["error"] == "passkey_only_needs_two":
 		default:
 			t.Fatalf("concurrent removal = %d %s", r.code, r.raw)
 		}
@@ -581,7 +598,7 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 	id, opts = loginBegin(t, c)
 	loginFinish(c, id, key.assert(t, opts)).refused(t, "disabled passkey sign-in", 401, "passkey_invalid")
 	me := s.owner.must(200, "GET", "/api/auth/me", nil)
-	if r := s.owner.call("POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.code != 422 || r.body["message"] != "owner_cannot_be_disabled" {
+	if r := s.owner.must(422, "POST", "/api/users/"+me.body["id"].(string)+"/disable", nil); r.body["message"] != "owner_cannot_be_disabled" {
 		t.Fatalf("disabling the Owner = %d %s", r.code, r.raw)
 	}
 	s.owner.must(200, "GET", "/api/auth/me", nil)
@@ -611,6 +628,39 @@ func TestSignInSecurityRecoveryAndDisabledAccount(t *testing.T) {
 	}
 	redeem(third).refused(t, "expired link", 410, "recovery_expired")
 	redeem("0123456789abcdefghijklmnopqrstuvwxyzABCDEFG").refused(t, "unknown link", 404, "recovery_invalid")
+}
+
+// AC (KIN-443): a passkey-only Owner recovers through `ai-platform recover-owner` by enrolling a new passkey on the
+// recovery page, not a password; all sessions end and the new passkey signs in.
+func TestSignInSecurityRecoveryEnrolsPasskeyForPasskeyOnlyOwner(t *testing.T) {
+	t.Parallel()
+	s := startSecServer(t, true)
+	register(t, s.owner, newSoftKey(t))
+	register(t, s.owner, newSoftKey(t))
+	s.owner.must(204, "DELETE", "/api/auth/password", map[string]string{"currentPassword": secOwnerPass})
+
+	tok := recoverOwner(t, s.dir)
+	holder := s.client(t)
+	prev := holder.must(200, "POST", "/api/auth/recover/preview", map[string]string{"token": tok})
+	if prev.body["hasPassword"] != false || prev.body["passkeyEnrolment"] != true {
+		t.Fatalf("preview = %s", prev.raw)
+	}
+	b := holder.must(200, "POST", "/api/auth/recover/passkey/begin", map[string]any{"token": tok})
+	opts, _ := json.Marshal(b.body["options"])
+	fresh := newSoftKey(t)
+	r := holder.must(200, "POST", "/api/auth/recover/passkey/finish", map[string]any{"token": tok,
+		"challengeId": b.body["challengeId"], "name": "Recovered", "credential": fresh.create(t, opts)})
+	r.sessionCookie(t, "kd_session")
+	if code := s.owner.call("GET", "/api/auth/me", nil).code; code != 401 {
+		t.Fatalf("the old Owner session survived recovery: %d", code)
+	}
+	if me := holder.must(200, "GET", "/api/auth/me", nil); me.body["hasPassword"] != false {
+		t.Fatalf("me = %s: no password is set by a passkey recovery", me.raw)
+	}
+	c := s.client(t)
+	id, lo := loginBegin(t, c)
+	c.must(200, "POST", "/api/auth/passkeys/login/finish", map[string]any{"challengeId": id, "credential": fresh.assert(t, lo)})
+	holder.call("POST", "/api/auth/recover/passkey/begin", map[string]any{"token": tok}).refused(t, "used link", 410, "recovery_used")
 }
 
 // ---- Telegram ----
@@ -793,7 +843,8 @@ func TestSignInSecurityTelegramLastMethodGuard(t *testing.T) {
 		t.Fatalf("step_up_required scope = %v", r.body["scope"])
 	}
 
-	// Both removals at once: exactly one wins and one method remains.
+	// Both removals at once: exactly one wins and one method remains (KIN-443: the unlink alone would already leave a
+	// passkey-only account with one passkey, so it is refused either way).
 	var wg sync.WaitGroup
 	var unlink, revoke secResp
 	start := make(chan struct{})
@@ -806,7 +857,7 @@ func TestSignInSecurityTelegramLastMethodGuard(t *testing.T) {
 		switch {
 		case r.code == 204:
 			ok++
-		case r.code == 409 && r.body["error"] == "last_sign_in_method":
+		case r.code == 409 && (r.body["error"] == "last_sign_in_method" || r.body["error"] == "passkey_only_needs_two"): // KIN-443
 		default:
 			t.Fatalf("concurrent removal = %d %s", r.code, r.raw)
 		}
@@ -902,7 +953,7 @@ func TestSignInSecurityRateLimitsBehindTrustedProxy(t *testing.T) {
 	// Login CSRF: a cross-site page cannot post a sign-in (e.g. an attacker's Telegram result or recovery link) into
 	// the victim's browser through any method.
 	for _, path := range []string{"/api/auth/login", "/api/auth/passkeys/login/finish", "/api/auth/telegram-web/login",
-		"/api/telegram/login", "/api/auth/recover"} {
+		"/api/telegram/login", "/api/auth/recover", "/api/auth/recover/passkey/begin", "/api/auth/recover/passkey/finish"} {
 		for _, h := range []map[string]string{
 			{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
 			{"Origin": "https://evil.example"}, // a browser without Fetch Metadata

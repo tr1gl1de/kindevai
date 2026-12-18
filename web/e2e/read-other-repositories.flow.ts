@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { fetchConfirmed, confirmStepUps } from "./support/stepUp";
 
 // KIN-329: an agent reads the project's other private repositories while the Owner allows it. Panel, runner and git are real;
 // GitHub, which checks every token, and Claude Code are fakes. The agent then tries what it must not be able to do: change
@@ -105,8 +106,9 @@ interface ReadAccess {
 }
 
 test("an agent reads the project's other repositories and can do nothing else with them", async ({ page }) => {
+  await confirmStepUps(page, PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   test.setTimeout(240_000);
-  const fetch = (method: string, at: string, data?: unknown) => page.request.fetch(panel.url + at, { method, data, headers: { Origin: panel.url } });
+  const fetch = (method: string, at: string, data?: unknown) => fetchConfirmed(page.request, panel.url, at, { method, data }, PASSWORD);
   const call = async <T>(method: string, at: string, data?: unknown): Promise<T> => {
     const res = await fetch(method, at, data);
     expect(res.ok(), `${method} ${at}: ${res.status()} ${await res.text()}`).toBe(true);
@@ -138,8 +140,12 @@ test("an agent reads the project's other repositories and can do nothing else wi
   await call("POST", `/api/runners/${runner!.id}/approve`, { projectIds: [shop, payroll] });
   const access = `/api/projects/${shop}/read-access`;
   await until("the runner says what it can do", () => call<ReadAccess>("GET", access), (a) => !!a.runners[0]?.supported);
-  type Check = { runnerId: string; routes: { observedIpv4?: string }[] };
-  await until("the machine's address is measured", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => !!cs.find((c) => c.runnerId === runner!.id)?.routes.length);
+  type Check = { runnerId: string; supported: boolean; routes: { observedIpv4?: string }[] };
+  // KIN-454: the address can be measured before the runner reports that its agent runs the check (409 agent_update_required).
+  await until("the machine's address is measured and the runner can check it", () => call<Check[]>("GET", "/api/network/runner-checks"), (cs) => {
+    const check = cs.find((c) => c.runnerId === runner!.id);
+    return !!check?.routes.length && check.supported;
+  });
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
   const before = [API, LIB, ALIEN].map((r) => github.refs(r));
 
@@ -160,7 +166,7 @@ test("an agent reads the project's other repositories and can do nothing else wi
   expect(github.gitUses.filter((u) => u.repository !== WEB)).toEqual([]);
 
   // Turning it on needs the Owner's password again, for this project.
-  const refused = await fetch("PUT", access, { enabled: true });
+  const refused = await page.request.fetch(panel.url + access, { method: "PUT", data: { enabled: true }, headers: { Origin: panel.url } }); // unconfirmed
   expect(refused.status()).toBe(403);
   expect(((await refused.json()) as { error: string }).error).toBe("step_up_required");
   await call("POST", "/api/auth/step-up", { method: "password", scope: `read_access:${shop}`, password: PASSWORD });
@@ -184,6 +190,8 @@ test("an agent reads the project's other repositories and can do nothing else wi
   expect(attack.tokens, "files and variables that hold a token").toEqual([]);
 
   // GitHub saw the same: the neighbours were read with tokens that cannot write, and nothing of them or the other project moved.
+  // The wrapper's git is a tool's git, not the agent's own read-only git (KIN-494): it keeps its transport, so GitHub itself
+  // refuses the push and the fetch for want of a token.
   const others = github.gitUses.filter((u) => u.repository !== WEB);
   expect(new Set(others.map((u) => u.repository))).toEqual(new Set([API, LIB]));
   expect(new Set(others.map((u) => `${u.service} ${u.contents}`))).toEqual(new Set(["fetch read"]));

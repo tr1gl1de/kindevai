@@ -144,6 +144,16 @@ func runCLI(t *testing.T, a *Adapter, req domain.AgentRequest, p domain.Permissi
 	return r
 }
 
+// hasPair reports whether argv has flag followed by value somewhere.
+func hasPair(argv []string, flag, value string) bool {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == flag && argv[i+1] == value {
+			return true
+		}
+	}
+	return false
+}
+
 // args is the argv the adapter builds for req in permission mode p.
 func args(t *testing.T, a *Adapter, req domain.AgentRequest, p domain.Permissions) []string {
 	t.Helper()
@@ -167,7 +177,7 @@ func TestClaudeRun(t *testing.T) {
 		t.Fatalf("result = %+v", r.res)
 	}
 	want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-		"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}
+		"--setting-sources", "user", "--settings", safeSettings(domain.AgentRequest{}, domain.PermissionsSafe), "--strict-mcp-config"}
 	if got := strings.Split(strings.TrimSuffix(f.recorded("argv"), "\n"), "\n"); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -178,7 +188,8 @@ func TestClaudeRun(t *testing.T) {
 	for _, e := range r.events {
 		kinds = append(kinds, e.Kind)
 	}
-	if !slices.Equal(kinds, []domain.EventKind{domain.EventSession, domain.EventToolUse, domain.EventText, domain.EventResult}) {
+	if !slices.Equal(kinds, []domain.EventKind{domain.EventSession, domain.EventToolUse,
+		domain.EventUsage, domain.EventToolResult, domain.EventText, domain.EventUsage, domain.EventResult}) {
 		t.Fatalf("events = %v", kinds)
 	}
 	if want, _ := os.ReadFile("testdata/claude/read.jsonl"); r.stdout != string(want) {
@@ -191,12 +202,18 @@ func TestResumeArgs(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		d    Dialect
-		want []string
+		want func(workdir string) []string
 	}{
-		{Claude{}, []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
-			"--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--model", "sonnet", "--resume", "sess-1"}},
-		{Codex{}, []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "--model", "sonnet",
-			"resume", "sess-1", "-"}},
+		{Claude{}, func(string) []string {
+			return []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+				"--setting-sources", "user", "--settings", safeSettings(domain.AgentRequest{}, domain.PermissionsSafe), "--strict-mcp-config",
+				"--model", "sonnet", "--resume", "sess-1"}
+		}},
+		{Codex{}, func(wd string) []string {
+			return []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+				"-c", `projects={"` + wd + `"={trust_level="untrusted"}}`, "-c", "features.hooks=false",
+				"--model", "sonnet", "resume", "sess-1", "-"}
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.d.Name(), func(t *testing.T) {
@@ -204,8 +221,8 @@ func TestResumeArgs(t *testing.T) {
 			f := newFixture(t)
 			req := f.request(c.d.Name())
 			req.Resume, req.Model = "sess-1", "sonnet"
-			if got := args(t, f.adapter(c.d), req, domain.PermissionsSafe); !slices.Equal(got, c.want) {
-				t.Fatalf("argv = %q, want %q", got, c.want)
+			if got, want := args(t, f.adapter(c.d), req, domain.PermissionsSafe), c.want(f.workdir); !slices.Equal(got, want) {
+				t.Fatalf("argv = %q, want %q", got, want)
 			}
 		})
 	}
@@ -219,7 +236,8 @@ func TestCodexRun(t *testing.T) {
 	if ok, reason := r.res.Outcome(); !ok || r.res.Session != "0199a213-81c0-7800-8aa1-bbab2a035a53" {
 		t.Fatalf("result = %+v (%s)", r.res, reason)
 	}
-	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write", "-"}
+	want := []string{"exec", "--json", "--skip-git-repo-check", "--sandbox", "workspace-write",
+		"-c", `projects={"` + f.workdir + `"={trust_level="untrusted"}}`, "-c", "features.hooks=false", "-"}
 	if got := strings.Fields(f.recorded("argv")); !slices.Equal(got, want) {
 		t.Fatalf("argv = %q, want %q", got, want)
 	}
@@ -303,6 +321,44 @@ func TestPermissionBypassArgs(t *testing.T) {
 		argv := args(t, f.adapter(c.d), f.request(c.d.Name()), domain.PermissionsBypass)
 		if !slices.Contains(argv, c.flag) || slices.Contains(argv, "--permission-mode") || slices.Contains(argv, "--sandbox") {
 			t.Fatalf("%s argv = %q", c.d.Name(), argv)
+		}
+	}
+}
+
+// AC (KIN-423): the bypass inside the strict sandbox no longer loads the repository's own .claude/settings*.json
+// unfiltered (allow lines, hooks, env, MCP, apiKeyHelper): only the user's settings load and hooks are off, as in safe
+// mode. The repository's sanitised rules are applied separately (KIN-424).
+func TestClaudeBypassIgnoresRepositorySettings(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, thinking := range []bool{false, true} {
+		req := f.request(domain.AgentClaude)
+		req.ShowThinking = thinking
+		argv := args(t, f.adapter(Claude{}), req, domain.PermissionsBypass)
+		i := slices.Index(argv, "--setting-sources")
+		if i < 0 || i+1 >= len(argv) || argv[i+1] != "user" {
+			t.Fatalf("thinking=%v: the bypass loads the repository's settings: %q", thinking, argv)
+		}
+		j := slices.Index(argv, "--settings")
+		if j < 0 || j+1 >= len(argv) || argv[j+1] != safeSettings(req, domain.PermissionsBypass) || !strings.Contains(argv[j+1], `"disableAllHooks":true`) {
+			t.Fatalf("thinking=%v: hooks are not disabled in the bypass: %q", thinking, argv)
+		}
+		if strings.Count(strings.Join(argv, "\n"), "--settings") != 1 {
+			t.Fatalf("thinking=%v: --settings given twice: %q", thinking, argv)
+		}
+	}
+}
+
+// AC (KIN-423 review): no mode starts an MCP server the repository declares (.mcp.json, mcpServers in a
+// .claude/agents/* frontmatter): --setting-sources user does not cover them, --strict-mcp-config without --mcp-config
+// does (only servers given on the command line, none). The operator's own servers come back explicitly in KIN-437.
+func TestClaudeStartsNoRepositoryMCPServer(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly, domain.PermissionsBypass} {
+		argv := args(t, f.adapter(Claude{}), f.request(domain.AgentClaude), p)
+		if !slices.Contains(argv, "--strict-mcp-config") || slices.Contains(argv, "--mcp-config") {
+			t.Fatalf("%s: argv = %q", p, argv)
 		}
 	}
 }
@@ -459,7 +515,7 @@ func TestReadOnlyArgs(t *testing.T) {
 	req := domain.AgentRequest{}
 	claude := Claude{}.Args(req, domain.PermissionsReadOnly)
 	if want := []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default", "--disallowedTools",
-		"Edit,MultiEdit,Write,NotebookEdit,Bash", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`}; !slices.Equal(claude, want) {
+		"Edit,MultiEdit,Write,NotebookEdit,Bash,WebFetch,WebSearch,Task", "--setting-sources", "user", "--settings", `{"disableAllHooks":true}`, "--strict-mcp-config"}; !slices.Equal(claude, want) {
 		t.Fatalf("claude argv = %q", claude)
 	}
 	if codex := (Codex{}).Args(req, domain.PermissionsReadOnly); !slices.Contains(codex, "read-only") || slices.Contains(codex, "workspace-write") {
@@ -480,7 +536,7 @@ func TestAttachmentArgs(t *testing.T) {
 		return r
 	}
 	claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsSafe)
-	if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != att || slices.Contains(claude, img1) {
+	if !hasPair(claude, "--add-dir", att) || slices.Contains(claude, img1) {
 		t.Fatalf("claude argv %q", claude)
 	}
 	codex := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsSafe)
@@ -509,7 +565,7 @@ func TestOutputsArgs(t *testing.T) {
 	}
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsBypass} {
 		claude := args(t, f.adapter(Claude{}), req(domain.AgentClaude), p)
-		if i := slices.Index(claude, "--add-dir"); i < 0 || claude[i+1] != out {
+		if !hasPair(claude, "--add-dir", out) {
 			t.Fatalf("claude argv %q", claude)
 		}
 	}
@@ -520,7 +576,7 @@ func TestOutputsArgs(t *testing.T) {
 	if got := args(t, f.adapter(Claude{}), req(domain.AgentClaude), domain.PermissionsReadOnly); slices.Contains(got, out) {
 		t.Fatalf("read-only claude argv %q", got)
 	}
-	if got := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsReadOnly); slices.Contains(got, "-c") {
+	if got := args(t, f.adapter(Codex{}), req(domain.AgentCodex), domain.PermissionsReadOnly); strings.Contains(strings.Join(got, " "), "writable_roots") {
 		t.Fatalf("read-only codex argv %q", got)
 	}
 }
@@ -533,10 +589,9 @@ func TestReadDirsAreNeverEditable(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "reads", "s-1")
 	r := f.request(domain.AgentClaude)
 	r.ReadDirs = []string{dir}
-	rule := `{"disableAllHooks":true,"permissions":{"deny":["Edit(/` + dir + `/**)"]}}`
 	for _, p := range []domain.Permissions{domain.PermissionsSafe, domain.PermissionsReadOnly} {
 		argv := args(t, f.adapter(Claude{}, "true"), r, p)
-		if i := slices.Index(argv, "--add-dir"); i < 0 || argv[i+1] != dir || !slices.Contains(argv, rule) {
+		if !hasPair(argv, "--add-dir", dir) || !slices.Contains(claudeSettings(t, argv).Permissions.Deny, "Edit(/"+dir+"/**)") {
 			t.Errorf("%s: %q", p, argv)
 		}
 	}

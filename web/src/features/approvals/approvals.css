@@ -1,16 +1,11 @@
 /* Approval Center (KIN-24): the risk policy rules. */
 .policy-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: grid;
   gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-}
-/* KIN-122: one path pattern per line — monospace, like the patterns in the read-only view. */
-.policy-rules textarea {
-  min-height: 8rem;
-  resize: vertical;
-  font-family: var(--font-mono);
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
 }
 /* A request (KIN-277, KIN-370): the decision is as wide as a side panel; what it rests on stands beside it where the
    composition itself is wide enough, under it elsewhere. Its own width decides, so it fits a page and a panel alike. */
@@ -43,9 +38,6 @@
 .approval-decision p {
   margin: 0;
   overflow-wrap: anywhere;
-}
-.approval-summary {
-  white-space: pre-wrap;
 }
 .approval-outcome {
   display: grid;
@@ -136,26 +128,6 @@
 }
 .approval-come ins {
   text-decoration: none;
-}
-.approval-steps {
-  overflow-wrap: anywhere;
-}
-.approval-steps > li + li {
-  border-top: 1px solid var(--border);
-}
-.approval-steps summary {
-  padding-block: var(--space-12);
-  cursor: pointer;
-}
-.approval-steps > li:first-child summary {
-  padding-top: 0;
-}
-.approval-steps details > p {
-  margin-top: 0;
-}
-.approval-step-title {
-  margin-right: var(--space-8);
-  font-weight: 600;
 }
 .approval-technical {
   margin-block: 0;

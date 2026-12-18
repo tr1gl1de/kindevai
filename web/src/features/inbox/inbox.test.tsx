@@ -73,6 +73,7 @@ describe("Waiting for you", () => {
     serve();
     const { container } = await renderApp("/inbox");
     const task = await entry("Add billing tables");
+    expect(task.closest("ul")).toHaveClass("card-rows"); // rows in compact density (KIN-466)
     expect(screen.getAllByRole("article").map((a) => within(a).getByRole("heading", { level: 2 }).textContent)).toEqual([
       "Add billing tables", "Settle payouts", "Machine r1 is unreachable (no heartbeats)",
     ]);

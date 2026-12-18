@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { taskChatHash } from "../telegram/webapp";
@@ -7,7 +8,10 @@ import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { activityIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
+import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
+import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
+import { page } from "../../app/page";
+import { Skeleton } from "../../ui/Skeleton";
 import { StateBadge } from "../approvals/badges";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { useProjects } from "../projects/api";
@@ -24,6 +28,8 @@ import { useRepositoryChoices } from "./RepositoryField";
 import { canWork } from "./taskActivity";
 import { TaskHeader } from "./TaskHeader";
 import { WhatWasDone } from "./WhatWasDone";
+import { OpenDecisions } from "../decisions/AgentDecisions";
+import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskRequest } from "../request/TaskRequest";
 import { Timeline } from "./Timeline";
 import { tasksPath, useTask, useTaskApprovals } from "./api";
@@ -63,7 +69,10 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
 }
 
 
-const TABS = ["activity", "plan", "steps", "details"] as const;
+// KIN-421: the task chat loads when its tab is first chosen.
+const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
+
+const TABS = ["activity", "chat", "plan", "steps", "details"] as const;
 type TabId = (typeof TABS)[number];
 
 /**
@@ -115,6 +124,8 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
+      {/* KIN-481: what the agent asks now, to answer here (the workbench shows it in the talk). */}
+      <OpenDecisions d={d} />
       <TaskRequest d={d} />
       <TaskAutonomy taskId={task.id} state={task.state} />
       <WhatWasDone d={d} />
@@ -124,6 +135,18 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         onSelect={select}
         tabs={[
           { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          {
+            id: "chat",
+            label: t("taskPage.chat"),
+            icon: chatIcon,
+            content: (
+              <ChunkErrorBoundary>
+                <Suspense fallback={<Skeleton variant="card" />}>
+                  <TaskChat taskId={task.id} canManage={d.canManage} />
+                </Suspense>
+              </ChunkErrorBoundary>
+            ),
+          },
           { id: "plan", label: t("tasks.planTitle"), icon: planIcon, content: <PlanSection d={d} isOwner={isOwner} /> },
           {
             id: "steps",
@@ -144,6 +167,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
           },
         ]}
       />
+      <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       {!chatLoading && <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />}
     </>
   );
@@ -253,7 +277,7 @@ function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
             {stages(e.steps).map((stage, i) => (
               <li key={i}>
                 <h3 className="heading-text">{t("tasks.stage", { n: i + 1 })}</h3>
-                <ul className="card-list">
+                <ul className="card-list card-rows">
                   {stage.map((s) => (
                     <StepCard key={s.id} taskId={d.task.id} s={s} isOwner={isOwner} />
                   ))}

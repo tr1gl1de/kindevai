@@ -31,9 +31,13 @@
   --success: #28734d; /* 5.3 / 5.7 / 5.0:1 */
   --info: #255a91; /* 6.6 / 7.1 / 6.2:1 */
   /* KIN-269: the scales. A sheet names a token, never a number (stylelint.config.mjs). */
+  /* KIN-470 (KIN-431): the radius follows the size of the element; Material's shape scale and Apple's concentric corners
+     are the sources (.claude/rules/ux.md). A corner inside another is the outer radius less the gap between them. */
+  --radius-xs: 4px; /* the smallest: checkbox, chip */
   --radius-sm: 6px; /* inside a control: menu items, tooltips, inline code */
-  --radius: 10px; /* controls */
-  --radius-lg: 16px; /* cards */
+  --radius: 10px; /* controls (the medium tier) */
+  --radius-lg: 16px; /* cards, popovers, messages */
+  --radius-xl: 24px; /* the largest: dialogs and sheets */
   --radius-full: 999px; /* pills, dots, avatars */
   --space-4: 4px;
   --space-8: 8px;
@@ -44,6 +48,52 @@
   --space-48: 48px;
   --hairline: 2px; /* optical gap inside one control (a badge's padding, stacked nav rows), not layout spacing */
   --tap: 44px;
+  /* KIN-431: density. Comfortable (default) keeps the touch size; [data-density="compact"] (below) tightens a desktop
+     view. Atoms read these, never --tap or a bare step, for a control's height, a card's padding and a stack's gap. */
+  --control-h: var(--tap);
+  --control-pad: var(--space-16);
+  --card-pad: var(--space-16);
+  --stack-gap: var(--space-16);
+  /* KIN-485 (skill frontend-design): a control's own text step and a padding derived from its height, so a control is
+     exactly --control-h tall in both densities (KIN-489: a 24 px line and 8 px padding kept compact controls at 42 px).
+     Redeclared in the compact block, where --control-h changes: a var() resolves where it is declared. */
+  --size-control: 16px;
+  --leading-control: 24px;
+  --control-border: 1px;
+  --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
+  --icon-control: 20px; /* the icon of a button, menu item or tab (ui/Icon) */
+  --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
+  /* A small button (ui/Button size="sm"): its own height where a mouse is the pointer, --control-h on touch. */
+  --control-h-sm: 32px;
+  --control-pad-y-sm: calc((var(--control-h-sm) - var(--leading-compact)) / 2 - var(--control-border));
+  /* KIN-485: depth says what it is. A key has a lip under it and goes down by it when pressed; a field is a well; only
+     what floats over the page (menu, popover, tooltip, dialog) casts a shadow; cards lie flat. The ink is the brand's
+     darkest colour in both themes, so no new colour enters: on the dark page shadows fade and the borders carry it. */
+  --shadow-ink: var(--terminal-bg);
+  --lip: 1px;
+  --shadow-lip: inset 0 calc(-1 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 16%, transparent);
+  --shadow-lip-strong: inset 0 calc(-2 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  --shadow-well: inset 0 1px 2px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
+  /* The frame of a floating layer: a hairline in light; in dark, where shadows do not show on the dark page,
+     the control boundary colour (redeclared in both dark blocks). */
+  --float-edge: var(--border);
+  --shadow-float:
+    0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
+    0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
+     any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
+  --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --state-press: color-mix(in srgb, var(--text) 10%, transparent);
+  --state-hover-layer: linear-gradient(var(--state-hover), var(--state-hover));
+  --tint: 14%;
+  --disabled-opacity: 0.55;
+  /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
+  --weight-label: 600;
+  --weight-strong: 700;
+  --weight-heading: 800;
+  --tracking-h1: -0.02em;
+  --tracking-h2: -0.015em;
+  --tracking-h3: -0.01em;
   /* KIN-163: safe areas — the device's (notch, home indicator; Telegram full screen sends its own) plus the area
      under Telegram's controls in full screen (webapp.ts followSafeArea). */
   --safe-top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + var(--tg-content-safe-area-inset-top, 0px));
@@ -61,6 +111,8 @@
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
+  /* KIN-421: the workbench centre's visible height inside its padding, measured by Workbench.tsx; this until then. */
+  --wb-main-block: calc(100dvh - 2 * var(--header));
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */
   --context-panel: 360px;
   --bottom-bar: 0px; /* KIN-271: the height of the tab bar where there is one (tab-bar.css) */
@@ -107,6 +159,15 @@
   --terminal-green: #88d2a5;
   --terminal-yellow: #ffd16a;
   --terminal-blue: #98c7ff;
+  /* KIN-483: syntax colours of code blocks, the brand's text and state colours (4.5:1 on --bg and --surface). */
+  --syntax-keyword: #805300;
+  --syntax-string: #28734d;
+  --syntax-number: #255a91;
+  --syntax-comment: #5c6056;
+  --syntax-title: #242420;
+  --syntax-deleted: #b42335;
+  /* Folded code shows this much of itself (ui/CodeBlock, FOLD_LINES). */
+  --code-fold-height: calc(12 * var(--leading-code));
   --font-ui: "Nunito Sans Variable", "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-family: var(--font-ui);
@@ -129,6 +190,7 @@
     --control: var(--tg-theme-button-color, #ffb928);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
+    --float-edge: var(--border-strong);
     --danger: #ff9aa5;
     --danger-text: #242420;
     --warn-bg: #2e2815;
@@ -147,6 +209,12 @@
     --terminal-green: #88d2a5;
     --terminal-yellow: #ffd16a;
     --terminal-blue: #98c7ff;
+    --syntax-keyword: #ffd16a;
+    --syntax-string: #88d2a5;
+    --syntax-number: #98c7ff;
+    --syntax-comment: #bdbdae;
+    --syntax-title: #f9f6ec;
+    --syntax-deleted: #ff9aa5;
   }
 }
 
@@ -164,6 +232,7 @@
   --control: var(--tg-theme-button-color, #ffb928);
   --border: #46463c;
   --border-strong: #88887b;
+  --float-edge: var(--border-strong);
   --danger: #ff9aa5;
   --danger-text: #242420;
   --warn-bg: #2e2815;
@@ -182,6 +251,12 @@
   --terminal-green: #88d2a5;
   --terminal-yellow: #ffd16a;
   --terminal-blue: #98c7ff;
+  --syntax-keyword: #ffd16a;
+  --syntax-string: #88d2a5;
+  --syntax-number: #98c7ff;
+  --syntax-comment: #bdbdae;
+  --syntax-title: #f9f6ec;
+  --syntax-deleted: #ff9aa5;
 }
 
 :root[data-theme="light"] {
@@ -193,5 +268,36 @@
   :root {
     --size-h1: 28px;
     --leading-h1: 36px;
+  }
+}
+
+/* KIN-431: compact density, set as data-density="compact" on the root or on one section. Only where the device is a
+   mouse-and-keyboard one: hover, a fine pointer and no coarse pointer at all (a touch laptop is excluded), and never in
+   the Telegram Mini App (webapp.ts sets data-tg on the root), so 44 px touch targets stay where a finger may land. 32 px
+   is above the WCAG 2.5.8 minimum of 24 px. Smaller headings, tighter padding and gaps. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"],
+  :root:not([data-tg])[data-density="compact"] {
+    --control-h: 32px;
+    --size-control: var(--size-compact);
+    --leading-control: var(--leading-compact);
+    --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
+    --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
+    --control-h-sm: 28px;
+    --control-pad-y-sm: calc((var(--control-h-sm) - var(--leading-compact)) / 2 - var(--control-border));
+    --radius-xs: 3px;
+    --radius-sm: 5px;
+    --radius: 8px;
+    --radius-lg: 12px;
+    --radius-xl: 18px;
+    --control-pad: var(--space-12);
+    --card-pad: var(--space-12);
+    --stack-gap: var(--space-8);
+    --size-h1: 24px;
+    --leading-h1: 32px;
+    --size-h2: 20px;
+    --leading-h2: 28px;
+    --size-h3: 16px;
+    --leading-h3: 24px;
   }
 }

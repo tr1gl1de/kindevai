@@ -20,6 +20,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/runner/egress/adapters/configstore"
 	egress "github.com/tr1gl1de/kindevai/internal/runner/egress/app"
 	"github.com/tr1gl1de/kindevai/internal/runner/platform/datadir"
+	"github.com/tr1gl1de/kindevai/internal/runner/session/adapters/cliagent"
 	sessionapp "github.com/tr1gl1de/kindevai/internal/runner/session/app"
 	sessiondomain "github.com/tr1gl1de/kindevai/internal/runner/session/domain"
 )
@@ -86,6 +87,7 @@ type wiringFixture struct {
 	events func() ([]string, []protocol.Failure)
 	ran    string // the file the fake CLI writes its arguments to
 	data   string // the runner's data directory
+	home   string // the CLI's HOME (the runner user's)
 }
 
 // newWiringFixture wires an executor exactly like the daemon (newExecutor + wireAgents) with a fake `claude` on
@@ -100,6 +102,12 @@ func newWiringFixture(t *testing.T, enforcement string, supported bool) *wiringF
 // newNetworkFixture is newWiringFixture with the whole network configuration, the address the machine seems to have and
 // the rest of the fake CLI's script.
 func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, address func() string, script string) *wiringFixture {
+	t.Helper()
+	return newAgentFixture(t, sessiondomain.AgentClaude, n, supported, address, script)
+}
+
+// newAgentFixture is newNetworkFixture with a fake of the given CLI (claude or codex) on PATH.
+func newAgentFixture(t *testing.T, agent string, n protocol.NetworkConfig, supported bool, address func() string, script string) *wiringFixture {
 	t.Helper()
 	d, err := datadir.Open(filepath.Join(t.TempDir(), "data"))
 	if err != nil {
@@ -116,15 +124,21 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 		t.Fatal(err)
 	}
 	bin, home := t.TempDir(), t.TempDir()
-	ran := filepath.Join(t.TempDir(), "claude-args")
+	ran := filepath.Join(t.TempDir(), agent+"-args")
 	script = "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + ran + "\n" + script + "\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // executable fake CLI
+	if err := os.WriteFile(filepath.Join(bin, agent), []byte(script), 0o700); err != nil { //nolint:gosec // executable fake CLI
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".codex", "auth.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (configstore.File{Path: networkConfigPath(d)}).Save(
@@ -136,7 +150,7 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 	strict.Boxes = boxes
 	x := newExecutor(ch, d.Path(), exe, nil, logger)
 	lookPath := func(name string) (string, error) {
-		if name == "claude" {
+		if name == agent {
 			return filepath.Join(bin, name), nil
 		}
 		return "", exec.ErrNotFound
@@ -170,13 +184,13 @@ func newNetworkFixture(t *testing.T, n protocol.NetworkConfig, supported bool, a
 		}
 		return kinds, fails
 	}
-	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path()}
+	return &wiringFixture{x: x, boxes: boxes, events: events, ran: ran, data: d.Path(), home: home}
 }
 
 func cliAssign(bypass bool) sessiondomain.Assignment {
 	return sessiondomain.Assignment{Step: "S1", Fence: 1, Execution: "E1", Task: "T1", Project: "P1",
 		Repository: "acme/app", Adapter: sessiondomain.AgentClaude, Prompt: "Fix the bug", Model: "sonnet",
-		BypassPermissions: bypass}
+		Role: sessiondomain.RoleImplementer, BypassPermissions: bypass} // KIN-479: only an implementer may ask for the bypass
 }
 
 func (f *wiringFixture) waitEnd(t *testing.T) ([]string, []protocol.Failure) {
@@ -238,22 +252,25 @@ func TestStrictCLIAttemptWithoutASandboxNeverStarts(t *testing.T) {
 	}
 }
 
-// KIN-101: a permission bypass for an attempt outside a strict sandbox is refused before anything starts.
-func TestBypassOutsideTheSandboxIsRefused(t *testing.T) {
+// KIN-513: the owner's bypass runs without a strict sandbox too (the sandbox is an optional extra): the CLI starts on
+// the host, no sandbox is opened.
+func TestBypassOutsideTheSandboxRuns(t *testing.T) {
 	t.Parallel()
 	f := newWiringFixture(t, "monitor", true)
 	if err := f.x.Assign(t.Context(), cliAssign(true)); err != nil {
 		t.Fatal(err)
 	}
 	_, fails := f.waitEnd(t)
-	if len(fails) != 1 || !strings.Contains(fails[0].Reason, "permission bypass refused") {
-		t.Fatalf("failures %+v", fails)
+	for _, fl := range fails {
+		if strings.Contains(fl.Reason, "permission bypass refused") || fl.Code == protocol.FailureNetwork {
+			t.Fatalf("the bypass was refused: %+v", fails)
+		}
 	}
 	if opened, _ := f.boxes.state(); opened != 0 {
 		t.Fatalf("sandboxes opened %d", opened)
 	}
-	if _, err := os.Stat(f.ran); !os.IsNotExist(err) {
-		t.Fatalf("the CLI ran with the bypass outside the sandbox: %v", err)
+	if _, err := os.Stat(f.ran); err != nil {
+		t.Fatalf("the CLI did not run: %v", err)
 	}
 }
 
@@ -370,5 +387,15 @@ func TestStrictCLIAttemptNeedsADecisionAndAnAddress(t *testing.T) {
 				t.Fatalf("sandboxes %d, failures %+v", opened, fails)
 			}
 		})
+	}
+}
+
+// KIN-418: chat turns look for their task's session in the store and the CLIs' homes.
+func TestChatTurnsCanResumeSessions(t *testing.T) {
+	t.Parallel()
+	f := newWiringFixture(t, "off", false)
+	r, ok := f.x.Resumable.(*cliagent.Resume)
+	if !ok || r.Store == nil || r.Agents == nil || !strings.HasPrefix(r.Index, f.data) {
+		t.Fatalf("Resumable = %#v", f.x.Resumable)
 	}
 }

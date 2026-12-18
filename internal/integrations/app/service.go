@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -24,6 +25,7 @@ import (
 const (
 	KindYouTrackConfigured     = "integration.youtrack_configured"
 	KindYouTrackDisconnected   = "integration.youtrack_disconnected"
+	KindYouTrackTokenRejected  = "integration.youtrack_token_rejected" // the value was the saver's own password (KIN-388)
 	KindYouTrackCheckRequested = "integration.youtrack_check_requested"
 	KindYouTrackChecked        = "integration.youtrack_checked"
 	KindYouTrackProjectBound   = "integration.youtrack_project_bound"
@@ -102,6 +104,8 @@ type Trackers interface {
 	UsesYouTrack(ctx context.Context, projectID string) (bool, error)
 	// UseYouTrack makes YouTrack the project's tracker; domain.ErrActiveTasks while agent tasks are active.
 	UseYouTrack(ctx context.Context, actor auth.Principal, projectID string) error
+	// CheckUseYouTrack answers UseYouTrack's refusals without switching (KIN-452: they come before the step-up).
+	CheckUseYouTrack(ctx context.Context, actor auth.Principal, projectID string) error
 }
 
 // YouTrackProbe tests a YouTrack connection. It reports failures as a result with a stable code and a short
@@ -110,15 +114,32 @@ type YouTrackProbe interface {
 	Probe(ctx context.Context, baseURL string, token domain.Secret) domain.CheckResult
 }
 
+// PasswordMatcher answers whether a candidate equals the user's own password (KIN-388). It is implemented by the
+// identity context with its Argon2id hasher (the shared concurrency cap bounds the cost); an account without a
+// password never matches. The candidate is never logged or stored.
+type PasswordMatcher interface {
+	Matches(ctx context.Context, userID, candidate string) (bool, error)
+}
+
+// youTrackShaped reports a permanent YouTrack token ("perm:" in older servers, "perm-" in newer ones, the prefixes
+// internal/platform/redact also treats as tokens): such a value is never compared with the password, so ordinary
+// saves spend no attempts and no Argon2 work.
+func youTrackShaped(t string) bool {
+	l := strings.ToLower(t)
+	return strings.HasPrefix(l, "perm:") || strings.HasPrefix(l, "perm-")
+}
+
 // Service implements the integrations use cases.
 type Service struct {
-	Vault    *Vault
-	Store    Store
-	Projects Projects
-	Tx       TxRunner
-	Audit    AuditLog
-	Outbox   Outbox
-	Probe    YouTrackProbe
+	// Passwords rejects a token that equals the saver's own password (KIN-388); nil turns the check off.
+	Passwords PasswordMatcher
+	Vault     *Vault
+	Store     Store
+	Projects  Projects
+	Tx        TxRunner
+	Audit     AuditLog
+	Outbox    Outbox
+	Probe     YouTrackProbe
 	// YouTrackLister reads the projects the token can see (KIN-321).
 	YouTrackLister YouTrackProjectSource
 	Now            func() time.Time
@@ -192,6 +213,10 @@ func (s *Service) logger() *slog.Logger {
 	return s.Logger
 }
 
+// CheckOwner refuses everyone but the Owner, who alone changes integrations, their secrets and repositories. Handlers
+// call it before a step-up (KIN-441), so a member gets the plain refusal and never a confirmation prompt.
+func CheckOwner(p auth.Principal) error { return ownerOnly(p) }
+
 func ownerOnly(p auth.Principal) error {
 	if !p.Owner {
 		return domain.ErrForbidden
@@ -239,19 +264,86 @@ func (s *Service) YouTrack(ctx context.Context, actor auth.Principal) (*YouTrack
 
 // ConfigureYouTrack sets the base URL and, when token is non-empty, replaces the stored token (Owner only). The
 // first configuration needs a token. A changed URL or token resets the last connection test.
-func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
+// CheckConfigureYouTrack refuses a YouTrack configuration before a step-up (KIN-441): not the Owner, a bad URL or
+// token. Whether a token is required for the stored connection is checked by ConfigureYouTrack.
+func (s *Service) CheckConfigureYouTrack(actor auth.Principal, baseURL, token string) error {
+	_, _, err := parseYouTrack(actor, baseURL, token)
+	return err
+}
+
+func parseYouTrack(actor auth.Principal, baseURL, token string) (string, domain.Secret, error) {
 	if err := ownerOnly(actor); err != nil {
-		return YouTrackView{}, err
+		return "", domain.Secret{}, err
 	}
 	u, err := domain.NewBaseURL(baseURL)
 	if err != nil {
-		return YouTrackView{}, err
+		return "", domain.Secret{}, err
 	}
 	var tok domain.Secret
 	if token != "" {
 		if tok, err = domain.NewYouTrackToken(token); err != nil {
-			return YouTrackView{}, err
+			return "", domain.Secret{}, err
 		}
+	}
+	return u, tok, nil
+}
+
+// CheckDisconnectYouTrack refuses disconnecting YouTrack before a step-up (KIN-441): not the Owner, or nothing to
+// disconnect (domain.ErrNotConfigured).
+func (s *Service) CheckDisconnectYouTrack(ctx context.Context, actor auth.Principal) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Store.YouTrack(ctx)
+	return err
+}
+
+// checksPassword reports whether saving token is compared with the saver's password. The rate limit lives in the
+// PasswordMatcher the service is given (LimitedPasswordMatcher), so every caller of ConfigureYouTrack is limited.
+func (s *Service) checksPassword(token string) bool {
+	t := strings.TrimSpace(token)
+	return s.Passwords != nil && t != "" && !youTrackShaped(t)
+}
+
+// rejectOwnPassword refuses a token equal to the actor's password, before any write or request to YouTrack. The
+// value is compared as sent and trimmed; neither it nor the outcome of a non-match is logged or audited.
+func (s *Service) rejectOwnPassword(ctx context.Context, actor auth.Principal, token string) error {
+	if !s.checksPassword(token) {
+		return nil
+	}
+	candidates := []string{token}
+	if t := strings.TrimSpace(token); t != token {
+		candidates = append(candidates, t)
+	}
+	for _, c := range candidates {
+		ok, err := s.Passwords.Matches(ctx, actor.UserID, c)
+		if err != nil {
+			return fmt.Errorf("checking token against password: %w", err)
+		}
+		if !ok {
+			continue
+		}
+		if err := s.inTx(ctx, func(ctx context.Context) error {
+			return s.record(ctx, auditapp.UserActor(actor), KindYouTrackTokenRejected, "", youtrackSubject,
+				map[string]string{"reason": "matches_password"})
+		}); err != nil {
+			return err
+		}
+		return &domain.ValidationError{Field: "token", Code: "token_is_password"}
+	}
+	return nil
+}
+
+func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
+	if err := ownerOnly(actor); err != nil {
+		return YouTrackView{}, err
+	}
+	if err := s.rejectOwnPassword(ctx, actor, token); err != nil {
+		return YouTrackView{}, err
+	}
+	u, tok, err := parseYouTrack(actor, baseURL, token)
+	if err != nil {
+		return YouTrackView{}, err
 	}
 	var view *YouTrackView
 	err = s.inTx(ctx, func(ctx context.Context) error {
@@ -500,6 +592,69 @@ func (s *Service) ProjectIntegrations(ctx context.Context, actor auth.Principal,
 	return s.projectIntegrations(ctx, p)
 }
 
+// BindLoosening is what a BindYouTrackProject request would loosen (KIN-452): BindNew links the project to a
+// (different) YouTrack project, whose issues then start agents; BindOpensBoard only shows the board to the project's
+// members; BindNothing unlinks, keeps or narrows.
+type BindLoosening int
+
+const (
+	BindNothing BindLoosening = iota
+	BindNew
+	BindOpensBoard
+)
+
+// CheckBindYouTrackProject answers BindYouTrackProject's own refusals (not the Owner, unknown project, invalid short
+// name or access, a YouTrack project that is unknown or still being listed) without changing anything, and says what
+// the request would loosen, so the HTTP layer asks for the matching step-up only after them (KIN-452).
+func (s *Service) CheckBindYouTrackProject(ctx context.Context, actor auth.Principal, projectID, shortName, access string) (BindLoosening, error) {
+	acc, err := domain.NewBoardAccess(access)
+	if err != nil {
+		return BindNothing, err
+	}
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return BindNothing, err
+	}
+	if shortName == "" {
+		return BindNothing, nil
+	}
+	sn, err := domain.NewShortName(shortName)
+	if err != nil {
+		return BindNothing, err
+	}
+	old, err := s.Store.ProjectYouTrack(ctx, p.ID)
+	if err != nil {
+		return BindNothing, fmt.Errorf("loading youtrack binding: %w", err)
+	}
+	if old != sn {
+		switch link, err := s.youtrackLink(ctx, sn); {
+		case err != nil:
+			return BindNothing, err
+		case link == domain.LinkMissing:
+			return BindNothing, domain.ErrYouTrackProjectUnknown
+		case link == domain.LinkPending:
+			return BindNothing, domain.ErrYouTrackProjectsPending
+		}
+		if s.Trackers != nil {
+			if err := s.Trackers.CheckUseYouTrack(ctx, actor, p.ID); err != nil {
+				return BindNothing, err
+			}
+		}
+		return BindNew, nil
+	}
+	if access == "" || acc != domain.BoardForMembers {
+		return BindNothing, nil
+	}
+	cur, err := s.Store.BoardAccess(ctx, p.ID)
+	if err != nil {
+		return BindNothing, err
+	}
+	if cur == domain.BoardForMembers {
+		return BindNothing, nil
+	}
+	return BindOpensBoard, nil
+}
+
 // BindYouTrackProject links a project to a YouTrack project by short name; "" unbinds (Owner only). A YouTrack
 // project is bound to at most one project. A new link makes YouTrack the project's tracker (KIN-248), so it needs a
 // project without active agent tasks (domain.ErrActiveTasks). A name that a complete list of YouTrack's projects does not
@@ -601,11 +756,18 @@ func (s *Service) AddRepository(ctx context.Context, actor auth.Principal, proje
 
 // AddRepositories registers several repositories for a project, all or none (Owner only, KIN-323). A *domain.BatchError
 // names the one that stands in the way.
-func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) ([]domain.Repository, error) {
+// CheckAddRepositories refuses adding repositories before a step-up (KIN-441) for the reasons AddRepositories gives
+// before it touches the store: not the Owner, an unknown project, an empty or too long batch, an invalid repository.
+func (s *Service) CheckAddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) error {
 	p, err := s.project(ctx, actor, projectID)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	_, err = s.newRepositories(p.ID, in)
+	return err
+}
+
+func (s *Service) newRepositories(projectID string, in []RepositoryInput) ([]domain.Repository, error) {
 	if len(in) == 0 {
 		return nil, &domain.ValidationError{Field: "repositories", Code: "required"}
 	}
@@ -614,7 +776,7 @@ func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, pro
 	}
 	out := make([]domain.Repository, 0, len(in))
 	for _, x := range in {
-		r, err := domain.NewRepository(s.NewID(), p.ID, x.Owner, x.Name, x.IntegrationBranch, s.Now())
+		r, err := domain.NewRepository(s.NewID(), projectID, x.Owner, x.Name, x.IntegrationBranch, s.Now())
 		if err == nil {
 			err = r.SetRole(x.Role, s.Now())
 		}
@@ -622,6 +784,29 @@ func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, pro
 			return nil, &domain.BatchError{Repository: x.Owner + "/" + x.Name, Err: err}
 		}
 		out = append(out, r)
+	}
+	return out, nil
+}
+
+// CheckRepository refuses a change of repository id of project projectID before a step-up (KIN-441): not the
+// Owner, an unknown project or repository (domain.ErrNotFound).
+func (s *Service) CheckRepository(ctx context.Context, actor auth.Principal, projectID, id string) error {
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return err
+	}
+	_, err = s.Store.Repository(ctx, p.ID, id)
+	return err
+}
+
+func (s *Service) AddRepositories(ctx context.Context, actor auth.Principal, projectID string, in []RepositoryInput) ([]domain.Repository, error) {
+	p, err := s.project(ctx, actor, projectID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.newRepositories(p.ID, in)
+	if err != nil {
+		return nil, err
 	}
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		for i := range out {

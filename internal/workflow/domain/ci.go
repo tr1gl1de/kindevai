@@ -87,9 +87,10 @@ const (
 // waiting forever: a repository without CI is never merged automatically (KIN-105).
 const NoCIBlockAfter = 30 * time.Minute
 
-// NoCIMergeAfter is how long a head must have had no check run before the project's autonomy may merge it without CI
-// (KIN-291): CI that is only slow to start gets the time to appear.
-const NoCIMergeAfter = 10 * time.Minute
+// NoCIMergeAfter is how long a head must have had no check run and no commit status before a repository without CI
+// is merged like after a green CI (KIN-291, KIN-436: unless its project requires CI): CI that is only slow to start
+// gets the time to appear. A new head starts it again.
+const NoCIMergeAfter = 3 * time.Minute
 
 // RecordCI stores the CI result of head; a result of another head than the artifact's current one, or of an
 // artifact whose pull request is not open, is ignored. It reports whether the artifact changed.

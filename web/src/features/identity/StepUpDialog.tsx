@@ -14,6 +14,7 @@ import {
   startTelegramStepUp,
   type StepUpMethod,
 } from "./stepUp";
+import { useInMiniApp } from "../telegram/TelegramContext";
 import { getAssertion, webauthnSupported } from "./webauthn";
 
 interface Props {
@@ -23,6 +24,8 @@ interface Props {
   action: string;
   /** Methods from the 403 answer; fetched when omitted. */
   methods?: StepUpMethod[];
+  /** "sensitive": the grant covers related actions for 5 minutes (KIN-440), and the text says so. */
+  tier?: string;
   onGranted: () => void;
   onCancel: () => void;
   /** Poll interval of a Telegram confirmation (tests shorten it). */
@@ -35,10 +38,12 @@ type TelegramState =
 
 /**
  * Step-up confirmation for a dangerous action (KIN-137): a passkey (KIN-152, offered first where the browser has
- * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes). Escape and Cancel close it; the rest of the page is inert while
- * it is open; focus returns to the opener.
+ * WebAuthn), the password typed again, or a button in the linked Telegram chat (the dialog waits up to 2 minutes).
+ * Inside the Telegram Mini App (KIN-456) the passkey is never offered, whatever the server lists: Telegram comes first,
+ * then the password. Escape and Cancel close it; the rest of the page is inert while it is open; focus returns to the
+ * opener.
  */
-export function StepUpDialog({ scope, action, methods: given, onGranted, onCancel, pollMs = 2000 }: Props) {
+export function StepUpDialog({ scope, action, methods: given, tier, onGranted, onCancel, pollMs = 2000 }: Props) {
   const { t, i18n } = useTranslation();
   const id = useId();
   const [methods, setMethods] = useState<StepUpMethod[] | null>(given ?? null);
@@ -48,7 +53,10 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
   const [error, setError] = useState<string>();
   const [tg, setTg] = useState<TelegramState>({ phase: "idle" });
   const [passkeyWaiting, setPasskeyWaiting] = useState(false);
-  const [canPasskey] = useState(webauthnSupported);
+  const miniApp = useInMiniApp();
+  const [webauthn] = useState(webauthnSupported);
+  // KIN-456: the Telegram webviews have WebAuthn, but refuse every ceremony for our RP ID (spike KIN-444).
+  const canPasskey = webauthn && !miniApp;
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -71,6 +79,13 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     };
   }, []);
 
+  // The latest onGranted, read when the grant arrives: an owner that re-renders with a new callback (the shell's prompt,
+  // KIN-442) must not restart the Telegram poll each time.
+  const grantedRef = useRef(onGranted);
+  useEffect(() => {
+    grantedRef.current = onGranted;
+  });
+
   // Waiting for the Telegram answer: poll the challenge until it is decided or expires.
   const waitingId = tg.phase === "waiting" ? tg.id : null;
   useEffect(() => {
@@ -84,7 +99,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
           if (v.status === "granted") {
             ctl.abort(); // stop polling: the grant is single use, report it once
             setTg({ phase: "granted" });
-            onGranted();
+            grantedRef.current();
           } else if (v.status === "denied" || v.status === "expired") setTg({ phase: v.status });
         })
         .catch((e: unknown) => {
@@ -96,7 +111,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       clearInterval(timer);
       ctl.abort();
     };
-  }, [waitingId, pollMs, onGranted]);
+  }, [waitingId, pollMs]);
 
   async function submitPassword(e: FormEvent) {
     e.preventDefault();
@@ -109,7 +124,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     setPasswordError(undefined);
     try {
       await confirmWithPassword(scope, password);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (isApiError(err, "invalid_password")) setPasswordError(t("stepUp.passwordWrong"));
       else if (isApiError(err, "rate_limited")) setError(t("stepUp.rateLimited"));
@@ -129,7 +144,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       const credential = await getAssertion(begin.options);
       const done = await finishPasskeyStepUp(scope, begin.id, credential);
       if (done.status !== "granted") throw new Error(`passkey step-up answered ${done.status}`);
-      if (open.current) onGranted();
+      if (open.current) grantedRef.current();
     } catch (err) {
       if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "AbortError")) setError(t("stepUp.passkeyCancelled"));
       else if (isApiError(err, "passkey_invalid")) setError(t("stepUp.passkeyInvalid"));
@@ -159,13 +174,33 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
     }
   }
 
-  // A passkey needs WebAuthn in this browser too; without it (e.g. the Telegram WebView) the other ways remain.
+  // A passkey needs WebAuthn in this browser too, outside the Mini App; without it the other ways remain.
   const hasPasskey = canPasskey && (methods?.includes("passkey") ?? false);
   const hasPassword = methods?.includes("password") ?? false;
   const hasTelegram = methods?.includes("telegram") ?? false;
   const usable = hasPasskey || hasPassword || hasTelegram;
+  // In the Mini App the Telegram confirmation is the way that always works there, so it leads (Honey primary).
+  const telegramFirst = miniApp && hasTelegram;
+  // Only a passkey is set up, and the Mini App cannot use it: say where it works instead of "nothing is set up".
+  const passkeyElsewhere = miniApp && !usable && (methods?.includes("passkey") ?? false);
   const left = tg.phase === "waiting" ? Math.max(0, Math.ceil((tg.expiresAt - now) / 1000)) : 0;
   const leftText = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const telegramSection = hasTelegram && (
+    <section aria-label={t("stepUp.telegramSection")}>
+      {!telegramFirst && (hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
+      {tg.phase === "waiting" ? (
+        <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
+      ) : (
+        <>
+          {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
+          {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
+          <Button variant={telegramFirst ? "primary" : "secondary"} disabled={busy} onClick={() => void startTelegram()}>
+            {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
+          </Button>
+        </>
+      )}
+    </section>
+  );
 
   return (
     <Dialog
@@ -181,9 +216,10 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
         </Button>
       }
     >
-      <p id={id}>{t("stepUp.intro", { action })}</p>
+      <p id={id}>{t(tier === "sensitive" ? "stepUp.introSensitive" : "stepUp.intro", { action })}</p>
       {error && <p role="alert">{error}</p>}
-      {methods !== null && !usable && <p role="alert">{t("stepUp.noMethod")}</p>}
+      {methods !== null && !usable && <p role="alert">{t(passkeyElsewhere ? "stepUp.noMethodMiniApp" : "stepUp.noMethod")}</p>}
+      {telegramFirst && telegramSection}
       {hasPasskey && (
         <section aria-label={t("stepUp.passkeySection")}>
           <Button variant="primary" disabled={busy} onClick={() => void confirmWithPasskey()}>
@@ -195,7 +231,7 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
       {hasPassword && (
         <form onSubmit={submitPassword} noValidate>
           <AccountName />
-          {hasPasskey && <p>{t("stepUp.orPassword")}</p>}
+          {(hasPasskey || telegramFirst) && <p>{t("stepUp.orPassword")}</p>}
           <PasswordField
             id="step-up-password"
             name="password"
@@ -205,27 +241,12 @@ export function StepUpDialog({ scope, action, methods: given, onGranted, onCance
             error={passwordError}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <Button type="submit" variant={hasPasskey ? "secondary" : "primary"} disabled={busy}>
+          <Button type="submit" variant={hasPasskey || telegramFirst ? "secondary" : "primary"} disabled={busy}>
             {t("stepUp.confirmPassword")}
           </Button>
         </form>
       )}
-      {hasTelegram && (
-        <section aria-label={t("stepUp.telegramSection")}>
-          {(hasPassword || hasPasskey) && <p>{t("stepUp.or")}</p>}
-          {tg.phase === "waiting" ? (
-            <output className="step-up-waiting">{t("stepUp.telegramWaiting", { left: leftText })}</output>
-          ) : (
-            <>
-              {tg.phase === "denied" && <p role="alert">{t("stepUp.telegramDenied")}</p>}
-              {tg.phase === "expired" && <p role="alert">{t("stepUp.telegramExpired")}</p>}
-              <Button disabled={busy} onClick={() => void startTelegram()}>
-                {tg.phase === "idle" ? t("stepUp.confirmTelegram") : t("stepUp.retryTelegram")}
-              </Button>
-            </>
-          )}
-        </section>
-      )}
+      {!telegramFirst && telegramSection}
     </Dialog>
   );
 }

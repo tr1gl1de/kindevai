@@ -1,5 +1,6 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
+import { notice } from "./support/flow";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
 // (playwright.demo.config.ts): the deploy wizard (main path, the oversubscription confirmation, the Docker mode risks,
@@ -70,10 +71,11 @@ async function toRunnersStep(page: Page, repo = REPO) {
   await expect(page.getByRole("heading", { level: 2, name: "Runners" })).toBeFocused();
 }
 
+/** The runners step's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
 async function fillRunners(page: Page, count: string, cpu: string, memory: string) {
-  await page.getByLabel("Number of runners").fill(count);
-  await page.getByLabel("CPU per runner").fill(cpu);
-  await page.getByLabel("Memory per runner, GB").fill(memory);
+  await page.getByRole("slider", { name: "Number of runners", exact: true }).fill(count);
+  await page.getByRole("slider", { name: "CPU per runner", exact: true }).fill(cpu);
+  await page.getByRole("slider", { name: "Memory per runner", exact: true }).fill(memory);
 }
 
 /** Confirms the step-up with the password; wrongFirst tries a wrong one first (once in the file: it counts against
@@ -112,10 +114,11 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   await page.getByRole("radio", { name: REPO }).check();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await fillRunners(page, "0", "x", "0.1");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Enter a whole number from 1 to 16.")).toBeVisible();
-  await expect(page.getByLabel("Number of runners")).toBeFocused();
+  // A value outside the server's range is never taken: typed into the exact field, it moves to the nearest allowed one.
+  const exactCount = page.getByRole("spinbutton", { name: "Number of runners: exact value" });
+  await exactCount.fill("0");
+  await exactCount.press("Tab");
+  await expect(exactCount).toHaveValue("1");
   await fillRunners(page, "1", "0.5", "1");
   await page.getByRole("button", { name: "Continue" }).click();
 
@@ -165,7 +168,7 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   await toRunnersStep(page);
   await fillRunners(page, "1", "0.5", "1");
   await page.getByText("Advanced settings").click();
-  const modes = page.getByRole("group", { name: "Docker in jobs" });
+  const modes = page.getByRole("radiogroup", { name: "Docker in jobs" });
   await expect(modes.getByText(/^Own Docker in a privileged sidecar/)).toBeVisible();
   await expect(modes.getByText(/^No Docker in jobs/)).toBeVisible();
   await expect(modes.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
@@ -218,30 +221,32 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
 
   await form.getByRole("heading", { name: "Fine tuning" }).click();
 
-  // Conflicts are warned about as they are typed; errors block the save and say what to fix.
-  await recovery.getByLabel("CPU use below, %").fill("85");
+  // The thresholds are sliders (ui/Slider, KIN-409), found by their exact name; a value outside the server's range
+  // cannot be set, so conflicts are what is left to check.
+  const range = (where: Locator, name: string) => where.getByRole("slider", { name, exact: true });
+  // Conflicts are warned about as they are set; errors block the save and say what to fix.
+  await range(recovery, "CPU use below").fill("85");
   await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
-  await critical.getByLabel("Available memory below, %").fill("30");
-  await suspend.getByLabel("CPU use above, %").fill("101");
+  await range(critical, "Available memory below").fill("30");
   // An error in the closed part opens it and takes the focus.
   await form.getByRole("heading", { name: "Fine tuning" }).click();
   await expect(suspend).toBeHidden();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(suspend.getByLabel("CPU use above, %")).toBeFocused();
+  await expect(range(critical, "Available memory below")).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
   await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
-  await expect(page.getByText("Percentages go from 0 to 100.")).toBeVisible();
 
-  // A budget larger than the server protects nothing.
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("64");
-  await expect(page.getByText("The budget is larger than the machine: it protects nothing.")).toBeVisible();
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("12");
+  // The budget's scale ends at the machine (16 CPU).
+  const budgetCpu = range(form.getByRole("region", { name: "CI budget" }), "CPU");
+  await expect(budgetCpu).toHaveAttribute("max", "16");
+  await budgetCpu.fill("12");
 
-  await suspend.getByLabel("CPU use above, %").fill("90");
-  await critical.getByLabel("Available memory below, %").fill("5");
-  await recovery.getByLabel("CPU use below, %").fill("50");
+  await range(suspend, "CPU use above").fill("90");
+  await range(critical, "Available memory below").fill("5");
+  await range(recovery, "CPU use below").fill("50");
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. The machine applies it within seconds.")).toBeVisible();
+  await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
+  await expect(notice(page, "Saved. The machine applies it within seconds.")).toBeVisible();
   const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
   const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
   expect(view.policy.suspend.cpuAbovePercent).toBe(90);
@@ -274,7 +279,7 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();
   await form.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText("Saved. The machine applies it within seconds.").last()).toBeVisible();
+  await expect(notice(page, "Saved. The machine applies it within seconds.").last()).toBeVisible();
   await expect.poll(async () => ((await (await page.request.get(`/api/runners/${id}/schedule`)).json()) as { schedule: unknown }).schedule).toBeNull();
 });
 
@@ -307,7 +312,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const stop = page.getByRole("alertdialog", { name: "Stop 2 runners?" });
   for (const r of seeded) await expect(stop.getByText(r.name)).toBeVisible();
   await stop.getByRole("button", { name: "Stop selected", exact: true }).click();
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => seeded.some((s) => s.id === r.id) && r.manualOff).length).toBe(2);
   await expect(table.getByRole("row").filter({ hasText: seeded[0]!.name })).toContainText("Operation running: Stopping");
 
@@ -325,7 +330,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   const off = all.find((r) => r.id === "demoghbuild2aaaf")!;
   await pick([off]);
   await bulk("Start selected", "Start 1 runner?");
-  await expect(page.getByText("1 runner: request sent.")).toBeVisible();
+  await expect(notice(page, "1 runner: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).find((r) => r.id === off.id)?.manualOff).toBe(false);
 
   // Force-stop needs a step-up: two of the runners the deploy tests created.
@@ -334,7 +339,7 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(forced);
   await bulk("Force-stop selected", "Force-stop 2 runners?");
   await confirmStepUp(page);
-  await expect(page.getByText("2 runners: request sent.")).toBeVisible();
+  await expect(notice(page, "2 runners: request sent.")).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => forced.some((f) => f.id === r.id) && r.manualOff).length).toBe(2);
 
   // Remove the others: a step-up, then they are being removed.
@@ -342,6 +347,6 @@ test("bulk start and stop, then force-stop and remove with a step-up, from the r
   await pick(removed);
   await bulk("Remove selected", `Remove ${removed.length} runners?`);
   await confirmStepUp(page);
-  await expect(page.getByText(`${removed.length} runners: request sent.`)).toBeVisible();
+  await expect(notice(page, `${removed.length} runners: request sent.`)).toBeVisible();
   await expect.poll(async () => (await ghRunners(page)).filter((r) => removed.some((d) => d.id === r.id) && r.desired !== "removed").length).toBe(0);
 });

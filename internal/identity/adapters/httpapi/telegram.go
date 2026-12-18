@@ -89,7 +89,7 @@ type LinkPreviewView struct {
 }
 
 // Register mounts the routes. Login, link preview and link confirm are public (see publicAPI).
-func (h *TelegramHandler) Register(mux *http.ServeMux) {
+func (h *TelegramHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/telegram/login", h.login)
 	mux.HandleFunc("POST /api/telegram/link/preview", h.preview)
 	mux.HandleFunc("POST /api/telegram/link/confirm", h.confirm)
@@ -156,6 +156,8 @@ func writeTelegramError(w http.ResponseWriter, err error) bool {
 		e(http.StatusConflict, "telegram_already_linked", "a Telegram account is already linked")
 	case errors.Is(err, domain.ErrLastSignInMethod):
 		e(http.StatusConflict, "last_sign_in_method", "this is your only way to sign in: add another one first")
+	case errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo): // KIN-443
+		e(http.StatusConflict, "passkey_only_needs_two", "passkey-only sign-in needs at least two passkeys: add another passkey or keep the password")
 	case errors.Is(err, domain.ErrLinkInvalid):
 		e(http.StatusNotFound, "link_invalid", "invalid link request")
 	case errors.Is(err, domain.ErrLinkExpired):
@@ -333,11 +335,21 @@ func (h *TelegramHandler) unlink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.Service.Unlink(r.Context(), p); err != nil {
+	if err := h.Service.CheckUnlink(r.Context(), p); err != nil { // KIN-452: refusals before the step-up
 		h.fail(w, err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	if h.StepUp == nil {
+		writeStepUpUnavailable(w)
+		return
+	}
+	h.StepUp.RequireStepUp(func(*http.Request) string { return TelegramUnlinkScope }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := h.Service.Unlink(r.Context(), p); err != nil {
+			h.fail(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(w, r)
 }
 
 func settingsView(v app.TelegramSettingsView) TelegramSettingsView {
@@ -370,10 +382,26 @@ func (h *TelegramHandler) saveSettings(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &in) {
 		return
 	}
-	v, err := h.Service.SaveSettings(r.Context(), p, in.BotUsername, in.AppShortName, in.BotToken)
-	if err != nil {
+	save := func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SaveSettings(r.Context(), p, in.BotUsername, in.AppShortName, in.BotToken)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, settingsView(v))
+	}
+	if in.BotToken == "" { // the stored token is kept: nothing secret changes
+		save(w, r)
+		return
+	}
+	// KIN-441: a new bot token needs a fresh step-up; a refusal (not the Owner, invalid settings) comes first.
+	if err := h.Service.CheckSaveSettings(p, in.BotUsername, in.AppShortName, in.BotToken); err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, settingsView(v))
+	if h.StepUp == nil {
+		writeStepUpUnavailable(w)
+		return
+	}
+	h.StepUp.RequireStepUp(func(*http.Request) string { return TelegramBotScope }, http.HandlerFunc(save)).ServeHTTP(w, r)
 }

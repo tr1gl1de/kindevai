@@ -22,9 +22,6 @@ const (
 var (
 	// ErrInvalidAgentRequest: a malformed CLI run request.
 	ErrInvalidAgentRequest = errors.New("invalid agent request")
-	// ErrBypassWithoutSandbox: the permission bypass was asked for outside the verified strict-egress sandbox (owner
-	// decision 24.11.2026, KB KIN-A-21: the CLI is refused, never run on the host with the bypass).
-	ErrBypassWithoutSandbox = errors.New("permission bypass refused: the CLI does not run inside the verified strict-egress sandbox")
 )
 
 // MaxAgentTimeout bounds one CLI run.
@@ -40,9 +37,12 @@ type AgentRequest struct {
 	PromptFile string
 	// Resume is the native session id to continue; empty starts a new session.
 	Resume string
+	// Project and Task are the task the run belongs to (KIN-455): a CLI whose session directory is the attempt's own
+	// (Codex) gets a copy of the session it resumes only when an attempt of this task ran it. Never on the command line.
+	Project, Task string
 	// Model is the CLI's model name or alias; empty: the CLI's default.
 	Model string
-	// BypassPermissions asks for the CLI's permission bypass (only granted inside the strict-egress sandbox).
+	// BypassPermissions asks for the CLI's permission bypass (the owner's switch; implementers only, inside the sandbox when one is enabled).
 	BypassPermissions bool
 	// Timeout bounds the run (wall clock); the process group is stopped when it passes.
 	Timeout time.Duration
@@ -61,12 +61,46 @@ type AgentRequest struct {
 	// Outputs is the attempt's outbox (KIN-132; "" none): outside Workdir, writable for the CLI (Claude's added
 	// directory, Codex's writable root), named in $KINDEV_OUTPUTS and collected by agent-exec after the CLI.
 	Outputs string
+	// GitDir is the worktree's administrative directory in the runner's mirror (KIN-488; "" none: Workdir is no git
+	// worktree of the platform's). Claude runs outside the bypass get git pinned to it (GIT_DIR, GIT_WORK_TREE).
+	GitDir string
+	// GitRepositories are the project's "owner/name" repositories (KIN-495): the attempt's and the ones it reads. In
+	// safe mode a tool's git gets the operator's credentials only for them and the runner's allowlist.
+	GitRepositories []string
+	// Identity is the attempt's commit identity (KIN-438): the CLI's git commits are by it (GIT_AUTHOR_*,
+	// GIT_COMMITTER_*); zero: git's own.
+	Identity GitIdentity
 	// ShowThinking asks the CLI for a readable summary of its thinking (KIN-371). It changes neither the model nor its
 	// effort; the thinking goes to AgentFollow.OnThought only.
 	ShowThinking bool
+	// StreamAnswer asks the CLI to print its answer while it writes it (KIN-420, a chat turn whose answer is shown live);
+	// the pieces go to AgentFollow.OnThought only, the output keeps the complete text.
+	StreamAnswer bool
 	// Confined: the run happens in the strict egress sandbox, where the CLI sees only copies of its login files and
 	// the runner's token (KIN-86); without one it cannot log in, so the run is refused before it starts.
 	Confined bool
+	// Repo are the repository's sanitised agent settings, read from the base's head (KIN-423); Rules are what the CLI
+	// gets of them (KIN-424): the adapter sets Rules = EffectiveRules(Repo; the machine's settings in the CLI's HOME).
+	Repo  RepoRules
+	Rules AgentRules
+	// What the CLI loads besides its own user settings (KIN-437), set by the adapter: Ext are the operator's hooks and
+	// MCP servers the run may use (the runner's opt-in cut by the floor, AgentExtensions.For); MCPConfig is Claude's
+	// file of the operator's MCP servers ("" none) and CodexMCPServers the machine's Codex servers to switch off when
+	// Ext.MCP is off. MemoryDir is a copy of the repository's CLAUDE.md and .claude/rules for Claude (an added
+	// directory; "" none) and SkillsPlugin its skills and agents (KIN-449), sanitised, as a Claude plugin ("" none); Copied lists what was
+	// copied into them, or why a file was not (KIN-437 review: the worktree itself is never an added directory).
+	Ext             AgentExtensions
+	MCPConfig       string
+	CodexMCPServers []string
+	MemoryDir       string
+	SkillsPlugin    string
+	Copied          []RuleFile
+	// WorkdirResolved is Workdir with its symlinks resolved, set by the adapter: Codex is told that both name an
+	// untrusted project (KIN-426).
+	WorkdirResolved string
+	// CodexHome is the attempt's own CODEX_HOME (KIN-426; "" none), outside Workdir: the adapter builds it from the
+	// operator's (a config.toml that trusts no project, links to the login, sessions and the operator's rules).
+	CodexHome string
 }
 
 var (
@@ -96,6 +130,9 @@ func (r AgentRequest) Check() error {
 	if r.Timeout <= 0 || r.Timeout > MaxAgentTimeout {
 		return badRequest("timeout")
 	}
+	if r.Rules.Check() != nil {
+		return badRequest("rules")
+	}
 	for _, d := range r.AddDirs {
 		if !argPath(d, false) || Within(d, r.Workdir) || Within(r.Workdir, d) {
 			return badRequest("added directory")
@@ -117,6 +154,12 @@ func (r AgentRequest) Check() error {
 	if r.Outputs != "" && (!argPath(r.Outputs, true) || strings.ContainsAny(r.Outputs, `"\\`) ||
 		Within(r.Outputs, r.Workdir) || Within(r.Workdir, r.Outputs)) {
 		return badRequest("outputs")
+	}
+	if r.GitDir != "" && (!argPath(r.GitDir, false) || Within(r.GitDir, r.Workdir) || Within(r.Workdir, r.GitDir)) {
+		return badRequest("git directory")
+	}
+	if !validGitRepositories(r.GitRepositories) {
+		return badRequest("git repositories")
 	}
 	if len(r.Images) > MaxAttachments {
 		return badRequest("images")
@@ -164,35 +207,37 @@ const (
 	PermissionsReadOnly Permissions = "read-only"
 )
 
-// ChoosePermissions decides the run's permission mode: the bypass only when the run is confined by the verified
-// strict-egress sandbox (its preflight passed); asking for it elsewhere is refused, never downgraded silently.
-func ChoosePermissions(bypass, strictEgress bool) (Permissions, error) {
-	switch {
-	case !bypass:
-		return PermissionsSafe, nil
-	case strictEgress:
-		return PermissionsBypass, nil
+// ChoosePermissions decides the run's permission mode (KIN-513, KB KIN-A-21): the bypass whenever the owner asked
+// for it, with or without the strict-egress sandbox (the sandbox is an optional extra; a sandbox the owner did
+// enable is enforced elsewhere, fail-closed, whatever the permission mode). A reviewer's read-only mode is applied by the caller afterwards.
+func ChoosePermissions(bypass bool) Permissions {
+	if bypass {
+		return PermissionsBypass
 	}
-	return "", ErrBypassWithoutSandbox
+	return PermissionsSafe
 }
 
 // EventKind is the kind of a parsed CLI event.
 type EventKind string
 
 const (
-	EventSession  EventKind = "session"  // the native session started (id, model, CLI version)
-	EventText     EventKind = "text"     // assistant text
-	EventToolUse  EventKind = "tool_use" // the agent called a tool
-	EventUsage    EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
-	EventResult   EventKind = "result"   // the final result (text and the run's total usage)
-	EventFailure  EventKind = "failure"  // the CLI reported an error
-	EventRetrying EventKind = "retrying" // the CLI retries an API call
+	EventSession EventKind = "session"  // the native session started (id, model, CLI version)
+	EventText    EventKind = "text"     // assistant text
+	EventToolUse EventKind = "tool_use" // the agent called a tool
+	// EventToolResult is what a tool call gave back (KIN-497): ToolID names the call, Text is its output (bounded),
+	// Failed says the tool reported an error.
+	EventToolResult EventKind = "tool_result"
+	EventUsage      EventKind = "usage"    // token usage of a turn (cumulative ones come with EventResult)
+	EventResult     EventKind = "result"   // the final result (text and the run's total usage)
+	EventFailure    EventKind = "failure"  // the CLI reported an error
+	EventRetrying   EventKind = "retrying" // the CLI retries an API call
 )
 
 // Bounds of event fields: an event is a summary, the raw output is streamed separately.
 const (
 	MaxEventText    = 16 << 10
 	MaxToolInput    = 2 << 10
+	MaxToolOutput   = 2 << 10 // sent; parsers keep up to MaxEventText so that masking sees a secret whole before the cut
 	MaxErrorMessage = 1 << 10
 )
 
@@ -204,7 +249,9 @@ type AgentEvent struct {
 	Version string        `json:"version,omitempty"`
 	Text    string        `json:"text,omitempty"`
 	Tool    string        `json:"tool,omitempty"`
-	Input   string        `json:"input,omitempty"` // the tool input as JSON, truncated
+	Input   string        `json:"input,omitempty"`  // the tool input as JSON, truncated
+	ToolID  string        `json:"toolId,omitempty"` // tool_use, tool_result: the call's id as the CLI gave it
+	Failed  bool          `json:"failed,omitempty"` // tool_result: the tool reported an error
 	Usage   *Usage        `json:"usage,omitempty"`
 	Failure *AgentFailure `json:"failure,omitempty"`
 }
@@ -410,4 +457,23 @@ func (t *Transcript) Result(end End) AgentResult {
 		r.Failure = &AgentFailure{Code: FailureCLI, Message: "no result: the CLI ended without reporting one"}
 	}
 	return r
+}
+
+// GitIdentity is a git author/committer (KIN-438). The runner's workspace context validates it; the session only
+// carries it.
+type GitIdentity struct {
+	Name  string
+	Email string
+}
+
+// IsZero reports no identity.
+func (g GitIdentity) IsZero() bool { return g == GitIdentity{} }
+
+// Env is the identity as git's author and committer environment (none for the zero identity).
+func (g GitIdentity) Env() []string {
+	if g.IsZero() {
+		return nil
+	}
+	return []string{"GIT_AUTHOR_NAME=" + g.Name, "GIT_AUTHOR_EMAIL=" + g.Email, "GIT_COMMITTER_NAME=" + g.Name,
+		"GIT_COMMITTER_EMAIL=" + g.Email}
 }

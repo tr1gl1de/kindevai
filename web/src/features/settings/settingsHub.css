@@ -59,7 +59,7 @@
   }
   .settings-nav {
     position: sticky;
-    top: calc(var(--header) + var(--space-24));
+    top: var(--space-24); /* inside the page's own scroll (KIN-505), no header above it */
     align-self: start;
     margin: 0;
   }
@@ -107,5 +107,14 @@
 @media (pointer: coarse) {
   .settings-nav a {
     min-height: var(--tap);
+  }
+}
+/* KIN-469: in compact density the sections are rows (card-rows in cards.css), one under another, not a grid of tiles. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows {
+    grid-template-columns: 1fr;
+  }
+  :root:not([data-tg]) [data-density="compact"] .settings-list.card-rows > li:hover {
+    border-color: var(--border);
   }
 }

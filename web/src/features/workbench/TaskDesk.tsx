@@ -1,9 +1,10 @@
 import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useLocation, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { useTelegramLaunch } from "../telegram/TelegramContext";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { MergeTogether } from "../tasks/MergeTogether";
 import { taskCIHash } from "../tasks/PullRequestsSection";
@@ -19,6 +20,8 @@ import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedb
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
+import { Tabs } from "../../ui/Tabs";
+import { chatIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { RiskBadge } from "../approvals/badges";
@@ -33,6 +36,8 @@ import { WhatWasDone } from "../tasks/WhatWasDone";
 import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+// KIN-421: the task chat loads when its tab is first chosen.
+const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
 
 /**
  * A task in the workbench's centre (KIN-393, variant B's page; owner 15.12.2026: "I don't need to look at code"): first
@@ -73,6 +78,8 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const task = d.task;
   const projects = useProjects();
   const approvals = useTaskApprovals(task.id, d.canManage);
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   if ((d.canManage && approvals.isPending) || projects.isPending) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
@@ -81,6 +88,15 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // point at another request than the one on the screen.
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
+  // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
+  const tab = params.get("tab") === "chat" ? "chat" : "task";
+  const select = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (id === "chat") next.set("tab", "chat");
+    else next.delete("tab");
+    const search = next.toString();
+    void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
+  };
   // The first screen (KIN-399): what is needed from the person, then what was done; the facts, the other actions and the
   // rest below.
   return (
@@ -101,36 +117,65 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             <PullRequests prs={(d.pullRequests ?? []).filter((p) => p.current !== false)} />
           </>
         } />
-      <TaskAutonomy taskId={task.id} state={task.state} />
-      <TaskRequest d={d} />
-      <Folded title={t("workbench.deskPlan")}>
-        <Plan d={d} />
-      </Folded>
-      <Folded title={t("workbench.deskChecks")}>
-        <Checks d={d} />
-      </Folded>
-      <Folded title={t("tasks.details")}>
-        <dl className="details">
-          <dt>{t("tasks.project")}</dt>
-          <dd>
-            <Link to={tasksPath(task)}>{projectName}</Link>
-          </dd>
-          <dt>{t("tasks.createdAt")}</dt>
-          <dd><RelativeTime iso={task.createdAt} /></dd>
-          <dt>{t("tasks.updatedAt")}</dt>
-          <dd><RelativeTime iso={task.updatedAt} /></dd>
-          <dt>{t("tasks.agentTime")}</dt>
-          <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
-        </dl>
-        {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
-        <ChunkErrorBoundary>
-          <Suspense fallback={<Skeleton variant="card" />}>
-            <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
-          </Suspense>
-        </ChunkErrorBoundary>
-      </Folded>
-      {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
-      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+      <Tabs
+        label={t("workbench.deskTabs")}
+        selected={tab}
+        onSelect={select}
+        tabs={[
+          {
+            id: "task",
+            label: t("workbench.deskSummary"),
+            icon: tasksIcon,
+            content: (
+              <div className="stack">
+                <TaskAutonomy taskId={task.id} state={task.state} />
+                <TaskRequest d={d} />
+                <Folded title={t("workbench.deskPlan")}>
+                  <Plan d={d} />
+                </Folded>
+                <Folded title={t("workbench.deskChecks")}>
+                  <Checks d={d} />
+                </Folded>
+                <Folded title={t("tasks.details")}>
+                  <dl className="details">
+                    <dt>{t("tasks.project")}</dt>
+                    <dd>
+                      <Link to={tasksPath(task)}>{projectName}</Link>
+                    </dd>
+                    <dt>{t("tasks.createdAt")}</dt>
+                    <dd><RelativeTime iso={task.createdAt} /></dd>
+                    <dt>{t("tasks.updatedAt")}</dt>
+                    <dd><RelativeTime iso={task.updatedAt} /></dd>
+                    <dt>{t("tasks.agentTime")}</dt>
+                    <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
+                  </dl>
+                  {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                </Folded>
+                {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
+                <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
+                <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+              </div>
+            ),
+          },
+          {
+            id: "chat",
+            label: t("workbench.deskChat"),
+            icon: chatIcon,
+            content: (
+              <ChunkErrorBoundary>
+                <Suspense fallback={<Skeleton variant="card" />}>
+                  <TaskChat taskId={task.id} canManage={d.canManage} />
+                </Suspense>
+              </ChunkErrorBoundary>
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

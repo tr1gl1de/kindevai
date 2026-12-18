@@ -1,0 +1,33 @@
+/* KIN-406: chips (ui/Chip.tsx) for paths and tools: a square-ish frame tells them from the round badges and tags. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 100%;
+  padding: 0 var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  overflow-wrap: anywhere;
+}
+.chip-icon {
+  flex: none;
+}
+/* With .row: the button that opens the rest follows the last chip. */
+.chips {
+  row-gap: var(--space-4);
+}
+/* With .tags. */
+.chips-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+/* KIN-406: a tool no machine has; the icon and the words say it, the frame only underlines it. */
+.chip-missing {
+  border-style: dashed;
+  border-color: var(--warn-border);
+}

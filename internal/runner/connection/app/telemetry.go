@@ -42,6 +42,8 @@ type Reporter struct {
 
 	// tick starts a ticker (default time.NewTicker); tests inject one they drive by hand (KIN-200).
 	tick func(d time.Duration) (c <-chan time.Time, stop func())
+	// timer starts a one-shot timer (default time.NewTimer); tests inject one they fire by hand (KIN-453).
+	timer func(d time.Duration) (c <-chan time.Time, stop func())
 
 	mu      sync.Mutex
 	nextAt  time.Time // when the meter may run next; zero: at once
@@ -153,6 +155,15 @@ func sendProbe(ctx context.Context, s Sender, typ string, probe func() any) (del
 	}
 }
 
+// timerFor is the one-shot counterpart of ticker.
+func (r *Reporter) timerFor(d time.Duration) (<-chan time.Time, func()) {
+	if r.timer != nil {
+		return r.timer(d)
+	}
+	t := time.NewTimer(d)
+	return t.C, func() { t.Stop() }
+}
+
 // capabilities sends the capabilities once per link, and again on every Recheck signal (after the gap).
 func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
 	select { // a signal from while the link was down: the report below carries that outcome
@@ -164,7 +175,11 @@ func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
 		if err != nil || !sent || r.Recheck == nil {
 			return err
 		}
-		at := time.Now()
+		now := r.Now
+		if now == nil {
+			now = time.Now
+		}
+		at := now()
 		select {
 		case <-ctx.Done():
 			return nil
@@ -174,12 +189,13 @@ func (r *Reporter) capabilities(ctx context.Context, s Sender) error {
 		if gap <= 0 {
 			gap = DefaultRecheckGap
 		}
-		t := time.NewTimer(time.Until(at.Add(gap)))
+		c, stop := r.timerFor(at.Add(gap).Sub(now())) // the rest of the gap
 		select {
 		case <-ctx.Done():
-			t.Stop()
+			stop()
 			return nil
-		case <-t.C:
+		case <-c:
+			stop()
 		}
 	}
 }

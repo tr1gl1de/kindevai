@@ -85,6 +85,9 @@ type QueueRunner struct {
 	Availability RunnerAvailability
 	ProjectIDs   []string // the projects it is granted
 	MaxParallel  int      // its effective parallel-step limit; 0 = none
+	Tools        []string // the tools it reported (KIN-405; nil: none yet)
+	OS           string   // its reported GOOS ("": not reported), so an install hint fits its system
+	WSL          bool
 }
 
 // RunnerDirectory is the runners context's API as the queues need it: every runner with its availability.
@@ -111,6 +114,7 @@ const (
 	WaitNetwork              QueueWait = "network"                // a network retry is due later
 	WaitForApproval          QueueWait = "approval"               // the Owner's approval (plan, scope or merge)
 	WaitForCI                QueueWait = "ci"                     // CI of the task's pull request
+	WaitForDecision          QueueWait = "decision"               // the owner's answer to the agent's question (KIN-480)
 	WaitPlanningContext      QueueWait = "planning_context"       // the planner's issue context is being fetched
 	WaitPaused               QueueWait = "paused"                 // maintenance mode: nothing starts
 )
@@ -513,7 +517,7 @@ func (r *replay) execution(ctx context.Context, x QueuedExecution, kind string) 
 	e, t, rev := x.Execution, x.Task, x.Revision
 	caps := map[string]domain.PlanStep{}
 	for _, ps := range rev.Plan().Steps {
-		caps[ps.Key] = ps
+		caps[ps.Key] = placeable(ps)
 	}
 	mock := rev.CreatedBy() == MockPlanner
 	routed := r.s.Agents != nil && !mock
@@ -674,6 +678,8 @@ func (r *replay) classify(reason domain.Reason, projectID, pinned string) (Queue
 		return WaitForApproval, d
 	case domain.WaitCI:
 		return WaitForCI, d
+	case domain.WaitDecision:
+		return WaitForDecision, d
 	case domain.WaitRunner:
 	default:
 		return WaitNone, d

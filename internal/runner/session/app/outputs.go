@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -25,6 +26,11 @@ type Outputs interface {
 	// Return uploads the files collected in dir after the res.Handled already handled, calling save after each; it
 	// returns early (not Done) only when ctx ends.
 	Return(ctx context.Context, dir, token string, res domain.OutputsResult, save func(domain.OutputsResult)) domain.OutputsResult
+	// TrackerActions reads the tracker actions file collected into dir (KIN-478): nil and "" when there is none, nil and
+	// why when it could not be read safely.
+	TrackerActions(dir string) ([]byte, string)
+	// DecisionRequest reads the decision request collected into dir (KIN-480), like TrackerActions.
+	DecisionRequest(dir string) ([]byte, string)
 }
 
 // DefaultReturnTimeout bounds returning an attempt's files (its end is reported after them).
@@ -115,12 +121,68 @@ func (x *Executor) returnOutputs(r *run) bool {
 		save(res)
 	}
 	r.outputs = &res
+	if res.Lost == "" { // KIN-478: only from an outbox that was collected and returned
+		x.readTrackerActions(r, dir)
+		x.readDecisionRequest(r, dir)
+	}
 	if line := outputsLine(res); line != "" {
 		if _, err := io.WriteString(x.guard(r.stream.Output("stderr")), r.mask(line)+"\n"); err != nil {
 			x.logger().Warn("sending the outputs summary", "step", k.step, "err", err)
 		}
 	}
 	return true
+}
+
+// readTrackerActions reads the agent's tracker actions file (KIN-478) from the collected directory dir and keeps it on
+// the run when it passes the Control Plane's report-level bounds, masked like the attempt's output; any other file is
+// ignored with a warning in the attempt's output. The file never chooses the attempt's scope: the Control Plane checks
+// every action against the step as it knows it.
+func (x *Executor) readTrackerActions(r *run, dir string) {
+	raw, why := x.Outputs.TrackerActions(dir)
+	if raw == nil && why == "" {
+		return
+	}
+	var out json.RawMessage
+	if why == "" {
+		if out, why = domain.CheckTrackerActions(raw); why == "" {
+			out, why = domain.MaskTrackerActions(out, r.mask)
+		}
+	}
+	if why == "" {
+		r.trackerActions = out
+		return
+	}
+	k := r.key()
+	x.logger().Warn("the agent's tracker actions file is ignored", "step", k.step, "fence", k.fence, "reason", why)
+	if _, err := io.WriteString(x.guard(r.stream.Output("stderr")), "[tracker actions] ignored: "+why+"\n"); err != nil {
+		x.logger().Warn("sending the tracker actions warning", "step", k.step, "err", err)
+	}
+}
+
+// readDecisionRequest reads the agent's decision request (KIN-480) from the collected directory dir and keeps it on the
+// run when it passes the Control Plane's report-level bounds, masked string by string like the attempt's output; any
+// other file is ignored with a warning in the attempt's output. The request never chooses what is paused: the Control
+// Plane pauses the step it knows and checks the question and options itself.
+func (x *Executor) readDecisionRequest(r *run, dir string) {
+	raw, why := x.Outputs.DecisionRequest(dir)
+	if raw == nil && why == "" {
+		return
+	}
+	var out json.RawMessage
+	if why == "" {
+		if out, why = domain.CheckDecisionRequest(raw); why == "" {
+			out, why = domain.MaskDecisionRequest(out, r.mask)
+		}
+	}
+	if why == "" {
+		r.decision = out
+		return
+	}
+	k := r.key()
+	x.logger().Warn("the agent's decision request is ignored", "step", k.step, "fence", k.fence, "reason", why)
+	if _, err := io.WriteString(x.guard(r.stream.Output("stderr")), "[decision request] ignored: "+why+"\n"); err != nil {
+		x.logger().Warn("sending the decision request warning", "step", k.step, "err", err)
+	}
 }
 
 // outputsLine summarises the result in the attempt's output.

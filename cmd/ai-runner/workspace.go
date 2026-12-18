@@ -145,9 +145,20 @@ func (w sessionWorkspaces) ForgetReads(project, repository string) {
 func (w sessionWorkspaces) Prepare(ctx context.Context, r sessionapp.WorkspaceRequest) (string, protocol.WorkspacePrepared, error) {
 	p, err := w.m.Prepare(ctx, workspaceapp.Request{Step: r.Step, Fence: r.Fence, Task: r.Task, Repository: r.Repository,
 		Base: r.Base, Token: workspaceapp.NewToken(r.Token.Reveal()), Progress: r.Progress, ReadOnly: r.ReadOnly,
-		BranchHead: r.BranchHead, Merge: r.Merge})
+		BranchHead: r.BranchHead, Merge: r.Merge, CommitMessage: r.CommitMessage,
+		Identity: workspacedomain.Identity{Name: r.Identity.Name, Email: r.Identity.Email}})
 	if err != nil {
 		return "", protocol.WorkspacePrepared{}, err
+	}
+	rules := repoRules(p.Settings)
+	if w.logger != nil {
+		logRepoRules(w.logger, r.Step, r.Fence, rules)
+	}
+	if r.Settings != nil { // KIN-424: applied to the CLI over the platform floor and the machine's settings
+		r.Settings(rules)
+	}
+	if r.GitDir != nil { // KIN-488: Claude's git is pinned to the worktree's administrative directory
+		r.GitDir(p.Admin)
 	}
 	var merge *protocol.MergeReport
 	if p.Merge != nil {

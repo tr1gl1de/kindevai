@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NodeBudget } from "../../api/types";
-import { deployIssues, initialDeploy, parseCores, parseGB, parseLabels, planFit, toDeployRequest } from "./deploy";
+import { deployIssues, initialDeploy, parseCores, parseGiB, parseLabels, planFit, toDeployRequest } from "./deploy";
 
 const budget = (over: Partial<NodeBudget> = {}): NodeBudget => ({
   source: "budget",
@@ -12,16 +12,16 @@ const budget = (over: Partial<NodeBudget> = {}): NodeBudget => ({
 });
 
 describe("deploy form", () => {
-  it("reads fractional CPU in either decimal separator and memory in GB", () => {
+  it("reads fractional CPU in either decimal separator and memory in GiB", () => {
     expect(parseCores("1.5")).toBe(1500);
     expect(parseCores("0,25")).toBe(250);
     expect(parseCores("0")).toBeNull();
     expect(parseCores("abc")).toBeNull();
     expect(parseCores("2000")).toBeNull(); // over 1024 CPUs
-    expect(parseGB("4")).toBe(4e9);
-    expect(parseGB("0,5")).toBeNull(); // below the 512 MiB minimum
-    expect(parseGB("0.6")).toBe(6e8);
-    expect(parseGB("2000000")).toBeNull(); // over 1 PiB, the server's maximum
+    expect(parseGiB("4")).toBe(4 * 2 ** 30);
+    expect(parseGiB("0,25")).toBeNull(); // below the 512 MiB minimum
+    expect(parseGiB("0.5")).toBe(512 * 2 ** 20);
+    expect(parseGiB("2000000")).toBeNull(); // over 1 PiB, the server's maximum
   });
 
   it("splits labels on commas and spaces and refuses bad, duplicate or too many labels", () => {
@@ -39,7 +39,7 @@ describe("deploy form", () => {
     expect(deployIssues(ready)).toEqual({});
     expect(toDeployRequest(ready)).toEqual({
       nodeIds: ["n1"], count: 1, repositoryId: 7, labels: ["self-hosted", "kindevai"], dockerMode: "dind", trustedHostSocket: false,
-      cpuMillis: 2000, memoryBytes: 4e9, swapBytes: 0, priority: 50, drainTimeoutSec: 3600,
+      cpuMillis: 2000, memoryBytes: 4 * 2 ** 30, swapBytes: 0, priority: 50, drainTimeoutSec: 3600,
       confirmOversubscription: false, confirmCriticalApps: false,
     });
     expect(deployIssues({ ...ready, count: "17" })).toEqual({ count: "range" });

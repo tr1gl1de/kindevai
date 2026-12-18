@@ -12,7 +12,7 @@
   background: none;
   border: 0;
   padding: 0;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
@@ -26,9 +26,10 @@
 .linked-row {
   position: relative;
 }
+/* KIN-485: a veil of the text colour, which shows on a card as well as on the page. */
 .linked-row:hover,
 .linked-row:focus-within {
-  background: var(--surface);
+  background-color: var(--state-hover);
 }
 .row-link {
   font-weight: 600;
@@ -129,6 +130,7 @@ tr:has(+ .details-row-line) > td {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  box-shadow: var(--shadow-well);
   padding: var(--space-12);
   overflow-wrap: anywhere;
 }
@@ -152,7 +154,7 @@ tr:has(+ .details-row-line) > td {
   flex: 0 1 auto;
   width: auto;
   min-width: 0;
-  min-height: var(--tap);
+  min-height: var(--control-h);
 }
 .data-list {
   --list-line: 28px; /* a badge's height */
@@ -166,7 +168,7 @@ tr:has(+ .details-row-line) > td {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4) var(--space-12);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: var(--space-12) 0;
   border-bottom: 1px solid var(--border);
 }
@@ -247,8 +249,11 @@ tr:has(+ .details-row-line) > td {
 .data-list-fact > div {
   display: inline;
 }
-.data-list-fact + .data-list-fact::before {
-  content: "\a0·\a0" / "";
+/* KIN-485: facts part at a hairline, not at a middle dot. It is the fact's own edge, so it wraps with it. */
+.data-list-fact + .data-list-fact {
+  margin-inline-start: var(--space-8);
+  padding-inline-start: var(--space-8);
+  border-inline-start: 1px solid var(--border);
 }
 .data-list-below {
   position: relative;

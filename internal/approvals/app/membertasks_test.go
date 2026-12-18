@@ -31,7 +31,7 @@ func memberEnv(t *testing.T, a domain.Autonomy, permit bool) (autoEnv, starters)
 // Owner gave the permit; then it behaves like everybody's.
 func TestAMembersTaskAsksTheOwnerUnlessPermitted(t *testing.T) {
 	t.Parallel()
-	all := domain.Autonomy{Start: true, Merge: true, MergeWithoutCI: true, ReleasePR: true}
+	all := domain.Autonomy{Start: true, Merge: true, ReleasePR: true}
 	both := []domain.Scope{domain.ScopeExecute, domain.ScopeIntegrateDev}
 	for _, c := range []struct {
 		name   string
@@ -47,9 +47,10 @@ func TestAMembersTaskAsksTheOwnerUnlessPermitted(t *testing.T) {
 		{"ask L3", domain.Autonomy{}, false, domain.RiskL3, StartNeedsApproval, "", both},
 		{"full L1", all, false, domain.RiskL1, StartNeedsApproval, "", both},
 		{"full L3", all, false, domain.RiskL3, StartNeedsApproval, "", both},
-		{"permit, ask L1", domain.Autonomy{}, true, domain.RiskL1, StartAllowed, MergeByAutonomy, nil},
-		{"permit, ask L2", domain.Autonomy{}, true, domain.RiskL2, StartNeedsApproval, "", both},
-		{"permit, full L3", all, true, domain.RiskL3, StartAllowed, MergeByAutonomy, nil},
+		{"permit, ask L1", domain.Autonomy{}, true, domain.RiskL1, StartAllowed, "", []domain.Scope{domain.ScopeIntegrateDev}},
+		{"permit, dev L1", dev, true, domain.RiskL1, StartAllowed, MergeByAutonomy, nil},
+		{"permit, ask L2", domain.Autonomy{}, true, domain.RiskL2, StartAllowed, "", []domain.Scope{domain.ScopeIntegrateDev}},
+		{"permit, full L3", all, true, domain.RiskL3, StartAllowed, "", []domain.Scope{domain.ScopeIntegrateDev}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -70,8 +71,9 @@ func TestAMembersTaskAsksTheOwnerUnlessPermitted(t *testing.T) {
 			}
 			_, ci, _ := e.svc.MayMergeWithoutCI(t.Context(), "t1", "api")
 			_, pr, _ := e.svc.MayOpenReleasePR(t.Context(), "t1", "api")
-			if want := c.permit && c.set == all; ci != want || pr != want {
-				t.Errorf("without CI %v, PR into main %v, want %v", ci, pr, want)
+			// KIN-436: without CI by default, unless the task asks the Owner (a member's task without the permit).
+			if want := c.permit && c.set == all; ci != c.permit || pr != want {
+				t.Errorf("without CI %v, PR into main %v, want %v / %v", ci, pr, c.permit, want)
 			}
 			if done, _ := e.svc.AutoActions(t.Context(), "t1"); (len(done) > 0) != (c.start == StartAllowed) {
 				t.Errorf("an unasked start must be recorded: %v", done)

@@ -169,7 +169,7 @@ func schedulable(cs []runnersapp.Candidate, isStrict func(runnerID string) bool)
 		}
 		out = append(out, workflowapp.Candidate{ID: c.ID, Tools: c.Tools, DiskHeavyAllowed: c.DiskHeavyAllowed,
 			Disk: diskLevel(c.Disk), MaxParallel: c.MaxParallelSteps, ReadsOthers: c.ReadsOthers,
-			Merges: c.Merges})
+			Merges: c.Merges, Chats: c.Chats})
 	}
 	return out
 }
@@ -205,7 +205,32 @@ type runnerDispatcher struct{ ch *runnersapp.Channel }
 func mockScenario(stepKey string) string { return workflowapp.MockScenarioOf(stepKey) }
 
 func (d runnerDispatcher) Assign(ctx context.Context, runnerID string, a workflowapp.Assignment) error {
-	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, assignBody(a))
+	body := assignBody(a)
+	if err := d.sendable(ctx, runnerID, body); err != nil {
+		return err
+	}
+	return d.ch.Send(ctx, runnerID, protocol.AssignCommandID(a.StepID, a.Fence), protocol.CommandAssign, body)
+}
+
+// sendable refuses a chat turn (role chat, a token budget) for a runner that did not advertise execution.assign.chat
+// (KIN-419): an older runner would run it as an ordinary attempt that may write, without the cap. The scheduler only
+// routes chat turns to such runners; this is the last check, and it fails closed when the advertised commands are
+// unknown.
+func (d runnerDispatcher) sendable(ctx context.Context, runnerID string, body protocol.Assign) error {
+	if body.Role != protocol.RoleChat && body.MaxTokens == 0 {
+		return nil
+	}
+	var kinds []string
+	if d.ch.Agents != nil {
+		var err error
+		if kinds, err = d.ch.Agents.AdvertisedCommands(ctx, runnerID); err != nil {
+			return err
+		}
+	}
+	if d.ch.Agents == nil || !body.Sendable(kinds) {
+		return &protocol.UnsupportedCommandError{RunnerID: runnerID, Kind: protocol.CapabilityChat}
+	}
+	return nil
 }
 
 // assignBody is the execution.assign of an assignment: the AI CLI, model and role routing chose (KIN-33), or the
@@ -220,7 +245,10 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 		Prompt: a.Prompt, Resume: a.Resume, // the CLI run's prompt/context package (KIN-79) and session (KIN-34)
 		TestCommand: a.TestCommand, DiffBase: a.DiffBase, DiffHead: a.DiffHead, // the review loop (KIN-35)
 		BranchHead: a.BranchHead,                                        // a CI fix round continues the published branch (KIN-106)
-		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second)} // a conflict resolution merges dev first (KIN-389)
+		Merge:      a.Merge, TimeoutSec: int64(a.Timeout / time.Second), // a conflict resolution merges dev first (KIN-389)
+		MaxTokens: a.MaxTokens, CommitMessage: a.CommitMessage, // a chat turn's token cap (KIN-419); KIN-438
+		// KIN-479: the Owner's switch, for an implementer only (the runner refuses it outside the strict sandbox)
+		BypassPermissions: a.BypassPermissions && a.Role == workflowdomain.StepRoleImplementer}
 	for _, f := range a.Attachments { // the chat message's files (KIN-124); tokens are added right before sending
 		body.Attachments = append(body.Attachments, protocol.AttachmentRef{ID: f.ID, Name: f.Name, Size: f.Size,
 			SHA256: f.SHA256, Kind: string(f.Kind)})
@@ -236,6 +264,7 @@ func assignBody(a workflowapp.Assignment) protocol.Assign {
 	if a.Agent == "" || a.Agent == workflowapp.AgentMock {
 		body.Adapter, body.Model, body.Prompt, body.Resume, body.Scenario = protocol.AdapterMock, "", "", "", mockScenario(a.StepKey)
 		body.TestCommand, body.DiffBase, body.DiffHead, body.BranchHead, body.Merge = "", "", "", "", false
+		body.BypassPermissions = false          // the mock agent has no permissions to bypass
 		body.Attachments, body.Reads = nil, nil // only a CLI reads attachments (KIN-124) and other repositories (KIN-329)
 	}
 	return body
@@ -258,9 +287,34 @@ func (r workflowReconciler) Reconciled(ctx context.Context, runnerID string, res
 	return r.wf.ReconcileRunner(ctx, runnerID, reports)
 }
 
-// wireAttemptLog gives the task API (KIN-25) the attempts' recorded runner events.
+// wireAttemptLog gives the task API (KIN-25) the attempts' recorded runner events, and the chats their tool calls
+// (KIN-497: the same records, read in bounds).
 func wireAttemptLog(wf *workflowapp.Service, inst *bootstrap.Installation) {
-	wf.Log = workflowAttemptLog{log: runnersapp.AttemptLog{Repo: runnersdb.New(inst.DB)}}
+	l := workflowAttemptLog{log: runnersapp.AttemptLog{Repo: runnersdb.New(inst.DB)}}
+	wf.Log, wf.Tools, wf.ToolCache = l, l, &workflowapp.ToolCache{}
+}
+
+// AttemptTools decodes the attempt's newest tool calls and results (KIN-497); an unreadable body is left out. The
+// runner's text stays untrusted: the workflow bounds and cleans it.
+func (l workflowAttemptLog) AttemptTools(ctx context.Context, stepID string, fence int64, limit int) ([]workflowdomain.ToolEvent, error) {
+	evs, err := l.log.Tools(ctx, stepID, fence, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]workflowdomain.ToolEvent, 0, len(evs))
+	for _, e := range evs {
+		var a protocol.AgentEvent
+		if e.Body == nil || json.Unmarshal(e.Body, &a) != nil {
+			continue
+		}
+		switch a.Kind {
+		case "tool_use":
+			out = append(out, workflowdomain.ToolEvent{ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
+		case "tool_result":
+			out = append(out, workflowdomain.ToolEvent{Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
+		}
+	}
+	return out, nil
 }
 
 var preparingPhases = []string{protocol.PreparingQueued, protocol.PreparingFetching, protocol.PreparingCheckout}
@@ -274,6 +328,19 @@ func (l workflowAttemptLog) AttemptEvents(ctx context.Context, stepID string, fe
 	if err != nil {
 		return nil, err
 	}
+	return attemptEvents(evs), nil
+}
+
+// AttemptTail is the attempt's newest events, translated like AttemptEvents (KIN-419: the task chat's log tail).
+func (l workflowAttemptLog) AttemptTail(ctx context.Context, stepID string, fence int64, limit int) ([]workflowapp.AttemptEvent, error) {
+	evs, err := l.log.Tail(ctx, stepID, fence, limit)
+	if err != nil {
+		return nil, err
+	}
+	return attemptEvents(evs), nil
+}
+
+func attemptEvents(evs []runnersdomain.AttemptEvent) []workflowapp.AttemptEvent {
 	out := make([]workflowapp.AttemptEvent, 0, len(evs))
 	for _, e := range evs {
 		v := workflowapp.AttemptEvent{Seq: e.AttemptSeq, Kind: e.Kind, At: e.RunnerAt}
@@ -311,7 +378,7 @@ func (l workflowAttemptLog) AttemptEvents(ctx context.Context, stepID string, fe
 		}
 		out = append(out, v)
 	}
-	return out, nil
+	return out
 }
 
 // AttemptWorkspace decodes the attempt's latest workspace reports (KIN-70) — the same recorded events the scope check

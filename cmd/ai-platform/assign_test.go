@@ -14,10 +14,10 @@ import (
 func TestAssignBodyCarriesTheCLIRun(t *testing.T) {
 	t.Parallel()
 	a := workflowapp.Assignment{StepID: "s1", StepKey: "api", Fence: 2, Agent: "claude", Model: "sonnet", Role: "implementer",
-		Prompt: "# Task", BranchHead: "abc123"}
+		Prompt: "# Task", BranchHead: "abc123", CommitMessage: "KIN-7: Build the form"}
 	got := assignBody(a)
 	if got.Adapter != protocol.AdapterClaude || got.Scenario != "" || got.Model != "sonnet" || got.Role != "implementer" ||
-		got.Prompt != "# Task" || got.BranchHead != "abc123" { // KIN-106: a CI fix round continues the published branch
+		got.Prompt != "# Task" || got.BranchHead != "abc123" || got.CommitMessage != "KIN-7: Build the form" { // KIN-438 // KIN-106: a CI fix round continues the published branch
 		t.Fatalf("assign %+v", got)
 	}
 	for _, agent := range []string{"", "mock"} {
@@ -59,5 +59,23 @@ func TestCLICooldownsIgnoreTheMockAgent(t *testing.T) {
 	}
 	if err := (cliCooldowns{}).CLIWorked(t.Context(), "r1", "mock"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// KIN-479: the Owner's permission bypass reaches the runner only for an implementer's AI CLI; the mock agent and a
+// read-only role (reviewer, chat) never carry it, whatever the assignment says.
+func TestAssignBodyCarriesTheBypassOnlyForAnImplementersCLI(t *testing.T) {
+	t.Parallel()
+	a := workflowapp.Assignment{StepID: "s1", StepKey: "api", Fence: 1, Agent: "claude", Role: "implementer", Prompt: "# Task",
+		BypassPermissions: true}
+	if got := assignBody(a); !got.BypassPermissions {
+		t.Fatalf("implementer %+v", got)
+	}
+	for _, c := range []struct{ agent, role string }{{"mock", "implementer"}, {"", "implementer"}, {"claude", "reviewer"},
+		{"claude", protocol.RoleChat}, {"claude", "planner"}, {"publish", "publisher"}} {
+		a.Agent, a.Role = c.agent, c.role
+		if got := assignBody(a); got.BypassPermissions {
+			t.Errorf("%s/%s carries the bypass", c.agent, c.role)
+		}
 	}
 }

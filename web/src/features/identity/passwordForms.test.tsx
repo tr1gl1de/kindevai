@@ -55,7 +55,7 @@ describe("forms with the account's password", () => {
     server.use(http.get("/api/setup/status", () => json({ setupRequired: true })));
     await renderApp("/");
     const password = await screen.findByLabelText("Password");
-    expect(seen(password)).toEqual(["username: username", "new-password: new-password", "new-password-repeat: new-password"]);
+    expect(seen(password)).toEqual(["username: username", "new-password: new-password"]);
     choosing(password);
     expect(screen.getByLabelText("Setup token")).toHaveAttribute("type", "text");
   });
@@ -64,7 +64,7 @@ describe("forms with the account's password", () => {
     server.use(http.post("/api/invitations/preview", () => json({ projectName: "Acme", role: "member", expiresAt: "2026-12-20T10:00:00Z" })));
     await renderApp("/invite#token=tok");
     const password = await screen.findByLabelText("Password");
-    expect(seen(password)).toEqual(["username: username", "new-password: new-password", "new-password-repeat: new-password"]);
+    expect(seen(password)).toEqual(["username: username", "new-password: new-password"]);
     choosing(password);
   });
 
@@ -72,7 +72,7 @@ describe("forms with the account's password", () => {
     server.use(http.post("/api/auth/recover/preview", () => json({ login: "boss", expiresAt: "2026-12-20T10:00:00Z", passkeys: [], telegram: null })));
     await renderApp("/recover#token=tok");
     const password = await screen.findByLabelText("New password");
-    expect(seen(password)).toEqual(["username: username = boss", "new-password: new-password", "new-password-repeat: new-password"]);
+    expect(seen(password)).toEqual(["username: username = boss", "new-password: new-password"]);
     choosing(password);
   });
 
@@ -84,12 +84,59 @@ describe("forms with the account's password", () => {
       "username: username = owner",
       "current-password: current-password",
       "new-password: new-password",
-      "new-password-repeat: new-password",
     ]);
     choosing(password);
     const name = password.closest("form")!.querySelector('[name="username"]')!;
     expect(name).toHaveAttribute("readonly");
     expect(name).not.toBeVisible(); // neither seen nor read aloud
     await expectAccessible(container);
+  });
+});
+
+describe("show password toggle (KIN-357)", () => {
+  it("reveals and hides the password with a keyboard-operable pressed button, and sends one value", async () => {
+    server.use(http.get("/api/auth/me", () => apiError(401, "unauthenticated")));
+    await renderApp("/");
+    const user = userEvent.setup();
+    const password = await screen.findByLabelText<HTMLInputElement>("Password");
+    expect(password).toHaveAttribute("type", "password");
+    const toggle = screen.getByRole("button", { name: "Show password" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    toggle.focus();
+    await user.keyboard("{Enter}");
+    expect(password).toHaveAttribute("type", "text");
+    expect(screen.getByRole("button", { name: "Hide password" })).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard(" ");
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+  });
+
+  it("hides the password again after a submit", async () => {
+    server.use(
+      http.get("/api/auth/me", () => apiError(401, "unauthenticated")),
+      http.post("/api/auth/login", () => apiError(401, "invalid_credentials")),
+    );
+    await renderApp("/");
+    const user = userEvent.setup();
+    const password = await screen.findByLabelText<HTMLInputElement>("Password");
+    await user.type(screen.getByLabelText("Login"), "alice");
+    await user.type(password, "wrong password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    expect(password).toHaveAttribute("type", "text");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Show password" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("starts hidden after leaving the form and coming back", async () => {
+    server.use(http.get("/api/auth/me", () => apiError(401, "unauthenticated")));
+    const first = await renderApp("/");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Show password" }));
+    expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text");
+    first.unmount();
+    await renderApp("/");
+    expect(await screen.findByLabelText("Password")).toHaveAttribute("type", "password");
   });
 });

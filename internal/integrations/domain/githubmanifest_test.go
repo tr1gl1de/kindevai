@@ -89,7 +89,7 @@ func TestManifestAsksForExactlyWhatIsNeeded(t *testing.T) {
 		`"description":"Kindevai: plans, pull requests and CI for your repositories.","public":false,` +
 		`"redirect_url":"https://panel.example.com/integrations/github/callback","setup_url":"https://hooks.example.com/integrations",` +
 		`"hook_attributes":{"url":"https://hooks.example.com/api/webhooks/github","active":true},` +
-		`"default_permissions":{"administration":"write","checks":"read","contents":"write","metadata":"read","pull_requests":"write"},` +
+		`"default_permissions":{"administration":"write","checks":"read","contents":"write","metadata":"read","pull_requests":"write","statuses":"read"},` +
 		`"default_events":["push","pull_request","check_suite","check_run"]}`
 	if string(b) != want {
 		t.Fatalf("manifest:\n%s\nwant\n%s", b, want)

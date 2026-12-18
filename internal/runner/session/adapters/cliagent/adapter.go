@@ -5,8 +5,10 @@ package cliagent
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +22,8 @@ type Command struct {
 	Args []string
 	Env  []string
 	Dir  string
+	// RuleFiles are the files the CLI loads as rules (KIN-437): names and hashes for the attempt's report.
+	RuleFiles domain.RuleFiles
 }
 
 // Defaults of Config and of agent-exec.
@@ -48,6 +52,9 @@ type Config struct {
 	Env []string
 	// ProxyEnv are the proxy variables of the runner's service (ProxyVars, KIN-289), for a CLI outside the sandbox.
 	ProxyEnv []string
+	// Extensions are the operator's opt-ins to their own hooks and MCP servers (--agent-hooks, --agent-mcp; KIN-437),
+	// cut by the floor for each run (domain.AgentExtensions.For).
+	Extensions domain.AgentExtensions
 	// MaxLine bounds one output line kept for parsing (longer lines are passed through but not parsed);
 	// DefaultMaxLine when zero.
 	MaxLine int
@@ -57,6 +64,8 @@ type Config struct {
 type Adapter struct {
 	Dialect Dialect
 	Config  Config
+	// Logger gets the adapter's warnings (repository rules a mode cannot apply); nil: not logged.
+	Logger *slog.Logger
 }
 
 // Installed returns the adapter with the CLI's binary as it is now; ok false when there is none. Only an absolute path
@@ -99,7 +108,63 @@ func (a *Adapter) command(req domain.AgentRequest, p domain.Permissions) (Comman
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Path: a.Config.Binary, Args: a.Dialect.Args(req, p), Env: env, Dir: req.Workdir}, nil
+	// KIN-424, KIN-509: the repository's rules apply as they are. The machine's settings are read (with the very HOME and
+	// CODEX_HOME of the CLI's environment, the last value of each winning as for the process) only for the extensions.
+	home := envValue(env, "HOME")
+	if !filepath.IsAbs(home) { // never a path relative to the runner's working directory
+		home = a.Config.Home
+	}
+	machine := domain.ReadMachineSettings(ReadMachineFiles(home, env))
+	req.Rules = domain.EffectiveRules(req.Repo)
+	if err := req.Rules.Check(); err != nil {
+		return Command{}, fmt.Errorf("%w: %w", domain.ErrInvalidAgentRequest, err)
+	}
+	if err := a.extensions(&req, p, home, machine); err != nil {
+		return Command{}, err
+	}
+	if req.MemoryDir != "" {
+		env = append(env, ClaudeMemoryEnv)
+	}
+	if a.Dialect.Name() == domain.AgentClaude && p != domain.PermissionsBypass { // KIN-476: git runs no configured program
+		if req.GitDir != "" { // the pinned git isolates the agent's own git (KIN-494, gitreadonly.go)
+			env = append(env, safeGitEnv()...)
+		} else {
+			env = append(env, isolatedGitEnv()...)
+		}
+	}
+	operatorCodex := codexHomeOf(home, env)
+	if req.CodexHome != "" && a.Dialect.Name() == domain.AgentCodex {
+		if err := buildCodexHome(req.CodexHome, operatorCodex, req.Ext.Hooks); err != nil {
+			return Command{}, err
+		}
+		env = append(env, "CODEX_HOME="+req.CodexHome) // the last one wins
+	}
+	if p == domain.PermissionsBypass && a.Dialect.Name() == domain.AgentCodex && !req.Rules.Codex.Empty() && a.Logger != nil {
+		// The bypass turns Codex's own sandbox off, so there is nothing its sandbox_mode or network_access could narrow:
+		// the strict egress sandbox confines the run instead (KIN-426).
+		a.Logger.Warn("the repository's Codex sandbox settings do not apply in the permission bypass (the strict egress sandbox confines it)",
+			"sandboxMode", req.Rules.Codex.SandboxMode, "networkOff", req.Rules.Codex.NetworkAccess != nil)
+	}
+	args := a.Dialect.Args(req, p)
+	for _, x := range args { // never truncated: a deny line that does not fit fails the attempt
+		if len(x) > domain.MaxCLIArg {
+			return Command{}, fmt.Errorf("%w: the repository's agent settings do not fit on the command line (%d bytes)",
+				domain.ErrInvalidAgentRequest, len(x))
+		}
+	}
+	return Command{Path: a.Config.Binary, Args: args, Env: env, Dir: req.Workdir,
+		RuleFiles: ruleFiles(a.Dialect.Name(), req, home, operatorCodex)}, nil
+}
+
+// envValue is the value of key in env, the last one when it is set more than once (as exec passes it).
+func envValue(env []string, key string) string {
+	v := ""
+	for _, kv := range env {
+		if x, ok := strings.CutPrefix(kv, key+"="); ok {
+			v = x
+		}
+	}
+	return v
 }
 
 // check validates the request against the adapter's configuration.

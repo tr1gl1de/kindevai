@@ -152,9 +152,6 @@ td.ws-path {
 }
 
 /* KIN-34: the plan's steps and the AI planner's run */
-.plan-summary {
-  white-space: pre-wrap;
-}
 .planner {
   margin-bottom: var(--space-16);
 }
@@ -355,4 +352,9 @@ td.ws-path {
 
 .done-steps > li + li {
   margin-top: var(--space-4);
+}
+
+/* The rule files an attempt's CLI loaded (KIN-437, a .plain-list): one per line, long paths wrap. */
+.rule-files li {
+  overflow-wrap: anywhere;
 }

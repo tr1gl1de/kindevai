@@ -41,7 +41,7 @@
   gap: var(--space-4);
   width: 100%;
   height: calc(var(--bottom-bar) - 1px);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   color: var(--text);
   text-decoration: none;
 }

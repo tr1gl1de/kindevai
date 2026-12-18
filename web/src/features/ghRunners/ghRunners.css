@@ -29,6 +29,12 @@
   border-top: 1px solid var(--border-strong);
   background: var(--bg);
 }
+/* KIN-505: from 1024 px the page scrolls inside the frame's pane, which already ends above the safe area. */
+@media (min-width: 1024px) {
+  .gh-bulkbar {
+    bottom: 0;
+  }
+}
 .gh-bulkbar > * {
   margin: 0;
   max-width: 100%;
@@ -212,9 +218,6 @@
   gap: var(--space-8) var(--space-16);
 }
 .gh-row .field,
-.gh-fields .field {
-  margin: 0;
-}
 .gh-or {
   margin: 0;
   min-height: var(--tap);
@@ -242,12 +245,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   min-width: 0;
 }
-.gh-fields {
-  display: grid;
-  gap: var(--space-12) var(--space-16);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
-  align-items: start;
-}
 .gh-block {
   display: block;
 }
@@ -266,7 +263,7 @@
   align-items: center;
   gap: var(--space-8);
 }
-.gh-repo:has(input:checked) {
+.gh-repo:has([role="radio"][data-state="checked"]) {
   border: 2px solid var(--accent);
 }
 .gh-mode .badge {
@@ -279,6 +276,7 @@
 }
 .gh-auto h3,
 .gh-margins h3,
+.gh-bands h3,
 .gh-schedule-form h3 {
   margin: 0 0 var(--space-4);
   font-size: var(--size-h3);
@@ -495,4 +493,64 @@
 }
 .gh-facts dd {
   margin-bottom: var(--space-8);
+}
+/* KIN-409: limits as sliders (ui/Slider), wider than a text field; each slider and its warning stand in an .item. */
+.gh-sliders {
+  display: grid;
+  gap: var(--space-24) var(--space-32);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  align-items: start;
+}
+.gh-budget-facts,
+.gh-gauges {
+  display: grid;
+  gap: var(--space-12);
+}
+/* The suspend / resume bands on one track (hysteresis); the words under each track say the same as the colours. */
+.gh-bands {
+  display: grid;
+  gap: var(--space-12);
+  margin-top: var(--space-24);
+}
+.gh-bands-row {
+  display: grid;
+  gap: var(--space-4);
+}
+.gh-bands-row p {
+  margin: 0;
+}
+.gh-bands-label {
+  font-weight: 600;
+}
+.gh-bands-track {
+  position: relative;
+  height: 12px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: var(--border);
+}
+.gh-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.gh-band-resume {
+  background: var(--success);
+}
+.gh-band-hold {
+  background: var(--border-strong);
+}
+.gh-band-suspend {
+  background: var(--warn-border);
+}
+.gh-band-critical {
+  background: var(--danger);
+}
+.gh-bands-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--text);
 }

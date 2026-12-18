@@ -33,6 +33,10 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
+// routesServed is nil in production; tests set it to learn the routes each served Control Plane registers, by data
+// directory (KIN-461).
+var routesServed func(dataDir string, patterns []string)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -114,6 +118,9 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	liveThinking := fset.String("live-thinking", envOr("KINDEV_LIVE_THINKING", "true"),
 		"show what the agent of a running attempt thinks (KIN-371): live only, kept in memory until the attempt ends; false: "+
 			"runners neither send it nor ask the AI CLIs for it")
+	liveAnswer := fset.String("live-answer", envOr("KINDEV_LIVE_ANSWER", "true"),
+		"show a task chat answer while the AI CLI writes it (KIN-420), apart from the thinking: live only, kept in memory "+
+			"while the turn runs; false: the answer shows when it is complete")
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
@@ -128,6 +135,10 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	showThinking, err := strconv.ParseBool(*liveThinking)
 	if err != nil {
 		return errors.New("--live-thinking (KINDEV_LIVE_THINKING): must be true or false")
+	}
+	showAnswers, err := strconv.ParseBool(*liveAnswer)
+	if err != nil {
+		return errors.New("--live-answer (KINDEV_LIVE_ANSWER): must be true or false")
 	}
 	retention, err := retFlags.policy()
 	if err != nil {
@@ -218,6 +229,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
+	wirePasswordGuard(integ, identity, inst) // KIN-388
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
@@ -246,9 +258,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	reportOutputStorage(inst, msg, tel, channel, retention)
 	wireExecution(apv.Workflow, channel, gateway, tel, hub, logger) // KIN-23 scheduler, leases, reconciliation
 	wireAttemptLog(apv.Workflow, inst)                              // KIN-25 attempt events in the task UI
-	if showThinking {
-		wireThoughts(apv.Workflow, gateway, channel, logger) // KIN-371 what the agents think, live only
-	}
+	// KIN-371/420: what the agents think and the chat answers while they are written, live only, each with its flag.
+	wireThoughts(apv.Workflow, gateway, channel, logger, showThinking, showAnswers)
 	wireRunnerRelease(modules, apv.Workflow)                                                      // KIN-63 disable/revoke end the runner's attempts
 	netSvc, netHTTP := newNetwork(inst, audit, integ, channel, stepUp.HTTP.RequireStepUp, logger) // KIN-30 network profiles
 	netSvc.Outbox = msg.Outbox                                                                    // KIN-60 egress check alerts
@@ -267,12 +278,16 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err := wireShares(apv.Workflow, inst, identity.Users, apv.Tasks, artCfg.Shares, *publicURL); err != nil {
 		return err
 	}
+	// KIN-498: an agent's decision request answered from its Telegram message (signed option buttons).
+	if err := wireDecisionButtons(inst, msg, apv.Workflow, alerts, stepUp, logger); err != nil {
+		return err
+	}
 
-	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel) // KIN-131 agent artifacts
-	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)          // KIN-36 push, change set, pull request into dev
-	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)              // KIN-37 CI fix loop, policy-gated merge into dev
-	wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL)      // KIN-38 YouTrack write-back and KB sections
-	intake.planWith(apv.Workflow)                                  // KIN-85 intake tasks auto-planned (per project)
+	wireArtifacts(apv.Workflow, inst, artCfg, channel, files, tel)       // KIN-131 agent artifacts
+	wirePublishing(apv.Workflow, inst, msg, integ.GitHub)                // KIN-36 push, change set, pull request into dev
+	wireCI(apv.Workflow, apv.Gate, msg, integ.GitHub)                    // KIN-37 CI fix loop, policy-gated merge into dev
+	tracker := wireWriteBack(apv.Workflow, inst, msg, integ, *publicURL) // KIN-38 YouTrack write-back and KB sections
+	intake.planWith(apv.Workflow)                                        // KIN-85 intake tasks auto-planned (per project)
 	attachNetwork(gateway, netSvc, logger)
 	wireStrictEgress(apv.Workflow, netSvc) // KIN-31 strict steps only on verified runners, KIN-289 egress address check
 	// KIN-154: no outbound GitHub calls in demo mode; KIN-169: the in-process demo runner plays live mock runs.
@@ -313,6 +328,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	ghr := wireGHRunners(inst, msg, audit, integ, hub, channel, gateway, stepUp.HTTP.RequireStepUp, logger) // KIN-214
 	modules = append(modules, term.HTTP, gateway, prov, ghr.HTTP)
+	wireSettingsStepUp(modules, stepUp.HTTP) // KIN-452 the remaining security settings
+
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
@@ -329,7 +346,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 		defer startRetention(ctx, inst, apv.Workflow, retention, logger)()     // KIN-52
 		logKeptAttachments(ctx, apv.Workflow, logger)                          // KIN-297
 		defer startAttachmentSweep(ctx, attachmentSweepEvery, logger, apv.Workflow.SweepAttachments, trk.Service.SweepAttachments,
-			apv.Workflow.SweepSessions)() // KIN-123, KIN-250, KIN-239
+			apv.Workflow.SweepSessions, recheckOnly(tracker.Recheck), apv.Workflow.SweepDecisions)() // KIN-123, KIN-250, KIN-239, KIN-477 (tracker actions awaiting a merge), KIN-480 (expired decision requests)
 		defer startArtifactSweep(ctx, apv.Workflow, artifactSweepEvery, logger)() // KIN-131
 	} else { // KIN-154: the demo dataset stays as seeded, whatever the date (KIN-253); its online runners stay online
 		wireDemoReadModels(demo, apv.Workflow, queues, blockers) // KIN-247: … and the queue and blockers read it so
@@ -344,7 +361,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	}
 	srv := &http.Server{
 		Handler: server.New(server.Options{
-			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules,
+			Version: version, Demo: demo != nil, Assets: assets, Logger: logger, Modules: modules, Routes: routeRecorder(inst.Dir.Path()),
 			Middleware: func(h http.Handler) http.Handler {
 				return trusted.Middleware(httpx.PublicOrigins(audiences).Middleware(identity.Middleware(maint.ReadOnly(h))))
 			},
@@ -459,4 +476,12 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// routeRecorder is the server.Options.Routes hook for the data directory dir, nil unless a test asked for it.
+func routeRecorder(dir string) func([]string) {
+	if routesServed == nil {
+		return nil
+	}
+	return func(patterns []string) { routesServed(dir, patterns) }
 }

@@ -7,6 +7,7 @@ import (
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
 
@@ -19,6 +20,10 @@ type AgentNoteRepository interface {
 	AgentNoteTimes(ctx context.Context, author string, since time.Time) ([]time.Time, error)
 	// MarkAgentNotesRead records the assignment that carried the notes, for those no assignment carried before.
 	MarkAgentNotesRead(ctx context.Context, ids []string, stepID string, fence int64, at time.Time) error
+	// AgentNoteByRequestKey finds the author's note on the task that came with key (KIN-430); domain.ErrNotFound.
+	AgentNoteByRequestKey(ctx context.Context, taskID, author, key string) (domain.AgentNote, error)
+	// ForgetAgentNoteRequestKey lets go of a note's request key (past its window).
+	ForgetAgentNoteRequestKey(ctx context.Context, id string) error
 }
 
 // KindAgentNoteSent is the audit kind of a note to the agent.
@@ -53,9 +58,20 @@ func (s *Service) agentNotesOn() error {
 // PostAgentNote stores a message to the agent of a working task by someone who may work on it. No answer starts: the
 // next work attempt of the task reads it. The chat's message length and hourly limit apply.
 func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, text string) (domain.AgentNote, error) {
+	n, _, err := s.PostAgentNoteKeyed(ctx, p, taskID, text, "")
+	return n, err
+}
+
+// PostAgentNoteKeyed is PostAgentNote with the request key of the draft (KIN-430; "": none): while the key counts, a
+// retry of the same submission gets the note the first try stored (replayed) instead of a second one.
+func (s *Service) PostAgentNoteKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string) (domain.AgentNote, bool, error) {
 	if err := s.agentNotesOn(); err != nil {
-		return domain.AgentNote{}, err
+		return domain.AgentNote{}, false, err
 	}
+	if err := validRequestKey(requestKey); err != nil {
+		return domain.AgentNote{}, false, err
+	}
+	replayed := false
 	var out domain.AgentNote
 	var refused error
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -71,7 +87,23 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 			return err
 		}
 		now := s.now()
+		if requestKey != "" {
+			before, err := s.AgentNotes.AgentNoteByRequestKey(ctx, t.ID, p.UserID, requestKey)
+			switch {
+			case errors.Is(err, domain.ErrNotFound):
+			case err != nil:
+				return err
+			case requestkey.Live(before.CreatedAt, now):
+				out, replayed = before, true
+				return nil
+			default:
+				if err := s.AgentNotes.ForgetAgentNoteRequestKey(ctx, before.ID); err != nil {
+					return err
+				}
+			}
+		}
 		n, err := domain.NewAgentNote(s.NewID(), t, p.UserID, text, lim, now)
+		n.RequestKey = requestKey
 		var le *domain.LimitError
 		if errors.As(err, &le) {
 			refused = le
@@ -80,12 +112,9 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 		if err != nil {
 			return err
 		}
-		// One hourly budget with the plan chat; at most MaxAgentNotes a task, which an agent can still be given.
-		recent, err := s.AgentNotes.AgentNoteTimes(ctx, p.UserID, now.Add(-time.Hour))
-		if err != nil {
-			return err
-		}
-		turns, err := s.Discussion.UserTurnTimes(ctx, p.UserID, now.Add(-time.Hour))
+		// One hourly budget with the plan chat and the task chat; at most MaxAgentNotes a task, which an agent can still
+		// be given.
+		recent, err := s.hourlySends(ctx, p.UserID, now.Add(-time.Hour))
 		if err != nil {
 			return err
 		}
@@ -95,7 +124,7 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 		}
 		perTask := lim
 		perTask.MaxMessagesPerPlan = MaxAgentNotes
-		if err := perTask.Check(false, len(had), append(recent, turns...), now); errors.As(err, &le) {
+		if err := perTask.Check(false, len(had), recent, now); errors.As(err, &le) {
 			refused = le
 			return s.limitHit(ctx, p, t, le)
 		}
@@ -107,9 +136,9 @@ func (s *Service) PostAgentNote(ctx context.Context, p auth.Principal, taskID, t
 			Subject: "task:" + t.ID, Details: map[string]string{"note": n.ID}})
 	})
 	if err == nil && refused != nil {
-		return domain.AgentNote{}, refused
+		return domain.AgentNote{}, false, refused
 	}
-	return out, err
+	return out, replayed, err
 }
 
 // TaskAgentNotes returns the task's notes with who read them to anyone who sees the task (domain.ErrNotFound otherwise).

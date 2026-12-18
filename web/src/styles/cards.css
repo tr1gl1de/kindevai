@@ -1,31 +1,27 @@
 /* Cards and lists */
 .cards {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--stack-gap);
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
 }
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-16);
+  padding: var(--card-pad);
 }
-/* KIN-161: dashboard cards lift a little under the pointer (only where hover exists, not on touch). */
-@media (hover: hover) {
-  .cards > .card {
-    transition:
-      transform var(--motion-fast) var(--ease-enter),
-      box-shadow var(--motion-fast) var(--ease-enter);
-  }
-  .cards > .card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 6px 16px color-mix(in srgb, var(--text) 12%, transparent);
-  }
+/* KIN-470: a card inside a card takes the small tier. Concentric would be the outer radius less the padding (--radius-lg less --card-pad
+   is 0 in both densities), and a square frame inside a round one reads as a mistake, so the floor is the small tier. */
+.card .card {
+  border-radius: var(--radius-sm);
 }
+/* KIN-485: cards lie flat and still (KIN-161's hover lift is gone: a card is not a button, and a lift on every card is a
+   template, not feedback). What a card holds answers the pointer. */
 .card h2 {
   margin-top: 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
 }
 /* KIN-339 (ui/StatTile): figures side by side, two to a row in a narrow place. */
 .stats {
@@ -116,17 +112,23 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   padding: 0 var(--space-16);
-  border: 1px solid var(--border-strong);
+  border: var(--control-border) solid var(--border-strong);
   border-radius: var(--radius-full);
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .segmented label:has(input:checked) {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent); /* 2px ring: the state is not a colour change alone */
-  font-weight: 600;
+  background-color: color-mix(in srgb, var(--accent) var(--tint), transparent);
+}
+.segmented label:hover:not(:has(input:checked)) {
+  background-color: var(--state-hover);
 }
 /* KIN-337: without the radio dots the pill shows the focus itself. */
 .segmented label:has(.visually-hidden:focus-visible) {
@@ -147,8 +149,50 @@
 }
 .project-link {
   font-weight: 600;
-  min-height: var(--tap);
+  min-height: var(--control-h);
   display: inline-flex;
   align-items: center;
   flex: 1;
+}
+
+/* KIN-433: opt-in. A card inside a card (level 3 discussion: an earlier revision) says so with `card-section` and, in compact density only (the same gate as the
+   KIN-431 tokens: mouse and keyboard, never the Mini App), becomes a section of its parent: a divider, no second frame, no
+   lift. A tone (warn) keeps its own surface. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .card .card.card-section:not(.warn) {
+    background: transparent;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    padding: var(--stack-gap) 0 0;
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+/* KIN-466: opt-in. A list of cards (`card-list card-rows`: blockers, the inbox) reads as rows in compact density (the same gate): no frame
+   per item, a divider between them, no lift. A tone (warn) keeps its own surface. */
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :root:not([data-tg]) [data-density="compact"] .card-rows {
+    gap: 0;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn) {
+    background: transparent;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    padding: var(--stack-gap) 0;
+    transform: none;
+    box-shadow: none;
+  }
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:not(.warn):first-child {
+    border-top-width: 0;
+  }
+  /* A tone keeps its frame, so it keeps the gap around it too. */
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card.warn {
+    margin-block: var(--stack-gap);
+  }
+  /* A row has no frame to hold the ring: it is drawn inside the row, in the usual focus colour. */
+  :root:not([data-tg]) [data-density="compact"] .card-rows > .card:focus-visible {
+    outline-offset: -3px;
+    border-radius: var(--radius-sm);
+  }
 }

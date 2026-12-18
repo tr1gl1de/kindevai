@@ -39,6 +39,23 @@ for (const s of screens) {
       if (variant.mobile) expect.soft(await smallTouchTargets(page), "touch targets under 44×44 px").toEqual([]);
 
       if (s.name === "overview") {
+        // KIN-433: compact density only where a mouse and keyboard are; touch emulation and the Mini App keep 44 px, and a
+        // nested warn card keeps its own surface.
+        const probe = await page.evaluate(() => {
+          const frame = document.querySelector("[data-density]") as HTMLElement;
+          const host = document.createElement("div");
+          host.className = "card";
+          host.innerHTML = '<div class="card card-section warn" id="density-probe"></div><div class="card card-section" id="density-plain"></div>';
+          frame.append(host);
+          const bg = (id: string) => getComputedStyle(document.getElementById(id)!).backgroundColor;
+          const result = { controlH: getComputedStyle(frame).getPropertyValue("--control-h").trim(), warn: bg("density-probe"), plain: bg("density-plain"),
+            warnToken: (() => { const t = document.createElement("div"); t.className = "warn-surface"; frame.append(t); const c = getComputedStyle(t).backgroundColor; t.remove(); return c; })() };
+          host.remove();
+          return result;
+        });
+        expect.soft(probe.controlH, "--control-h").toBe(variant.mobile || variant.miniApp ? "44px" : "32px");
+        expect.soft(probe.warn, "nested warn card keeps its background").toBe(probe.warnToken);
+        if (!variant.mobile && !variant.miniApp) expect.soft(probe.plain, "flattened section has no surface").toBe("rgba(0, 0, 0, 0)");
         // KIN-271: the whole menu and the project tree fit a 1440×900 screen; the sidebar has nothing to scroll.
         const hidden = await page.evaluate(() => {
           const nav = document.querySelector(".sidebar");
@@ -98,8 +115,9 @@ for (const s of screens) {
 
       if (s.name === "agents" && variant.viewport.width >= 1440) {
         // KIN-279: the roles, the switches, the limits and the emergency stop without a wall of forms (3127 px before).
-        const height = await page.evaluate(() => document.documentElement.scrollHeight);
-        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1400);
+        // KIN-408: the limits as one line of values with the sliders folded under it (about 1400 px in Russian).
+        const height = await page.evaluate(pageHeight);
+        expect.soft(height, "agents page height (px)").toBeLessThanOrEqual(1500);
       }
 
       // A fixed bar would sit in the middle of a full-page picture and hide what is under it: put it at the page's end.
@@ -110,6 +128,19 @@ for (const s of screens) {
         for (const bar of document.querySelectorAll<HTMLElement>(".gh-bulkbar, .gh-policy .form-footer.sticky")) bar.style.setProperty("position", "static");
         window.scrollTo(0, 0);
       });
+      // KIN-505: from 1024 px the page scrolls inside the one-screen frame, not the window. For the full-page picture the
+      // frame lets the page flow, as it does on paper: every dvh-based height stays as on screen, and the picture shows the
+      // whole page. Checked, so a pane that still scrolls cannot crop the picture unnoticed.
+      // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
+      const cropped = await page.evaluate(() => {
+        const shell = document.querySelector<HTMLElement>(".shell");
+        const main = document.getElementById("main");
+        shell?.style.setProperty("height", "auto", "important");
+        shell?.style.setProperty("overflow", "visible", "important");
+        main?.style.setProperty("overflow-y", "visible", "important");
+        return main ? main.scrollHeight - main.clientHeight : 0;
+      });
+      expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
       const expected = (e: string) => !!s.fail && /^HTTP 500 /.test(e) && s.fail.test(e.slice("HTTP 500 ".length));
@@ -168,3 +199,9 @@ test.describe("names wrap", () => {
   });
 });
 
+/** The page's full height: the window's, or the frame's main pane where the window does not scroll (KIN-505). */
+function pageHeight(): number {
+  const main = document.getElementById("main");
+  const inFrame = main ? Math.round(main.getBoundingClientRect().top + window.scrollY + main.scrollHeight) : 0;
+  return Math.max(document.documentElement.scrollHeight, inFrame);
+}

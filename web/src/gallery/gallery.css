@@ -212,3 +212,15 @@
   height: var(--space-24);
   border: 1px dashed var(--border-strong);
 }
+/* KIN-407: a phone's width, for the parts that must hold at 320 px. */
+.gallery-phone {
+  width: 320px;
+  max-width: 100%;
+}
+/* KIN-429: a chat column of a screen's height, so the list scrolls inside it. */
+.gallery-chat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  height: 28rem;
+}

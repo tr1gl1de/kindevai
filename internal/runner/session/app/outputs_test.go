@@ -18,6 +18,27 @@ type fakeOutputs struct {
 	over     string
 	measured []string
 	block    chan struct{} // Return waits for it (or ctx) when set
+	tracker  []byte        // the collected tracker actions file (KIN-478)
+	trackerW string        // why it could not be read
+	read     []string      // the directories it was read from
+	lost     string        // Return ends with this Lost
+	decision []byte        // the collected decision request (KIN-480)
+	decideW  string        // why it could not be read
+	decided  []string      // the directories it was read from
+}
+
+func (f *fakeOutputs) DecisionRequest(dir string) ([]byte, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.decided = append(f.decided, dir)
+	return f.decision, f.decideW
+}
+
+func (f *fakeOutputs) TrackerActions(dir string) ([]byte, string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.read = append(f.read, dir)
+	return f.tracker, f.trackerW
 }
 
 func (f *fakeOutputs) OutputLimits() domain.OutputLimits { return domain.DefaultOutputLimits() }
@@ -44,7 +65,7 @@ func (f *fakeOutputs) Return(ctx context.Context, dir, token string, res domain.
 	}
 	res.Returned = append(res.Returned, domain.ReturnedOutput{ID: "a1", Name: "report.md", Size: 6, SHA256: strings.Repeat("a", 64)})
 	res.Skip("passwd", domain.SkipSymlink)
-	res.Handled, res.Done = 1, true
+	res.Handled, res.Done, res.Lost = 1, true, f.lost
 	save(res)
 	return res
 }

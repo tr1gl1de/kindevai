@@ -75,7 +75,11 @@ func invitationsStack(t *testing.T, logs *bytes.Buffer, publicBurst int) (http.H
 	}
 	mux := http.NewServeMux()
 	authn.Register(mux)
-	(&InvitationsHandler{Service: invitations, Limiter: lim(publicBurst), Logger: logger}).Register(mux)
+	stepUp := &StepUpHandler{Service: &app.StepUpService{Repo: sqlite.NewStepUpRepository(d), Users: users, Passwords: hasher,
+		Tx: db.Transactor{DB: d}, Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}, Now: time.Now, Rand: rand.Reader},
+		IPLimiter: lim(100), LoginLimiter: lim(100)}
+	stepUp.Register(mux) // KIN-452: creating and revoking invitations ask for a step-up
+	(&InvitationsHandler{Service: invitations, Limiter: lim(publicBurst), Logger: logger, StepUp: stepUp}).Register(mux)
 	return authn.Middleware(mux), d
 }
 
@@ -85,6 +89,7 @@ func TestInvitationFlow(t *testing.T) {
 	h, d := invitationsStack(t, &logs, 100)
 	owner, _ := login(t, h, "owner", "correct horse battery")
 
+	stepUpWith(t, h, owner, InvitationCreateScope("p1"))
 	rec := doCall(t, h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"project_admin","ttlHours":24}`, cookie: owner})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
@@ -137,10 +142,12 @@ func TestInvitationRevoke(t *testing.T) {
 	t.Parallel()
 	h, _ := invitationsStack(t, &bytes.Buffer{}, 100)
 	owner, _ := login(t, h, "owner", "correct horse battery")
+	stepUpWith(t, h, owner, InvitationCreateScope("p1"))
 	created := decode(t, doCall(t, h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: owner}))
 	token, _ := created["token"].(string)
 	id, _ := created["invitation"].(map[string]any)["id"].(string)
 
+	stepUpWith(t, h, owner, InvitationRevokeScope(id))
 	if rec := doCall(t, h, call{method: "POST", target: "/api/invitations/" + id + "/revoke", cookie: owner}); rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
 	}
@@ -168,6 +175,7 @@ func TestInvitationAdminIsOwnerOnlyAndPublicPathsAreLimited(t *testing.T) {
 		}
 	}
 	owner, _ := login(t, h, "owner", "correct horse battery")
+	stepUpWith(t, h, owner, InvitationCreateScope("p1"))
 	created := decode(t, doCall(t, h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: owner}))
 	token, _ := created["token"].(string)
 	if rec := doCall(t, h, call{method: "POST", target: "/api/invitations/accept", body: `{"token":"` + token + `","login":"frank","password":"frank's long password"}`}); rec.Code != http.StatusCreated {
@@ -177,9 +185,9 @@ func TestInvitationAdminIsOwnerOnlyAndPublicPathsAreLimited(t *testing.T) {
 	if rec := doCall(t, h, call{method: "GET", target: "/api/invitations", cookie: member}); rec.Code != http.StatusForbidden {
 		t.Fatalf("member list = %d", rec.Code)
 	}
-	if rec := doCall(t, h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: member}); rec.Code != http.StatusForbidden {
-		t.Fatalf("member create = %d", rec.Code)
-	}
+	// KIN-452: a member is refused before any step-up prompt.
+	wantError(t, doCall(t, h, call{method: "POST", target: "/api/invitations", body: `{"projectId":"p1","role":"member"}`, cookie: member}), http.StatusForbidden, "forbidden")
+	wantError(t, doCall(t, h, call{method: "POST", target: "/api/invitations/x/revoke", cookie: member}), http.StatusForbidden, "forbidden")
 	// Burst 2 per client address for preview/accept; the accept above used one.
 	doCall(t, h, call{method: "POST", target: "/api/invitations/preview", body: `{"token":"guess1"}`})
 	if rec := doCall(t, h, call{method: "POST", target: "/api/invitations/preview", body: `{"token":"guess2"}`}); rec.Code != http.StatusTooManyRequests {

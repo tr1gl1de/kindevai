@@ -98,6 +98,10 @@ func plannedTask(t *testing.T, cp *controlPlane, clk *testClock, runnerID, plan 
 	if err != nil {
 		t.Fatal(err)
 	}
+	// KIN-514: only "ask me" makes a plan wait for the Owner before it starts.
+	if _, err := cp.approvals.SetAskMe(ctx, ownerP, task.ID, true); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := cp.wf.StartPlanning(ctx, ownerP, task.ID); err != nil {
 		t.Fatal(err)
 	}

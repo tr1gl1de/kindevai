@@ -11,9 +11,11 @@ import (
 	approvalswf "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	approvalsapp "github.com/tr1gl1de/kindevai/internal/approvals/app"
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
+	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	projectshttp "github.com/tr1gl1de/kindevai/internal/projects/adapters/httpapi"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
@@ -55,6 +57,7 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 	}
 	hooks := approvalswf.Hooks{Svc: apv}
 	wf := &workflowapp.Service{
+		Logger:   logger, // KIN-487
 		Repo:     workflowdb.New(inst.DB),
 		Projects: workflowRepositories{projects: projectsSvc, repos: integ.Service}, // KIN-28 registry validates plans
 		// KIN-35: the registry's test command of a repository for the review loop's implementer attempts
@@ -68,13 +71,18 @@ func newApprovals(inst *bootstrap.Installation, msg *messagingModule, audit *aud
 		Notifier:     workflownotify.Notifier{Outbox: msg.Outbox}, // task lifecycle → Telegram (KIN-62, KIN-144)
 		Viewers:      &workflowapp.Viewers{},                      // KIN-144: plan chat readers get no answer notice
 		Audit:        audit.Service,                               // plan discussion (KIN-43)
+		Decisions:    workflowdb.New(inst.DB),                     // KIN-480 the agents' decision requests
+		Permissions:  hooks,                                       // KIN-479 the Owner's CLI permission bypass switch
+		AutoDecide:   hooks,                                       // KIN-482 take the agent's recommendation by the Owner's switch
 		Tx:           tx,
 		Now:          time.Now,
 		NewID:        rand.Text,
 	}
 	apv.Workflow = approvalswf.Port{Svc: wf}
 	return &approvalsModule{Workflow: wf, Approvals: apv, Gate: hooks,
-		HTTP: &approvalshttp.Handler{Service: apv, Logger: logger}, Tasks: &workflowhttp.Handler{Service: wf, Logger: logger}}
+		HTTP: &approvalshttp.Handler{Service: apv, Logger: logger}, Tasks: &workflowhttp.Handler{Service: wf, Logger: logger,
+			// KIN-420: a reader polls a chat turn's live answer about once a second; a few tabs fit, a loop does not.
+			LiveLimiter: ratelimit.New(ratelimit.Config{Burst: 10, Every: 500 * time.Millisecond, MaxKeys: 10_000}, time.Now)}}
 }
 
 // taskAccess gives the task API (KIN-23) the projects visible to a user, with their role.
@@ -119,11 +127,17 @@ func (c approvalProjects) Visible(ctx context.Context, p auth.Principal) ([]appr
 	return out, nil
 }
 
-// wireProjectStepUp guards letting members start agents (KIN-384).
+// wireProjectStepUp guards letting members start agents (KIN-384), member changes, the YouTrack webhook secret and
+// merging without CI (KIN-441).
 func wireProjectStepUp(modules []server.Module, stepUp projectshttp.StepUpFunc) {
 	for _, m := range modules {
-		if h, ok := m.(*projectshttp.Handler); ok {
+		switch h := m.(type) {
+		case *projectshttp.Handler:
 			h.StepUp = stepUp
+		case *integrationshttp.IntakeHandler:
+			h.StepUp = integrationshttp.StepUpFunc(stepUp)
+		case *workflowhttp.Handler: // KIN-441 merge without CI
+			h.StepUp = workflowhttp.StepUpFunc(stepUp)
 		}
 	}
 }

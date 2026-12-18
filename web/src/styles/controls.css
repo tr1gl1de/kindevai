@@ -1,5 +1,7 @@
 /* Atoms (KIN-332, RFC KIN-A-35 section 28): checkbox, radio, switch (web/src/ui/Choice.tsx), avatar (Avatar.tsx), the arrow
-   of a link to another site (ExternalLink.tsx). A feature places them, it never restyles them (test/ui.test.ts). */
+   of a link to another site (ExternalLink.tsx). A feature places them, it never restyles them (test/ui.test.ts).
+   KIN-434: the boxes are Radix buttons (role checkbox, radio, switch) with data-state="checked" | "unchecked"; inside a
+   form Radix adds a hidden native input, which stays out of sight and out of the layout. */
 /* :where keeps this as weak as `input`, so any class of a caller still wins (.visually-hidden). */
 input:where([type="checkbox"], [type="radio"]) {
   flex: none;
@@ -8,13 +10,101 @@ input:where([type="checkbox"], [type="radio"]) {
   min-height: 0;
   margin: 0;
 }
+:is(.checkbox, .radio, .switch-track) {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  font: inherit;
+  border: 2px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--bg);
+  cursor: inherit;
+  transition:
+    background-color var(--motion-fast) var(--ease-enter),
+    border-color var(--motion-fast) var(--ease-enter);
+}
+/* KIN-485: a box darkens its edge under the pointer, as a field does. */
+:is(.check, .switch):hover :is(.checkbox, .radio):not(:disabled, [data-state="checked"], [aria-invalid="true"]) {
+  border-color: var(--text);
+}
+/* KIN-485: a box is a small well, as a field is. */
+.checkbox,
+.radio {
+  width: 20px;
+  height: 20px;
+  box-shadow: var(--shadow-well);
+}
+/* The smallest control: the smallest radius (KIN-470). */
+.checkbox {
+  border-radius: var(--radius-xs);
+}
+.radio {
+  border-radius: var(--radius-full);
+}
+/* The box is 20 px; a finger gets 44 (HIG, WCAG 2.5.8) even where the box stands alone, named by aria-label. */
+:is(.checkbox, .radio, .switch-track)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--tap));
+  height: max(100%, var(--tap));
+  transform: translate(-50%, -50%);
+}
+.checkbox[data-state="checked"],
+.radio[data-state="checked"] {
+  border-color: var(--control);
+}
+.checkbox[data-state="checked"] {
+  background: var(--control);
+}
+/* The mark and the dot arrive with the click that sets them (motion that answers an action, off with reduced motion). */
+.checkbox-mark {
+  display: grid;
+  place-items: center;
+  animation: choice-in var(--motion-fast) var(--ease-enter);
+}
+.radio-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--control);
+  animation: choice-in var(--motion-fast) var(--ease-enter);
+}
+@keyframes choice-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+/* Windows high contrast draws no backgrounds: the mark and the dot keep their shape in the system colours. */
+@media (forced-colors: active) {
+  .checkbox[data-state="checked"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .radio-dot {
+    background: Highlight;
+  }
+}
+:is(.checkbox, .radio, .switch-track):disabled {
+  opacity: 0.6;
+}
+:is(.checkbox, .radio, .switch-track)[aria-invalid="true"]:not(:focus-visible) {
+  outline: 2px solid var(--danger);
+  outline-offset: 2px;
+}
 /* The whole line is the target. */
 .check,
 .switch {
+  position: relative; /* holds Radix's hidden form input */
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  min-height: var(--tap);
+  min-height: var(--control-h);
   cursor: pointer;
 }
 .check > span,
@@ -22,13 +112,13 @@ input:where([type="checkbox"], [type="radio"]) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-:is(.check, .switch):has(input:disabled) {
+:is(.check, .switch):has(:is(button, input):disabled) {
   cursor: not-allowed;
 }
-:is(.check, .switch):has(input[aria-disabled="true"]) {
+:is(.check, .switch):has([aria-disabled="true"]) {
   cursor: progress;
 }
-:is(.check, .switch):has(input:disabled) > span {
+:is(.check, .switch):has(:is(button, input):disabled) > span {
   color: var(--muted);
 }
 input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-visible) {
@@ -41,7 +131,7 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   align-items: flex-start;
   padding-block: var(--space-8);
 }
-.check:where(:has(.field-hint)) > input {
+.check:where(:has(.field-hint)) > :is(button, input) {
   margin-top: var(--hairline);
 }
 .check .field-hint {
@@ -72,40 +162,45 @@ input:where([type="checkbox"], [type="radio"])[aria-invalid="true"]:not(:focus-v
   gap: var(--space-12);
   width: fit-content;
   max-width: 100%;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
-.switch input {
-  appearance: none;
-  position: relative;
+/* A pill: the full radius at any size. */
+.switch-track {
   width: 44px;
   height: 24px;
-  padding: 0;
   border: 0;
   border-radius: var(--radius-full);
   background: var(--border-strong);
-  cursor: inherit;
+  justify-items: start;
   transition: background-color var(--motion-fast) var(--ease-move);
 }
-.switch input::before {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
+.switch-thumb {
+  display: block;
   width: 20px;
   height: 20px;
+  margin-left: var(--hairline);
   border-radius: var(--radius-full);
   background: var(--bg);
+  box-shadow: var(--shadow-lip);
   transition: transform var(--motion-fast) var(--ease-move);
 }
-.switch input:checked {
+.switch-track[data-state="checked"] {
   background: var(--primary);
 }
-.switch input:checked::before {
+.switch-thumb[data-state="checked"] {
   transform: translateX(20px);
   background: var(--primary-text);
 }
-.switch input:disabled {
-  opacity: 0.6;
+@media (forced-colors: active) {
+  .switch-track {
+    border: 1px solid ButtonText;
+  }
+  .switch-thumb {
+    background: ButtonText;
+  }
+  .switch-thumb[data-state="checked"] {
+    background: Highlight;
+  }
 }
 .avatar {
   display: inline-grid;

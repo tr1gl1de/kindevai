@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type {
   AgentSettings,
   Approval,
@@ -135,7 +135,21 @@ describe("plan discussion on the task page", () => {
     await expectAccessible(container);
   });
 
-  it("renders AI text as text: HTML and links in an answer are never executed or turned into elements (XSS)", async () => {
+  it("shows the tool calls of the turn that wrote an answer, folded, their output as text (KIN-497)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ messages: [msg({ id: "m9", role: "assistant", author: "planner/claude", agent: "claude", text: "Read it.",
+      tools: { calls: [{ tool: "Read", summary: "internal/login/api.go", input: '{"file_path":"internal/login/api.go"}',
+        output: "<script>alert(1)</script>", status: "done", at: "2026-11-24T10:02:00Z", durationMs: 800 }] } })] }));
+    const { container } = await renderApp("/tasks/t1");
+    const log = await screen.findByRole("log", { name: "Task activity" });
+    const row = await within(log).findByRole("button", { name: /Read.*Done.*internal\/login\/api\.go/ });
+    await userEvent.setup().click(row);
+    expect(within(log).getByLabelText("Output").textContent).toBe("<script>alert(1)</script>");
+    expect(log.querySelector("script")).toBeNull();
+    await expectAccessible(container);
+  });
+
+  it("renders AI text safely (KIN-406): HTML stays text, unsafe links are never turned into elements (XSS)", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     const evil = '<img src=x onerror="alert(1)"><script>alert(2)</script> [click](javascript:alert(3)) <a href="https://evil">x</a>';
     taskPage(thread({ messages: [msg({ id: "m9", role: "assistant", author: "planner/claude", agent: "claude", text: evil })] }));
@@ -171,13 +185,13 @@ describe("plan discussion on the task page", () => {
     expect(screen.getByText("No messages yet. Ask the AI to change or explain the plan.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(box).toHaveAccessibleDescription(/Write a message or attach a file first/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Write a message or attach a file first/);
     expect(box).toHaveFocus();
 
     await fill(user, box, "This message is far too long");
     expect(screen.getByText("28 / 20")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Send" }));
-    expect(box).toHaveAccessibleDescription(/longer than 20 characters/);
+    expect(screen.getByRole("alert")).toHaveTextContent(/longer than 20 characters/);
     expect(posted).toBeUndefined();
     expect(box).toHaveValue("This message is far too long");
 
@@ -185,7 +199,7 @@ describe("plan discussion on the task page", () => {
     await fill(user, box, "Add tests");
     await user.click(screen.getByRole("button", { name: "Send" }));
     await expectStatus("Message sent. The AI will answer here.");
-    expect(posted).toEqual({ text: "Add tests" });
+    expect(posted).toEqual({ text: "Add tests", requestKey: expect.any(String) });
     expect(box).toHaveValue("");
     const log = await screen.findByRole("log", { name: "Task activity" });
     expect(await within(log).findByText("AI is answering")).toBeInTheDocument();
@@ -299,6 +313,23 @@ describe("plan discussion on the task page", () => {
     expect(asked[0]).toBe("planner_r1/3");
   });
 
+  it("offers Stop instead of Send while a question waits and cancels it (KIN-459)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    let cancelled = "";
+    const busy = thread({ inFlight: true, used: 1, messages: [msg({ id: "m9", status: "PENDING" })] });
+    taskPage(busy);
+    server.use(http.post("/api/tasks/t1/discussion/messages/:id/cancel", ({ params }) => {
+      cancelled = params.id as string;
+      return json({ ...busy.messages[0], status: "CANCELLED" });
+    }));
+    await renderApp("/tasks/t1");
+    const user = userEvent.setup();
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    await user.click(stop);
+    await vi.waitFor(() => expect(cancelled).toBe("m9"));
+  });
+
   it("keeps the thread and the draft when a background poll fails", async () => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     let fail = false;
@@ -372,6 +403,150 @@ describe("plan discussion in the approval center", () => {
   });
 });
 
+// KIN-430: the plan discussion is built from the shared chat parts (ui/MessageList, ui/Composer), as the task chat is.
+describe("plan discussion as a chat (KIN-430)", () => {
+  const stale = approval({ id: "a1", planRevision: 1, planHash: H("a") });
+  function approvalPage(th: DiscussionThread | (() => DiscussionThread)) {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a1", () => json<ApprovalDetail>({ approval: stale,
+        task: { id: "t1", title: "Add login", state: "AWAITING_APPROVAL", planRevision: 2 }, revision: rev(1, H("a")), previous: null,
+        changes: [], related: [stale, approval()], canDecide: true })),
+      http.get("/api/tasks/t1/discussion", () => json(typeof th === "function" ? th() : th)),
+    );
+  }
+
+  it("shows the thread as a chat: the person's words, the answer as Markdown, the new revision as a notice, actions on each", async () => {
+    approvalPage(answered);
+    const { container } = await renderApp("/approvals/a1");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const log = await within(panel).findByRole("log", { name: "Messages" });
+    const [question, answer, notice] = within(log).getAllByRole("article", { name: /^(You|AI · Claude Code · sonnet|Notice)$/ });
+    expect(question).toHaveTextContent("Split the API step in two");
+    expect(within(question!).getByText("About revision 1")).toBeInTheDocument();
+    expect(within(question!).getByText("Answered")).toBeInTheDocument();
+    expect(within(answer!).getByText("Two steps").tagName).toBe("STRONG");
+    expect(within(answer!).getByText("Proposed plan (JSON)")).toBeInTheDocument();
+    expect(within(notice!).getByRole("article", { name: "Revision 2" })).toBeInTheDocument();
+    expect(within(question!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+    expect(within(answer!).getByRole("button", { name: "Copy message" })).toBeInTheDocument();
+    expect(within(panel).getByText("1 of 20 messages used")).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("sends with Enter, keeps Shift+Enter for a new line, and puts the last question back to edit", async () => {
+    let posted: unknown;
+    const state = { th: answered };
+    approvalPage(() => state.th);
+    server.use(http.post("/api/tasks/t1/discussion/messages", async ({ request }) => {
+      posted = await request.json();
+      state.th = thread({ ...answered, used: 2, inFlight: true,
+        messages: [...answered.messages, msg({ id: "m7", planRevision: 2, text: "And\nthe docs", status: "PENDING" })] });
+      return json(msg({ id: "m7", planRevision: 2, text: "And\nthe docs", status: "PENDING" }), 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    const log = within(panel).getByRole("log", { name: "Messages" });
+    await user.click(within(log).getByRole("button", { name: "Edit and resend" }));
+    expect(box).toHaveValue("Split the API step in two");
+    expect(box).toHaveFocus();
+    await user.clear(box);
+    await user.type(box, "And{Shift>}{Enter}{/Shift}the docs");
+    expect(posted).toBeUndefined();
+    await user.keyboard("{Enter}");
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(posted).toEqual({ text: "And\nthe docs", requestKey: expect.any(String) });
+    expect(box).toHaveValue("");
+    expect(await within(log).findByText("Waiting for a machine")).toBeInTheDocument();
+    // While a question waits, nothing is put back to edit.
+    expect(within(log).queryByRole("button", { name: "Edit and resend" })).not.toBeInTheDocument();
+  });
+
+  it("folds what the AI thinks into the answer being written, and offers no edit to a reader", async () => {
+    server.use(http.get("/api/tasks/t1/steps/:step/attempts/:fence/thinking", () => json({ state: "waiting", from: 0, next: 0, active: true })));
+    approvalPage(thread({ inFlight: true, used: 1, messages: [msg({ status: "DELIVERED" })], running: { stepId: "planner_r1", fence: 3, agent: "claude" } }));
+    await renderApp("/approvals/a1");
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const log = await within(panel).findByRole("log", { name: "Messages" });
+    const answering = await within(log).findByRole("article", { name: "AI" });
+    expect(answering).toHaveAttribute("aria-busy", "true");
+    expect(within(answering).getByText("thinking now")).toBeInTheDocument();
+    expect(within(log).queryByRole("button", { name: "Edit and resend" })).not.toBeInTheDocument();
+  });
+
+  it("sends one request key per draft: a retry after a lost answer stores one message; new text, new key", async () => {
+    const keys: string[] = [];
+    const stored = new Map<string, DiscussionMessage>();
+    let lose = true;
+    approvalPage(() => thread({ ...answered, used: 1 + stored.size, messages: [...answered.messages, ...stored.values()] }));
+    server.use(http.post("/api/tasks/t1/discussion/messages", async ({ request }) => {
+      const body = (await request.json()) as { text: string; requestKey: string };
+      keys.push(body.requestKey);
+      const had = stored.get(body.requestKey);
+      const m = had ?? msg({ id: `k${stored.size}`, planRevision: 2, text: body.text, status: "ANSWERED" });
+      stored.set(body.requestKey, m);
+      if (lose) {
+        lose = false;
+        return apiError(504, "gateway_timeout"); // stored, but the answer was lost
+      }
+      return json(m, had ? 200 : 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    await fill(user, box, "Add tests");
+    await user.keyboard("{Enter}");
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    expect(box).toHaveValue("Add tests");
+    await user.keyboard("{Enter}");
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(stored.size).toBe(1);
+    await fill(user, box, "And the docs");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("keeps Send waiting while a message is on its way, and keeps what is typed meanwhile", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    approvalPage(answered);
+    server.use(http.post("/api/tasks/t1/discussion/messages", async () => {
+      await held;
+      return json(msg({ id: "m9", planRevision: 2, text: "First", status: "PENDING" }), 202);
+    }));
+    await renderApp("/approvals/a1");
+    const user = userEvent.setup();
+    const panel = await screen.findByRole("region", { name: "Plan discussion" });
+    const box = await within(panel).findByRole("textbox", { name: "Message to the AI" });
+    await fill(user, box, "First");
+    await user.keyboard("{Enter}");
+    const send = await within(panel).findByRole("button", { name: "Sending…" });
+    expect(send).toBeDisabled();
+    await user.type(box, " and more");
+    release();
+    await expectStatus("Message sent. The AI will answer here.");
+    expect(box).toHaveValue("First and more"); // only what was sent is cleared, and it is no longer the whole text
+  });
+
+  it("is a chat in Russian too", async () => {
+    approvalPage(answered);
+    const { container } = await renderApp("/approvals/a1", "ru");
+    const panel = await screen.findByRole("region", { name: "Обсуждение плана" });
+    const log = await within(panel).findByRole("log", { name: "Сообщения" });
+    expect(within(log).getByRole("article", { name: "Уведомление" })).toBeInTheDocument();
+    expect(within(panel).getByRole("textbox", { name: "Сообщение для ИИ" })).toBeInTheDocument();
+    expect(within(panel).getByText(/Enter — отправить/)).toBeInTheDocument();
+    await expectAccessible(container);
+  });
+});
+
 describe("stale decision without a pending current revision", () => {
   it("links to the task's current plan", async () => {
     const stale = approval({ id: "a1", planRevision: 1, planHash: H("a") });
@@ -392,53 +567,230 @@ describe("stale decision without a pending current revision", () => {
   });
 });
 
-describe("plan discussion limits (Owner)", () => {
-  it("edits the limits with range checks before saving", async () => {
-    let saved: unknown;
-    const settings: AgentSettings = { switches: [], bindings: [], cooldowns: [] };
+describe("plan discussion limits (Owner, KIN-408 sliders)", () => {
+  const settings: AgentSettings = { switches: [], bindings: [], cooldowns: [] };
+
+  it("criterion 1+2+3: a slider per limit with its unit, range and value text; saves once per move with the existing PUT", async () => {
+    const saved: unknown[] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       http.get("/api/agents", () => json(settings)),
       http.get("/api/plan-discussion/limits", () => json({ ...limits, answerTimeoutSec: 630 })),
       http.put("/api/plan-discussion/limits", async ({ request }) => {
-        saved = await request.json();
-        return json(saved);
+        const body = await request.json();
+        saved.push(body);
+        return json(body);
       }),
     );
     const { container } = await renderApp("/agents");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Plan discussion limits" });
-    // KIN-279: the values on the page, the fields on demand.
-    expect(within(section).getByText("4000")).toBeInTheDocument();
-    expect(within(section).queryByRole("spinbutton")).not.toBeInTheDocument();
-    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
-    const dialog = screen.getByRole("dialog", { name: "Plan discussion limits" });
-    const chars = within(dialog).getByLabelText("Characters per message");
-    expect(chars).toHaveValue(4000);
-    expect(chars).toHaveAccessibleDescription(/From 1 to 8000/);
+    // KIN-408 follow-up (KIN-279 page height): the values in one line, the sliders on demand.
+    expect(within(section).getByText("Characters per message: 4,000 chars · Messages per task: 20 messages · Messages per hour per person: 30 messages · Answer timeout: 11 min")).toBeInTheDocument();
+    const fold = within(section).getByText("Change the limits").closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    await user.click(within(section).getByText("Change the limits"));
+    expect(fold).toHaveAttribute("open");
+    const chars = within(section).getByRole("slider", { name: "Characters per message" });
+    expect(chars).toHaveAttribute("min", "1");
+    expect(chars).toHaveAttribute("max", "8000");
+    expect(chars).toHaveAttribute("aria-valuetext", "4,000 chars");
+    expect(chars).toHaveAccessibleDescription(/Longer messages are refused before sending\. From 1 to 8,000 chars\./);
+    expect(within(section).getByRole("slider", { name: "Answer timeout" })).toHaveAttribute("aria-valuetext", "11 min");
+    expect(within(section).getByRole("slider", { name: "Messages per task" })).toHaveAttribute("max", "1000");
     await expectAccessible(container);
 
-    await user.clear(chars);
-    await fill(user, chars, "9000");
-    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
-    expect(chars).toHaveAccessibleDescription(/between 1 and 8000/);
-    expect(chars).toHaveFocus();
-    expect(saved).toBeUndefined();
-
-    await user.clear(chars);
-    await fill(user, chars, "2000");
-    await user.click(within(dialog).getByRole("button", { name: "Save limits" }));
+    // Typing previews; the save happens once, when the field is left.
+    const exact = within(section).getByRole("spinbutton", { name: "Characters per message: exact value" });
+    await user.clear(exact);
+    await fill(user, exact, "2000");
+    expect(saved).toEqual([]);
+    expect(within(section).getByText("2,000 chars")).toBeInTheDocument(); // the live preview
+    await user.tab();
     await expectStatus("Plan discussion limits saved.");
-    // The timeout field shows whole minutes; untouched, its exact seconds are kept.
-    expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(within(section).getByRole("button", { name: "Change the limits" }));
-    const again = screen.getByRole("dialog", { name: "Plan discussion limits" });
-    const timeout = within(again).getByLabelText("Answer timeout, minutes");
+    // The timeout shows whole minutes; untouched, its exact seconds are kept.
+    expect(saved).toEqual([{ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 }]);
+
+    // Criterion 2: reset to the default saves the default.
+    await user.click(within(section).getByRole("button", { name: "Reset to 4,000 chars: Characters per message" }));
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 630 });
+
+    const timeout = within(section).getByRole("spinbutton", { name: "Answer timeout: exact value" });
     await user.clear(timeout);
     await fill(user, timeout, "15");
-    await user.click(within(again).getByRole("button", { name: "Save limits" }));
-    await waitFor(() =>
-      expect(saved).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 }));
+    await user.tab();
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 900 });
+  });
+
+  it("review: saves one at a time; a commit made while one is saving is sent after it, with both values", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) await first; // A's answer comes last
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const chars = within(section).getByRole("spinbutton", { name: "Characters per message: exact value" });
+    await user.clear(chars);
+    await fill(user, chars, "2000");
+    await user.tab(); // A
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B, while A is in flight
+    await new Promise((r) => setTimeout(r, 50));
+    expect(saved).toHaveLength(1); // B waits for A
+    release();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ maxMessageChars: 2000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(timeout).toHaveAttribute("aria-valuetext", "60 min"));
+    expect(within(section).getByRole("slider", { name: "Characters per message" })).toHaveAttribute("aria-valuetext", "2,000 chars");
+  });
+
+  it("review: a refused value goes back to the saved one with the reason, the other change is still saved, and it can be tried again", async () => {
+    const saved: DiscussionLimits[] = [];
+    let release!: () => void;
+    const first = new Promise<void>((r) => (release = r));
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        if (saved.length === 1) {
+          await first;
+          return apiError(422, "validation", "maxMessagesPerHour");
+        }
+        return json(body);
+      }),
+    );
+    await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    const perHour = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    perHour.focus();
+    await user.keyboard("{End}"); // A: refused
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const timeout = within(section).getByRole("slider", { name: "Answer timeout" });
+    timeout.focus();
+    await user.keyboard("{End}"); // B
+    release();
+    expect(await within(section).findByText("Enter a whole number between 1 and 1000.")).toBeInTheDocument();
+    await waitFor(() => expect(saved).toHaveLength(2));
+    // B went without A's refused value; A's slider is back at the saved value.
+    expect(saved[1]).toEqual({ ...limits, answerTimeoutSec: 3600 });
+    await waitFor(() => expect(within(section).getByRole("slider", { name: "Messages per hour per person" })).toHaveAttribute("aria-valuetext", "30 messages"));
+    // The same value again is sent again.
+    const again = within(section).getByRole("slider", { name: "Messages per hour per person" });
+    again.focus();
+    await user.keyboard("{End}");
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]).toEqual({ ...limits, maxMessagesPerHour: 1000, answerTimeoutSec: 3600 });
+  });
+
+  it("KIN-421: the task chat's answer cap and queue timeout are sliders too, saved in the server's units", async () => {
+    const saved: DiscussionLimits[] = [];
+    const chat = { ...limits, chatAnswerTimeoutSec: 300, chatAnswerTokens: 200_000, chatQueueTimeoutSec: 3600 };
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(chat)),
+      http.put("/api/plan-discussion/limits", async ({ request }) => {
+        const body = (await request.json()) as DiscussionLimits;
+        saved.push(body);
+        return json(body);
+      }),
+    );
+    const { container } = await renderApp("/agents");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Plan discussion limits" });
+    expect(within(section).getByText("Task chat answer time: 5 min · Task chat answer size: 200 thousand tokens · Task chat queue wait: 60 min")).toBeInTheDocument();
+    await user.click(within(section).getByText("Change the limits"));
+    const tokens = within(section).getByRole("slider", { name: "Task chat answer size" });
+    expect(tokens).toHaveAttribute("min", "1");
+    expect(tokens).toHaveAttribute("max", "5000");
+    const queue = within(section).getByRole("slider", { name: "Task chat queue wait" });
+    expect(queue).toHaveAttribute("min", "5");
+    expect(queue).toHaveAttribute("max", "10080");
+    await expectAccessible(container);
+    const exact = within(section).getByRole("spinbutton", { name: "Task chat answer size: exact value" });
+    await user.clear(exact);
+    await fill(user, exact, "50");
+    await user.tab();
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toEqual({ ...chat, chatAnswerTokens: 50_000 });
+    const time = within(section).getByRole("slider", { name: "Task chat answer time" });
+    time.focus();
+    await user.keyboard("{End}");
+    await waitFor(() => expect(saved).toHaveLength(2));
+    expect(saved[1]).toEqual({ ...chat, chatAnswerTokens: 50_000, chatAnswerTimeoutSec: 3600 });
+    queue.focus();
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(saved).toHaveLength(3));
+    expect(saved[2]?.chatQueueTimeoutSec).toBe(300);
+  });
+
+  it("criterion 2+3: shows a 422 on the slider of the refused field, in Russian", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/agents", () => json(settings)),
+      http.get("/api/plan-discussion/limits", () => json(limits)),
+      http.put("/api/plan-discussion/limits", () => apiError(422, "validation", "maxMessagesPerHour")),
+    );
+    const { container } = await renderApp("/agents", "ru");
+    const user = userEvent.setup();
+    const section = await screen.findByRole("region", { name: "Лимиты обсуждения плана" });
+    const perHour = within(section).getByRole("slider", { name: "Сообщений в час на человека" });
+    perHour.focus();
+    await user.keyboard("{End}");
+    const error = await within(section).findByText("Введите целое число от 1 до 1000.");
+    expect(perHour).toHaveAccessibleDescription(/^Введите целое число от 1 до 1000\./);
+    expect(error).toBeInTheDocument();
+    expect(within(section).getByRole("spinbutton", { name: "Сообщений в час на человека: точное значение" })).toHaveAttribute("aria-invalid", "true");
+    await expectAccessible(container);
+  });
+});
+
+// KIN-463: every composer shows what to write (placeholder) while the hidden label keeps the accessible name; the counter
+// is its own element, apart from the hint.
+describe("plan discussion composer cue", () => {
+  it.each([
+    ["en", "Message to the AI", "Write your message to the AI", "Over the limit"],
+    ["ru", "Сообщение для ИИ", "Напишите сообщение для ИИ", "Превышен лимит"],
+  ] as const)("names the field, shows a placeholder and a separate counter (%s)", async (lng, name, placeholder, over) => {
+    server.use(http.get("/api/auth/me", () => json(owner)));
+    taskPage(thread({ limits: { ...limits, maxMessageChars: 5 } }));
+    await renderApp("/tasks/t1", lng);
+    const box = await screen.findByRole("textbox", { name });
+    expect(box).toHaveAttribute("placeholder", placeholder);
+    const form = box.closest("form")!;
+    const counter = within(form).getByText("0 / 5", { selector: ".composer-counter" });
+    expect(counter).toHaveClass("composer-counter");
+    expect(box.getAttribute("aria-describedby")).toContain(counter.id);
+    const status = within(form).getByRole("status");
+    expect(status).toBeEmptyDOMElement();
+    expect(counter).not.toHaveClass("over");
+    expect(counter.closest(".composer-hint")).toBeNull();
+    expect(box.closest("form")!.querySelector(".composer-hint")).not.toContainElement(counter);
+    await userEvent.type(box, "abcdefg");
+    expect(counter).toHaveClass("over");
+    expect(counter).toHaveTextContent(over);
+    expect(status).toHaveTextContent(over);
+    await userEvent.clear(box);
+    expect(counter).not.toHaveClass("over");
+    expect(status).toBeEmptyDOMElement();
   });
 });

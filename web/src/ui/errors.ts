@@ -14,6 +14,9 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.member_starts_off");
     case "not_your_task":
       return t("errors.not_your_task");
+    case "hourly_message_limit": // KIN-518: an answer to the planner's options is a message of the plan discussion
+    case "message_too_long":
+      return t(`errors.${e.code}`);
     case "daily_start_limit":
       return t("errors.daily_start_limit");
     case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks
@@ -24,6 +27,8 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("errors.not_local_tracker");
     case "too_many_issues": // KIN-296: the project's board takes no more cards
       return t("errors.too_many_issues");
+    case "step_up_required": // KIN-442: the shell prompts; this comes back with no way to confirm, or refused once more after it
+      return Array.isArray(e.body?.methods) && e.body.methods.length === 0 ? t("stepUp.noMethod") : t("stepUp.tryAgain");
     case "validation": // a validation error not tied to a form field (e.g. from a row action)
       return validationMessage(t, e.detail) ?? t("errors.unknown");
     case "invitation_invalid":
@@ -44,6 +49,10 @@ export function errorMessage(t: TFunction, e: unknown): string {
       return t("recover.recovery_expired");
     case "last_sign_in_method":
       return t("errors.last_sign_in_method");
+    case "passkey_only_needs_two": // KIN-443
+      return t("errors.passkey_only_needs_two");
+    case "recovery_choice_changed": // KIN-443
+      return t("recover.recovery_choice_changed");
     case "invitation_not_found":
       return t("errors.not_found");
     case "not_configured":
@@ -97,6 +106,7 @@ const validationKeys = new Set([
   "too_many_repositories",
   "base_url_https",
   "token_required_for_url",
+  "token_is_password",
   "issue_format",
   "issue_project",
   "tag_format",

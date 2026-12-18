@@ -1,37 +1,51 @@
 /* Buttons (KIN-156, web/src/ui/Button.tsx): one Honey primary per view or section, secondary by default, ghost for
    quiet row actions, danger as an outline; only the confirming button of a ConfirmDialog is filled with danger. */
+/* KIN-485 (skill frontend-design): a button is a key. It stands on a lip one pixel deep and goes down by it when pressed;
+   the primary is the one Honey key of its place, with a deeper lip. Hover lays a veil of the text colour over the fill
+   (--state-hover-layer), so every kind of button answers the pointer the same way. */
 .button {
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
+  font-weight: var(--weight-label);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-8);
-  min-height: var(--tap);
-  min-width: var(--tap);
-  padding: var(--space-8) var(--space-16);
+  min-height: var(--control-h);
+  min-width: var(--control-h);
+  padding: var(--control-pad-y) var(--control-pad);
   border-radius: var(--radius);
-  border: 1px solid var(--border-strong);
-  background: var(--bg);
+  border: var(--control-border) solid var(--border-strong);
+  background: var(--surface);
   color: var(--text);
+  box-shadow: var(--shadow-lip);
   text-decoration: none;
   cursor: pointer;
   transition:
     background-color var(--motion-fast) var(--ease-enter),
     border-color var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-fast) var(--ease-enter),
     transform var(--motion-fast) var(--ease-enter);
 }
 .button:hover:not(:disabled) {
   border-color: var(--text);
+  background-image: var(--state-hover-layer);
 }
-/* KIN-161: a press sinks the button slightly. */
+/* KIN-161, KIN-485: a press takes the key down by its lip. */
 .button:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translateY(var(--lip));
+  box-shadow: none;
 }
 .button.primary {
   background: var(--primary);
   color: var(--primary-text);
   border-color: var(--primary);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
+  box-shadow: var(--shadow-lip-strong);
+}
+.button.primary:active:not(:disabled) {
+  transform: translateY(calc(2 * var(--lip)));
 }
 .button.primary:hover:not(:disabled) {
   background: var(--primary-hover);
@@ -41,7 +55,6 @@
   background: transparent;
   color: var(--danger);
   border-color: var(--danger);
-  font-weight: 600;
 }
 .button.danger:hover:not(:disabled) {
   border-color: var(--danger);
@@ -52,18 +65,25 @@
   color: var(--danger-text);
   border-color: var(--danger);
 }
+/* Quiet: no fill and no lip; a text ghost keeps the frame (a word alone would read as a label). */
 .button.ghost {
   background: transparent;
+  box-shadow: none;
 }
 .button.ghost:hover:not(:disabled) {
-  background: var(--surface);
+  background-color: var(--state-hover);
+  background-image: none;
+}
+.button.ghost:active:not(:disabled) {
+  background-color: var(--state-press);
 }
 .button:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
+  box-shadow: none;
   cursor: progress;
 }
 .button-sm {
-  padding: var(--space-4) var(--space-12);
+  padding: var(--control-pad-y-sm) var(--space-12);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 }
@@ -80,8 +100,8 @@
 /* Small buttons shrink only for a mouse on a wide screen; touch keeps 44 px targets. */
 @media (min-width: 1024px) and (pointer: fine) {
   .button-sm {
-    min-height: 32px;
-    min-width: 32px;
+    min-height: var(--control-h-sm);
+    min-width: var(--control-h-sm);
   }
 }
 .button-icon {
@@ -89,8 +109,8 @@
   flex: none;
 }
 .button-icon svg {
-  width: 20px; /* the size ui/Icon draws its lines for */
-  height: 20px;
+  width: var(--icon-control); /* the size ui/Icon draws its lines for */
+  height: var(--icon-control);
 }
 /* KIN-332: the tick of an action that has just succeeded, in the place of the button's icon (ui/Button `done`). */
 .button-done {
@@ -103,11 +123,14 @@
   }
 }
 .icon-button {
-  padding: var(--space-8);
+  padding: var(--control-pad-icon);
 }
-.button.ghost.icon-button {
-  border-color: transparent;
-}
-.button.ghost.icon-button:hover:not(:disabled) {
-  border-color: var(--border-strong);
+/* An icon ghost goes frameless only for a fine pointer and shows its frame under it; on touch it keeps the frame. */
+@media (hover: hover) and (pointer: fine) {
+  .button.ghost.icon-button {
+    border-color: transparent;
+  }
+  .button.ghost.icon-button:hover:not(:disabled) {
+    border-color: var(--border-strong);
+  }
 }

@@ -16,8 +16,8 @@ export default defineConfig({
     catalogueSplit({ core: CORE_KEYS, ungated: ["src/features/dashboard/OverviewPage.tsx"],
       // OverviewPage loads one notice as a page as well (KIN-297), the shell the context panel's card (KIN-271).
       // and the Overview's waiting card the alert texts (KIN-273), the header's Search the palette (KIN-283).
-      // KIN-282: the setup reminder in the menu and the checklist on the Overview.
-      gatedBy: ["src/app/App.tsx", "src/app/AppShell.tsx", "src/app/Search.tsx", "src/app/SetupReminder.tsx", "src/features/setup/SetupBanner.tsx", "src/features/dashboard/OverviewPage.tsx", "src/features/dashboard/WaitingCard.tsx"] }),
+      // KIN-282: the setup reminder in the menu and the checklist on the Overview. KIN-442: the step-up prompt.
+      gatedBy: ["src/app/App.tsx", "src/app/StepUpHost.tsx", "src/app/AppShell.tsx", "src/app/Search.tsx", "src/app/SetupReminder.tsx", "src/features/setup/SetupBanner.tsx", "src/features/dashboard/OverviewPage.tsx", "src/features/dashboard/WaitingCard.tsx"] }),
     // KIN-161: the JS of a first visit (shell, sign-in, Overview, English catalogue), uncompressed. Measured 538 kB with
     // the KIN-158 dashboard (was one 882 kB chunk); React 19 + router + query + i18next alone are ~320 kB, so the
     // issue's 300 kB target needs a lighter framework (KIN-174). Raise only with a reason in the PR.
@@ -29,7 +29,8 @@ export default defineConfig({
     // hooks (feature `queries.ts` modules hold what the shell and Overview read) or their strings (core.ts).
     // KIN-284: measured 482 kB as written to disk, the lists of chunks to preload included (they were not counted before: the
     // same files were 495.8 kB then). react-dom is 228 kB of it, i18next 37, react-router 37, react-query 32.
-    bundleBudget({ limit: 490_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-359: 490.1 kB (+113 B, measured 490113 B): the one waiting count (useWaiting) with the Owner's failed connections, and "Show all N".
+    bundleBudget({ limit: 490_120, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

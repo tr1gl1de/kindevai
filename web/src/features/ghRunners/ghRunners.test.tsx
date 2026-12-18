@@ -70,8 +70,8 @@ describe("GitHub runners list", () => {
     expect(more.getByText("Registered")).toBeInTheDocument();
     expect(more.getByText("self-hosted")).toBeInTheDocument();
     const idleRow = screen.getByRole("link", { name: "kdv-build01-a" }).closest("tr")!;
-    expect(within(idleRow).getByText("Limit 2 CPU · 4 GB")).toBeInTheDocument();
-    expect(within(idleRow).getByText("Memory: 512 MB of 4 GB")).toBeInTheDocument();
+    expect(within(idleRow).getByText("Limit 2 CPU · 4 GiB")).toBeInTheDocument();
+    expect(within(idleRow).getByText("Memory: 0.5 GiB of 4 GiB")).toBeInTheDocument();
     await user.click(within(idleRow).getByRole("button", { name: /Details: kdv-build01-a/ }));
     expect(screen.getByText("3.5% of the machine")).toBeInTheDocument();
     await expectAccessible(container);
@@ -298,7 +298,7 @@ describe("GitHub runner page", () => {
     const dialog = screen.getByRole("alertdialog", { name: "Force stop kdv-build01-b?" });
     await user.click(within(dialog).getByRole("button", { name: "Force stop" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(step).toHaveAccessibleDescription(/Force stop GitHub runner kdv-build01-b/);
+    expect(step).toHaveAccessibleDescription(/Force-stopping a GitHub runner/);
     await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(posts).toBe(2));
@@ -380,6 +380,19 @@ describe("GitHub runner page", () => {
     expect(await screen.findByRole("button", { name: "Force stop" })).toHaveAccessibleDescription(/Force stop: Stops now and kills the running job\./);
   });
 
+  it("shows the memory limit and usage in GiB (KIN-415)", async () => {
+    serve();
+    await renderApp("/github-runners/g1");
+    expect(await screen.findByText("Memory: 0.5 GiB of 4 GiB")).toBeInTheDocument();
+    expect(screen.getAllByText("4 GiB").length).toBeGreaterThan(0); // the limit line of the facts list
+  });
+
+  it("speaks GiB units in Russian on the list (KIN-415)", async () => {
+    serve();
+    await renderApp("/github-runners", "ru");
+    expect(await screen.findAllByText("Память: 0,5 ГиБ из 4 ГиБ")).not.toHaveLength(0);
+  });
+
   it("speaks Russian", async () => {
     serve();
     await renderApp("/github-runners/g3", "ru");
@@ -412,7 +425,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await expectAccessible(container);
     await user.click(within(dialog).getByRole("button", { name: "Remove selected" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
-    expect(step).toHaveAccessibleDescription(/Remove selected: 2 GitHub runners/);
+    expect(step).toHaveAccessibleDescription(/Changing several GitHub runners/);
     await fill(user, within(step).getByLabelText("Your password"), "correct horse battery");
     await user.click(within(step).getByRole("button", { name: "Confirm with password" }));
     await waitFor(() => expect(bodies).toEqual([{ ids: ["g1", "g2"], op: "remove" }, { ids: ["g1", "g2"], op: "remove" }]));
@@ -466,9 +479,10 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
     const settings = await screen.findByRole("region", { name: "Settings of this runner" });
-    const cpu = within(settings).getByLabelText("CPU limit");
+    const cpu = within(settings).getByRole("spinbutton", { name: "CPU limit: exact value" });
     await user.clear(cpu);
     await fill(user, cpu, "3");
+    await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
     await user.click(within(dialog).getByRole("button", { name: "Save anyway" }));
@@ -479,6 +493,124 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
       ]),
     );
     await expectStatus("Limits of kdv-build01-a saved.");
+  });
+
+  it("shows the limits as sliders with the server's ranges, what fits on the machine and its CI capacity (KIN-409 AC 1-3)", async () => {
+    serve([idle]);
+    const GiB = 2 ** 30;
+    server.use(
+      http.get("/api/runners/n1/budget", () =>
+        json({ source: "budget", capacity: { cpuMillis: 8000, memoryBytes: 16 * GiB }, allocated: { cpuMillis: 6000, memoryBytes: 12 * GiB },
+          available: { cpuMillis: 2000, memoryBytes: 4 * GiB }, runners: 3 }),
+      ),
+      http.get("/api/runners/n1/metrics", () =>
+        json({ sampledAt: null, receivedAt: null, stale: false, metrics: null, history: [], hardware: { cores: 8, threads: 16, memoryBytes: 32 * GiB, cgroupV2: true } }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const cpu = within(settings).getByRole("slider", { name: "CPU limit" });
+    // The scale ends at the machine's 16 threads once its size is known.
+    await waitFor(() => expect(cpu).toHaveAttribute("max", "16"));
+    expect(cpu).toHaveAttribute("step", "0.25");
+    expect(cpu).toHaveAttribute("aria-valuetext", "2 CPU");
+    expect(within(settings).getByRole("slider", { name: "Priority" })).toHaveAttribute("max", "100");
+    expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("max", "1440");
+    expect(within(settings).getByRole("slider", { name: "Swap" })).toHaveAttribute("aria-valuetext", "No swap");
+    // The other runners have 4 of 8 CPU: this one fits up to 4 CPU.
+    expect(await within(settings).findByText("Fits without exceeding the CI capacity: 4 CPU")).toBeInTheDocument();
+    const gauge = within(settings).getByRole("progressbar", { name: "CPU of the machine's CI capacity" });
+    expect(gauge).toHaveAttribute("aria-valuetext", "6 CPU of 8 CPU (75%)");
+    await user.click(cpu);
+    await user.keyboard("{End}");
+    expect(gauge).toHaveAttribute("aria-valuetext", "20 CPU of 8 CPU (250%)");
+    expect(within(settings).getByText("Over the limit")).toBeInTheDocument();
+    await user.click(within(settings).getByRole("button", { name: "Reset to 2 CPU: CPU limit" }));
+    expect(gauge).toHaveAttribute("aria-valuetext", "6 CPU of 8 CPU (75%)");
+    await expectAccessible(container);
+  });
+
+  it("ends the memory scale at the live memory when the hardware says 0 (KIN-409 review)", async () => {
+    serve([idle]);
+    server.use(
+      http.get("/api/runners/n1/metrics", () =>
+        json({
+          sampledAt: null, receivedAt: null, stale: false, history: [], hardware: { cores: 0, threads: 0, memoryBytes: 0, cgroupV2: true },
+          metrics: { intervalSec: 15, ageSeconds: 1, cpu: { usagePercent: 10, cores: 8 }, memory: { totalBytes: 32 * 2 ** 30, availableBytes: 2 ** 34, swapTotalBytes: 0, swapUsedBytes: 0 } },
+        }),
+      ),
+    );
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    await waitFor(() => expect(within(settings).getByRole("slider", { name: "Memory limit" })).toHaveAttribute("max", "32"));
+    expect(within(settings).getByRole("slider", { name: "CPU limit" })).toHaveAttribute("max", "8");
+  });
+
+  it("shows and keeps a stored CPU limit below a quarter of a CPU (KIN-409 review)", async () => {
+    const small = ghRunner({ id: "g1", name: "kdv-build01-a", nodeId: "n1", resources: { cpuMillis: 100, memoryBytes: 2 ** 30, swapBytes: 0, cpuWeight: 100 } });
+    serve([small]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json(small))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    expect(within(settings).getByRole("slider", { name: "CPU limit" })).toHaveAttribute("aria-valuetext", "0.1 CPU");
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(priority);
+    await fill(user, priority, "60");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await waitFor(() => expect(bodies).toEqual([{ priority: 60, confirmOversubscription: false }]));
+  });
+
+  it("keeps a change made while the save is on its way (KIN-409 review)", async () => {
+    serve([idle]);
+    let answer = () => {};
+    let stored = idle;
+    const bodies: unknown[] = [];
+    server.use(
+      http.get("/api/ghrunners/g1", () => json(stored)),
+      http.patch("/api/ghrunners/g1", async ({ request }) => {
+        const b = (await request.json()) as { priority?: number; drainTimeoutSec?: number };
+        bodies.push(b);
+        if (bodies.length === 1) await new Promise<void>((r) => (answer = r));
+        stored = { ...stored, ...(b.priority !== undefined && { priority: b.priority }), ...(b.drainTimeoutSec !== undefined && { drainTimeoutSec: b.drainTimeoutSec }) };
+        return json(stored);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const exact = (name: string) => within(settings).getByRole("spinbutton", { name: `${name}: exact value` });
+    await user.clear(exact("Priority"));
+    await fill(user, exact("Priority"), "70");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await user.clear(exact("Drain timeout"));
+    // The save button shows the save under way, so no second save starts; the change made meanwhile stays unsaved.
+    await fill(user, exact("Drain timeout"), "30");
+    await user.keyboard("{Enter}");
+    answer();
+    await expectStatus("Limits of kdv-build01-a saved.");
+    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
+    expect(within(settings).getByText("Unsaved changes")).toBeInTheDocument();
+    expect(exact("Priority")).toHaveValue(70);
+    expect(exact("Drain timeout")).toHaveValue(30);
+  });
+
+  it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {
+    serve([idle]);
+    server.use(http.patch("/api/ghrunners/g1", () => apiError(422, "validation")));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(priority);
+    await fill(user, priority, "70");
+    await user.tab();
+    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    expect(await within(settings).findByRole("alert")).toBeInTheDocument();
   });
 
   it("gives the runner its own schedule or returns it to the server's", async () => {
@@ -510,9 +642,10 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     const schedule = await screen.findByRole("form", { name: "Schedule" });
     await user.click(within(schedule).getByRole("radio", { name: "On its own schedule" }));
     const settings = screen.getByRole("region", { name: "Settings of this runner" });
-    const priority = within(settings).getByLabelText("Priority");
+    const priority = within(settings).getByRole("spinbutton", { name: "Priority: exact value" });
     await user.clear(priority);
     await fill(user, priority, "70");
+    await user.tab();
     await user.click(within(settings).getByRole("button", { name: "Save limits" }));
     await expectStatus("Limits of kdv-build01-a saved.");
     expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();

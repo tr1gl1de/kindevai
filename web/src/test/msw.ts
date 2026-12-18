@@ -83,13 +83,13 @@ export const handlers = [
   ),
   // KIN-291: no project lets its agents work alone and nothing ran without asking unless a test says otherwise.
   http.get("/api/projects/:id/autonomy", () =>
-    json({ project: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, repositories: [],
+    json({ project: { start: false, merge: false, requireCi: false, releasePr: false, preset: "ask", level: "review", setBy: "", setAt: null }, repositories: [],
       pause: null, exposures: [], canEdit: true }),
   ),
   // KIN-329: agents read no other repositories unless a test says otherwise.
   http.get("/api/projects/:id/read-access", () => json({ enabled: false, setBy: "", setAt: null, repositories: 0, public: [], runners: [] })),
   http.get("/api/tasks/:id/autonomy", () =>
-    json({ inForce: { start: false, merge: false, mergeWithoutCi: false, releasePr: false, preset: "ask", setBy: "", setAt: null }, askMe: null,
+    json({ inForce: { start: false, merge: false, requireCi: false, releasePr: false, preset: "ask", level: "review", setBy: "", setAt: null }, askMe: null,
       pause: null, actions: [], canEdit: true }),
   ),
   http.get("/api/maintenance", () => json({ enabled: false, reason: "", since: null, by: "", activeAttempts: 0 })),
@@ -101,6 +101,8 @@ export const handlers = [
     json({ messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
       canWrite: false, inFlight: false, used: 0, hasSession: false }),
   ),
+  // KIN-481: the agent asked nothing unless a test says otherwise.
+  http.get("/api/tasks/:id/decisions", () => json({ decisions: [], canAnswer: false })),
   // KIN-135: the artifacts panel on the task page; no files unless a test says otherwise.
   http.get("/api/tasks/:id/artifacts", () => json({ groups: [], canDelete: false })),
   // KIN-133: external share links are off unless a test says otherwise.

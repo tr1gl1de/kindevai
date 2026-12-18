@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type Ref } from "react";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { FieldGroup } from "../../ui/FieldGroup";
 
 export interface Choice {
@@ -25,16 +25,26 @@ export function ChoiceList({ label, kind, choices, selected, error, ref, onChang
   onChange: (id: string, on: boolean) => void;
 }) {
   const id = useId();
-  const Line = kind === "radio" ? Radio : Checkbox;
-  return (
+  const items = choices.map((c) => {
+    const text = <>{c.title} {c.note && <span className="muted small">{c.note}</span>}</>;
+    return kind === "radio" ? (
+      <Radio key={c.id} value={c.id} disabled={c.disabled}>
+        {text}
+      </Radio>
+    ) : (
+      <Checkbox key={c.id} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onCheckedChange={(on) => onChange(c.id, on)}>
+        {text}
+      </Checkbox>
+    );
+  });
+  const list = <div className="choice-list-items">{items}</div>;
+  return kind === "radio" ? (
+    <RadioGroup ref={ref} legend={label} error={error} name={id} value={selected[0]} onValueChange={(v) => onChange(v, true)}>
+      {list}
+    </RadioGroup>
+  ) : (
     <FieldGroup ref={ref} legend={label} error={error}>
-      <div className="choice-list-items">
-        {choices.map((c) => (
-          <Line key={c.id} name={id} checked={selected.includes(c.id)} disabled={c.disabled} onChange={(e) => onChange(c.id, e.target.checked)}>
-            {c.title} {c.note && <span className="muted small">{c.note}</span>}
-          </Line>
-        ))}
-      </div>
+      {list}
     </FieldGroup>
   );
 }

@@ -40,13 +40,15 @@ func KnownCause(cause string) string {
 	return CauseRateLimit
 }
 
-// Hold is a runner's CLI held after cli_limit: why, how many holds of that cause in a row, until when, and whether
-// it waits for the Owner (Parked: no timer, Until is only an upper bound for display).
+// Hold is a runner's CLI held after cli_limit: why, how many holds of that cause in a row, since and until when, and
+// whether it waits for the Owner (Parked: no timer, Until is only an upper bound for display).
 type Hold struct {
 	Cause   string
 	Strikes int
-	Until   time.Time
-	Parked  bool
+	// Since is when this hold began (KIN-408); a later report while it is active keeps it. Zero for holds stored before.
+	Since  time.Time
+	Until  time.Time
+	Parked bool
 }
 
 // Active reports a hold still in force at t.
@@ -77,7 +79,7 @@ func NextHold(prev *Hold, cause string, reported, now time.Time, limit time.Dura
 		}
 		return h
 	}
-	h := Hold{Cause: cause, Strikes: 1}
+	h := Hold{Cause: cause, Strikes: 1, Since: now.UTC()}
 	if prev != nil && prev.Cause == cause {
 		h.Strikes = prev.Strikes + 1
 	}

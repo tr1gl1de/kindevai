@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -75,4 +76,18 @@ func (r Reads) PromptSection() string {
 		b.WriteString("Not available, so do not guess what is in them and say in your answer what you had to assume:\n" + missing.String())
 	}
 	return b.String()
+}
+
+// GitRepositories are the project's repositories of the assignment, sorted and without duplicates: its own and every
+// one it may read (KIN-495, the scope of a tool's git credentials). One no git host serves (a part starting with a
+// dot, which the workspace refuses too) is left out: the scope only ever narrows.
+func (a Assignment) GitRepositories() []string {
+	var out []string
+	for _, r := range append([]ReadRef{{Repository: a.Repository}}, a.Reads...) {
+		if gitRepositoryRe.MatchString(r.Repository) {
+			out = append(out, r.Repository)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

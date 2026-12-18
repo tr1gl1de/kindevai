@@ -7,7 +7,7 @@ import { isApiError } from "../../api/client";
 import type { ProvisioningJob, ScannedHostKey, StartProvisioningRequest } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
@@ -15,13 +15,10 @@ import { PageHeader } from "../../ui/PageHeader";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { errorMessage } from "../../ui/errors";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
 import { StepPanel, Steps } from "../../ui/Wizard";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
 import {
   cancelProvisioning,
   confirmProvisioning,
@@ -347,13 +344,13 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
       <p className="muted">{t("provision.authHint", { user: target.user, host: target.host })}</p>
       <form noValidate onSubmit={(e) => void submit(e)} className="server-form" autoComplete="off">
         <FormAlert message={fields.count ? t("provision.fixFields", { count: fields.count }) : error} />
-        <FieldGroup layout="row" legend={t("provision.authMethod")}>
+        <RadioGroup layout="row" legend={t("provision.authMethod")} name={name} value={auth} onValueChange={setAuth}>
           {(["password", "key"] as const).map((m) => (
-            <Radio key={m} name={name} value={m} checked={auth === m} onChange={() => setAuth(m)}>
+            <Radio key={m} value={m}>
               {t(`provision.auth_${m}`)}
             </Radio>
           ))}
-        </FieldGroup>
+        </RadioGroup>
         {auth === "password" ? (
           <SecretField
             ref={fields.register("password")}
@@ -442,9 +439,8 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
   const [asked, setAsked] = useState(false); // "Install" was pressed: a missing consent is an error now
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[] }>();
-  const allowRef = useRef<HTMLInputElement>(null);
-  const dockerRef = useRef<HTMLInputElement>(null);
+  const allowRef = useRef<HTMLButtonElement>(null);
+  const dockerRef = useRef<HTMLButtonElement>(null);
   const plan = j.plan;
   const dangerous = plan?.steps.some((s) => s.run && s.dangerous) ?? false;
   const dockerAccess = plan?.steps.find((s) => s.run && s.dockerAccess)?.dockerAccess;
@@ -463,9 +459,7 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
     try {
       update(await confirmProvisioning(j.id, { confirmDangerous: dangerous && allow, confirmDockerAccess: !!dockerAccess && allowDocker }));
     } catch (err) {
-      const su = stepUpRequired(err);
-      if (su) setStepUp(su);
-      else setError(fail(t, err));
+      setError(fail(t, err));
     } finally {
       setBusy(false);
     }
@@ -560,12 +554,12 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
         </div>
       )}
       {dangerous && !blocked && (
-        <Checkbox ref={allowRef} checked={allow} onChange={(e) => setAllow(e.target.checked)} error={asked && !allow ? t("provision.allowRequired") : undefined}>
+        <Checkbox ref={allowRef} checked={allow} onCheckedChange={(on) => setAllow(on)} error={asked && !allow ? t("provision.allowRequired") : undefined}>
           {t("provision.allow")}
         </Checkbox>
       )}
       {dockerAccess && !blocked && (
-        <Checkbox ref={dockerRef} checked={allowDocker} onChange={(e) => setAllowDocker(e.target.checked)}
+        <Checkbox ref={dockerRef} checked={allowDocker} onCheckedChange={(on) => setAllowDocker(on)}
           error={asked && !allowDocker ? t("provision.allowDockerRequired") : undefined}>
           {t("provision.allowDocker", { host: j.host })}
         </Checkbox>
@@ -579,18 +573,6 @@ function ReviewStep({ job: j }: { job: ProvisioningJob }) {
         </Button>
       </div>
       {blocked && <p className="field-hint">{t("provision.blockedHint")}</p>}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("provision.stepUpAction", { host: j.host })}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(undefined)}
-          onGranted={() => {
-            setStepUp(undefined);
-            void install();
-          }}
-        />
-      )}
     </StepPanel>
   );
 }

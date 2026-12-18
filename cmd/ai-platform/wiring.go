@@ -108,6 +108,7 @@ type identityModule struct {
 	TelegramHTTP *httpapi.TelegramHandler
 	SetupGuide   *app.SetupGuideService   // main gives it the --public-url origin (KIN-162)
 	Sessions     *httpapi.SessionsHandler // KIN-176 active sessions; step-up is attached by newStepUp
+	Recovery     *httpapi.RecoveryHandler // KIN-443: newPasskeys attaches passkey enrolment on recovery
 }
 
 // newIdentity wires the identity bounded context and prepares setup mode.
@@ -164,6 +165,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			Now:      time.Now,
 			NewID:    rand.Text,
 			Guard:    signInGuard(inst.DB), // KIN-151: the password is removed only while another method remains
+			// KIN-440: a password change or removal revokes the user's step-up grants.
+			GrantRevoker: sqlite.NewStepUpRepository(inst.DB),
 		},
 		Limiter: perMinute(10),
 		Logger:  logger,
@@ -183,6 +186,8 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 		// KIN-148 Telegram Login on the website; PublicOrigin is set from --public-url in main.
 		WebLogins: sqlite.NewTelegramRepository(inst.DB),
 		Passwords: hasher,
+		// KIN-440: linking or unlinking Telegram revokes the user's step-up grants.
+		GrantRevoker: sqlite.NewStepUpRepository(inst.DB),
 	}
 	methods := &httpapi.MethodsHandler{Telegram: telegram, Logger: logger}
 	telegramHTTP := &httpapi.TelegramHandler{Service: telegram, Limiter: perMinute(20), WebLimiter: perMinute(20),
@@ -193,8 +198,11 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 	guide := &app.SetupGuideService{Store: sqlite.NewSetupGuideStore(inst.DB), Tx: db.Transactor{DB: inst.DB},
 		Audit: audit.Service, Now: time.Now, Repositories: guideRepository{integrationsdb.New(inst.DB)}, // KIN-146, KIN-162
 		Trackers: trackerdb.New(inst.DB)} // KIN-268
+	recovery := &httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
+		Limiter: perMinute(10), Logger: logger}
 	return &identityModule{
 		SetupGuide: guide,
+		Recovery:   recovery,
 		Modules: []server.Module{
 			&httpapi.SetupHandler{Service: setup, Limiter: perMinute(10), StatusLimiter: status, Logger: logger},
 			authn,
@@ -203,8 +211,7 @@ func newIdentity(ctx context.Context, inst *bootstrap.Installation, audit *audit
 			methods,
 			sessions,
 			&httpapi.SetupGuideHandler{Service: guide, Logger: logger}, // KIN-146
-			&httpapi.RecoveryHandler{Service: newRecoveryService(inst.DB, audit.Service, hasher, outbox), // KIN-149
-				Limiter: perMinute(10), Logger: logger},
+			recovery,
 		},
 		Telegram:     telegram,
 		Auth:         authn,

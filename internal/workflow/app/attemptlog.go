@@ -31,6 +31,8 @@ type AttemptEvent struct {
 type AttemptLog interface {
 	// AttemptEvents returns at most limit events of the attempt (step, fence) after the seq cursor, in order.
 	AttemptEvents(ctx context.Context, stepID string, fence, after int64, limit int) ([]AttemptEvent, error)
+	// AttemptTail returns the attempt's newest limit events, in order (KIN-419).
+	AttemptTail(ctx context.Context, stepID string, fence int64, limit int) ([]AttemptEvent, error)
 	// AttemptWorkspace returns the attempt's latest workspace reports (KIN-29); nil where the runner sent none.
 	AttemptWorkspace(ctx context.Context, stepID string, fence int64) (AttemptWorkspace, error)
 }

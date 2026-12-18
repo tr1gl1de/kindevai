@@ -9,6 +9,9 @@
 - Every acceptance criterion of the YouTrack issue maps to at least one named test; list them in the PR.
 
 ## Subagents — use them when they pay off, not by default
+- Orchestration: backlog planning → `planner`; each task → `task-executor` in its own worktree, several in parallel
+  via `/orchestrate`, `reviewer` on each PR before merge. Subagents cannot spawn subagents, so the dispatching
+  session does every spawn but does not read code, KB or CI output itself.
 - Use: `spec-reader` for issue + KB briefs, `test-runner` for full suites/builds/smoke runs, `reviewer` before every
   PR, `Explore` for wide searches across many files. Independent ones run in parallel, in the background.
 - Don't: for a single file read, one grep, a small edit, or a short command whose output you need right away —

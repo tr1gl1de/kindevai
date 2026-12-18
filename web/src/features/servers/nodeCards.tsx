@@ -11,6 +11,7 @@ import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
+import { formatGib } from "../ghRunners/limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
@@ -49,6 +50,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
           const m = d.metrics;
           const mem = m?.memory;
           const rate = (v: number) => t("servers.perSecond", { size: formatBytes(v, lng) });
+          const gib = t("ghPolicy.unitShort_gib");
           return (
             <>
               {!d.receivedAt ? (
@@ -68,14 +70,14 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
               <UsageMeter
                 label={t("servers.memory")}
                 percent={memoryPercent(m)}
-                detail={mem ? t("servers.usedOf", { used: formatBytes(mem.totalBytes - mem.availableBytes, lng), total: formatBytes(mem.totalBytes, lng) }) : undefined}
+                detail={mem ? t("servers.usedOf", { used: formatGib(mem.totalBytes - mem.availableBytes, lng, gib), total: formatGib(mem.totalBytes, lng, gib) }) : undefined}
                 stale={d.stale}
               />
               {mem && mem.swapTotalBytes > 0 && (
                 <UsageMeter
                   label={t("servers.swap")}
                   percent={shareOf(mem.swapUsedBytes, mem.swapTotalBytes)}
-                  detail={t("servers.usedOf", { used: formatBytes(mem.swapUsedBytes, lng), total: formatBytes(mem.swapTotalBytes, lng) })}
+                  detail={t("servers.usedOf", { used: formatGib(mem.swapUsedBytes, lng, gib), total: formatGib(mem.swapTotalBytes, lng, gib) })}
                   stale={d.stale}
                 />
               )}
@@ -84,7 +86,7 @@ export function UsageCard({ q, headingLevel }: { q: MetricsQuery; headingLevel?:
                   key={f.mount}
                   label={t("servers.diskMount", { mount: f.mount })}
                   percent={filesystemPercent(f)}
-                  detail={t("servers.freeOf", { free: formatBytes(f.availableBytes, lng), total: formatBytes(f.totalBytes, lng) })}
+                  detail={t("servers.freeOf", { free: formatGib(f.availableBytes, lng, gib), total: formatGib(f.totalBytes, lng, gib) })}
                   stale={d.stale}
                 />
               ))}
@@ -129,7 +131,7 @@ function pressureText(p: NodeMetricsSample["pressure"], t: TFunction, lng: strin
 
 /** A process group's share of the node (its cgroup): CPU percent and memory, "—" when not measured. */
 function sliceText(v: NodeMetricsSample["ai"], t: TFunction, lng: string) {
-  return v ? t("servers.sliceValue", { cpu: percentText(v.cpuPercent, lng), memory: formatBytes(v.memoryBytes, lng) }) : "—";
+  return v ? t("servers.sliceValue", { cpu: percentText(v.cpuPercent, lng), memory: formatGib(v.memoryBytes, lng, t("ghPolicy.unitShort_gib")) }) : "—";
 }
 
 /**
@@ -156,6 +158,7 @@ export function AllocationCard({ id, metrics, headingLevel }: { id: string; metr
 
 function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetrics | undefined; lng: string }) {
   const { t } = useTranslation();
+  const gib = t("ghPolicy.unitShort_gib");
   const num = (v: number) => numberFormat(lng, { maximumFractionDigits: 1 }).format(v);
   const cpuShare = shareOf(b.allocated.cpuMillis, b.capacity.cpuMillis);
   const memShare = shareOf(b.allocated.memoryBytes, b.capacity.memoryBytes);
@@ -189,8 +192,8 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         tone={memShare === null ? "muted" : meterTone(memShare)}
         valueText={
           b.capacity.memoryBytes > 0
-            ? t("servers.usedOf", { used: formatBytes(b.allocated.memoryBytes, lng), total: formatBytes(b.capacity.memoryBytes, lng) }) + pct(memShare)
-            : t("servers.noLimit", { used: formatBytes(b.allocated.memoryBytes, lng) })
+            ? t("servers.usedOf", { used: formatGib(b.allocated.memoryBytes, lng, gib), total: formatGib(b.capacity.memoryBytes, lng, gib) }) + pct(memShare)
+            : t("servers.noLimit", { used: formatGib(b.allocated.memoryBytes, lng, gib) })
         }
       />
       {(b.available.cpuMillis < 0 || b.available.memoryBytes < 0) && <p className="warning">{t("servers.oversubscribed")}</p>}
@@ -210,7 +213,7 @@ function AllocationBody({ b, metrics, lng }: { b: NodeBudget; metrics: NodeMetri
         size="compact"
         label={t("servers.workloadsMemory")}
         percent={memUse}
-        detail={w ? formatBytes(w.memoryBytes, lng) : undefined}
+        detail={w ? formatGib(w.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : undefined}
         stale={metrics?.stale}
       />
         </>
@@ -236,7 +239,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
                 items={[
                   { key: "cpu", label: t("servers.cpuModel"), value: hw?.cpuModel || "—" },
                   { key: "count", label: t("servers.cpuCount"), value: hw ? t("servers.coresThreads", { cores: hw.cores, threads: hw.threads }) : "—" },
-                  { key: "ram", label: t("servers.ram"), value: hw ? formatBytes(hw.memoryBytes, lng) : "—" },
+                  { key: "ram", label: t("servers.ram"), value: hw ? formatGib(hw.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : "—" },
                   { key: "os", label: t("servers.platform"), value: `${r.os}/${r.arch}` },
                   { key: "kernel", label: t("servers.kernel"), value: hw?.kernel || "—", mono: true },
                   { key: "cgroup", label: t("servers.cgroup"), value: hw ? (hw.cgroupV2 ? t("servers.yes") : t("servers.no")) : "—" },
@@ -249,7 +252,7 @@ export function InventoryCard({ runner: r, metrics }: { runner: Runner; metrics:
                 <ul className="server-plain-list">
                   {m.filesystems.map((f) => (
                     <li key={f.mount}>
-                      <code>{f.mount}</code> — {t("servers.freeOf", { free: formatBytes(f.availableBytes, lng), total: formatBytes(f.totalBytes, lng) })}
+                      <code>{f.mount}</code> — {t("servers.freeOf", { free: formatGib(f.availableBytes, lng, t("ghPolicy.unitShort_gib")), total: formatGib(f.totalBytes, lng, t("ghPolicy.unitShort_gib")) })}
                     </li>
                   ))}
                 </ul>
@@ -293,7 +296,7 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
       render: (w) =>
         t("servers.wlLimitsValue", {
           cpu: w.resources.cpuMillis ? num(cores(w.resources.cpuMillis)) : "—",
-          memory: w.resources.memoryBytes ? formatBytes(w.resources.memoryBytes, lng) : "—",
+          memory: w.resources.memoryBytes ? formatGib(w.resources.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : "—",
         }),
       className: "cell-nowrap",
     },
@@ -358,7 +361,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   const suspend = [
     p.suspend.cpuAbovePercent > 0 && t("servers.cpuAbove", { value: pct(p.suspend.cpuAbovePercent) }),
     p.suspend.memoryAvailableBelowPercent > 0 && t("servers.memBelow", { value: pct(p.suspend.memoryAvailableBelowPercent) }),
-    p.suspend.minAvailableMemoryBytes > 0 && t("servers.memBelow", { value: formatBytes(p.suspend.minAvailableMemoryBytes, lng) }),
+    p.suspend.minAvailableMemoryBytes > 0 && t("servers.memBelow", { value: formatGib(p.suspend.minAvailableMemoryBytes, lng, t("ghPolicy.unitShort_gib")) }),
     p.suspend.psiMemorySomeAvg60 > 0 && t("servers.psiAbove", { name: t("servers.psi_memory"), value: pct(p.suspend.psiMemorySomeAvg60) }),
     p.suspend.psiIoFullAvg60 > 0 && t("servers.psiAbove", { name: t("servers.psi_io"), value: pct(p.suspend.psiIoFullAvg60) }),
   ].filter((x) => x !== false) as string[];
@@ -394,7 +397,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
             label: t("servers.resumeWhen"),
             value: resume.length ? <Conditions lead={t("servers.allFor", { time: dur(p.recovery.sustainedSec) })} items={resume} /> : "—",
           },
-          { key: "disk", label: t("servers.diskMin"), value: p.disk.minFreeBytes > 0 ? formatBytes(p.disk.minFreeBytes, lng) : "—" },
+          { key: "disk", label: t("servers.diskMin"), value: p.disk.minFreeBytes > 0 ? formatGib(p.disk.minFreeBytes, lng, t("ghPolicy.unitShort_gib")) : "—" },
           { key: "auto", label: t("servers.automatic"), value: t("servers.autoValue", { suspend: onOff(p.autoSuspend), resume: onOff(p.autoResume) }) },
         ]}
       />
@@ -419,7 +422,7 @@ function usePlanFacts(id: string, v: NodePolicy) {
       label: t("ghPolicy.budgetTitle"),
       value:
         cpuMillis > 0 || memoryBytes > 0
-          ? t("ghPolicy.cpuMemory", { cpu: cpuMillis > 0 ? cpus(cpuMillis, i18n.language) : "—", memory: memoryBytes > 0 ? formatBytes(memoryBytes, i18n.language) : "—" })
+          ? t("ghPolicy.cpuMemory", { cpu: cpuMillis > 0 ? cpus(cpuMillis, i18n.language) : "—", memory: memoryBytes > 0 ? formatGib(memoryBytes, i18n.language, t("ghPolicy.unitShort_gib")) : "—" })
           : t("ghDeploy.ciBudgetNone"),
     },
     {

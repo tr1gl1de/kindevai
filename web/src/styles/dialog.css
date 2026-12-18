@@ -1,17 +1,22 @@
-/* The modal (KIN-270, web/src/ui/Dialog.tsx): a native <dialog> in the browser's top layer, so it needs no z-index. The
-   dialog scrolls as a whole; its title and its buttons stay in view. */
+/* The modal (KIN-270, web/src/ui/Dialog.tsx): a native <dialog> in the browser's top layer, so it needs no z-index. A column:
+   the title and the buttons are its own rows and the body between them scrolls, so nothing ever slides under them (KIN-491;
+   a sticky footer covered the last lines of a long form). */
 .dialog {
   width: calc(100% - 2 * var(--space-16));
   max-height: calc(100dvh - 2 * var(--space-16));
   margin: auto;
   padding: 0;
-  border: 0;
-  border-radius: var(--radius);
+  border: 1px solid var(--float-edge);
+  border-radius: var(--radius-xl); /* the largest surface: the largest tier (KIN-470) */
   background: var(--bg);
   color: var(--text);
-  overflow: hidden auto;
-  overscroll-behavior: contain;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
   animation: dialog-in var(--motion-base) var(--ease-enter);
+}
+.dialog:is([open], [data-leaving]) {
+  display: flex;
+  flex-direction: column;
 }
 .dialog::backdrop {
   background: rgb(0 0 0 / 45%);
@@ -77,9 +82,7 @@
   max-width: 960px;
 }
 .dialog-head {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-raised);
+  flex: none;
   display: flex;
   align-items: center;
   gap: var(--space-12);
@@ -98,6 +101,11 @@
   outline: none;
 }
 .dialog-body {
+  flex: 1 1 auto;
+  position: relative; /* holds what is absolutely placed inside (a visually hidden input), so it is clipped here, not by the dialog */
+  min-height: 0; /* lets it shrink below its content: it is the part that scrolls */
+  overflow: hidden auto; /* sideways stays hidden, as the dialog's did: overflow-y alone would make x scroll too */
+  overscroll-behavior: contain;
   min-width: 0;
   padding: var(--space-8) var(--space-24) var(--space-24);
 }
@@ -117,9 +125,7 @@
   overflow-y: auto;
 }
 .dialog-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: var(--z-raised);
+  flex: none;
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -134,7 +140,7 @@
     max-width: 100%;
     max-height: calc(100dvh - var(--space-48) - var(--safe-top));
     margin-bottom: 0;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     animation-name: sheet-in;
   }
   .dialog[data-leaving] {
@@ -150,10 +156,14 @@
     padding: var(--space-12) var(--space-16) calc(var(--space-16) + var(--safe-bottom));
   }
 }
-/* Too low for both to stay in view (a phone on its side, 400% zoom): they would cover what has the focus. */
+/* Too low for all three to stay in view (a phone on its side, 400% zoom): the dialog scrolls as a whole instead. */
 @media (max-height: 480px) {
-  .dialog-head,
-  .dialog-actions {
-    position: static;
+  .dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .dialog-body {
+    flex: none;
+    overflow: visible;
   }
 }

@@ -1,7 +1,7 @@
 /* Forms */
 form {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--stack-gap);
 }
 /* Text links of the page are touch targets too (WCAG 2.5.8, the KIN-163 rule): at least --tap (44 px) tall. */
 .tap-link {
@@ -17,29 +17,69 @@ form {
   gap: var(--space-4);
 }
 .field label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
+/* KIN-485: a field is a well, set a little into its surface; its text is the control step, so a compact field is 32 px. */
 input,
 select,
 textarea {
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   color: var(--text);
   background: var(--bg);
-  min-height: var(--tap);
-  padding: var(--space-8) var(--space-12);
-  border: 1px solid var(--border-strong);
+  min-height: var(--control-h);
+  padding: var(--control-pad-y) var(--space-12);
+  border: var(--control-border) solid var(--border-strong);
   border-radius: var(--radius);
   width: 100%;
+  transition:
+    border-color var(--motion-fast) var(--ease-enter),
+    box-shadow var(--motion-fast) var(--ease-enter);
 }
+/* :where keeps this as weak as `input`: boxes, sliders and file pickers have no well. */
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])),
+select,
+textarea {
+  box-shadow: var(--shadow-well);
+}
+input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"])):hover:not(:disabled, :focus, [aria-invalid="true"]),
+select:hover:not(:disabled, :focus, [aria-invalid="true"]),
+textarea:hover:not(:disabled, :focus, [aria-invalid="true"]) {
+  border-color: var(--text);
+}
+/* A one-line select draws its text at the font's own height, whatever its line height: it is centred in the floor with
+   no padding, so it is --control-h tall and a larger font still grows it instead of being cut. */
+select:where(:not([multiple])):where(:not([size])) {
+  min-height: var(--control-h);
+  padding-block: 0;
+  line-height: normal;
+}
+/* A box of several lines keeps room above its first line, also in compact density. */
+textarea,
+select[multiple],
+select[size] {
+  padding-block: var(--space-8);
+}
+/* An inner ring, not a wider border: the field keeps its size when it turns invalid. */
 input:not([type="checkbox"], [type="radio"])[aria-invalid="true"],
 select[aria-invalid="true"],
 textarea[aria-invalid="true"] {
-  border: 2px solid var(--danger);
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+/* Forced colours draw the danger ring in the system colour, so the invalid state needs a shape of its own. */
+@media (forced-colors: active) {
+  [aria-invalid="true"]:not(:focus-visible) {
+    outline: 1px solid CanvasText;
+    outline-offset: -3px;
+  }
 }
 input:not([type="checkbox"], [type="radio"]):disabled,
 select:disabled,
 textarea:disabled {
-  opacity: 0.6;
+  opacity: var(--disabled-opacity);
+  box-shadow: none;
   cursor: not-allowed;
 }
 /* A secret that is not a password field (KIN-383, ui/SecretField). Browsers without text-security blur it instead. */
@@ -100,6 +140,13 @@ textarea:disabled {
 }
 .card .form-footer.sticky {
   background: var(--surface);
+}
+/* KIN-505: from 1024 px the page scrolls inside the frame's pane, which already ends above the safe area. */
+@media (min-width: 1024px) {
+  .form-footer.sticky {
+    bottom: 0;
+    padding-bottom: var(--space-12);
+  }
 }
 .form-dirty {
   display: inline-flex;

@@ -150,7 +150,7 @@ type Handler struct {
 }
 
 // Register mounts the endpoint.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET "+protocol.AttachmentPath+"{id}", h.download)
 	if h.Outputs != nil {
 		mux.HandleFunc("POST "+protocol.OutputsPath, h.upload)

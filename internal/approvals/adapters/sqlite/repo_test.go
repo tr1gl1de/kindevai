@@ -281,7 +281,7 @@ func TestAutonomyRoundTrip(t *testing.T) {
 		t.Fatalf("a project without a setting: %+v %v", a, err)
 	}
 	set := domain.AutonomySetting{Autonomy: domain.Autonomy{Start: true, Merge: true, ReleasePR: true}, ByID: "u1", By: "owner", At: t0}
-	own := domain.AutonomySetting{Autonomy: domain.Autonomy{MergeWithoutCI: true}, ByID: "u1", By: "owner", At: t0}
+	own := domain.AutonomySetting{Autonomy: domain.Autonomy{RequireCI: true}, ByID: "u1", By: "owner", At: t0}
 	want := domain.ProjectAutonomy{Project: set, Repositories: map[string]domain.AutonomySetting{"acme/app": own}}
 	for range 2 { // saving replaces
 		if err := repo.SaveAutonomy(ctx, "p1", domain.ProjectAutonomy{Project: set,
@@ -321,7 +321,49 @@ func TestAutonomyRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := repo.AutoActions(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []domain.AutoActionRecord{rec}) {
+	// KIN-436: a merge without CI by the default (nobody required CI) has no author and no date.
+	byDefault := domain.AutoActionRecord{ID: "x3", ProjectID: "p1", TaskID: "t1", Revision: 1, Action: domain.AutoMergeWithoutCI,
+		Repository: "acme/app", Head: "h1", At: t0}
+	if err := repo.AddAutoAction(ctx, byDefault); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.AutoActions(ctx, "t1"); err != nil || !reflect.DeepEqual(got, []domain.AutoActionRecord{rec, byDefault}) {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// KIN-514: what the Owner reviewed is stored with the decision, and a pending request's risk and findings can be
+// refreshed; a decided one is left alone.
+func TestReviewedFingerprintAndRefresh(t *testing.T) {
+	t.Parallel()
+	repo := sqlite.New(testDB(t))
+	ctx := t.Context()
+	a := newApproval(t, "a1", "t1", "p1", domain.ScopeIntegrateDev, t0)
+	if err := repo.Create(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	a.Risk, a.Findings = domain.RiskL3, []domain.Finding{{Category: domain.CategorySecurity, Risk: domain.RiskL3, Pattern: "**/auth/**", Repository: "api", Path: "auth/x.go"}}
+	if err := repo.Refresh(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := repo.Get(ctx, "a1")
+	if got.Risk != domain.RiskL3 || len(got.Findings) != 1 || got.Findings[0].Path != "auth/x.go" {
+		t.Fatalf("refreshed %+v", got)
+	}
+	if err := got.Decide(domain.Decision{Approver: domain.Approver{ID: "u1", Login: "owner"}, Approve: true, Revision: 1,
+		PlanHash: hash1}, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got.Reviewed = "fp1"
+	if err := repo.Save(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got.Risk = domain.RiskL0
+	if err := repo.Refresh(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := repo.Get(ctx, "a1")
+	if again.Reviewed != "fp1" || again.Risk != domain.RiskL3 {
+		t.Fatalf("stored %+v", again)
 	}
 }

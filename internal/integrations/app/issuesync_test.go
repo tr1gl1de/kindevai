@@ -853,3 +853,29 @@ func TestIssueSyncRetriedMessageReopensTheWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// KIN-477: a task's write may set a state the caller already checked (a tracker action): it goes out as given, in
+// order with the issue's other writes, and it counts in the task's publication.
+func TestIssueSyncCommandSetsTheGivenState(t *testing.T) {
+	t.Parallel()
+	s, c, _, q := issueSync(ytConn{})
+	ctx := t.Context()
+	if err := s.Command(ctx, "tracker/t1/k/state", "t1", "p1", "KIN-7", "Stage {Done}"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Command(ctx, "tracker/t1/k2/state", "t1", "p1", "KIN-7", ""); err == nil {
+		t.Fatal("an empty command must be refused")
+	}
+	if len(q.msgs) != 1 || q.msgs[0].OrderingKey != app.IssueOrderingKey("KIN-7") {
+		t.Fatalf("messages = %+v", q.msgs)
+	}
+	if err := s.HandleWrite(ctx, deliveries(q, 1)[0]); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(c.commands, ";") != "KIN-7 Stage {Done}" {
+		t.Fatalf("commands = %q", c.commands)
+	}
+	if p, _ := s.Publication(ctx, "t1"); p.Published != 1 {
+		t.Fatalf("publication = %+v", p)
+	}
+}

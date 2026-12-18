@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { DEMO_PASSWORD } from "./support/demo";
 import { signIn } from "./support/flow";
+import { confirmStepUps } from "./support/stepUp";
 
 // KIN-245: the kanban board clicked through on a fresh `make demo` seed (playwright.demo.config.ts): open Acme
 // Payments' board from its project page, drag a card with the mouse, move one with the keyboard, filter by priority
@@ -12,6 +14,7 @@ const column = (page: Page, name: string) => page.locator(".board-grid").getByRo
 const cardIn = (col: Locator, title: string) => col.locator("li.board-card").filter({ hasText: title });
 
 test("the board moves cards by mouse and keyboard, filters in the URL and creates cards inline", async ({ page }) => {
+  await confirmStepUps(page, DEMO_PASSWORD); // KIN-442: the panel asks for a step-up before guarded actions
   await signIn(page);
 
   // From the project page to its board.

@@ -81,6 +81,20 @@ type TelegramService struct {
 	Passwords    PasswordVerifier // confirms linking from the website
 	// StepUp confirms linking from the website without a password (KIN-173); nil leaves only the password.
 	StepUp StepUpConsumer
+	// GrantRevoker, if set, revokes the user's step-up grants and challenges when Telegram is linked or unlinked:
+	// the user's step-up methods change (KIN-440).
+	GrantRevoker StepUpRevoker
+}
+
+// revokeGrants drops the user's step-up grants and challenges (KIN-440).
+func (s *TelegramService) revokeGrants(ctx context.Context, userID string) error {
+	if s.GrantRevoker == nil {
+		return nil
+	}
+	if err := s.GrantRevoker.RevokeByUser(ctx, userID); err != nil {
+		return fmt.Errorf("revoking step-up grants: %w", err)
+	}
+	return nil
 }
 
 func (s *TelegramService) guard() *SignInGuard {
@@ -134,27 +148,42 @@ func (s *TelegramService) settingsView(ctx context.Context) (TelegramSettingsVie
 
 // SaveSettings stores the bot username, Mini App short name and (when given) a new bot token (Owner only). An empty
 // token keeps the stored one; there must be one.
-func (s *TelegramService) SaveSettings(ctx context.Context, actor auth.Principal, botUsername, appShortName, botToken string) (TelegramSettingsView, error) {
-	if err := ownerOnly(actor); err != nil {
-		return TelegramSettingsView{}, err
+// CheckSaveSettings refuses bot settings before a step-up (KIN-441): not the Owner, a bad username, short name or
+// token. Whether a token is required (none stored yet) is checked by SaveSettings.
+func (s *TelegramService) CheckSaveSettings(actor auth.Principal, botUsername, appShortName, botToken string) error {
+	_, _, _, err := parseBotSettings(actor, botUsername, appShortName, botToken)
+	return err
+}
+
+func parseBotSettings(actor auth.Principal, botUsername, appShortName, botToken string) (user, short, token string, err error) {
+	if err = ownerOnly(actor); err != nil {
+		return "", "", "", err
 	}
-	user, err := domain.NewBotUsername(botUsername)
-	if err != nil {
-		return TelegramSettingsView{}, err
+	if user, err = domain.NewBotUsername(botUsername); err != nil {
+		return "", "", "", err
 	}
-	short, err := domain.NewAppShortName(appShortName)
-	if err != nil {
-		return TelegramSettingsView{}, err
+	if short, err = domain.NewAppShortName(appShortName); err != nil {
+		return "", "", "", err
 	}
-	token := ""
 	if botToken != "" {
 		if token, err = domain.NewBotToken(botToken); err != nil {
-			return TelegramSettingsView{}, err
+			return "", "", "", err
 		}
-	} else if _, err := s.Vault.BotToken(ctx); errors.Is(err, domain.ErrNotFound) {
-		return TelegramSettingsView{}, &domain.ValidationError{Field: "botToken", Code: "bot_token_required"}
-	} else if err != nil {
-		return TelegramSettingsView{}, fmt.Errorf("reading bot token: %w", err)
+	}
+	return user, short, token, nil
+}
+
+func (s *TelegramService) SaveSettings(ctx context.Context, actor auth.Principal, botUsername, appShortName, botToken string) (TelegramSettingsView, error) {
+	user, short, token, err := parseBotSettings(actor, botUsername, appShortName, botToken)
+	if err != nil {
+		return TelegramSettingsView{}, err
+	}
+	if botToken == "" {
+		if _, err := s.Vault.BotToken(ctx); errors.Is(err, domain.ErrNotFound) {
+			return TelegramSettingsView{}, &domain.ValidationError{Field: "botToken", Code: "bot_token_required"}
+		} else if err != nil {
+			return TelegramSettingsView{}, fmt.Errorf("reading bot token: %w", err)
+		}
 	}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
 		if err := s.Repo.SaveSettings(ctx, domain.BotSettings{BotUsername: user, AppShortName: short}, s.Now()); err != nil {
@@ -489,6 +518,9 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 		if err := s.Repo.SaveLinkRequest(ctx, r); err != nil {
 			return fmt.Errorf("saving link request: %w", err)
 		}
+		if err := s.revokeGrants(ctx, actor.UserID); err != nil {
+			return err
+		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramLinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{
 				"telegramId": strconv.FormatInt(id.TelegramID, 10), "telegramUsername": id.Username, "request": r.ID}})
@@ -501,6 +533,17 @@ func (s *TelegramService) CompleteLink(ctx context.Context, actor auth.Principal
 	}
 	s.logger().Info("Telegram linked", "user", actor.UserID)
 	return id, nil
+}
+
+// CheckUnlink answers Unlink's own refusals (nothing linked, the last sign-in method) without changing anything, so
+// they come before the step-up that unlinking needs (KIN-452).
+func (s *TelegramService) CheckUnlink(ctx context.Context, actor auth.Principal) error {
+	if _, err := s.Repo.IdentityByUser(ctx, actor.UserID); errors.Is(err, domain.ErrNotFound) {
+		return domain.ErrTelegramNotLinked
+	} else if err != nil {
+		return fmt.Errorf("loading Telegram identity: %w", err)
+	}
+	return s.guard().CheckRemoval(ctx, actor.UserID, domain.MethodTelegram)
 }
 
 // Unlink removes the actor's Telegram link and ends their Telegram sessions; ErrTelegramNotLinked without one,
@@ -527,6 +570,9 @@ func (s *TelegramService) Unlink(ctx context.Context, actor auth.Principal) erro
 			if err := s.Sessions.DeleteByUserVia(ctx, actor.UserID, v); err != nil {
 				return err
 			}
+		}
+		if err := s.revokeGrants(ctx, actor.UserID); err != nil {
+			return err
 		}
 		return record(ctx, s.Audit, auditapp.Entry{Actor: auditapp.UserActor(actor), Kind: KindTelegramUnlinked,
 			Subject: userSubject(actor.UserID), Details: map[string]string{"telegramId": strconv.FormatInt(id.TelegramID, 10)}})

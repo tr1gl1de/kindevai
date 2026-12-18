@@ -36,7 +36,9 @@ func resolutionApprovals(t *testing.T, e env) []domain.Approval {
 // KIN-389: a resolution inside the task's autonomy (here an L1 plan the policy merges) is merged without asking.
 func TestAResolutionFollowsTheTasksAutonomy(t *testing.T) {
 	t.Parallel()
-	e := newEnv()
+	ae := newAutoEnv()
+	ae.set(t, dev)
+	e := ae.env
 	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 	if ok, why := authorize(t, e, resolutionIn(1, false)); !ok || why != "" {
 		t.Fatalf("ok %v why %q", ok, why)
@@ -50,7 +52,9 @@ func TestAResolutionFollowsTheTasksAutonomy(t *testing.T) {
 // the Owner's approval lets it merge, a later round asks again and the earlier question is superseded.
 func TestAResolutionBeyondTheLimitsAsksTheOwner(t *testing.T) {
 	t.Parallel()
-	e := newEnv()
+	ae := newAutoEnv()
+	ae.set(t, dev)
+	e := ae.env
 	e.submit(t, 1, snapshot(domain.RiskL1, "docs"))
 	before := len(e.outbox.msgs)
 	for range 2 {

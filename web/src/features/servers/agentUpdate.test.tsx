@@ -71,7 +71,7 @@ describe("updating agents from the panel (KIN-232)", () => {
     await user.click(button);
     const confirm = await screen.findByRole("alertdialog", { name: "Update the runner on build-01?" });
     await user.click(within(confirm).getByRole("button", { name: "Update" }));
-    await confirmWithPassword(user, /Update the runner on machine build-01/);
+    await confirmWithPassword(user, /Updating the runner agent/);
     await waitFor(() => expect(post.count()).toBe(2));
     expect(await within(card).findByText(/Updating to 1.5.0/)).toBeInTheDocument();
   });
@@ -125,7 +125,7 @@ describe("updating agents from the panel (KIN-232)", () => {
     expect(confirm).toHaveTextContent("build-01");
     expect(confirm).not.toHaveTextContent("old-box");
     await user.click(within(confirm).getByRole("button", { name: "Update" }));
-    await confirmWithPassword(user, /Update the runner on 1 machine/);
+    await confirmWithPassword(user, /Updating the runner agent/);
     await waitFor(() => expect(post.count()).toBe(2));
     expect(body).toEqual({ runnerIds: ["r1"] });
     expect(await screen.findByText("Update requested for 1 machine.")).toBeInTheDocument();

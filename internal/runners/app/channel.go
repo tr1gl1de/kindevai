@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,20 @@ type Executions interface {
 // the step WAITING(network) instead of failing the attempt. Without it such a failure is an ordinary failure.
 type NetworkHolder interface {
 	HoldAttemptForNetwork(ctx context.Context, runnerID, step string, fence int64, reason string, at time.Time) error
+}
+
+// ReportedCompleter is implemented by an Executions that takes some attempts' end together with the CLI's report, in
+// the event's transaction (KIN-419: a task chat turn's answer is its report's result). handled false: the attempt
+// takes the ordinary path (RecordAgentReport, the changes check, CompleteAttempt). The report is masked like any.
+type ReportedCompleter interface {
+	CompleteAttemptWithReport(ctx context.Context, runnerID, step string, fence int64, at time.Time, rep *protocol.AgentReport) (bool, error)
+}
+
+// CodedFailer is implemented by an Executions that wants the failure's code with every other failure (KIN-419: a task
+// chat turn tells its time cap, protocol.FailureTimeout, from its token budget, protocol.FailureBudget). Without it the
+// code is dropped and FailAttempt gets the reason.
+type CodedFailer interface {
+	FailAttemptWithCode(ctx context.Context, runnerID, step string, fence int64, code, reason string, at time.Time) error
 }
 
 // CLILimitHolder is implemented by an Executions that can park a step for its AI CLI's limit (KIN-79): a failure
@@ -590,6 +605,11 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 	case protocol.EventCompleted:
 		var d protocol.Completed
 		_ = json.Unmarshal(e.Body, &d) // an unreadable body only loses the CLI's report
+		if rc, ok := c.Executions.(ReportedCompleter); ok {
+			if handled, err := rc.CompleteAttemptWithReport(ctx, runnerID, e.Step, e.Fence, at, maskedReport(d.Agent)); handled || err != nil {
+				return err
+			}
+		}
 		if err := c.agentReport(ctx, runnerID, e, d.Agent); err != nil {
 			return err
 		}
@@ -623,6 +643,9 @@ func (c *Channel) toWorkflow(ctx context.Context, runnerID string, e protocol.Ev
 		}
 		if h, ok := c.Executions.(NetworkHolder); ok && f.Code == protocol.FailureNetwork {
 			return h.HoldAttemptForNetwork(ctx, runnerID, e.Step, e.Fence, reason, at)
+		}
+		if h, ok := c.Executions.(CodedFailer); ok {
+			return h.FailAttemptWithCode(ctx, runnerID, e.Step, e.Fence, truncate(f.Code, 32), reason, at)
 		}
 		return c.Executions.FailAttempt(ctx, runnerID, e.Step, e.Fence, reason, at)
 	case protocol.EventTests:
@@ -672,10 +695,62 @@ func (c *Channel) agentReport(ctx context.Context, runnerID string, e protocol.E
 	if !ok || r == nil {
 		return nil
 	}
-	rep := *r // the runner's (untrusted) text: masked like any reported text before it is stored
+	return ar.RecordAgentReport(ctx, runnerID, e.Step, e.Fence, *maskedReport(r))
+}
+
+// maskedReport is the CLI's report with the runner's (untrusted) text masked like any reported text before it is
+// stored; nil for none.
+func maskedReport(r *protocol.AgentReport) *protocol.AgentReport {
+	if r == nil {
+		return nil
+	}
+	rep := *r
 	rep.Session, rep.Model, rep.Version = redact.Text(rep.Session), redact.Text(rep.Model), redact.Text(rep.Version)
 	rep.Result = redact.Lines(rep.Result)
-	return ar.RecordAgentReport(ctx, runnerID, e.Step, e.Fence, rep)
+	rep.Decision = maskedDecision(rep.Decision)
+	return &rep
+}
+
+// unreadableDecision stands for a decision request that could not be decoded to be masked: the workflow refuses it
+// (the attempt fails with the reason), and nothing of the runner's bytes is kept.
+var unreadableDecision = json.RawMessage(`"unreadable decision request"`)
+
+// maskedDecision masks every string of the agent's decision request (KIN-480), decoded, so a secret written with JSON
+// escapes is masked too and masking cannot break the JSON around it; nil stays nil.
+func maskedDecision(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || dec.More() {
+		return unreadableDecision
+	}
+	b, err := json.Marshal(maskStrings(v))
+	if err != nil {
+		return unreadableDecision
+	}
+	return b
+}
+
+func maskStrings(v any) any {
+	switch t := v.(type) {
+	case string:
+		return redact.Lines(t)
+	case []any:
+		for i, e := range t {
+			t[i] = maskStrings(e)
+		}
+		return t
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, e := range t {
+			out[redact.Text(k)] = maskStrings(e)
+		}
+		return out
+	}
+	return v
 }
 
 // redactBody masks secrets in what an event may carry from the attempt's process (KIN-77): the output data (line
@@ -743,7 +818,7 @@ func redactBody(kind string, body json.RawMessage) json.RawMessage {
 		red := a
 		red.Text, red.Input, red.Message = redact.Lines(a.Text), redact.Text(a.Input), redact.Text(a.Message)
 		red.Session, red.Model, red.Version = redact.Text(a.Session), redact.Text(a.Model), redact.Text(a.Version)
-		red.Tool, red.Cause = redact.Text(a.Tool), redact.Text(a.Cause)
+		red.Tool, red.Cause, red.ID = redact.Text(a.Tool), redact.Text(a.Cause), redact.Text(a.ID)
 		if red == a {
 			return body
 		}

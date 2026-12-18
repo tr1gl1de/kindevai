@@ -19,6 +19,7 @@ type AgentNote struct {
 	ReadStepID string
 	ReadFence  int64
 	ReadAt     *time.Time
+	RequestKey string // the draft's idempotency key (KIN-430), "" for none
 }
 
 // MaxAgentNoteChars bounds one note: it always fits whole into a prompt (4 bytes a character at most, with its fence).

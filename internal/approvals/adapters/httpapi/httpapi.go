@@ -15,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 )
 
 // Handler serves the approvals API.
@@ -149,6 +150,8 @@ type DetailView struct {
 	Changes   []ChangeView   `json:"changes"`
 	Related   []ApprovalView `json:"related"`
 	CanDecide bool           `json:"canDecide"`
+	// Fingerprint of the changes of a pending merge request: send it as `reviewed` with the approve (KIN-516).
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // DecisionRequest is the body of approve and reject: the revision and hash the Owner reviewed.
@@ -156,6 +159,7 @@ type DecisionRequest struct {
 	PlanRevision int    `json:"planRevision"`
 	PlanHash     string `json:"planHash"`
 	Comment      string `json:"comment"`
+	Reviewed     string `json:"reviewed,omitempty"` // KIN-516: the changes fingerprint the Owner saw
 }
 
 // RuleView is one category rule of a risk policy.
@@ -177,11 +181,12 @@ type PolicyRequest struct {
 }
 
 // Register mounts the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/approvals", h.list)
 	mux.HandleFunc("GET /api/approvals/{id}", h.get)
 	mux.HandleFunc("POST /api/approvals/{id}/approve", h.decide(true))
 	mux.HandleFunc("POST /api/approvals/{id}/reject", h.decide(false))
+	mux.HandleFunc("POST /api/tasks/{id}/review/rework", h.rework) // KIN-516
 	mux.HandleFunc("GET /api/projects/{id}/risk-policy", h.policy)
 	mux.HandleFunc("PUT /api/projects/{id}/risk-policy", h.setPolicy)
 	mux.HandleFunc("GET /api/tasks/{id}/revisions/{n}", h.revision)
@@ -219,6 +224,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "stale_revision", "the plan revision is no longer current")
 	case errors.Is(err, domain.ErrAlreadyDecided), errors.Is(err, app.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "already_decided", "the approval was already decided")
+	case errors.Is(err, domain.ErrReworkExhausted):
+		httpx.WriteError(w, http.StatusConflict, "rework_exhausted", "no rework round is left; merge or reject")
 	case errors.Is(err, domain.ErrNotReady):
 		httpx.WriteError(w, http.StatusConflict, "not_ready", "the task is not ready for this decision")
 	case errors.As(err, &ve):
@@ -361,7 +368,7 @@ func detailView(d app.Detail) DetailView {
 	out := DetailView{Approval: approval,
 		Task:     TaskView{ID: d.Task.ID, Title: d.Task.Title, State: d.Task.State, PlanRevision: d.Task.PlanRevision},
 		Revision: revisionView(d.Revision), Changes: changeViews(d.Changes),
-		Related: make([]ApprovalView, 0, len(d.Related)), CanDecide: d.CanDecide}
+		Related: make([]ApprovalView, 0, len(d.Related)), CanDecide: d.CanDecide, Fingerprint: d.Fingerprint}
 	if d.Previous != nil {
 		pv := revisionView(*d.Previous)
 		out.Previous = &pv
@@ -382,14 +389,44 @@ func (h *Handler) decide(approve bool) http.HandlerFunc {
 		if !httpx.DecodeJSON(w, r, &req) {
 			return
 		}
-		a, err := h.Service.Decide(r.Context(), p, r.PathValue("id"), app.DecideInput{Approve: approve,
-			Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment})
-		if err != nil {
-			h.fail(w, err)
-			return
+		in := app.DecideInput{Approve: approve, Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment, Reviewed: req.Reviewed}
+		decide := func(w http.ResponseWriter, r *http.Request) {
+			a, err := h.Service.Decide(r.Context(), p, r.PathValue("id"), in)
+			if err != nil {
+				h.fail(w, err)
+				return
+			}
+			httpx.WriteJSON(w, http.StatusOK, approvalView(a, ""))
 		}
-		httpx.WriteJSON(w, http.StatusOK, approvalView(a, ""))
+		// KIN-441: approving at L2/L3 needs a step-up bound to the approval and its plan hash; a refusal comes first.
+		a, needsStepUp, err := h.Service.CheckDecide(r.Context(), p, r.PathValue("id"), in)
+		switch {
+		case err != nil:
+			h.fail(w, err)
+		case needsStepUp:
+			h.confirmed(w, r, approvalScope(a), decide)
+		default:
+			decide(w, r)
+		}
 	}
+}
+
+// ApprovalScope is the step-up scope of approving an L2 approval: its id and the plan hash it binds (KIN-441). The
+// identity policy makes it sensitive, so one confirmation covers the Owner's L2 approvals for five minutes.
+func ApprovalScope(id, planHash string) string { return "approval:" + stepupscope.Target(id, planHash) }
+
+// ApprovalL3Scope is the step-up scope of approving an L3 approval. The identity policy makes it dangerous: single
+// use and bound to exactly this approval and plan hash, so a replanned or another L3 plan always asks again.
+func ApprovalL3Scope(id, planHash string) string {
+	return "approval_critical:" + stepupscope.Target(id, planHash)
+}
+
+// approvalScope is the step-up scope of approving a, by its risk.
+func approvalScope(a domain.Approval) string {
+	if a.Risk == domain.RiskL3 {
+		return ApprovalL3Scope(a.ID, a.PlanHash)
+	}
+	return ApprovalScope(a.ID, a.PlanHash)
 }
 
 func policyView(v app.PolicyView) PolicyView {
@@ -426,10 +463,21 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 	for _, x := range req.Rules {
 		rules = append(rules, domain.Rule{Category: domain.Category(x.Category), Risk: domain.Risk(x.Risk), Patterns: x.Patterns})
 	}
-	v, err := h.Service.SetPolicy(r.Context(), p, r.PathValue("id"), rules)
-	if err != nil {
+	id := r.PathValue("id")
+	if err := h.Service.CheckSetPolicy(r.Context(), p, id, rules); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.SetPolicy(r.Context(), p, id, rules)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	})
 }
+
+// RiskPolicyScope is the step-up scope of changing project projectID's risk policy (KIN-441): sensitive, in the
+// autonomy family, since the policy decides what agents do without asking.
+func RiskPolicyScope(projectID string) string { return "risk_policy:" + stepupscope.Target(projectID) }

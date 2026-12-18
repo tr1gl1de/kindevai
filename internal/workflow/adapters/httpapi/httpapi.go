@@ -16,6 +16,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -26,6 +27,19 @@ type Handler struct {
 	Logger  *slog.Logger
 	// ShareLimiter bounds the requests to /s/ per client address (KIN-133); nil: no limit.
 	ShareLimiter *ratelimit.Limiter
+	// LiveLimiter bounds the polls of a chat turn's live answer per user (KIN-420); nil: no limit.
+	LiveLimiter *ratelimit.Limiter
+	// StepUp guards merging without CI (KIN-441); nil: refused.
+	StepUp StepUpFunc
+}
+
+// StepUpFunc guards a handler with a fresh step-up for the request's scope (identity's RequireStepUp, KIN-137).
+type StepUpFunc func(scope func(*http.Request) string, next http.Handler) http.Handler
+
+// MergeWithoutCIScope is the step-up scope of merging task taskID without CI checks (KIN-441): sensitive, in the
+// autonomy family.
+func MergeWithoutCIScope(taskID string) string {
+	return "merge_without_ci:" + stepupscope.Target(taskID)
 }
 
 // TaskView is a task in the list and the details.
@@ -102,11 +116,40 @@ type AttemptView struct {
 	Model      string     `json:"model,omitempty"`
 	CLIVersion string     `json:"cliVersion,omitempty"`
 	Usage      *UsageView `json:"usage,omitempty"`
+	// Rules are the files the CLI loaded as rules (KIN-437): the repository's and the runner machine's, by path and
+	// hash, never their content; RulesMore counts those left out.
+	Rules     []RuleFileView `json:"rules,omitempty"`
+	RulesMore int            `json:"rulesMore,omitempty"`
+	// MachineRulesHidden counts the runner machine's rule files left out for a viewer who does not manage the project.
+	MachineRulesHidden int `json:"machineRulesHidden,omitempty"`
 	// The review loop (KIN-35): the attempt's role and fix round, and an implementer's test evidence status
 	// (passed, failed, missing, not_configured).
 	Role       string `json:"role,omitempty"`
 	Round      int    `json:"round"`
 	TestStatus string `json:"testStatus,omitempty"`
+}
+
+// RuleFileView is a rule file of an attempt (KIN-437): source repository | machine, kind memory | rule | skill |
+// settings | mcp.
+type RuleFileView struct {
+	Source string `json:"source"`
+	Kind   string `json:"kind"`
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256,omitempty"`
+	Status string `json:"status,omitempty"` // "" applied; not_regular | too_large | over_limit
+}
+
+// ruleFilesView is an attempt's rule files as the viewer may see them: the runner machine's (names and hashes of the
+// operator's own files) only for the Owner and the project's managers (KIN-437 review); hidden counts those left out.
+func ruleFilesView(fs []domain.RuleFile, machine bool) (out []RuleFileView, hidden int) {
+	for _, f := range fs {
+		if f.Source == "machine" && !machine {
+			hidden++
+			continue
+		}
+		out = append(out, RuleFileView(f))
+	}
+	return out, hidden
 }
 
 // ReviewLoopView is a step's implementation and review loop (KIN-35): its phase, fix round, the runner holding its
@@ -255,14 +298,23 @@ type RevisionView struct {
 	Docs        []string       `json:"docs"`
 	// Repositories the steps change, in the order of the steps, with the planner's reason ("" when it gave none) (KIN-325).
 	Repositories []PlanRepositoryView `json:"repositories"`
-	CreatedBy    string               `json:"createdBy"`
-	CreatedAt    time.Time            `json:"createdAt"`
+	// DroppedCapabilities are the capabilities the platform removed from the planner's steps (KIN-405): no runner
+	// reports them.
+	DroppedCapabilities []DroppedCapabilityView `json:"droppedCapabilities"`
+	CreatedBy           string                  `json:"createdBy"`
+	CreatedAt           time.Time               `json:"createdAt"`
 }
 
 // PlanRepositoryView is a repository the plan changes.
 type PlanRepositoryView struct {
 	Repository string `json:"repository"`
 	Why        string `json:"why,omitempty"`
+}
+
+// DroppedCapabilityView is a capability the platform removed from a step.
+type DroppedCapabilityView struct {
+	Step       string `json:"step"`
+	Capability string `json:"capability"`
 }
 
 // PlanStepView is one step of a plan revision.
@@ -321,8 +373,12 @@ func revisionView(rev domain.PlanRevision) *RevisionView {
 	p := rev.Plan()
 	v := &RevisionView{Number: rev.Number(), Hash: rev.Hash(), Risk: string(rev.Risk()), Summary: p.Summary,
 		MaxParallel: p.MaxParallel, Steps: make([]PlanStepView, 0, len(p.Steps)), Contracts: orEmpty(p.Contracts),
-		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{}, CreatedBy: rev.CreatedBy(),
+		Migrations: orEmpty(p.Migrations), Tests: orEmpty(p.Tests), Docs: orEmpty(p.Docs), Repositories: []PlanRepositoryView{},
+		DroppedCapabilities: []DroppedCapabilityView{}, CreatedBy: rev.CreatedBy(),
 		CreatedAt: rev.CreatedAt()}
+	for _, d := range p.DroppedCapabilities {
+		v.DroppedCapabilities = append(v.DroppedCapabilities, DroppedCapabilityView{Step: d.Step, Capability: d.Capability})
+	}
 	for _, s := range p.Steps {
 		v.Steps = append(v.Steps, PlanStepView{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.StepRole(),
 			Scope: orEmpty(s.Scope), DependsOn: orEmpty(s.DependsOn), Capabilities: orEmpty(s.Capabilities), Reads: orEmpty(s.Reads)})
@@ -434,12 +490,17 @@ type PullRequestView struct {
 	// is blocked after CINoChecksBlockMinutes without one.
 	CINoChecksSince        *time.Time `json:"ciNoChecksSince,omitempty"`
 	CINoChecksBlockMinutes int        `json:"ciNoChecksBlockMinutes"`
-	// CIWaived: the Owner merges this head without CI (KIN-113); it holds while the head has no check run.
-	CIWaived   bool      `json:"ciWaived,omitempty"`
-	Merge      string    `json:"merge,omitempty"`
-	MergeSHA   string    `json:"mergeSha,omitempty"`
-	MergeError string    `json:"mergeError,omitempty"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	// CINoChecksMergeMinutes: without any check, the head is merged like after a green CI after this long unless the
+	// project requires CI (KIN-436).
+	CINoChecksMergeMinutes int `json:"ciNoChecksMergeMinutes"`
+	// CIWaived: this head is merged without CI (the Owner's, KIN-113, or the project's setting, KIN-436); it holds while
+	// the head has no check run. CIWaivedReason "no_ci_checks": by the setting, as no CI checks are configured.
+	CIWaived       bool      `json:"ciWaived,omitempty"`
+	CIWaivedReason string    `json:"ciWaivedReason,omitempty"`
+	Merge          string    `json:"merge,omitempty"`
+	MergeSHA       string    `json:"mergeSha,omitempty"`
+	MergeError     string    `json:"mergeError,omitempty"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -465,8 +526,12 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
 			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
-			UpdatedAt: a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
+			CINoChecksMergeMinutes: int(domain.NoCIMergeAfter / time.Minute),
+			UpdatedAt:              a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,
 			MergeWaitsForOthers: a.Merge == domain.MergeWaiting && strings.HasPrefix(a.MergeError, domain.HoldOthers)}
+		if v.CIWaived && a.CIWaivedByPolicy {
+			v.CIWaivedReason = "no_ci_checks"
+		}
 		if a.CIHeadSHA != a.HeadSHA { // a result of an older head is no result of this one
 			v.CI, v.CIDetail = "", ""
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {
@@ -601,7 +666,7 @@ type CancelRequest struct {
 }
 
 // Register adds the routes.
-func (h *Handler) Register(mux *http.ServeMux) {
+func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks", h.list)
 	mux.HandleFunc("POST /api/tasks", h.create)
 	mux.HandleFunc("GET /api/tasks/{id}", h.get)
@@ -616,8 +681,12 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/workspace", h.workspace)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/thinking", h.thinking)
+	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/tools", h.attemptTools)
 	h.registerDiscussion(mux)
-	h.registerAgentNotes(mux) // KIN-398
+	h.registerAgentNotes(mux)     // KIN-398
+	h.registerTaskChat(mux)       // KIN-417
+	h.registerDecisions(mux)      // KIN-480
+	h.registerTrackerActions(mux) // KIN-487
 	h.registerAttachments(mux)
 	h.registerArtifacts(mux)
 	h.registerShares(mux) // KIN-133
@@ -684,7 +753,7 @@ func orEmpty(xs []string) []string {
 	return xs
 }
 
-func executionView(e domain.Execution, now time.Time) *ExecutionView {
+func executionView(e domain.Execution, now time.Time, manager bool) *ExecutionView {
 	v := &ExecutionView{ID: e.ID, PlanRevision: e.PlanRevision, PlanHash: e.PlanHash, State: string(e.State),
 		Reason: e.Reason, CreatedAt: e.CreatedAt, FinishedAt: e.FinishedAt, Steps: make([]StepView, 0, len(e.Steps)),
 		AgentTime: agentTimeView(e.AgentTime(now))}
@@ -696,11 +765,13 @@ func executionView(e domain.Execution, now time.Time) *ExecutionView {
 			Report: s.HumanReport()}
 		for _, a := range s.Attempts {
 			st, d := a.Work(now)
+			rules, hidden := ruleFilesView(a.Report.Rules, manager)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
 				State: string(a.State), Error: a.Error, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
 				WorkStartedAt: a.WorkStart, WorkEndedAt: a.WorkEnd, WorkStatus: string(st), WorkMs: d.Milliseconds(),
 				Session: a.Report.Session, Model: a.Report.Model, CLIVersion: a.Report.Version, Usage: usageView(a.Report.Usage),
-				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus()})
+				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus(), Rules: rules,
+				RulesMore: a.Report.RulesMore, MachineRulesHidden: hidden})
 			total.Add(a.Report.Usage)
 		}
 		v.Steps = append(v.Steps, sv)
@@ -752,7 +823,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		v.Planning = planningView(*d.Planning)
 	}
 	if d.Execution != nil {
-		v.Execution = executionView(*d.Execution, h.now())
+		v.Execution = executionView(*d.Execution, h.now(), d.CanManage)
 	}
 	httpx.WriteJSON(w, status, v)
 }
@@ -900,7 +971,19 @@ func (h *Handler) mergeWithoutCI(w http.ResponseWriter, r *http.Request) {
 			Message: "confirm the merge without CI", Field: "confirm"})
 		return
 	}
-	h.taskAction(w, r, h.Service.MergeWithoutCIAs)
+	p, _ := principal(w, r)
+	id := r.PathValue("id")
+	if err := h.Service.CheckMergeWithoutCIAs(r.Context(), p, id); err != nil { // before the step-up
+		h.fail(w, err)
+		return
+	}
+	if h.StepUp == nil { // fail closed
+		httpx.WriteError(w, http.StatusForbidden, "step_up_required", "step-up confirmation is not available")
+		return
+	}
+	h.StepUp(func(*http.Request) string { return MergeWithoutCIScope(id) }, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.taskAction(w, r, h.Service.MergeWithoutCIAs)
+	})).ServeHTTP(w, r)
 }
 
 func (h *Handler) taskAction(w http.ResponseWriter, r *http.Request,

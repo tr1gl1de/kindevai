@@ -56,7 +56,73 @@ without root:
 - **Preflight**: before the CLI starts, a check inside the sandbox must prove the proxy works, the egress IP is as
   expected and direct connections, DNS and host sockets are blocked. Otherwise the CLI never starts — there is no
   direct fallback.
-- **Permission bypass** (`--dangerously-skip-permissions` and the like) is granted **only** inside a verified sandbox.
+- **Permission bypass** (`--dangerously-skip-permissions` and the like) is the Owner's switch and works with or without the optional sandbox; a strict profile you assigned must still verify (fail-closed). Without a sandbox the CLI has the runner user's rights on the host.
+- **Repository settings narrow only.** A repository's `.claude/settings.json` and `.codex/config.toml` are read from the
+  base branch, never from the agent's working copy; only permission rules are taken, and hooks, env, MCP servers and
+  bypass switches are ignored. The runner machine's own `~/.claude` and `~/.codex` belong to its operator and apply as is.
+  What the agent gets is the platform's limits ∩ the machine's settings ∩ the repository's narrowing: its `deny` and
+  `ask` rules apply in every mode (the sandboxed bypass included), an `allow` rule only when the machine already allows
+  the same rule or the whole tool. For Codex only `sandbox_mode = "read-only"` and `network_access = false` are taken,
+  and only in the safe mode: the Codex permission bypass turns Codex's own sandbox off, so they have nothing to narrow
+  there (the runner logs a warning; the strict sandbox confines the run).
+- **Read-only git in the safe mode.** Claude's safe mode refuses shell commands, so the platform allows only
+  `git log`, `git show`, `git diff`, `git status`, `git rev-parse` and the listing forms of `git branch`. Its deny rules
+  refuse, in any git command, `--output`, `--ext-diff`, `--textconv`, `--no-index`, the global `-c`, `-C`, `--git-dir`,
+  `--work-tree`, `--exec-path`, shell expansions (`$`, backticks, brace lists) and `git push`, `git commit`,
+  `git config`; a compound command runs only when every part is allowed. Deny rules beat every allow rule, the
+  machine's included, and the repository's own rules can only narrow this further. Claude Code itself refuses writes to
+  `.git`, a `HEAD` or anything under a `.git` directory, so the agent cannot repoint the worktree at a git directory of
+  its own. Outside the sandboxed bypass, configuration given on the command line switches off fsmonitor, hooks, the
+  pager and gpg for every git the agent's programs run, and the agent's own read-only git commands (the six above, run
+  through a git the runner puts first on the agent's `PATH`) also read no system or global git configuration (none of
+  the operator's `~/.gitconfig`), ignore the operator's `GIT_PAGER`, `GIT_EXTERNAL_DIFF` and `GIT_CONFIG_PARAMETERS` and
+  reach no remote (`protocol.allow=never`, no ssh). A dependency installer you allow in the safe mode (`npm ci`,
+  `go mod download`) still fetches git dependencies, but with **scoped git credentials**: the runner gives every
+  program of the run its own global git configuration (`GIT_CONFIG_GLOBAL` in the attempt's state directory) whose only
+  credential helper and ssh command pass a request on to yours (credential helpers, `~/.git-credentials`, ssh keys)
+  only for the project's repositories on the runner's git host and the URL prefixes you list with
+  `--agent-git-allow` (`KINDEV_RUNNER_AGENT_GIT_ALLOW`, e.g. `https://git.corp.example/,git@github.com:acme/`). A git
+  URL the agent writes into a manifest outside them gets none of your credential helpers, and over ssh it is refused
+  (`GIT_SSH_COMMAND` points at the runner's ssh, so a tool that sets its own only when unset, as npm does, keeps it).
+  Nothing else of your `~/.gitconfig` applies to those programs (no `url.insteadOf`, `http.extraHeader`, includes), a
+  repository the agent creates cannot add a helper or ssh command of its own, and git found on the agent's `PATH` runs
+  with a `HOME` of the runner's, so your `~/.netrc` is not read. With a `--git-base-url` that is no https/http URL
+  (e.g. `file://`), only `--agent-git-allow` gets credentials and the runner logs a warning. **Not covered:** code an
+  allowed installer runs itself (install scripts) can read your files, `~/.netrc` included; a tool's own
+  `git -c credential.helper=…` beats the scope; a git started by absolute path (not through `PATH`) still reads
+  `~/.netrc`. `--agent-git-credentials operator`
+  (`KINDEV_RUNNER_AGENT_GIT_CREDENTIALS=operator`) restores your own configuration for every URL. The attempt's commit identity still
+  comes from `GIT_AUTHOR_*`/`GIT_COMMITTER_*`. Codex runs commands inside its own sandbox in the safe mode and needs no
+  list.
+- **A repository is never a trusted Codex project.** Codex loads a project's `.codex/config.toml` and `.codex/rules`
+  when the machine's `config.toml` trusts that path or the main clone of a worktree; such a project could start MCP
+  servers on the host and let commands out of Codex's sandbox (checked with Codex 0.178.0, in a read-only chat too).
+  Each Codex run therefore gets a `CODEX_HOME` of the attempt's own whose `config.toml` is the machine's without its
+  `projects` table, and the worktree is also named untrusted on the command line. A project's `notify`, profiles and
+  model providers are not applied by Codex even when it is trusted (tested too).
+- **A Codex run sees only its task's sessions.** The `sessions` folder of the attempt's `CODEX_HOME` is its own, not
+  the machine's `~/.codex/sessions` (which holds every task's sessions and the operator's own). It holds only the
+  session the run continues, copied in when an earlier attempt of the same task ran it on this runner; another task's
+  session cannot be continued there, and one the runner does not keep is not continued: a fresh session starts with
+  the task's context. When an attempt ends, the runner copies its session — only that file, only when its first line
+  names that session, never a symlink, within the store's quota — into the task's session store in the runner's data
+  directory, with or without the strict sandbox, so the next attempt and a chat can continue it. Agents never write to
+  `~/.codex/sessions`: your own sessions and the usage limits read from them stay yours, and you cannot `codex resume`
+  an agent's session from your own CLI. A chat's own session is not kept. In the strict sandbox the agent's HOME shows
+  the task's store and nothing of the host's. The run's `config.toml` is the machine's: paths it names
+  (`model_instructions_file`, `notify`, …) still lead to the operator's files. Outside the strict sandbox Codex's own
+  sandbox can still read files of the runner's user, `~/.codex` included: only the strict sandbox hides them.
+- **What is tested, and how.** A hostile repository (settings with `allow`, hooks, `env`, MCP servers,
+  `bypassPermissions`, extra directories, `apiKeyHelper` and plugins; `.mcp.json`; agents with MCP servers; skills with
+  tool grants, hooks, scripts and shell injections; `CLAUDE.md`, rules and `AGENTS.md` linked out of the worktree; a
+  Codex config with MCP servers, `notify`, profiles, providers and `danger-full-access`; Codex rules) runs through the
+  runner against fake CLIs in the safe mode, the bypass and a read-only chat, for Claude and Codex. They prove that
+  **nothing of it is passed to the CLI**: not in its arguments, its environment or the files handed to it, and a linked
+  `AGENTS.md` stops a Codex run. What a CLI could still **load by itself** from its working directory is checked
+  against the real Claude Code 2.1.348 and Codex 0.178.0 with a fake API: Claude loads none of the repository's
+  settings, agents, commands, hooks or MCP servers (its skills only as the runner's sanitised copies); Codex loads no
+  config, MCP server, rules or `notify` of the repository, whatever the machine trusts. These real-CLI tests run where
+  the CLIs are installed, not in CI.
 
 !!! warning "Without the sandbox"
     On macOS, or with a profile that is not `strict`, the CLI runs on the host as the runner user and can read what
@@ -144,11 +210,16 @@ planner's attempt in the plan chat). It shows what Claude Code or Codex says abo
 
 !!! warning "What Kindevai does not control"
     Claude Code and Codex keep their own session files on the machine, to continue a conversation, and thoughts can be in
-    them. From its own store for the strict sandbox the runner deletes a task's sessions after the task has finished.
-    Without the strict sandbox they are in the `~/.claude` or `~/.codex` of the runner's user and stay as long as the CLI
-    keeps them. Logs recorded by older versions may hold thoughts until their [retention](configuration.md) ends.
+    them. From its own store the runner deletes a task's sessions after the task has finished: those of the strict
+    sandbox, and Codex's from every run. Claude Code's sessions without the strict sandbox are in the `~/.claude` of the
+    runner's user and stay as long as the CLI keeps them. Logs recorded by older versions may hold thoughts until their [retention](configuration.md) ends.
 
 To switch it off for the whole installation, start the Control Plane with `KINDEV_LIVE_THINKING=false`.
+
+A task chat answer is also shown while it is written, to everyone who may read the task. This is separate from the
+thinking: with `KINDEV_LIVE_THINKING=false` and the default `KINDEV_LIVE_ANSWER=true`, readers see the answer as it is
+written, but no thinking summaries are requested or shown. The draft is masked like the output and stored nowhere. Only
+the finished answer is kept. `KINDEV_LIVE_ANSWER=false` turns the draft off.
 
 ## Accounts and sessions { #accounts }
 

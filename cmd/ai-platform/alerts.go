@@ -109,8 +109,10 @@ func newAlertCenter(inst *bootstrap.Installation, msg *messagingModule, audit *a
 		vault:    botTokenVault{&integrationsapp.Vault{Store: integrationsdb.New(inst.DB), Cipher: inst.Box, Now: time.Now}},
 		settings: tgRepo,
 	}
-	sender := &alertstg.Sender{Bot: bot, Chats: alertPeople{users: users, telegram: tgRepo}, APIBase: telegramAPI, Logger: logger}
+	sender := &alertstg.Sender{Bot: bot, Chats: alertPeople{users: users, telegram: tgRepo}, APIBase: telegramAPI, Logger: logger,
+		Messages: alertsdb.New(inst.DB)} // KIN-498 decision messages are edited when their request closes
 	msg.Outbox.Handle(alertsapp.TopicTelegramSend, sender.Deliver)
+	msg.Outbox.Handle(alertsapp.TopicTelegramEditDecision, sender.EditDecision)
 	// KIN-134: returned files, paced with the messages; a dead one gets a link into the app and an alert.
 	msg.Outbox.Handle(alertsapp.TopicTelegramSendDocument,
 		(&alertstg.DocumentSender{Sender: sender, Files: docs, Recipients: svc}).Deliver)

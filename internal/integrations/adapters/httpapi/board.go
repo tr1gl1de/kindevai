@@ -18,6 +18,8 @@ import (
 // BoardHandler serves the issues of a project's YouTrack (KIN-378) under /api/projects/{id}/youtrack/.
 type BoardHandler struct {
 	Boards *app.Boards
+	// StepUp guards opening the board to the project's members (KIN-452); nil: that is refused.
+	StepUp StepUpFunc
 	// ReadLimiter bounds the refreshes per user. nil = unlimited.
 	ReadLimiter *ratelimit.Limiter
 	// Runs starts the agent (KIN-379); RunLimiter bounds the runs per user, nil = unlimited.
@@ -228,7 +230,7 @@ type BoardAccessRequest struct {
 }
 
 // Register mounts the routes.
-func (h *BoardHandler) Register(mux *http.ServeMux) {
+func (h *BoardHandler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/youtrack/board", h.board)
 	mux.HandleFunc("PUT /api/projects/{id}/youtrack/board/access", h.access)
 	mux.HandleFunc("POST /api/projects/{id}/youtrack/board/refresh", h.refresh)
@@ -473,12 +475,20 @@ func (h *BoardHandler) access(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	a, err := h.Boards.SetAccess(r.Context(), p, r.PathValue("id"), req.Access)
+	id := r.PathValue("id")
+	opens, err := h.Boards.CheckSetAccess(r.Context(), p, id, req.Access) // KIN-452: refusals before the step-up
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
-	httpx.WriteJSON(w, http.StatusOK, BoardAccessRequest{Access: string(a)})
+	confirmIf(w, r, h.StepUp, opens, BoardAccessScope(id), func(w http.ResponseWriter, r *http.Request) {
+		a, err := h.Boards.SetAccess(r.Context(), p, id, req.Access)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, BoardAccessRequest{Access: string(a)})
+	})
 }
 
 func (h *BoardHandler) refresh(w http.ResponseWriter, r *http.Request) {

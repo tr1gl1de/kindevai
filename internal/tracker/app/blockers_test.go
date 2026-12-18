@@ -141,6 +141,14 @@ func TestBlockerWhoActionWhere(t *testing.T) {
 		{"pinned_runner_disabled", nil, WhoOwner, ActionEnableRunner, "/runners/r1", "/tasks/t1"},
 		{"runner_lost", nil, WhoOwner, ActionStartRunner, "/runners/r1", "/tasks/t1"},
 		{"no_runner", nil, WhoOwner, ActionAddRunner, "/runners", "/tasks/t1"},
+		// KIN-405: a tool no runner has: install it, on the one runner that lacks it (or any of the project's).
+		{"no_runner", func(w *WorkBlocker) {
+			w.MissingTools, w.LackingRunners = []string{"node"}, []BlockerRunner{{ID: "r7", Name: "box", Missing: []string{"node"}}}
+		}, WhoOwner, ActionInstallTool, "/runners/r7", "/tasks/t1"},
+		{"no_runner", func(w *WorkBlocker) {
+			w.MissingTools = []string{"node"}
+			w.LackingRunners = []BlockerRunner{{ID: "r7", Missing: []string{"node"}}, {ID: "r8", Missing: []string{"node"}}}
+		}, WhoOwner, ActionInstallTool, "/runners", "/tasks/t1"},
 		{"runners_at_limit", nil, WhoSystem, ActionWait, "/runners", "/tasks/t1"},
 		{"cli_limit", nil, WhoSystem, ActionWait, "/agents", "/tasks/t1"},
 		{"cli_limit", func(w *WorkBlocker) { w.NeedsOwner = true }, WhoOwner, ActionRestoreCLI, "/agents", "/tasks/t1"},
@@ -355,5 +363,22 @@ func TestBlockersSortAndLimit(t *testing.T) {
 	if l := listBlockers(t, newBlockers(&fakeBlockerRepo{}, many...), alice, BlockerQuery{}); len(l.Blockers) != MaxBlockers ||
 		!l.Truncated || l.Summary.Total != MaxBlockers+1 {
 		t.Errorf("limit: %d truncated %t total %d", len(l.Blockers), l.Truncated, l.Summary.Total)
+	}
+}
+
+// KIN-405: the runners that lack a tool are named to the Owner; a member gets their ids only (host names stay private).
+func TestInstallToolBlockerHidesRunnerNamesFromMembers(t *testing.T) {
+	t.Parallel()
+	w := WorkBlocker{ID: "x", Kind: "no_runner", ProjectID: "p1", TaskID: "t1", TaskTitle: "Task", Planned: true,
+		Since: blockersNow, MissingTools: []string{"go", "node"},
+		LackingRunners: []BlockerRunner{{ID: "r7", Name: "box.local", Missing: []string{"go"}}}}
+	b := newBlockers(&fakeBlockerRepo{}, w)
+	if got := listBlockers(t, b, blockersOwner, BlockerQuery{}).Blockers[0]; got.LackingRunners[0].Name != "box.local" ||
+		!slices.Equal(got.MissingTools, []string{"go", "node"}) {
+		t.Fatalf("owner: %+v", got)
+	}
+	got := listBlockers(t, b, admin, BlockerQuery{}).Blockers[0]
+	if got.LackingRunners[0].Name != "" || got.LackingRunners[0].ID != "r7" || !slices.Equal(got.LackingRunners[0].Missing, []string{"go"}) {
+		t.Fatalf("member: %+v", got.LackingRunners)
 	}
 }

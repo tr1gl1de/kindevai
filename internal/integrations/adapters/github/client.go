@@ -64,6 +64,10 @@ const (
 // least-privilege even if the App is later granted more (GitHub refuses the mint if the App has less).
 var TokenPermissions = map[string]string{"contents": "write", "pull_requests": "write", "checks": "read", "metadata": "read"}
 
+// StatusTokenPermissions read a head's commit statuses (KIN-436). Apart from TokenPermissions: an App installed before
+// it asked for them would otherwise get no token at all.
+var StatusTokenPermissions = map[string]string{"statuses": "read", "metadata": "read"}
+
 // ReadTokenPermissions are requested for a repository an agent may only read (KIN-329).
 var ReadTokenPermissions = map[string]string{"contents": "read", "metadata": "read"}
 
@@ -372,7 +376,7 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 	case code == http.StatusNotFound:
 		return code, -1, &failure{"not_found", status}
 	case code == http.StatusUnprocessableEntity:
-		return code, -1, &failure{"unprocessable", status}
+		return code, -1, &messagedFailure{&failure{"unprocessable", status}, domain.BoundMergeMessage(msg.Message)}
 	case code >= 300 && code < 400:
 		to := c.redirect(req, resp.Header.Get("Location"))
 		if to == branchRenamed && slices.Contains(want, http.StatusNotFound) {
@@ -388,9 +392,17 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			wait = min(time.Duration(s)*time.Second, maxRateWait)
 		}
 		return code, wait, &failure{"unavailable", status}
+	case code == http.StatusMethodNotAllowed: // a refused merge: its text says why (KIN-364)
+		return code, -1, &messagedFailure{&failure{"unexpected_status", status}, domain.BoundMergeMessage(msg.Message)}
 	default:
 		return code, -1, &failure{"unexpected_status", status}
 	}
+}
+
+// messagedFailure is a failure that keeps GitHub's bounded message for a caller that classifies it.
+type messagedFailure struct {
+	*failure
+	message string
 }
 
 // missingPermission tells GitHub's answers for a permission the App (or the token) lacks.
@@ -557,6 +569,12 @@ func (c *Client) InstallationToken(ctx context.Context, creds app.AppCredentials
 func (c *Client) ReadToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
 	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "read"},
 		map[string]any{"repositories": []string{repo}, "permissions": ReadTokenPermissions})
+}
+
+// StatusToken returns a token of the installation that can read the one repository's commit statuses only (KIN-436).
+func (c *Client) StatusToken(ctx context.Context, creds app.AppCredentials, installationID int64, repo string) (domain.Secret, error) {
+	return c.mint(ctx, creds, tokenKey{inst: installationID, repo: repo, kind: "statuses"},
+		map[string]any{"repositories": []string{repo}, "permissions": StatusTokenPermissions})
 }
 
 // RunnerToken returns an installation token for self-hosted runner calls on one repository (by its stable id) with
@@ -738,3 +756,6 @@ func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner,
 	}
 	return bp, true, nil
 }
+
+// Unwrap exposes the failure itself, so callers that read its code (errors.As) keep working.
+func (m *messagedFailure) Unwrap() error { return m.failure }

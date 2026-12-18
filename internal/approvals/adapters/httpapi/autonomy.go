@@ -25,20 +25,27 @@ func TaskAutonomyScope(taskID string) string { return "autonomy_task:" + taskID 
 
 // AutonomySwitches are the switches of one setting.
 type AutonomySwitches struct {
-	Start          bool `json:"start"`
-	Merge          bool `json:"merge"`
-	MergeWithoutCI bool `json:"mergeWithoutCi"`
-	ReleasePR      bool `json:"releasePr"`
+	Start bool `json:"start"`
+	Merge bool `json:"merge"`
+	// RequireCI: never merge a repository without CI checks (KIN-436); off, one without any is merged like after green CI.
+	RequireCI bool `json:"requireCi"`
+	ReleasePR bool `json:"releasePr"`
+	// BypassPermissions: an implementer's AI CLI runs with its permission prompts off, granted by the runner only
+	// inside the verified strict-egress sandbox (KIN-479).
+	BypassPermissions bool `json:"bypassPermissions"`
+	// AutoDecide: when the agent asks for a decision, take its recommended option instead of waiting (KIN-482; L0/L1
+	// choices only).
+	AutoDecide bool `json:"autoDecide"`
 }
-
-func (s AutonomySwitches) domain() domain.Autonomy { return domain.Autonomy(s) }
 
 // AutonomySettingView is a setting: preset ask | dev | main | custom; setAt is null when it was never set.
 type AutonomySettingView struct {
 	AutonomySwitches
-	Preset string     `json:"preset"`
-	SetBy  string     `json:"setBy"`
-	SetAt  *time.Time `json:"setAt"`
+	Preset string `json:"preset"`
+	// Level is the two-level reading of the switches (KIN-511): review | full | custom (a legacy combination).
+	Level string     `json:"level"`
+	SetBy string     `json:"setBy"`
+	SetAt *time.Time `json:"setAt"`
 }
 
 // RepositoryAutonomyView is a repository: own is null when the project's setting applies.
@@ -73,13 +80,39 @@ type ProjectAutonomyView struct {
 	CanEdit     bool           `json:"canEdit"`
 }
 
+// AutonomySwitchesInput are the switches as PUT takes them. MergeWithoutCI is the switch before KIN-436, deprecated:
+// a page loaded before the update sends it, and without requireCi it stands for requireCi = !mergeWithoutCi.
+type AutonomySwitchesInput struct {
+	Start          bool  `json:"start"`
+	Merge          bool  `json:"merge"`
+	RequireCI      *bool `json:"requireCi"`
+	MergeWithoutCI *bool `json:"mergeWithoutCi"` // Deprecated: KIN-436, use requireCi.
+	ReleasePR      bool  `json:"releasePr"`
+	// BypassPermissions left out is off: a page loaded before KIN-479 switches the bypass off, never on.
+	BypassPermissions bool `json:"bypassPermissions"`
+	// AutoDecide left out is off, like the bypass (KIN-482).
+	AutoDecide bool `json:"autoDecide"`
+}
+
+func (s AutonomySwitchesInput) domain() domain.Autonomy {
+	a := domain.Autonomy{Start: s.Start, Merge: s.Merge, ReleasePR: s.ReleasePR, Bypass: s.BypassPermissions,
+		AutoDecide: s.AutoDecide}
+	switch {
+	case s.RequireCI != nil:
+		a.RequireCI = *s.RequireCI
+	case s.MergeWithoutCI != nil:
+		a.RequireCI = !*s.MergeWithoutCI
+	}
+	return a
+}
+
 // AutonomyRequest is the body of PUT /api/projects/{id}/autonomy: it replaces the whole setting. A repository
 // without own switches follows the project; acknowledged lists the warnings the Owner confirmed.
 type AutonomyRequest struct {
-	Project      AutonomySwitches            `json:"project"`
-	Repositories map[string]AutonomySwitches `json:"repositories"`
-	Acknowledged []string                    `json:"acknowledged"`
-	MemberTasks  *bool                       `json:"memberTasks"` // left out: unchanged
+	Project      AutonomySwitchesInput            `json:"project"`
+	Repositories map[string]AutonomySwitchesInput `json:"repositories"`
+	Acknowledged []string                         `json:"acknowledged"`
+	MemberTasks  *bool                            `json:"memberTasks"` // left out: unchanged
 }
 
 // PauseRequest is the body of PUT /api/projects/{id}/autonomy/pause.
@@ -116,7 +149,8 @@ type AskMeRequest struct {
 }
 
 func settingView(s domain.AutonomySetting) AutonomySettingView {
-	v := AutonomySettingView{AutonomySwitches: AutonomySwitches(s.Autonomy), Preset: string(s.Preset()), SetBy: s.By}
+	v := AutonomySettingView{AutonomySwitches: AutonomySwitches{Start: s.Start, Merge: s.Merge,
+		RequireCI: s.RequireCI, ReleasePR: s.ReleasePR, BypassPermissions: s.Bypass, AutoDecide: s.AutoDecide}, Preset: string(s.Preset()), Level: string(s.Level()), SetBy: s.By}
 	if !s.At.IsZero() {
 		v.SetAt = &s.At
 	}

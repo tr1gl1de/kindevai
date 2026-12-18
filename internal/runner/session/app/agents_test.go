@@ -28,6 +28,8 @@ type fakeAgents struct {
 	result    domain.AgentResult
 	err       error // Prepare fails
 	followErr error // Follow fails
+	rules     domain.RuleFiles
+	missed    bool // the adapter found no session to resume (KIN-455: Codex) and runs a fresh one
 }
 
 func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string, p domain.Permissions) (AgentCommand, error) {
@@ -42,7 +44,7 @@ func (f *fakeAgents) Prepare(dir string, req domain.AgentRequest, prompt string,
 	req.PromptFile = dir + "/prompt.md"
 	f.prepared, f.prompts, f.perms = append(f.prepared, req), append(f.prompts, prompt), append(f.perms, p)
 	return AgentCommand{Path: "/usr/bin/" + req.Agent, Args: []string{"-p"}, Dir: req.Workdir, PromptFile: req.PromptFile, Collect: req.Outputs,
-		Timeout: req.Timeout}, nil
+		Timeout: req.Timeout, RuleFiles: f.rules, ResumeMissed: f.missed && req.Resume != ""}, nil
 }
 
 type fakeFollower struct {
@@ -221,30 +223,76 @@ func TestCLICancelIsReportedAsBefore(t *testing.T) {
 	}
 }
 
-func TestPermissionBypassOnlyInsideTheStrictSandbox(t *testing.T) {
+// KIN-513: no network profile (no sandbox) is not an error; the owner's bypass runs the implementer's CLI on the host.
+func TestBypassImplementerWithoutProfile(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox != nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// The bypass inside a verified sandbox is unchanged.
+func TestBypassImplementerInTheSandbox(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{box: &fakeSandbox{}}
+	a := cliAssignment(domain.AgentClaude)
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	if len(ag.perms) != 1 || ag.perms[0] != domain.PermissionsBypass || l.launched[0].Sandbox == nil {
+		t.Fatalf("perms %v", ag.perms)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// KIN-513: a strict profile whose sandbox is not verified refuses the attempt (fail-closed); the bypass never
+// downgrades that, the CLI never starts.
+func TestStrictProfileFailClosed(t *testing.T) {
 	t.Parallel()
 	x, l, _, ev, ag := newCLIExecutor()
+	x.Egress = &fakeConfiner{err: errors.New("strict_egress_unsupported: unsupported on darwin")}
 	a := cliAssignment(domain.AgentClaude)
-	a.BypassPermissions = true
+	a.BypassPermissions, a.Role = true, domain.RoleImplementer
 	if err := x.Assign(t.Context(), a); err != nil {
 		t.Fatal(err)
 	}
 	if l.count() != 0 || len(ag.prepared) != 0 {
-		t.Fatal("the CLI ran with the bypass outside the sandbox")
+		t.Fatal("the CLI ran although its required sandbox was not verified")
 	}
-	if f := ev.last(); f.kind != protocol.EventFailed || !strings.Contains(f.body, "permission bypass refused") {
-		t.Fatalf("last event %+v", f)
+	if f := failure(t, ev.last()); f.Code != protocol.FailureNetwork {
+		t.Fatalf("failure %+v, want code network", f)
 	}
+}
 
-	x2, l2, _, _, ag2 := newCLIExecutor()
-	x2.Egress = &fakeConfiner{box: &fakeSandbox{}}
-	if err := x2.Assign(t.Context(), a); err != nil {
-		t.Fatal(err)
+// KIN-513: a reviewer and a planner never get the bypass, even when asked: refused before anything runs.
+func TestReadOnlyNeverBypasses(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{domain.RoleReviewer, "planner", ""} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			x, l, _, _, ag := newCLIExecutor()
+			a := cliAssignment(domain.AgentClaude)
+			a.Role, a.BypassPermissions = role, true
+			if role == domain.RoleReviewer {
+				a.Base, a.DiffBase, a.DiffHead, a.TestCommand = "dev", "abc1", "def2", ""
+			}
+			if err := x.Assign(t.Context(), a); err != nil {
+				t.Fatal(err)
+			}
+			if l.count() != 0 || len(ag.prepared) != 0 {
+				t.Fatalf("role %q ran with the bypass asked", role)
+			}
+		})
 	}
-	if len(ag2.perms) != 1 || ag2.perms[0] != domain.PermissionsBypass || l2.launched[0].Sandbox == nil {
-		t.Fatalf("perms %v", ag2.perms)
-	}
-	l2.proc(0).end(domain.Exit{})
 }
 
 // KIN-285: a CLI removed after the Control Plane chose this runner does not fail the task. The attempt is held with a
@@ -561,5 +609,167 @@ func TestImplementerTestResultIsReportedBeforeTheEnd(t *testing.T) {
 	if tr.ExitCode != 2 || tr.Command != "make test" || tr.DurationMS != 1500 || len(tr.Output) > protocol.MaxTestOutput ||
 		strings.Contains(tr.Output, "hunter2-proxy-pass") {
 		t.Fatalf("test result %+v (%d bytes)", tr.ExitCode, len(tr.Output))
+	}
+}
+
+// AC (KIN-424): the repository's sanitised agent settings the workspace read from the base's head reach the CLI's
+// request (the adapter intersects them with the machine's settings); an attempt without a workspace has none.
+func TestRepositoryRulesReachTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	repo := domain.RepoRules{Claude: domain.ClaudeRules{Deny: []string{"Bash(rm:*)"}, Allow: []string{"Bash(npm:*)"}},
+		Codex: domain.CodexRules{SandboxMode: domain.CodexReadOnly}}
+	x.Workspaces = &fakeWorkspaces{repo: repo}
+	a := cliAssignment(domain.AgentClaude)
+	a.Base = "dev"
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	got := ag.prepared[0]
+	ag.mu.Unlock()
+	if !slices.Equal(got.Repo.Claude.Deny, repo.Claude.Deny) || !slices.Equal(got.Repo.Claude.Allow, repo.Claude.Allow) ||
+		got.Repo.Codex.SandboxMode != domain.CodexReadOnly || !got.Rules.Empty() {
+		t.Fatalf("request repo %+v rules %+v", got.Repo, got.Rules)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// AC (KIN-488): the worktree's administrative directory the workspace reports reaches the CLI's request (the adapter
+// pins Claude's git to it); an attempt without a workspace has none.
+func TestWorktreeGitDirReachesTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"dev", ""} {
+		x, l, _, _, ag := newCLIExecutor()
+		x.Workspaces = &fakeWorkspaces{gitDir: "/cache/acme/app.git/worktrees/T1--S1"}
+		a := cliAssignment(domain.AgentClaude)
+		a.Base = base
+		if err := x.Assign(t.Context(), a); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "launch", func() bool { return l.count() == 1 })
+		ag.mu.Lock()
+		got := ag.prepared[0]
+		ag.mu.Unlock()
+		want := ""
+		if base != "" {
+			want = "/cache/acme/app.git/worktrees/T1--S1"
+		}
+		if got.GitDir != want {
+			t.Errorf("base %q: git dir %q, want %q", base, got.GitDir, want)
+		}
+		l.proc(0).end(domain.Exit{})
+	}
+}
+
+// AC (KIN-495): the CLI request names the project's repositories — the attempt's and every one it may read, copied or
+// not — so a tool's git gets the operator's credentials only for them.
+func TestProjectRepositoriesReachTheAgentRequest(t *testing.T) {
+	t.Parallel()
+	x, l, _, _, ag := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	a.Reads = []domain.ReadRef{{Repository: "acme/lib"}, {Repository: "acme/docs", Missing: "no_access"}, {Repository: "acme/app"}}
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	ag.mu.Lock()
+	got := ag.prepared[0].GitRepositories
+	ag.mu.Unlock()
+	if want := []string{"acme/app", "acme/docs", "acme/lib"}; !slices.Equal(got, want) {
+		t.Errorf("repositories %q, want %q", got, want)
+	}
+	l.proc(0).end(domain.Exit{})
+}
+
+// AC (KIN-437): the attempt's report names the rule files the CLI loaded (source, kind, path, hash; no content),
+// whether the run succeeded or failed.
+func TestCLIReportNamesTheAppliedRuleFiles(t *testing.T) {
+	t.Parallel()
+	for _, fail := range []bool{false, true} {
+		x, l, _, ev, ag := newCLIExecutor()
+		h := strings.Repeat("a", 64)
+		ag.rules = domain.RuleFiles{Files: []domain.RuleFile{
+			{Source: domain.SourceRepository, Kind: domain.RuleMemory, Path: "CLAUDE.md", SHA256: h},
+			{Source: domain.SourceMachine, Kind: domain.RuleSkill, Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: domain.SourceRepository, Kind: domain.RuleRule, Path: ".claude/rules/l.md", Status: domain.RuleNotRegular},
+		}, More: 3}
+		if fail {
+			ag.result.Failure = &domain.AgentFailure{Code: domain.FailureCLI, Message: "boom"}
+		}
+		if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+			t.Fatal(err)
+		}
+		l.proc(0).end(domain.Exit{})
+		kind := protocol.EventCompleted
+		if fail {
+			kind = protocol.EventFailed
+		}
+		waitFor(t, kind, func() bool { return len(ev.ofKind(kind)) == 1 })
+		var body struct{ Agent *protocol.AgentReport }
+		if err := json.Unmarshal([]byte(ev.ofKind(kind)[0].body), &body); err != nil {
+			t.Fatal(err)
+		}
+		want := []protocol.RuleFile{{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: h},
+			{Source: "machine", Kind: "skill", Path: "~/.claude/skills/x/SKILL.md"},
+			{Source: "repository", Kind: "rule", Path: ".claude/rules/l.md", Status: "not_regular"}}
+		if body.Agent == nil || !slices.Equal(body.Agent.Rules, want) || body.Agent.RulesMore != 3 {
+			t.Fatalf("fail=%v: report %+v", fail, body.Agent)
+		}
+	}
+}
+
+// AC (KIN-509): the attempt's report carries no settings part any more.
+func TestReportCarriesNoSettings(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, _ := newCLIExecutor()
+	a := cliAssignment(domain.AgentClaude)
+	if err := x.Assign(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "launch", func() bool { return l.count() == 1 })
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	var body struct{ Agent *protocol.AgentReport }
+	if err := json.Unmarshal([]byte(ev.ofKind(protocol.EventCompleted)[0].body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Agent == nil || body.Agent.Settings != nil {
+		t.Fatalf("report %+v", body.Agent)
+	}
+}
+
+// KIN-497: a tool call and its result reach the Control Plane with the call's id, the result's output masked and
+// bounded, and whether the tool failed.
+func TestCLIToolResultsReachTheControlPlane(t *testing.T) {
+	t.Parallel()
+	x, l, _, ev, ag := newCLIExecutor()
+	x.KnownSecrets = func() []string { return []string{"hunter2-proxy-pass"} }
+	ag.events = []domain.AgentEvent{
+		{Kind: domain.EventToolUse, ToolID: "toolu_1", Tool: "Bash", Input: `{"command":"env"}`},
+		// The known secret straddles the output's bound: it is masked before the output is cut (review of KIN-497).
+		{Kind: domain.EventToolResult, ToolID: "toolu_1", Text: strings.Repeat("x", domain.MaxToolOutput-6) + "hunter2-proxy-pass " +
+			strings.Repeat("x", 4<<10), Failed: true},
+	}
+	if err := x.Assign(t.Context(), cliAssignment(domain.AgentClaude)); err != nil {
+		t.Fatal(err)
+	}
+	l.proc(0).end(domain.Exit{})
+	waitFor(t, "completed", func() bool { return len(ev.ofKind(protocol.EventCompleted)) == 1 })
+	agent := ev.ofKind(protocol.EventAgent)
+	if len(agent) != 2 {
+		t.Fatalf("agent events %+v", agent)
+	}
+	var use, res protocol.AgentEvent
+	if json.Unmarshal([]byte(agent[0].body), &use) != nil || json.Unmarshal([]byte(agent[1].body), &res) != nil {
+		t.Fatal("unreadable events")
+	}
+	if use.Kind != "tool_use" || use.ID != "toolu_1" || use.Tool != "Bash" {
+		t.Fatalf("tool use %+v", use)
+	}
+	if res.Kind != "tool_result" || res.ID != "toolu_1" || !res.Failed || strings.Contains(res.Text, "hunter") ||
+		len(res.Text) > domain.MaxToolOutput+3 {
+		t.Fatalf("tool result not relayed, masked or bounded: %+v", res.Kind)
 	}
 }

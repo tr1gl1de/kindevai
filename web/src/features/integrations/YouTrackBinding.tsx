@@ -4,9 +4,8 @@ import { isApiError } from "../../api/client";
 import type { BoardAccess, Project } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { FormAlert, Loading } from "../../ui/feedback";
-import { Radio } from "../../ui/Choice";
+import { Radio, RadioGroup } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
-import { FieldGroup } from "../../ui/FieldGroup";
 import { FilterText } from "../../ui/FilterBar";
 import { FormDialog } from "../../ui/FormDialog";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -58,7 +57,7 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
   async function submit() {
     setFormError(undefined);
     if (!current && !shortName.trim()) {
-      show({ shortName: t("form.required") });
+      show({ shortName: t("form.enter.shortName") });
       return;
     }
     try {
@@ -73,7 +72,7 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
       if (isApiError(err, "short_name_taken")) show({ shortName: t("integrations.shortNameTaken") });
       else if (isApiError(err, "youtrack_project_unknown")) show({ shortName: t("integrations.youtrackUnknown", { shortName: shortName.trim().toUpperCase() }) });
       else if (isApiError(err, "youtrack_projects_pending")) show({ shortName: t("integrations.youtrackStillReading") });
-      else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail) });
+      else if (isApiError(err, "validation") && err.field === "shortName") show({ shortName: fieldError(t, err.detail, "shortName") });
       else setFormError(errorMessage(t, err));
     }
   }
@@ -107,13 +106,13 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
     >
       {!current && <p className="muted">{t("integrations.youtrackLinkHint")}</p>}
       {/* Before the project, not under the list: it must be read before the issues are opened to anybody. */}
-      <FieldGroup legend={t("integrations.boardAccess")} hint={t("integrations.boardAccessHint")}>
+      <RadioGroup legend={t("integrations.boardAccess")} hint={t("integrations.boardAccessHint")} name="board-access" value={who} onValueChange={setWho}>
         {(["members", "owner"] as const).map((a) => (
-          <Radio key={a} name="board-access" checked={who === a} onChange={() => setWho(a)}>
+          <Radio key={a} value={a}>
             {t(`integrations.boardAccess_${a}`)}
           </Radio>
         ))}
-      </FieldGroup>
+      </RadioGroup>
       {unconnected && <p className="muted">{t("integrations.youtrackNotConnected")}</p>}
       {!unconnected && (
         <div className="row choice-state">

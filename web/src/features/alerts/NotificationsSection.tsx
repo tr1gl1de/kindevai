@@ -89,7 +89,7 @@ function PreferencesForm({ initial }: { initial: NotificationPreferences }) {
         <FormAlert message={error} />
         <FieldGroup layout="spaced" legend={t("notifications.typesLegend")}>
           {types.map((type) => (
-            <Checkbox key={type} checked={!draft.disabled.includes(type)} onChange={(e) => toggle(type, e.target.checked)} hint={t(`notifications.hint_${type}`)}>
+            <Checkbox key={type} checked={!draft.disabled.includes(type)} onCheckedChange={(on) => toggle(type, on)} hint={t(`notifications.hint_${type}`)}>
               {t(`notifications.type_${type}`)}
             </Checkbox>
           ))}
@@ -114,7 +114,7 @@ function MutedProjects({ listed, muted, onChange }: { listed: string[]; muted: s
   return (
     <FieldGroup layout="spaced" legend={t("notifications.mutedLegend")} hint={listed.length === 0 ? t("notifications.mutedNone") : t("notifications.mutedHint")}>
       {listed.map((id) => (
-        <Checkbox key={id} checked={muted.includes(id)} onChange={(e) => onChange(id, e.target.checked)}>
+        <Checkbox key={id} checked={muted.includes(id)} onCheckedChange={(on) => onChange(id, on)}>
           {name(id)}
         </Checkbox>
       ))}

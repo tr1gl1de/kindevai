@@ -240,7 +240,7 @@ function AutoPlan({ project, on, canEdit }: { project: Project; on: boolean; can
   return (
     <div>
       <FormAlert message={formError} />
-      <Checkbox checked={on} busy={save.isPending} hint={t("intake.autoPlanHint")} onChange={(e) => void toggle(e.target.checked)}>
+      <Checkbox checked={on} busy={save.isPending} hint={t("intake.autoPlanHint")} onCheckedChange={(next) => void toggle(next)}>
         {t("intake.autoPlan")}
       </Checkbox>
     </div>
@@ -336,7 +336,7 @@ function RunIssue({ project, shortName, onDone }: { project: Project; shortName:
   async function submit() {
     setFormError(undefined);
     if (!issueId.trim()) {
-      show({ issueId: t("form.required") });
+      show({ issueId: t("form.enter.issueId") });
       return;
     }
     try {
@@ -344,7 +344,7 @@ function RunIssue({ project, shortName, onDone }: { project: Project; shortName:
       notify(t("intake.runQueued", { issueId: e.issueId }));
       onDone();
     } catch (err) {
-      if (isApiError(err, "validation")) show({ issueId: fieldError(t, err.detail) });
+      if (isApiError(err, "validation")) show({ issueId: fieldError(t, err.detail, "issueId") });
       else setFormError(errorMessage(t, err));
     }
   }

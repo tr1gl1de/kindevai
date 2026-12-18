@@ -1,15 +1,15 @@
 import type { TFunction } from "i18next";
-import { Fragment, type Ref } from "react";
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Approval, ApprovalDetail, PlanChange, PlanRevision, PlanStep } from "../../api/types";
+import type { Approval, ApprovalDetail, PlanChange, PlanRevision } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Card } from "../../ui/Card";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { MarkdownView } from "../artifacts/markdown";
+import { Markdown } from "../../ui/Markdown";
 import { TaskStateBadge } from "../tasks/badges";
+import { PlanView } from "../tasks/PlanView";
 import { StateBadge } from "./badges";
-import { Paths } from "./Paths";
 
 // What a decision rests on (KIN-370): read when the decision itself raises a question.
 
@@ -64,58 +64,17 @@ export function Request({ text }: { text?: string }) {
   if (!text) return null;
   return (
     <Card title={t("approvals.requestTitle")}>
-      <MarkdownView text={text} />
+      <Markdown breaks text={text} />
     </Card>
   );
 }
 
-/** So many steps are read at once; a longer plan shows their titles and opens one by one. */
-const OPEN_STEPS = 3;
-
-/** Who does a step, after which ones, and what it reads. */
-const about = (t: TFunction, s: PlanStep) =>
-  [
-    s.role && t(s.role === "reviewer" ? "tasks.role_reviewer" : "tasks.role_implementer"),
-    s.dependsOn.length > 0 && t("tasks.dependsOn", { keys: s.dependsOn.join(", ") }),
-    !!s.reads?.length && t("tasks.reads", { repositories: s.reads.join(", ") }),
-  ].filter(Boolean).join(" · ");
-
-/** The plan step by step; what all of them may change together is part of the decision. */
+/** The plan step by step (KIN-406: the same view as the task page); the summary and the risk stand in the decision. */
 export function PlanDetails({ revision: r }: { revision: PlanRevision }) {
   const { t } = useTranslation();
-  const impact = (["contracts", "migrations", "tests", "docs"] as const).filter((k) => r.plan[k].length > 0);
   return (
     <Card title={t("approvals.planTitle", { number: r.number })}>
-      <ol className="plain-list approval-steps">
-        {r.plan.steps.map((s, i) => (
-          <li key={s.key}>
-            <details open={r.plan.steps.length <= OPEN_STEPS}>
-              <summary>
-                <span className="approval-step-title">{i + 1}. {s.title}</span>
-                <span className="muted small">{s.repository} · <code>{s.key}</code></span>
-              </summary>
-              {about(t, s) && <p className="muted small">{about(t, s)}</p>}
-              {s.scope.length > 0 ? <Paths paths={s.scope} label={t("approvals.stepScope", { step: s.key })} /> : <p className="muted">{t("tasks.scopeNone")}</p>}
-            </details>
-          </li>
-        ))}
-      </ol>
-      {impact.length > 0 && (
-        <dl className="details">
-          {impact.map((k) => (
-            <Fragment key={k}>
-              <dt>{t(`tasks.impact_${k}`)}</dt>
-              <dd>
-                <ul className="paths">
-                  {r.plan[k].map((x) => (
-                    <li key={x}>{x}</li>
-                  ))}
-                </ul>
-              </dd>
-            </Fragment>
-          ))}
-        </dl>
-      )}
+      <PlanView plan={r.plan} header={false} />
     </Card>
   );
 }

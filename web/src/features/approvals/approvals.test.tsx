@@ -213,6 +213,30 @@ describe("approval center (owner)", () => {
     expect(comment).toHaveValue("split the migration");
   });
 
+  // KIN-524: nothing that waits is ever read-only: ask-me, member-started, missing-report and old requests keep their controls.
+  it("keeps Approve and Reject on a pending plan request (ask me, member-started or older)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+  });
+
+  it("keeps Approve and Reject on a held step (missing changes report)", async () => {
+    const held: Approval = { ...exec, id: "a8", reason: "scope_exceeded", stepKey: "backend", paths: ["(no changes report)"], findings: [] };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a8", () => json({ ...detail(held, true), previous: null, changes: [] })));
+    await renderApp("/approvals/a8");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+  });
+
+  it("shows a decided plan request as a record without controls", async () => {
+    const decided: Approval = { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(decided, true))));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
+  });
+
   it("decides merging into dev only after verification", async () => {
     let state: TaskState = "READY";
     server.use(
@@ -234,6 +258,23 @@ describe("approval center (owner)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/not ready/i);
   });
 
+  it("approves a merge for the changes on screen: the fingerprint of the detail goes with the approve (KIN-516)", async () => {
+    let body: unknown;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a3", () => json({ ...detail(integ, true, "VERIFYING"), fingerprint: "fp-seen" })),
+      http.post("/api/approvals/a3/approve", async ({ request }) => {
+        body = await request.json();
+        return json({ ...integ, state: "approved", approver: "owner" });
+      }),
+    );
+    await renderApp("/approvals/a3");
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await userEvent.setup().click(approve);
+    await waitFor(() => expect(body).toMatchObject({ planRevision: 2, reviewed: "fp-seen" }));
+  });
+
   it("shows the files of a step that went beyond its approved scope", async () => {
     const scope: Approval = { ...exec, id: "a9", reason: "scope_exceeded", stepKey: "backend", paths: ["web/app.ts"], findings: [] };
     server.use(
@@ -244,7 +285,7 @@ describe("approval center (owner)", () => {
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     const files = screen.getByRole("list", { name: "Files beyond the approved scope", hidden: true });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
-    expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
+    expect(screen.getByText(/step backend is on hold/i)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -252,8 +293,8 @@ describe("approval center (owner)", () => {
   // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
   // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "The changes touch 2 files and folders: show", "1 new"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /set to "Ask me"/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /«Спросить меня»/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
   ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);
@@ -579,7 +620,33 @@ describe("project risk policy", () => {
     http.get("/api/integrations/youtrack", () => json({ configured: false })),
   ];
 
-  it("lets the Owner edit the rules", async () => {
+  it("says in plain words what each category needs, with the with-review note", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      ...projectHandlers,
+      http.get("/api/projects/p1/risk-policy", () => json(policy)),
+    );
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    expect(await within(section).findByText("Only the highest-risk changes (L3, security-sensitive) in “Sign-in and security” need your extra approval.")).toBeInTheDocument();
+    expect(within(section).getByText("Changes in “Paths” need your extra approval at risk L2 (important) or higher.")).toBeInTheDocument();
+    expect(within(section).getByText(/With review: every merge into dev waits for you/)).toBeInTheDocument();
+    expect(within(section).queryByText("**/auth/**")).not.toBeInTheDocument();
+  });
+
+  it("words the lowest and the middle level plainly", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      ...projectHandlers,
+      http.get("/api/projects/p1/risk-policy", () => json({ custom: true, rules: [{ category: "paths", risk: "L0", patterns: [] }, { category: "security", risk: "L1", patterns: [] }] })),
+    );
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    expect(await within(section).findByText("Every change in “Paths” needs your extra approval.")).toBeInTheDocument();
+    expect(within(section).getByText("Changes in “Sign-in and security” need your extra approval at risk L1 (low) or higher.")).toBeInTheDocument();
+  });
+
+  it("lets the Owner change only the risk; the stored patterns go back unchanged", async () => {
     let body: unknown;
     server.use(
       http.get("/api/auth/me", () => json(owner)),
@@ -587,31 +654,24 @@ describe("project risk policy", () => {
       http.get("/api/projects/p1/risk-policy", () => json(policy)),
       http.put("/api/projects/p1/risk-policy", async ({ request }) => {
         body = await request.json();
-        const b = body as { rules: RiskPolicy["rules"] };
-        if (b.rules[0]!.patterns.includes("../x")) return json({ error: "validation", message: "pattern_format", field: "rules[0].patterns" }, 422);
-        return json({ custom: true, rules: b.rules });
+        return json({ custom: true, rules: (body as { rules: RiskPolicy["rules"] }).rules });
       }),
     );
     await renderApp("/projects/p1/risk-policy");
     const user = userEvent.setup();
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText(/default rules apply/i)).toBeInTheDocument();
-    expect(within(section).getByText("**/auth/**")).toBeInTheDocument(); // what is set is read without opening the form
-    await user.click(within(section).getByRole("button", { name: "Change the rules" }));
+    await user.click(await within(section).findByRole("button", { name: "Change the rules" }));
     const dialog = screen.getByRole("dialog", { name: "Risk policy" });
-    const paths = within(dialog).getByLabelText("Paths: patterns");
-    await user.clear(paths);
-    await user.type(paths, "billing/**{enter}../x");
-    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
-    expect(await within(dialog).findByText(/relative path pattern/i)).toBeInTheDocument();
-    expect(paths).toHaveAttribute("aria-invalid", "true");
-
-    await user.clear(paths);
-    await fill(user, paths, "billing/**");
-    await user.selectOptions(within(dialog).getByLabelText("Paths: minimum risk"), "L3");
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // no free-form rule editor
+    const select = within(dialog).getByLabelText("Paths: minimum risk");
+    select.focus();
+    await user.keyboard("{ArrowDown}");
+    await user.selectOptions(select, "L3");
     await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
     await expectStatus("Risk policy saved.");
-    expect((body as { rules: RiskPolicy["rules"] }).rules[0]).toEqual({ category: "paths", risk: "L3", patterns: ["billing/**"] });
+    const rules = (body as { rules: RiskPolicy["rules"] }).rules;
+    expect(rules[0]).toEqual({ category: "paths", risk: "L3", patterns: [".github/workflows/**"] });
+    expect(rules.slice(1)).toEqual(policy.rules.slice(1));
   });
 
   it("is read-only for a project admin", async () => {
@@ -623,8 +683,60 @@ describe("project risk policy", () => {
     );
     const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText("**/auth/**")).toBeInTheDocument();
+    expect(await within(section).findByText(/Changes in “Paths”/)).toBeInTheDocument();
+    expect(within(section).getByText("Only the Owner can change the policy.")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Change the rules" })).not.toBeInTheDocument();
     await expectAccessible(container);
+  });
+});
+
+describe("approval with step-up (KIN-442)", () => {
+  it("an L2 approval asks who you are once, then sends the approval again", async () => {
+    let posts = 0;
+    let prompts = 0;
+    let decided = false;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json(detail(decided ? { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" } : exec, !decided))),
+      http.post("/api/approvals/a2/approve", () => {
+        if (++posts === 1) return json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "sensitive", methods: ["password"] }, 403);
+        decided = true;
+        return json({ ...exec, state: "approved", approver: "owner" });
+      }),
+      http.post("/api/auth/step-up", () => (prompts++, json({ status: "granted", scope: `approval:a2.${H2}`, method: "password", expiresAt: "2026-11-24T10:05:00Z" }))),
+    );
+    const { container } = await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await user.click(approve);
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    expect(stepUp).toHaveAccessibleDescription(/Approving a plan needs one more confirmation/);
+    await expectAccessible(container);
+    await fill(user, within(stepUp).getByLabelText("Your password"), "correct horse battery");
+    await user.click(within(stepUp).getByRole("button", { name: "Confirm with password" }));
+    await expectStatus("Approved.");
+    expect(posts).toBe(2);
+    expect(prompts).toBe(1);
+  });
+
+  it("cancelling the step-up leaves the request undecided and says so without an error", async () => {
+    let posts = 0;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a2", () => json(detail(exec, true))),
+      http.post("/api/approvals/a2/approve", () => (posts++, json({ error: "step_up_required", message: "confirm", scope: `approval:a2.${H2}`, tier: "dangerous", methods: ["password"] }, 403))),
+    );
+    await renderApp("/approvals/a2");
+    const user = userEvent.setup();
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await user.click(approve);
+    const stepUp = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
+    await user.click(within(stepUp).getByRole("button", { name: "Cancel" }));
+    await expectStatus("Not confirmed, so nothing was changed.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(posts).toBe(1);
   });
 });

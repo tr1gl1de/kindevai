@@ -127,7 +127,11 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
       case "risk-policy":
         return <RiskPolicyPanel projectId={p.id} canEdit={owner} />;
       case "agents":
-        return <ProjectAgentsPanel projectId={p.id} />;
+        return (
+          <>
+            <ProjectAgentsPanel projectId={p.id} />
+          </>
+        );
     }
   };
 

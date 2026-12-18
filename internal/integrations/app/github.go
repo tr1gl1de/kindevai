@@ -78,8 +78,15 @@ type GitHubAPI interface {
 	// CreateBranch creates branch at the head of the repository's default branch; a branch that exists is left as it is
 	// (KIN-308).
 	CreateBranch(ctx context.Context, tok domain.Secret, owner, name, branch string) domain.BranchCreation
+	// StatusToken is InstallationToken with permission to read commit statuses only (KIN-436); an App installed before
+	// it asked for that permission gets domain.ErrGitHubPermissionMissing.
+	StatusToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// InstallationToken mints (or returns a cached, still valid) installation token restricted to one repository.
 	InstallationToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
+	// ContainsCommit reports whether branch contains the commit sha (KIN-477), with a read token of the repository.
+	ContainsCommit(ctx context.Context, tok domain.Secret, owner, name, branch, sha string) (bool, error)
+	// CommitMessage reads a commit's message (KIN-477); ok is false for an unknown commit.
+	CommitMessage(ctx context.Context, tok domain.Secret, owner, name, sha string) (string, bool, error)
 	// ReadToken is InstallationToken with permission to read the repository's contents only (KIN-329).
 	ReadToken(ctx context.Context, c AppCredentials, installationID int64, repo string) (domain.Secret, error)
 	// OpenPullRequest opens in.Head into in.Base with the installation token, or returns the open pull request of
@@ -90,6 +97,8 @@ type GitHubAPI interface {
 	// CheckRuns lists a commit's latest check runs; PullRequest reads one; MergePullRequest merges it into base
 	// (merge commit) only while its head is sha: domain.ErrHeadMoved, domain.ErrNotMergeable (KIN-37).
 	CheckRuns(ctx context.Context, tok domain.Secret, owner, name, sha string) (runs []domain.CheckRun, total int, err error)
+	// CombinedStatus is the commit's combined legacy status (KIN-436).
+	CombinedStatus(ctx context.Context, tok domain.Secret, owner, name, sha string) (domain.CommitStatus, error)
 	PullRequest(ctx context.Context, tok domain.Secret, owner, name string, number int) (domain.PullRequestState, error)
 	// HasWorkflows reports GitHub Actions workflow files on branch (KIN-291).
 	HasWorkflows(ctx context.Context, tok domain.Secret, owner, name, branch string) (bool, error)
@@ -218,24 +227,47 @@ func (s *GitHubService) GitHub(ctx context.Context, actor auth.Principal) (*GitH
 
 // ConfigureGitHub sets the App ID and replaces the credentials that are given (Owner only). The first configuration
 // needs both; a new App ID needs its private key again. A new key re-reads every registered repository.
-func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principal, in GitHubInput) (GitHubView, error) {
-	if err := ownerOnly(actor); err != nil {
-		return GitHubView{}, err
+// CheckConfigureGitHub refuses GitHub App credentials before a step-up (KIN-441): not the Owner, a bad app id, key
+// or webhook secret. Which of them a first configuration requires is checked by ConfigureGitHub.
+func (s *GitHubService) CheckConfigureGitHub(actor auth.Principal, in GitHubInput) error {
+	_, _, _, err := parseGitHub(actor, in)
+	return err
+}
+
+func parseGitHub(actor auth.Principal, in GitHubInput) (appID int64, key, hook domain.Secret, err error) {
+	if err = ownerOnly(actor); err != nil {
+		return 0, key, hook, err
 	}
-	appID, err := domain.NewAppID(in.AppID)
-	if err != nil {
-		return GitHubView{}, err
+	if appID, err = domain.NewAppID(in.AppID); err != nil {
+		return 0, key, hook, err
 	}
-	var key, hook domain.Secret
 	if in.PrivateKey != "" {
 		if key, err = domain.NewPrivateKey(in.PrivateKey); err != nil {
-			return GitHubView{}, err
+			return 0, key, hook, err
 		}
 	}
 	if in.WebhookSecret != "" {
 		if hook, err = domain.NewWebhookSecret(in.WebhookSecret); err != nil {
-			return GitHubView{}, err
+			return 0, key, hook, err
 		}
+	}
+	return appID, key, hook, nil
+}
+
+// CheckDisconnectGitHub refuses disconnecting GitHub before a step-up (KIN-441): not the Owner, or nothing to
+// disconnect (domain.ErrNotConfigured).
+func (s *GitHubService) CheckDisconnectGitHub(ctx context.Context, actor auth.Principal) error {
+	if err := ownerOnly(actor); err != nil {
+		return err
+	}
+	_, err := s.Store.GitHubApp(ctx)
+	return err
+}
+
+func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principal, in GitHubInput) (GitHubView, error) {
+	appID, key, hook, err := parseGitHub(actor, in)
+	if err != nil {
+		return GitHubView{}, err
 	}
 	var view *GitHubView
 	err = s.inTx(ctx, func(ctx context.Context) error {
@@ -714,12 +746,22 @@ func (s *GitHubService) HandleGitHubEvent(ctx context.Context, in messaging.Inbo
 type CheckoutSource struct {
 	Branch string        // the integration branch: the base of the attempt's work branch
 	Token  domain.Secret // zero when the App is not (known to be) installed on the repository (public repositories)
+	// BotName and BotEmail are the App's bot as a commit identity (KIN-438): the runner's fallback when its operator set
+	// none. Empty while the App's slug is not known.
+	BotName, BotEmail string
 }
 
 // CheckoutSource returns the registered repository's integration branch and, when the App is installed on it, a
 // token for that repository only. A repository not registered for the project is domain.ErrNotFound.
 func (s *GitHubService) CheckoutSource(ctx context.Context, projectID, fullName string) (CheckoutSource, error) {
-	return s.source(ctx, projectID, fullName, s.API.InstallationToken)
+	src, err := s.source(ctx, projectID, fullName, s.API.InstallationToken)
+	if err != nil {
+		return src, err
+	}
+	if a, err := s.Store.GitHubApp(ctx); err == nil {
+		src.BotName, src.BotEmail = domain.AppBotIdentity(a.Slug)
+	}
+	return src, nil
 }
 
 // RepositoryToken returns an installation token that can reach only the given repository, for adapters acting
@@ -776,8 +818,9 @@ func (s *GitHubService) OpenPullRequest(ctx context.Context, in PullRequestInput
 	if err != nil {
 		return domain.PullRequestRef{}, err
 	}
+	// KIN-438: signed, so a later round's text replaces it only while nobody edited it.
 	return s.API.OpenPullRequest(ctx, tok, r.Owner, r.Name, domain.PullRequestInput{Base: base, Head: in.Head,
-		Title: in.Title, Body: in.Body})
+		Title: in.Title, Body: domain.SignPullText(in.Title, in.Body)})
 }
 
 // SetPullRequestSection writes the platform's section of a pull request of the project's registered repository (KIN-326).
@@ -816,10 +859,40 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 	}
 	res := CIResult{}
 	res.State, res.Detail = domain.CombineChecks(runs, total)
+	if res.State == domain.CIStateNone {
+		// KIN-436: no check run is not yet "no CI": a CI that reports commit statuses only is CI too. An App installed
+		// before it asked for "statuses: read" cannot tell; the pull request's mergeable state ("unstable") still holds
+		// a merge without CI there.
+		st, err := s.commitStatus(ctx, projectID, repository, r.Owner, r.Name, sha)
+		if errors.Is(err, domain.ErrGitHubPermissionMissing) || errors.Is(err, domain.ErrGitHubForbidden) {
+			return res, nil
+		}
+		if err != nil {
+			return CIResult{}, err
+		}
+		res.State, res.Detail = domain.CombineStatus(st)
+		return res, nil
+	}
 	if res.State == domain.CIStateFailed {
 		res.Output = domain.FailedOutput(runs)
 	}
 	return res, nil
+}
+
+// commitStatus reads the head's combined commit status with a token that may read statuses only.
+func (s *GitHubService) commitStatus(ctx context.Context, projectID, repository, owner, name, sha string) (domain.CommitStatus, error) {
+	r, err := s.Store.RepositoryByFullName(ctx, repository)
+	if err != nil {
+		return domain.CommitStatus{}, err
+	}
+	if r.ProjectID != projectID {
+		return domain.CommitStatus{}, domain.ErrNotFound
+	}
+	tok, err := s.repositoryToken(ctx, r, s.API.StatusToken)
+	if err != nil {
+		return domain.CommitStatus{}, err
+	}
+	return s.API.CombinedStatus(ctx, tok, owner, name, sha)
 }
 
 // PullRequestCheck is GitHub's own view of a pull request before a merge nobody approved (KIN-291): Clean means
@@ -828,8 +901,9 @@ func (s *GitHubService) CIStatus(ctx context.Context, projectID, repository, sha
 // the integration branch, which the pull request cannot change, has check runs on its tip or GitHub Actions workflows.
 type PullRequestCheck struct {
 	Clean, NotGreen, Unknown, HasCI bool
-	// Conflict with the base; Blocked by a rule (a required review or check, a branch behind its base); Merged by somebody.
-	Conflict, Blocked, Merged bool
+	// Conflict with the base; Blocked by a rule (a required review or check that has not passed); Behind its base where
+	// the repository wants it up to date, or a Draft (KIN-436); Merged by somebody.
+	Conflict, Blocked, Behind, Draft, Merged bool
 }
 
 // CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
@@ -852,7 +926,7 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
 		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == "",
 		Conflict: pr.MergeableState == "dirty", Merged: pr.Merged,
-		Blocked: pr.MergeableState == "blocked" || pr.MergeableState == "behind" || pr.MergeableState == "draft"}
+		Blocked: pr.MergeableState == "blocked", Behind: pr.MergeableState == "behind", Draft: pr.MergeableState == "draft"}
 	base := r.IntegrationBranch
 	if base == "" {
 		base = domain.DefaultIntegrationBranch

@@ -565,6 +565,7 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	wirePlanner(s.wf, inst, s.msg, integ)
 	wirePublishing(s.wf, inst, s.msg, integ.GitHub)
 	wireCI(s.wf, apv.Gate, s.msg, integ.GitHub)
+	// KIN-425: the implementers' reports of the agent settings fill the AI agents tab.
 	s.wf.Now, s.wf.NewID = clk.Now, ids.Next
 	s.wf.Runners, s.wf.Agents, s.wf.Dispatcher = s.pool, demoRouter{}, s.disp
 	s.wf.PullRequests, s.wf.CI = s.gh, s.gh
@@ -609,6 +610,14 @@ func seedDemo(ctx context.Context, dataDir string, now time.Time, clock string, 
 	}
 	if err := s.ghRunners(now); err != nil {
 		return fmt.Errorf("GitHub runners: %w", err)
+	}
+	// KIN-508: the risk policy merges only where Merge is on; the demo's live tasks keep reaching the merge by themselves.
+	for _, id := range s.projects {
+		set := approvals.ProjectAutonomy{Project: approvals.AutonomySetting{Autonomy: approvals.Autonomy{Merge: true},
+			By: demoLogin, At: now}}
+		if err := s.apv.Autonomy.SaveAutonomy(ctx, id, set); err != nil {
+			return fmt.Errorf("demo autonomy: %w", err)
+		}
 	}
 	// KIN-183: the demo is set up end to end (its fakes stand in for GitHub, YouTrack and the runners), so the Owner
 	// has done with the "Finish setup" guide.
@@ -859,6 +868,11 @@ func (s *demoSeeder) story(t demoTask) error {
 		return s.poll()
 	}
 	s.clk.Add(time.Duration(2+s.rng.IntN(20)) * time.Minute)
+	if t.End == demoEndApproval { // KIN-514: only "ask me" makes a plan wait for the Owner before it starts
+		if _, err := s.apv.SetAskMe(s.ctx, s.owner, id, true); err != nil {
+			return err
+		}
+	}
 	if err := s.plan(id, t); err != nil {
 		return err
 	}
@@ -915,7 +929,7 @@ func (s *demoSeeder) plan(taskID string, t demoTask) error {
 	return s.playPlanner(taskID, session, string(plan), time.Duration(3+s.rng.IntN(6))*time.Minute)
 }
 
-func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Duration) error {
+func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Duration, tools ...protocol.AgentEvent) error {
 	as, err := s.schedulePlanner(s.online[0])
 	if err != nil {
 		return err
@@ -926,6 +940,9 @@ func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Durat
 		}
 		ex := runnerExecutions{s.wf}
 		if err := ex.StartAttempt(s.ctx, a.Runner, a.StepID, a.Fence, s.clk.Now(), a.Agent); err != nil {
+			return err
+		}
+		if err := s.recordTools(a.Runner, a.StepID, a.Fence, work, tools); err != nil {
 			return err
 		}
 		s.clk.Add(work)
@@ -944,6 +961,33 @@ func (s *demoSeeder) playPlanner(taskID, session, answer string, work time.Durat
 	return s.poll()
 }
 
+// recordTools records the attempt's tool calls as its runner would send them (KIN-497), spread over its work time.
+func (s *demoSeeder) recordTools(runnerID, step string, fence int64, work time.Duration, tools []protocol.AgentEvent) error {
+	repo := runnersdb.New(s.inst.DB)
+	for i, ev := range tools {
+		body, err := json.Marshal(ev)
+		if err != nil {
+			return err
+		}
+		at := s.clk.Now().Add(work * time.Duration(i+1) / time.Duration(len(tools)+1))
+		if err := repo.RecordEvent(s.ctx, runners.AttemptEvent{RunnerID: runnerID, Step: step, Fence: fence, AttemptSeq: int64(i + 1),
+			Kind: protocol.EventAgent, Body: body, Outcome: runners.OutcomeApplied, RunnerAt: at, ReceivedAt: at}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chatTools are what the planner looked at before it answered the plan chat.
+var chatTools = []protocol.AgentEvent{
+	{Kind: "tool_use", ID: "toolu_d1", Tool: "Read", Input: `{"file_path":"docs/kms-key-policy.md"}`},
+	{Kind: "tool_result", ID: "toolu_d1", Text: "# KMS key policy\n\n- Data key per merchant, rotated every 90 days\n- Decrypt only from the payments-api role"},
+	{Kind: "tool_use", ID: "toolu_d2", Tool: "Grep", Input: `{"pattern":"fingerprint","path":"internal/cards"}`},
+	{Kind: "tool_result", ID: "toolu_d2", Text: "internal/cards/lookup.go:31: byFingerprint(ctx, fp)\ninternal/cards/store.go:88: WHERE fingerprint = ?"},
+	{Kind: "tool_use", ID: "toolu_d3", Tool: "Bash", Input: `{"command":"go test ./internal/cards/...","description":"Run the card tests"}`},
+	{Kind: "tool_result", ID: "toolu_d3", Text: "ok  \tgithub.com/acme/payments/internal/cards\t0.412s"},
+}
+
 // chat holds a short plan discussion with an attached note.
 func (s *demoSeeder) chat(taskID string) error {
 	s.clk.Add(14 * time.Minute)
@@ -959,7 +1003,7 @@ func (s *demoSeeder) chat(taskID string) error {
 	answer := "Yes. The migration adds a blind index (HMAC of the fingerprint with a separate key) first and backfills it; " +
 		"lookups switch to the index before the clear-text column is encrypted, so duplicate-card detection keeps " +
 		"working throughout. The data key per merchant from your policy fits: rotation re-encrypts lazily on read."
-	return s.playPlanner(taskID, fmt.Sprintf("0b7c%04d-5d1e-4c7a-9f3e-%012d", s.sessions, s.sessions), answer, 2*time.Minute)
+	return s.playPlanner(taskID, fmt.Sprintf("0b7c%04d-5d1e-4c7a-9f3e-%012d", s.sessions, s.sessions), answer, 2*time.Minute, chatTools...)
 }
 
 // approve approves the task's pending approval of scope as the Owner.
@@ -1138,7 +1182,7 @@ func (s *demoSeeder) playStep(a demoAssign, t demoTask) error {
 			return err
 		}
 		rep = protocol.AgentReport{Session: "impl-" + demoSHA(st.ID, fmt.Sprint(n))[:12], Model: "claude-sonnet-4-5",
-			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0)}
+			Version: "2.0.14", Result: string(handoff), Usage: s.usage(work, 3.0), Rules: demoRuleFiles()}
 	}
 	s.clk.Add(work)
 	if rep.Result != "" {
@@ -1312,4 +1356,21 @@ func (s *demoSeeder) finish(now time.Time, tel *runnersapp.Telemetry) error {
 		}
 	}
 	return nil
+}
+
+func demoRuleSHA(name string) string {
+	sum := sha256.Sum256([]byte("rules\x00" + name))
+	return hex.EncodeToString(sum[:])
+}
+
+// demoRuleFiles are the rule files a demo implementer's CLI loaded (KIN-437): the repository's and the runner's.
+func demoRuleFiles() []protocol.RuleFile {
+	return []protocol.RuleFile{
+		{Source: "repository", Kind: "memory", Path: "CLAUDE.md", SHA256: demoRuleSHA("CLAUDE.md")},
+		{Source: "repository", Kind: "rule", Path: ".claude/rules/go.md", SHA256: demoRuleSHA("go.md")},
+		{Source: "repository", Kind: "skill", Path: ".claude/skills/release/SKILL.md", SHA256: demoRuleSHA("release")},
+		{Source: "repository", Kind: "settings", Path: ".claude/settings.json", SHA256: demoRuleSHA("settings")},
+		{Source: "machine", Kind: "memory", Path: "~/.claude/CLAUDE.md", SHA256: demoRuleSHA("machine")},
+		{Source: "machine", Kind: "settings", Path: "~/.claude/settings.json", SHA256: demoRuleSHA("machine-settings")},
+	}
 }

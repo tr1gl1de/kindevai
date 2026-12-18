@@ -54,26 +54,24 @@ func TestAgentRequestCheck(t *testing.T) {
 	}
 }
 
-// Owner decision 24.11.2026 (KB KIN-A-21): the permission bypass runs only inside the verified strict-egress sandbox.
-func TestChoosePermissions(t *testing.T) {
+// KIN-513 (KB KIN-A-21): the sandbox is optional; the permission bypass is the owner's switch, with or without it.
+func TestChoosePermissionsBypassWithoutSandbox(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name           string
 		bypass, strict bool
 		want           Permissions
-		err            error
 	}{
-		{"safe mode on the host", false, false, PermissionsSafe, nil},
-		{"safe mode in the sandbox", false, true, PermissionsSafe, nil},
-		{"bypass in the verified sandbox", true, true, PermissionsBypass, nil},
-		{"bypass without the sandbox is refused", true, false, "", ErrBypassWithoutSandbox},
+		{"safe mode on the host", false, false, PermissionsSafe},
+		{"safe mode in the sandbox", false, true, PermissionsSafe},
+		{"bypass in the verified sandbox", true, true, PermissionsBypass},
+		{"bypass without the sandbox (KIN-513)", true, false, PermissionsBypass},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := ChoosePermissions(c.bypass, c.strict)
-			if got != c.want || !errors.Is(err, c.err) {
-				t.Fatalf("ChoosePermissions(%v, %v) = %q, %v; want %q, %v", c.bypass, c.strict, got, err, c.want, c.err)
+			if got := ChoosePermissions(c.bypass); got != c.want {
+				t.Fatalf("ChoosePermissions(%v) = %q; want %q", c.bypass, got, c.want)
 			}
 		})
 	}
@@ -234,6 +232,26 @@ func TestAgentRequestOutputs(t *testing.T) {
 		"relative": "outputs", "unclean": "/data/att/S1/../S2", "newline": "/data/att/S1/out\nputs", "quote": `/data/a"b`} {
 		r := ok
 		r.Outputs = out
+		if r.Check() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+// AC (KIN-488): the worktree's administrative directory is an absolute clean path outside the worktree (and the
+// worktree not inside it); empty is a run without a worktree of git's.
+func TestAgentRequestGitDir(t *testing.T) {
+	t.Parallel()
+	ok := AgentRequest{Agent: AgentClaude, Workdir: "/data/wt/S1", PromptFile: "/data/att/S1/prompt.md", Timeout: time.Minute,
+		GitDir: "/data/mirrors/acme/app.git/worktrees/S1"}
+	if err := ok.Check(); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	for name, dir := range map[string]string{"in worktree": "/data/wt/S1/.git", "is worktree": "/data/wt/S1",
+		"holds worktree": "/data", "relative": "mirrors/app.git/worktrees/S1", "unclean": "/data/mirrors/../wt/S1/.git",
+		"newline": "/data/mirrors/a\nb"} {
+		r := ok
+		r.GitDir = dir
 		if r.Check() == nil {
 			t.Errorf("%s accepted", name)
 		}

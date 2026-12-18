@@ -1,28 +1,32 @@
-/* Overflow menu (KIN-156, web/src/ui/Menu.tsx) */
+/* Overflow menu (KIN-156, web/src/ui/Menu.tsx). Radix places it (KIN-432): its wrapper is fixed to the viewport and takes
+   this z-index; the list stays within the room it has on the side it opens to. */
 .menu-wrap {
-  position: relative;
   display: inline-block;
 }
 .menu {
-  position: fixed;
   z-index: var(--z-popover);
   min-width: 12rem;
-  max-height: 45vh;
+  max-height: min(45vh, var(--radix-dropdown-menu-content-available-height, 45vh));
   overflow-y: auto;
   margin: 0;
   padding: var(--space-4);
   list-style: none;
   background: var(--surface);
   color: var(--text);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border: 1px solid var(--float-edge);
+  /* Concentric with its items (owner 16.12, KIN-432): outer = inner + padding. KIN-431 swaps in the size tiers. */
+  border-radius: calc(var(--radius-sm) + var(--space-4));
+  /* KIN-485: it floats over the page, so it casts the floating shadow; the frame is a hairline. */
+  box-shadow: var(--shadow-float);
 }
 .menu-item {
   display: block;
   width: 100%;
-  min-height: var(--tap);
-  padding: var(--space-8) var(--space-12);
+  min-height: var(--control-h);
+  padding: var(--control-pad-y) var(--space-12);
   font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
   text-align: left;
   color: inherit;
   background: none;
@@ -32,7 +36,10 @@
 }
 .menu-item:hover,
 .menu-item:focus {
-  background: var(--bg);
+  background: var(--state-hover);
+}
+.menu-item:active {
+  background: var(--state-press);
 }
 .menu-item.danger {
   color: var(--danger);
@@ -40,4 +47,114 @@
 .menu-item[aria-disabled="true"] {
   color: var(--muted);
   cursor: not-allowed;
+}
+
+/* A panel beside its button (KIN-432, web/src/ui/Popover.tsx); Radix places it like the menu. */
+.popover {
+  z-index: var(--z-popover);
+  max-width: min(24rem, calc(100vw - 2 * var(--space-8)));
+  max-height: var(--radix-popover-content-available-height, 60vh);
+  overflow-y: auto;
+  padding: var(--space-12);
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--float-edge);
+  /* A large surface: the large tier (KIN-470). */
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+
+/* A short hint at the pointer and the focus (KIN-432, web/src/ui/Tooltip.tsx). */
+.tooltip {
+  z-index: var(--z-popover);
+  max-width: min(20rem, calc(100vw - 2 * var(--space-8)));
+  padding: var(--space-4) var(--space-8);
+  font-size: var(--size-caption);
+  line-height: var(--leading-caption);
+  font-weight: var(--weight-label);
+  /* KIN-485: in reverse, so a hint never reads as one more panel of the page (the --bg on --text pair, 14:1). */
+  background: var(--text);
+  color: var(--bg);
+  border: 1px solid transparent; /* drawn by forced colours */
+  border-radius: var(--radius-sm); /* a small control: the small tier (KIN-470) */
+  box-shadow: var(--shadow-float);
+}
+
+/* One of many, found by typing (KIN-434, web/src/ui/Combobox.tsx). The field looks like the other fields; the panel is
+   as wide as the field and concentric with its options (owner 16.12, KIN-432); KIN-431 swaps in the size tiers. */
+.combobox-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  width: 100%;
+  min-height: var(--control-h);
+  padding: var(--control-pad-y) var(--space-12);
+  font: inherit;
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
+  text-align: left;
+  color: var(--text);
+  background: var(--bg);
+  border: var(--control-border) solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-well);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-enter);
+}
+.combobox-trigger:hover:not(:disabled, [aria-invalid="true"]) {
+  border-color: var(--text);
+}
+/* A long name is cut at the end, the chevron stays. */
+.combobox-trigger > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.combobox-trigger[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.combobox-placeholder {
+  color: var(--muted);
+}
+.popover.combobox-panel {
+  width: var(--radix-popover-trigger-width, auto); /* set by Radix */
+  max-width: calc(100vw - 2 * var(--space-8));
+  padding: var(--space-4);
+  border-radius: calc(var(--radius-sm) + var(--space-4));
+}
+.combobox-search {
+  margin-bottom: var(--space-4);
+  border-radius: var(--radius-sm);
+}
+.combobox-list {
+  max-height: min(40vh, 20rem);
+  overflow-y: auto;
+}
+.combobox-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: var(--control-h);
+  padding: var(--control-pad-y) var(--space-12);
+  font-size: var(--size-control);
+  line-height: var(--leading-control);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.combobox-option[data-selected="true"] {
+  background-image: var(--state-hover-layer);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.combobox-option[data-disabled="true"] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.combobox-empty {
+  padding: var(--space-8) var(--space-12);
+  color: var(--muted);
 }

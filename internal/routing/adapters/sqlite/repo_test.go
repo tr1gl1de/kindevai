@@ -117,3 +117,25 @@ func TestCooldownHoldsRoundTrip(t *testing.T) {
 		t.Fatal("an unknown cause was stored")
 	}
 }
+
+// KIN-408: a hold keeps when it began; one stored before that (empty start) reads back with a zero start.
+func TestCooldownStartRoundTrip(t *testing.T) {
+	t.Parallel()
+	d := testDB(t)
+	r, ctx := sqlite.New(d), t.Context()
+	h := hold(domain.CauseAuth, 2, t0.Add(time.Hour), false)
+	h.Since = t0.Add(-time.Hour)
+	c := app.Cooldown{RunnerID: "r1", Agent: "claude", Hold: h}
+	if err := r.SetCooldown(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := r.Cooldown(ctx, "r1", "claude"); err != nil || !ok || !reflect.DeepEqual(got, c) {
+		t.Fatalf("cooldown %+v %v %v, want %+v", got, ok, err, c)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE agent_cooldowns SET started_at = '' WHERE runner_id = 'r1'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := r.Cooldown(ctx, "r1", "claude"); err != nil || !got.Since.IsZero() {
+		t.Fatalf("a hold without a start = %+v, %v", got, err)
+	}
+}

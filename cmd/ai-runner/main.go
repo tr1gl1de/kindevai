@@ -363,6 +363,29 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	dindRepos := fs.String("dind-image-repos", "",
 		"(with --ci-workloads) comma-separated repositories the privileged dind sidecar image may come from "+
 			"(docker:<version>-dind@sha256 tags only); default docker.io/library/docker")
+	// KIN-438: who the attempts' commits are by.
+	commitIdentitySetting := fs.String("commit-identity", os.Getenv(commitIdentityEnv),
+		"\"Name <email>\": the author and committer of every commit of a task on this runner, the agent's own too; "+
+			"default: your global git identity (user.name, user.email in the CLI home), else the GitHub App's bot, else "+
+			"a neutral one (default $"+commitIdentityEnv+")")
+	// KIN-437: the operator's own hooks and MCP servers for the AI CLIs, off by default (the repository's never run).
+	var ext sessiondomain.AgentExtensions
+	fs.BoolVar(&ext.Hooks, "agent-hooks", envBool("KINDEV_RUNNER_AGENT_HOOKS"),
+		"let the AI CLIs run this machine's own hooks (~/.claude/settings.json, Codex hooks) in tasks that may edit; never in "+
+			"read-only runs (reviews, chat); the repository's hooks never run (default $KINDEV_RUNNER_AGENT_HOOKS)")
+	fs.BoolVar(&ext.MCP, "agent-mcp", envBool("KINDEV_RUNNER_AGENT_MCP"),
+		"let the AI CLIs start this machine's own MCP servers (Claude's user-scope servers in ~/.claude.json, Codex's "+
+			"config.toml) in tasks that may edit; never in read-only runs; the repository's .mcp.json never starts "+
+			"(default $KINDEV_RUNNER_AGENT_MCP)")
+	// KIN-495: the operator's git credentials for the tools of Claude's safe mode, scoped to the project's repositories.
+	gitCredsMode := fs.String("agent-git-credentials", os.Getenv("KINDEV_RUNNER_AGENT_GIT_CREDENTIALS"),
+		"scoped (default): programs the AI CLI runs in safe mode (npm ci, go mod download) get a git configuration of "+
+			"the runner's that passes on your credential helpers and ssh only for the project's repositories and "+
+			"--agent-git-allow; operator: your ~/.gitconfig and ssh for every URL, one the agent wrote into a manifest "+
+			"included (default $KINDEV_RUNNER_AGENT_GIT_CREDENTIALS)")
+	gitAllow := fs.String("agent-git-allow", os.Getenv("KINDEV_RUNNER_AGENT_GIT_ALLOW"),
+		"comma-separated URL prefixes (https://git.corp.example/, git@github.com:acme/) whose git dependencies may use "+
+			"your credentials besides the project's repositories (default $KINDEV_RUNNER_AGENT_GIT_ALLOW)")
 	var seedVals seedFlags
 	fs.Var(&seedVals, "repo-seed", "owner/name=/abs/path: fill this repository's first mirror from a local checkout "+
 		"(read-only; repeatable; default $"+repoSeedsEnv+", comma-separated; KIN-167)")
@@ -470,6 +493,27 @@ func daemon(ctx context.Context, args []string, e *env) error {
 	ownCLIs, onPATH := cliDir(home), look
 	look = ownCLIs.LookPath(onPATH) // KIN-290: the service's PATH first, then what the runner installed itself
 	agents := cliAgents(home, look) // KIN-79 CLI agents
+	gitWarning := ""
+	if agents.GitCredentials, gitWarning, err = agentGitCredentials(*gitCredsMode, *gitAllow, *gitBaseURL); err != nil {
+		return err
+	}
+	if gitWarning != "" {
+		logger.Warn(gitWarning)
+	}
+	logger.Info("git credentials of the AI CLIs' tools", "operator", agents.GitCredentials.Operator,
+		"allow", agents.GitCredentials.Allow)
+	for _, a := range agents.Adapters {
+		a.Logger = logger         // KIN-424: repository rules a mode cannot apply
+		a.Config.Extensions = ext // KIN-437: the operator's hooks and MCP servers
+	}
+	logger.Info("AI CLI extensions of this machine", "hooks", ext.Hooks, "mcp", ext.MCP)
+	// KIN-423: the operator's own ~/.claude and ~/.codex, trusted
+	logMachineSettings(logger, home, os.Environ(), ext)
+	if x.Identity, err = commitIdentity(ctx, *commitIdentitySetting, home); err != nil {
+		return err
+	}
+	logger.Info("commit identity", "identity", x.Identity(sessiondomain.GitIdentity{}).Name+" <"+
+		x.Identity(sessiondomain.GitIdentity{}).Email+">")
 	clis := cliStatus(exe, home, look)
 	clis.Managed = ownCLIs.Owns
 	watcher, clisChanged := cliWatcher(agents, clis.Binaries, logger)
@@ -568,7 +612,7 @@ func daemon(ctx context.Context, args []string, e *env) error {
 
 // wireAgents gives the executor its AI CLIs (KIN-79) and the strict egress sandboxes (KIN-31): the one path an
 // execution.assign takes to a CLI. A strict attempt runs only as the command of a verified sandbox (Confine fails
-// closed, the CLI never starts on the host), and the permission bypass is chosen only for a confined attempt
+// closed, the CLI never starts on the host), and the permission bypass is the Owner's switch, confined or not (KIN-513)
 // (Executor.prepareAgent). A sandboxed CLI attempt gets its task's session store, so the next attempt can resume
 // (KIN-86), and is stopped if it fills the store over its quota (KIN-115). With requireStrict (--ci-workloads) an
 // attempt that is not confined is refused (KIN-213). Outside the sandbox exits checks the public address before a CLI
@@ -578,6 +622,9 @@ func wireAgents(x *sessionapp.Executor, d *datadir.Dir, agents *cliagent.Agents,
 	x.Agents = agents
 	store := &cliagent.SessionStore{Root: filepath.Join(resolved(d.Path()), "cli-sessions")}
 	x.Sessions = store // KIN-239: a finished task's sessions go when the Control Plane says so
+	resume := &cliagent.Resume{Store: store, Agents: agents, Index: filepath.Join(resolved(d.Path()), "cli-session-index")}
+	x.Resumable = resume     // KIN-418: a chat turn resumes its task's session
+	agents.Sessions = resume // KIN-455: a Codex run gets only the session it resumes, one of its task's
 	x.Egress = confiner{s: strict, sessions: sessionBinds(store), quota: store.OverQuota, requireStrict: requireStrict, exits: exits}
 	x.Address = exits
 }
@@ -626,6 +673,17 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// envBool is an on/off environment variable: 1, true, yes or on (any case) is on, anything else off.
+func envBool(name string) bool { return boolWord(os.Getenv(name)) }
+
+func boolWord(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func splitList(s string) []string {

@@ -46,12 +46,23 @@ func server(t *testing.T) *http.ServeMux {
 
 func serverWith(t *testing.T) (*http.ServeMux, *app.Service) {
 	t.Helper()
+	mux, svc, _ := serverGate(t, &gate{})
+	return mux, svc
+}
+
+// serverGate serves the API with g as its step-up (nil: no step-up service).
+func serverGate(t *testing.T, g *gate) (*http.ServeMux, *app.Service, *httpapi.Handler) {
+	t.Helper()
 	d := dbtest.Open(t)
 	svc := &app.Service{Repo: sqlite.New(d), Tx: db.Transactor{DB: d}, Audit: noAudit{}, Access: access{},
 		Workflow: stopper{}, Now: func() time.Time { return time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC) }}
 	mux := http.NewServeMux()
-	(&httpapi.Handler{Service: svc}).Register(mux)
-	return mux, svc
+	h := &httpapi.Handler{Service: svc}
+	if g != nil {
+		h.StepUp = g.stepUp
+	}
+	h.Register(mux)
+	return mux, svc, h
 }
 
 func do(t *testing.T, mux *http.ServeMux, who, method, path, body string) (int, map[string]any) {
@@ -82,6 +93,10 @@ func TestMarkCLIReadyAPI(t *testing.T) {
 	b, _ := json.Marshal(out["cooldowns"])
 	if code != http.StatusOK || !strings.Contains(string(b), `"cause":"auth","parked":true`) || !strings.Contains(string(b), `"strikes":4`) {
 		t.Fatalf("GET = %d %s", code, b)
+	}
+	// KIN-408: when the hold began, for the time-left gauge.
+	if !strings.Contains(string(b), `"startedAt":"2026-11-26T09:00:00Z"`) {
+		t.Fatalf("GET cooldowns %s lack the start", b)
 	}
 	if code, _ := do(t, mux, "admin", "POST", "/api/agents/cooldowns/r1/claude/ready", ""); code != http.StatusForbidden {
 		t.Fatalf("admin ready = %d", code)

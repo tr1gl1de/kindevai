@@ -6,7 +6,8 @@ import { FormAlert, Loading } from "../../ui/feedback";
 import { SelectField, TextAreaField, TextField } from "../../ui/Field";
 import { FilePicker, FileRow } from "../../ui/FilePicker";
 import { formatBytes, formatDuration } from "../../ui/format";
-import { MarkdownView } from "../artifacts/markdown";
+import { LimitGauge } from "../../ui/LimitGauge";
+import { Markdown } from "../../ui/Markdown";
 import { limitBytes } from "../planDiscussion/Attachments";
 import { RepositoryField } from "../tasks/RepositoryField";
 import { fileError, pastedFiles } from "./files";
@@ -122,7 +123,7 @@ function What({ form: { values, set, errors, register }, fixed }: { form: Reques
       {shown ? (
         <section className="request-preview" aria-label={t("request.text")}>
           <p className="request-label">{t("request.text")}</p>
-          {values.text.trim() ? <MarkdownView text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
+          {values.text.trim() ? <Markdown breaks text={values.text} /> : <p className="muted">{t("issue.previewEmpty")}</p>}
         </section>
       ) : (
         <TextAreaField
@@ -162,6 +163,8 @@ function Files({ form: { items, add, remove, limits }, fixed }: { form: RequestF
   if (!l.files) return <p className="muted small">{t("request.filesOff")}</p>;
   const size = (b: number) => limitBytes(t, b, i18n.language);
   const uploading = items.filter((i) => i.state === "uploading").length;
+  // KIN-409: the read-only limits as the use against them; a refused file takes no room.
+  const kept = items.filter((i) => i.state !== "refused");
   return (
     <div>
       <p className="request-label">{t("request.files")}</p>
@@ -196,6 +199,10 @@ function Files({ form: { items, add, remove, limits }, fixed }: { form: RequestF
           </ul>
         )}
       </FilePicker>
+      <div className="request-gauges">
+        <LimitGauge label={t("request.gaugeFiles")} value={kept.length} limit={l.maxFiles} unit={t("request.filesUnit")} size="compact" />
+        <LimitGauge label={t("request.gaugeTotal")} value={kept.reduce((n, i) => n + i.file.size, 0)} limit={l.maxTotalBytes} format={size} size="compact" />
+      </div>
       <p className="muted small request-limits">
         {t("request.limits", { files: l.maxFiles, file: size(l.maxFileBytes), total: size(l.maxTotalBytes) })}{" "}
         {t("request.kept", { finished: formatDuration(l.finishedGraceSec * 1000, i18n.language), failed: formatDuration(l.failedGraceSec * 1000, i18n.language) })}

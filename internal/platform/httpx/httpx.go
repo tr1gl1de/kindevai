@@ -247,3 +247,10 @@ func ExternalHTTPS(r *http.Request) bool {
 	marked, _ := r.Context().Value(publicHTTPSKey{}).(bool)
 	return r.TLS != nil || ForwardedProto(r) == "https" || marked
 }
+
+// Router is the part of http.ServeMux a bounded context's Register needs: adding a route. Modules take it instead of
+// the concrete mux so a test can record every registered pattern without reflecting over net/http (KIN-461).
+type Router interface {
+	Handle(pattern string, handler http.Handler)
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}

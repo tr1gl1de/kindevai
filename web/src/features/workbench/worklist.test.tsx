@@ -68,13 +68,25 @@ describe("work list (KIN-392)", () => {
     await expectAccessible(container);
   });
 
+  it("a step that waits for the person's answer to the agent stands under Needs you, not in the queue (KIN-481)", async () => {
+    restore = stubViewport(1440);
+    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" }),
+      item({ id: "q3", taskId: "t3", taskTitle: "Retry captures", position: 1 })] }));
+    await renderApp("/");
+    const p = await panel();
+    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waits for your decision/ });
+    expect(row).toHaveAttribute("href", "/tasks/t4");
+    expect(within(p).getByRole("region", { name: /Next in the queue/ })).not.toHaveTextContent("Move invoices");
+  });
+
   it("filters by project and remembers it", async () => {
     restore = stubViewport(1440);
     serve();
     await renderApp("/");
     const p = await panel();
     await within(p).findByRole("link", { name: /Add billing tables/ });
-    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Project" }), "Beta");
+    await userEvent.selectOptions(await within(p).findByRole("combobox", { name: "Project" }), "Beta");
     expect(within(p).queryByRole("link", { name: /Add billing tables/ })).toBeNull();
     expect(within(p).getByRole("link", { name: /Apple Pay/ })).toBeInTheDocument();
     expect(localStorage.getItem(`kindevai.workbench.project.${owner.id}`)).toBe('"p2"');
@@ -109,7 +121,7 @@ describe("work list (KIN-392)", () => {
     const p = await panel();
     // The stale project filters nothing.
     expect(await within(p).findByRole("link", { name: /Add billing tables/ })).toBeInTheDocument();
-    await userEvent.selectOptions(within(p).getByRole("combobox", { name: "Project" }), "Beta");
+    await userEvent.selectOptions(await within(p).findByRole("combobox", { name: "Project" }), "Beta");
     const failure = await within(p).findByRole("link", { name: /Failure.*build-01/ });
     expect(failure).toHaveAttribute("href", "/alerts");
   });

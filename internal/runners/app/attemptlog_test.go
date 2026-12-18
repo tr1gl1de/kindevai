@@ -40,3 +40,11 @@ func TestAttemptLogRedactsStoredOutput(t *testing.T) {
 		t.Errorf("failure %s", b)
 	}
 }
+
+func (storedLog) LastAttemptEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
+	return nil, nil
+}
+
+func (storedLog) LastToolEvents(context.Context, string, int64, int) ([]domain.AttemptEvent, error) {
+	return nil, nil
+}

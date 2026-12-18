@@ -513,7 +513,16 @@ func TestRemovePasswordNeedsAnotherSignInMethod(t *testing.T) {
 		t.Fatal("the last sign-in method was removed")
 	}
 
+	// KIN-443: with one passkey and no Telegram the account would be passkey-only with a single key.
 	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(1)}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); !errors.Is(err, domain.ErrPasskeyOnlyNeedsTwo) {
+		t.Fatalf("one passkey = %v, want ErrPasskeyOnlyNeedsTwo", err)
+	}
+	if !repo.users["u-bob"].HasPassword() {
+		t.Fatal("the password was removed with a single passkey")
+	}
+
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(2)}
 	if err := s.RemovePassword(t.Context(), bobP, "wrong", []byte("cur")); !errors.Is(err, domain.ErrInvalidCredentials) {
 		t.Fatalf("wrong current password = %v, want ErrInvalidCredentials", err)
 	}
@@ -526,12 +535,36 @@ func TestRemovePasswordNeedsAnotherSignInMethod(t *testing.T) {
 	if len(rev.all) != 1 || rev.keeps[0] != "cur" {
 		t.Fatalf("other sessions not revoked while keeping the current one: %v %v", rev.all, rev.keeps)
 	}
-	if e := audit.last(); e.Kind != KindUserPasswordRemoved || e.Subject != "user:u-bob" {
-		t.Fatalf("audit = %+v", e)
+	if e := audit.last(); e.Kind != KindPasskeyOnlyEnabled || e.Subject != "user:u-bob" || e.Details["passkeys"] != "2" {
+		t.Fatalf("audit = %+v, want %s with the passkey count", e, KindPasskeyOnlyEnabled)
+	}
+	if kinds := audit.kinds(); !slices.Contains(kinds, KindUserPasswordRemoved) {
+		t.Fatalf("audit kinds = %v, want %s too", kinds, KindUserPasswordRemoved)
 	}
 	if err := s.RemovePassword(t.Context(), bobP, "", []byte("cur")); !errors.Is(err, domain.ErrPasswordNotSet) {
 		t.Fatalf("no password = %v, want ErrPasswordNotSet", err)
 	}
+}
+
+// KIN-443: an account that keeps a Telegram link is not passkey-only, so one passkey is enough and no
+// passkey-only event is recorded.
+func TestRemovePasswordWithTelegramIsNotPasskeyOnly(t *testing.T) {
+	t.Parallel()
+	s, repo, _, audit := accountsFixtureWithAudit()
+	s.Guard = &SignInGuard{Users: repo, Passkeys: countedPasskeys(1), Telegram: linkedTelegram{}}
+	if err := s.RemovePassword(t.Context(), bobP, "bob password 12", []byte("cur")); err != nil {
+		t.Fatal(err)
+	}
+	if kinds := audit.kinds(); slices.Contains(kinds, KindPasskeyOnlyEnabled) || !slices.Contains(kinds, KindUserPasswordRemoved) {
+		t.Fatalf("audit kinds = %v", kinds)
+	}
+}
+
+// linkedTelegram reports a linked Telegram account for every user (the guard's TelegramLinks).
+type linkedTelegram struct{}
+
+func (linkedTelegram) IdentityByUser(_ context.Context, userID string) (domain.TelegramIdentity, error) {
+	return domain.TelegramIdentity{UserID: userID, TelegramID: 42}, nil
 }
 
 // Without a guard wired only the password itself is counted, so removal fails closed.

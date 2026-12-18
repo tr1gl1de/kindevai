@@ -259,6 +259,7 @@ func (s *Step) LastReview() (Attempt, Review, bool) {
 func (s *Step) RetryFeedback() string {
 	var b strings.Builder
 	b.WriteString(s.ciFeedback())
+	b.WriteString(s.reworkFeedback())
 	b.WriteString(s.conflictFeedback())
 	if s.Phase == PhaseImplement && s.Round > 0 {
 		if _, r, ok := s.LastReview(); ok {
@@ -475,6 +476,9 @@ type Handoff struct {
 	// Report is the step's account for the person who asked (KIN-390): plain words, their language, no links. It is
 	// untrusted model output: shown only as text.
 	Report string `json:"report,omitempty"`
+	// PullRequest is the implementer's proposal for its step's pull request (KIN-438), following the repository's
+	// conventions; nil when it proposed none (the pull request then gets PullRequestText's neutral fallback).
+	PullRequest *PullRequestDraft `json:"pullRequest,omitempty"`
 }
 
 // MaxReport bounds a step's report for the person (KIN-390), in characters; MaxSummary bounds a task's summary.
@@ -503,6 +507,7 @@ func ParseHandoff(answer string) Handoff {
 		}
 		h.Docs, h.OpenQuestions = boundList(h.Docs), boundList(h.OpenQuestions)
 		h.Articles, h.DocsNotApplicable = boundArticles(h.Articles), boundText(h.DocsNotApplicable, maxHandoffItem)
+		h.PullRequest = h.PullRequest.bound()
 		return h
 	}
 	return Handoff{Summary: boundText(answer, maxHandoffSummary)}

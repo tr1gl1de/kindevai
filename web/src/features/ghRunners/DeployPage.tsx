@@ -7,7 +7,7 @@ import type { DockerMode, DockerModes, GHRunner, Runner, Schedule } from "../../
 import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Checkbox, Radio } from "../../ui/Choice";
+import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { Name } from "../../ui/CliText";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { CopyButton } from "../../ui/CopyButton";
@@ -18,23 +18,22 @@ import { ghRunnersIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
-import { FieldGroup } from "../../ui/FieldGroup";
-import { formatBytes } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
 import { DURATION } from "../../ui/motion/motion";
 import { useEnterMotion } from "../../ui/motion/useEnterMotion";
 import { Skeleton } from "../../ui/Skeleton";
-import { StepUpDialog } from "../identity/StepUpDialog";
-import { stepUpRequired, type StepUpMethod } from "../identity/stepUp";
+import { Slider } from "../../ui/Slider";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
 import { AllocationCard, UsageCard } from "../servers/nodeCards";
 import { useDeploy, useDockerModes, useGHRunners, useRefreshRepositories, useRepositories } from "./api";
 import { deployIssues, initialDeploy, MAX_COUNT, parseLabels, planFit, toDeployRequest, type DeployField, type DeployForm, type DeployIssue, type LabelError } from "./deploy";
+import { formatGib, LIMITS, toCores, toGib } from "./limits";
 import { cores, ONLINE_STATES } from "./model";
 import { opErrorMessage, ReasonLabel, StateBadge } from "./parts";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
+import { ResourceSliders, useNodeRoom, type Field } from "./RunnerSettings";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
 import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
@@ -229,7 +228,7 @@ function ServerFacts({ server }: { server: Runner }) {
   const protectedText = () => {
     if (!b || (b.cpuMillis === 0 && b.memoryBytes === 0)) return t("ghDeploy.protectedNone");
     const cpu = hw && b.cpuMillis > 0 ? n(Math.max(0, hw.threads - b.cpuMillis / 1000)) : "—";
-    const mem = hw && b.memoryBytes > 0 ? formatBytes(Math.max(0, hw.memoryBytes - b.memoryBytes), lng) : "—";
+    const mem = hw && b.memoryBytes > 0 ? formatGib(Math.max(0, hw.memoryBytes - b.memoryBytes), lng, t("ghPolicy.unitShort_gib")) : "—";
     return t("ghPolicy.cpuMemory", { cpu, memory: mem });
   };
   const bd = budget.data;
@@ -238,7 +237,7 @@ function ServerFacts({ server }: { server: Runner }) {
     bd && limited
       ? t("ghPolicy.cpuMemory", {
           cpu: bd.capacity.cpuMillis > 0 ? n(Math.max(0, bd.available.cpuMillis) / 1000) : "—",
-          memory: bd.capacity.memoryBytes > 0 ? formatBytes(Math.max(0, bd.available.memoryBytes), lng) : "—",
+          memory: bd.capacity.memoryBytes > 0 ? formatGib(Math.max(0, bd.available.memoryBytes), lng, t("ghPolicy.unitShort_gib")) : "—",
         })
       : t("ghPolicy.noLimit");
   return (
@@ -266,12 +265,12 @@ function ServerFacts({ server }: { server: Runner }) {
               <DescriptionList
                 className="gh-facts"
                 items={[
-                  { key: "size", label: t("ghPolicy.serverSize"), value: hw ? t("ghPolicy.cpuMemory", { cpu: n(hw.threads), memory: formatBytes(hw.memoryBytes, lng) }) : "—" },
+                  { key: "size", label: t("ghPolicy.serverSize"), value: hw ? t("ghPolicy.cpuMemory", { cpu: n(hw.threads), memory: formatGib(hw.memoryBytes, lng, t("ghPolicy.unitShort_gib")) }) : "—" },
                   {
                     key: "ci",
                     label: t("ghDeploy.ciBudget"),
                     value: b && (b.cpuMillis > 0 || b.memoryBytes > 0)
-                      ? t("ghPolicy.cpuMemory", { cpu: b.cpuMillis > 0 ? n(b.cpuMillis / 1000) : "—", memory: b.memoryBytes > 0 ? formatBytes(b.memoryBytes, lng) : "—" })
+                      ? t("ghPolicy.cpuMemory", { cpu: b.cpuMillis > 0 ? n(b.cpuMillis / 1000) : "—", memory: b.memoryBytes > 0 ? formatGib(b.memoryBytes, lng, t("ghPolicy.unitShort_gib")) : "—" })
                       : t("ghDeploy.ciBudgetNone"),
                   },
                   { key: "protected", label: t("ghPolicy.protected"), value: protectedText() },
@@ -342,17 +341,12 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
           {sync}
         </>
       ) : (
-        <FieldGroup legend={t("ghDeploy.repository")} error={error}>
+        <RadioGroup legend={t("ghDeploy.repository")} error={error} name="repo" value={form.repositoryId === null ? undefined : String(form.repositoryId)}
+          onValueChange={(v) => set("repositoryId", page.find((r) => String(r.id) === v)!.id)}>
           <ul className="plain-list gh-repos">
             {page.map((r, i) => (
               <li key={r.id}>
-                <Radio
-                  className="gh-repo"
-                  name="repo"
-                  ref={i === 0 ? register : undefined}
-                  checked={form.repositoryId === r.id}
-                  onChange={() => set("repositoryId", r.id)}
-                >
+                <Radio className="gh-repo" value={String(r.id)} ref={i === 0 ? register : undefined}>
                   <Name>{r.fullName}</Name>
                   <Badge>{t("ghDeploy.private")}</Badge>
                 </Radio>
@@ -370,7 +364,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
             )}
             {sync}
           </div>
-        </FieldGroup>
+        </RadioGroup>
       )}
       {hidden > 0 && <p className="muted small">{t("ghDeploy.publicHidden", { count: hidden })}</p>}
       <p className="muted small">{t("ghDeploy.repoPermissionHint")}</p>
@@ -381,6 +375,22 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
 const MODES: DockerMode[] = ["dind", "isolated", "host-socket"];
 const RISK = { dind: "dind_privileged", isolated: "isolated_no_docker", "host-socket": "host_socket_root" } as const;
 const MODE_KEY = { dind: "mode_dind", isolated: "mode_isolated", "host-socket": "mode_host_socket" } as const;
+
+const MAIN: Field[] = ["cpu", "memory"];
+const ADVANCED: Field[] = ["swap", "priority", "drain"];
+
+/** The form's numbers for the sliders (KIN-409), in the server's units; a value the form cannot read is the default. */
+function sliderValues(f: DeployForm) {
+  const req = toDeployRequest(f);
+  return {
+    count: req.count,
+    cpu: req.cpuMillis || LIMITS.runner.defaultCpuMillis,
+    memory: req.memoryBytes || LIMITS.runner.defaultMemoryBytes,
+    swap: req.swapBytes,
+    priority: req.priority,
+    drain: req.drainTimeoutSec,
+  };
+}
 
 function RunnersStep({
   form,
@@ -405,40 +415,38 @@ function RunnersStep({
   const advancedHasError = (["labels", "trusted", "swap", "priority", "drain"] as DeployField[]).some((f) => errors[f]) ||
     (schedTried && extra.scheduleOn && scheduleIssues(extra.schedule).some((i) => i.level === "error"));
   const p = policy.data?.policy;
+  const room = useNodeRoom(form.nodeId);
+  const values = sliderValues(form);
+  const sliders = {
+    values,
+    room,
+    count: values.count,
+    others: room.budget?.allocated,
+    errors,
+    register,
+    text: (f: Field) => ({ label: t(`ghDeploy.${f}`), hint: t(`ghDeploy.${f}Hint`) }),
+    onChange: (f: Field, v: number) => {
+      if (f === "cpu") set("cpu", String(toCores(v)));
+      else if (f === "memory" || f === "swap") set(f, String(toGib(v)));
+      else if (f === "priority") set("priority", String(v));
+      else set("drainMinutes", String(v / 60));
+    },
+  };
   return (
     <>
-      <div className="gh-fields">
-        <TextField
-          ref={register("count")}
+      <div className="item" ref={(el) => register("count")(el?.querySelector<HTMLElement>('input[type="range"]') ?? null)}>
+        <Slider
           label={t("ghDeploy.count")}
-          hint={t("ghDeploy.countHint", { max: MAX_COUNT })}
+          min={LIMITS.runner.deployCountMin}
+          max={MAX_COUNT}
+          value={values.count}
+          defaultValue={1}
+          onChange={(v) => set("count", String(v))}
+          hint={room.budget ? t("ghDeploy.countOnNode", { count: room.budget.runners }) : undefined}
           error={errors.count}
-          measure="short"
-          inputMode="numeric"
-          value={form.count}
-          onChange={(e) => set("count", e.target.value)}
-        />
-        <TextField
-          ref={register("cpu")}
-          label={t("ghDeploy.cpu")}
-          hint={t("ghDeploy.cpuHint")}
-          error={errors.cpu}
-          measure="short"
-          inputMode="decimal"
-          value={form.cpu}
-          onChange={(e) => set("cpu", e.target.value)}
-        />
-        <TextField
-          ref={register("memory")}
-          label={t("ghDeploy.memory")}
-          hint={t("ghDeploy.memoryHint")}
-          error={errors.memory}
-          measure="short"
-          inputMode="decimal"
-          value={form.memory}
-          onChange={(e) => set("memory", e.target.value)}
         />
       </div>
+      <ResourceSliders fields={MAIN} {...sliders} />
       <div className="gh-auto">
         <h3>{t("ghDeploy.autoTitle")}</h3>
         <p className="muted">
@@ -461,47 +469,17 @@ function RunnersStep({
             onChange={(e) => set("labels", e.target.value)}
           />
           <DockerModeChoice form={form} set={set} modes={modes.data} error={errors.trusted} register={register("trusted")} />
-          <div className="gh-fields">
-            <TextField
-              ref={register("swap")}
-              label={t("ghDeploy.swap")}
-              hint={t("ghDeploy.swapHint")}
-              error={errors.swap}
-              measure="short"
-              inputMode="decimal"
-              value={form.swap}
-              onChange={(e) => set("swap", e.target.value)}
-            />
-            <TextField
-              ref={register("priority")}
-              label={t("ghDeploy.priority")}
-              hint={t("ghDeploy.priorityHint")}
-              error={errors.priority}
-              measure="short"
-              inputMode="numeric"
-              value={form.priority}
-              onChange={(e) => set("priority", e.target.value)}
-            />
-            <TextField
-              ref={register("drain")}
-              label={t("ghDeploy.drain")}
-              hint={t("ghDeploy.drainHint")}
-              error={errors.drain}
-              measure="short"
-              inputMode="numeric"
-              value={form.drainMinutes}
-              onChange={(e) => set("drainMinutes", e.target.value)}
-            />
-          </div>
+          <ResourceSliders fields={ADVANCED} gauges={false} {...sliders} />
           <p className="muted small">{t("ghDeploy.restartPolicy")}</p>
-          <FieldGroup legend={t("ghDeploy.scheduleLegend")}>
-            <Radio name="own-schedule" checked={!extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: false })}>
+          <RadioGroup legend={t("ghDeploy.scheduleLegend")} name="own-schedule" value={extra.scheduleOn ? "own" : "machine"}
+            onValueChange={(v) => setExtra({ ...extra, scheduleOn: v === "own" })}>
+            <Radio value="machine">
               {t("ghDeploy.scheduleServer")}
             </Radio>
-            <Radio name="own-schedule" checked={extra.scheduleOn} onChange={() => setExtra({ ...extra, scheduleOn: true })}>
+            <Radio value="own">
               {t("ghDeploy.scheduleOwn")}
             </Radio>
-          </FieldGroup>
+          </RadioGroup>
           {extra.scheduleOn && (
             <>
               <ScheduleEditor
@@ -537,12 +515,12 @@ function DockerModeChoice({
   const { t } = useTranslation();
   const profile = (m: DockerMode) => modes?.modes.find((x) => x.mode === m);
   return (
-    <FieldGroup legend={t("ghDeploy.dockerMode")}>
+    <RadioGroup legend={t("ghDeploy.dockerMode")} name="docker-mode" value={form.dockerMode} onValueChange={(m) => set("dockerMode", m)}>
       {MODES.map((m) => {
         const p = profile(m);
         const unavailable = p ? !p.available : false;
         return (
-          <Radio key={m} className="gh-mode" name="docker-mode" checked={form.dockerMode === m} disabled={unavailable} onChange={() => set("dockerMode", m)} note={t(`ghRunners.risk_${RISK[m]}`)}>
+          <Radio key={m} className="gh-mode" value={m} disabled={unavailable} note={t(`ghRunners.risk_${RISK[m]}`)}>
             <strong>{t(`ghDeploy.${MODE_KEY[m]}`)}</strong>
             {p?.recommended && <Badge tone="success">{t("ghDeploy.recommended")}</Badge>}
             {unavailable && <Badge>{t("ghDeploy.modeUnavailable")}</Badge>}
@@ -553,12 +531,12 @@ function DockerModeChoice({
         <div className="warning gh-host-socket">
           <p>{t("ghDeploy.hostSocketWarning")}</p>
           {modes?.protected && <p>{t("ghDeploy.criticalAppsWarning")}</p>}
-          <Checkbox ref={register} checked={form.trusted} error={error} onChange={(e) => set("trusted", e.target.checked)}>
+          <Checkbox ref={register} checked={form.trusted} error={error} onCheckedChange={(on) => set("trusted", on)}>
             {t("ghDeploy.trustedOptIn")}
           </Checkbox>
         </div>
       )}
-    </FieldGroup>
+    </RadioGroup>
   );
 }
 
@@ -585,7 +563,6 @@ function ReviewStep({
   const budget = useNodeBudget(form.nodeId);
   const modes = useDockerModes(form.nodeId);
   const [ask, setAsk] = useState<"oversubscribed" | "critical_apps" | null>(null);
-  const [stepUp, setStepUp] = useState<{ scope: string; methods: StepUpMethod[]; confirm: Confirm } | null>(null);
   const [error, setError] = useState<string>();
   const [scheduling, setScheduling] = useState(false);
   const confirmed = useRef<Confirm>({ oversubscription: false, criticalApps: false });
@@ -622,9 +599,7 @@ function ReviewStep({
       }
       onDeployed(ids, failed);
     } catch (e) {
-      const su = stepUpRequired(e);
-      if (su) setStepUp({ ...su, confirm });
-      else if (isApiError(e, "oversubscribed")) setAsk("oversubscribed");
+      if (isApiError(e, "oversubscribed")) setAsk("oversubscribed");
       else if (isApiError(e, "critical_apps")) setAsk("critical_apps");
       else if (isApiError(e, "public_repository")) setError(t("ghDeploy.err_public_repository"));
       else if (isApiError(e, "node_full")) setError(t("ghDeploy.err_node_full"));
@@ -650,17 +625,17 @@ function ReviewStep({
             label: t("ghDeploy.planRunners"),
             value: (
               <EditLink onEdit={() => onEdit("runners")} label={t("ghDeploy.planRunners")}>
-                {t("ghDeploy.planEach", { count: req.count, cpu: cores(req.cpuMillis, lng), memory: formatBytes(req.memoryBytes, lng) })}
+                {t("ghDeploy.planEach", { count: req.count, cpu: cores(req.cpuMillis, lng), memory: formatGib(req.memoryBytes, lng, t("ghPolicy.unitShort_gib")) })}
               </EditLink>
             ),
           },
-          { key: "total", label: t("ghDeploy.planTotal"), value: t("ghPolicy.cpuMemory", { cpu: n(req.count * req.cpuMillis / 1000), memory: formatBytes(req.count * req.memoryBytes, lng) }) },
+          { key: "total", label: t("ghDeploy.planTotal"), value: t("ghPolicy.cpuMemory", { cpu: n(req.count * req.cpuMillis / 1000), memory: formatGib(req.count * req.memoryBytes, lng, t("ghPolicy.unitShort_gib")) }) },
           {
             key: "left",
             label: t("ghDeploy.planLeft"),
             value: !fit ? "—" : !fit.limited ? t("ghPolicy.noLimit") : t("ghPolicy.cpuMemory", {
               cpu: fit.cpuLeft === null ? "—" : n(fit.cpuLeft / 1000),
-              memory: fit.memoryLeft === null ? "—" : fit.memoryLeft < 0 ? `−${formatBytes(-fit.memoryLeft, lng)}` : formatBytes(fit.memoryLeft, lng),
+              memory: fit.memoryLeft === null ? "—" : fit.memoryLeft < 0 ? `−${formatGib(-fit.memoryLeft, lng, t("ghPolicy.unitShort_gib"))}` : formatGib(fit.memoryLeft, lng, t("ghPolicy.unitShort_gib")),
             }),
           },
           { key: "labels", label: t("ghDeploy.labels"), value: labels.join(", ") },
@@ -699,19 +674,6 @@ function ReviewStep({
             const c = { ...confirmed.current, ...(ask === "oversubscribed" ? { oversubscription: true } : { criticalApps: true }) };
             setAsk(null);
             start(c);
-          }}
-        />
-      )}
-      {stepUp && (
-        <StepUpDialog
-          scope={stepUp.scope}
-          action={t("ghDeploy.stepUpAction")}
-          methods={stepUp.methods}
-          onCancel={() => setStepUp(null)}
-          onGranted={() => {
-            const c = stepUp.confirm;
-            setStepUp(null);
-            void run(c);
           }}
         />
       )}

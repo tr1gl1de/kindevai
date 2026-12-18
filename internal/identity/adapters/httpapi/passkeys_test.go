@@ -30,6 +30,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/platform/password"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
+	"github.com/tr1gl1de/kindevai/internal/platform/stepuptest"
 )
 
 const (
@@ -150,6 +151,9 @@ type pkEnv struct {
 	users  *sqlite.UserRepository
 	guard  *refuseGuard
 	outbox *memOutbox
+	// KIN-443: passkey-only accounts and Owner recovery with a passkey share this stack.
+	recovery *app.RecoveryService
+	stepUp   *app.StepUpService
 }
 
 // refuseGuard wraps KIN-149's real guard; refuse forces a refusal to test the hook itself.
@@ -219,16 +223,44 @@ func passkeyStackWith(t *testing.T, publicURL string, loginBurst int) *pkEnv {
 			Assertions: passkeys.Ceremony{}, Tx: tx, Audit: audit, Now: e.clock.Now, Rand: rand.Reader},
 		RP: rp, IPLimiter: lim(), LoginLimiter: lim(), TelegramLimiter: lim(), PasskeyLimiter: lim(),
 	}
-	svc.StepUp = stepUp.Service // KIN-171: a step-up grant re-authenticates a passkey registration
-	pk.StepUp = stepUp          // KIN-177: answers step_up_required for a Mini App passkey removal
+	svc.StepUp = stepUp.Service                      // KIN-171: a step-up grant re-authenticates a passkey registration
+	svc.GrantRevoker = sqlite.NewStepUpRepository(d) // KIN-440: a passkey removal revokes the user's grants
+	pk.StepUp = stepUp                               // KIN-177: answers step_up_required for a Mini App passkey removal
 	stepUp.Register(mux)
 	// KIN-176: the sessions list shares this stack (Mini App sessions, step-up).
 	(&SessionsHandler{Service: &app.SessionsService{Sessions: sessions, Users: users, StepUp: stepUp.Service, Tx: tx,
 		Audit: audit, Now: e.clock.Now}, StepUp: stepUp}).Register(mux)
 	mux.Handle("/api/test/danger/{id}", stepUp.RequireStepUp(func(r *http.Request) string { return "terminal:" + r.PathValue("id") },
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })))
+	// KIN-443: password removal and re-enabling (step-up account:password), and recovery with a passkey.
+	e.stepUp = stepUp.Service
+	accounts := &app.AccountsService{Accounts: users, Sessions: sessions, Hasher: hasher, Rand: rand.Reader, Now: e.clock.Now,
+		NewID: rand.Text, Tx: tx, Audit: audit, Guard: e.guard.inner, StepUp: stepUp.Service,
+		GrantRevoker: sqlite.NewStepUpRepository(d)}
+	(&AccountsHandler{Service: accounts, Limiter: lim(), Logger: slog.New(slog.DiscardHandler), StepUp: stepUp}).Register(mux)
+	e.recovery = &app.RecoveryService{Recoveries: sqlite.NewRecoveryRepository(d), Accounts: users, Sessions: sessions,
+		Hasher: hasher, Passkeys: recoveryPasskeyStore{pkRepo}, StepUp: sqlite.NewStepUpRepository(d),
+		Telegram: sqlite.NewTelegramRepository(d), Tx: tx, Audit: audit, Rand: rand.Reader, Now: e.clock.Now,
+		NewID: rand.Text, Enrolment: svc}
+	(&RecoveryHandler{Service: e.recovery, Limiter: lim(), RP: rp}).Register(mux)
 	e.h = authn.Middleware(mux)
 	return e
+}
+
+// recoveryPasskeyStore gives Owner recovery the real passkey store (as cmd/ai-platform does).
+type recoveryPasskeyStore struct{ repo *sqlite.PasskeyRepository }
+
+func (r recoveryPasskeyStore) ListByUser(ctx context.Context, userID string) ([]app.PasskeyInfo, error) {
+	keys, err := r.repo.ListByUser(ctx, userID)
+	out := make([]app.PasskeyInfo, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, app.PasskeyInfo{ID: k.ID, Name: string(k.Name), CreatedAt: k.CreatedAt})
+	}
+	return out, err
+}
+
+func (r recoveryPasskeyStore) DeleteByUser(ctx context.Context, userID string) (int, error) {
+	return r.repo.DeleteByUser(ctx, userID)
 }
 
 func (e *pkEnv) call(t *testing.T, method, target, cookie string, body any) *httptest.ResponseRecorder {
@@ -530,10 +562,8 @@ func TestPasskeyRegistrationAcceptsAStepUpGrant(t *testing.T) {
 		}
 	}
 	rec := e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{})
-	wantError(t, rec, 403, "reauth_required")
-	if decode(t, rec)["scope"] != app.ScopePasskeyRegister {
-		t.Fatalf("reauth_required must name the step-up scope: %s", rec.Body)
-	}
+	// This route answers reauth_required (with the step-up scope), not step_up_required: CoversError names it.
+	stepuptest.CoversError(t, "POST /api/auth/passkeys/register/begin", "passkey:register", "reauth_required", rec.Code, rec.Body.Bytes())
 
 	// A grant for another action does not count, and stays usable for that action.
 	stepUp("terminal:r1")
@@ -577,11 +607,20 @@ func TestPasskeyLimitDoesNotUseUpTheStepUpGrant(t *testing.T) {
 		t.Fatalf("step-up = %d", rec.Code)
 	}
 	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 409, "passkey_limit")
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants WHERE used_at IS NULL"); n != 1 {
+		t.Fatalf("unused grants = %d: the grant must still be usable after the refused attempt", n)
+	}
+	// Removing a passkey revokes the user's grants (KIN-440), so the next registration asks for a fresh step-up.
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+e.list(t, alice).Passkeys[0].ID, alice, nil); rec.Code != 204 {
 		t.Fatalf("revoke = %d", rec.Code)
 	}
+	wantError(t, e.call(t, "POST", "/api/auth/passkeys/register/begin", alice, map[string]string{}), 403, "reauth_required")
+	if rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password", "scope": app.ScopePasskeyRegister,
+		"password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d", rec.Code)
+	}
 	if id, _ := e.begin(t, alice, map[string]string{}); id == "" {
-		t.Fatal("the grant must still be usable after the refused attempt")
+		t.Fatal("a fresh grant must allow the registration")
 	}
 }
 
@@ -608,10 +647,16 @@ func TestPasskeyRevokeKeepsTheLastSignInMethod(t *testing.T) {
 	}
 	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil), 409, "last_sign_in_method")
 	second := e.register(t, alice, "second") // the session is still recent
+	// KIN-443: a passkey-only account keeps at least two passkeys.
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil), 409, "passkey_only_needs_two")
+	e.register(t, alice, "third")
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, alice, nil); rec.Code != 204 {
-		t.Fatalf("revoke with a second passkey = %d %s", rec.Code, rec.Body)
+		t.Fatalf("revoke with two more passkeys = %d %s", rec.Code, rec.Body)
 	}
-	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil), 409, "last_sign_in_method")
+	wantError(t, e.call(t, "DELETE", "/api/auth/passkeys/"+second, alice, nil), 409, "passkey_only_needs_two")
+	if l := e.list(t, alice); len(l.Passkeys) != 2 {
+		t.Fatalf("passkeys = %+v, want two left", l)
+	}
 }
 
 func TestPasskeysKeptWhenUserDisabled(t *testing.T) {
@@ -707,10 +752,7 @@ func TestPasskeyRevokeFromMiniAppNeedsStepUp(t *testing.T) {
 	mini := e.miniAppSession(t, "u-alice")
 
 	rec := e.call(t, "DELETE", "/api/auth/passkeys/"+first, mini, nil)
-	wantError(t, rec, 403, "step_up_required")
-	if decode(t, rec)["scope"] != app.ScopePasskeyRevoke {
-		t.Fatalf("step_up_required must name the scope: %s", rec.Body)
-	}
+	stepuptest.Covers(t, "DELETE /api/auth/passkeys/{id}", "passkey:revoke", rec.Code, rec.Body.Bytes())
 	// A grant for another action does not count.
 	stepUp := func(scope string) {
 		t.Helper()
@@ -752,5 +794,23 @@ func TestPasskeyRevokeFromMiniAppKeepsGrantWhenGuardRefuses(t *testing.T) {
 	e.guard.refuse = false
 	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+pk, mini, nil); rec.Code != 204 {
 		t.Fatalf("revoke after refusal = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// KIN-440: removing a passkey revokes the user's step-up grants, including a reusable sensitive one.
+func TestPasskeyRevokeRevokesStepUpGrants(t *testing.T) {
+	t.Parallel()
+	e := passkeyStack(t, pkOrigin)
+	alice, _ := login(t, e.h, "alice", pkPass)
+	pk := e.register(t, alice, "laptop")
+	if rec := e.call(t, "POST", "/api/auth/step-up", alice, map[string]string{"method": "password",
+		"scope": "autonomy:p1", "password": pkPass}); rec.Code != 200 {
+		t.Fatalf("step-up = %d %s", rec.Code, rec.Body)
+	}
+	if rec := e.call(t, "DELETE", "/api/auth/passkeys/"+pk, alice, nil); rec.Code != 204 {
+		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
+	}
+	if n := countRows(t, e.db, "SELECT COUNT(*) FROM step_up_grants WHERE user_id = 'u-alice'"); n != 0 {
+		t.Fatalf("%d grants survived the passkey removal", n)
 	}
 }

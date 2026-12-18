@@ -133,10 +133,12 @@ for (const s of screens) {
       // whole page. Checked, so a pane that still scrolls cannot crop the picture unnoticed.
       // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
       const cropped = await page.evaluate(() => {
-        const shell = document.querySelector<HTMLElement>(".shell");
+        // KIN-549: the frame is the old .shell or the hybrid shell (.workbench, KIN-391), whose centre holds the page.
         const main = document.getElementById("main");
-        shell?.style.setProperty("height", "auto", "important");
-        shell?.style.setProperty("overflow", "visible", "important");
+        for (const frame of document.querySelectorAll<HTMLElement>(".shell, .workbench")) {
+          frame.style.setProperty("height", "auto", "important");
+          frame.style.setProperty("overflow", "visible", "important");
+        }
         main?.style.setProperty("overflow-y", "visible", "important");
         return main ? main.scrollHeight - main.clientHeight : 0;
       });

@@ -78,7 +78,11 @@ test("a tab's panel comes from the side of its tab", async ({ page, errors }, in
   const shift = () => page.locator(".tab-panel").evaluate((el) => Math.round(new DOMMatrix(getComputedStyle(el).transform).e));
   await page.getByRole("tab").nth(1).click();
   await expect(page.locator(".tab-panel h2").first()).toBeFocused();
-  expect(await running(page)).toEqual([{ el: "div.tab-panel", ms: 120, props: ["opacity", "transform"] }]);
+  // KIN-485: the chosen tab's mark grows from its middle and the old one's shrinks (180 ms, transform only); the
+  // panel itself comes in 120 ms from the tab's side.
+  const mark = { el: "button.tab::after", ms: 180, props: ["transform"] };
+  const byEl = (a: { el: string }, b: { el: string }) => a.el.localeCompare(b.el);
+  expect([...(await running(page))].sort(byEl)).toEqual([mark, mark, { el: "div.tab-panel", ms: 120, props: ["opacity", "transform"] }].sort(byEl));
   expect(await shift()).toBe(8);
   expect(await wide(), "horizontal scroll meanwhile (px)").toBeLessThanOrEqual(0);
   await page.getByRole("tab").nth(0).click();
@@ -135,7 +139,8 @@ test("rows close up after the user removed one, and stay still when the list cha
   await settle(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Animation.enable");
-  const rows = async () => (await running(page)).filter((a) => /^(tr|li)/.test(a.el));
+  const rows = async () => (await running(page)).filter((a) => /^(tr|li)(?!\.notice)/.test(a.el)); // a toast (li.notice) is no row
+  const toasts = async () => (await running(page)).filter((a) => a.el === "li.notice");
   await page.getByRole("button", { name: "Remove ann" }).click();
   const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Remove" });
   await confirm.click({ trial: true }); // the dialog has arrived
@@ -143,6 +148,8 @@ test("rows close up after the user removed one, and stay still when the list cha
   await confirm.click();
   await expect(page.getByRole("button", { name: "Remove ann" })).toHaveCount(0);
   await expect.poll(async () => (await rows()).map((a) => [a.ms, a.props])).toEqual([[180, ["transform"]], [180, ["transform"]]]);
+  // The "removed" toast arrives on its own timing: wait for it here, so it never falls into a later measurement.
+  await expect.poll(async () => (await toasts()).map((a) => [a.ms, a.props])).toEqual([[180, ["opacity", "transform"]]]);
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
   await expect.poll(rows).toEqual([]);
   await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.001 });

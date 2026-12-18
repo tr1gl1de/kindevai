@@ -73,6 +73,11 @@ paths:
 - **Not part of the PR checks (KIN-293)**: `Visual` (`.github/workflows/visual.yml`) runs after a merge into dev (a
   newer commit cancels the older run), by hand (`gh workflow run visual.yml --ref <branch>`) and once when a PR gets the
   label `visual`. Never wait for it before merging; `make test` does not run it.
+- **CI runs the suite as shards (KIN-560)**: the whole matrix is ~23 min, so `visual.yml` runs one job per group of
+  variants (`light-en`, `light-other`, `dark-en`, `dark-other`) plus one for the terminal check, each ~6 min, with the
+  container stopped at `VISUAL_TIMEOUT` (900 s in CI, default 1500) and the job at 25 min, so the uploads always get to run. The jobs are `visual-shard (<shard>)`; the job `visual` aggregates them (`needs`, `always()`) and is the one status name: green only when every shard is. A new variant in
+  `matrix.ts` must be added to a shard (a script test fails otherwise). Timeout = exit 124 with its own message, not a
+  screenshot difference; whatever was recorded before it is still uploaded, with an `INCOMPLETE` marker file (written by `visual.sh`) in the artifact. A job that fails does not stop the others.
 - **A task that changes the UI checks its screens locally**:
   `make test-visual-quick SCREENS="overview board" [VARIANTS="desktop-light-en mobile-dark-ru"]` (names from
   `web/e2e/support/screens.ts` and `matrix.ts`; `SCREENS=terminal` on its own), or everything with `make test-visual`.
@@ -81,15 +86,18 @@ paths:
   4 CPUs each (`VISUAL_WORKERS`, `VISUAL_CPUS`).
 - **Baselines are refreshed after the merge, never in the feature PR** (parallel PRs would invalidate each other's
   PNGs). Whoever merged the UI change owns it:
-  1. The `Visual` run on dev goes red and uploads the re-recorded set `visual-baselines` and `visual-report` (expected /
-     actual / diff; the first 150 screens). Look at the diffs: `gh run download <run> -n visual-report`, open
-     `index.html`. Console/axe/scroll/layout failures are in `visual-checks-report`: bugs to fix, not baselines to take.
+  1. The `Visual` run on dev goes red and uploads the re-recorded sets `visual-baselines-<shard>` and `visual-report-<shard>` (expected /
+     actual / diff; the first 150 screens per shard). Look at the diffs: `gh run download <run> -p 'visual-report-*'`, open
+     `index.html` in each folder. Console/axe/scroll/layout failures are in `visual-checks-report-<shard>`: bugs to fix, not baselines to take.
   2. From a fresh branch off dev: `make test-visual-pull` (newest finished dev run; `RUN=<id>` for another one). It
-     refuses a set older than the branch's baselines.
+     merges the shards' sets into one and refuses a set older than the branch's baselines, a shard job that neither
+     passed nor failed (cancelled, timed out) and a set with the `INCOMPLETE` marker; `FORCE=1 make test-visual-pull`
+     takes what exists anyway. After a re-run of one shard only artifacts newer than that shard's latest attempt
+     count, and of two with one name the newer wins.
   3. Commit the PNGs as one small PR (`KIN-<n>: update visual baselines`); its merge turns dev green. One refresh covers
      every merge up to that run.
   - New screen: add it to `screens.ts`; the dev run records it the same way (a missing baseline fails the run once).
-  - No `visual-baselines` in a red run: the screenshots passed and only the page checks failed (`visual-checks-report`),
+  - No `visual-baselines-*` in a red run: the screenshots passed and only the page checks failed (`visual-checks-report`),
     or the suite never ran or was cancelled (read the log, then `gh workflow run visual.yml --ref dev`). If CI cannot
     give them, `make test-visual-update` on a fresh branch off dev draws the same pixels (KIN-313).
   - `make test-visual-update` re-records locally with the same container, e.g. after a Playwright bump.

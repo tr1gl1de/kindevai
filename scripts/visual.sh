@@ -5,6 +5,8 @@
 #   SCREENS="overview board"  only these screens (names from web/e2e/support/screens.ts, or just "terminal")
 #   VARIANTS="desktop-light-en mobile-dark-ru"  only these variants (default: all)
 #   VISUAL_CPUS (4), VISUAL_WORKERS (2, CI 3)  limits, so several worktrees can run at once
+#   VISUAL_TIMEOUT (1500)  seconds the whole run may take inside the container (KIN-560); CI runs one shard of the
+#                          variants per job (.github/workflows/visual.yml), a laptop all of them (about 23 min)
 # The container has no network, its own port and its own data directory in memory: parallel runs never meet. It sees
 # only web/ and the built binary, not the rest of the checkout (.env).
 set -euo pipefail
@@ -47,9 +49,21 @@ cpus=${VISUAL_CPUS:-4}
 [ "$cpus" -le "$ncpu" ] || cpus=$ncpu
 
 # --init + timeout: a killed or stuck run never leaves browsers behind. --ipc=host: Chromium needs more than Docker's
-# 64 MB of shared memory.
-exec docker run --rm --init --network none --ipc=host --cpus "$cpus" --memory 6g \
+# 64 MB of shared memory. Not exec: exit 124 (the timeout) gets its own message, and what was recorded so far stays in
+# web/e2e/__screenshots__ for the workflow to upload.
+limit=${VISUAL_TIMEOUT:-1500}
+[[ $limit =~ ^[1-9][0-9]*$ ]] || die "VISUAL_TIMEOUT must be a number of seconds, got '$limit'"
+marker="$root/web/e2e/__screenshots__/INCOMPLETE"
+rm -f "$marker" # of an earlier stopped run
+rc=0
+docker run --rm --init --network none --ipc=host --cpus "$cpus" --memory 6g \
   --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI="${CI:-}" --env VISUAL_WORKERS="${VISUAL_WORKERS:-}" \
   --tmpfs /work/data:mode=1777 \
   --volume "$root/web:/work/web" --volume "$binary:/work/bin/ai-platform:ro" --workdir /work/web \
-  "$IMAGE" timeout 1500 node node_modules/@playwright/test/cli.js test ${args[@]+"${args[@]}"} "$@"
+  "$IMAGE" timeout "$limit" node node_modules/@playwright/test/cli.js test ${args[@]+"${args[@]}"} "$@" || rc=$?
+if [ "$rc" = 124 ]; then
+  echo "visual: the run did not finish in ${limit}s and was stopped (not a screenshot difference): narrow it with VARIANTS/SCREENS, or raise VISUAL_TIMEOUT. What was recorded so far is kept." >&2
+  # The marker travels with the uploaded baselines: `make test-visual-pull` refuses a partial set (FORCE=1 overrides).
+  mkdir -p "$(dirname "$marker")" && echo "stopped by VISUAL_TIMEOUT=${limit}s" >"$marker"
+fi
+exit "$rc"

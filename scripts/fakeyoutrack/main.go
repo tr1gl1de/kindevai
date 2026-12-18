@@ -54,6 +54,7 @@ func main() {
 	tagFile := flag.String("tags", "", "file with the tags that exist, one per line")
 	writes := flag.String("writes", "", "file that records accepted POSTs (comments, work items); without it writes are refused")
 	types := flag.String("types", "", "comma-separated work item types that exist in every project")
+	failFile := flag.String("failposts", "", "while this file exists, work item POSTs fail with HTTP 500 (flush retry tests)")
 	flag.Parse()
 	type project struct {
 		name string
@@ -92,6 +93,10 @@ func main() {
 			ok := slices.ContainsFunc(projects, func(p project) bool { return p.name == key && n >= 1 && n <= p.size })
 			if !strings.HasPrefix(r.URL.Path, "/api/issues/") || !ok || (rest != "comments" && rest != "timeTracking/workItems") {
 				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if _, err := os.Stat(*failFile); *failFile != "" && err == nil && rest == "timeTracking/workItems" {
+				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
 			body, _ := io.ReadAll(r.Body)

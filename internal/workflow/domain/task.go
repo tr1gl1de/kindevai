@@ -198,19 +198,9 @@ type Task struct {
 	Paused bool
 }
 
-// CanPause reports whether the task may be paused (KIN-533): it is queued (READY) or running, or BLOCKED while it was
-// one of them (waiting for a runner, an AI CLI or a CLI limit), so the scheduler has something to hold back. Planning,
-// approval, verification, CI blocks and finished tasks are not paused.
-func (t Task) CanPause() bool {
-	switch t.State {
-	case TaskReady, TaskRunning:
-		return true
-	case TaskBlocked:
-		return (t.BlockedFrom == TaskRunning || t.BlockedFrom == TaskReady) &&
-			(t.BlockReason == WaitRunner || t.BlockReason == WaitAgent || t.BlockReason == WaitCLILimit || t.BlockReason == WaitNetwork)
-	}
-	return false
-}
+// CanPause reports whether the task may be paused (KIN-533): it is queued (READY) or running. A BLOCKED task is not
+// paused (its block has its own alerts and resume), nor is a task in planning, approval, verification or finished.
+func (t Task) CanPause() bool { return t.State == TaskReady || t.State == TaskRunning }
 
 // MaxTaskDescription bounds a task's description (bytes): what the planner gets of it is not cut.
 const MaxTaskDescription = MaxContextIssueText

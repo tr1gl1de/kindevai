@@ -43,16 +43,31 @@ func TestPausedQueuedTaskIsNotStartedUntilResumed(t *testing.T) {
 	}
 }
 
+func twoSteps() domain.Plan {
+	return domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: "s", Steps: []domain.PlanStep{
+		{Key: "a", Title: "A", Repository: "api", Capabilities: []string{"git"}, Scope: []string{"src/"}},
+		{Key: "b", Title: "B", Repository: "api", Capabilities: []string{"git"}, Scope: []string{"src/"}, DependsOn: []string{"a"}}}}
+}
+
 func TestPausedRunningTaskGetsNoNewStepClaimUntilResumed(t *testing.T) {
 	t.Parallel()
 	e, _ := newPauseEnv()
-	task := e.task(t, onlyStep("git"))
-	e.schedule(t) // no runner: the task runs, its step waits
-	if got, _ := e.state(t, task.ID); got.State != domain.TaskRunning && got.State != domain.TaskBlocked {
-		t.Fatalf("task %s", got.State)
-	}
+	task := e.task(t, twoSteps())
 	e.pool.set("p1", Candidate{ID: "r1", Tools: []string{"git"}, DiskHeavyAllowed: true})
+	e.schedule(t)
+	got, ex := e.state(t, task.ID)
+	if got.State != domain.TaskRunning || ex.Steps[0].State != domain.StepClaimed {
+		t.Fatalf("task %s step %s", got.State, ex.Steps[0].State)
+	}
+	e.disp.take()
 	if _, err := e.svc.PauseTaskAs(t.Context(), admin, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	st := ex.Steps[0]
+	if err := e.svc.StartStep(t.Context(), st.ID, "r1", st.Fence); err != nil { // the attempt in flight finishes
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(t.Context(), st.ID, "r1", st.Fence); err != nil {
 		t.Fatal(err)
 	}
 	e.schedule(t)
@@ -63,8 +78,62 @@ func TestPausedRunningTaskGetsNoNewStepClaimUntilResumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.schedule(t)
-	if c := e.disp.take(); !slices.Equal(c, []string{"assign r1 only/1 p1 api"}) {
+	if c := e.disp.take(); !slices.Equal(c, []string{"assign r1 b/1 p1 api"}) {
 		t.Fatalf("after resume: %v", c)
+	}
+}
+
+// Review: a task paused while its last step is in flight does not go on to verification (CI, merge) until resumed.
+func TestTaskPausedDuringItsLastStepIsNotVerifiedUntilResumed(t *testing.T) {
+	t.Parallel()
+	e, _ := newPauseEnv()
+	task := e.task(t, onlyStep("git"))
+	e.pool.set("p1", Candidate{ID: "r1", Tools: []string{"git"}, DiskHeavyAllowed: true})
+	e.schedule(t)
+	_, ex := e.state(t, task.ID)
+	st := ex.Steps[0]
+	if _, err := e.svc.PauseTaskAs(t.Context(), owner, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.StartStep(t.Context(), st.ID, "r1", st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.CompleteStep(t.Context(), st.ID, "r1", st.Fence); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.state(t, task.ID); got.State != domain.TaskRunning {
+		t.Fatalf("paused task moved to %s", got.State)
+	}
+	got, err := e.svc.ResumeTaskAs(t.Context(), owner, task.ID)
+	if err != nil || got.State != domain.TaskVerifying || got.Paused {
+		t.Fatalf("resume: %+v %v", got, err)
+	}
+}
+
+// Review: a closed task has no pause, so a retry can start.
+func TestAFailedPausedTaskLosesItsPause(t *testing.T) {
+	t.Parallel()
+	e, _ := newPauseEnv()
+	task := e.task(t, onlyStep("git"))
+	if _, err := e.svc.PauseTaskAs(t.Context(), owner, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.CancelTask(t.Context(), task.ID, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := e.repo.TaskPaused(t.Context(), task.ID); p {
+		t.Fatal("pause survived the cancellation")
+	}
+}
+
+// Review: a task BLOCKED for a runner is not paused (its block has its own alerts).
+func TestABlockedTaskCannotBePaused(t *testing.T) {
+	t.Parallel()
+	e, _ := newPauseEnv()
+	task := e.task(t, onlyStep("git"))
+	e.schedule(t) // no runner: BLOCKED(runner)
+	if _, err := e.svc.PauseTaskAs(t.Context(), owner, task.ID); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("pause of a blocked task: %v", err)
 	}
 }
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -54,25 +55,27 @@ func (s *Service) PauseTaskAs(ctx context.Context, p auth.Principal, taskID stri
 	return t, err
 }
 
-// ResumeTaskAs is POST /api/tasks/{id}/resume: it lifts a task's pause; a task that is not paused is resumed as one
-// BLOCKED on CI (KIN-105), as before. Resuming a task that is neither is domain.ErrInvalidTransition.
+// ResumeTaskAs is POST /api/tasks/{id}/resume: it lifts a task's pause (the managers, or the member who created it, as
+// for the pause: a member whose starts were turned off still lifts their own pause); a task that is not paused is
+// resumed as one BLOCKED on CI (KIN-105), as before. Resuming a task that is neither is domain.ErrInvalidTransition.
+// Whether the task is paused is decided in the transaction that lifts the pause. A task whose last step finished while
+// it was paused moves on to verification now.
 func (s *Service) ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (domain.Task, error) {
-	t, err := s.Repo.Task(ctx, taskID)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	if err := s.mayWork(ctx, p, t); err != nil {
-		return domain.Task{}, err
-	}
-	paused, err := s.Repo.TaskPaused(ctx, taskID)
-	if err != nil {
-		return domain.Task{}, err
-	}
-	if !paused {
-		return s.ResumeCIAs(ctx, p, taskID)
-	}
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+	var t domain.Task
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		var err error
 		if t, err = s.Repo.Task(ctx, taskID); err != nil {
+			return err
+		}
+		paused, err := s.Repo.TaskPaused(ctx, taskID)
+		if err != nil {
+			return err
+		}
+		if !paused {
+			t, err = s.ResumeCIAs(ctx, p, taskID)
+			return err
+		}
+		if err := s.mayStop(ctx, p, t); err != nil {
 			return err
 		}
 		changed, err := s.Repo.SetTaskPaused(ctx, t.ID, false, p.UserID, s.now())
@@ -80,8 +83,30 @@ func (s *Service) ResumeTaskAs(ctx context.Context, p auth.Principal, taskID str
 		if err != nil || !changed {
 			return err
 		}
-		return s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskResumed, ProjectID: t.ProjectID,
-			Subject: auditSubjectTaskPrefix + t.ID})
+		if err := s.record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindTaskResumed, ProjectID: t.ProjectID,
+			Subject: auditSubjectTaskPrefix + t.ID}); err != nil {
+			return err
+		}
+		return s.syncFinishedWhilePaused(ctx, t)
 	})
+	if err == nil {
+		t, err = s.Repo.Task(ctx, taskID)
+	}
 	return t, err
+}
+
+// syncFinishedWhilePaused moves a running task whose execution finished during the pause on to verification (syncTask
+// held it back).
+func (s *Service) syncFinishedWhilePaused(ctx context.Context, t domain.Task) error {
+	if t.State != domain.TaskRunning && !(t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning) {
+		return nil
+	}
+	e, err := s.Repo.LatestExecution(ctx, t.ID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.syncTask(ctx, &e, s.now())
 }

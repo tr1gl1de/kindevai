@@ -752,6 +752,12 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 	if err != nil {
 		return err
 	}
+	if to == domain.TaskVerifying {
+		// KIN-533: a paused task does not move on to verification, CI and the merge; Resume does it.
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil || paused {
+			return err
+		}
+	}
 	from := t.State
 	if t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning {
 		if err := t.Resume(now); err != nil {
@@ -1125,9 +1131,6 @@ func (s *Service) CancelTask(ctx context.Context, taskID, reason string) (domain
 			}
 		}
 		if err := s.cancelPlanning(ctx, t.ID, reason, now); err != nil {
-			return err
-		}
-		if _, err := s.Repo.SetTaskPaused(ctx, t.ID, false, "", now); err != nil { // a closed task has no pause (KIN-533)
 			return err
 		}
 		e, err := s.Repo.RunningExecution(ctx, t.ID)

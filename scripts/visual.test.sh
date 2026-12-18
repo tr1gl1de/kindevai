@@ -144,6 +144,16 @@ check "against the committed baselines" "$(cat "$png")" "newer"
 [ ! -e "$r/web/e2e/__screenshots__/mobile-dark-ru/board.png" ] || { echo "FAIL: a new baseline stays before the comparison"; fail=1; }
 mkdir -p "$r/web/e2e/__screenshots__/terminal"; echo first >"$r/web/e2e/__screenshots__/terminal/terminal.png"
 check "only the terminal" "$(report diffs)" "[--project=terminal][--no-deps]"
+# prune: the upload holds what changed, not the whole committed set
+g checkout -q -- web; g clean -fdq -- web
+sh="$r/web/e2e/__screenshots__"
+echo c >"$sh/desktop-light-en/board.png"; g add web; g commit -qm three
+echo changed >"$png"; mkdir -p "$sh/mobile-dark-ru"; echo fresh >"$sh/mobile-dark-ru/new.png"
+report prune >/dev/null; code "prune" $? 0
+[ -e "$png" ] && [ -e "$sh/mobile-dark-ru/new.png" ] || { echo "FAIL: prune keeps the changed and new baselines"; fail=1; }
+[ ! -e "$sh/desktop-light-en/board.png" ] || { echo "FAIL: prune removes an unchanged committed baseline"; fail=1; }
+check "prune: only the changed ones count" "$(report changed)" "2 screenshots differ"
+g checkout -q -- web; [ -e "$sh/desktop-light-en/board.png" ] || { echo "FAIL: the committed baselines come back"; fail=1; }
 report >/dev/null; code "no mode" $? 2
 
 [ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh, shards: all tests passed"

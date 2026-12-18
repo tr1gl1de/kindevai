@@ -87,6 +87,10 @@ jobs:
         id: same
         if: ${{ !cancelled() }}
         run: scripts/visual-report.sh changed
+      # Only the re-recorded pictures go into the artifact; the diffs step below puts the committed ones back.
+      - name: Keep only the re-recorded baselines
+        if: ${{ !cancelled() && steps.same.outcome == 'failure' }}
+        run: scripts/visual-report.sh prune
       - name: Upload the re-recorded baselines
         if: ${{ !cancelled() && steps.same.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

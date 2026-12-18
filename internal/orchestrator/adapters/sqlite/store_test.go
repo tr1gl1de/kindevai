@@ -96,3 +96,59 @@ func TestChatAndActionsSurviveANewService(t *testing.T) {
 		t.Fatalf("audit entries %d", n)
 	}
 }
+
+// KIN-539: what no reply answered survives a restart; a held action is claimed by exactly one decision.
+func TestAnsweredPositionAndHeldActionClaims(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')"); err != nil {
+		t.Fatal(err)
+	}
+	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	svc := service(d, "a")
+	for _, pid := range []string{"p1", "p2"} {
+		if _, err := svc.PostMessage(ctx, p, pid, "hello"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := sqlite.New(d)
+	got, err := repo.ProjectsWithUnanswered(ctx)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %v", got, err)
+	}
+	msgs, _ := repo.Messages(ctx, "p1", 0, 10)
+	if _, err := svc.AddAssistantMessage(ctx, "p1", "hi", msgs[0].Seq); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := repo.AnsweredUpTo(ctx, "p1"); err != nil || n != msgs[0].Seq {
+		t.Fatalf("answered %d %v", n, err)
+	}
+	if got, _ = repo.ProjectsWithUnanswered(ctx); len(got) != 1 || got[0] != "p2" {
+		t.Fatalf("unanswered %v", got)
+	}
+	// A failure notice answers nothing.
+	if _, err := svc.AddAssistantMessage(ctx, "p2", "could not", 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = repo.ProjectsWithUnanswered(ctx); len(got) != 1 || got[0] != "p2" {
+		t.Fatalf("a failure notice answered the messages: %v", got)
+	}
+
+	rec, err := svc.SubmitWith(ctx, p, "p1", "", []byte(`{"type":"create_task","title":"x"}`), func(domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+	if err != nil || rec.Status != domain.StatusPending {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if ok, err := repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusDismissed); err != nil || !ok {
+		t.Fatalf("first claim %v %v", ok, err)
+	}
+	if ok, _ := repo.ClaimAction(ctx, rec.ID, domain.StatusPending, domain.StatusAccepted); ok {
+		t.Fatal("two decisions on one held action")
+	}
+	if a, err := repo.Action(ctx, rec.ID); err != nil || a.Status != domain.StatusDismissed || a.Payload == "" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if _, err := repo.Action(ctx, "nope"); err == nil {
+		t.Fatal("unknown action")
+	}
+}

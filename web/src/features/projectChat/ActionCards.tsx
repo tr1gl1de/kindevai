@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { OrchestratorAction } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
+import { Button } from "../../ui/Button";
+import { useDecideAction } from "./api";
 
 /** What the card shows of an action's payload. The payload is the model's text: only strings are taken, and shown as text. */
 export interface ActionFields {
@@ -31,12 +33,13 @@ export function actionFields(payload: string): ActionFields {
   }
 }
 
-const TONE: Record<OrchestratorAction["status"], Tone> = { accepted: "info", applied: "success", rejected: "warning", failed: "danger" };
+const TONE: Record<OrchestratorAction["status"], Tone> = { accepted: "info", applied: "success", rejected: "warning", failed: "danger", pending_confirmation: "warning", dismissed: "neutral" };
 const TYPE_KEY = {
   create_task: "projectChat.actions.type_create_task",
   cancel_task: "projectChat.actions.type_cancel_task",
   interrupt_task: "projectChat.actions.type_interrupt_task",
   revise_plan: "projectChat.actions.type_revise_plan",
+  note_task: "projectChat.actions.type_note_task",
   reorder: "projectChat.actions.type_reorder",
   pause_task: "projectChat.actions.type_pause_task",
   resume_task: "projectChat.actions.type_resume_task",
@@ -47,12 +50,16 @@ const REASON_KEY = {
   forbidden: "projectChat.actions.reason_forbidden",
   task_not_in_project: "projectChat.actions.reason_task_not_in_project",
   execute_failed: "projectChat.actions.reason_execute_failed",
+  not_interruptible: "projectChat.actions.reason_not_interruptible",
+  rate_limited: "projectChat.actions.reason_rate_limited",
 } as const;
 const STATUS_KEY = {
   accepted: "projectChat.actions.status_accepted",
   applied: "projectChat.actions.status_applied",
   rejected: "projectChat.actions.status_rejected",
   failed: "projectChat.actions.status_failed",
+  pending_confirmation: "projectChat.actions.status_pending_confirmation",
+  dismissed: "projectChat.actions.status_dismissed",
 } as const;
 const own = <K extends string>(map: Record<K, string>, key: string | undefined): K | undefined => (key !== undefined && Object.hasOwn(map, key) ? (key as K) : undefined);
 
@@ -61,8 +68,9 @@ export const TASK_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 const taskLink = (id: string) => `/tasks/${encodeURIComponent(id)}`;
 
 /** One action the orchestrator asked for: what, on which task, and what became of it (a refusal says why). Text only. */
-export function ActionCard({ action: a }: { action: OrchestratorAction }) {
+export function ActionCard({ action: a, projectId }: { action: OrchestratorAction; projectId?: string }) {
   const { t } = useTranslation();
+  const decide = useDecideAction(projectId ?? "");
   const f = actionFields(a.payload);
   const ids = f.taskId ? [f.taskId] : (f.taskIds ?? []);
   const type = own(TYPE_KEY, a.type);
@@ -93,17 +101,32 @@ export function ActionCard({ action: a }: { action: OrchestratorAction }) {
       {(a.status === "rejected" || a.status === "failed") && (
         <p className="project-chat-text small" role="note">{t("projectChat.actions.why", { reason })}</p>
       )}
+      {a.result && <p className="project-chat-text small" role="note">{t("projectChat.actions.result", { result: a.result })}</p>}
+      {a.status === "pending_confirmation" && projectId && (
+        <>
+          <p className="project-chat-text muted small">{t("projectChat.actions.needsConfirm")}</p>
+          <div className="action-card-buttons">
+            <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, decision: "confirm" })}>
+              {t("projectChat.actions.confirm")}
+            </Button>
+            <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, decision: "dismiss" })}>
+              {t("projectChat.actions.dismiss")}
+            </Button>
+          </div>
+          {decide.isError && <p className="project-chat-text small" role="alert">{t("projectChat.actions.decideFailed")}</p>}
+        </>
+      )}
     </li>
   );
 }
 
 /** The cards of the actions that came from one chat line. */
-export function ActionCards({ actions }: { actions: OrchestratorAction[] }) {
+export function ActionCards({ actions, projectId }: { actions: OrchestratorAction[]; projectId?: string }) {
   const { t } = useTranslation();
   if (actions.length === 0) return null;
   return (
     <ul className="plain-list action-cards" aria-label={t("projectChat.actions.list")}>
-      {actions.map((a) => <ActionCard key={a.id} action={a} />)}
+      {actions.map((a) => <ActionCard key={a.id} action={a} projectId={projectId} />)}
     </ul>
   );
 }

@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -19,7 +20,9 @@ import (
 // Handler serves the orchestrator API.
 type Handler struct {
 	Service *app.Service
-	Logger  *slog.Logger
+	// Runs starts the orchestrator's run after a message (KIN-539); nil: messages are only stored.
+	Runs   *app.Runs
+	Logger *slog.Logger
 }
 
 // MessageView is one chat message.
@@ -45,15 +48,17 @@ type PostMessageRequest struct {
 
 // ActionView is one decided action. The payload is the model's own text: shown, never interpreted by the client.
 type ActionView struct {
-	ID          string    `json:"id"`
-	Cursor      int64     `json:"cursor"`
-	Type        string    `json:"type"`
-	Status      string    `json:"status"`
-	Reason      string    `json:"reason,omitempty"`
-	PayloadHash string    `json:"payloadHash"`
-	Payload     string    `json:"payload"`
-	MessageID   string    `json:"messageId,omitempty"`
-	CreatedAt   time.Time `json:"createdAt"`
+	ID          string `json:"id"`
+	Cursor      int64  `json:"cursor"`
+	Type        string `json:"type"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
+	PayloadHash string `json:"payloadHash"`
+	Payload     string `json:"payload"`
+	// Result is what the executed action reported (the ids a reorder skipped...): the platform's own text.
+	Result    string    `json:"result,omitempty"`
+	MessageID string    `json:"messageId,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // ActionsView is a page of actions, newest first.
@@ -67,6 +72,9 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/messages", h.messages)
 	mux.HandleFunc("POST /api/projects/{id}/orchestrator/messages", h.post)
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/actions", h.actions)
+	mux.HandleFunc("GET /api/projects/{id}/orchestrator/live", h.live)
+	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/confirm", h.confirm)
+	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/dismiss", h.dismiss)
 }
 
 func (h *Handler) logger() *slog.Logger {
@@ -131,7 +139,56 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, err)
 		return
 	}
+	if h.Runs != nil {
+		// The run acts for the caller authenticated here, never for anything in the text. A failure to start does not
+		// lose the message: it stays in the chat and the next message starts the run again.
+		if err := h.Runs.Kick(r.Context(), p, r.PathValue("id")); err != nil {
+			h.logger().Warn("orchestrator run not started", "project", r.PathValue("id"), "err", err)
+		}
+	}
 	httpx.WriteJSON(w, http.StatusCreated, messageView(m))
+}
+
+// LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
+// calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed.
+// RunID names the stream (stable per run); ToolsNext is what to send as toolsAfter next (a log place, not a count);
+// ToolsCapped: more waits, ask at once. Calls may come again with their result: merge by id. The calls are the CLI's
+// untrusted text: render as text.
+type LiveView struct {
+	RunID       string `json:"runId,omitempty"`
+	State       string `json:"state,omitempty"`
+	Running     bool   `json:"running"`
+	Tools       any    `json:"tools,omitempty"`
+	ToolsNext   int64  `json:"toolsNext"`
+	ToolsCapped bool   `json:"toolsCapped,omitempty"`
+}
+
+func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	if h.Runs == nil {
+		httpx.WriteJSON(w, http.StatusOK, LiveView{})
+		return
+	}
+	var after int64
+	if v := r.URL.Query().Get("toolsAfter"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_page", "toolsAfter must be a non-negative number")
+			return
+		}
+		after = n
+	}
+	l, err := h.Runs.Live(r.Context(), p, r.PathValue("id"), after)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, LiveView{RunID: l.RunID, State: string(l.State), Running: l.Running, Tools: l.Tools.Calls,
+		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped})
 }
 
 func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
@@ -151,10 +208,37 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 	}
 	out := ActionsView{Actions: make([]ActionView, 0, len(list)), NextBefore: next}
 	for _, a := range list {
-		out.Actions = append(out.Actions, ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
-			PayloadHash: a.PayloadHash, Payload: a.Payload, MessageID: a.MessageID, CreatedAt: a.CreatedAt})
+		out.Actions = append(out.Actions, actionView(a))
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+func actionView(a domain.ActionRecord) ActionView {
+	return ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
+		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt}
+}
+
+// confirm is POST .../orchestrator/actions/{action}/confirm: one tap runs a held action under the caller's own rights
+// (KIN-539). 404: no such action or project; 409: it is not waiting (decided already). Dismiss is the same route shape.
+func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
+	h.decide(w, r, h.Service.Confirm)
+}
+
+func (h *Handler) dismiss(w http.ResponseWriter, r *http.Request) {
+	h.decide(w, r, h.Service.Dismiss)
+}
+
+func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.Context, auth.Principal, string, string) (domain.ActionRecord, error)) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	rec, err := f(r.Context(), p, r.PathValue("id"), r.PathValue("action"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, actionView(rec))
 }
 
 func messageView(m domain.Message) MessageView {
@@ -173,6 +257,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
+	case errors.Is(err, domain.ErrConflict):
+		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action is not waiting for a decision")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
 	default:

@@ -475,9 +475,9 @@ export const screens: Screen[] = [
     open: async (page) => {
       await page.locator(".attempt-list summary").first().click();
       // KIN-499: the thinking is an ActivityFold now (a button, not a <summary>); open it only if it is shut.
-      const head = page.locator(".thinking .activity-fold-head");
+      const head = page.locator(".attempt-list .thinking .activity-fold-head");
       if ((await head.getAttribute("aria-expanded")) !== "true") await head.click();
-      await page.locator(".thinking-text").waitFor();
+      await page.locator(".attempt-list .thinking-text").waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.mouse.move(0, 0);
     },

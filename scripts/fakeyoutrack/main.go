@@ -54,6 +54,7 @@ func main() {
 	tagFile := flag.String("tags", "", "file with the tags that exist, one per line")
 	writes := flag.String("writes", "", "file that records accepted POSTs (comments, work items); without it writes are refused")
 	types := flag.String("types", "", "comma-separated work item types that exist in every project")
+	failFile := flag.String("failposts", "", "while this file exists, work item POSTs fail with HTTP 500 (flush retry tests)")
 	flag.Parse()
 	type project struct {
 		name string
@@ -94,6 +95,10 @@ func main() {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
+			if _, err := os.Stat(*failFile); *failFile != "" && err == nil && rest == "timeTracking/workItems" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			body, _ := io.ReadAll(r.Body)
 			f, err := os.OpenFile(*writes, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 			if err != nil {
@@ -103,6 +108,19 @@ func main() {
 			_, _ = fmt.Fprintf(f, "%s %s\n", r.URL.Path, strings.ReplaceAll(string(body), "\n", " "))
 			_ = f.Close()
 			_ = enc.Encode(map[string]any{"id": "9-1"})
+			return
+		}
+		if issueID, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/issues/"), "/timeTracking/workItems"); ok && r.Method == http.MethodGet && *writes != "" {
+			items := []any{} // the work items POSTed so far, for duplicate checks
+			data, _ := os.ReadFile(*writes)
+			for _, line := range strings.Split(string(data), "\n") {
+				path, body, _ := strings.Cut(line, " ")
+				var item map[string]any
+				if path == "/api/issues/"+issueID+"/timeTracking/workItems" && json.Unmarshal([]byte(body), &item) == nil {
+					items = append(items, item)
+				}
+			}
+			_ = enc.Encode(items)
 			return
 		}
 		if r.Method != http.MethodGet {

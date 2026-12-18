@@ -5,6 +5,12 @@
    --radius-lg; a corner inside another is the outer radius less the gap between them, so both stay concentric.
    KIN-431 (compact density tokens) replaces the radii and gaps marked "KIN-431" with its own tokens. */
 
+/* The soft lift of the chat's cards (a message, the composer, a suggestion), defined once (owner, 18.12.2026): the ink
+   token at a low alpha, both themes. */
+:root {
+  --chat-lift: 0 1px 2px color-mix(in srgb, var(--shadow-ink) 8%, transparent), 0 4px 16px -8px color-mix(in srgb, var(--shadow-ink) 16%, transparent);
+}
+
 /* The list fills its column and scrolls inside it; the screen gives the column its height. */
 .message-list-frame {
   position: relative;
@@ -50,18 +56,31 @@
 .message-user {
   align-items: flex-end;
 }
+/* Soft cards (owner, 18.12.2026): no drawn line, a faint lift; the corner by the edge a message comes from is the small
+   one — bottom-right for the person's bubble, bottom-left for the agent's answer. The transparent border is what forced
+   colours draw. */
 .message-bubble {
   max-width: min(85%, var(--width-text));
   padding: var(--space-8) var(--space-16);
-  border-radius: var(--radius-lg); /* KIN-431: the message surface */
-  background: var(--surface);
-  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); /* KIN-431: the message surface */
+  /* A tint of the ink: it shows on the ground and on a surface (the workbench panel), in both themes. */
+  background: color-mix(in srgb, var(--text) 6%, var(--surface));
+  border: 1px solid transparent;
+  box-shadow: var(--chat-lift);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
 .message-answer {
   min-width: 0;
+}
+/* The agent's answer: a full-width card on the panel's surface, its corner mirrored to the bubble's. */
+.message-agent > .message-answer {
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--chat-lift);
 }
 /* The cursor of an answer still being written: a still block, nothing blinks beside the reading. */
 .message-caret {
@@ -132,6 +151,10 @@
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
 .message-user .message-actions {
   justify-content: flex-end;
+}
+/* Pills, as the composer's actions (owner, 18.12.2026). */
+.message-actions .button {
+  border-radius: var(--radius-full);
 }
 
 /* Folded activity (KIN-429, KIN-484): a row of what the agent did — one quiet line until opened, as in an IDE's agent
@@ -354,11 +377,13 @@
   flex-direction: column;
   gap: var(--space-8);
   padding: var(--space-8);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg); /* KIN-431: the message surface */
   background: var(--surface);
+  box-shadow: var(--chat-lift);
 }
 .composer:focus-within {
+  border-color: var(--border-strong);
   outline: 2px solid var(--focus);
   outline-offset: var(--hairline);
 }
@@ -368,8 +393,10 @@
 }
 .composer-text {
   resize: none;
+  min-height: calc(2 * var(--leading-body) * 1em);
   max-height: 40dvh;
   overflow-y: auto;
+  padding: var(--space-4) var(--space-8);
   border: 0;
   background: transparent;
   box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
@@ -386,14 +413,18 @@
 .composer-text:focus-visible {
   outline: none;
 }
+.composer-pill,
+.composer-actions > .button {
+  border-radius: var(--radius-full);
+}
 .composer-hint {
-  flex: 1 1 12rem;
+  flex: 1 1 10rem;
+  min-width: 0;
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
 }
 .composer-counter {
   flex: none;
-  margin-inline-end: var(--space-8);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   color: var(--muted);
@@ -406,9 +437,24 @@
   text-decoration: underline wavy;
   text-underline-offset: 0.2em;
 }
+/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470), so it reads round at this
+   size; the main one is ink on the ground (14:1 in both themes), as in the owner's sample. A quiet composer (KIN-277:
+   the page's main button is elsewhere) keeps the secondary colours in the same shape. */
 .composer-send {
+  flex: none;
   margin-left: auto;
+  inline-size: var(--control-h);
+  padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
+}
+.button.primary.composer-send {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
+}
+.button.primary.composer-send:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 82%, var(--bg));
+  border-color: color-mix(in srgb, var(--text) 82%, var(--bg));
 }
 .composer-attach {
   cursor: pointer;
@@ -416,6 +462,76 @@
 .composer-files:focus-visible + .composer-attach {
   outline: 2px solid var(--focus);
   outline-offset: var(--hairline);
+}
+
+/* An empty chat (owner, 18.12.2026): a greeting in the middle of the column and cards of questions to start with. Fills
+   the room the list would take; the list under it then stays as small as it is. */
+.chat-welcome {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-8);
+  padding: var(--space-16) var(--space-4);
+  text-align: center;
+}
+.chat-welcome + .message-list-frame {
+  flex: 0 1 auto;
+}
+.chat-welcome-title {
+  margin: 0;
+  font-size: var(--size-h2);
+  line-height: var(--leading-h2);
+  font-weight: var(--weight-heading);
+  text-wrap: balance;
+}
+.chat-welcome-text {
+  margin: 0;
+  max-inline-size: var(--width-text);
+  text-wrap: pretty;
+}
+.chat-suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--space-12);
+  inline-size: min(100%, 44rem);
+  margin-block-start: var(--space-16);
+  text-align: start;
+}
+.chat-suggestion {
+  display: grid;
+  gap: var(--space-4);
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: var(--control-h);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--chat-lift);
+  cursor: pointer;
+  transition: border-color var(--motion-fast) var(--ease-move);
+}
+.chat-suggestion:hover {
+  border-color: var(--border-strong);
+}
+.chat-suggestion:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: var(--hairline);
+}
+.chat-suggestion-icon {
+  display: inline-flex;
+  color: var(--accent);
+  margin-block-end: var(--space-4);
+}
+.chat-suggestion-title {
+  font-weight: var(--weight-strong);
+}
+.chat-suggestion-text {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
 }
 
 /* An agent turn's tool calls (KIN-497): the trail of what it ran, read like a run log — the tool's name in the text face,

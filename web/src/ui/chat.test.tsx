@@ -10,7 +10,8 @@ import { ActivityFold } from "./ActivityFold";
 import { Composer } from "./Composer";
 import { Markdown } from "./Markdown";
 import { MessageActions } from "./MessageActions";
-import { MessageList, type ChatMessage } from "./MessageList";
+import { moveUpIcon } from "./icons";
+import { ChatWelcome, MessageList, type ChatMessage } from "./MessageList";
 
 /** A composer that keeps its own text, as a screen would. */
 function Box({ onSend = () => {}, initial = "", ...rest }: Partial<Parameters<typeof Composer>[0]> & { initial?: string }) {
@@ -427,6 +428,37 @@ describe("the shared chat in the plan discussion and the talk (KIN-430)", () => 
     expect(screen.getByRole("button", { name: "Send" })).not.toHaveClass("primary");
   });
 
+  it("owner's sample (18.12.2026): pill actions in a named group, a round Send named by its word; Enter and the button send", async () => {
+    const user = userEvent.setup();
+    const onSend = vi.fn<(text: string) => void>();
+    const pill = vi.fn<() => void>();
+    const { container } = await renderWithI18n(<Box onSend={onSend} attachments={{ onFiles: () => {} }}
+      actions={<button type="button" className="button button-sm composer-pill" onClick={pill}>Options</button>} />);
+    const group = screen.getByRole("group", { name: "Message options" });
+    expect(within(group).getByText("Attach files")).toHaveClass("composer-pill");
+    await user.click(within(group).getByRole("button", { name: "Options" }));
+    expect(pill).toHaveBeenCalledOnce();
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toHaveClass("composer-send", "icon-button");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "First{Enter}");
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "Second");
+    await user.click(send);
+    expect(onSend.mock.calls).toEqual([["First"], ["Second"]]);
+    await expectAccessible(container);
+  });
+
+  it("has no options group when there is nothing to offer, and a round Stop while the answer streams", async () => {
+    await renderWithI18n(<Box streaming onStop={() => {}} />);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toHaveClass("composer-send");
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  it("names the options group in Russian", async () => {
+    await renderWithI18n(<Box attachments={{ onFiles: () => {} }} />, "ru");
+    expect(screen.getByRole("group", { name: "Параметры сообщения" })).toBeInTheDocument();
+  });
+
   it("shows no empty bubble for files sent without words", async () => {
     await renderWithI18n(<MessageList label="Chat" messages={[{ id: "f", author: "user", text: "", under: <p>shot.png</p> }]} />);
     const mine = screen.getByRole("article", { name: "You" });
@@ -448,5 +480,31 @@ describe("the shared chat in the plan discussion and the talk (KIN-430)", () => 
   it("calls a notice so in Russian", async () => {
     await renderWithI18n(<MessageList label="Чат" messages={[{ id: "n", author: "notice", text: "x" }]} />, "ru");
     expect(screen.getByRole("article")).toHaveAccessibleName("Уведомление");
+  });
+});
+
+describe("ChatWelcome", () => {
+  const suggestions = [
+    { id: "a", title: "Why this way", text: "Why did you do it this way?", icon: moveUpIcon },
+    { id: "b", title: "What is left", text: "What is left?", icon: moveUpIcon },
+  ];
+
+  it("greets with cards of questions that only put their words into the composer", async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn<(text: string) => void>();
+    const { container } = await renderWithI18n(
+      <ChatWelcome title="Hello" text="Ask about the task." suggestions={suggestions} suggestionsLabel="To start with" onPick={onPick} />);
+    expect(screen.getByText("Hello")).toBeInTheDocument();
+    const cards = screen.getByRole("list", { name: "To start with" });
+    expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(cards).getByRole("button", { name: /Why this way/ }));
+    expect(onPick).toHaveBeenCalledWith("Why did you do it this way?");
+    await expectAccessible(container);
+  });
+
+  it("offers no cards when nothing can be asked", async () => {
+    await renderWithI18n(<ChatWelcome text="Read only." suggestions={suggestions} />);
+    expect(screen.getByText("Read only.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

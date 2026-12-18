@@ -5,7 +5,7 @@ import { Composer } from "../../ui/Composer";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { MessageList, type ChatMessage } from "../../ui/MessageList";
+import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
@@ -144,7 +144,7 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
     <div className="chat-column wb-talk-chat">
       {loading && nothingSaid ? (
         <Skeleton />
-      ) : nothingSaid && <p className="muted">{t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")}</p>}
+      ) : nothingSaid && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}

@@ -56,8 +56,8 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
     setFormError(undefined);
     const missing: Partial<Record<(typeof fields)[number], string>> = {};
     if (byHand) {
-      if (!typed.owner.trim()) missing.owner = t("form.required");
-      if (!typed.name.trim()) missing.name = t("form.required");
+      if (!typed.owner.trim()) missing.owner = t("form.enter.owner");
+      if (!typed.name.trim()) missing.name = t("form.enter.repoName");
     } else if (chosen.length === 0) missing.repositories = t("repositories.chooseSome");
     else if (chosen.length > MAX_AT_ONCE) missing.repositories = t("validation.too_many_repositories");
     if (Object.keys(missing).length) return show(missing);
@@ -73,7 +73,7 @@ export function AddRepositories({ project, registered, onDone }: { project: Proj
       const repo = typeof err.body?.repository === "string" ? err.body.repository : "";
       const place = byHand ? "name" : "repositories";
       if (err.code === "repository_exists") show({ [place]: byHand ? t("integrations.repoExists") : t("repositories.existsElsewhere", { repo }) });
-      else if (err.code === "validation" && err.field === "integrationBranch") show({ integrationBranch: fieldError(t, err.detail) });
+      else if (err.code === "validation" && err.field === "integrationBranch") show({ integrationBranch: fieldError(t, err.detail, "integrationBranch") });
       else if (err.code === "validation" && byHand && (err.field === "owner" || err.field === "name")) show({ [err.field]: fieldError(t, err.detail) });
       else if (err.code === "validation" && !byHand) show({ repositories: [repo, fieldError(t, err.detail)].filter(Boolean).join(": ") });
       else setFormError(errorMessage(t, err));

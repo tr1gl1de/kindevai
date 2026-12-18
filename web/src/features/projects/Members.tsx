@@ -135,7 +135,7 @@ function MemberForm({ project, member, onSave, onDone }: {
   async function submit() {
     setFormError(undefined);
     if (!login.trim()) {
-      show({ login: t("form.required") });
+      show({ login: t("form.enter.memberLogin") });
       return;
     }
     try {

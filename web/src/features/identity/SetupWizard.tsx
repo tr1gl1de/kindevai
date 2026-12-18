@@ -45,7 +45,7 @@ export function SetupWizard() {
   function validate(): FieldErrors<F> {
     const e: FieldErrors<F> = {};
     const lg = values.login.trim().toLowerCase();
-    if (!values.token.trim()) e.token = t("form.required");
+    if (!values.token.trim()) e.token = t("form.enter.setupToken");
     if (!loginRe.test(lg)) e.login = t("validation.login_format");
     const pwLen = [...values.password].length;
     if (pwLen < 12) e.password = t("validation.password_too_short");

@@ -57,7 +57,7 @@ export function LoginPage() {
     // event, and a controlled field would lose that text at the next render.
     const form = new FormData(ev.currentTarget);
     const sent = { login: String(form.get("username")), password: String(form.get("password")) };
-    const missing = Object.fromEntries(fields.filter((f) => !sent[f].trim()).map((f) => [f, t("form.required")]));
+    const missing = Object.fromEntries(fields.filter((f) => !sent[f].trim()).map((f) => [f, t(f === "login" ? "form.enter.username" : "form.enter.password")]));
     if (Object.keys(missing).length) {
       show(missing);
       return;

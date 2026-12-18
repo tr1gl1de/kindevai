@@ -1,11 +1,27 @@
 /* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
    The page scrolls inside the centre, each panel inside itself; the frame is one screen tall. */
+/* The window has nothing to scroll in this view: no rubber band on the page, and a pane scrolled to its end keeps the
+   wheel to itself instead of handing it on to the window. */
+html:has(.workbench),
+html:has(.workbench) body {
+  overscroll-behavior: none;
+}
+.wb-rail,
+.wb-panel-body,
+.wb-main {
+  overscroll-behavior: contain;
+}
+/* Relative and hidden: an absolute part (a visually hidden label or live region) stays inside its pane and scrolls with it,
+   instead of standing at its place in the page and stretching the window below the frame (the empty area under it). The
+   body's safe-area padding is taken off, as in the classic frame. */
 .workbench {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: 88px auto minmax(0, 1fr) auto;
   grid-template-rows: var(--header) minmax(0, 1fr) auto;
   grid-template-areas: "top top top top" "rail left centre right" "status status status status";
-  height: 100dvh;
+  height: calc(100dvh - var(--safe-top) - var(--safe-bottom));
   background: var(--bg);
 }
 
@@ -31,6 +47,7 @@
 
 .wb-rail {
   grid-area: rail;
+  position: relative;
   overflow-y: auto;
   border-right: 1px solid var(--border);
   background: var(--surface);
@@ -92,6 +109,7 @@
   border-left: 1px solid var(--border);
 }
 .wb-panel-body {
+  position: relative;
   flex: 1;
   min-width: 0;
   overflow-y: auto;
@@ -127,6 +145,7 @@
   min-height: 0;
 }
 .wb-main {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

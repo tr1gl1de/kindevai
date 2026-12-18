@@ -17,6 +17,9 @@ export function errorMessage(t: TFunction, e: unknown): string {
     case "hourly_message_limit": // KIN-518: an answer to the planner's options is a message of the plan discussion
     case "message_too_long":
       return t(`errors.${e.code}`);
+    case "runners_unavailable": // KIN-551: an interrupt needs a runner connection from this process
+    case "notes_unavailable":
+      return t(`errors.${e.code}`);
     case "daily_start_limit":
       return t("errors.daily_start_limit");
     case "active_tasks": // KIN-248: the project's tracker changes only without active agent tasks

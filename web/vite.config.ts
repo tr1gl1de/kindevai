@@ -29,7 +29,8 @@ export default defineConfig({
     // hooks (feature `queries.ts` modules hold what the shell and Overview read) or their strings (core.ts).
     // KIN-284: measured 482 kB as written to disk, the lists of chunks to preload included (they were not counted before: the
     // same files were 495.8 kB then). react-dom is 228 kB of it, i18next 37, react-router 37, react-query 32.
-    bundleBudget({ limit: 490_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-358: 495 kB — the field-specific "Enter the …" messages (form.enter.*, EN+RU) sit in the eager `form` block: +0.8 kB.
+    bundleBudget({ limit: 495_000, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

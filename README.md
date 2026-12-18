@@ -1273,6 +1273,36 @@ On macOS there is no strict sandbox, so no session store and no such limit: the 
 home directory. A strict profile needs `api.anthropic.com` in its allowlist
 for Claude Code (telemetry to `*.datadoghq.com` is optional).
 
+### Project chat and orchestrator
+
+Each project has a chat where the Owner and the project's managers say what they want in plain words. A read-only AI CLI
+on one of the project's runners answers and may ask for actions on the project's tasks. On a computer the chat is the right
+pane of the workbench; on a phone and in the Telegram Mini App it is a full-screen page (**Chat**). It is the same
+conversation everywhere, with a live line showing the steps of the running turn. Other roles do not see the chat.
+
+- **Closed list of actions:** create a task, cancel, interrupt, revise the plan of a running task, a note to the agent,
+  reorder, pause, resume, answer. Anything else, or a task of another project, is refused and audited. The model cannot
+  grant itself rights: each action runs as the person whose message it answers.
+- **Automatic or a card.** Answers, pause, resume, reorder and notes run at once. Cancel, interrupt and plan revision run at
+  once only for a task the message **names** (task id, YouTrack key or board key); a new task only when the message asks for
+  one. Anything else becomes a card with **Confirm** (runs with the confirming manager's rights) and **Dismiss**; an
+  unconfirmed card expires after 24 h. This keeps text from task titles or repository files from steering the model into
+  destructive actions. Caps: 3 destructive and 3 creating actions per run, 30 automatic actions per project per hour.
+- **Restart:** messages no reply answered are picked up again after a restart.
+- **Task controls** (task and queue pages, the same as the chat uses): **Interrupt** stops the agent at a safe point and
+  resumes it with your message, keeping the worktree; **Pause / Resume** per task; a running task's plan can be revised
+  without a new approval, but never widened (no new scope, capabilities, migrations or parallelism, no dropped review);
+  **Raise** and **Pin** change the start order, never taking a running step back.
+- **Parallel work:** independent tasks start together on free runner slots; tasks touching the same area, or two that add
+  migrations, wait one after another and the queue says why. A runner gives 6 steps at once by default; the Owner sets the
+  limit per runner up to the platform ceiling (`--runner-slot-ceiling`, default 6).
+- **Finish summary:** when a task is done, failed or needs review, a summary with the PR link is posted to the chat and sent
+  to Telegram in your language.
+- **History:** the Owner's settings `orchestrator.keep_messages` (default 500) and `orchestrator.keep_action_days` (default 90)
+  bound what is kept.
+
+User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
+
 ### Approvals and risk policy
 
 Every plan revision gets its effective risk from a deterministic **Policy Evaluator**: the project's rules (paths,

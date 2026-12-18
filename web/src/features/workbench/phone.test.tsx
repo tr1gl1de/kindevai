@@ -88,6 +88,22 @@ describe("hybrid on a phone (KIN-395)", () => {
     expect(await screen.findByRole("tab", { name: "Ask the agent" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("keeps the chat a screen in the Mini App on a wide window (no right panel there)", async () => {
+    restore = stubViewport(1440);
+    serve();
+    const tg: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
+    await renderApp("/tasks/t1/chat", "en", tg);
+    expect(await screen.findByRole("heading", { level: 1, name: "Chat with the agent" }, { timeout: 15_000 })).toBeInTheDocument();
+  });
+
+  it("leads the chat's address to the task page's chat tab in the classic shell", async () => {
+    restore = stubViewport(390);
+    serve();
+    localStorage.setItem("kindevai.shell", "classic");
+    await renderApp("/tasks/t1/chat");
+    expect(await screen.findByRole("tab", { name: "Ask the agent" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("leads the talk's address to the task on a computer, where the talk is in the right panel", async () => {
     restore = stubViewport(1440);
     serve();

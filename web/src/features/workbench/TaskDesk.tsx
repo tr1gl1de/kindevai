@@ -1,8 +1,7 @@
 import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { useMediaQuery } from "../../ui/useMediaQuery";
-import { useTelegramLaunch } from "../telegram/TelegramContext";
+import { useTalkScreen } from "./useTalkScreen";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
@@ -52,9 +51,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const q = useTask(id);
   const { hash, search } = useLocation();
   // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
-  const wide = useMediaQuery("(min-width: 1024px)");
-  const telegram = useTelegramLaunch() !== null;
-  const talkScreen = !wide || telegram;
+  const talkScreen = useTalkScreen();
   const back = { to: "/tasks", label: t("tasks.back") };
   // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
   if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;

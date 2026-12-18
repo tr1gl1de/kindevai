@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
@@ -32,8 +32,10 @@ export function TaskChat({ taskId, canManage, screen = false }: { taskId: string
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
+  const root = useRef<HTMLElement>(null);
+  useFillView(root, screen);
   return (
-    <section className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
+    <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
         <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} />
       ) : q.isError ? (
@@ -43,6 +45,22 @@ export function TaskChat({ taskId, canManage, screen = false }: { taskId: string
       )}
     </section>
   );
+}
+
+/**
+ * KIN-428: as a screen the chat takes what is left of the view below its own top edge (`--chat-top`, measured, not
+ * guessed): header, back link and title above it are whatever they are in this shell and language. Measured again when the
+ * window or Telegram's viewport changes; the keyboard's room is taken by the composer's own inset (ui/Composer).
+ */
+function useFillView(el: { current: HTMLElement | null }, on: boolean) {
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!on || !node) return;
+    const measure = () => node.style.setProperty("--chat-top", `${Math.max(0, Math.round(node.getBoundingClientRect().top + window.scrollY))}px`);
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [el, on]);
 }
 
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {

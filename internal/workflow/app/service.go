@@ -233,6 +233,7 @@ type Service struct {
 	Events   Events       // optional
 	Starts   StartGate    // agent autonomy (KIN-291); nil: L2/L3 plans wait for the Owner, READY tasks start
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
+	Chat     ChatPoster   // optional: the project chat's finish summaries (KIN-541)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
 	Viewers    *Viewers
@@ -763,11 +764,12 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 
 // finished tells the notifier when the saved task has just entered COMPLETED or FAILED.
 func (s *Service) finished(ctx context.Context, from domain.TaskState, t domain.Task) error {
-	return s.finishedAs(ctx, from, t, EventCompleted)
+	return s.finishedAs(ctx, from, t, EventCompleted, 0)
 }
 
-// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev).
-func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind) error {
+// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev, pr
+// the merged pull request's number, 0 when none).
+func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind, pr int) error {
 	if from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
 		return nil
 	}
@@ -775,7 +777,7 @@ func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domai
 	if t.State == domain.TaskFailed {
 		kind = EventFailed
 	}
-	ev := TaskEvent{Kind: kind, Seq: versionSeq(t)}
+	ev := TaskEvent{Kind: kind, Seq: versionSeq(t), PullRequest: pr}
 	if kind != EventFailed { // KIN-390: what was done, in the agent's words for the person
 		e, err := s.Repo.LatestExecution(ctx, t.ID)
 		switch {

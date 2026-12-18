@@ -69,10 +69,27 @@ func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version
 
 // notify tells the notifier, if any.
 func (s *Service) notify(ctx context.Context, t domain.Task, e TaskEvent) error {
+	if s.Chat != nil && e.Kind.finishes() {
+		if err := s.Chat.PostFinish(ctx, t, e); err != nil {
+			return err
+		}
+	}
 	if s.Notifier == nil {
 		return nil
 	}
 	return s.Notifier.TaskEvent(ctx, t, e)
+}
+
+// ChatPoster posts a task's finish summary into the project chat (KIN-541), inside the use case's transaction and
+// once per event (the key Seq makes: task/<id>/<kind>/<seq>). Its text is the event's numbers, codes and summary only.
+type ChatPoster interface {
+	PostFinish(ctx context.Context, t domain.Task, e TaskEvent) error
+}
+
+// finishes are the events that end a task's work or hand it to a person: done (completed, merged), failed, and the
+// pull request that waits for review.
+func (k TaskEventKind) finishes() bool {
+	return k == EventCompleted || k == EventMerged || k == EventFailed || k == EventPROpened
 }
 
 // lifecycle announces what a task save changed: entering BLOCKED (its reason category only), and a plan revision

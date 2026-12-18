@@ -250,3 +250,44 @@ func TestCompletedTaskEventCarriesTheSummary(t *testing.T) {
 		t.Fatalf("completed events = %+v", got)
 	}
 }
+
+// fakeChat records the finish summaries posted to the project chat (KIN-541).
+type fakeChat struct {
+	mu    sync.Mutex
+	posts []TaskEvent
+}
+
+func (f *fakeChat) PostFinish(_ context.Context, _ domain.Task, e TaskEvent) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.posts = append(f.posts, e)
+	return nil
+}
+
+// KIN-541: the project chat gets one summary per finishing event (review, merged), with the pull request's number,
+// next to the Telegram notification; a task that only changes state otherwise is not posted.
+func TestFinishSummaryIsPostedToTheProjectChat(t *testing.T) {
+	t.Parallel()
+	e := newCIEnv()
+	n, chat := &fakeNotifier{}, &fakeChat{}
+	e.svc.Notifier, e.svc.Chat = n, chat
+	task, a := e.opened(t)
+	e.ci.set("h1", CIStatus{State: domain.CIPassed})
+	e.ciEvent(t, a, "d1")
+	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
+		t.Fatalf("task = %s", tk.State)
+	}
+	var kinds []TaskEventKind
+	for _, p := range chat.posts {
+		kinds = append(kinds, p.Kind)
+	}
+	if !slices.Equal(kinds, []TaskEventKind{EventPROpened, EventMerged}) {
+		t.Fatalf("chat posts = %v, want review then merged", kinds)
+	}
+	if m := n.of(EventMerged); len(m) != 1 || m[0].PullRequest != a.PRNumber || a.PRNumber == 0 {
+		t.Fatalf("merged event = %+v, want pull request %d", m, a.PRNumber)
+	}
+	if chat.posts[1].Seq != n.of(EventMerged)[0].Seq {
+		t.Fatalf("the chat and Telegram events differ: %+v vs %+v", chat.posts[1], n.of(EventMerged)[0])
+	}
+}

@@ -642,7 +642,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		if serr := s.saveTask(ctx, &t); serr != nil {
 			return serr
 		}
-		return s.finishedAs(ctx, from, t, EventMerged) // KIN-144: "merged" replaces "completed"
+		return s.finishedAs(ctx, from, t, EventMerged, a.PRNumber) // KIN-144: "merged" replaces "completed"
 	})
 }
 

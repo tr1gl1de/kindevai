@@ -101,16 +101,18 @@ The task moves by itself:
 4. A pull request into `dev` opens on GitHub, and your automatic checks run.
 5. Everything is green: the change is merged into `dev`.
 
-Want to look over the agent's shoulder? Open the running attempt on the task's page and then **Thinking**. It is shown
-[live only and never stored](security.md#thinking).
+Want to look over the agent's shoulder? The panel **Talk with the agent** beside the task (on a phone, the button of that
+name) shows **Thinking** while a step runs. It is shown [live only and never stored](security.md#thinking). Something to
+add? Write a **Message to the agent**: it reads it at the start of its next attempt.
 
 **You should see** the state **Completed** and the mark **Merged** next to the pull request.
 
-![A finished task: the pull requests are merged, and the activity lists every step](shot:task-done)
+![A finished task: the pull requests are merged, and "What was done" tells each step in plain words](shot:task-done)
 
 ## 6. Look at the result
 
-Open the link **PR #…** on the task's page: GitHub shows every changed line. The change is in `dev`, not in `main`. You
+**What was done** on the task's page tells each step in plain words, with the number of changed files, the tests and
+the second agent's review. Whoever wants the lines themselves opens the link **PR #…**: GitHub shows every changed line. The change is in `dev`, not in `main`. You
 decide when to release it.
 
 ## If the task stops

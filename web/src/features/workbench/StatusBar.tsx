@@ -7,7 +7,7 @@ import { useWaiting } from "../inbox/useWaiting";
  * while the new one is a preview (KIN-401). Links, no actions. */
 export function StatusBar() {
   const { t } = useTranslation();
-  const waiting = useWaiting().items.length;
+  const waiting = useWaiting().count;
   const location = useLocation();
   return (
     <footer className="wb-status" aria-label={t("workbench.status")}>

@@ -1930,6 +1930,7 @@ export const ru: Messages = {
   },
   overview: {
     waitingNone: "Вас ничего не ждёт.",
+    waitingAll: "Показать все: {{count}}",
     waitingPartial: "Загрузилось не всё: {{error}}",
     waitingApprovals: "Решения: {{count}}",
     waitingBlockers: "Блокеры: {{mine}} из {{total}}",

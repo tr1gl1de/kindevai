@@ -1,4 +1,4 @@
-import type { Alert, Approval, Blocker } from "../../api/types";
+import type { Alert, Approval, Blocker, GitHubApp, YouTrackConnection } from "../../api/types";
 
 // KIN-274: what waits for the user, one item per task. Part of the first visit (the menu's counter): types only, no imports.
 
@@ -83,4 +83,11 @@ export function collectWaiting({ approvals = [], blockers, alerts = [], owner }:
     g.add(task ? g.task(task) : `alert:${a.id}`, { type: "alert", id: a.id, alert: a });
   }
   return [...g.items.values()];
+}
+
+/** KIN-359: the Owner's connections whose last check failed; each waits for them as one row, in every counter. */
+export function failedConnections({ youtrack, github }: { youtrack?: YouTrackConnection | null; github?: GitHubApp | null } = {}) {
+  return ([["YouTrack", youtrack], ["GitHub", github]] as const).flatMap(([name, c]) =>
+    c?.check.status === "failed" ? [{ name, since: c.check.checkedAt ?? undefined }] : [],
+  );
 }

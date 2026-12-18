@@ -81,5 +81,6 @@ early.
 - The assistant's CLI can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
   redaction of secrets.
 - "Names a task" means the task id or key appears in the text of the person who wrote the message.
-- *Create a task* runs without a card only when the message explicitly asks to create a task and most words of the new
-  title appear in that message. Anything else becomes a card to confirm (KIN-556). The per-run cap still applies.
+- *Create a task* runs without a card only for an explicit request ("create a task ..."; a negated one does not count):
+  one automatic create per request, a body that is empty or your own message verbatim, and a title whose every content
+  word (at least two) comes from your message. Everything else is a card to confirm (KIN-556). The per-run cap of 3 still applies.

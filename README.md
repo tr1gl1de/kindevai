@@ -1303,8 +1303,9 @@ conversation everywhere, with a live line showing the steps of the running turn.
 
 **Limits.** The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
 redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
-runs without a card only when the message explicitly asks to create a task ("create a task to ...") and most words of the new
-title appear in that message; anything else becomes a card to confirm (KIN-556). The per-run cap still applies.
+runs without a card only for an explicit request ("create a task ..."; negated or "add a comment to the issue" does not count): one
+automatic create per request, a body that is empty or your own message verbatim, and a title whose every content word (at least
+two) comes from your message. Everything else is a card to confirm (KIN-556). The per-run cap of 3 still applies.
 
 User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
 

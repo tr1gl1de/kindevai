@@ -461,6 +461,7 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 // bound what even a named or asked-for action can do in a burst.
 func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Policy {
 	destructive, creates := 0, 0
+	allowed := explicitCreates(ownerText)
 	return func(a domain.Action) (Verdict, string) {
 		switch a.Type {
 		case domain.ActionAnswer:
@@ -471,7 +472,7 @@ func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Pol
 			}
 			destructive++
 		case domain.ActionCreateTask:
-			if !asksForTask(ownerText, a.Title) || creates >= MaxCreatesPerRun {
+			if !asksForTask(ownerText, a.Title) || !ownBody(a.Text, ownerText) || creates >= allowed || creates >= MaxCreatesPerRun {
 				return VerdictHold, ""
 			}
 			creates++
@@ -505,42 +506,106 @@ func (r *Runs) allowAuto(projectID string) bool {
 	return true
 }
 
-// wantsTask matches an explicit request to make a task: a creating verb, then (within a few words) the word for a task.
-var wantsTask = regexp.MustCompile(`(?i)(?:creat|add|make|new|open|file|созда|добав|нов|завед|открой)\p{L}*[^\p{L}]+(?:\p{L}+[^\p{L}]+){0,3}?(?:task|ticket|issue|задач|тикет)`)
+// createPhrase matches an explicit request to make a task: a creating verb at a word start, then the task noun right away
+// or after an article or "new". Bare "new", "add" and "open" are not triggers; "добавь в задачу ..." does not match.
+var createPhrase = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(create|creates|make|file|созда(?:й|йте|ть)|завед(?:и|ите)|завести|добав(?:ь|ьте|ить)|открой(?:те)?)` +
+	`[^\p{L}]+(?:(?:a|an|the|new|one|more|another|нов(?:ую|ая|ый)|ещ[её]|одну|ещё одну)[^\p{L}]+){0,3}(?:tasks?|tickets?|issues?|задач(?:у|и|а)|тикет(?:ы|а)?)(?:[^\p{L}]|$)`)
 
-// asksForTask reports whether create_task may run without a tap (KIN-556): the owner's message explicitly asks to create
-// a task AND the title is grounded in that message (most of its words, compared by a 5-letter stem, occur in it). A title
-// made of other text, e.g. one injected through a repo file or a task title, is held as a card.
-func asksForTask(text, title string) bool {
-	if !wantsTask.MatchString(text) {
-		return false
-	}
-	have := map[string]bool{}
-	for _, w := range words(text) {
-		have[w] = true
-	}
-	total, hit := 0, 0
-	for _, w := range words(title) {
-		total++
-		if have[w] {
-			hit++
+var negations = []string{"don't", "don’t", "dont", "do not", "never", "not", "не", "нельзя", "no"}
+
+// explicitCreates counts the explicit, not negated, requests to create a task in the owner's text.
+func explicitCreates(text string) int {
+	n := 0
+	low := strings.ToLower(text)
+	for _, m := range createPhrase.FindAllStringSubmatchIndex(low, -1) {
+		before := strings.TrimRight(low[:m[2]], " \t\n,.:;-")
+		negated := false
+		for _, neg := range negations {
+			if strings.HasSuffix(before, neg) {
+				rest := []rune(strings.TrimSuffix(before, neg))
+				if len(rest) == 0 || !unicode.IsLetter(rest[len(rest)-1]) {
+					negated = true
+				}
+			}
+		}
+		if !negated {
+			n++
 		}
 	}
-	return total > 0 && hit*5 >= total*3
+	return n
 }
 
-// words lowercases s and returns its letter/digit runs of 3+ characters, cut to a 5-rune stem.
-func words(s string) []string {
-	var out []string
-	for _, f := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-		if r := []rune(f); len(r) >= 3 {
-			if len(r) > 5 {
-				r = r[:5]
+var skipWords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`a an the to of for in on at and or with from by is are be it this that please into as about so then
+		и в на с по для из от к о об не что это как за при у но а или также пожалуйста
+		create creates make file task tasks ticket ticket issue issues new one more another
+		создай создайте создать заведи заведите завести добавь добавьте добавить открой открой задачу задача задачи тикет тикеты новую новая новый еще одну`) {
+		m[w] = true
+	}
+	return m
+}()
+
+// asksForTask reports whether create_task may run without a tap (KIN-556): the owner's message explicitly asks to create
+// a task AND every content word of the title (at least two, stop words and request words dropped) is in that message.
+// Words are whole words; a stem match is allowed only between words of 6+ letters sharing all but their last letter. A title
+// made of other text, e.g. one injected through a repo file or a task title, is held as a card.
+func asksForTask(text, title string) bool {
+	if explicitCreates(text) == 0 {
+		return false
+	}
+	have := words(text)
+	seen := map[string]bool{}
+	for _, w := range words(title) {
+		if skipWords[w] || seen[w] {
+			continue
+		}
+		seen[w] = true
+		found := false
+		for _, h := range have {
+			if h == w || sameStem(h, w) {
+				found = true
+				break
 			}
-			out = append(out, string(r))
+		}
+		if !found {
+			return false
 		}
 	}
-	return out
+	return len(seen) >= 2
+}
+
+// sameStem reports whether two words of 6+ letters differ only in their ending (they share all but one letter of the shorter).
+func sameStem(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	short := len(ra)
+	if len(rb) < short {
+		short = len(rb)
+	}
+	if short < 6 {
+		return false
+	}
+	n := 0
+	for n < short && ra[n] == rb[n] {
+		n++
+	}
+	return n >= short-1
+}
+
+// words lowercases s (ё as е) and returns its letter/digit runs.
+func words(s string) []string {
+	s = strings.ReplaceAll(strings.ToLower(s), "ё", "е")
+	return strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// bodyFence quotes the owner's own message as the body of a task created on its own.
+func bodyFence(owner string) string { return "```owner\n" + strings.TrimSpace(owner) + "\n```" }
+
+// ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
+// text never rides along with an unconfirmed create (KIN-556).
+func ownBody(body, owner string) bool {
+	b := strings.TrimSpace(body)
+	return b == "" || b == strings.TrimSpace(owner) || b == bodyFence(owner)
 }
 
 // named reports whether the owner's text names the task by its id or any key the UI shows for it.

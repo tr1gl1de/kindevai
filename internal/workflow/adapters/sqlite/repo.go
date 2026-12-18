@@ -1090,8 +1090,8 @@ func (r *Repository) reviseStep(ctx context.Context, c db.Executor, execID strin
 	if err != nil {
 		return fmt.Errorf("encoding dependencies: %w", err)
 	}
-	res, err := c.ExecContext(ctx, `UPDATE workflow_steps SET title = ?, depends_on = ? WHERE id = ? AND execution_id = ?
-		AND state IN ('PENDING', 'READY')`, s.Title, string(deps), s.ID, execID)
+	res, err := c.ExecContext(ctx, `UPDATE workflow_steps SET title = ?, repository = ?, depends_on = ? WHERE id = ? AND execution_id = ?
+		AND state = 'PENDING'`, s.Title, s.Repository, string(deps), s.ID, execID)
 	if err != nil {
 		return fmt.Errorf("saving step %s: %w", s.Key, err)
 	}

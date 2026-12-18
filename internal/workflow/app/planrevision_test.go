@@ -97,7 +97,7 @@ func TestRunningTask_WideningRevisionIsRejected(t *testing.T) {
 func TestRunningTask_RaisedRiskAndStartedStepChangesAreRejected(t *testing.T) {
 	t.Parallel()
 	e, run := runningEnv(t)
-	e.policy.raise = domain.RiskL2
+	e.policy.raise = domain.RiskL2 // any change of the risk is refused
 	if err := e.complete(t, run, asJSON(t, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}))); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestRunningTask_RaisedRiskAndStartedStepChangesAreRejected(t *testing.T) {
 	// Dropping the step that already runs is refused too.
 	err := e.svc.Tx.InTx(t.Context(), func(ctx_ context.Context) error {
 		_, err := e.svc.ReviseRunningPlan(ctx_, e.task.ID, domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: "s",
-			Steps: []domain.PlanStep{{Key: "other", Title: "O", Repository: "api", Scope: []string{"src/"}}}}, "p")
+			Steps: []domain.PlanStep{{Key: "other", Title: "O", Repository: "api", Scope: []string{"src/"}}}}, "p", "m1")
 		return err
 	})
 	var ve *domain.ValidationError
@@ -121,10 +121,10 @@ func TestRunningTask_RevisionDropsPendingStepAndChangesNothingRunning(t *testing
 	e, _ := runningEnv(t)
 	ctx := t.Context()
 	two := withStep(domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/"}, DependsOn: []string{"only"}})
-	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p"); err != nil {
+	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p", "m1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, onlyStep(), "p"); err != nil {
+	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, onlyStep(), "p", "m1"); err != nil {
 		t.Fatal(err)
 	}
 	ex, _ := e.svc.Repo.RunningExecution(ctx, e.task.ID)
@@ -138,5 +138,16 @@ func TestRunningTask_NonMemberCannotDiscuss(t *testing.T) {
 	e, _ := runningEnv(t)
 	if _, err := e.svc.PostMessage(t.Context(), auth.Principal{UserID: "zoe", Login: "zoe"}, e.task.ID, "add a step"); !errors.Is(err, ErrForbidden) && !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal("a non-member wrote to a running task")
+	}
+}
+
+func TestRunningTask_LoweredRiskIsRejected(t *testing.T) {
+	t.Parallel()
+	e, _ := runningEnv(t)
+	e.policy.lower = true // the evaluator returns L0 for an L1 plan
+	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1")
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) || ve.Code != "revision_changes_risk" {
+		t.Fatalf("got %v", err)
 	}
 }

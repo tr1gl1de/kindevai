@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -34,8 +36,9 @@ const (
 const (
 	// MaxDestructivePerRun: cancel_task, interrupt_task and revise_plan that run without a tap, per run.
 	MaxDestructivePerRun = 3
-	// MaxCreatesPerRun: create_task that run without a tap, per run.
-	MaxCreatesPerRun = 3
+	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): pasted text with many "create a task"
+	// lines must not fan out (KIN-562).
+	MaxCreatesPerRun = 1
 	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
 	MaxAutoPerHour = 30
 	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
@@ -460,7 +463,9 @@ func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64,
 // bound what even a named or asked-for action can do in a burst.
 func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Policy {
 	destructive, creates := 0, 0
-	return func(a domain.Action) (Verdict, string) {
+	derived := createTitles(ownerText)
+	used := make([]bool, len(derived))
+	return func(a *domain.Action) (Verdict, string) {
 		switch a.Type {
 		case domain.ActionAnswer:
 			return VerdictRun, ""
@@ -470,9 +475,13 @@ func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Pol
 			}
 			destructive++
 		case domain.ActionCreateTask:
-			if !asksForTask(ownerText) || creates >= MaxCreatesPerRun {
+			// Only the owner's words create a task unasked: the title is the one the server derives from the message and
+			// the body is the message itself. A model version that differs is held as a card showing it (KIN-562).
+			i, body := derivedTitle(derived, used, a.Title), bodyFence(ownerText)
+			if i < 0 || !ownBody(a.Text, ownerText) || len(body) > domain.MaxTextLen || creates >= MaxCreatesPerRun {
 				return VerdictHold, ""
 			}
+			used[i], a.Title, a.Text = true, derived[i], body
 			creates++
 		}
 		if !r.allowAuto(projectID) {
@@ -504,10 +513,146 @@ func (r *Runs) allowAuto(projectID string) bool {
 	return true
 }
 
-var wantsTask = regexp.MustCompile(`(?i)(creat|add|new|make|build|implement|write|fix|start|task|созда|добав|нов|сдела|реализ|напиш|исправ|запуст|задач)`)
+// The create phrase (KIN-562): an imperative that opens a clause, optionally after a polite lead-in, then the task noun
+// right away or after an article. "issue" and "file" are not triggers, nor is anything mid-sentence ("I want to make ...").
+const (
+	phraseNoun   = `(?:task|ticket|задачу|тикет)`
+	phraseArt    = `(?:(?:a|an|the|new|one|another|нов(?:ую|ый|ая)|одну|ещ[её])\s+){0,3}`
+	phraseVerb   = `(?:create|make|add|open|start|созда(?:й|йте)|заведи(?:те)?|сделай(?:те)?|добавь(?:те)?|открой(?:те)?)`
+	phraseInf    = `(?:создать|завести|сделать|добавить|открыть)`
+	phrasePolite = `(?:(?:please|пожалуйста|can\s+you|could\s+you|можешь|можете)\s+)`
+	phraseConj   = `(?:(?:and|then|also|but|и|а|но|потом|затем)\s+)?`
+)
 
-// asksForTask is the cheap intent check: the owner's words speak of making something.
-func asksForTask(text string) bool { return wantsTask.MatchString(text) }
+var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePolite + `{1,3}(?:` + phraseVerb + `|` + phraseInf + `)|` + phraseVerb + `)\s+` +
+	phraseArt + phraseNoun + `(?:[^\p{L}\p{N}]|$)`)
+
+var (
+	sentenceEnd = regexp.MustCompile(`[.!?？！。\n]+`)
+	clauseSplit = regexp.MustCompile(`[;,；，]+`)
+	politeComma = regexp.MustCompile(`(?i)(please|пожалуйста)\s*,`)
+	negators    = map[string]bool{"not": true, "no": true, "never": true, "cannot": true, "cant": true, "dont": true, "wont": true,
+		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
+)
+
+// ownLines drops what is not the owner's own instruction: fenced code blocks and quoted lines (">"), where pasted
+// material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
+func ownLines(text string) string {
+	var out []string
+	fenced := false
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(t, ">") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// negated reports whether a clause holds a negator anywhere: English not/no/never/cannot and any n't, Russian не/ни/нельзя/никогда.
+func negated(clause string) bool {
+	for _, w := range strings.FieldsFunc(strings.ToLower(clause), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
+		if negators[w] || strings.HasSuffix(w, "n't") || strings.HasSuffix(w, "n’t") {
+			return true
+		}
+	}
+	return false
+}
+
+// createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
+// rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, its sentence does
+// not end in "?" and it holds no negator; fenced and quoted lines are not read. Nothing the model wrote takes part.
+func createTitles(text string) []string {
+	text = politeComma.ReplaceAllString(ownLines(text), "$1 ")
+	var out []string
+	start := 0
+	for _, loc := range append(sentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
+		sentence, end := text[start:loc[0]], text[loc[0]:loc[1]]
+		start = loc[1]
+		// A question is not a request, in any of its clauses ("create a task, or maybe not?").
+		if strings.ContainsAny(end, "?？") {
+			continue
+		}
+		for _, clause := range clauseSplit.Split(sentence, -1) {
+			if negated(clause) {
+				continue
+			}
+			m := createPhrase.FindStringIndex(clause)
+			if m == nil {
+				continue
+			}
+			if t := cleanTitle(clause[m[1]:]); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// cleanTitle makes owner text a single-line title: control characters (newlines too) and backticks removed, whitespace
+// collapsed, leading separators dropped, cut to domain.MaxTitleLen bytes on a character boundary. Empty when no letter or digit is left.
+func cleanTitle(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '`':
+			return -1
+		case unicode.IsControl(r) || unicode.IsSpace(r):
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Trim(strings.Join(strings.Fields(s), " "), " :-–—")
+	if len(s) > domain.MaxTitleLen {
+		s = s[:domain.MaxTitleLen]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		s = strings.TrimSpace(s)
+	}
+	if !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return ""
+	}
+	return s
+}
+
+// derivedTitle finds the unused derived title the model's title equals (case and spacing aside); -1 when none does.
+func derivedTitle(derived []string, used []bool, model string) int {
+	model = strings.Join(strings.Fields(model), " ")
+	for i, d := range derived {
+		if !used[i] && strings.EqualFold(d, model) {
+			return i
+		}
+	}
+	return -1
+}
+
+// bodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any
+// backtick run inside, so the message cannot close it early.
+func bodyFence(owner string) string {
+	run, longest := 0, 0
+	for _, r := range owner {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "owner\n" + strings.TrimSpace(owner) + "\n" + fence
+}
+
+// ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
+// text never rides along with an unconfirmed create (KIN-556).
+func ownBody(body, owner string) bool {
+	b := strings.TrimSpace(body)
+	return b == "" || b == strings.TrimSpace(owner) || b == bodyFence(owner)
+}
 
 // named reports whether the owner's text names the task by its id or any key the UI shows for it.
 func named(text, id string, keys []string) bool {

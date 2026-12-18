@@ -96,8 +96,11 @@ type ActionRecord struct {
 	Reason      string
 	PayloadHash string
 	Payload     string
-	ActorID     string
-	CreatedAt   time.Time
+	// ModelHash and ModelPayload (bounded) are the model's own action when the policy rewrote it before it ran (KIN-562):
+	// PayloadHash and Payload then describe what executed. Audit only, not stored in the row.
+	ModelHash, ModelPayload string
+	ActorID                 string
+	CreatedAt               time.Time
 	// Result is what running the action reported: the ids a reorder skipped...
 	Result string
 }

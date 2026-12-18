@@ -152,7 +152,7 @@ function WelcomeDemo({ s }: { s: Strings }) {
           setDraft(text);
           box.current?.focus();
         }} />
-      <Composer ref={box} label={s.chat.composer} placeholder={s.chat.placeholder} value={draft} onChange={setDraft}
+      <Composer ref={box} label={s.chat.welcomeComposer} placeholder={s.chat.placeholder} value={draft} onChange={setDraft}
         attachments={{ onFiles: () => {} }} onSend={() => setDraft("")} />
     </div>
   );

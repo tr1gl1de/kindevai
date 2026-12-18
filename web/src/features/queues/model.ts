@@ -56,19 +56,21 @@ export interface RowActions {
   interrupt: boolean;
 }
 
-/** Raise and pin are for the Owner and project admins (KIN-538); pause, resume and interrupt follow the project role too. */
-export function rowActions(it: QueueItem, project: Pick<Project, "myRole" | "canStartAgent"> | undefined): RowActions {
+/**
+ * Raise and pin are for the Owner and project admins (KIN-538: the project role); pause and resume follow the row's
+ * `canStop` (managers and the task's creator, KIN-551) and interrupt its `canWork`, both from the server.
+ */
+export function rowActions(it: QueueItem, project: Pick<Project, "myRole"> | undefined): RowActions {
   const manage = project?.myRole === "owner" || project?.myRole === "project_admin";
-  const works = manage || project?.canStartAgent === true;
   const queued = it.position > 0 && it.status !== "running";
   const task = it.kind === "step" || it.kind === "task";
   return {
     raise: manage && queued && it.position > 1 && !it.pinned && !it.paused,
     pin: manage && queued && !it.pinned,
     unpin: manage && !!it.pinned && it.status !== "running",
-    pause: manage && task && !it.paused,
-    resume: manage && !!it.paused,
-    interrupt: works && it.status === "running" && task,
+    pause: it.canStop && task && !it.paused,
+    resume: it.canStop && !!it.paused,
+    interrupt: it.canWork && it.status === "running" && task,
   };
 }
 

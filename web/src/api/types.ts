@@ -3189,6 +3189,10 @@ export interface QueueItem {
   pinned?: boolean;
   /** A person paused the task (KIN-533, KIN-544): it keeps its place and gets nothing. */
   paused?: boolean;
+  /** The caller may pause and resume the task: its managers and its creator (KIN-544; as the task's `canStop`). */
+  canStop: boolean;
+  /** The caller may work with the task, so interrupt it (as the task's `canWork`). */
+  canWork: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;

@@ -432,7 +432,7 @@ describe("board page", () => {
 
 /** KIN-278: the agents' queue as GET /api/agent-queues lists it. */
 const work = (over: Partial<QueueItem> & { taskId: string }): QueueItem => ({
-  id: over.taskId, kind: "step", taskTitle: "", projectId: "p1", status: "waiting", position: 1, eligibleRunners: [],
+  id: over.taskId, canStop: false, canWork: false, kind: "step", taskTitle: "", projectId: "p1", status: "waiting", position: 1, eligibleRunners: [],
   since: "2026-12-01T09:00:00Z", elapsedMs: 0, eta: null, ...over,
 });
 const queue = (running: QueueItem[], queued: QueueItem[]) =>

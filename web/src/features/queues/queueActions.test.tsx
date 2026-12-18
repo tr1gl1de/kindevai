@@ -12,7 +12,7 @@ import { rowActions } from "./model";
 const since = new Date(Date.now() - 20 * 60_000).toISOString();
 const project = (over: Partial<Project> = {}): Project => ({ id: "p1", slug: "alpha", name: "Alpha", createdAt: since, myRole: "owner", ...over });
 const item = (q: Partial<QueueItem> & Pick<QueueItem, "id" | "taskTitle">): QueueItem => ({
-  kind: "step", taskId: q.id, projectId: "p1", status: "waiting", position: 0, eligibleRunners: [], since, elapsedMs: 0, eta: null, ...q,
+  kind: "step", canStop: true, canWork: true, taskId: q.id, projectId: "p1", status: "waiting", position: 0, eligibleRunners: [], since, elapsedMs: 0, eta: null, ...q,
 });
 const running = item({ id: "t1", taskTitle: "Add Apple Pay", status: "running", runnerId: "r1", startedAt: since, elapsedMs: 60_000, phase: "implement" });
 const side = item({ id: "t2", taskTitle: "Retry captures", status: "running", runnerId: "r1", startedAt: since, elapsedMs: 60_000, phase: "review" });
@@ -68,9 +68,11 @@ describe("which actions a row offers", () => {
     expect(rowActions({ ...second, paused: true }, owned)).toMatchObject({ pause: false, resume: true, raise: false });
     expect(rowActions(running, owned)).toEqual({ raise: false, pin: false, unpin: false, pause: true, resume: false, interrupt: true });
     expect(rowActions(item({ id: "h", taskTitle: "h", kind: "held" }), owned)).toEqual({ raise: false, pin: false, unpin: false, pause: false, resume: false, interrupt: false });
-    // A member who may start agents can only interrupt; one who may not has nothing.
-    expect(rowActions(running, { myRole: "member", canStartAgent: true })).toMatchObject({ interrupt: true, pause: false });
-    expect(rowActions(second, { myRole: "member" })).toEqual({ raise: false, pin: false, unpin: false, pause: false, resume: false, interrupt: false });
+    // A member's pause and interrupt follow the row's flags, not the role; raise and pin stay with the managers.
+    const mine = { canStop: true, canWork: false };
+    expect(rowActions({ ...second, ...mine }, { myRole: "member" })).toEqual({ raise: false, pin: false, unpin: false, pause: true, resume: false, interrupt: false });
+    expect(rowActions({ ...running, canStop: false }, { myRole: "member" })).toMatchObject({ pause: false, interrupt: true });
+    expect(rowActions({ ...second, canStop: false, canWork: false }, { myRole: "member" })).toEqual({ raise: false, pin: false, unpin: false, pause: false, resume: false, interrupt: false });
   });
 });
 
@@ -152,18 +154,18 @@ describe("queue controls", () => {
     expect(await within(await row("Second in line")).findByRole("alert")).toBeInTheDocument();
   });
 
-  it("gives a plain member no controls, and a member who may start agents only the interrupt", async () => {
+  it("gives a member only what the server says: the creator may pause, a worker may interrupt, nobody else anything", async () => {
     const member: Me = { ...owner, id: "u2", login: "bob", role: "user" };
-    serve(() => queues(), project({ myRole: "member" }), member);
-    const { unmount } = await renderApp("/queues");
-    await row("Second in line");
-    expect(screen.queryByRole("group", { name: /^Actions for/ })).toBeNull();
-    unmount();
-    serve(() => queues(), project({ myRole: "member", canStartAgent: true }), member);
+    const q = queues({}, {
+      run: [{ ...running, canStop: false, canWork: true }],
+      wait: [{ ...first, canStop: true, canWork: false }, { ...second, canStop: false, canWork: false }],
+    });
+    serve(() => q, project({ myRole: "member" }), member);
     await renderApp("/queues");
-    const only = within(await bar("Add Apple Pay"));
-    expect(only.getAllByRole("button").map((b) => b.textContent)).toEqual(["Interrupt"]);
-    expect(screen.queryByRole("group", { name: "Actions for Second in line" })).toBeNull();
+    const buttons = async (title: string) => (await within(await row(title)).findAllByRole("button")).map((b) => b.textContent);
+    expect(await buttons("Add Apple Pay")).toEqual(["Interrupt"]);
+    expect(await buttons("First in line")).toEqual(["Pause"]); // a member never raises or pins
+    expect(within(await row("Second in line")).queryByRole("group")).toBeNull();
   });
 
   it("puts work that runs together side by side, and reads in Russian", async () => {

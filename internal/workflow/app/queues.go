@@ -153,6 +153,10 @@ type QueueItem struct {
 	Priority  trackerdomain.Priority // the card's; "" without a card (queued as normal)
 	Pinned    bool                   // a person pinned the task to the head of the start order (KIN-538)
 	Paused    bool                   // a person paused the task (KIN-533): it keeps its place and gets nothing
+	// CanStop and CanWork (KIN-544) are what the caller may do with the task, as TaskDetail says: pause and resume it
+	// (the managers, and its creator); interrupt it (whoever may work with it).
+	CanStop   bool
+	CanWork   bool
 	StepKey   string
 	StepTitle string
 	Phase     string // domain.QueuePhase*
@@ -275,9 +279,32 @@ func (q *Queues) Snapshot(ctx context.Context, p auth.Principal) (AgentQueues, e
 	if err != nil {
 		return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
 	}
+	creators := map[string]string{}
+	for _, x := range st.Planning {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	for _, x := range st.Executions {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	for _, x := range append(slices.Clone(st.Ready), st.Held...) {
+		creators[x.Task.ID] = x.Task.CreatedBy
+	}
+	refusal := map[string]WorkRefusal{} // per project: asked once, not per row
 	for _, list := range [][]QueueItem{r.running, r.queued} {
 		for i := range list {
-			list[i].Paused = pausedTasks[list[i].TaskID]
+			it := &list[i]
+			it.Paused = pausedTasks[it.TaskID]
+			role := visible[it.ProjectID]
+			creator := creators[it.TaskID]
+			it.CanStop = isManager(p, role) || (creator != "" && creator == p.UserID)
+			why, ok := refusal[it.ProjectID+"/"+creator]
+			if !ok {
+				if why, err = s.workRefusal(ctx, p, role, domain.Task{ProjectID: it.ProjectID, CreatedBy: creator}); err != nil {
+					return AgentQueues{}, fmt.Errorf("agent queues: %w", err)
+				}
+				refusal[it.ProjectID+"/"+creator] = why
+			}
+			it.CanWork = why == ""
 		}
 	}
 	r.estimate(samples)

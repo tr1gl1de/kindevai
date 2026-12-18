@@ -71,9 +71,9 @@ func (s *Service) discussionOn() error {
 	return nil
 }
 
-// discussable: a task with a plan that may still change (READY or AWAITING_APPROVAL).
+// discussable: a task with a plan that may still change (READY or AWAITING_APPROVAL, or RUNNING: KIN-534).
 func discussable(t domain.Task) error {
-	if t.PlanRevision == 0 || t.State != domain.TaskReady && t.State != domain.TaskAwaitingApproval {
+	if t.PlanRevision == 0 || t.State != domain.TaskReady && t.State != domain.TaskAwaitingApproval && t.State != domain.TaskRunning {
 		return fmt.Errorf("task %s: discuss the plan in %s: %w", t.ID, t.State, domain.ErrInvalidTransition)
 	}
 	return nil
@@ -830,6 +830,17 @@ func (s *Service) applyProposedPlan(ctx context.Context, t domain.Task, m domain
 		return domain.NoticePlanOutdated, planOutcome{text: fmt.Sprintf(
 			"the proposed plan was written for revision %d, but revision %d is current; it was not applied", m.PlanRevision, t.PlanRevision)}
 	}
+	if t.State == domain.TaskRunning { // KIN-534: no approval; the revision may not widen what the plan allows
+		rev, err := s.ReviseRunningPlan(ctx, t.ID, plan, PlannerAuthorPrefix+run.Agent)
+		var ve *domain.ValidationError
+		switch {
+		case errors.As(err, &ve):
+			return domain.NoticePlanRejected, planOutcome{text: "the proposed plan was not accepted: " + err.Error()}
+		case err != nil:
+			return "", planOutcome{err: err}
+		}
+		return s.revisionCreated(ctx, t, m, rev, true)
+	}
 	if t.CanAcceptPlan() != nil {
 		return domain.NoticePlanNotApplied, planOutcome{text: "the task's state no longer takes a new plan; it was not applied"}
 	}
@@ -843,13 +854,27 @@ func (s *Service) applyProposedPlan(ctx context.Context, t domain.Task, m domain
 	case err != nil:
 		return "", planOutcome{err: err}
 	}
+	return s.revisionCreated(ctx, t, m, rev, false)
+}
+
+// revisionCreated audits the revision a discussion answer made and words its notice; applied: it went into the
+// running execution without an approval (KIN-534).
+func (s *Service) revisionCreated(ctx context.Context, t domain.Task, m domain.DiscussionMessage, rev domain.PlanRevision,
+	applied bool) (string, planOutcome) {
+	d := map[string]string{"message": m.ID, "revision": strconv.Itoa(rev.Number()), "risk": string(rev.Risk()),
+		"planHash": rev.Hash(), "author": rev.CreatedBy()}
+	if applied {
+		d["applied"] = "running"
+	}
 	if err := s.record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindDiscussionRevisionCreated,
-		ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: map[string]string{"message": m.ID,
-			"revision": strconv.Itoa(rev.Number()), "risk": string(rev.Risk()), "planHash": rev.Hash(), "author": rev.CreatedBy()}}); err != nil {
+		ProjectID: t.ProjectID, Subject: "task:" + t.ID, Details: d}); err != nil {
 		return "", planOutcome{err: err}
 	}
-	return domain.NoticeRevisionCreated, planOutcome{revision: rev.Number(), text: fmt.Sprintf(
-		"revision %d was created from the answer (risk %s)", rev.Number(), rev.Risk())}
+	text := fmt.Sprintf("revision %d was created from the answer (risk %s)", rev.Number(), rev.Risk())
+	if applied {
+		text += "; it applies to the steps that have not started, without an approval"
+	}
+	return domain.NoticeRevisionCreated, planOutcome{revision: rev.Number(), text: text}
 }
 
 // maxAnswerRecipients bounds the participants one answer is announced to (the Alert Center's limit).

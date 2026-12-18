@@ -280,6 +280,8 @@ type Service struct {
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
+	// StartAllReady starts every READY task in a pass, without wave planning (KIN-536); only the demo seed's fixtures.
+	StartAllReady bool
 	// DemoPlanner answers "Plan with AI" (StartPlanning) with the mock planner's happy path, which the in-process demo
 	// runner plays to the merge; set only in demo mode (KIN-184), where no AI planner can run.
 	DemoPlanner bool

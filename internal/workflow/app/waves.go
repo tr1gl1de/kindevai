@@ -17,6 +17,9 @@ import (
 
 // startableNow returns the entries that may start in this pass, in the start order. Paused tasks are left out.
 func (s *Service) startableNow(ctx context.Context, ready []StartEntry, paused map[string]bool) ([]StartEntry, error) {
+	if s.StartAllReady {
+		return slices.DeleteFunc(slices.Clone(ready), func(r StartEntry) bool { return paused[r.ID] }), nil
+	}
 	type queued struct {
 		entry StartEntry
 		task  domain.Task

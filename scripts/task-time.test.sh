@@ -148,5 +148,32 @@ grep -q '/api/issues/KIN-7/comments .*posted 10m' "$writes" || check "report com
 new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; out=$(TASK_TIME_NOW=2000 tt status KIN-7)
 case "$out" in *"1970-01-01"*"10 min unposted"*) ;; *) check "status format: $out";; esac
 
+# KIN-550: the whole executor life across worktrees (phase 1 -> pause -> phase 2 -> flush) is recorded; paused time is
+# excluded, everything else counted, and a flush from another worktree sees the same segments
+new_repo; git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+git -C "$repo" worktree add -q "$tmp/wt$n" -b feature/KIN-7-x
+ttw() { (cd "$tmp/wt$n" && "$script" "$@" 2>&1); }
+TASK_TIME_NOW=0 ttw start KIN-7 research >/dev/null
+TASK_TIME_NOW=300 ttw start KIN-7 dev >/dev/null
+TASK_TIME_NOW=1500 tt start KIN-7 test >/dev/null
+TASK_TIME_NOW=2100 ttw start KIN-7 docs >/dev/null
+TASK_TIME_NOW=2400 ttw pause KIN-7 >/dev/null     # READY, waiting for the review: 2400-6000 not counted
+TASK_TIME_NOW=6000 tt resume KIN-7 >/dev/null     # phase 2 resumes from another cwd
+TASK_TIME_NOW=6600 tt start KIN-7 dev >/dev/null  # review fixes
+TASK_TIME_NOW=7200 tt start KIN-7 docs >/dev/null
+: >"$writes"; out=$(TASK_TIME_NOW=7500 ttw flush KIN-7 "x"); rc=$?
+[ $rc = 0 ] || check "cross-worktree flush exit $rc: $out"
+case "$out" in *"total 65 min"*) ;; *) check "active time lost: want total 65 min: $out";; esac
+
+# KIN-550: a task whose stages were never started (no dev segment) is called out by flush, not silently under-recorded
+new_repo; printf 'docs\t1000\t1600\t0\n' >"$seg"
+out=$(tt flush KIN-7 a)
+case "$out" in *"WARNING"*"no research/dev"*) ;; *) check "missing stages not flagged: $out";; esac
+
+# KIN-550: flush while paused says the paused time since the pause is not counted
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=600 tt pause KIN-7 >/dev/null
+out=$(TASK_TIME_NOW=5000 tt flush KIN-7 a)
+case "$out" in *"WARNING"*"paused"*) ;; *) check "flush while paused not flagged: $out";; esac
+
 [ "$fail" = 0 ] && echo "task-time.test.sh: ok"
 exit "$fail"

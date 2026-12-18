@@ -10,7 +10,7 @@
 # Env: TASK_TIME_RETRIES (default 3), TASK_TIME_RETRY_SLEEP seconds (default 2), TASK_TIME_REPORT=1 posts the flush
 # result as an issue comment through scripts/yt-comment.py (best effort).
 set -euo pipefail
-YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1)}
+YT=${YT_PY:-$(ls -d ~/.claude/plugins/cache/youtrack-plugin/youtrack/*/skills/youtrack/scripts/yt.py 2>/dev/null | tail -1 || true)}
 store="$(git rev-parse --path-format=absolute --git-common-dir)/kindevai-time"
 mkdir -p "$store"
 
@@ -106,6 +106,10 @@ case "$cmd" in
           for(k in un){u=int((un[k]+59)/60); printf "unposted %-9s %d min\n",k,u; ua+=u} printf "unposted all       %d min\n",ua}' "$f"
     [ ! -s "$pf" ] || echo "paused: $(cat "$pf") (task-time.sh resume $id)" ;;
   flush)
+    warn=""
+    # KIN-550: executors that skip a `start` or end a phase paused under-record silently; say so in the summary
+    [ ! -s "$pf" ] || warn="$warn paused since the last segment closed, time after the pause is not counted (resume it if work continued);"
+    awk '$1=="research"||$1=="dev"{f=1} END{exit !f}' "$f" || warn="$warn no research/dev segment recorded, stage starts were probably skipped;"
     close_open; rm -f "$pf"
     secs() { awk '$4==1{s+=$3-$2} END{print s+0}' "$f"; }; mins() { echo $((($1 + 59) / 60)); }
     before=$(secs)
@@ -137,6 +141,7 @@ case "$cmd" in
     # summary, so a small last post is not read as the whole time: posted now / previously posted / total
     after=$(secs); tot=$(awk '$3!="-"{s+=$3-$2} END{print s+0}' "$f")
     echo "$id: flush summary: posted now $(mins $((after - before))) min, previously posted $(mins "$before") min, total $(mins "$tot") min$([ "$rc" = 0 ] || echo " (UNPOSTED $(mins $((tot - after))) min, flush failed)")"
+    [ -z "$warn" ] || echo "$id: WARNING:$warn" >&2
     exit "$rc" ;;
   *) echo "unknown command $cmd" >&2; exit 1 ;;
 esac

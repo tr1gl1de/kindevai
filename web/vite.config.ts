@@ -32,8 +32,9 @@ export default defineConfig({
     // KIN-359: 490.1 kB (+113 B, measured 490113 B): the one waiting count (useWaiting) with the Owner's failed connections, and "Show all N".
     // KIN-396: 490.14 kB (+13 B, measured 490126 B): the hybrid shell is the default, so its flag keeps the "classic" choice and the switch link.
     // KIN-542: +130 B (measured 490258 B) for the project chat's lazy chunks in the shell: preload maps, the right-panel hook and the chat-in-panel context.
-    // KIN-428: +391 B (measured 490649 B) for the task chat screen's route, its lazy chunk's preload map and the Back button's chat case.
-    bundleBudget({ limit: 490_660, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-551: +26 B (measured 490296 B): the task header's pause/resume/interrupt wiring; the interrupt dialog is a lazy chunk.
+    // KIN-428: +391 B for the task chat screen's route, its lazy chunk's preload map and the Back button's chat case.
+    bundleBudget({ limit: 490_700, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

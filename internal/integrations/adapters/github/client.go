@@ -376,7 +376,7 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 	case code == http.StatusNotFound:
 		return code, -1, &failure{"not_found", status}
 	case code == http.StatusUnprocessableEntity:
-		return code, -1, &failure{"unprocessable", status}
+		return code, -1, &messagedFailure{&failure{"unprocessable", status}, domain.BoundMergeMessage(msg.Message)}
 	case code >= 300 && code < 400:
 		to := c.redirect(req, resp.Header.Get("Location"))
 		if to == branchRenamed && slices.Contains(want, http.StatusNotFound) {
@@ -392,9 +392,17 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 			wait = min(time.Duration(s)*time.Second, maxRateWait)
 		}
 		return code, wait, &failure{"unavailable", status}
+	case code == http.StatusMethodNotAllowed: // a refused merge: its text says why (KIN-364)
+		return code, -1, &messagedFailure{&failure{"unexpected_status", status}, domain.BoundMergeMessage(msg.Message)}
 	default:
 		return code, -1, &failure{"unexpected_status", status}
 	}
+}
+
+// messagedFailure is a failure that keeps GitHub's bounded message for a caller that classifies it.
+type messagedFailure struct {
+	*failure
+	message string
 }
 
 // missingPermission tells GitHub's answers for a permission the App (or the token) lacks.
@@ -748,3 +756,6 @@ func (c *Client) branchProtection(ctx context.Context, tok domain.Secret, owner,
 	}
 	return bp, true, nil
 }
+
+// Unwrap exposes the failure itself, so callers that read its code (errors.As) keep working.
+func (m *messagedFailure) Unwrap() error { return m.failure }

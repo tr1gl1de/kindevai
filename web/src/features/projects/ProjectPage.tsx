@@ -1,12 +1,12 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me, Project } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { Dialog } from "../../ui/Dialog";
 import { Icon, type IconNode } from "../../ui/Icon";
-import { agentIcon, autonomyIcon, boardIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
+import { agentIcon, autonomyIcon, boardIcon, chatIcon, overviewIcon, repositoriesIcon, riskPolicyIcon, trackerIcon, usersIcon } from "../../ui/icons";
 import { Tabs } from "../../ui/Tabs";
 import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
@@ -28,9 +28,13 @@ import { Members } from "./Members";
 import { NotFoundPage } from "./NotFoundPage";
 import { Overview } from "./Overview";
 import { RoleLabel } from "./RoleLabel";
+import { canChat, useChatInPanel } from "../projectChat/panel";
 import "./projects.css";
 
 const AutonomyPanel = lazy(() => import("../autonomy/AutonomyPanel").then((m) => ({ default: m.AutonomyPanel }))); // KIN-291
+
+// KIN-542: `/projects/:id/chat` is the orchestrator chat, a page of its own inside this route (no extra route in the app's startup chunk).
+const ProjectChatPage = lazy(() => import("../projectChat/ProjectChatPage").then((m) => ({ default: m.ProjectChatPage })));
 
 const ReadAccessPanel = lazy(() => import("../integrations/ReadAccessPanel").then((m) => ({ default: m.ReadAccessPanel }))); // KIN-329
 
@@ -50,7 +54,7 @@ const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
-  const { id = "" } = useParams();
+  const { id = "", tab } = useParams();
   const project = useProject(id);
 
   const back = { to: "/projects", label: t("projects.back"), className: "tap-link" };
@@ -58,6 +62,15 @@ export function ProjectPage({ me }: { me: Me }) {
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
   if (project.isError) {
     return <PageError title={t("projects.detailTitle")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
+  }
+  if (tab === "chat") {
+    // Not a manager: no request, the project's overview instead (the server would answer 404).
+    if (!canChat(project.data)) return <Navigate to={`/projects/${encodeURIComponent(project.data.id)}`} replace />;
+    return (
+      <Suspense fallback={<PageSkeleton back={back} title={t("projectChat.title")} />}>
+        <ProjectChatPage me={me} project={project.data} />
+      </Suspense>
+    );
   }
   return (
     // Keyed by project: following a link to another project starts with fresh forms, not this one's drafts.
@@ -73,6 +86,7 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
   const navigate = useNavigate();
   const confirmLeave = useConfirmLeave();
   const owner = me.role === "owner";
+  const inPanel = useChatInPanel(); // the workbench has the chat in its right panel
   const manages = owner || p.myRole === "project_admin";
   const available = TABS.filter((x) => manages || !MANAGERS_ONLY.includes(x));
   const current: Tab = available.find((x) => x === tab) ?? "overview";
@@ -142,10 +156,19 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
         title={p.name}
         status={<RoleLabel role={p.myRole} />}
         secondary={
-          <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
-            <Icon of={boardIcon} />
-            {t("board.open")}
-          </Link>
+          <>
+            <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/board`}>
+              <Icon of={boardIcon} />
+              {t("board.open")}
+            </Link>
+            {/* KIN-542: the orchestrator chat, for those who manage the project (the server answers 404 to others). */}
+            {manages && !inPanel && (
+              <Link className={buttonClass("secondary", "md", "project-board-link")} to={`${base}/chat`}>
+                <Icon of={chatIcon} />
+                {t("projectChat.open")}
+              </Link>
+            )}
+          </>
         }
         menu={{ label: t("projectPage.more", { project: p.name }), items: [{ id: "mute", label: t("projectPage.notifications"), onSelect: () => setMuting(true) }] }}
       />

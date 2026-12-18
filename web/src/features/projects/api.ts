@@ -5,8 +5,9 @@ import { keys } from "./queries";
 
 export { keys, useProjects } from "./queries";
 
-export function useProject(id: string) {
+export function useProject(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: keys.one(id),
     queryFn: ({ signal }) => api<Project>("GET", `/api/projects/${encodeURIComponent(id)}`, undefined, signal),
   });

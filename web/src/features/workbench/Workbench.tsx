@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useMatch } from "react-router";
+import { Link, Navigate, useLocation, useMatch } from "react-router";
 import type { Me } from "../../api/types";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { navPageOf, navPath, navSections } from "../../app/navigation";
@@ -22,6 +22,8 @@ import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
+import { useProject } from "../projects/api";
+import { ChatInPanelContext, canChat } from "../projectChat/panel";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
 import { Splitter } from "./Splitter";
@@ -33,6 +35,9 @@ import "./workbench.css";
 
 // The panel's card loads when the panel first opens, as in the classic shell.
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
+
+// KIN-542: the project's chat, in the right panel while a project is open (managers only).
+const ProjectChat = page(() => import("../projectChat/ProjectChat"), "ProjectChat");
 
 const isView = (v: unknown): v is "list" | "projects" => v === "list" || v === "projects";
 
@@ -52,6 +57,8 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const { pathname } = useLocation();
   const current = navPageOf(pathname);
   const taskId = useMatch("/tasks/:id/*")?.params.id ?? null;
+  const projectId = useMatch("/projects/:id/*")?.params.id ?? null;
+  const chatAddress = useMatch("/projects/:id/chat");
   const roomy = useMediaQuery("(min-width: 1280px)");
   // Opened wide and then made narrow (KIN-399: the frame is never swapped while the app runs): one column, no side panels,
   // the sections as a bar at the bottom; a page's panel content stands in the page, as on a phone.
@@ -63,12 +70,19 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   // is remembered apart, as the classic frame did (KIN-271).
   const [rightOnTask, setRightOnTask] = useKept("rightOpen", me.id, true, isBoolean);
   const [rightOnOther, setRightOnOther] = useKept("rightOpenElsewhere", me.id, false, isBoolean);
-  const rightOn = taskId !== null ? rightOnTask : rightOnOther;
-  const setRightOn = taskId !== null ? setRightOnTask : setRightOnOther;
+  const [rightOnProject, setRightOnProject] = useKept("rightOpenOnProject", me.id, true, isBoolean);
+  const rightOn = taskId !== null ? rightOnTask : projectId !== null ? rightOnProject : rightOnOther;
+  const setRightOn = taskId !== null ? setRightOnTask : projectId !== null ? setRightOnProject : setRightOnOther;
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
+  const project = useProject(projectId ?? "", projectId !== null && taskId === null);
+  const projectChat = taskId === null && projectId !== null && !!project.data && canChat(project.data);
   const showRight = rightOn && !narrow;
+  const wantChat = !!chatAddress && !narrow;
+  useEffect(() => {
+    if (wantChat) setRightOnProject(true); // arriving by the chat's address opens the panel
+  }, [wantChat, setRightOnProject]);
   const frame = useRef<HTMLDivElement>(null);
   const main = useRef<HTMLElement>(null);
   useMainHeight(frame, main);
@@ -165,7 +179,12 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
-            <PlaceContext.Provider value={placeIcon(pathname)}>{children}</PlaceContext.Provider>
+            <ChatInPanelContext.Provider value={projectChat && showRight}>
+              <PlaceContext.Provider value={placeIcon(pathname)}>
+                {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
+                {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
+              </PlaceContext.Provider>
+            </ChatInPanelContext.Provider>
           </ContextPanelSlotContext.Provider>
         </main>
       </div>
@@ -177,7 +196,14 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
             {/* On a task the panel is the conversation; the machine is in the task's details. */}
             {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} />}
             <div ref={setSlot} className="context-slot" />
-            {!taskId && (
+            {projectChat && projectId && (
+              <ChunkErrorBoundary>
+                <Suspense fallback={<Skeleton variant="card" />}>
+                  <ProjectChat key={projectId} projectId={projectId} userId={me.id} />
+                </Suspense>
+              </ChunkErrorBoundary>
+            )}
+            {!taskId && !projectChat && !(projectId !== null && project.isPending) && (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
                   <RunnerStatusCard taskId={null} isOwner={owner} />

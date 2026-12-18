@@ -53,6 +53,7 @@ type TaskView struct {
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
+	Paused        bool      `json:"paused,omitempty"`     // a person paused it (KIN-533); only the detail read fills it
 	Repository    string    `json:"repository,omitempty"` // the one chosen for the task, where planning starts (KIN-325)
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
@@ -675,7 +676,8 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/tasks/{id}/plan", h.plan)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", h.cancel)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", h.retry)
-	mux.HandleFunc("POST /api/tasks/{id}/resume", h.resumeCI)
+	mux.HandleFunc("POST /api/tasks/{id}/pause", h.pause) // KIN-533
+	mux.HandleFunc("POST /api/tasks/{id}/resume", h.resume)
 	mux.HandleFunc("POST /api/tasks/{id}/retry-merge", h.retryMerge)
 	mux.HandleFunc("POST /api/tasks/{id}/merge-without-ci", h.mergeWithoutCI)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
@@ -742,7 +744,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 func taskView(t domain.Task) TaskView {
 	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
 		Issue: issueRef(t.Issue()), State: string(t.State),
-		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Repository: t.Repository, CreatedAt: t.CreatedAt,
+		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Paused: t.Paused, Repository: t.Repository, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
 }
 
@@ -941,9 +943,14 @@ func (h *Handler) retry(w http.ResponseWriter, r *http.Request) {
 	h.detail(w, r, p, r.PathValue("id"), http.StatusOK)
 }
 
-// resumeCI resumes a task BLOCKED on CI (KIN-105).
-func (h *Handler) resumeCI(w http.ResponseWriter, r *http.Request) {
-	h.taskAction(w, r, h.Service.ResumeCIAs)
+// pause pauses a READY or RUNNING task (KIN-533); pausing a paused task answers the same.
+func (h *Handler) pause(w http.ResponseWriter, r *http.Request) {
+	h.taskAction(w, r, h.Service.PauseTaskAs)
+}
+
+// resume lifts a task's pause (KIN-533), or resumes a task BLOCKED on CI (KIN-105).
+func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
+	h.taskAction(w, r, h.Service.ResumeTaskAs)
 }
 
 // retryMerge retries the refused merge of a task BLOCKED on CI (KIN-105).

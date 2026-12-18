@@ -5145,6 +5145,8 @@ export const en = {
       task_chat_answered: "Task chat question answered",
       task_chat_failed: "Task chat question not answered",
       task_cancelled: "Task cancelled",
+      task_paused: "Task paused",
+      task_resumed: "Task resumed",
       auth_login_succeeded: "Signed in",
       auth_login_failed: "Sign-in failed",
       auth_logout: "Signed out",

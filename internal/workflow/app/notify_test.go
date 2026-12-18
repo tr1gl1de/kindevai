@@ -251,21 +251,43 @@ func TestCompletedTaskEventCarriesTheSummary(t *testing.T) {
 	}
 }
 
-// fakeChat records the finish summaries posted to the project chat (KIN-541).
+// fakeChat records the finish summaries posted to the project chat (KIN-541), idempotent on task/kind/seq like the
+// contract demands; fail makes every post fail.
 type fakeChat struct {
 	mu    sync.Mutex
-	posts []TaskEvent
+	posts []FinishNote
+	seen  map[string]bool
+	fail  error
 }
 
-func (f *fakeChat) PostFinish(_ context.Context, _ domain.Task, e TaskEvent) error {
+func (f *fakeChat) PostFinish(_ context.Context, t domain.Task, n FinishNote) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.posts = append(f.posts, e)
+	if f.fail != nil {
+		return f.fail
+	}
+	key := "task/" + t.ID + "/" + string(n.Kind) + "/" + n.Seq
+	if f.seen == nil {
+		f.seen = map[string]bool{}
+	}
+	if f.seen[key] {
+		return nil
+	}
+	f.seen[key] = true
+	f.posts = append(f.posts, n)
 	return nil
 }
 
+func (f *fakeChat) kinds() []TaskEventKind {
+	var out []TaskEventKind
+	for _, p := range f.posts {
+		out = append(out, p.Kind)
+	}
+	return out
+}
+
 // KIN-541: the project chat gets one summary per finishing event (review, merged), with the pull request's number,
-// next to the Telegram notification; a task that only changes state otherwise is not posted.
+// next to the Telegram notification.
 func TestFinishSummaryIsPostedToTheProjectChat(t *testing.T) {
 	t.Parallel()
 	e := newCIEnv()
@@ -277,17 +299,55 @@ func TestFinishSummaryIsPostedToTheProjectChat(t *testing.T) {
 	if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted {
 		t.Fatalf("task = %s", tk.State)
 	}
-	var kinds []TaskEventKind
+	if !slices.Equal(chat.kinds(), []TaskEventKind{EventPROpened, EventMerged}) {
+		t.Fatalf("chat posts = %v, want review then merged", chat.kinds())
+	}
+	m := n.of(EventMerged)
+	if len(m) != 1 || m[0].PullRequest != a.PRNumber || a.PRNumber == 0 || chat.posts[1].PullRequest != a.PRNumber ||
+		chat.posts[1].Seq != m[0].Seq {
+		t.Fatalf("merged event = %+v, chat %+v, want pull request %d", m, chat.posts, a.PRNumber)
+	}
+	// A replayed announcement (same keys) posts nothing more.
+	tk, _ := e.state(t, task.ID)
 	for _, p := range chat.posts {
-		kinds = append(kinds, p.Kind)
+		_ = chat.PostFinish(context.Background(), tk, p)
 	}
-	if !slices.Equal(kinds, []TaskEventKind{EventPROpened, EventMerged}) {
-		t.Fatalf("chat posts = %v, want review then merged", kinds)
+	if len(chat.posts) != 2 {
+		t.Fatalf("replay posted again: %v", chat.kinds())
 	}
-	if m := n.of(EventMerged); len(m) != 1 || m[0].PullRequest != a.PRNumber || a.PRNumber == 0 {
-		t.Fatalf("merged event = %+v, want pull request %d", m, a.PRNumber)
+}
+
+// Review of KIN-541: which events post, with or without a Telegram notifier, and a failing chat never blocks.
+func TestFinishPostsOnlyFinishingEvents(t *testing.T) {
+	t.Parallel()
+	task := domain.Task{ID: "t1"}
+	cases := []struct {
+		kind TaskEventKind
+		post bool
+	}{
+		{EventFailed, true}, {EventCompleted, true}, {EventMerged, true}, {EventPROpened, true},
+		{EventBlocked, false}, {EventAwaitingApproval, false}, {EventDecision, false}, {EventPlanAnswer, false},
 	}
-	if chat.posts[1].Seq != n.of(EventMerged)[0].Seq {
-		t.Fatalf("the chat and Telegram events differ: %+v vs %+v", chat.posts[1], n.of(EventMerged)[0])
+	for _, c := range cases {
+		chat := &fakeChat{}
+		s := &Service{Chat: chat} // no Notifier
+		if err := s.notify(context.Background(), task, TaskEvent{Kind: c.kind, Seq: "1", Summary: "done"}); err != nil {
+			t.Fatalf("%s: %v", c.kind, err)
+		}
+		if got := len(chat.posts) == 1; got != c.post {
+			t.Errorf("%s: posted = %v, want %v", c.kind, got, c.post)
+		}
+	}
+}
+
+func TestAFailingChatNeverBlocksTheNotice(t *testing.T) {
+	t.Parallel()
+	n, chat := &fakeNotifier{}, &fakeChat{fail: errors.New("chat store down")}
+	s := &Service{Chat: chat, Notifier: n}
+	if err := s.notify(context.Background(), domain.Task{ID: "t1"}, TaskEvent{Kind: EventMerged, Seq: "1"}); err != nil {
+		t.Fatalf("a chat error leaked: %v", err)
+	}
+	if len(n.of(EventMerged)) != 1 {
+		t.Fatalf("the Telegram notice was lost: %v", n.kinds())
 	}
 }

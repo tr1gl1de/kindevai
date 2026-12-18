@@ -67,23 +67,44 @@ type DecisionNotice struct {
 
 func versionSeq(t domain.Task) string { return "v" + strconv.FormatInt(t.Version, 10) }
 
-// notify tells the notifier, if any.
+// notify tells the notifier, if any, then the project chat (finish events only).
 func (s *Service) notify(ctx context.Context, t domain.Task, e TaskEvent) error {
-	if s.Chat != nil && e.Kind.finishes() {
-		if err := s.Chat.PostFinish(ctx, t, e); err != nil {
+	if s.Notifier != nil {
+		if err := s.Notifier.TaskEvent(ctx, t, e); err != nil {
 			return err
 		}
 	}
-	if s.Notifier == nil {
-		return nil
-	}
-	return s.Notifier.TaskEvent(ctx, t, e)
+	s.postFinish(ctx, t, e)
+	return nil
 }
 
-// ChatPoster posts a task's finish summary into the project chat (KIN-541), inside the use case's transaction and
-// once per event (the key Seq makes: task/<id>/<kind>/<seq>). Its text is the event's numbers, codes and summary only.
+// FinishNote is what the project chat is told about a finished task (KIN-541): codes, a number and the agent's
+// untrusted summary; never participants, decisions or other event fields.
+type FinishNote struct {
+	Kind        TaskEventKind
+	Seq         string
+	PullRequest int
+	Summary     string   // untrusted agent text (completed, merged): render it as plain text, truncated to domain.MaxSummary
+	Auto        []string // merged: codes of what the platform did without asking
+}
+
+// ChatPoster posts a task's finish summary into the project chat (KIN-541). Contract: the adapter writes with the
+// transaction in ctx and is idempotent on the key task/<id>/<kind>/<seq> (a replayed use case posts once); it renders
+// the summary as plain text truncated to domain.MaxSummary. The post is best effort: an error is logged and never
+// stops the task's transition or its Telegram notice.
 type ChatPoster interface {
-	PostFinish(ctx context.Context, t domain.Task, e TaskEvent) error
+	PostFinish(ctx context.Context, t domain.Task, n FinishNote) error
+}
+
+// postFinish posts the finish events to the chat; a failure is logged, not returned.
+func (s *Service) postFinish(ctx context.Context, t domain.Task, e TaskEvent) {
+	if s.Chat == nil || !e.Kind.finishes() {
+		return
+	}
+	n := FinishNote{Kind: e.Kind, Seq: e.Seq, PullRequest: e.PullRequest, Summary: e.Summary, Auto: e.Auto}
+	if err := s.Chat.PostFinish(ctx, t, n); err != nil && s.Logger != nil {
+		s.Logger.Warn("project chat finish summary", "task", t.ID, "kind", string(e.Kind), "err", err)
+	}
 }
 
 // finishes are the events that end a task's work or hand it to a person: done (completed, merged), failed, and the

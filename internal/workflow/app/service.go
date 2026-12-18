@@ -233,7 +233,7 @@ type Service struct {
 	Events   Events       // optional
 	Starts   StartGate    // agent autonomy (KIN-291); nil: L2/L3 plans wait for the Owner, READY tasks start
 	Notifier TaskNotifier // optional: task lifecycle notifications (KIN-62, KIN-144)
-	Chat     ChatPoster   // optional: the project chat's finish summaries (KIN-541)
+	Chat     ChatPoster   // optional: the project chat's finish summaries (KIN-541); assign only a non-nil adapter (a typed nil panics)
 	// Viewers remembers who has a task's plan discussion open (KIN-144): an AI answer is announced only to the
 	// participants who are not on the page. nil: everyone is away.
 	Viewers    *Viewers

@@ -119,9 +119,10 @@ async function serveGalleryFile(page: Page, route: Route, root: string) {
   await route.fulfill({ path: join(root, file), contentType: TYPES[extname(file)], headers: { "content-security-policy": csp } });
 }
 
-export async function settle(page: Page) {
+/** `except`: a region whose aria-busy is the thing under test (a running agent's streaming message), not a loading state. */
+export async function settle(page: Page, except?: string) {
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  await expect(page.locator('[aria-busy="true"]:not(.gallery *)')).toHaveCount(0);
+  await expect(page.locator('[aria-busy="true"]:not(.gallery *)' + (except ? `:not(${except}, ${except} *)` : ""))).toHaveCount(0);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }

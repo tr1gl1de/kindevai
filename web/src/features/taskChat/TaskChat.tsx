@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
@@ -9,7 +10,8 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { formatDuration } from "../../ui/format";
 import { numberFormat } from "../../ui/intl";
 import { MessageActions } from "../../ui/MessageActions";
-import { MessageList, type ChatMessage } from "../../ui/MessageList";
+import { ChatWelcome, MessageList, type ChatMessage, type ChatSuggestion } from "../../ui/MessageList";
+import { codeFileIcon, helpIcon, tasksIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
@@ -145,7 +147,14 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
 
   return (
     <>
-      {chat.messages.length === 0 && <p className="muted task-chat-intro">{t("taskChat.intro")}</p>}
+      {chat.messages.length === 0 && (
+        <ChatWelcome title={chat.canAsk ? t("taskChat.welcome") : undefined} text={t("taskChat.intro")}
+          suggestionsLabel={t("taskChat.suggestions")} suggestions={suggestions(t)}
+          onPick={chat.canAsk ? (text) => {
+            setDraft(text);
+            box.current?.focus();
+          } : undefined} />
+      )}
       <MessageList label={t("taskChat.history")} messages={shown} />
       {chat.review && <Review taskId={taskId} card={chat.review} />}
       <Waiting chat={chat} />
@@ -165,6 +174,15 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       )}
     </>
   );
+}
+
+/** Questions to start an empty chat with: what the intro says the agent answers (why, how, what is left). */
+function suggestions(t: TFunction): ChatSuggestion[] {
+  return [
+    { id: "why", icon: helpIcon, title: t("taskChat.suggest.why.title"), text: t("taskChat.suggest.why.text") },
+    { id: "how", icon: codeFileIcon, title: t("taskChat.suggest.how.title"), text: t("taskChat.suggest.how.text") },
+    { id: "left", icon: tasksIcon, title: t("taskChat.suggest.left.title"), text: t("taskChat.suggest.left.text") },
+  ];
 }
 
 /** KIN-516: the pull request into dev waits for the Owner: decide here, ask the agent in the composer below. */

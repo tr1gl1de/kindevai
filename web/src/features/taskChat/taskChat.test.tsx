@@ -85,6 +85,40 @@ describe("task chat (KIN-421)", () => {
     expect(await screen.findByText("Stopped.")).toBeInTheDocument();
   });
 
+  it("an empty chat greets and offers questions; a card fills the composer, the round Send sends it", async () => {
+    const asked: { text: string }[] = [];
+    server.use(
+      http.get(base, () => json(chat())),
+      http.post(`${base}/messages`, async ({ request }) => {
+        asked.push((await request.json()) as { text: string });
+        const q = question(turn("QUEUED"));
+        return json({ message: q, wait: null }, 202);
+      }),
+    );
+    const { container } = await show();
+    const user = userEvent.setup();
+    expect(await screen.findByText("What would you like to know about this task?")).toBeInTheDocument();
+    const cards = screen.getByRole("list", { name: "Questions to start with" });
+    expect(within(cards).getAllByRole("button")).toHaveLength(3);
+    await expectAccessible(container);
+    await user.click(within(cards).getByRole("button", { name: /What is left/ }));
+    const box = screen.getByRole("textbox", { name: "Your question to the agent" });
+    expect(box).toHaveValue("What is left to do on this task?");
+    expect(box).toHaveFocus();
+    expect(asked).toHaveLength(0); // a card never sends by itself
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]!.text).toBe("What is left to do on this task?");
+  });
+
+  it("greets in Russian; a reader who cannot ask gets no cards", async () => {
+    server.use(http.get(base, () => json(chat({ canAsk: false }))));
+    await show("ru");
+    expect(await screen.findByText(/Спросите агента об этой задаче/)).toBeInTheDocument();
+    expect(screen.queryByText("Что вы хотите узнать об этой задаче?")).toBeNull();
+    expect(screen.queryByRole("list", { name: "С чего начать" })).toBeNull();
+  });
+
   it("streams the answer with the thinking folded, then shows the stored one with time, cost and a fresh session", async () => {
     const running = question(turn("RUNNING"));
     let state = chat({ messages: [running], active: running.turn! });

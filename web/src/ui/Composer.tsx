@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, buttonClass } from "./Button";
+import { buttonClass, IconButton } from "./Button";
 import { Icon } from "./Icon";
-import { attachmentIcon, stopIcon, submitIcon } from "./icons";
+import { attachmentIcon, moveUpIcon, stopIcon } from "./icons";
 import { Input, TextArea } from "./Input";
 
 /** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
@@ -44,8 +44,11 @@ export interface ComposerAttachments {
  * The label is read by a screen reader only: the composer stands alone under the conversation it continues, as in every
  * chat; so every composer gives a `placeholder` that says what to write (KIN-463: a visible cue that the label alone,
  * hidden, does not give). The `counter` is a separate element from the `hint`, with a gap, in tabular figures.
+ * The look (owner, 18.12.2026): one rounded card — the text on top, a row of pill actions under it (Attach, then the
+ * screen's own `actions`, a named group), and Send, a square key with the composer's concentric corner, at the row's end. Send and Stop are icon buttons named by
+ * their words (the accessible name and a pointer user's tooltip), as in every chat.
  */
-export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, over: overLimit, attachments, sendEmpty, quiet, sending, ref }: {
+export function Composer({ label, value, onChange, onSend, onStop, streaming, placeholder, hint, counter, over: overLimit, attachments, actions, sendEmpty, quiet, sending, ref }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -60,6 +63,8 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   counter?: string;
   over?: boolean;
   attachments?: ComposerAttachments;
+  /** The screen's own pill actions beside Attach (small buttons with the class `composer-pill`). */
+  actions?: ReactNode;
   /** An empty text is sent too (`onSend("")`): the screen sends files without words or says what is missing. */
   sendEmpty?: boolean;
   /** Send is a plain button: the page's one main button is its next step or decision (KIN-277), not the chat. */
@@ -189,22 +194,29 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         onPaste={onPaste}
       />
       <div className="row composer-bar">
-        {attachments && (
-          <>
-            <Input id={`${id}-files`} type="file" multiple className="visually-hidden composer-files"
-              aria-describedby={attachments.hint ? `${id}-files-hint` : undefined}
-              onChange={(e) => {
-                const files = e.target.files ? [...e.target.files] : [];
-                e.target.value = ""; // the same file can be chosen again
-                if (files.length) attachments.onFiles(files);
-              }} />
-            <label htmlFor={`${id}-files`} className={buttonClass("ghost", "sm", "composer-attach")}>
-              <span className="button-icon" aria-hidden="true"><Icon of={attachmentIcon} /></span>
-              {t("chat.attach")}
-            </label>
-            {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
-          </>
+        {(attachments || actions) && (
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- buttons beside the text, not form fields: a named group (APG)
+          <div role="group" aria-label={t("chat.composerActions")} className="actions composer-actions">
+            {attachments && (
+              <>
+                <Input id={`${id}-files`} type="file" multiple className="visually-hidden composer-files"
+                  aria-describedby={attachments.hint ? `${id}-files-hint` : undefined}
+                  onChange={(e) => {
+                    const files = e.target.files ? [...e.target.files] : [];
+                    e.target.value = ""; // the same file can be chosen again
+                    if (files.length) attachments.onFiles(files);
+                  }} />
+                <label htmlFor={`${id}-files`} className={buttonClass("secondary", "sm", "composer-pill composer-attach")}>
+                  <span className="button-icon" aria-hidden="true"><Icon of={attachmentIcon} /></span>
+                  {t("chat.attach")}
+                </label>
+                {attachments.hint && <span id={`${id}-files-hint`} className="visually-hidden">{attachments.hint}</span>}
+              </>
+            )}
+            {actions}
+          </div>
         )}
+        {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}
         {counter && (
           <>
             <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>
@@ -215,12 +227,11 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             <output className="visually-hidden">{overLimit ? t("chat.overLimit") : ""}</output>
           </>
         )}
-        {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}
         {streaming && onStop ? (
-          <Button className="composer-send" icon={<Icon of={stopIcon} />} onClick={onStop}>{t("chat.stop")}</Button>
+          <IconButton variant="secondary" className="composer-send" label={t("chat.stop")} icon={<Icon of={stopIcon} />} onClick={onStop} />
         ) : !streaming && (
-          <Button type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send" icon={<Icon of={submitIcon} />}
-            loading={sending} loadingText={t("chat.sending")}>{t("chat.send")}</Button>
+          <IconButton type="submit" variant={quiet ? "secondary" : "primary"} className="composer-send" icon={<Icon of={moveUpIcon} />}
+            label={sending ? t("chat.sending") : t("chat.send")} loading={sending} />
         )}
       </div>
     </form>

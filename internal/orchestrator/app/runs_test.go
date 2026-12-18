@@ -343,7 +343,7 @@ func TestEveryShownKeyNamesTheTask(t *testing.T) {
 	for _, c := range []struct {
 		say  string
 		runs bool
-	}{{"cancel t1", true}, {"cancel KIN-9", true}, {"cancel LOC-5", true}, {"cancel LOC-50", false}, {"cancel 5", false}, {"cancel OTH-5", false}} {
+	}{{"cancel t1", true}, {"cancel KIN-9", true}, {"cancel LOC-5", true}, {"cancel LOC-50", false}, {"cancel 5", false}, {"cancel OTH-5", false}, {"cancel loc-5", false}} {
 		f := newRuns(t)
 		f.say(t, c.say)
 		f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`]}`)

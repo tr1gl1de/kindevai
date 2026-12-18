@@ -157,6 +157,7 @@ type DecisionRequest struct {
 	PlanRevision int    `json:"planRevision"`
 	PlanHash     string `json:"planHash"`
 	Comment      string `json:"comment"`
+	Reviewed     string `json:"reviewed,omitempty"` // KIN-516: the changes fingerprint the Owner saw
 }
 
 // RuleView is one category rule of a risk policy.
@@ -386,7 +387,7 @@ func (h *Handler) decide(approve bool) http.HandlerFunc {
 		if !httpx.DecodeJSON(w, r, &req) {
 			return
 		}
-		in := app.DecideInput{Approve: approve, Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment}
+		in := app.DecideInput{Approve: approve, Revision: req.PlanRevision, PlanHash: req.PlanHash, Comment: req.Comment, Reviewed: req.Reviewed}
 		decide := func(w http.ResponseWriter, r *http.Request) {
 			a, err := h.Service.Decide(r.Context(), p, r.PathValue("id"), in)
 			if err != nil {

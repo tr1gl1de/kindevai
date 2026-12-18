@@ -147,7 +147,7 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
   // The queue wait spans minutes to a week: the usual choices one press away.
   const queuePresets = ([15, 60, 1440, 10080] as const).map((value) => ({ value, label: t(`planDiscussion.queuePreset_${value}`) }));
   const summary = (keys: readonly LimitKey[]) =>
-    keys.map((k) => `${t(`planDiscussion.limit_${k}`)}: ${numberFormat(i18n.language).format(values[k])} ${t(UNIT[k])}`).join(" · ");
+    keys.map((k) => `${t(`planDiscussion.limit_${k}`)}: ${numberFormat(i18n.language).format(values[k])} ${t(UNIT[k], { count: values[k] })}`).join(" · ");
   const sliders = (keys: readonly LimitKey[]) =>
     keys.map((k) => {
       const r = LIMIT_RANGES[k];
@@ -155,7 +155,7 @@ function LimitSliders({ limits }: { limits: DiscussionLimits }) {
         <Slider
           key={k}
           label={t(`planDiscussion.limit_${k}`)}
-          unit={t(UNIT[k])}
+          unit={(n) => t(UNIT[k], { count: n })}
           min={r.min}
           max={r.max}
           step={r.step}

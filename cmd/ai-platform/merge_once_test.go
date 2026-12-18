@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
@@ -43,14 +42,14 @@ type mergeRace struct {
 	ahead    time.Duration     // how far its clock is ahead
 }
 
-// newMergeRace has an L3 task of a project that works alone, its pull request open and the dispatchers stopped.
+// newMergeRace has an L1 task of a project that works alone, its pull request open and the dispatchers stopped.
 func newMergeRace(t *testing.T) *mergeRace {
 	t.Helper()
 	e := newStoppedAcceptanceEnv(t, 0)
 	e.autonomy(t, approvals.Autonomy{Start: true, Merge: true})
 	stop := e.msg.start(t.Context())
 	defer stop()
-	r := &mergeRace{acceptanceEnv: e, task: e.issueTask(t, workflow.RiskL3)}
+	r := &mergeRace{acceptanceEnv: e, task: e.issueTask(t, workflow.RiskL1)}
 	e.implementAndPublish(t, r.task.ID)
 	stop()
 	r.requests = &mergeRequests{CIChecks: e.cp.wf.CI}
@@ -128,7 +127,7 @@ func TestTwoGreenTriggersAskForOneMerge(t *testing.T) {
 	for _, a := range v.Actions {
 		did = append(did, a.Action)
 	}
-	if !slices.Equal(did, []approvals.AutoAction{approvals.AutoStart, approvals.AutoMerge}) {
+	if len(did) != 0 { // an L1 task starts and merges by the risk policy, not by the autonomy setting
 		t.Errorf("recorded %v", did)
 	}
 }

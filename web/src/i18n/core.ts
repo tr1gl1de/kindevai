@@ -9,6 +9,8 @@ export const CORE_KEYS = [
   "nav.",
   "ui.time", // KIN-268: tables and "Learn more" are on the pages that load with the rest
   "ui.notices", // KIN-447: the label of the notices (ui/notify.tsx), mounted with the shell
+  "ui.showPassword", // KIN-357: the sign-in form's toggle
+  "ui.hidePassword",
   "userMenu.",
   "language.",
   "login.",

@@ -26,10 +26,11 @@ const (
 var owner = auth.Principal{UserID: "u1", Login: "owner", Owner: true}
 
 type memStore struct {
-	mu    sync.Mutex
-	known map[string]domain.KnownHost
-	jobs  map[string]domain.Job
-	dump  bytes.Buffer // every saved value, JSON-encoded, for the credential scanner
+	mu        sync.Mutex
+	known     map[string]domain.KnownHost
+	jobs      map[string]domain.Job
+	failFinal bool         // SaveJob refuses a final status
+	dump      bytes.Buffer // every saved value, JSON-encoded, for the credential scanner
 }
 
 func newStore() *memStore {
@@ -72,6 +73,9 @@ func (m *memStore) CreateJob(ctx context.Context, j domain.Job) error { return m
 func (m *memStore) SaveJob(_ context.Context, j domain.Job) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.failFinal && j.Status.Final() {
+		return errors.New("disk full")
+	}
 	m.record(j)
 	m.jobs[j.ID] = j
 	return nil
@@ -108,6 +112,7 @@ type fakeNet struct {
 	priv       domain.Privilege
 	preflight  string
 	installErr error
+	closeGate  chan struct{} // when set, closing a host session waits for it
 	mu         sync.Mutex
 	installs   []app.InstallInput
 	got        domain.Credentials
@@ -137,7 +142,12 @@ type fakeHost struct {
 
 func (h *fakeHost) Privilege(context.Context) (domain.Privilege, error) { return h.f.priv, nil }
 func (h *fakeHost) Preflight(context.Context) (string, error)           { return h.f.preflight, nil }
-func (h *fakeHost) Close() error                                        { return nil }
+func (h *fakeHost) Close() error {
+	if g := h.f.closeGate; g != nil {
+		<-g
+	}
+	return nil
+}
 
 func (h *fakeHost) Install(_ context.Context, in app.InstallInput, line func(string)) error {
 	h.f.mu.Lock()
@@ -509,4 +519,112 @@ func TestOwnerOnlyAndPublicURL(t *testing.T) {
 	if _, err := f.svc.Start(t.Context(), owner, target(t), creds(t)); !errors.Is(err, domain.ErrNoServerURL) {
 		t.Fatalf("no public URL: %v", err)
 	}
+}
+
+func confirmedUnattended(f *fixture) {
+	f.net.preflight = strings.Replace(preflight, "docker=", "docker=27.5.1\nagent_installed=yes\nagent_ci_workloads=yes\nagent_docker_access=yes\nagent_enrolled=yes", 1)
+	f.net.preflight = strings.Replace(f.net.preflight, "missing=git\n", "", 1)
+}
+
+// KIN-522: the final status becomes visible at the very moment the target is free, never before: the run goroutine
+// closes the host session first, then saves the status and frees the target together.
+func TestFinalStatusVisibleOnlyWhenTargetFree(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.confirmKey(t)
+	confirmedUnattended(f)
+	gate := make(chan struct{})
+	f.net.closeGate = gate
+	j, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{}); err != nil {
+		t.Fatal(err)
+	}
+	// the session is still open: the job must not report a final status, and the target stays busy
+	if got, _ := f.svc.Job(t.Context(), owner, j.ID); got.Status.Final() {
+		t.Fatalf("final status %s while the host session is open", got.Status)
+	}
+	if _, err := f.svc.Start(t.Context(), owner, target(t), creds(t)); !errors.Is(err, domain.ErrBusy) {
+		t.Fatalf("start while the first job holds the host: %v", err)
+	}
+	close(gate)
+	waitFinal(t, f.svc, j.ID)
+	j2, err := f.svc.Start(t.Context(), owner, target(t), creds(t)) // at once, no retry loop
+	if err != nil {
+		t.Fatalf("start right after the final status: %v", err)
+	}
+	if _, err := f.svc.Cancel(t.Context(), owner, j2.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait()
+}
+
+// KIN-522: Cancel only signals; the target stays held until the job's goroutine has closed its host session.
+func TestCancelThenImmediateStartIsBusyUntilGoroutineEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.confirmKey(t)
+	gate := make(chan struct{})
+	f.net.closeGate = gate
+	j, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
+	if _, err := f.svc.Cancel(t.Context(), owner, j.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Start(t.Context(), owner, target(t), creds(t)); !errors.Is(err, domain.ErrBusy) {
+		t.Fatalf("start while the cancelled job still holds its session: %v", err)
+	}
+	close(gate)
+	f.svc.Wait()
+	j2, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	if err != nil {
+		t.Fatalf("start after the goroutine ended: %v", err)
+	}
+	if _, err := f.svc.Cancel(t.Context(), owner, j2.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait()
+}
+
+// KIN-522: when the final status cannot be saved, the store keeps the non-final one and the slot is freed only by
+// the goroutine's clean-up, exactly once.
+func TestSaveJobFailureKeepsSlotUntilCleanup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.confirmKey(t)
+	confirmedUnattended(f)
+	f.svc.MaxRunning = 1
+	j, err := f.svc.Start(t.Context(), owner, target(t), creds(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStatus(t, f.svc, j.ID, domain.StatusAwaiting)
+	f.store.mu.Lock()
+	f.store.failFinal = true
+	f.store.mu.Unlock()
+	if _, err := f.svc.Confirm(t.Context(), owner, j.ID, domain.Consent{}); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait()
+	f.store.mu.Lock()
+	f.store.failFinal = false
+	got := f.store.jobs[j.ID]
+	f.store.mu.Unlock()
+	if got.Status.Final() {
+		t.Fatalf("store holds %s although saving the final status failed", got.Status)
+	}
+	j2, err := f.svc.Start(t.Context(), owner, target(t), creds(t)) // the single slot was released exactly once
+	if err != nil {
+		t.Fatalf("start after the clean-up: %v", err)
+	}
+	if _, err := f.svc.Cancel(t.Context(), owner, j2.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Wait()
 }

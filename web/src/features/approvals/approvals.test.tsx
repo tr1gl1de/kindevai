@@ -213,6 +213,30 @@ describe("approval center (owner)", () => {
     expect(comment).toHaveValue("split the migration");
   });
 
+  // KIN-524: nothing that waits is ever read-only: ask-me, member-started, missing-report and old requests keep their controls.
+  it("keeps Approve and Reject on a pending plan request (ask me, member-started or older)", async () => {
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+  });
+
+  it("keeps Approve and Reject on a held step (missing changes report)", async () => {
+    const held: Approval = { ...exec, id: "a8", reason: "scope_exceeded", stepKey: "backend", paths: ["(no changes report)"], findings: [] };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a8", () => json({ ...detail(held, true), previous: null, changes: [] })));
+    await renderApp("/approvals/a8");
+    expect(await screen.findByRole("button", { name: "Approve revision 2" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reject revision 2" })).toBeEnabled();
+  });
+
+  it("shows a decided plan request as a record without controls", async () => {
+    const decided: Approval = { ...exec, state: "approved", approver: "owner", decidedAt: "2026-11-24T11:00:00Z" };
+    server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(decided, true))));
+    await renderApp("/approvals/a2");
+    expect(await screen.findByText(/approved by owner/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /approve|reject/i })).not.toBeInTheDocument();
+  });
+
   it("decides merging into dev only after verification", async () => {
     let state: TaskState = "READY";
     server.use(
@@ -244,7 +268,7 @@ describe("approval center (owner)", () => {
     await screen.findByRole("heading", { level: 1, name: "Add billing tables" });
     const files = screen.getByRole("list", { name: "Files beyond the approved scope", hidden: true });
     expect(within(files).getByText("web/app.ts")).toBeInTheDocument();
-    expect(screen.getByText(/step backend changed files outside its approved scope/i)).toBeInTheDocument();
+    expect(screen.getByText(/step backend is on hold/i)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: /changes since/i })).not.toBeInTheDocument();
     await expectAccessible(container);
   });
@@ -252,8 +276,8 @@ describe("approval center (owner)", () => {
   // KIN-277: what is approved stands before the button that approves it; hashes are in the details. The files are complete
   // but folded under their count, which also says how many are new (owner, 15.12.2026: no code, names folded with a count).
   it.each([
-    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /changes no code until the Owner approves/, "Details", "The changes touch 2 files and folders: show", "1 new"],
-    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /не меняет код, пока владелец не одобрит/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
+    ["en", "Run plan revision 2", "Approve revision 2", "Files the plan may change in acme/api", /Raised from L1 to L2/, /set to "Ask me"/, "Details", "The changes touch 2 files and folders: show", "1 new"],
+    ["ru", "Выполнить план, ревизия 2", "Одобрить ревизию 2", "Что план может менять в acme/api", /Повышен с L1 до L2/, /«Спросить меня»/, "Подробности", "Изменения коснутся 2 файлов и папок: показать", "1 новый"],
   ] as const)("shows the revision, the files, the risk and the reason before the decision (%s)", async (lng, title, button, files, risk, why, details, count, fresh) => {
     server.use(http.get("/api/auth/me", () => json(owner)), http.get("/api/approvals/a2", () => json(detail(exec, true))));
     const { container } = await renderApp("/approvals/a2", lng);

@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/execbusy"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/runner/selfupdate/domain"
 )
@@ -41,6 +42,8 @@ type Binary struct {
 	TempDir string
 	// Run executes a program and returns its stdout; nil: exec with a timeout.
 	Run func(ctx context.Context, path string, args ...string) ([]byte, error)
+	// Sleep pauses between retries of a busy executable; nil: time.Sleep.
+	Sleep func(time.Duration)
 }
 
 func (b Binary) newPath() string  { return b.Exe + ".new" }
@@ -148,8 +151,12 @@ func (b Binary) Smoke(ctx context.Context, v protocol.Version) error {
 	if run == nil {
 		run = execRun
 	}
-	out, err := run(ctx, b.newPath(), "version")
+	// The file was just written: a child forked meanwhile may still hold it open, and exec says ETXTBSY (KIN-526).
+	out, err := execbusy.Retry(ctx, b.Sleep, func() ([]byte, error) { return run(ctx, b.newPath(), "version") })
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		return fmt.Errorf("%w: %w", ErrSmoke, err)
 	}
 	if !domain.VersionOutputMatches(out, v) {

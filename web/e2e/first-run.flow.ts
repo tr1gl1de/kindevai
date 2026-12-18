@@ -86,7 +86,6 @@ for (const lang of ["en", "ru"] as const) {
     await page.getByLabel(t("setup.token"), { exact: true }).fill(panel.setupToken());
     await page.getByLabel(t("setup.login"), { exact: true }).fill("maria");
     await page.getByLabel(t("setup.password"), { exact: true }).fill(PASSWORD);
-    await page.getByLabel(t("setup.passwordRepeat"), { exact: true }).fill(PASSWORD);
     await page.getByLabel(t("setup.platformName"), { exact: true }).fill("Acme");
     await page.getByRole("button", { name: t("setup.submit") }).click();
     await expect(page.getByRole("heading", { level: 1, name: t("setupGuide.title") })).toBeVisible();

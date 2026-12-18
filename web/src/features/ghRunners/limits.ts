@@ -75,6 +75,8 @@ export const fromCores = (cores: number) => Math.round(cores * 1000);
 
 /** Bytes as GiB with its (translated) unit: every size beside a GiB slider reads in the same unit. */
 export function formatGib(bytes: number, lng: string, unit: string): string {
+  // A tiny non-zero size must not read as "0 GiB" (that looks like disabled).
+  if (bytes > 0 && bytes / GIB < 0.005) return `<${numberFormat(lng, { maximumFractionDigits: 2 }).format(0.01)} ${unit}`;
   return `${numberFormat(lng, { maximumFractionDigits: 2 }).format(bytes / GIB)} ${unit}`;
 }
 

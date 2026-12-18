@@ -15,7 +15,7 @@
   min-height: var(--control-h);
   min-width: var(--control-h);
   padding: var(--control-pad-y) var(--control-pad);
-  border-radius: var(--radius);
+  border-radius: var(--radius-full); /* a pill at any height: the keys of the floating skeleton */
   border: var(--control-border) solid var(--border-strong);
   background: var(--surface);
   color: var(--text);

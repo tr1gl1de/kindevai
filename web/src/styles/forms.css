@@ -29,9 +29,9 @@ textarea {
   color: var(--text);
   background: var(--bg);
   min-height: var(--control-h);
-  padding: var(--control-pad-y) var(--space-12);
+  padding: var(--control-pad-y) var(--space-16); /* the pill's round end needs a little more room before the text */
   border: var(--control-border) solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-full); /* a one-line field is a pill, as a button is */
   width: 100%;
   transition:
     border-color var(--motion-fast) var(--ease-enter),
@@ -55,11 +55,14 @@ select:where(:not([multiple])):where(:not([size])) {
   padding-block: 0;
   line-height: normal;
 }
-/* A box of several lines keeps room above its first line, also in compact density. */
+/* A box of several lines keeps room above its first line, also in compact density, and the control radius: a pill
+   would cut into its first and last lines. */
 textarea,
 select[multiple],
 select[size] {
   padding-block: var(--space-8);
+  padding-inline: var(--space-12);
+  border-radius: var(--radius);
 }
 /* An inner ring, not a wider border: the field keeps its size when it turns invalid. */
 input:not([type="checkbox"], [type="radio"])[aria-invalid="true"],

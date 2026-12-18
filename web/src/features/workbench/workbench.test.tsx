@@ -2,6 +2,8 @@
 // CSS side is checked in a real browser (KIN-396).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskDetail } from "../../api/types";
@@ -259,5 +261,74 @@ describe("workbench (KIN-391)", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
     act(() => view.resize(1440));
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+  });
+});
+
+// The floating skeleton: the rail, the side panels and the centre are rounded cards with a gap between them instead of
+// divider lines; buttons and one-line fields are pills; the main action of the workbench is a dark pill. jsdom has no
+// layout, so the stylesheets are the contract here and the screenshots (make test-visual) show the result.
+describe("workbench skeleton: floating panels and pills", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const wb = read("./workbench.css");
+  const tokens = read("../../styles/tokens.css");
+  /** The declarations of the first rule whose selector list is exactly `selector`. */
+  const rule = (css: string, selector: string) => {
+    const m = new RegExp(`(?:^|[}\\s])${selector.replace(/[.[\]>()*:"=]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css);
+    if (!m) throw new Error(`${selector} not found`);
+    return m[1]!;
+  };
+
+  it("draws the rail, both side panels and the centre as floating panels", async () => {
+    localStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
+    const right = await screen.findByRole("complementary", { name: "Task panel" });
+    const panels = [screen.getByRole("navigation", { name: "Main" }), screen.getByRole("complementary", { name: "Projects and tasks" }), right, tabs.closest(".wb-centre")!];
+    for (const p of panels) expect(p).toHaveClass("wb-float");
+  });
+
+  it("separates the panels by a gap, never by divider lines, and rounds them with the largest tier", () => {
+    expect(rule(wb, ".workbench")).toMatch(/gap:\s*var\(--frame-gap\)/);
+    expect(rule(wb, ".workbench")).toMatch(/padding:[^;]*var\(--frame-gap\)/);
+    const float = rule(wb, ".wb-float");
+    expect(float).toMatch(/border-radius:\s*var\(--radius-xl\)/);
+    expect(float).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
+    expect(float).toMatch(/overflow:\s*hidden/);
+    for (const sel of [".wb-rail", ".wb-left", ".wb-right", ".wb-top", ".wb-status", ".wb-tabs"]) {
+      expect([sel, rule(wb, sel)]).not.toEqual([sel, expect.stringMatching(/border-(right|left|top|bottom):\s*1px/)]);
+    }
+    expect(tokens).toMatch(/--frame-gap:\s*var\(--space-8\)/);
+    expect(tokens).toMatch(/--shadow-panel:/);
+  });
+
+  it("keeps the radii a little smaller than before: dialogs and panels at 20 px, 16 px in compact", () => {
+    const comfy = tokens.split("@media")[0]!;
+    expect(comfy).toMatch(/--radius-xl:\s*20px/);
+    expect(tokens).toMatch(/\[data-density="compact"\][^{]*\{[^}]*--radius-xl:\s*16px/);
+  });
+
+  it("makes buttons and one-line fields pills; a box of several lines keeps the control radius", () => {
+    expect(rule(read("../../styles/buttons.css"), ".button")).toMatch(/border-radius:\s*var\(--radius-full\)/);
+    const forms = read("../../styles/forms.css");
+    expect(forms).toMatch(/input,\s*select,\s*textarea\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
+    expect(forms).toMatch(/textarea,\s*select\[multiple\],\s*select\[size\]\s*\{[^}]*border-radius:\s*var\(--radius\)/);
+  });
+
+  it("fills the workbench's main action with the dark ink pair, unless Telegram sets its own button colour", () => {
+    const frame = rule(wb, ".workbench");
+    expect(frame).toMatch(/--primary:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill\)\)/);
+    expect(frame).toMatch(/--primary-text:\s*var\(--tg-theme-button-text-color,\s*var\(--ink-fill-text\)\)/);
+    expect(frame).toMatch(/--primary-hover:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill-hover\)\)/);
+    expect(tokens).toMatch(/--ink-fill:\s*var\(--text\)/);
+    expect(tokens).toMatch(/--ink-fill-text:\s*var\(--bg\)/);
   });
 });

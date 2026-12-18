@@ -89,7 +89,7 @@
   gap: var(--space-8);
   width: 100%;
   min-height: var(--control-h);
-  padding: var(--control-pad-y) var(--space-12);
+  padding: var(--control-pad-y) var(--space-16);
   font: inherit;
   font-size: var(--size-control);
   line-height: var(--leading-control);
@@ -97,7 +97,7 @@
   color: var(--text);
   background: var(--bg);
   border: var(--control-border) solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-full); /* a one-line field: a pill, as input and select are (forms.css) */
   box-shadow: var(--shadow-well);
   cursor: pointer;
   transition: border-color var(--motion-fast) var(--ease-enter);

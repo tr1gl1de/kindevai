@@ -34,10 +34,10 @@ describe("workbench (KIN-391)", () => {
     vi.mocked(devBuild).mockReturnValue(true);
   });
 
-  it("is off by default: the classic shell", async () => {
+  it("is the classic frame only when this browser chose it", async () => {
     restore = stubViewport(1440);
     signedIn();
-    await renderApp("/");
+    await renderApp("/?shell=classic");
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
   });
@@ -51,7 +51,7 @@ describe("workbench (KIN-391)", () => {
     expect(document.querySelector(".shell")).toBeNull();
   });
 
-  it("turns on with ?shell=ide in a development build and stays on, with rail, panels, tabs and status line", async () => {
+  it("comes back with ?shell=ide, with rail, panels, tabs and status line", async () => {
     restore = stubViewport(1440);
     signedIn();
     const { container } = await renderApp("/?shell=ide");
@@ -62,34 +62,41 @@ describe("workbench (KIN-391)", () => {
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
     expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
-    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
     await expectAccessible(container);
   });
 
-  // KIN-401: the new view is an opt-in preview of every build, chosen from the user menu and left the same way.
-  it("is offered in the user menu of a production build, stays chosen, and the way back is in view", async () => {
+  it("is on by default, also in a production build", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
+    localStorage.removeItem("kindevai.shell");
     restore = stubViewport(1440);
     signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+  });
+
+  // KIN-401 + KIN-396: the way between the views is in the user menu, in both directions, and stays chosen.
+  it("lets the user leave for the old view and come back from the user menu", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    localStorage.removeItem("kindevai.shell"); // the suites' default is the classic frame; this one starts from a fresh browser
     const user = userEvent.setup();
     await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic"));
     await user.click(screen.getByRole("button", { name: /User menu/ }));
     await user.click(await screen.findByRole("link", { name: "Try the new view" }));
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("ide")); // written by an effect after the view switched
-    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
-    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
-    expect(localStorage.getItem("kindevai.shell")).toBeNull();
-    await user.click(screen.getByRole("button", { name: /User menu/ }));
-    expect(screen.getByRole("link", { name: "Try the new view" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBeNull());
   });
 
   it("keeps the page's query and hash when switching", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
     restore = stubViewport(1440);
     signedIn();
+    localStorage.setItem("kindevai.shell", "classic");
     const user = userEvent.setup();
     await renderApp("/tasks?state=RUNNING#top");
     await user.click(await screen.findByRole("button", { name: /User menu/ }));
@@ -97,18 +104,10 @@ describe("workbench (KIN-391)", () => {
     expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
   });
 
-  it("follows ?shell=ide in a production build too", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
-    restore = stubViewport(1440);
-    signedIn();
-    await renderApp("/?shell=ide");
-    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-  });
-
   it("leads the talk's address to the task in the classic view", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
     restore = stubViewport(1440);
     signedIn();
+    localStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1/talk");
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });

@@ -174,5 +174,65 @@ out=$(prune --dry-run)
 check "unknown creation point kept" contains "$out" "keep feature/KIN-9013-copy"
 check "merged branch still pruned" contains "$out" "would prune feature/KIN-9012-merged"
 
+# 12. Parallel creation (KIN-546): N invocations at once all succeed and never overlap in the critical section; each
+#     worktree gets .worktree.env and its own taskbase; git config stays readable; the lock is a kernel lock, so no
+#     stale lock can block anyone. The detector claims a marker dir inside the critical section: an overlap leaves a
+#     record. Negative control: with locking disabled the detector must see an overlap.
+overlap_hook='if ! mkdir "$OVERLAP_DIR/in" 2>/dev/null; then echo overlap >>"$OVERLAP_DIR/overlaps"; else sleep 0.3; rmdir "$OVERLAP_DIR/in"; fi'
+parallel_run() { # parallel_run <case> <ids...>: start all at once; sets pfail
+  local pids=() i
+  rm -rf "$tmp/ov-$1"; mkdir -p "$tmp/ov-$1"
+  for i in "${@:2}"; do
+    (cd "$repo" && OVERLAP_DIR="$tmp/ov-$1" TASK_WORKTREE_IN_LOCK="$overlap_hook" "$script" "KIN-$i" "par$i" >"$tmp/par$i.log" 2>&1) &
+    pids+=($!)
+  done
+  pfail=0
+  for i in "${pids[@]}"; do wait "$i" || pfail=1; done
+}
+setup parallel
+parallel_run locked 951 952 953 954 955 956 957 958
+check "parallel invocations all exit 0" test $pfail -eq 0
+check "parallel: no overlap in the critical section" test ! -e "$tmp/ov-locked/overlaps"
+for i in 951 952 953 954 955 956 957 958; do
+  check "parallel KIN-$i has .worktree.env" test -s "$(wt KIN-$i)/.worktree.env"
+  check "parallel KIN-$i has taskbase" git -C "$repo" config --get "branch.feature/KIN-$i-par$i.taskbase" >/dev/null
+done
+check "parallel: git config is readable" git -C "$repo" config --list >/dev/null
+
+setup parallel-python # the macOS path: python3 fcntl.flock re-exec
+export TASK_WORKTREE_NO_FLOCK=1
+parallel_run py 961 962 963 964 965 966
+unset TASK_WORKTREE_NO_FLOCK
+check "python lock path: all exit 0" test $pfail -eq 0
+check "python lock path: no overlap" test ! -e "$tmp/ov-py/overlaps"
+for i in 961 962 963 964 965 966; do check "python lock path KIN-$i created" test -s "$(wt KIN-$i)/.worktree.env"; done
+
+setup control # negative control: the detector must catch overlap when locking is off
+export TASK_WORKTREE_NO_LOCK=1
+parallel_run off 971 972 973 974
+unset TASK_WORKTREE_NO_LOCK
+check "negative control: detector sees overlap without the lock" test -s "$tmp/ov-off/overlaps"
+
+# A live holder blocks the next creation until it lets go; a killed holder leaves nothing behind.
+setup holder
+lockfile=$repo/.git/task-worktree.lock
+rm -f "$tmp/held" "$tmp/release"
+flock "$lockfile" sh -c 'touch "$1"; while [ ! -e "$2" ]; do sleep 0.05; done' sh "$tmp/held" "$tmp/release" &
+holder=$!
+while [ ! -e "$tmp/held" ]; do sleep 0.05; done
+new_task KIN-9591 live &
+waiter=$!
+sleep 1.5
+check "live holder: creation waits" test ! -e "$(wt KIN-9591)/.worktree.env"
+touch "$tmp/release"; wait $holder; wait $waiter
+check "waiter proceeds once the holder lets go" test -s "$(wt KIN-9591)/.worktree.env"
+rm -f "$tmp/held"
+flock "$lockfile" sh -c 'touch "$1"; exec sleep 60' sh "$tmp/held" &
+holder=$!
+while [ ! -e "$tmp/held" ]; do sleep 0.05; done
+pkill -9 -P "$holder" 2>/dev/null; kill -9 "$holder" 2>/dev/null; { wait "$holder"; } 2>/dev/null
+new_task KIN-9592 killed
+check "killed holder leaves no stale lock" test -s "$(wt KIN-9592)/.worktree.env"
+
 [ $fail -eq 0 ] && echo "task-worktree.sh tests: ok"
 exit $fail

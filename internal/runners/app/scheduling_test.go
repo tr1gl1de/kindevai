@@ -185,3 +185,26 @@ func TestCandidatesTellWhoRunsChatTurns(t *testing.T) {
 		}
 	}
 }
+
+// KIN-537: a runner with no limit from either side gets the default of 6 slots, and a flag above the ceiling is cut to it.
+func TestCandidatesGetTheDefaultSlotsAndNeverMoreThanTheCeiling(t *testing.T) {
+	t.Parallel()
+	f := newTelFixture(t)
+	ctx := t.Context()
+	a := f.approved(t, keyA)
+	if err := f.tel.Heartbeat(ctx, a.ID, "s1"); err != nil {
+		t.Fatal(err)
+	}
+	online := func(string) bool { return true }
+	for _, flag := range []int{0, 64} {
+		c, _ := domain.NewCapabilities("linux", "amd64", false, false, nil, f.clock.Now())
+		c, _ = c.WithMaxParallelSteps(flag)
+		if err := f.tel.Capabilities(ctx, a.ID, "s1", c); err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.tel.Candidates(ctx, "p1", online)
+		if err != nil || len(got) != 1 || got[0].MaxParallelSteps != domain.DefaultParallelSteps {
+			t.Fatalf("flag %d: %+v %v, want %d", flag, got, err, domain.DefaultParallelSteps)
+		}
+	}
+}

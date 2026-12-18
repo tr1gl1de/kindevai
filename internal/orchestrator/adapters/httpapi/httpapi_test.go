@@ -1,0 +1,97 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	auditdb "github.com/tr1gl1de/kindevai/internal/audit/adapters/sqlite"
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/httpapi"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
+)
+
+type access struct{}
+
+func (access) CanManage(_ context.Context, _, u string) (bool, error) { return u == "owner", nil }
+
+type noTasks struct{}
+
+func (noTasks) ProjectOf(context.Context, string) (string, error) { return "", domain.ErrNotFound }
+
+func setup(t *testing.T) *http.ServeMux {
+	t.Helper()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(t.Context(), "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x')"); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	svc := &app.Service{Repo: sqlite.New(d), Audit: &auditapp.Service{Repo: auditdb.New(d), Now: time.Now}, Tx: db.Transactor{DB: d},
+		Access: access{}, Tasks: noTasks{}, Now: time.Now, NewID: func() string { n++; return fmt.Sprint("id", n) }}
+	mux := http.NewServeMux()
+	(&httpapi.Handler{Service: svc}).Register(mux)
+	return mux
+}
+
+func do(mux http.Handler, user, method, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if user != "" {
+		req = req.WithContext(auth.WithPrincipal(req.Context(), auth.Principal{UserID: user, Login: user}))
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestOwnerOnlyChatAndPaging(t *testing.T) {
+	t.Parallel()
+	mux := setup(t)
+	const msgs = "/api/projects/p1/orchestrator/messages"
+	if rec := do(mux, "", "GET", msgs, ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous %d", rec.Code)
+	}
+	for _, path := range []string{msgs, "/api/projects/p1/orchestrator/actions"} {
+		if rec := do(mux, "stranger", "GET", path, ""); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s as stranger %d", path, rec.Code)
+		}
+	}
+	if rec := do(mux, "stranger", "POST", msgs, `{"text":"hi"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("post as stranger %d", rec.Code)
+	}
+	for i := range 3 {
+		if rec := do(mux, "owner", "POST", msgs, fmt.Sprintf(`{"text":"m%d"}`, i)); rec.Code != http.StatusCreated {
+			t.Fatalf("post %d: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	if rec := do(mux, "owner", "POST", msgs, `{"text":""}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty %d", rec.Code)
+	}
+	if rec := do(mux, "owner", "GET", msgs+"?limit=x", ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad limit %d", rec.Code)
+	}
+	var v httpapi.MessagesView
+	rec := do(mux, "owner", "GET", msgs+"?limit=2", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Messages) != 2 || v.Messages[0].Text != "m2" || v.NextBefore == 0 {
+		t.Fatalf("page %s", rec.Body)
+	}
+	rec = do(mux, "owner", "GET", fmt.Sprintf("%s?before=%d", msgs, v.NextBefore), "")
+	v = httpapi.MessagesView{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Messages) != 1 || v.NextBefore != 0 {
+		t.Fatalf("page 2 %s", rec.Body)
+	}
+	rec = do(mux, "owner", "GET", "/api/projects/p1/orchestrator/actions", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"actions":[]`) {
+		t.Fatalf("actions %d %s", rec.Code, rec.Body)
+	}
+}

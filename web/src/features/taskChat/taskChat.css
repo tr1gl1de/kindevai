@@ -16,6 +16,7 @@
 /* KIN-428: the chat as a screen of its own (phone, Mini App): what is left of the view below the chat's own top edge
    (--chat-top, measured in TaskChat), above the tab bar and the safe area (Telegram's in the Mini App). */
 .task-chat-screen {
-  block-size: calc(100dvh - var(--chat-top, 8rem) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16));
+  --chat-top: 8rem; /* until measured */
+  block-size: calc(100dvh - var(--chat-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16));
   min-block-size: 18rem;
 }

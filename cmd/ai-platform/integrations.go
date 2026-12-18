@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
+	identityapp "github.com/tr1gl1de/kindevai/internal/identity/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
 	integrationshttp "github.com/tr1gl1de/kindevai/internal/integrations/adapters/httpapi"
 	integrationsdb "github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
@@ -148,4 +150,13 @@ func (c integrationProjects) Lookup(ctx context.Context, id string) (integration
 		return integrationsapp.ProjectRef{}, err
 	}
 	return integrationsapp.ProjectRef{ID: p.ID, Name: string(p.Name)}, nil
+}
+
+// wirePasswordGuard rejects a YouTrack token equal to the saver's own password (KIN-388): identity's Argon2id hasher
+// (shared concurrency cap) does the comparison, and every comparison counts on the sign-in limiters.
+func wirePasswordGuard(integ *integrationsModule, id *identityModule, inst *bootstrap.Installation) {
+	integ.Service.Passwords = identityapp.PasswordMatcher{Users: identitydb.NewUserRepository(inst.DB), Passwords: id.Hasher}
+	if h, ok := integ.HTTP.(*integrationshttp.Handler); ok {
+		h.IPLimiter, h.LoginLimiter = id.Auth.IPLimiter, id.Auth.LoginLimiter
+	}
 }

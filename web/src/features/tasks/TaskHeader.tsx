@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -23,9 +23,10 @@ import {
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { useRepositoryChoices } from "./RepositoryField";
-import { InterruptDialog } from "./InterruptDialog";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
+// KIN-551: opened on demand only, so it stays out of the first load (the bundle budget).
+const InterruptDialog = lazy(() => import("./InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 import "./tasks.css"; // KIN-393: it stands outside the task page too (the workbench's desk)
 
 /**
@@ -353,7 +354,11 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       ) : (
         primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
       )}
-      {interrupting && <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />}
+      {interrupting && (
+        <Suspense fallback={null}>
+          <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />
+        </Suspense>
+      )}
       {confirming === "demo" && (
         <ConfirmDialog
           title={t("tasks.demoRunTitle")}

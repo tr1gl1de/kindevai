@@ -27,6 +27,14 @@ export function pageTopInDocument(): number {
 }
 
 /**
+ * Runs `body(pageTop)` in the browser with the page's top read in the same evaluation, so a pane that scrolls between two
+ * reads cannot skew the difference. `body` must not use anything outside itself (it is sent as source).
+ */
+export function inPageFrame<T>(page: Page, body: (pageTop: number) => T): Promise<T> {
+  return page.evaluate(`(${body.toString()})((${pageTopInDocument.toString()})())`) as Promise<T>;
+}
+
+/**
  * KIN-549/KIN-557: what the centre column is taller than its page by. The centre's own border sits outside its content
  * box, so it is not a stretch (the 1 px frame of a floating panel, 2 px in all); a pane stretching the row is. Runs in
  * the browser.
@@ -41,7 +49,7 @@ export function centreStretch(): number {
 
 /**
  * KIN-549/KIN-557: the blank part at the pane's scrollable end under the page's last content, less the pane's padding
- * (the KIN-505 failure: an empty dvh-sized box). Only a pane that scrolls has one: a short page in a tall pane is free room,
+ * (the KIN-505 failure: an empty dvh-sized box, which does not count as content). Only a pane that scrolls has one: a short page in a tall pane is free room,
  * not a tail. Runs in the browser.
  */
 export function blankTail(): number {
@@ -51,15 +59,20 @@ export function blankTail(): number {
   let last = 0;
   for (const el of main.querySelectorAll<HTMLElement>("*")) {
     const r = el.getBoundingClientRect();
-    if (r.height > 0 && getComputedStyle(el).position !== "fixed") last = Math.max(last, r.bottom);
+    const cs = getComputedStyle(el);
+    if (r.height <= 0 || cs.position === "fixed") continue;
+    // Only what shows: text of its own, media or a control, or a border. An empty box (a dvh-sized spacer) is the tail itself.
+    const own = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim());
+    const media = /^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|SELECT|TEXTAREA|HR|PROGRESS|METER)$/i.test(el.tagName);
+    const border = ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(cs.getPropertyValue(`border-${side.toLowerCase()}-width`)) > 0 && cs.getPropertyValue(`border-${side.toLowerCase()}-style`) !== "none");
+    if (own || media || border) last = Math.max(last, r.bottom);
   }
   const pad = parseFloat(getComputedStyle(main).paddingBottom) || 0;
   return Math.round(end - pad - last);
 }
 
 export async function measureOverview(page: Page): Promise<OverviewLayout> {
-  const top = await page.evaluate(pageTopInDocument);
-  return page.evaluate((pageTop) => {
+  return inPageFrame(page, (pageTop): OverviewLayout => {
     const deltas: string[] = [];
     for (const d of document.querySelectorAll<HTMLElement>(".stat-delta")) {
       const cs = getComputedStyle(d);
@@ -90,5 +103,5 @@ export async function measureOverview(page: Page): Promise<OverviewLayout> {
     const last = main?.lastElementChild?.getBoundingClientRect();
     const metrics = document.querySelector(".kpi-section")?.getBoundingClientRect();
     return { deltas, rows, metricsBottom: Math.round((metrics?.bottom ?? 0) + window.scrollY - pageTop), contentBottom: Math.round((last?.bottom ?? 0) + window.scrollY - pageTop) };
-  }, top);
+  });
 }

@@ -4,7 +4,7 @@ import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
-import { blankTail, centreStretch, measureOverview, pageTopInDocument } from "./support/overviewLayout";
+import { blankTail, centreStretch, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 
@@ -63,21 +63,22 @@ for (const s of screens) {
         });
         expect.soft(hidden, "menu below the fold (px)").toBeLessThanOrEqual(0);
         // KIN-185: one-line deltas, full KPI rows of equal height. KIN-273: on a 1440×900 screen what waits, what runs, the
-        // capacity and the metrics are in view without scrolling, and the page is short: 1600 px, 2600 px on phones.
+        // capacity and the metrics are in view without scrolling, and the page is short: 1580 px, 2600 px on phones.
         // KIN-557: counted from the page's top, not the document's (the shell's chrome is 113 px). From 1440 px the page
-        // is a ~990 px pane between two panels, not the 1300 px page the 1500 px budget was set for: 1600 px.
+        // is a ~990 px pane between two panels, not the 1300 px page the 1500 px budget was set for. Measured (EN, RU): 1516, 1540; limit 1540 + 40.
         const o = await measureOverview(page);
         expect.soft(o.deltas, "KPI deltas over one line or under the compact size").toEqual([]);
         expect.soft(o.rows, "KPI rows with unequal tiles or an empty cell").toEqual([]);
-        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 1600 : 2600);
+        expect.soft(o.contentBottom, "overview content height (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 1580 : 2600);
         if (variant.viewport.width >= 1440) expect.soft(o.metricsBottom, "bottom of the metrics (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
 
       if (s.name.startsWith("project-") || s.name === "project") {
         // KIN-315: the project's sections are on the first screen, phones included.
-        // KIN-557: counted from the page's top, as the other budgets: the shell's chrome above the pane is not the page.
-        const top = await page.evaluate(pageTopInDocument);
-        const bottom = await page.locator(".project-tabs [role=tablist]").evaluate((el, t) => Math.round(el.getBoundingClientRect().bottom + window.scrollY - t), top);
+        // KIN-557: counted from the page's top, as the other budgets: the shell's chrome above the pane is not the page. The
+        // tabs and the page's top are read in one evaluation, in one frame, so a pane that has scrolled does not skew it.
+        const bottom = await inPageFrame(page, (pageTop) =>
+          Math.round(document.querySelector(".project-tabs [role=tablist]")!.getBoundingClientRect().bottom + window.scrollY - pageTop));
         expect.soft(bottom, "bottom of the project's tabs (px)").toBeLessThanOrEqual(variant.viewport.width >= 1440 ? 300 : 420);
       }
 
@@ -155,6 +156,7 @@ for (const s of screens) {
       // What is left of the picture's height beyond the page itself (the open tasks bar aside) is a pane stretching the row.
       const stretch = await page.evaluate(centreStretch);
       expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
+      expect.soft(stretch, "centre shorter than its page and its bars (px)").toBeGreaterThanOrEqual(-1);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.
@@ -231,6 +233,8 @@ test.describe("page check fixtures", () => {
     expect(await page.evaluate(blankTail), "short page, free room in the pane").toBe(0);
     await page.setContent(pane('<p style="margin:0 0 300px;height:100px">page</p>'));
     expect(await page.evaluate(blankTail), "room left under the content that makes the pane scroll").toBeGreaterThan(200);
+    await page.setContent(pane('<p style="margin:0;height:100px">page</p><div style="height:100dvh"></div>'));
+    expect(await page.evaluate(blankTail), "an empty dvh-sized box under the content (KIN-505)").toBeGreaterThan(300);
     await page.setContent(pane('<p style="margin:0;height:600px">long page</p>'));
     expect(await page.evaluate(blankTail), "a long page ending at its content").toBeLessThanOrEqual(1);
   });

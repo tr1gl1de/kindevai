@@ -125,7 +125,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
-	slotCeilingEnv, slotCeilingErr := envInt("KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps)
+	slotCeilingEnv, slotCeilingErr := slotCeilingFromEnv()
 	slotCeiling := fset.Int("runner-slot-ceiling", slotCeilingEnv,
 		"ceiling of parallel workflow steps per runner (KIN-537): the Owner's per-runner limit and the scheduler never "+
 			"exceed it; 1..64, default 6")
@@ -494,9 +494,10 @@ func envOr(name, def string) string {
 	return def
 }
 
-// envInt returns the environment variable as an integer, def when it is unset, and an error naming it when it is set
+// slotCeilingFromEnv returns KINDEV_RUNNER_SLOT_CEILING as an integer, the default when it is unset, and an error naming it when it is set
 // but not a number (an empty value counts as set: a typo must not silently become the default).
-func envInt(name string, def int) (int, error) {
+func slotCeilingFromEnv() (int, error) {
+	const name, def = "KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps
 	v, ok := os.LookupEnv(name)
 	if !ok {
 		return def, nil

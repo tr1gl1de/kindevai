@@ -2,7 +2,8 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { navPageOf } from "../../app/navigation";
 import { useTelegramLaunch } from "./TelegramContext";
-import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
+import { onTelegramEvent } from "./client";
+import { postEvent, setupBackButton, setupMainButton } from "./webapp";
 
 const DETAIL = /^\/(projects|tasks|machines|github-runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;

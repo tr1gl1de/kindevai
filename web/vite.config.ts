@@ -37,7 +37,8 @@ export default defineConfig({
     // KIN-428: +391 B for the task chat screen's route, its lazy chunk's preload map and the Back button's chat case.
     // KIN-539: +1 B over (measured 490751 B): the audit labels of the held-action kinds (core catalogue) and the run stream hook in the shell.
     // KIN-544: +470 B: the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
-    bundleBudget({ limit: 491_270, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-555: -3.07 kB (measured 488186 B): the Mini App's theme, safe-area and event code is a chunk fetched only on a Telegram launch (telegram/client.ts); limit = measured + ~100 B. +345 B (measured 488531 B) after merging dev and the client chunk's retry-and-reload guard (telegram/loadClient.ts).
+    bundleBudget({ limit: 488_650, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

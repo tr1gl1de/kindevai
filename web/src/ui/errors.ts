@@ -106,6 +106,7 @@ const validationKeys = new Set([
   "too_many_repositories",
   "base_url_https",
   "token_required_for_url",
+  "token_is_password",
   "issue_format",
   "issue_project",
   "tag_format",

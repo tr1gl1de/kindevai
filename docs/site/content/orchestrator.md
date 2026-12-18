@@ -81,6 +81,8 @@ early.
 - The assistant's CLI can read the repository checkout and may repeat some of it in a reply. Replies get only line-level
   redaction of secrets.
 - "Names a task" means the task id or key appears in the text of the person who wrote the message.
-- *Create a task* runs without a card only for an explicit request ("create a task ..."; a negated one does not count):
-  one automatic create per request, a body that is empty or your own message verbatim, and a title whose every content
-  word (at least two) comes from your message. Everything else is a card to confirm (KIN-556). The per-run cap of 3 still applies.
+- *Create a task* runs without a card only for an imperative at the start of a sentence or clause ("create a task ...",
+  "please add a ticket ..."; a question, a negated clause, "issue" or "file" does not count): one automatic create per
+  request. An auto-created task's title and description come from your own words, taken by the server from your message,
+  never from the model; if the model proposes a different title or body, or anything else, it is a card to tap
+  (KIN-556, KIN-562). At most one task is created without a tap per message; fenced and quoted lines are not read as requests.

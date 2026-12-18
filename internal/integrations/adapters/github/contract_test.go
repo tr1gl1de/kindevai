@@ -2,6 +2,7 @@ package github_test
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -27,10 +28,10 @@ import (
 var contractJSON []byte
 
 type contractAnswer struct {
-	Name, Call, Method, Path, Location, Outcome, Source string
-	Status                                              int
-	Headers                                             map[string]string
-	Body                                                json.RawMessage
+	Name, Call, Method, Path, Location, Outcome, Source, Reason string
+	Status                                                      int
+	Headers                                                     map[string]string
+	Body                                                        json.RawMessage
 }
 
 func contractAnswers(t *testing.T) []contractAnswer {
@@ -128,7 +129,8 @@ func contractClient(t *testing.T, answers ...contractAnswer) (*contractGitHub, *
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	g.url = srv.URL
-	return g, &github.Client{BaseURL: srv.URL, HTTP: srv.Client(), Now: func() time.Time { return t0 }}
+	return g, &github.Client{BaseURL: srv.URL, HTTP: srv.Client(), Now: func() time.Time { return t0 },
+		Sleep: func(context.Context, time.Duration) error { return nil }}
 }
 
 // outcomeOf names what an error means to the platform.

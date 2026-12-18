@@ -5129,6 +5129,7 @@ export const ru: Messages = {
       project_member_starts_off: "Участникам запрещено запускать агентов",
       project_member_starts_notice_dismissed: "Закрыто сообщение о запуске агентов участниками",
       task_agent_note_sent: "Сообщение агенту во время работы",
+      task_interrupted: "Задача прервана: агент останавливается в безопасной точке и продолжает с сообщением",
       task_agent_started: "Агент запущен на задаче",
       task_chat_asked: "Вопрос в чате задачи",
       task_chat_retried: "Вопрос в чате задачи отправлен снова",

@@ -684,6 +684,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/tools", h.attemptTools)
 	h.registerDiscussion(mux)
 	h.registerAgentNotes(mux)     // KIN-398
+	h.registerInterrupt(mux)      // KIN-532
 	h.registerTaskChat(mux)       // KIN-417
 	h.registerDecisions(mux)      // KIN-480
 	h.registerTrackerActions(mux) // KIN-487

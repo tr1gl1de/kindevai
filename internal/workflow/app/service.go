@@ -887,7 +887,16 @@ func (s *Service) FailStep(ctx context.Context, stepID, runnerID string, fence i
 
 // FailStepAt is FailStep with the event's time on the runner's clock, which ends the attempt's agent time.
 func (s *Service) FailStepAt(ctx context.Context, stepID, runnerID string, fence int64, msg string, at time.Time) error {
-	err := s.updateExecution(ctx, stepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+	err := s.updateExecution(ctx, stepID, func(ctx context.Context, e *domain.Execution, now time.Time) error {
+		if ok, err := s.interruptEnds(ctx, e, stepID, runnerID, fence, msg); err != nil { // KIN-532
+			return err
+		} else if ok {
+			if err := e.Interrupted(stepID, runnerID, fence, now); err != nil {
+				return refusedReport{err}
+			}
+			e.MarkWorkEnd(stepID, runnerID, fence, at, now)
+			return nil
+		}
 		if err := e.Fail(stepID, runnerID, fence, msg, now, s.maxAttempts()); err != nil {
 			return refusedReport{err}
 		}

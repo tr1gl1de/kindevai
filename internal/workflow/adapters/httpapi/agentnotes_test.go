@@ -63,3 +63,51 @@ func TestAgentNotesAPI(t *testing.T) {
 		t.Fatalf("outsider: %d", code)
 	}
 }
+
+// KIN-532: the interrupt endpoint is the notes' rights: a task that runs no agent answers 409 not_interruptible (nothing
+// stored), a reader of the project may not interrupt, a stranger gets 404, a bad key 422.
+func TestInterruptAPI(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Planning, svc.Discussion, svc.AgentNotes = repo, repo, repo
+	svc.Access = access{"owner": {"p1": app.RoleOwner}, "viewer": {"p1": "viewer"}, "outsider": {"p2": app.RoleProjectAdmin}}
+	ctx := t.Context()
+	task, err := svc.CreateTask(ctx, "p1", "Interrupt", "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := domain.Plan{Summary: "S", Risk: domain.RiskL1, MaxParallel: 1, Steps: []domain.PlanStep{{Key: "a", Title: "A", Repository: "acme/app"}}}
+	if _, err := svc.StartAnalysis(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitPlan(ctx, task.ID, plan, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/tasks/" + task.ID + "/interrupt"
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusConflict {
+		t.Fatalf("a READY task: %d", code)
+	}
+	if _, err := svc.StartExecution(ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusConflict {
+		t.Fatalf("no attempt runs yet: %d", code)
+	}
+	if code := call(t, srv, "viewer", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusForbidden && code != http.StatusNotFound {
+		t.Fatalf("viewer: %d", code)
+	}
+	if code := call(t, srv, "outsider", http.MethodPost, path, `{"message":"stop"}`, nil); code != http.StatusNotFound {
+		t.Fatalf("outsider: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, path, `{"message":"stop","requestKey":"bad key"}`, nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("malformed key: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodPost, "/api/tasks/nope/interrupt", `{"message":"stop"}`, nil); code != http.StatusNotFound {
+		t.Fatalf("unknown task: %d", code)
+	}
+	var seen AgentNotesView
+	if code := call(t, srv, "owner", http.MethodGet, "/api/tasks/"+task.ID+"/notes", "", &seen); code != http.StatusOK || len(seen.Notes) != 0 {
+		t.Fatalf("a refused interrupt left a note: %d %+v", code, seen)
+	}
+}

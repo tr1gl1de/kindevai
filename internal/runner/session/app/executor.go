@@ -272,6 +272,10 @@ type run struct {
 	tokens     domain.TokenBudget
 	overC      chan string
 	overBudget string
+	// safe tracks the tool calls in flight (KIN-532): an interrupt stops the run once none is.
+	safe safePoint
+	// interrupting: an interrupt was asked and waits for the safe point, guarded by the executor's lock.
+	interrupting bool
 }
 
 func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
@@ -371,6 +375,10 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		var c protocol.Cancel
 		if err := json.Unmarshal(cmd.Body, &c); err != nil {
 			x.logger().Warn("malformed cancel ignored", "id", cmd.ID, "err", err)
+			return nil
+		}
+		if c.Reason == protocol.CancelInterrupted {
+			x.Interrupt(c.Step, c.Fence) // KIN-532: at a safe point, not at once
 			return nil
 		}
 		x.Cancel(c.Step, c.Fence, c.Reason)
@@ -760,11 +768,17 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	default:
 		onThought = x.Thoughts.begin(k, r.known)
 	}
-	var observe func(domain.AgentEvent)
+	budgeted := false
 	if limit := r.record().TokenBudget; limit > 0 { // KIN-418
 		r.tokens, r.overC = domain.TokenBudget{Limit: limit, Agent: r.agent}, make(chan string, 1)
-		observe = func(e domain.AgentEvent) { observeTokens(r, e) }
+		budgeted = true
 		x.guardBudget(r)
+	}
+	observe := func(e domain.AgentEvent) {
+		r.safe.observe(e) // KIN-532
+		if budgeted {
+			observeTokens(r, e)
+		}
 	}
 	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
 		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) }, Observe: observe,

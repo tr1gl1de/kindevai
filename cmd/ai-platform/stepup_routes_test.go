@@ -188,6 +188,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/tasks/{id}/discussion/messages/{msg}/retry":  "routine",
 	"POST /api/tasks/{id}/discussion/messages/{msg}/cancel": "routine",
 	"POST /api/tasks/{id}/files":                            "routine",
+	"POST /api/tasks/{id}/interrupt":                        "routine",
 	"POST /api/tasks/{id}/mock-run":                         "routine",
 	"POST /api/tasks/{id}/notes":                            "routine",
 	"POST /api/tasks/{id}/plan":                             "routine",

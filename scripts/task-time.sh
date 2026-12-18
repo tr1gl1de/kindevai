@@ -31,14 +31,13 @@ if [ "$cmd" != status ]; then
   else
     i=0
     until mkdir "$lockdir" 2>/dev/null; do
-      owner=$(cat "$lockdir/pid" 2>/dev/null || true)
-      if [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null; then   # stale only if the same dead pid is seen twice, so a lock just released and retaken is left alone
-        sleep 0.3; [ "$(cat "$lockdir/pid" 2>/dev/null || true)" != "$owner" ] || rm -rf "$lockdir"; continue
-      fi   # stale lock
+      # a lock is stale only when it is far older than any flush could take (a holder killed with SIGKILL); a pid
+      # liveness check would race with a lock just released and retaken
+      if [ -n "$(find "$lockdir" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then rm -rf "$lockdir"; continue; fi
       i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock $lockdir" >&2; exit 1; }
       sleep 0.1
     done
-    echo $$ >"$lockdir/pid"; trap 'rm -rf "$lockdir"' EXIT
+    trap 'rm -rf "$lockdir"' EXIT
   fi
 fi
 

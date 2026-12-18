@@ -1,4 +1,5 @@
-import type { AgentQueues, IssuePriority, QueueItem, QueueRunnerAvailability, QueueWaitReason } from "../../api/types";
+import type { TFunction } from "i18next";
+import type { AgentQueues, IssuePriority, Project, QueueItem, QueueRunnerAvailability, QueueWaitReason } from "../../api/types";
 
 // KIN-247: the queues view's model over GET /api/agent-queues. codes.test.ts compares the lists with the Go sources.
 
@@ -37,4 +38,42 @@ export const coarse = (ms: number) => (ms < 60_000 ? ms : Math.round(ms / 60_000
 
 /** Wait reasons whose detail from the scheduler adds something the reason does not say (a CLI, a date, an error). */
 const WITH_DETAIL: readonly QueueWaitReason[] = ["no_compatible_runner", "no_agent", "cli_limit", "network", "ci"];
-export const waitDetail = (it: QueueItem) => (it.waitReason && WITH_DETAIL.includes(it.waitReason) ? it.waitDetail : undefined);
+const known = (r: string) => (WAIT_REASONS as readonly string[]).includes(r);
+/** A reason this UI has no words for yet (the scheduler learned a new one) shows the scheduler's own detail. */
+export const waitDetail = (it: QueueItem) =>
+  it.waitReason && (WITH_DETAIL.includes(it.waitReason) || !known(it.waitReason)) ? it.waitDetail : undefined;
+
+/** A wait reason in words; a reason from a newer server than this page reads as a plain "Waiting", never as a key. */
+export const waitLabel = (t: TFunction, reason: string) => t(`queues.wait_${reason}`, { defaultValue: t("queues.wait_other") });
+
+/** What a person may do with one queue row; the server decides again (a creator who is no manager may pause, KIN-533). */
+export interface RowActions {
+  raise: boolean;
+  pin: boolean;
+  unpin: boolean;
+  pause: boolean;
+  resume: boolean;
+  interrupt: boolean;
+}
+
+/** Raise and pin are for the Owner and project admins (KIN-538); pause, resume and interrupt follow the project role too. */
+export function rowActions(it: QueueItem, project: Pick<Project, "myRole" | "canStartAgent"> | undefined): RowActions {
+  const manage = project?.myRole === "owner" || project?.myRole === "project_admin";
+  const works = manage || project?.canStartAgent === true;
+  const queued = it.position > 0 && it.status !== "running";
+  const task = it.kind === "step" || it.kind === "task";
+  return {
+    raise: manage && queued && it.position > 1 && !it.pinned && !it.paused,
+    pin: manage && queued && !it.pinned,
+    unpin: manage && !!it.pinned && it.status !== "running",
+    pause: manage && task && !it.paused,
+    resume: manage && !!it.paused,
+    interrupt: works && it.status === "running" && task,
+  };
+}
+
+/** Whether any action is on offer: no bar is drawn for a row with none. */
+export const hasActions = (a: RowActions) => Object.values(a).some(Boolean);
+
+/** A runner's slots as pips: busy ones first; unlimited (0) shows only the busy ones. */
+export const slotPips = (busy: number, max: number) => Array.from({ length: Math.max(max, busy) }, (_, i) => i < busy);

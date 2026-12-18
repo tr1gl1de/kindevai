@@ -133,6 +133,7 @@ export { default as editIcon } from "lucide/dist/esm/icons/pencil.mjs";
 export { default as runIcon } from "lucide/dist/esm/icons/play.mjs";
 export { default as pauseIcon } from "lucide/dist/esm/icons/pause.mjs";
 export { default as stopIcon } from "lucide/dist/esm/icons/square.mjs";
+export { default as interruptIcon } from "lucide/dist/esm/icons/hand.mjs";
 export { default as retryIcon } from "lucide/dist/esm/icons/rotate-ccw.mjs";
 export { default as undoIcon } from "lucide/dist/esm/icons/undo-2.mjs";
 export { default as submitIcon } from "lucide/dist/esm/icons/corner-down-left.mjs";

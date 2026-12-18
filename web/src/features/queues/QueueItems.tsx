@@ -6,11 +6,13 @@ import { Badge } from "../../ui/Badge";
 import { Name } from "../../ui/CliText";
 import { formatDuration } from "../../ui/format";
 import { agentLabel } from "../../ui/labels";
+import { pauseIcon, pinIcon } from "../../ui/icons";
 import { ItemAbout } from "../../ui/ItemAbout";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
-import { coarse, isHeld, waitDetail } from "./model";
+import { coarse, isHeld, waitDetail, waitLabel } from "./model";
 import { PriorityBadge } from "./PriorityBadge";
+import { QueueActions } from "./QueueActions";
 import "./queues.css";
 
 /** What the rows need beyond the item: names of projects and runners (a member gets no host names). */
@@ -20,9 +22,15 @@ export interface QueueNames {
 }
 
 /** Work in the API's order: the start order is the scheduler's, so a list is never sorted here. */
-export function QueueItems({ items, names, showRunner = true }: { items: QueueItem[]; names: QueueNames; showRunner?: boolean }) {
+export function QueueItems({ items, names, showRunner = true, side = false }: {
+  items: QueueItem[];
+  names: QueueNames;
+  showRunner?: boolean;
+  /** Work that runs at the same time sits side by side where there is room (KIN-544). */
+  side?: boolean;
+}) {
   return (
-    <ul className="plain-list queue-items">
+    <ul className={side && items.length > 1 ? "plain-list queue-items queue-side" : "plain-list queue-items"}>
       {items.map((it) => (
         <QueueRow key={it.id} it={it} names={names} showRunner={showRunner} />
       ))}
@@ -50,6 +58,7 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
           <p className="row item-about">
             <Link id={title} className="queue-item-title touch-link" to={`/tasks/${encodeURIComponent(it.taskId)}`}>{it.taskTitle}</Link>
             <PriorityBadge priority={it.priority} />
+            {it.pinned && <Badge tone="info" icon={pinIcon}>{t("queues.pinned")}</Badge>}
           </p>
           <ItemAbout itemKey={it.issue?.key}>
             {project && <span>{project}</span>}
@@ -61,7 +70,8 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
             <State it={it} duration={duration} />
           </p>
           {detail && <TechnicalDetails>{detail}</TechnicalDetails>}
-          {(it.status === "running" || !isHeld(it)) && <Eta it={it} duration={duration} />}
+          {(it.status === "running" || !isHeld(it)) && !it.paused && <Eta it={it} duration={duration} />}
+          <QueueActions it={it} />
         </div>
       </article>
     </li>
@@ -70,11 +80,20 @@ function QueueRow({ it, names, showRunner }: { it: QueueItem; names: QueueNames;
 
 function State({ it, duration }: { it: QueueItem; duration: (ms: number) => string }) {
   const { t } = useTranslation();
+  if (it.paused) {
+    // A person's pause comes first: whatever the scheduler would say, it hands this task nothing (KIN-533).
+    return (
+      <>
+        <Badge tone="neutral" icon={pauseIcon}>{t("queues.paused_task")}</Badge>
+        <span className="muted small">{t(it.status === "running" ? "queues.pausedRunning" : "queues.pausedHint")}</span>
+      </>
+    );
+  }
   if (it.status === "running") {
     return (
       <>
         <Badge tone={it.waitReason ? "warning" : "info"}>
-          {it.waitReason ? t(`queues.wait_${it.waitReason}`) : it.startedAt ? t("queues.elapsed", { duration: duration(it.elapsedMs) }) : t("queues.starting")}
+          {it.waitReason ? waitLabel(t, it.waitReason) : it.startedAt ? t("queues.elapsed", { duration: duration(it.elapsedMs) }) : t("queues.starting")}
         </Badge>
         {it.waitReason && it.startedAt && <span className="muted small">{t("queues.elapsed", { duration: duration(it.elapsedMs) })}</span>}
       </>
@@ -83,7 +102,7 @@ function State({ it, duration }: { it: QueueItem; duration: (ms: number) => stri
   return (
     <>
       <Badge tone={it.status === "next" ? "success" : isHeld(it) ? "warning" : "neutral"}>
-        {it.status === "next" || !it.waitReason ? t("queues.startsNext") : t(`queues.wait_${it.waitReason}`)}
+        {it.status === "next" || !it.waitReason ? t("queues.startsNext") : waitLabel(t, it.waitReason)}
       </Badge>
       <span className="muted small">
         {t(isHeld(it) ? "queues.heldSince" : "queues.queuedSince")} <RelativeTime iso={it.since} />
@@ -133,7 +152,7 @@ export function GroupWork({ running, queued, names, showRunner }: {
   return (
     <>
       <h3 className="heading-text queue-sub">{t("queues.running")}</h3>
-      {running.length > 0 ? <QueueItems items={running} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.idle")}</p>}
+      {running.length > 0 ? <QueueItems items={running} names={names} showRunner={showRunner} side /> : <p className="muted">{t("queues.idle")}</p>}
       <h3 className="heading-text queue-sub">{t("queues.waiting")}</h3>
       {queued.length > 0 ? <QueueItems items={queued} names={names} showRunner={showRunner} /> : <p className="muted">{t("queues.noQueue")}</p>}
     </>

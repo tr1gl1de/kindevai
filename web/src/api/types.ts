@@ -3187,6 +3187,8 @@ export interface QueueItem {
   priority?: IssuePriority;
   /** Pinned to the head of the start order (KIN-538). */
   pinned?: boolean;
+  /** A person paused the task (KIN-533, KIN-544): it keeps its place and gets nothing. */
+  paused?: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;

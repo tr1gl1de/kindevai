@@ -1,0 +1,226 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { describe, expect, it } from "vitest";
+import type { AgentQueues, Me, Project, QueueItem, Runner } from "../../api/types";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, renderApp } from "../../test/render";
+import { rowActions } from "./model";
+
+// KIN-544: the queue page's controls: raise, pin, pause, resume, interrupt, and a runner's slots.
+
+const since = new Date(Date.now() - 20 * 60_000).toISOString();
+const project = (over: Partial<Project> = {}): Project => ({ id: "p1", slug: "alpha", name: "Alpha", createdAt: since, myRole: "owner", ...over });
+const item = (q: Partial<QueueItem> & Pick<QueueItem, "id" | "taskTitle">): QueueItem => ({
+  kind: "step", taskId: q.id, projectId: "p1", status: "waiting", position: 0, eligibleRunners: [], since, elapsedMs: 0, eta: null, ...q,
+});
+const running = item({ id: "t1", taskTitle: "Add Apple Pay", status: "running", runnerId: "r1", startedAt: since, elapsedMs: 60_000, phase: "implement" });
+const side = item({ id: "t2", taskTitle: "Retry captures", status: "running", runnerId: "r1", startedAt: since, elapsedMs: 60_000, phase: "review" });
+const first = item({ id: "t3", taskTitle: "First in line", position: 1, status: "next", runnerId: "r1" });
+const second = item({ id: "t4", taskTitle: "Second in line", position: 2, waitReason: "runners_busy" });
+
+function queues(over: Partial<AgentQueues> = {}, items: { run?: QueueItem[]; wait?: QueueItem[] } = {}): AgentQueues {
+  const run = items.run ?? [running, side];
+  const wait = items.wait ?? [first, second];
+  return {
+    generatedAt: since, paused: false, truncated: false,
+    runners: [{ id: "r1", name: "build-01", availability: "online", maxParallel: 3, busy: run.length, running: run, queued: wait }],
+    agents: [], running: run, queue: wait, ...over,
+  };
+}
+
+const runner: Runner = {
+  id: "r1", status: "approved", fingerprint: "SHA256:x", publicKey: "k", hostname: "build-01", os: "linux", arch: "amd64", version: "0.1.0",
+  enrolledAt: since, approvedAt: since, disabledAt: null, revokedAt: null, lastSeenAt: since, projects: [], availability: "online",
+  lastHeartbeatAt: since, capabilities: null, maxParallelSteps: 3, effectiveMaxParallelSteps: 3, parallelStepsCeiling: 6,
+};
+
+function serve(q: () => AgentQueues, p: Project = project(), me: Me = owner) {
+  const posts: { path: string; body: unknown }[] = [];
+  server.use(
+    http.get("/api/auth/me", () => json(me)),
+    http.get("/api/projects", () => json([p])),
+    http.get("/api/agent-queues", () => json(q())),
+    http.get("/api/runners", () => json([runner])),
+    http.get("/api/tasks/:id/notes", () => json({ notes: [], canWrite: true, maxMessageChars: 1000 })),
+    http.post("/api/tasks/:id/:action", async ({ params, request }) => {
+      posts.push({ path: `${params.id}/${params.action}`, body: await request.json().catch(() => null) });
+      return json({ task: { id: params.id } }, 200);
+    }),
+    http.put("/api/runners/r1/max-parallel-steps", async ({ request }) => {
+      const body = (await request.json()) as { maxParallelSteps: number };
+      posts.push({ path: "r1/slots", body });
+      return json({ ...runner, maxParallelSteps: body.maxParallelSteps });
+    }),
+  );
+  return posts;
+}
+
+const row = async (title: string) => screen.findByRole("article", { name: title });
+const bar = async (title: string) => within(await row(title)).findByRole("group", { name: `Actions for ${title}` });
+
+describe("which actions a row offers", () => {
+  it("follows the project role and the place of the task in the queue", () => {
+    const owned = { myRole: "owner" } as const;
+    expect(rowActions(first, owned)).toEqual({ raise: false, pin: true, unpin: false, pause: true, resume: false, interrupt: false });
+    expect(rowActions(second, owned)).toMatchObject({ raise: true, pin: true });
+    expect(rowActions({ ...second, pinned: true }, owned)).toMatchObject({ raise: false, pin: false, unpin: true });
+    expect(rowActions({ ...second, paused: true }, owned)).toMatchObject({ pause: false, resume: true, raise: false });
+    expect(rowActions(running, owned)).toEqual({ raise: false, pin: false, unpin: false, pause: true, resume: false, interrupt: true });
+    expect(rowActions(item({ id: "h", taskTitle: "h", kind: "held" }), owned)).toEqual({ raise: false, pin: false, unpin: false, pause: false, resume: false, interrupt: false });
+    // A member who may start agents can only interrupt; one who may not has nothing.
+    expect(rowActions(running, { myRole: "member", canStartAgent: true })).toMatchObject({ interrupt: true, pause: false });
+    expect(rowActions(second, { myRole: "member" })).toEqual({ raise: false, pin: false, unpin: false, pause: false, resume: false, interrupt: false });
+  });
+});
+
+describe("queue controls", () => {
+  it("raises a task and reads the queue again", async () => {
+    let q = queues();
+    const posts = serve(() => q);
+    await renderApp("/queues");
+    await row("Second in line");
+    q = queues({}, { wait: [second, first] });
+    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: "Move up" }));
+    await expectStatus("Second in line moves ahead of its priority class.");
+    expect(posts).toEqual([{ path: "t4/raise", body: {} }]);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: /^Up next/ })).getAllByRole("article")[0]).toHaveAccessibleName("Second in line"));
+    expect(within(await bar("First in line")).queryByRole("button", { name: "Move up" })).toBeNull(); // the head has nowhere to go
+  });
+
+  it("pins and unpins; a pinned task says so", async () => {
+    let q = queues();
+    const posts = serve(() => q);
+    await renderApp("/queues");
+    const user = userEvent.setup();
+    await row("Second in line");
+    q = queues({}, { wait: [{ ...second, pinned: true, position: 1 }, { ...first, position: 2 }] });
+    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" }));
+    await expectStatus("Second in line is pinned to the top of the queue.");
+    const pinned = await row("Second in line");
+    await waitFor(() => expect(pinned).toHaveTextContent("Pinned"));
+    q = queues();
+    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Unpin" }));
+    await expectStatus("Second in line is unpinned.");
+    expect(posts.map((p) => p.path)).toEqual(["t4/pin", "t4/unpin"]);
+  });
+
+  it("pauses a task and offers Resume for a paused one", async () => {
+    let q = queues();
+    const posts = serve(() => q);
+    await renderApp("/queues");
+    const user = userEvent.setup();
+    await row("Second in line");
+    q = queues({}, { wait: [first, { ...second, paused: true }] });
+    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Pause" }));
+    await expectStatus("Second in line is paused.");
+    const paused = await row("Second in line");
+    await waitFor(() => expect(paused).toHaveTextContent("Paused"));
+    expect(paused).not.toHaveTextContent("stimate"); // a paused task has no start time to give
+    q = queues();
+    await user.click(within(await bar("Second in line")).getByRole("button", { name: "Resume" }));
+    await expectStatus("Second in line is resumed.");
+    expect(posts.map((p) => p.path)).toEqual(["t4/pause", "t4/resume"]);
+  });
+
+  it("interrupts a running task only after the message is confirmed", async () => {
+    const posts = serve(() => queues());
+    server.use(http.post("/api/tasks/t1/interrupt", async ({ request }) => {
+      posts.push({ path: "t1/interrupt", body: await request.json() });
+      return json({ note: { id: "n1" }, status: "stopping", steps: ["s1"] }, 202);
+    }));
+    await renderApp("/queues");
+    const user = userEvent.setup();
+    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
+    expect(posts).toEqual([]); // the confirmation comes first
+    await user.click(within(dialog).getByRole("button", { name: "Do not interrupt" }));
+    expect(posts).toEqual([]);
+    await user.click(within(await bar("Add Apple Pay")).getByRole("button", { name: "Interrupt" }));
+    const again = await screen.findByRole("alertdialog", { name: "Interrupt the agent" });
+    await user.type(within(again).getByLabelText("Your message to the agent"), "Use OAuth");
+    await user.click(within(again).getByRole("button", { name: "Send and interrupt" }));
+    await expectStatus("Stopping the agent at a safe point; it will read your message.");
+    expect(posts).toEqual([{ path: "t1/interrupt", body: { message: "Use OAuth" } }]);
+  });
+
+  it("shows the server's refusal under the row", async () => {
+    serve(() => queues());
+    server.use(http.post("/api/tasks/t4/pin", () => apiError(403, "forbidden")));
+    await renderApp("/queues");
+    await userEvent.setup().click(within(await bar("Second in line")).getByRole("button", { name: "Pin to the top" }));
+    expect(await within(await row("Second in line")).findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("gives a plain member no controls, and a member who may start agents only the interrupt", async () => {
+    const member: Me = { ...owner, id: "u2", login: "bob", role: "user" };
+    serve(() => queues(), project({ myRole: "member" }), member);
+    const { unmount } = await renderApp("/queues");
+    await row("Second in line");
+    expect(screen.queryByRole("group", { name: /^Actions for/ })).toBeNull();
+    unmount();
+    serve(() => queues(), project({ myRole: "member", canStartAgent: true }), member);
+    await renderApp("/queues");
+    const only = within(await bar("Add Apple Pay"));
+    expect(only.getAllByRole("button").map((b) => b.textContent)).toEqual(["Interrupt"]);
+    expect(screen.queryByRole("group", { name: "Actions for Second in line" })).toBeNull();
+  });
+
+  it("puts work that runs together side by side, and reads in Russian", async () => {
+    serve(() => queues());
+    const { container } = await renderApp("/queues", "ru");
+    const now = await screen.findByRole("region", { name: /^Сейчас в работе/ });
+    expect(now.querySelector("ul.queue-side")).not.toBeNull();
+    expect(within(now).getAllByRole("article")).toHaveLength(2);
+    expect(within(await within(await row("Second in line")).findByRole("group")).getByRole("button", { name: "Выше" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Прервать" })).toHaveLength(2);
+    await expectAccessible(container);
+  });
+
+  it("says a wait reason it has no words for as waiting, with the scheduler's detail", async () => {
+    serve(() => queues({}, { wait: [{ ...second, waitReason: "task_overlap" as never, waitDetail: "waits for KIN-12" }] }));
+    await renderApp("/queues");
+    const r = await row("Second in line");
+    expect(r).toHaveTextContent("Waiting");
+    expect(r).toHaveTextContent("waits for KIN-12");
+    expect(r).not.toHaveTextContent("queues.wait_");
+  });
+});
+
+describe("a runner's slots", () => {
+  it("shows the slots as pips and lets the Owner change them within the ceiling", async () => {
+    const posts = serve(() => queues());
+    const { container } = await renderApp("/queues?view=runners");
+    const card = await screen.findByRole("region", { name: /^build-01/ });
+    expect(card.querySelectorAll(".slot-pip")).toHaveLength(3);
+    expect(card.querySelectorAll(".slot-pip-busy")).toHaveLength(2);
+    expect(card).toHaveTextContent("2 of 3 slots busy");
+    const user = userEvent.setup();
+    const stepper = await within(card).findByRole("group", { name: "Parallel slots of build-01" });
+    await user.click(within(stepper).getByRole("button", { name: "One slot more" }));
+    await expectStatus("build-01 now runs 4 steps at a time.");
+    expect(posts).toEqual([{ path: "r1/slots", body: { maxParallelSteps: 4 } }]);
+    await user.click(within(stepper).getByRole("button", { name: "One slot fewer" }));
+    expect(posts.at(-1)).toEqual({ path: "r1/slots", body: { maxParallelSteps: 2 } });
+    await expectAccessible(container);
+  });
+
+  it("stops at the platform ceiling, and gives a member no stepper", async () => {
+    const q = queues();
+    q.runners[0] = { ...q.runners[0]!, maxParallel: 6 };
+    serve(() => q);
+    await renderApp("/queues?view=runners");
+    const stepper = await screen.findByRole("group", { name: "Parallel slots of build-01" });
+    expect(within(stepper).getByRole("button", { name: "One slot more" })).toBeDisabled();
+  });
+
+  it("gives a member no stepper", async () => {
+    const member: Me = { ...owner, id: "u2", login: "bob", role: "user" };
+    const q = queues();
+    q.runners[0] = { ...q.runners[0]!, name: "" };
+    serve(() => q, project({ myRole: "member" }), member);
+    await renderApp("/queues?view=runners");
+    expect((await screen.findAllByRole("region", { name: /^Machine runner|^Machine r1/ })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("group", { name: /^Parallel slots/ })).toBeNull();
+  });
+});

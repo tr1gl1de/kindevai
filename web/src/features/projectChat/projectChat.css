@@ -37,3 +37,8 @@
 .action-card-type {
   font-weight: 600;
 }
+.action-card-task {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

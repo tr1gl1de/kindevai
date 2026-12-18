@@ -68,6 +68,37 @@ describe("action cards (KIN-543)", () => {
     expect(actionFields('{"taskId": 5}').taskId).toBeUndefined();
   });
 
+  it("links only task-id-shaped targets, and none for a task of another project", async () => {
+    await show([
+      act("a1", 1, { payload: '{"taskId":"../admin"}' }),
+      act("a2", 2, { status: "rejected", reason: "task_not_in_project", payload: '{"taskId":"KIN-9"}' }),
+      act("a3", 3, { payload: '{"taskId":"KIN-3"}' }),
+    ]);
+    await screen.findByText("I did it.");
+    await screen.findByRole("link", { name: "Open task KIN-3" });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByText("../admin")).toBeInTheDocument();
+    expect(screen.getByText("KIN-9")).toBeInTheDocument();
+  });
+
+  it("reads older actions while the oldest card is newer than the oldest line", async () => {
+    const asked: (string | null)[] = [];
+    server.use(
+      http.get("/api/projects/p1/orchestrator/messages", () => json({ nextBefore: 0, messages: [{ id: "m2", cursor: 2, role: "assistant", text: "I did it.", createdAt: "2026-12-10T10:00:00Z" }] })),
+      http.get("/api/projects/p1/orchestrator/actions", ({ request }) => {
+        const before = new URL(request.url).searchParams.get("before");
+        asked.push(before);
+        return json(before ? { actions: [act("a0", 1, { messageId: "m2", payload: '{"taskId":"KIN-1"}' })], nextBefore: 0 } : { actions: [act("a1", 5, { messageId: "zz" })], nextBefore: 5 });
+      }),
+    );
+    const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+    const i18n = await createI18n({ lng: "en" });
+    await loadFullCatalogue(i18n);
+    render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter><ProjectChat projectId="p1" userId="u1" /></MemoryRouter></I18nextProvider></QueryClientProvider>);
+    await screen.findByRole("link", { name: "Open task KIN-1" });
+    expect(asked).toContain("5");
+  });
+
   it("speaks Russian", async () => {
     await show([act("a1", 1, { status: "rejected", reason: "task_not_in_project", payload: '{"taskId":"KIN-1"}' })], "ru");
     expect(await screen.findByText("Отклонено")).toBeInTheDocument();
@@ -99,12 +130,15 @@ describe("project stream (KIN-543)", () => {
     await wrap(<ProjectStream tools={tools} running summary={{ text: "x", prUrl: "javascript:alert(1)" }} />);
     expect(screen.getByRole("button", { name: /2 steps/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByRole("link", { name: /pull request/ })).toBeNull();
+    expect(screen.getByText("javascript:alert(1)")).toBeInTheDocument(); // shown as text, not linked
+    for (const bad of ["javascript:alert(1)", "data:text/html,<b>x</b>", "http://github.com/o/r/pull/1", "https://evil.example/o/r/pull/1", "https://u:p@github.com/x"]) expect(safeHttps(bad)).toBeUndefined();
+    expect(safeHttps("https://github.com/o/r/pull/1")).toBe("https://github.com/o/r/pull/1");
     expect(safeHttps("http://x.y")).toBeUndefined();
     expect(safeHttps(undefined)).toBeUndefined();
   });
 
   it("speaks Russian", async () => {
-    await wrap(<ProjectStream tools={tools} running={false} summary={{ text: "Готово.", prUrl: "https://e.com/p" }} />, "ru");
+    await wrap(<ProjectStream tools={tools} running={false} summary={{ text: "Готово.", prUrl: "https://github.com/o/r/pull/2" }} />, "ru");
     expect(screen.getByRole("button", { name: /2 шага/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Открыть запрос на слияние/ })).toBeInTheDocument();
   });

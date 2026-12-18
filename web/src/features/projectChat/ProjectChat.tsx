@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ProjectChatMessage } from "../../api/types";
@@ -36,7 +37,22 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
   const q = useProjectChat(projectId);
   const stored = oldestFirst(q.data?.pages);
   const waiting = useAwaiting(stored);
-  const grouped = byMessage(useProjectActions(projectId, waiting).data);
+  const qc = useQueryClient();
+  const acts = useProjectActions(projectId, waiting, !q.isError);
+  const newest = stored.at(-1)?.id;
+  useEffect(() => {
+    if (newest) void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+  }, [newest, projectId, qc]);
+  // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
+  const found = (acts.data?.pages ?? []).flatMap((pg) => pg.actions);
+  const oldestLine = stored[0]?.createdAt;
+  const oldestAction = found.reduce<string | undefined>((o, a) => (o === undefined || a.createdAt < o ? a.createdAt : o), undefined);
+  const wantMore = !!oldestLine && !!oldestAction && oldestAction > oldestLine;
+  const { hasNextPage: moreActions, isFetchingNextPage: loadingActions, fetchNextPage: nextActions } = acts;
+  useEffect(() => {
+    if (wantMore && moreActions && !loadingActions) void nextActions();
+  }, [wantMore, moreActions, loadingActions, nextActions]);
+  const grouped = byMessage(found);
   const lines: ChatMessage[] = stored.map((m) => {
     const cards = grouped.get(m.id);
     const own = decorate?.(m);

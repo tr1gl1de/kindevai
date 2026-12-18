@@ -11,11 +11,12 @@ export interface StreamSummary {
   prUrl?: string;
 }
 
-/** Only an https address is made a link: the URL comes from outside. */
-export const safeHttps = (url: string | undefined): string | undefined => {
+/** Only an https address on the repository host is made a link: the URL comes from outside. */
+export const REPO_HOSTS = ["github.com"];
+export const safeHttps = (url: string | undefined, hosts: readonly string[] = REPO_HOSTS): string | undefined => {
   try {
     const u = new URL(url ?? "");
-    return u.protocol === "https:" ? u.href : undefined;
+    return u.protocol === "https:" && !u.username && !u.password && hosts.includes(u.hostname.toLowerCase()) ? u.href : undefined;
   } catch {
     return undefined;
   }
@@ -26,10 +27,10 @@ export const safeHttps = (url: string | undefined): string | undefined => {
  * left some out): one folded row that names how many calls ran and opens to the calls; and when the turn is over, a
  * summary card with the pull request link. Everything is the runner's untrusted text, shown as text.
  */
-export function ProjectStream({ tools, capped, running, summary }: { tools: ToolCalls | undefined; capped?: boolean; running: boolean; summary?: StreamSummary }) {
+export function ProjectStream({ tools, capped, running, summary, hosts }: { tools: ToolCalls | undefined; capped?: boolean; running: boolean; summary?: StreamSummary; hosts?: readonly string[] }) {
   const { t } = useTranslation();
   const n = tools?.calls.length ?? 0;
-  const pr = safeHttps(summary?.prUrl);
+  const pr = safeHttps(summary?.prUrl, hosts);
   return (
     <div className="stack">
       {n > 0 && (
@@ -41,7 +42,7 @@ export function ProjectStream({ tools, capped, running, summary }: { tools: Tool
       {summary && (
         <Card title={t("projectChat.stream.summary")} headingLevel={3} className="project-stream-summary">
           <p className="project-chat-text">{summary.text}</p>
-          {pr && <p><ExternalLink href={pr}>{t("projectChat.stream.pr")}</ExternalLink></p>}
+          {pr ? <p><ExternalLink href={pr}>{t("projectChat.stream.pr")}</ExternalLink></p> : summary.prUrl && <p className="project-chat-text small">{summary.prUrl}</p>}
         </Card>
       )}
     </div>

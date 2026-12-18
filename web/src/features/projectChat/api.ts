@@ -1,6 +1,6 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import type { OrchestratorActionsPage, ProjectChatMessage, ProjectChatPage } from "../../api/types";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
@@ -76,13 +76,21 @@ const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(p
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
 export const ACTIONS_LIMIT = 100;
 
-/** What became of the orchestrator's actions (KIN-543), read at the pace of the chat (`awaiting`: an answer is expected). */
-export function useProjectActions(projectId: string, awaiting: boolean) {
-  return useQuery({
+/**
+ * What became of the orchestrator's actions (KIN-543), newest page first, older pages on request. Read only while an
+ * answer is awaited (`waiting`); otherwise the caller invalidates it when the newest chat line changes. Off when the chat
+ * itself cannot be read (`enabled`); a refusal (403/404) is not retried.
+ */
+export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
+  return useInfiniteQuery({
     queryKey: ["project-actions", projectId],
-    queryFn: ({ signal }) => api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}`, undefined, signal),
-    refetchInterval: awaiting ? ACTIVE_POLL_MS : IDLE_POLL_MS,
+    enabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
+    getNextPageParam: (last) => last.nextBefore || undefined,
+    retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
+    refetchInterval: waiting ? ACTIVE_POLL_MS : false,
     refetchIntervalInBackground: false,
-    select: (d) => d.actions,
   });
 }

@@ -56,6 +56,8 @@ const STATUS_KEY = {
 } as const;
 const own = <K extends string>(map: Record<K, string>, key: string | undefined): K | undefined => (key !== undefined && Object.hasOwn(map, key) ? (key as K) : undefined);
 
+/** The model's text is only linked when it looks like a task id (`KIN-12`). */
+export const TASK_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 const taskLink = (id: string) => `/tasks/${encodeURIComponent(id)}`;
 
 /** One action the orchestrator asked for: what, on which task, and what became of it (a refusal says why). Text only. */
@@ -68,6 +70,7 @@ export function ActionCard({ action: a }: { action: OrchestratorAction }) {
   const code = own(REASON_KEY, a.reason);
   const reason = code ? t(REASON_KEY[code]) : t("projectChat.actions.reason_unknown");
   const status = own(STATUS_KEY, a.status);
+  const linked = a.reason !== "task_not_in_project"; // that task is not this project's: no link to it
   const state = status ? t(STATUS_KEY[status]) : a.status;
   return (
     <li className={`action-card status-${a.status}`}>
@@ -82,7 +85,7 @@ export function ActionCard({ action: a }: { action: OrchestratorAction }) {
           {ids.map((id, i) => (
             <span key={`${id}-${i}`}>
               {i > 0 && ", "}
-              <Link to={taskLink(id)} aria-label={t("projectChat.actions.openTask", { id })}>{id}</Link>
+              {linked && TASK_ID.test(id) ? <Link className="action-card-task" to={taskLink(id)} aria-label={t("projectChat.actions.openTask", { id })}>{id}</Link> : id}
             </span>
           ))}
         </p>

@@ -439,7 +439,8 @@ func (e *Execution) promote() {
 		}) {
 			s.move(StepReady)
 		}
-		done = done && s.State == StepSucceeded
+		// A step a plan revision dropped (KIN-534) is cancelled inside a running execution; it no longer counts.
+		done = done && (s.State == StepSucceeded || s.State == StepCancelled)
 	}
 	if done && e.State == ExecutionRunning {
 		e.State = ExecutionSucceeded

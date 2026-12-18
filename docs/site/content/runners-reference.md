@@ -208,7 +208,7 @@ Keep runners on the Control Plane's release. **Machines** marks an older agent w
 | Flag | Effect |
 |---|---|
 | `--projects <id,…>` | accept work only for these projects (checked by the runner itself) |
-| `--max-parallel-steps N` | at most N workflow steps at once |
+| `--max-parallel-steps N` | at most N workflow steps at once (default 6 when unset; capped by the platform's `--runner-slot-ceiling`) |
 | `--cli-home <dir>` | a dedicated home for CLI logins, apart from yours |
 | `--measure-space` | report space consumers to the Storage page (every 6 h) |
 | `--usage-probe` | refresh Claude Code usage limits with a zero-token probe |

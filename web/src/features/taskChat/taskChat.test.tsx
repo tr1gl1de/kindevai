@@ -111,8 +111,8 @@ describe("task chat (KIN-421)", () => {
     expect(within(fold).getByText("Looking at the cache.", { selector: "p" })).toBeInTheDocument();
     await expectAccessible(container);
     expect(await screen.findByText("reads", {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(reads[0]).toBe("?after=0&thinkingAfter=0");
-    expect(reads[1]).toBe("?after=8&thinkingAfter=21");
+    expect(reads[0]).toBe("?after=0&thinkingAfter=0&toolsAfter=0");
+    expect(reads[1]).toBe("?after=8&thinkingAfter=21&toolsAfter=0");
     expect(screen.getByText("claude · opus · took 12 sec · $0.0123")).toBeInTheDocument();
     expect(screen.getByText(/Answered in a fresh session/)).toBeInTheDocument();
     expect(screen.queryByText("Thinking")).toBeNull();
@@ -210,11 +210,34 @@ describe("task chat tool calls (KIN-497)", () => {
     await expectAccessible(container);
   });
 
-  it("keeps the newest live read's calls (gather)", () => {
-    const tools = { calls: [{ tool: "Read", at, status: "running" as const }] };
-    const r: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false }, tools };
-    expect(gather(undefined, r).tools).toEqual(tools);
-    expect(gather(gather(undefined, r), { ...r, tools: undefined }).tools).toBeUndefined();
+  it("merges the live reads' calls by id and carries the tool cursor (gather, KIN-540)", () => {
+    const idle: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false } };
+    const one = gather(undefined, { ...idle, toolsNext: 7, tools: { calls: [{ id: "a", tool: "Read", at, status: "running" }, { id: "b", tool: "Bash", at, status: "running" }] } });
+    expect(one.toolsAfter).toBe(7);
+    const two = gather(one, { ...idle, toolsNext: 9, tools: { calls: [{ id: "a", tool: "Read", at, status: "done" }, { id: "c", tool: "Edit", at, status: "running" }] } });
+    expect(two.tools?.calls.map((c) => `${c.id}:${c.status}`)).toEqual(["a:done", "b:running", "c:running"]);
+    expect(two.toolsAfter).toBe(9);
+    const quiet = gather(two, { ...idle, toolsNext: 9 });
+    expect(quiet.tools).toEqual(two.tools);
+    expect(quiet.toolsAfter).toBe(9);
+  });
+
+  it("asks the tool calls on from the cursor of the last read (reconnect)", async () => {
+    const running = question(turn("RUNNING"));
+    server.use(
+      http.get(base, () => json(chat({ messages: [running], active: running.turn! }))),
+      http.get(`${base}/turns/c1/live`, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("toolsAfter");
+        const live: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false },
+          toolsNext: after === "0" ? 41 : 42, tools: after === "0" ? { calls: [{ id: "a", tool: "Read", at, status: "running" }] } : undefined };
+        asks.push(after ?? "");
+        return json(live);
+      }),
+    );
+    const asks: string[] = [];
+    await show();
+    await waitFor(() => expect(asks.length).toBeGreaterThan(1), { timeout: 4000 });
+    expect(asks.slice(0, 3)).toEqual(["0", "41", "42"].slice(0, Math.min(3, asks.length)));
   });
 });
 

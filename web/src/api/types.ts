@@ -3468,3 +3468,23 @@ export interface ProjectChatPage {
   messages: ProjectChatMessage[];
   nextBefore: number;
 }
+
+/** KIN-543: what became of one action the orchestrator asked for (GET .../orchestrator/actions). `payload` is the model's own text: show it as text only. */
+export interface OrchestratorAction {
+  id: string;
+  cursor: number;
+  type: string;
+  status: "accepted" | "rejected" | "applied" | "failed";
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`), not words. */
+  reason?: string;
+  payloadHash: string;
+  payload: string;
+  /** The chat line the action came from. */
+  messageId?: string;
+  createdAt: string;
+}
+
+export interface OrchestratorActionsPage {
+  actions: OrchestratorAction[];
+  nextBefore: number;
+}

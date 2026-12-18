@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
+import type { OrchestratorActionsPage, ProjectChatMessage, ProjectChatPage } from "../../api/types";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
@@ -69,5 +69,20 @@ export function usePostProjectMessage(projectId: string) {
       });
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
     },
+  });
+}
+
+const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
+/** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
+export const ACTIONS_LIMIT = 100;
+
+/** What became of the orchestrator's actions (KIN-543), read at the pace of the chat (`awaiting`: an answer is expected). */
+export function useProjectActions(projectId: string, awaiting: boolean) {
+  return useQuery({
+    queryKey: ["project-actions", projectId],
+    queryFn: ({ signal }) => api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}`, undefined, signal),
+    refetchInterval: awaiting ? ACTIVE_POLL_MS : IDLE_POLL_MS,
+    refetchIntervalInBackground: false,
+    select: (d) => d.actions,
   });
 }

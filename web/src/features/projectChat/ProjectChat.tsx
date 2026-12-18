@@ -9,7 +9,8 @@ import { errorMessage } from "../../ui/errors";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { oldestFirst, useAwaiting, useProjectChat, usePostProjectMessage } from "./api";
+import { ActionCards, byMessage } from "./ActionCards";
+import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage } from "./api";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -34,11 +35,16 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
   const { t } = useTranslation();
   const q = useProjectChat(projectId);
   const stored = oldestFirst(q.data?.pages);
+  const waiting = useAwaiting(stored);
+  const grouped = byMessage(useProjectActions(projectId, waiting).data);
   const lines: ChatMessage[] = stored.map((m) => {
+    const cards = grouped.get(m.id);
+    const own = decorate?.(m);
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     return {
-      ...decorate?.(m),
+      ...own,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} /></> : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
@@ -48,7 +54,6 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
       meta: <>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></>,
     };
   });
-  const waiting = useAwaiting(stored);
   const taken = new Set([...stored.map((m) => m.id), "waiting"]);
   const all = [...lines, ...tail.filter((x) => !taken.has(x.id))];
   if (waiting) {

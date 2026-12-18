@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ProjectChatMessage } from "../../api/types";
@@ -9,7 +10,8 @@ import { errorMessage } from "../../ui/errors";
 import { MessageList, type ChatMessage } from "../../ui/MessageList";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
-import { oldestFirst, useAwaiting, useProjectChat, usePostProjectMessage } from "./api";
+import { ActionCards, byMessage } from "./ActionCards";
+import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage } from "./api";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -34,11 +36,31 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
   const { t } = useTranslation();
   const q = useProjectChat(projectId);
   const stored = oldestFirst(q.data?.pages);
+  const waiting = useAwaiting(stored);
+  const qc = useQueryClient();
+  const acts = useProjectActions(projectId, waiting, !q.isError);
+  const newest = stored.at(-1)?.id;
+  useEffect(() => {
+    if (newest) void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+  }, [newest, projectId, qc]);
+  // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
+  const found = (acts.data?.pages ?? []).flatMap((pg) => pg.actions);
+  const oldestLine = stored[0]?.createdAt;
+  const oldestAction = found.reduce<string | undefined>((o, a) => (o === undefined || a.createdAt < o ? a.createdAt : o), undefined);
+  const wantMore = !!oldestLine && !!oldestAction && oldestAction > oldestLine;
+  const { hasNextPage: moreActions, isFetchingNextPage: loadingActions, fetchNextPage: nextActions } = acts;
+  useEffect(() => {
+    if (wantMore && moreActions && !loadingActions) void nextActions();
+  }, [wantMore, moreActions, loadingActions, nextActions]);
+  const grouped = byMessage(found);
   const lines: ChatMessage[] = stored.map((m) => {
+    const cards = grouped.get(m.id);
+    const own = decorate?.(m);
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
     return {
-      ...decorate?.(m),
+      ...own,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} /></> : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
@@ -48,7 +70,6 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
       meta: <>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></>,
     };
   });
-  const waiting = useAwaiting(stored);
   const taken = new Set([...stored.map((m) => m.id), "waiting"]);
   const all = [...lines, ...tail.filter((x) => !taken.has(x.id))];
   if (waiting) {

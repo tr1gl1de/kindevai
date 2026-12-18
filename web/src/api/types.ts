@@ -1301,6 +1301,8 @@ export interface Task {
   blockReason?: WaitReason;
   /** A person paused the task (KIN-533): it keeps its state, the scheduler hands it nothing. Only the detail read sets it. */
   paused?: boolean;
+  /** A person pinned the task to the head of the start order (KIN-538). Only the detail read sets it. */
+  pinned?: boolean;
   reason?: string;
   planRevision: number;
   /** The repository chosen for the task: planning starts there (KIN-325). */
@@ -3181,6 +3183,8 @@ export interface QueueItem {
   issue?: IssueRef;
   /** The card's priority, which the start order follows; absent without a card (queued as normal). */
   priority?: IssuePriority;
+  /** Pinned to the head of the start order (KIN-538). */
+  pinned?: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;
@@ -3466,5 +3470,25 @@ export interface ProjectChatMessage {
 /** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
 export interface ProjectChatPage {
   messages: ProjectChatMessage[];
+  nextBefore: number;
+}
+
+/** KIN-543: what became of one action the orchestrator asked for (GET .../orchestrator/actions). `payload` is the model's own text: show it as text only. */
+export interface OrchestratorAction {
+  id: string;
+  cursor: number;
+  type: string;
+  status: "accepted" | "rejected" | "applied" | "failed";
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`), not words. */
+  reason?: string;
+  payloadHash: string;
+  payload: string;
+  /** The chat line the action came from. */
+  messageId?: string;
+  createdAt: string;
+}
+
+export interface OrchestratorActionsPage {
+  actions: OrchestratorAction[];
   nextBefore: number;
 }

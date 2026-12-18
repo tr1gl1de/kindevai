@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
@@ -19,11 +20,10 @@ func (guardMatcher) Matches(_ context.Context, _, candidate string) (bool, error
 }
 
 func (e *env) guarded(burst int) {
-	e.svc.Passwords = guardMatcher{}
 	mk := func() *ratelimit.Limiter {
 		return ratelimit.New(ratelimit.Config{Burst: burst, Every: time.Hour, MaxKeys: 100}, time.Now)
 	}
-	e.handler.IPLimiter, e.handler.LoginLimiter = mk(), mk()
+	e.svc.Passwords = app.LimitedPasswordMatcher{Next: guardMatcher{}, Account: mk(), Client: mk()}
 }
 
 func TestSaveTokenOverHTTPRejectsOwnPasswordAndWritesNothing(t *testing.T) {
@@ -65,17 +65,7 @@ func TestSaveTokenRateLimitedLikeLogin(t *testing.T) {
 		t.Fatalf("a matching value must not bypass the limit: %d", c)
 	}
 	// perm: tokens do not spend attempts, even once limited.
-	if c := put("perm:abc.def.ghi0123456789"); c != http.StatusOK {
+	if c := put("perm-abc.def.ghi0123456789"); c != http.StatusOK {
 		t.Fatalf("perm token = %d", c)
-	}
-}
-
-func TestSaveTokenWithoutLimitersFailsClosed(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	e.svc.Passwords = guardMatcher{}
-	w := e.do(t, "owner", "PUT", "/api/integrations/youtrack", YouTrackRequest{BaseURL: "https://a.youtrack.cloud", Token: "Wrong-Guess-0123456789"})
-	if w.Code != http.StatusTooManyRequests {
-		t.Fatalf("= %d", w.Code)
 	}
 }

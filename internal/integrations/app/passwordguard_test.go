@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 )
 
@@ -71,8 +72,13 @@ func TestSaveTokenPermTokenSkipsCheck(t *testing.T) {
 	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, ytURL, token); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.calls) != 0 || e.svc.ChecksPassword(token) || e.svc.ChecksPassword(" "+token) || e.svc.ChecksPassword("") {
-		t.Fatalf("a perm: token or an empty one was compared: %v", m.calls)
+	for _, tok := range []string{"perm-YWRtaW4=.NDQtMQ==.s3cr3tT0kenValue1234", "PERM-abc.def.ghi0123456789"} {
+		if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, ytURL, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.calls) != 0 {
+		t.Fatalf("a perm token was compared: %v", m.calls)
 	}
 }
 
@@ -126,5 +132,41 @@ func TestSaveTokenAuditHasNoSecret(t *testing.T) {
 	}
 	if s := fmt.Sprintf("%+v|%s", e.audit.entries, e.logs.String()); strings.Contains(s, ownPassword) {
 		t.Fatalf("the password leaked into the audit or logs: %s", s)
+	}
+}
+
+type countAllow struct{ n, max int }
+
+func (c *countAllow) Allow(string) bool { c.n++; return c.n <= c.max }
+
+func TestLimitedMatcherChargesEveryComparison(t *testing.T) {
+	t.Parallel()
+	acc, cl := &countAllow{max: 100}, &countAllow{max: 100}
+	e := newEnv(t)
+	e.svc.Passwords = app.LimitedPasswordMatcher{Next: &pwMatcher{}, Account: acc, Client: cl}
+	// A padded value is compared twice (as sent and trimmed): two attempts; a clean one once.
+	_, _ = e.svc.ConfigureYouTrack(t.Context(), owner, ytURL, " Wrong-Guess-0123456789 ")
+	if acc.n != 2 || cl.n != 2 {
+		t.Fatalf("charged %d/%d, want 2/2", acc.n, cl.n)
+	}
+	_, _ = e.svc.ConfigureYouTrack(t.Context(), owner, ytURL, "Wrong-Guess-0123456780")
+	if acc.n != 3 {
+		t.Fatalf("charged %d, want 3", acc.n)
+	}
+}
+
+func TestLimitedMatcherRefusesWhenLimitedOrUnconfigured(t *testing.T) {
+	t.Parallel()
+	for name, m := range map[string]app.LimitedPasswordMatcher{
+		"account": {Next: &pwMatcher{}, Account: &countAllow{}, Client: &countAllow{max: 9}},
+		"client":  {Next: &pwMatcher{}, Account: &countAllow{max: 9}, Client: &countAllow{}},
+		"nil":     {Next: &pwMatcher{}},
+	} {
+		e := newEnv(t)
+		e.svc.Passwords = m
+		if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, ytURL, ownPassword); !errors.Is(err, app.ErrPasswordCheckLimited) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		e.untouched(t)
 	}
 }

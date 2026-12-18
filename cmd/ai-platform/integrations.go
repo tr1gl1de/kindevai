@@ -18,6 +18,7 @@ import (
 	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	projectsdb "github.com/tr1gl1de/kindevai/internal/projects/adapters/sqlite"
 	projectsapp "github.com/tr1gl1de/kindevai/internal/projects/app"
 	projects "github.com/tr1gl1de/kindevai/internal/projects/domain"
@@ -153,10 +154,15 @@ func (c integrationProjects) Lookup(ctx context.Context, id string) (integration
 }
 
 // wirePasswordGuard rejects a YouTrack token equal to the saver's own password (KIN-388): identity's Argon2id hasher
-// (shared concurrency cap) does the comparison, and every comparison counts on the sign-in limiters.
+// (shared concurrency cap) does the comparison, and every comparison is charged on limiters of its own with the
+// sign-in limits (20 a minute per address, 10 per account).
 func wirePasswordGuard(integ *integrationsModule, id *identityModule, inst *bootstrap.Installation) {
-	integ.Service.Passwords = identityapp.PasswordMatcher{Users: identitydb.NewUserRepository(inst.DB), Passwords: id.Hasher}
-	if h, ok := integ.HTTP.(*integrationshttp.Handler); ok {
-		h.IPLimiter, h.LoginLimiter = id.Auth.IPLimiter, id.Auth.LoginLimiter
+	perMinute := func(burst int) *ratelimit.Limiter {
+		return ratelimit.New(ratelimit.Config{Burst: burst, Every: time.Minute, MaxKeys: 10_000}, time.Now)
+	}
+	integ.Service.Passwords = integrationsapp.LimitedPasswordMatcher{
+		Next:    identityapp.PasswordMatcher{Users: identitydb.NewUserRepository(inst.DB), Passwords: id.Hasher},
+		Account: perMinute(10),
+		Client:  perMinute(20),
 	}
 }

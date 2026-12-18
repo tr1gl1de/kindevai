@@ -18,7 +18,6 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
-	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 )
 
 // Handler serves the integrations API.
@@ -29,10 +28,6 @@ type Handler struct {
 	// StepUp guards creating the GitHub App from a manifest and letting agents read a project's other repositories (nil: refused); SessionHash names the caller's session.
 	StepUp      StepUpFunc
 	SessionHash func(*http.Request) []byte
-	// IPLimiter and LoginLimiter are the sign-in limiters (KIN-388): each comparison of a pasted YouTrack token with the
-	// saver's password counts against them, so this form cannot be used to guess the password around the sign-in limits.
-	IPLimiter    *ratelimit.Limiter
-	LoginLimiter *ratelimit.Limiter
 
 	slotsOnce sync.Once
 	slots     chan struct{} // bounds webhook bodies held in memory at once
@@ -241,6 +236,9 @@ func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
 	switch {
+	case errors.Is(err, app.ErrPasswordCheckLimited):
+		w.Header().Set("Retry-After", "60")
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrNotFound):
@@ -382,35 +380,13 @@ func (h *Handler) putYouTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirm(w, r, h.StepUp, YouTrackSecretScope, func(w http.ResponseWriter, r *http.Request) {
-		if h.Service.ChecksPassword(req.Token) && !h.allowPasswordCheck(r, p) {
-			w.Header().Set("Retry-After", "60")
-			httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
-			return
-		}
-		v, err := h.Service.ConfigureYouTrack(r.Context(), p, req.BaseURL, req.Token)
+		v, err := h.Service.ConfigureYouTrack(app.WithClient(r.Context(), httpx.ClientIP(r)), p, req.BaseURL, req.Token)
 		if err != nil {
 			h.fail(w, err)
 			return
 		}
 		httpx.WriteJSON(w, http.StatusOK, youtrackView(v))
 	})
-}
-
-// allowPasswordCheck counts one token-against-password comparison on the sign-in limiters (per address and per
-// account, the key of the sign-in form). Without limiters it refuses: the check must never be unlimited.
-func (h *Handler) allowPasswordCheck(r *http.Request, p auth.Principal) bool {
-	if h.IPLimiter == nil || h.LoginLimiter == nil {
-		return false
-	}
-	if !h.IPLimiter.Allow(httpx.ClientIP(r)) {
-		h.logger().Warn("token password check rate limited", "by", "address")
-		return false
-	}
-	if !h.LoginLimiter.Allow(p.Login) {
-		h.logger().Warn("token password check rate limited", "by", "account")
-		return false
-	}
-	return true
 }
 
 func (h *Handler) deleteYouTrack(w http.ResponseWriter, r *http.Request) {

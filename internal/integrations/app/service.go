@@ -121,9 +121,13 @@ type PasswordMatcher interface {
 	Matches(ctx context.Context, userID, candidate string) (bool, error)
 }
 
-// permTokenPrefix marks a permanent YouTrack token; such values are never a password and skip the check, so ordinary
-// saves do not spend sign-in attempts.
-const permTokenPrefix = "perm:"
+// youTrackShaped reports a permanent YouTrack token ("perm:" in older servers, "perm-" in newer ones, the prefixes
+// internal/platform/redact also treats as tokens): such a value is never compared with the password, so ordinary
+// saves spend no attempts and no Argon2 work.
+func youTrackShaped(t string) bool {
+	l := strings.ToLower(t)
+	return strings.HasPrefix(l, "perm:") || strings.HasPrefix(l, "perm-")
+}
 
 // Service implements the integrations use cases.
 type Service struct {
@@ -294,17 +298,17 @@ func (s *Service) CheckDisconnectYouTrack(ctx context.Context, actor auth.Princi
 	return err
 }
 
-// ChecksPassword reports whether saving token compares it with the saver's password: a check costs sign-in attempts,
-// so the HTTP adapter counts them before calling ConfigureYouTrack.
-func (s *Service) ChecksPassword(token string) bool {
+// checksPassword reports whether saving token is compared with the saver's password. The rate limit lives in the
+// PasswordMatcher the service is given (LimitedPasswordMatcher), so every caller of ConfigureYouTrack is limited.
+func (s *Service) checksPassword(token string) bool {
 	t := strings.TrimSpace(token)
-	return s.Passwords != nil && t != "" && !strings.HasPrefix(t, permTokenPrefix)
+	return s.Passwords != nil && t != "" && !youTrackShaped(t)
 }
 
 // rejectOwnPassword refuses a token equal to the actor's password, before any write or request to YouTrack. The
 // value is compared as sent and trimmed; neither it nor the outcome of a non-match is logged or audited.
 func (s *Service) rejectOwnPassword(ctx context.Context, actor auth.Principal, token string) error {
-	if !s.ChecksPassword(token) {
+	if !s.checksPassword(token) {
 		return nil
 	}
 	candidates := []string{token}

@@ -122,9 +122,9 @@ new_repo; printf 'dev\t1000\t1600\t0\ntest\t2000\t2300\t0\n' >"$seg"; : >"$write
 [ "$(rcount)" = 2 ] || check "two concurrent flushes: want 2 posts, got $(rcount)"
 # the same with the mkdir lock (macOS has no flock)
 new_repo; printf 'dev\t1000\t1600\t0\ntest\t2000\t2300\t0\n' >"$seg"; : >"$writes"
-(cd "$repo" && TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 a >"$tmp/o1" 2>&1) & p1=$!
-(cd "$repo" && TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 b >"$tmp/o2" 2>&1) & p2=$!; wait $p1 $p2
-[ "$(rcount)" = 2 ] || check "mkdir lock: want 2 posts, got $(rcount): $(cat "$tmp/o1" "$tmp/o2") / $(cut -c1-160 "$writes")"
+(cd "$repo" && TASK_TIME_LOCK_TRACE="$tmp/trace" TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 a >"$tmp/o1" 2>&1) & p1=$!
+(cd "$repo" && TASK_TIME_LOCK_TRACE="$tmp/trace" TASK_TIME_NO_FLOCK=1 "$script" flush KIN-7 b >"$tmp/o2" 2>&1) & p2=$!; wait $p1 $p2
+[ "$(rcount)" = 2 ] || check "mkdir lock: want 2 posts, got $(rcount): $(cat "$tmp/o1" "$tmp/o2") / $(cut -c1-160 "$writes") / $(cat "$tmp/trace")"
 [ ! -d "$seg.lock.d" ] || check "mkdir lock left behind"
 # a start during a (retrying) flush is not lost
 new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; : >"$writes"; : >"$tmp/failpost"

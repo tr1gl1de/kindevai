@@ -37,7 +37,8 @@ if [ "$cmd" != status ]; then
       i=$((i + 1)); [ "$i" -le 3000 ] || { echo "$id: could not lock $lockdir" >&2; exit 1; }
       sleep 0.1
     done
-    trap 'rm -rf "$lockdir"' EXIT
+    trap 'rm -rf "$lockdir"; [ -z "${TASK_TIME_LOCK_TRACE:-}" ] || echo "$$ released $(date +%s.%N)" >>"$TASK_TIME_LOCK_TRACE"' EXIT
+    [ -z "${TASK_TIME_LOCK_TRACE:-}" ] || echo "$$ acquired $(date +%s.%N) $lockdir" >>"$TASK_TIME_LOCK_TRACE"
   fi
 fi
 

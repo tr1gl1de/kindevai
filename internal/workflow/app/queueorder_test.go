@@ -143,3 +143,29 @@ func TestRaisedRunningTaskDoesNotTakeBackRunningAttempt(t *testing.T) {
 		t.Fatalf("a running attempt was disturbed: %s %s", got.State, ex.Steps[0].State)
 	}
 }
+
+// KIN-536 + KIN-538: of overlapping READY tasks the pinned one starts, whatever its age, and the others wait for it
+// (the queue names the pinned task); unpinned, the oldest goes first.
+func TestPinnedTaskWinsAnOverlapAndTheOthersWaitForIt(t *testing.T) {
+	t.Parallel()
+	e, _, ts := threeReady(t) // the same plan: they overlap
+	e.pool.set("p1", Candidate{ID: "r1", Tools: []string{"git"}, DiskHeavyAllowed: true}, Candidate{ID: "r2", Tools: []string{"git"}, DiskHeavyAllowed: true})
+	if _, err := e.svc.PinTaskAs(t.Context(), owner, ts[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	e.schedule(t)
+	if got, _ := e.repo.Task(t.Context(), ts[2].ID); got.State != domain.TaskRunning {
+		t.Fatalf("pinned task %s", got.State)
+	}
+	for _, old := range ts[:2] {
+		if !e.ready(t, old.ID) {
+			t.Fatalf("task %s started next to the pinned one that it overlaps", old.ID)
+		}
+	}
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 3})
+	for _, it := range snapshot(t, q).Queue {
+		if it.Kind == QueueItemTask && (it.Wait != WaitTaskOverlap || it.WaitDetail != ts[2].ID) {
+			t.Fatalf("queue item %+v", it)
+		}
+	}
+}

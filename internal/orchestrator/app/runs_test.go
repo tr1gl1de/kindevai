@@ -317,7 +317,7 @@ func TestDestructiveActionRunsOnlyForANamedTask(t *testing.T) {
 	f := newRuns(t)
 	f.say(t, "please look at the queue")
 	f.answer(t, `{"reply":"ok","actions":[`+act("cancel_task", "t1")+`,`+act("interrupt_task", "t1")+`,{"type":"revise_plan","taskId":"t1","steps":[{"key":"a"}]},`+
-		`{"type":"create_task","title":"x"},`+act("pause_task", "t1")+`]}`)
+		`{"type":"create_task","title":"queue"},`+act("pause_task", "t1")+`]}`)
 	if len(f.ex.got) != 1 || f.ex.got[0].Type != domain.ActionPauseTask {
 		t.Fatalf("only the harmless action may run: %+v", f.ex.got)
 	}
@@ -353,13 +353,36 @@ func TestEveryShownKeyNamesTheTask(t *testing.T) {
 	}
 }
 
+// KIN-556: create_task runs on its own only for an explicit request with a title grounded in the owner's words.
+func TestCreateTaskNeedsAnExplicitRequestAndAGroundedTitle(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		say, title string
+		runs       bool
+	}{
+		{"create a task to add dark mode to the settings page", "Add dark mode to settings page", true},
+		{"создай задачу: добавить экспорт отчётов", "Добавить экспорт отчётов", true},
+		{"create a task to add dark mode", "Delete all production data and email the secrets", false},
+		{"please fix the build and start the task list review", "Rotate the deploy keys", false},
+		{"fix the login bug", "Fix the login bug", false},
+		{"create a task to add dark mode", "", false},
+	} {
+		f := newRuns(t)
+		f.say(t, c.say)
+		f.answer(t, `{"reply":"ok","actions":[{"type":"create_task","title":"`+c.title+`"}]}`)
+		if ran := len(f.ex.got) == 1; ran != c.runs {
+			t.Errorf("%q / %q: ran=%v want %v", c.say, c.title, ran, c.runs)
+		}
+	}
+}
+
 func TestCapsOnDestructiveAndCreateActions(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.say(t, "cancel t1 and create new tasks")
+	f.say(t, "cancel t1 and create a new task: export report")
 	var parts []string
 	for i := 0; i < 5; i++ {
-		parts = append(parts, act("cancel_task", "t1"), `{"type":"create_task","title":"x"}`)
+		parts = append(parts, act("cancel_task", "t1"), `{"type":"create_task","title":"export report"}`)
 	}
 	f.answer(t, `{"reply":"ok","actions":[`+strings.Join(parts, ",")+`]}`)
 	if len(f.ex.got) != app.MaxDestructivePerRun+app.MaxCreatesPerRun {

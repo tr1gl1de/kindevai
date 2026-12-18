@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -470,7 +471,7 @@ func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Pol
 			}
 			destructive++
 		case domain.ActionCreateTask:
-			if !asksForTask(ownerText) || creates >= MaxCreatesPerRun {
+			if !asksForTask(ownerText, a.Title) || creates >= MaxCreatesPerRun {
 				return VerdictHold, ""
 			}
 			creates++
@@ -504,10 +505,43 @@ func (r *Runs) allowAuto(projectID string) bool {
 	return true
 }
 
-var wantsTask = regexp.MustCompile(`(?i)(creat|add|new|make|build|implement|write|fix|start|task|созда|добав|нов|сдела|реализ|напиш|исправ|запуст|задач)`)
+// wantsTask matches an explicit request to make a task: a creating verb, then (within a few words) the word for a task.
+var wantsTask = regexp.MustCompile(`(?i)(?:creat|add|make|new|open|file|созда|добав|нов|завед|открой)\p{L}*[^\p{L}]+(?:\p{L}+[^\p{L}]+){0,3}?(?:task|ticket|issue|задач|тикет)`)
 
-// asksForTask is the cheap intent check: the owner's words speak of making something.
-func asksForTask(text string) bool { return wantsTask.MatchString(text) }
+// asksForTask reports whether create_task may run without a tap (KIN-556): the owner's message explicitly asks to create
+// a task AND the title is grounded in that message (most of its words, compared by a 5-letter stem, occur in it). A title
+// made of other text, e.g. one injected through a repo file or a task title, is held as a card.
+func asksForTask(text, title string) bool {
+	if !wantsTask.MatchString(text) {
+		return false
+	}
+	have := map[string]bool{}
+	for _, w := range words(text) {
+		have[w] = true
+	}
+	total, hit := 0, 0
+	for _, w := range words(title) {
+		total++
+		if have[w] {
+			hit++
+		}
+	}
+	return total > 0 && hit*5 >= total*3
+}
+
+// words lowercases s and returns its letter/digit runs of 3+ characters, cut to a 5-rune stem.
+func words(s string) []string {
+	var out []string
+	for _, f := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if r := []rune(f); len(r) >= 3 {
+			if len(r) > 5 {
+				r = r[:5]
+			}
+			out = append(out, string(r))
+		}
+	}
+	return out
+}
 
 // named reports whether the owner's text names the task by its id or any key the UI shows for it.
 func named(text, id string, keys []string) bool {

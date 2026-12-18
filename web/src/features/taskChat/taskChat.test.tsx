@@ -211,13 +211,13 @@ describe("task chat tool calls (KIN-497)", () => {
   });
 
   it("merges the live reads' calls by id and carries the tool cursor (gather, KIN-540)", () => {
-    const base: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false } };
-    const one = gather(undefined, { ...base, toolsNext: 7, tools: { calls: [{ id: "a", tool: "Read", at, status: "running" }, { id: "b", tool: "Bash", at, status: "running" }] } });
+    const idle: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false } };
+    const one = gather(undefined, { ...idle, toolsNext: 7, tools: { calls: [{ id: "a", tool: "Read", at, status: "running" }, { id: "b", tool: "Bash", at, status: "running" }] } });
     expect(one.toolsAfter).toBe(7);
-    const two = gather(one, { ...base, toolsNext: 9, tools: { calls: [{ id: "a", tool: "Read", at, status: "done" }, { id: "c", tool: "Edit", at, status: "running" }] } });
+    const two = gather(one, { ...idle, toolsNext: 9, tools: { calls: [{ id: "a", tool: "Read", at, status: "done" }, { id: "c", tool: "Edit", at, status: "running" }] } });
     expect(two.tools?.calls.map((c) => `${c.id}:${c.status}`)).toEqual(["a:done", "b:running", "c:running"]);
     expect(two.toolsAfter).toBe(9);
-    const quiet = gather(two, { ...base, toolsNext: 9 });
+    const quiet = gather(two, { ...idle, toolsNext: 9 });
     expect(quiet.tools).toEqual(two.tools);
     expect(quiet.toolsAfter).toBe(9);
   });

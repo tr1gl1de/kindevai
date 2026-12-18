@@ -338,6 +338,20 @@ describe("runner parallel-step limit (KIN-116)", () => {
     expect(slider).toHaveAttribute("aria-valuetext", "5 steps");
   });
 
+  it("KIN-537: a limit stored above the ceiling is shown at the top of the slider and the effective limit is the ceiling", async () => {
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/projects", () => json([alpha])),
+      http.get("/api/agent-queues", () => json(queues(0))),
+      http.get("/api/runners/r1", () => json({ ...approved, maxParallelSteps: 10, effectiveMaxParallelSteps: 6, parallelStepsCeiling: 6 })),
+    );
+    await renderApp("/machines/r1?tab=limits");
+    const section = await screen.findByRole("region", { name: "Parallel steps" });
+    const slider = within(section).getByRole("slider", { name: "Owner's limit" });
+    expect(slider).toHaveAttribute("max", "6");
+    expect(slider).toHaveAttribute("aria-valuetext", "6 steps");
+  });
+
   it("names a runner without any limit, in Russian", async () => {
     server.use(
       http.get("/api/auth/me", () => json(owner)),

@@ -273,6 +273,31 @@ func TestEnrollmentFlowOverHTTP(t *testing.T) {
 	}
 }
 
+// KIN-537: an Owner value stored under a higher ceiling (10, set when the ceiling was 12) reads back capped at the lowered
+// ceiling: the view's effective limit is 6, it reports the ceiling for the client to clamp, and a PUT of 10 is refused.
+func TestStoredOwnerLimitAboveTheCeilingIsCappedAndNotSettable(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 100)
+	res := decode[EnrollResult](t, e.do(t, "", "POST", "/api/runners/enroll", enrollBody(e.token(t), newKey(t))))
+	e.stepUps.Add(1)
+	if w := e.do(t, "owner", "POST", "/api/runners/"+res.RunnerID+"/approve", ProjectsRequest{ProjectIDs: []string{"p1"}}); w.Code != http.StatusOK {
+		t.Fatalf("approve = %d %s", w.Code, w.Body)
+	}
+	limit := "/api/runners/" + res.RunnerID + "/max-parallel-steps"
+	e.handler.Service.SlotCeiling = 12
+	if w := e.do(t, "owner", "PUT", limit, map[string]any{"maxParallelSteps": 10}); w.Code != http.StatusOK {
+		t.Fatalf("set 10 under ceiling 12 = %d %s", w.Code, w.Body)
+	}
+	e.handler.Service.SlotCeiling = 0 // the default ceiling, 6
+	v := decode[RunnerView](t, e.do(t, "owner", "GET", "/api/runners/"+res.RunnerID, nil))
+	if v.MaxParallelSteps == nil || *v.MaxParallelSteps != 10 || v.EffectiveMaxParallelSteps != 6 || v.ParallelStepsCeiling != 6 {
+		t.Fatalf("view: stored %v effective %d ceiling %d", v.MaxParallelSteps, v.EffectiveMaxParallelSteps, v.ParallelStepsCeiling)
+	}
+	if w := e.do(t, "owner", "PUT", limit, map[string]any{"maxParallelSteps": 10}); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("set 10 under ceiling 6 = %d %s", w.Code, w.Body)
+	}
+}
+
 func TestEnrollRejectsExpiredInvalidAndRevokedTokens(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 100)

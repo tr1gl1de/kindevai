@@ -125,7 +125,8 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
-	slotCeiling := fset.Int("runner-slot-ceiling", envInt("KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps),
+	slotCeilingEnv, slotCeilingErr := envInt("KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps)
+	slotCeiling := fset.Int("runner-slot-ceiling", slotCeilingEnv,
 		"ceiling of parallel workflow steps per runner (KIN-537): the Owner's per-runner limit and the scheduler never "+
 			"exceed it; 1..64, default 6")
 	demoPace := fset.Duration("demo-pace", defaultDemoPace,
@@ -133,8 +134,15 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	if err := fset.Parse(args); err != nil {
 		return err
 	}
-	if err := runnersdomain.SetParallelCeiling(*slotCeiling); err != nil {
-		return fmt.Errorf("--runner-slot-ceiling %d: must be 1..%d", *slotCeiling, runnersdomain.MaxParallelSteps)
+	if slotCeilingErr != nil {
+		return slotCeilingErr
+	}
+	if err := runnersdomain.ValidateParallelCeiling(*slotCeiling); err != nil {
+		src := "--runner-slot-ceiling"
+		if os.Getenv("KINDEV_RUNNER_SLOT_CEILING") != "" && *slotCeiling == slotCeilingEnv {
+			src = "KINDEV_RUNNER_SLOT_CEILING"
+		}
+		return fmt.Errorf("%s %d: must be 1..%d", src, *slotCeiling, runnersdomain.MaxParallelSteps)
 	}
 	if *demoPace < 0 || *demoPace > maxDemoPace {
 		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
@@ -234,6 +242,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	identity.Modules = append(identity.Modules, passkeysHTTP) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
+	tel.SlotCeiling = *slotCeiling // KIN-537
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
 	wirePasswordGuard(integ, identity, inst) // KIN-388
@@ -485,12 +494,18 @@ func envOr(name, def string) string {
 	return def
 }
 
-// envInt returns the environment variable as an integer, or def when it is unset or not a number.
-func envInt(name string, def int) int {
-	if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
-		return n
+// envInt returns the environment variable as an integer, def when it is unset, and an error naming it when it is set
+// but not a number (an empty value counts as set: a typo must not silently become the default).
+func envInt(name string, def int) (int, error) {
+	v, ok := os.LookupEnv(name)
+	if !ok {
+		return def, nil
 	}
-	return def
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return def, fmt.Errorf("%s=%q: must be a whole number 1..%d", name, v, runnersdomain.MaxParallelSteps)
+	}
+	return n, nil
 }
 
 // routeRecorder is the server.Options.Routes hook for the data directory dir, nil unless a test asked for it.

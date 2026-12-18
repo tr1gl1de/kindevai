@@ -89,6 +89,8 @@ type Telemetry struct {
 	Outbox  Enqueuer
 	Now     func() time.Time
 	Logger  *slog.Logger
+	// SlotCeiling caps every runner's effective parallel steps (KIN-537; 0: domain.DefaultParallelSteps).
+	SlotCeiling int
 	// Output, if set, adds the Control Plane's stored runner output (KIN-52 limit, KIN-59) to the Storage Overview;
 	// OutputPolicy is the retention policy in force.
 	Output       OutputStore

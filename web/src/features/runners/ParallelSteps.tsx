@@ -32,7 +32,8 @@ export function ParallelSteps({ runner }: { runner: Runner }) {
   const flag = runner.capabilities?.maxParallelSteps;
   const effective = runner.effectiveMaxParallelSteps ?? 0;
   // Not set: the slider starts at what applies now (the flag, or the top when nothing limits the machine).
-  const shownFor = (o: number | null) => o ?? (effective > 0 ? Math.min(effective, range.max) : range.max);
+  // A value stored under a higher ceiling is shown at the top of the slider; the scheduler caps it the same way.
+  const shownFor = (o: number | null) => Math.min(o ?? (effective > 0 ? effective : range.max), range.max);
   const [value, setValue] = useState(() => shownFor(owner));
   const [error, setError] = useState<string>();
   // A move not let go yet: an answer or a refresh does not move the slider under the Owner's finger.

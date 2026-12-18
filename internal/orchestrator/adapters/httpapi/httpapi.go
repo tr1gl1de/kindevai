@@ -258,7 +258,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, domain.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
 	case errors.Is(err, domain.ErrConflict):
-		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action is not waiting for a decision")
+		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action expired or was already decided")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
 	default:

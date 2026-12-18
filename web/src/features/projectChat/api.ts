@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api } from "../../api/client";
-import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
+import { ApiError, api } from "../../api/client";
+import type { OrchestratorActionsPage, ProjectChatMessage, ProjectChatPage } from "../../api/types";
 
 const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
@@ -69,5 +69,28 @@ export function usePostProjectMessage(projectId: string) {
       });
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
     },
+  });
+}
+
+const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
+/** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
+export const ACTIONS_LIMIT = 100;
+
+/**
+ * What became of the orchestrator's actions (KIN-543), newest page first, older pages on request. Read only while an
+ * answer is awaited (`waiting`); otherwise the caller invalidates it when the newest chat line changes. Off when the chat
+ * itself cannot be read (`enabled`); a refusal (403/404) is not retried.
+ */
+export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
+  return useInfiniteQuery({
+    queryKey: ["project-actions", projectId],
+    enabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
+    getNextPageParam: (last) => last.nextBefore || undefined,
+    retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
+    refetchInterval: waiting ? ACTIVE_POLL_MS : false,
+    refetchIntervalInBackground: false,
   });
 }

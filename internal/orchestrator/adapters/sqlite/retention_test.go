@@ -2,13 +2,16 @@ package sqlite_test
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 )
@@ -127,25 +130,72 @@ func TestPruneActionsKeepsLinkedAndHeld(t *testing.T) {
 	}
 }
 
-// KIN-553: a held action waits a day, then is dismissed with its payload cut; a younger one is untouched.
-func TestDismissHeldAfterTTL(t *testing.T) {
+// KIN-553: a day-old held action is dismissed as expired with its payload intact and an audit entry (system actor);
+// a younger one is untouched.
+func TestExpireHeldAuditsAndKeepsPayload(t *testing.T) {
 	t.Parallel()
 	d := dbtest.Open(t)
 	seedChat(t, d)
-	act(t, d, "stale", "", "pending_confirmation", time.Now().Add(-48*time.Hour), strings.Repeat("x", 30000))
+	payload := `{"type":"create_task","title":"` + strings.Repeat("x", 3000) + `"}`
+	act(t, d, "stale", "", "pending_confirmation", time.Now().Add(-48*time.Hour), payload)
 	act(t, d, "fresh", "", "pending_confirmation", time.Now().Add(-time.Hour), "{}")
-	s := sqlite.New(d)
-	if n, err := s.DismissHeld(t.Context(), time.Now().Add(-app.HeldTTL), 100); err != nil || n != 1 {
-		t.Fatalf("%d %v", n, err)
+	svc := service(d, "z")
+	r := &app.Retention{Repo: sqlite.New(d), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now}
+	if _, err := r.Purge(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	var st string
-	var l int
-	if err := d.QueryRowContext(t.Context(), `SELECT status, length(payload) FROM orchestrator_actions WHERE id='stale'`).Scan(&st, &l); err != nil ||
-		st != "dismissed" || l != sqlite.MaxDismissedPayload {
-		t.Fatalf("%s %d %v", st, l, err)
+	var st, reason, pl string
+	if err := d.QueryRowContext(t.Context(), `SELECT status, reason, payload FROM orchestrator_actions WHERE id='stale'`).Scan(&st, &reason, &pl); err != nil ||
+		st != "dismissed" || reason != "expired" || pl != payload {
+		t.Fatalf("%s %s %d %v", st, reason, len(pl), err)
 	}
 	if got := ids(t, d, `SELECT id FROM orchestrator_actions WHERE status='pending_confirmation'`); got != "fresh" {
 		t.Fatalf("held %s", got)
+	}
+	if got := ids(t, d, `SELECT subject || ' ' || actor_type FROM audit_events WHERE kind = 'orchestrator.action_expired'`); got != "orchestrator_action:stale system" {
+		t.Fatalf("audit %q", got)
+	}
+}
+
+// KIN-553: dismiss versus confirm ordering. A person who decided first wins and nothing is audited as expired; an expired
+// action answers a later confirm with ErrConflict (the HTTP 409).
+func TestExpireVersusConfirmOrdering(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	seedChat(t, d)
+	act(t, d, "a", "", "pending_confirmation", time.Now().Add(-48*time.Hour), `{"type":"create_task","title":"T"}`)
+	act(t, d, "b", "", "pending_confirmation", time.Now().Add(-48*time.Hour), `{"type":"create_task","title":"T"}`)
+	s := sqlite.New(d)
+	if ok, err := s.ClaimAction(t.Context(), "a", domain.StatusPending, domain.StatusAccepted); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	if ok, err := s.ExpireHeld(t.Context(), "a"); err != nil || ok {
+		t.Fatalf("expiry beat a person: %v %v", ok, err)
+	}
+	if ok, err := s.ExpireHeld(t.Context(), "b"); err != nil || !ok {
+		t.Fatalf("%v %v", ok, err)
+	}
+	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	if _, err := service(d, "y").Confirm(t.Context(), p, "p1", "b"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("confirm after expiry: %v", err)
+	}
+}
+
+// KIN-553: an unparseable or out-of-range setting falls back to the default and is logged.
+func TestBadSettingWarnsAndFallsBack(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(t.Context(), `INSERT INTO settings(key, value, encrypted, updated_at) VALUES (?, CAST('7' AS BLOB), 0, 'x'), (?, CAST('abc' AS BLOB), 0, 'x')`,
+		sqlite.SettingKeepMessages, sqlite.SettingKeepActionDays); err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	pol, err := sqlite.NewLogging(d, slog.New(slog.NewTextHandler(&buf, nil))).Policy(t.Context())
+	if err != nil || pol.KeepMessages != 0 || pol.KeepActionDays != 0 {
+		t.Fatalf("%+v %v", pol, err)
+	}
+	if !strings.Contains(buf.String(), sqlite.SettingKeepMessages) || !strings.Contains(buf.String(), sqlite.SettingKeepActionDays) {
+		t.Fatalf("no warning: %s", buf.String())
 	}
 }
 
@@ -169,7 +219,8 @@ func TestRetentionPassUsesSettingAndKeepsAudit(t *testing.T) {
 	if before == 0 {
 		t.Fatal("no audit entry recorded")
 	}
-	r := &app.Retention{Repo: sqlite.New(d), Now: time.Now}
+	svc := service(d, "w")
+	r := &app.Retention{Repo: sqlite.New(d), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now}
 	if n, err := r.Purge(t.Context()); err != nil || n < 10 {
 		t.Fatalf("%d %v", n, err)
 	}

@@ -4,6 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 )
 
 // Retention of the orchestrator's history (KIN-553). Per project the newest KeepMessages chat messages stay (an unanswered
@@ -51,13 +54,17 @@ type HistoryStore interface {
 	PruneMessages(ctx context.Context, projectID string, keep, limit int) (int64, error)
 	// PruneActions deletes up to limit decided actions created before `before` whose message is gone (or none), never a held one.
 	PruneActions(ctx context.Context, projectID string, before time.Time, limit int) (int64, error)
-	// DismissHeld dismisses up to limit held actions created before `before`, cutting their payload; returns how many.
-	DismissHeld(ctx context.Context, before time.Time, limit int) (int64, error)
+	// StaleHeld lists up to limit held actions created before `before`.
+	StaleHeld(ctx context.Context, before time.Time, limit int) ([]domain.ActionRecord, error)
+	// ExpireHeld dismisses a held action as expired only if it still waits (false: a person decided first).
+	ExpireHeld(ctx context.Context, id string) (bool, error)
 }
 
 // Retention prunes the orchestrator's history.
 type Retention struct {
 	Repo   HistoryStore
+	Audit  AuditLog // the dismissals of expired held actions are audited (system actor)
+	Tx     TxRunner
 	Now    func() time.Time
 	Logger *slog.Logger
 	Pause  time.Duration // between batches, lets other writers in (zero: none)
@@ -85,6 +92,33 @@ func (r *Retention) batches(ctx context.Context, fn func() (int64, error)) (int6
 	}
 }
 
+// KindActionExpired is the audit kind of a held action nobody decided within HeldTTL.
+const KindActionExpired = "orchestrator.action_expired"
+
+// expireHeld dismisses one batch of stale held actions, each with its audit entry in one transaction; a person who
+// decided first wins (nothing is audited for that action). It returns the batch size so that a full one runs again.
+func (r *Retention) expireHeld(ctx context.Context, before time.Time) (int64, error) {
+	held, err := r.Repo.StaleHeld(ctx, before, RetentionBatch)
+	if err != nil {
+		return 0, err
+	}
+	for _, a := range held {
+		err := r.Tx.InTx(ctx, func(ctx context.Context) error {
+			ok, err := r.Repo.ExpireHeld(ctx, a.ID)
+			if err != nil || !ok {
+				return err
+			}
+			return r.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.System(), Kind: KindActionExpired, ProjectID: a.ProjectID,
+				Subject: "orchestrator_action:" + a.ID,
+				Details: map[string]string{"type": a.Type, "status": string(domain.StatusDismissed), "reason": "expired", "payload_hash": a.PayloadHash}})
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	return int64(len(held)), nil
+}
+
 // Purge runs one pass over every project and returns the rows removed (dismissed ones not counted).
 func (r *Retention) Purge(ctx context.Context) (int64, error) {
 	pol, err := r.Repo.Policy(ctx)
@@ -93,7 +127,8 @@ func (r *Retention) Purge(ctx context.Context) (int64, error) {
 	}
 	pol = pol.Normalized()
 	now := r.Now()
-	if _, err := r.batches(ctx, func() (int64, error) { return r.Repo.DismissHeld(ctx, now.Add(-HeldTTL), RetentionBatch) }); err != nil {
+	expired, err := r.batches(ctx, func() (int64, error) { return r.expireHeld(ctx, now.Add(-HeldTTL)) })
+	if err != nil {
 		return 0, err
 	}
 	ids, err := r.Repo.ProjectIDs(ctx)
@@ -114,8 +149,8 @@ func (r *Retention) Purge(ctx context.Context) (int64, error) {
 			return total, err
 		}
 	}
-	if total > 0 {
-		r.logger().Info("orchestrator history pruned", "rows", total)
+	if total > 0 || expired > 0 {
+		r.logger().Info("orchestrator history pruned", "rows", total, "expired_held", expired)
 	}
 	return total, nil
 }

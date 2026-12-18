@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 )
 
@@ -18,7 +20,15 @@ const (
 	SettingKeepActionDays = "orchestrator.keep_action_days"
 )
 
-func (s *Store) intSetting(ctx context.Context, key string) (int, error) {
+func (s *Store) warn(ctx context.Context, msg string, args ...any) {
+	l := s.Logger
+	if l == nil {
+		l = slog.Default()
+	}
+	l.WarnContext(ctx, msg, args...)
+}
+
+func (s *Store) intSetting(ctx context.Context, key string, lo, hi int) (int, error) {
 	var raw []byte
 	err := db.Conn(ctx, s.db).QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -27,17 +37,21 @@ func (s *Store) intSetting(ctx context.Context, key string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("reading setting %s: %w", key, err)
 	}
-	n, _ := strconv.Atoi(string(raw)) // garbage reads as unset
+	n, perr := strconv.Atoi(string(raw))
+	if perr != nil || n < lo || n > hi {
+		s.warn(ctx, "orchestrator retention setting ignored (unparseable or out of range), the default applies", "key", key, "value", string(raw), "min", lo, "max", hi)
+		return 0, nil
+	}
 	return n, nil
 }
 
 // Policy reads the owner's retention setting.
 func (s *Store) Policy(ctx context.Context) (app.RetentionPolicy, error) {
-	m, err := s.intSetting(ctx, SettingKeepMessages)
+	m, err := s.intSetting(ctx, SettingKeepMessages, app.MinKeepMessages, app.MaxKeepMessages)
 	if err != nil {
 		return app.RetentionPolicy{}, err
 	}
-	d, err := s.intSetting(ctx, SettingKeepActionDays)
+	d, err := s.intSetting(ctx, SettingKeepActionDays, app.MinKeepActionDays, app.MaxKeepActionDays)
 	if err != nil {
 		return app.RetentionPolicy{}, err
 	}
@@ -104,18 +118,33 @@ func (s *Store) PruneActions(ctx context.Context, projectID string, before time.
 	return n, nil
 }
 
-// MaxDismissedPayload is what stays of a dismissed held action's payload, in characters (the hash identifies all of it).
-const MaxDismissedPayload = 2 << 10
-
-// DismissHeld dismisses up to limit held actions created before `before` and cuts their payload.
-func (s *Store) DismissHeld(ctx context.Context, before time.Time, limit int) (int64, error) {
-	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`UPDATE orchestrator_actions SET status = 'dismissed', reason = 'expired', payload = substr(payload, 1, ?)
-		 WHERE seq IN (SELECT seq FROM orchestrator_actions WHERE status = 'pending_confirmation' AND created_at < ? ORDER BY seq LIMIT ?)`,
-		MaxDismissedPayload, before.UTC().Format(tsFormat), limit)
+// StaleHeld lists up to limit held actions created before `before`, oldest first.
+func (s *Store) StaleHeld(ctx context.Context, before time.Time, limit int) ([]domain.ActionRecord, error) {
+	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
+		`SELECT `+actionCols+` FROM orchestrator_actions WHERE status = 'pending_confirmation' AND created_at < ? ORDER BY created_at LIMIT ?`,
+		before.UTC().Format(tsFormat), limit)
 	if err != nil {
-		return 0, fmt.Errorf("dismissing stale held actions: %w", err)
+		return nil, fmt.Errorf("listing stale held actions: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only
+	var out []domain.ActionRecord
+	for rows.Next() {
+		a, err := scanAction(rows)
+		if err != nil {
+			return nil, fmt.Errorf("reading orchestrator action: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ExpireHeld dismisses a held action as expired only if it still waits: against a person's confirm or dismiss, one wins.
+func (s *Store) ExpireHeld(ctx context.Context, id string) (bool, error) {
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
+		`UPDATE orchestrator_actions SET status = 'dismissed', reason = 'expired' WHERE id = ? AND status = 'pending_confirmation'`, id)
+	if err != nil {
+		return false, fmt.Errorf("expiring a held action: %w", err)
 	}
 	n, _ := res.RowsAffected()
-	return n, nil
+	return n > 0, nil
 }

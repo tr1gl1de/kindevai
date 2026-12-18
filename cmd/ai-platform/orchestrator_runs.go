@@ -54,7 +54,7 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.User
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	retention := &orchapp.Retention{Repo: orchdb.New(d), Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
+	retention := &orchapp.Retention{Repo: orchdb.NewLogging(d, logger), Audit: svc.Audit, Tx: svc.Tx, Now: time.Now, Logger: logger, Pause: orchestratorRetentionPause} // KIN-553
 	retentionDone := make(chan struct{})
 	go func() { defer close(retentionDone); retention.Run(ctx) }()
 	go func() {

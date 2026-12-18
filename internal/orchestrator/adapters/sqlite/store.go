@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
@@ -15,10 +16,17 @@ import (
 const tsFormat = time.RFC3339Nano
 
 // Store is the orchestrator repository.
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// Logger receives warnings (a bad retention setting); nil: the default logger.
+	Logger *slog.Logger
+}
 
 // New returns a store on d.
 func New(d *sql.DB) *Store { return &Store{db: d} }
+
+// NewLogging returns a store that reports a bad retention setting to l.
+func NewLogging(d *sql.DB, l *slog.Logger) *Store { return &Store{db: d, Logger: l} }
 
 // SessionOf returns the project's session, creating it with newID on first use.
 func (s *Store) SessionOf(ctx context.Context, projectID, newID string, at time.Time) (domain.Session, error) {

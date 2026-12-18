@@ -8,7 +8,8 @@ import { OldMachineAddress } from "../machines/OldMachineAddress";
 import { StartRedirect } from "./StartRedirect";
 import { TelegramContext } from "./TelegramContext";
 import { parentPath, useTelegramBackButton, useTelegramMainButton, useTelegramNoSwipeClose, type MainButtonOptions } from "./buttons";
-import { followSafeArea, type TelegramLaunch } from "./webapp";
+import { followSafeArea } from "./client";
+import type { TelegramLaunch } from "./webapp";
 
 const launch: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
 

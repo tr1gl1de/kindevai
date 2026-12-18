@@ -42,17 +42,23 @@ function session(): Storage | null {
 
 const noTheme = () => {};
 
+/** The launch saved in session storage by an earlier load of this tab; null when absent, corrupt or storage is blocked. */
+function savedLaunch(store: Storage | null): TelegramLaunch | null {
+  try {
+    const raw = store?.getItem(STORAGE_KEY);
+    return raw ? ((JSON.parse(raw) as TelegramLaunch | null) || null) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Whether this tab was opened by Telegram (or reloaded inside it): then main.tsx loads ./client for the theme before
- * the first render; any other visit never downloads it (KIN-555).
+ * Whether readLaunch will find a launch: this tab was opened by Telegram (or reloaded inside it). main.tsx then loads
+ * ./client for the theme before the first render; any other visit never downloads it (KIN-555). Same parsing as
+ * readLaunch, so the two cannot disagree.
  */
 export function isLaunch(loc: Location = window.location): boolean {
-  if (parseLaunch(loc.hash)) return true;
-  try {
-    return !!session()?.getItem(STORAGE_KEY);
-  } catch {
-    return false;
-  }
+  return parseLaunch(loc.hash) !== null || savedLaunch(session()) !== null;
 }
 
 /**
@@ -78,13 +84,7 @@ export function readLaunch(loc: Location = window.location, applyThemeParams: (j
     markMiniApp();
     return fresh;
   }
-  let saved: TelegramLaunch | null;
-  try {
-    const raw = store?.getItem(STORAGE_KEY);
-    saved = raw ? (JSON.parse(raw) as TelegramLaunch) : null;
-  } catch {
-    return null;
-  }
+  const saved = savedLaunch(store);
   if (saved) {
     try {
       applyThemeParams(store?.getItem(THEME_KEY) ?? null);

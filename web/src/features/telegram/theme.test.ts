@@ -243,3 +243,22 @@ describe("Telegram theme contrast", () => {
     expect(g).toBeGreaterThan(r!);
   });
 });
+
+describe("isLaunch (KIN-555)", () => {
+  const STORE = "kindevai.tg-launch";
+  const cases: [string, string, string | null][] = [
+    ["a launch fragment", launchHash(DARK), null],
+    ["a fragment with a start parameter", `#tgWebAppData=${encodeURIComponent(`${INIT}&start_param=task_abc`)}`, null],
+    ["a saved launch", "", JSON.stringify({ initData: INIT, startParam: "", languageCode: "" })],
+    ["corrupt saved launch", "", "{not json"],
+    ["a saved null", "", "null"],
+    ["an empty saved value", "", ""],
+    ["a plain visit", "", null],
+    ["an unrelated fragment", "#section", null],
+  ];
+  it.each(cases)("agrees with readLaunch for %s", (_name, hash, saved) => {
+    window.sessionStorage.clear();
+    if (saved !== null) window.sessionStorage.setItem(STORE, saved);
+    expect(isLaunch(at(hash))).toBe(read(at(hash)) !== null);
+  });
+});

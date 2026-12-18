@@ -11,12 +11,13 @@ import { BrowserRouter } from "react-router";
 import { App } from "./app/App";
 import { createQueryClient } from "./app/queryClient";
 import { createI18n, LOCALE_STORAGE_KEY } from "./i18n";
+import { loadClient } from "./features/telegram/loadClient";
 import { isLaunch, readLaunch, seedLocale } from "./features/telegram/webapp";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root element missing");
 // KIN-555: the Mini App's theme code is a chunk of its own, fetched only when Telegram opened the app.
-const client = isLaunch() ? await import("./features/telegram/client") : null;
+const client = isLaunch() ? await loadClient() : null;
 const telegram = readLaunch(window.location, client?.applyThemeParams);
 seedLocale(telegram, LOCALE_STORAGE_KEY);
 const i18n = await createI18n();
@@ -34,7 +35,7 @@ createRoot(root).render(
     </QueryClientProvider>
   </StrictMode>,
 );
-if (client) {
+if (client && telegram) {
   client.signalReady();
   client.followTheme();
   client.followSafeArea();

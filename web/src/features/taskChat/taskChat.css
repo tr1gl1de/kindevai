@@ -13,3 +13,10 @@
 .wb-main .task-chat {
   block-size: var(--wb-main-block);
 }
+/* KIN-428: the chat as a screen of its own (phone, Mini App): TaskChat sets its block-size inline, measured from its own
+   top edge (what is left of the view above the tab bar and the safe area, Telegram's in the Mini App); this is the
+   size before that. */
+.task-chat-screen {
+  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem);
+  min-block-size: 18rem;
+}

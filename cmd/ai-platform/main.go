@@ -25,6 +25,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
 	runnersapp "github.com/tr1gl1de/kindevai/internal/runners/app"
+	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	"github.com/tr1gl1de/kindevai/internal/server"
 	workflowdb "github.com/tr1gl1de/kindevai/internal/workflow/adapters/sqlite"
 	"github.com/tr1gl1de/kindevai/web"
@@ -124,10 +125,24 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	termFlags := addTerminalFlags(fset, os.Getenv) // KIN-139
 	backupsKeep := fset.String("pre-migration-backups", envOr("KINDEV_PRE_MIGRATION_BACKUPS", "3"),
 		"database backups taken before pending migrations to keep in <data-dir>/backups (KIN-230); 0 takes none")
+	slotCeilingEnv, slotCeilingErr := slotCeilingFromEnv()
+	slotCeiling := fset.Int("runner-slot-ceiling", slotCeilingEnv,
+		"ceiling of parallel workflow steps per runner (KIN-537): the Owner's per-runner limit and the scheduler never "+
+			"exceed it; 1..64, default 6")
 	demoPace := fset.Duration("demo-pace", defaultDemoPace,
 		"demo mode only (KIN-169): the pause of each phase the in-process demo runner plays")
 	if err := fset.Parse(args); err != nil {
 		return err
+	}
+	if slotCeilingErr != nil {
+		return slotCeilingErr
+	}
+	if err := runnersdomain.ValidateParallelCeiling(*slotCeiling); err != nil {
+		src := "--runner-slot-ceiling"
+		if os.Getenv("KINDEV_RUNNER_SLOT_CEILING") != "" && *slotCeiling == slotCeilingEnv {
+			src = "KINDEV_RUNNER_SLOT_CEILING"
+		}
+		return fmt.Errorf("%s %d: must be 1..%d", src, *slotCeiling, runnersdomain.MaxParallelSteps)
 	}
 	if *demoPace < 0 || *demoPace > maxDemoPace {
 		return fmt.Errorf("--demo-pace: must be 0..%s", maxDemoPace)
@@ -227,12 +242,17 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	identity.Modules = append(identity.Modules, passkeysHTTP) // KIN-147
 	hub := runnersapp.NewHub()
 	tel := newTelemetry(inst, msg, logger)
-	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
+	tel.SlotCeiling = *slotCeiling // KIN-537
+	projectModules, projectsSvc := newProjects(inst, identity, audit, hub, tel, logger)
+	modules := append(identity.Modules, projectModules...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
 	wirePasswordGuard(integ, identity, inst) // KIN-388
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)
+	orchHTTP, orchSvc := newOrchestrator(inst.DB, projectsSvc, audit, logger) // KIN-531 project chat
+	modules = append(modules, orchHTTP)
+	apv.Workflow.Chat = orchestratorFinishPoster{orchSvc}                         // KIN-541 finish summaries into the project chat
 	trk := newTracker(inst, identity, audit, logger)                              // KIN-241 local tracker (wired to the workflow below, KIN-242)
 	modules = append(modules, trk.HTTP, wireTrackerImport(trk, inst, msg, integ)) // KIN-252 import of YouTrack issues
 	integ.Service.Trackers = integrationTrackers{trk.Service}                     // KIN-248: the intake follows the project's tracker
@@ -476,6 +496,21 @@ func envOr(name, def string) string {
 		return v
 	}
 	return def
+}
+
+// slotCeilingFromEnv returns KINDEV_RUNNER_SLOT_CEILING as an integer, the default when it is unset, and an error naming it when it is set
+// but not a number (an empty value counts as set: a typo must not silently become the default).
+func slotCeilingFromEnv() (int, error) {
+	const name, def = "KINDEV_RUNNER_SLOT_CEILING", runnersdomain.DefaultParallelSteps
+	v, ok := os.LookupEnv(name)
+	if !ok {
+		return def, nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return def, fmt.Errorf("%s=%q: must be a whole number 1..%d", name, v, runnersdomain.MaxParallelSteps)
+	}
+	return n, nil
 }
 
 // routeRecorder is the server.Options.Routes hook for the data directory dir, nil unless a test asked for it.

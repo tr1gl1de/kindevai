@@ -250,7 +250,7 @@ func newRecoveryService(d *sql.DB, audit app.AuditLog, hasher app.PasswordHashVe
 // newProjects wires the projects bounded context, the identity invitations that grant its memberships and the
 // runners context, whose runners are granted projects.
 func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditModule, hub *runnersapp.Hub,
-	tel *runnersapp.Telemetry, logger *slog.Logger) []server.Module {
+	tel *runnersapp.Telemetry, logger *slog.Logger) ([]server.Module, *projectsapp.Service) {
 	users := id.Users
 	svc := &projectsapp.Service{
 		Repo:  projectsdb.New(inst.DB),
@@ -280,15 +280,16 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 	}
 	runnerMgmt := &runnershttp.Handler{
 		Service: &runnersapp.Service{
-			Repo:     runnersdb.New(inst.DB),
-			Projects: runnerProjects{svc},
-			Tx:       db.Transactor{DB: inst.DB},
-			Audit:    audit.Service,
-			Rand:     rand.Reader,
-			Now:      time.Now,
-			NewID:    rand.Text,
-			Logger:   logger,
-			Sessions: hub, // disable/revoke close the runner's live gateway connection
+			Repo:        runnersdb.New(inst.DB),
+			Projects:    runnerProjects{svc},
+			Tx:          db.Transactor{DB: inst.DB},
+			Audit:       audit.Service,
+			Rand:        rand.Reader,
+			Now:         time.Now,
+			NewID:       rand.Text,
+			Logger:      logger,
+			Sessions:    hub,             // disable/revoke close the runner's live gateway connection
+			SlotCeiling: tel.SlotCeiling, // KIN-537
 		},
 		Limiter:   ratelimit.New(ratelimit.Config{Burst: 10, Every: time.Minute, MaxKeys: 10_000}, time.Now),
 		Logger:    logger,
@@ -297,7 +298,7 @@ func newProjects(inst *bootstrap.Installation, id *identityModule, audit *auditM
 		CLIs:      tel.CLIs,    // KIN-281: RunnerView.clis
 		Version:   version,     // KIN-231: runner agents are compared with this release
 	}
-	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}
+	return []server.Module{&projectshttp.Handler{Service: svc, Logger: logger}, invitations, runnerMgmt}, svc
 }
 
 // runnerProjects gives the runners context the projects context's app API, translating its errors.

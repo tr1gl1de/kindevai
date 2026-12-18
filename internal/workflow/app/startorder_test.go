@@ -47,6 +47,12 @@ func TestStartOrder(t *testing.T) {
 		{"ageing: low goes before critical work queued three periods later",
 			[]StartEntry{entry("new", critical, 3*PriorityAgeing+time.Second), entry("old", critical, 3*PriorityAgeing-time.Second),
 				entry("low", low, 0)}, []string{"old", "low", "new"}},
+		{"pinned go first, the earlier pin first, then the usual order",
+			[]StartEntry{entry("crit", critical, 0), {ID: "p2", Priority: low, Since: t0.Add(time.Hour), Pinned: t0.Add(2 * time.Minute)},
+				{ID: "p1", Priority: low, Since: t0.Add(2 * time.Hour), Pinned: t0.Add(time.Minute)}, entry("n", normal, 0)},
+			[]string{"p1", "p2", "crit", "n"}},
+		{"pinned with the same pin time: the usual order decides",
+			[]StartEntry{{ID: "b", Since: t0.Add(time.Minute), Pinned: t0}, {ID: "a", Since: t0, Pinned: t0}}, []string{"a", "b"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

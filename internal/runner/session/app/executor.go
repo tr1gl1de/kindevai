@@ -218,6 +218,9 @@ type Executor struct {
 	ReturnTimeout time.Duration
 	// Sessions removes a finished task's CLI sessions (KIN-239); nil: the runner keeps none.
 	Sessions SessionPurger
+	// InterruptWait is how long an interrupt waits for the safe point (no tool call in flight) before it stops the CLI
+	// anyway (KIN-532); DefaultInterruptWait when zero.
+	InterruptWait time.Duration
 
 	mu       sync.Mutex
 	runs     map[key]*run
@@ -272,6 +275,10 @@ type run struct {
 	tokens     domain.TokenBudget
 	overC      chan string
 	overBudget string
+	// safe tracks the tool calls in flight (KIN-532): an interrupt stops the run once none is.
+	safe safePoint
+	// interrupting: an interrupt was asked and waits for the safe point, guarded by the executor's lock.
+	interrupting bool
 }
 
 func (r *run) save(j Journal, fn func(rec *domain.Record)) error {
@@ -371,6 +378,10 @@ func (x *Executor) Command(ctx context.Context, cmd protocol.Command) error {
 		var c protocol.Cancel
 		if err := json.Unmarshal(cmd.Body, &c); err != nil {
 			x.logger().Warn("malformed cancel ignored", "id", cmd.ID, "err", err)
+			return nil
+		}
+		if c.Reason == protocol.CancelInterrupted {
+			x.Interrupt(c.Step, c.Fence) // KIN-532: at a safe point, not at once
 			return nil
 		}
 		x.Cancel(c.Step, c.Fence, c.Reason)
@@ -760,11 +771,17 @@ func (x *Executor) follow(r *run, dir string, from domain.OutputOffsets, stdout,
 	default:
 		onThought = x.Thoughts.begin(k, r.known)
 	}
-	var observe func(domain.AgentEvent)
+	budgeted := false
 	if limit := r.record().TokenBudget; limit > 0 { // KIN-418
 		r.tokens, r.overC = domain.TokenBudget{Limit: limit, Agent: r.agent}, make(chan string, 1)
-		observe = func(e domain.AgentEvent) { observeTokens(r, e) }
+		budgeted = true
 		x.guardBudget(r)
+	}
+	observe := func(e domain.AgentEvent) {
+		r.safe.observe(e) // KIN-532
+		if budgeted {
+			observeTokens(r, e)
+		}
 	}
 	f, err := x.Agents.Follow(r.agent, dir, AgentFollow{From: from, Stdout: stdout, Stderr: stderr, OnThought: onThought,
 		OnEvent: func(e domain.AgentEvent) { x.emitAgent(r, e) }, Observe: observe,
@@ -1759,6 +1776,7 @@ func (x *Executor) Recover(ctx context.Context) error {
 			continue
 		}
 		r := &run{rec: rec, done: make(chan struct{})}
+		r.safe.unknown = true // KIN-532: the tool calls in flight before the restart are not known: an interrupt waits for its deadline
 		r.stream = x.Events.Attempt(rec.Step, rec.Fence, rec.Reserved, x.reserver(r))
 		if rec.PID == 0 {
 			x.releaseWorkspace(r)

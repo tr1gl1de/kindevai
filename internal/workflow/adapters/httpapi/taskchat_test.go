@@ -125,3 +125,23 @@ func TestChatMessageViewFreshSession(t *testing.T) {
 		t.Fatalf("view %+v", v)
 	}
 }
+
+// KIN-540: toolsAfter is a non-negative number, like the other cursors of the live read.
+func TestChatLiveRejectsABadToolsCursor(t *testing.T) {
+	t.Parallel()
+	srv, svc := newServer(t)
+	repo := svc.Repo.(*sqlite.Repository)
+	svc.Discussion, svc.Chats = repo, repo
+	svc.Access = access{"owner": {"p1": app.RoleOwner}}
+	task, err := svc.CreateTask(t.Context(), "p1", "Chat", "", "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/tasks/" + task.ID + "/chat/turns/t1/live?toolsAfter="
+	if code := call(t, srv, "owner", http.MethodGet, path+"-1", "", nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("negative cursor: %d", code)
+	}
+	if code := call(t, srv, "owner", http.MethodGet, path+"abc", "", nil); code != http.StatusUnprocessableEntity {
+		t.Fatalf("not a number: %d", code)
+	}
+}

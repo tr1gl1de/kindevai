@@ -1,0 +1,44 @@
+/* KIN-542: the project's orchestrator chat. Layout comes from .chat-column; only what is its own is here. */
+.project-chat-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.project-chat-empty {
+  margin: 0;
+  padding: var(--space-16) 0;
+}
+.project-chat > button {
+  align-self: center;
+}
+
+/* KIN-543: action cards and the live steps. Mobile first: one column, wrapping, nothing wider than the line. */
+.action-cards {
+  display: grid;
+  gap: var(--space-8);
+  margin: var(--space-8) 0 0;
+}
+.action-card {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.action-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+}
+.action-card-type {
+  font-weight: 600;
+}
+.action-card-task {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

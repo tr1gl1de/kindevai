@@ -49,7 +49,7 @@ func (r runnerDirectory) QueueRunners(ctx context.Context) ([]workflowapp.QueueR
 			}
 		}
 		q := workflowapp.QueueRunner{ID: x.ID, Name: x.Metadata.Hostname, ProjectIDs: x.ProjectIDs,
-			MaxParallel: runnersdomain.EffectiveMaxParallelSteps(x.MaxParallelSteps, flag), Tools: tools, OS: goos, WSL: wsl}
+			MaxParallel: runnersdomain.EffectiveMaxParallelSteps(x.MaxParallelSteps, flag, r.tel.SlotCeiling), Tools: tools, OS: goos, WSL: wsl}
 		switch {
 		case x.Status == runnersdomain.StatusPending:
 			q.Availability = workflowapp.RunnerPending

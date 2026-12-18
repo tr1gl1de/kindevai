@@ -49,6 +49,11 @@ type Outbox interface {
 // saveTask saves t and, with an Outbox, tells the Alert Center when it entered or left BLOCKED since it was stored.
 // With IssueSync, the change is written back to the task's YouTrack issue as well (KIN-38).
 func (s *Service) saveTask(ctx context.Context, t *domain.Task) error {
+	if t.State.Terminal() { // KIN-533: a closed task has no pause (a retry must be able to start)
+		if _, err := s.Repo.SetTaskPaused(ctx, t.ID, false, "", s.now()); err != nil {
+			return err
+		}
+	}
 	if s.Outbox == nil && s.IssueSync == nil && s.Docs == nil && s.Events == nil && s.Notifier == nil {
 		return s.Repo.SaveTask(ctx, t)
 	}

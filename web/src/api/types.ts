@@ -307,6 +307,8 @@ export interface Runner {
   maxParallelSteps?: number | null;
   /** The limit the scheduler applies: the lower of the Owner's and the runner's flag; 0 = no limit. */
   effectiveMaxParallelSteps?: number;
+  /** The highest limit the Owner can set (KIN-537). */
+  parallelStepsCeiling?: number;
   /** KIN-142: the latest CLI usage-limit snapshot per CLI (empty when none was reported). */
   usage?: CLIUsageSnapshot[];
   /** KIN-231: the agent release reported on the last connect (else the enrollment one), compared with the Control Plane's. */
@@ -1297,6 +1299,10 @@ export interface Task {
   issue?: IssueRef;
   state: TaskState;
   blockReason?: WaitReason;
+  /** A person paused the task (KIN-533): it keeps its state, the scheduler hands it nothing. Only the detail read sets it. */
+  paused?: boolean;
+  /** A person pinned the task to the head of the start order (KIN-538). Only the detail read sets it. */
+  pinned?: boolean;
   reason?: string;
   planRevision: number;
   /** The repository chosen for the task: planning starts there (KIN-325). */
@@ -1335,6 +1341,10 @@ export interface Attempt {
   fence: number;
   state: AttemptState;
   error?: string;
+  /** KIN-532: the Owner interrupted the attempt and its runner has not stopped it yet (`error` is empty then). */
+  interruptPending?: boolean;
+  /** KIN-532: the attempt ended at the Owner's interrupt (cancelled, not failed; `error` is empty). */
+  interrupted?: boolean;
   startedAt: string;
   finishedAt: string | null;
   /** CLI adapter that ran the attempt, e.g. "mock". */
@@ -1550,6 +1560,8 @@ export interface TaskDetail {
   canManage: boolean;
   /** The caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384). */
   canWork?: boolean;
+  /** KIN-551: the viewer may pause and resume the task (managers and its creator, even when members' starts are off). */
+  canStop?: boolean;
   /** Why a member may not. */
   whyNot?: "member_starts_off" | "not_your_task";
   /** The login of whoever started the agent last, or created the task before any start. */
@@ -3151,7 +3163,10 @@ export type QueueWaitReason =
   | "ci"
   | "decision"
   | "planning_context"
-  | "paused";
+  | "paused"
+  | "task_overlap"
+  | "migration_lane"
+  | "task_slots";
 export type QueueRunnerAvailability = "online" | "offline" | "disabled" | "pending" | "revoked";
 
 /** An ETA estimate from the median agent time of the phase and CLI (estimate is always true: never a promise). */
@@ -3173,6 +3188,8 @@ export interface QueueItem {
   issue?: IssueRef;
   /** The card's priority, which the start order follows; absent without a card (queued as normal). */
   priority?: IssuePriority;
+  /** Pinned to the head of the start order (KIN-538). */
+  pinned?: boolean;
   stepKey?: string;
   stepTitle?: string;
   phase?: QueuePhase;
@@ -3322,15 +3339,19 @@ export interface TaskChatPosted {
 }
 
 /**
- * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter= (KIN-420): the answer as it is written and the
+ * GET /api/tasks/{id}/chat/turns/{turn}/live?after=&thinkingAfter=&toolsAfter= (KIN-420, KIN-540): the answer as it is written and the
  * thinking apart, live only. Both are "ended" once the turn is not RUNNING: the stored answer counts then.
  */
 export interface TaskChatLive {
   turn: TaskChatTurn;
   answer: { state: "text" | "waiting" | "none" | "ended" | "off"; text?: string; from: number; next: number };
   thinking: AttemptThinking;
-  /** KIN-497: the turn's tool calls so far. */
+  /** KIN-497: the turn's tool calls; KIN-540: only those after the toolsAfter cursor (merge by id). */
   tools?: ToolCalls;
+  /** KIN-540: send as toolsAfter on the next read; a log place, not a count or a time. */
+  toolsNext?: number;
+  /** KIN-540: more calls wait, cut by the size cap; the next read gets them (oldest first). */
+  toolsCapped?: boolean;
 }
 
 /** An option the owner may pick in an agent's decision request (KIN-480). Label and detail are the agent's untrusted text. */
@@ -3439,3 +3460,40 @@ export interface ReviewCardData {
   outsidePlan?: string[];
 }
 
+
+/** KIN-542: one line of a project's orchestrator chat (shared by everybody who may manage the project). */
+export interface ProjectChatMessage {
+  id: string;
+  /** Position in the project's chat; the page cursor. */
+  cursor: number;
+  role: "user" | "assistant" | "system";
+  authorId?: string;
+  text: string;
+  createdAt: string;
+}
+
+/** A page of the chat, newest first; `nextBefore` is the cursor of the following (older) page, 0 when there is none. */
+export interface ProjectChatPage {
+  messages: ProjectChatMessage[];
+  nextBefore: number;
+}
+
+/** KIN-543: what became of one action the orchestrator asked for (GET .../orchestrator/actions). `payload` is the model's own text: show it as text only. */
+export interface OrchestratorAction {
+  id: string;
+  cursor: number;
+  type: string;
+  status: "accepted" | "rejected" | "applied" | "failed";
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`), not words. */
+  reason?: string;
+  payloadHash: string;
+  payload: string;
+  /** The chat line the action came from. */
+  messageId?: string;
+  createdAt: string;
+}
+
+export interface OrchestratorActionsPage {
+  actions: OrchestratorAction[];
+  nextBefore: number;
+}

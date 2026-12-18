@@ -71,6 +71,16 @@ type Repository interface {
 	// priority (KIN-251): what Schedule puts in the start order.
 	ExecutionQueue(ctx context.Context) ([]StartEntry, error)
 	ReadyQueue(ctx context.Context) ([]StartEntry, error)
+	// SetTaskPaused sets or clears the pause of a task (KIN-533) and reports whether that changed it; by is the user.
+	SetTaskPaused(ctx context.Context, taskID string, paused bool, by string, at time.Time) (bool, error)
+	// TaskPaused reports the pause of one task; PausedTasks lists the ids of every paused one.
+	TaskPaused(ctx context.Context, taskID string) (bool, error)
+	// SetTaskPin pins the task at at (pinned) or unpins it, and reports whether that changed it (KIN-538); TaskPinned
+	// reads it. SetTaskRaise stores the arrival time the start order uses for the task instead of its own.
+	SetTaskPin(ctx context.Context, taskID string, pinned bool, at time.Time) (bool, error)
+	TaskPinned(ctx context.Context, taskID string) (bool, error)
+	SetTaskRaise(ctx context.Context, taskID string, since time.Time) error
+	PausedTasks(ctx context.Context) (map[string]bool, error)
 	TasksInState(ctx context.Context, s domain.TaskState) ([]string, error)
 	// ExecutionsHeldBy lists running executions with a step whose claim or unknown attempt is the runner's.
 	ExecutionsHeldBy(ctx context.Context, runnerID string) ([]string, error)
@@ -275,6 +285,13 @@ type Service struct {
 	// MockReviewLoop runs mock plans through the review loop (implement → review → publish, all by the mock agent);
 	// set only in demo mode, where the in-process demo runner plays them (KIN-169).
 	MockReviewLoop bool
+	// StartAllReady starts every READY task in a pass, without wave planning (KIN-536); only the demo seed's fixtures.
+	StartAllReady bool
+	// SlotCeiling is the platform's highest parallel-step limit of a runner (KIN-537); an unlimited runner counts as
+	// this many slots. 0: DefaultSlotCeiling.
+	SlotCeiling int
+	// Touches caches what plan revisions touch for the start decision (KIN-536); nil: read on every pass.
+	Touches *TouchCache
 	// DemoPlanner answers "Plan with AI" (StartPlanning) with the mock planner's happy path, which the in-process demo
 	// runner plays to the merge; set only in demo mode (KIN-184), where no AI planner can run.
 	DemoPlanner bool
@@ -628,6 +645,11 @@ func (s *Service) StartExecution(ctx context.Context, taskID string) (domain.Exe
 		if err != nil {
 			return fmt.Errorf("plan revision %d: %w", t.PlanRevision, err)
 		}
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil {
+			return err
+		} else if paused {
+			return ErrStartHeld // KIN-533: a person paused it; Resume lets it start in the normal order
+		}
 		if s.Starts != nil && t.State == domain.TaskReady {
 			switch d, err := s.Starts.AuthorizeStart(ctx, *t, rev); {
 			case err != nil:
@@ -708,7 +730,7 @@ func attemptsEqual(a, b domain.Execution) bool {
 			return false
 		}
 		for j := range x.Attempts {
-			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
+			if a, b := x.Attempts[j], y.Attempts[j]; a.State != b.State || a.Error != b.Error || a.Agent != b.Agent || !a.Report.Equal(b.Report) ||
 				a.WorkIncomplete != b.WorkIncomplete || !ptrTimeEqual(a.WorkStart, b.WorkStart) || !ptrTimeEqual(a.WorkEnd, b.WorkEnd) ||
 				a.Role != b.Role || a.Round != b.Round || a.TestCommand != b.TestCommand || !reflect.DeepEqual(a.Tests, b.Tests) ||
 				a.BaseSHA != b.BaseSHA || a.HeadSHA != b.HeadSHA || !slices.Equal(a.Files, b.Files) || a.FilesTotal != b.FilesTotal ||
@@ -741,6 +763,12 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 	t, err := s.Repo.Task(ctx, e.TaskID)
 	if err != nil {
 		return err
+	}
+	if to == domain.TaskVerifying {
+		// KIN-533: a paused task does not move on to verification, CI and the merge; Resume does it.
+		if paused, err := s.Repo.TaskPaused(ctx, t.ID); err != nil || paused {
+			return err
+		}
 	}
 	from := t.State
 	if t.State == domain.TaskBlocked && t.BlockedFrom == domain.TaskRunning {
@@ -890,6 +918,13 @@ func (s *Service) FailStep(ctx context.Context, stepID, runnerID string, fence i
 // FailStepAt is FailStep with the event's time on the runner's clock, which ends the attempt's agent time.
 func (s *Service) FailStepAt(ctx context.Context, stepID, runnerID string, fence int64, msg string, at time.Time) error {
 	err := s.updateExecution(ctx, stepID, func(_ context.Context, e *domain.Execution, now time.Time) error {
+		if domain.InterruptedReport(msg) && e.InterruptRequested(stepID, runnerID, fence) { // KIN-532
+			if err := e.Interrupted(stepID, runnerID, fence, now); err != nil {
+				return refusedReport{err}
+			}
+			e.MarkWorkEnd(stepID, runnerID, fence, at, now)
+			return nil
+		}
 		if err := e.Fail(stepID, runnerID, fence, msg, now, s.maxAttempts()); err != nil {
 			return refusedReport{err}
 		}

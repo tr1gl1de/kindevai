@@ -11,6 +11,9 @@ const PortSlots = 800
 // WaveTask is a task as the planner sees it. Repos and Areas are the declared touches (Areas are hot-spot
 // areas such as migrations/, wiring, i18n); a task with no Areas touches everything in its repos.
 type WaveTask struct {
+	// ID identifies the task to the caller (PlanWaves carries it through unchanged and never reads it): task numbers
+	// are not unique (LOC-5 and KIN-5).
+	ID       string
 	Number   int
 	Priority int // lower runs first
 	Repos    []string

@@ -85,7 +85,9 @@ describe("waiting for you", () => {
       await renderApp("/");
       const card = await region("Waiting for you · 8");
       expect(within(card).getAllByRole("listitem")).toHaveLength(shown);
-      expect(within(card).getByRole("link", { name: "Show all 8" })).toHaveAttribute("href", "/inbox");
+      const all = within(card).getByRole("link", { name: "Show all 8" });
+      expect(all).toHaveAttribute("href", "/inbox");
+      expect(all, "a tap-sized link on a phone (KIN-559)").toHaveClass("touch-link");
     } finally {
       restore();
     }

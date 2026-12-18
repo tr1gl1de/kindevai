@@ -78,7 +78,10 @@ test("a tab's panel comes from the side of its tab", async ({ page, errors }, in
   const shift = () => page.locator(".tab-panel").evaluate((el) => Math.round(new DOMMatrix(getComputedStyle(el).transform).e));
   await page.getByRole("tab").nth(1).click();
   await expect(page.locator(".tab-panel h2").first()).toBeFocused();
-  expect(await running(page)).toEqual([{ el: "div.tab-panel", ms: 120, props: ["opacity", "transform"] }]);
+  // KIN-485: the chosen tab's mark grows from its middle and the old one's shrinks (180 ms, transform only); the
+  // panel itself comes in 120 ms from the tab's side.
+  const mark = { el: "button.tab::after", ms: 180, props: ["transform"] };
+  expect(await running(page)).toEqual([mark, mark, { el: "div.tab-panel", ms: 120, props: ["opacity", "transform"] }]);
   expect(await shift()).toBe(8);
   expect(await wide(), "horizontal scroll meanwhile (px)").toBeLessThanOrEqual(0);
   await page.getByRole("tab").nth(0).click();
@@ -135,7 +138,7 @@ test("rows close up after the user removed one, and stay still when the list cha
   await settle(page);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Animation.enable");
-  const rows = async () => (await running(page)).filter((a) => /^(tr|li)/.test(a.el));
+  const rows = async () => (await running(page)).filter((a) => /^(tr|li)(?!\.notice)/.test(a.el)); // a toast (li.notice) arrives on its own timing and is no row
   await page.getByRole("button", { name: "Remove ann" }).click();
   const confirm = page.getByRole("alertdialog").getByRole("button", { name: "Remove" });
   await confirm.click({ trial: true }); // the dialog has arrived

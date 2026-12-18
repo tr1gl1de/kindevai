@@ -114,16 +114,25 @@ test("the user's move slides the cards, a refused one slides back, and reduced m
   expect(await sliding()).toEqual([]);
 });
 
-test("four columns and the edge of the next one fit in at 1440 px, and a wide screen shows them all", async ({ page }, info) => {
+// KIN-278, KIN-391: a column is at least 240 px wide, so as many whole columns fit as the board's width allows and the edge
+// of the next one shows that there are more. The workbench frame's rail and side panels take their share of 1440 px, so
+// the count follows from the board's own width instead of being four: with both side panels folded (Alt+0) the board is
+// as wide as the window allows and a wide screen shows every column.
+test("the whole columns that fit show with the edge of the next one, and a wide screen shows them all", async ({ page }, info) => {
   only(info.project.name, ["desktop-light-en"]);
   await open(page, info.project.metadata as Variant, "reduce");
-  const whole = () =>
+  const measure = () =>
     page.locator(".board-grid").evaluate((grid) => {
-      const right = grid.getBoundingClientRect().right;
-      return [...grid.children].filter((c) => c.getBoundingClientRect().right <= right + 1).length;
+      const box = grid.getBoundingClientRect();
+      const cols = [...grid.children].map((c) => c.getBoundingClientRect());
+      return { whole: cols.filter((c) => c.right <= box.right + 1).length, total: cols.length, edge: cols.find((c) => c.right > box.right + 1)?.left ?? null, right: box.right, width: box.width, narrowest: Math.min(...cols.map((c) => c.width)) };
     });
-  expect(await whole()).toBe(4);
-  expect((await page.locator(".board-column").nth(4).boundingBox())!.x).toBeLessThan(1400);
+  const narrow = await measure();
+  expect(narrow.narrowest, "a column keeps its 240 px").toBeGreaterThanOrEqual(240);
+  expect(narrow.whole, "at least two whole columns beside the open side panels").toBeGreaterThanOrEqual(2);
+  expect(narrow.whole, "the board scrolls sideways: not every column fits at 1440 px").toBeLessThan(narrow.total);
+  expect(narrow.edge, "the edge of the next column shows").toBeLessThan(narrow.right - 8);
+  await page.keyboard.press("Alt+0"); // both side panels folded
   await page.setViewportSize({ width: 1920, height: 1000 });
-  expect(await whole()).toBe(6);
+  await expect.poll(async () => (await measure()).whole).toBe(narrow.total);
 });

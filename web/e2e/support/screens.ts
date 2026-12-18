@@ -425,7 +425,7 @@ export const screens: Screen[] = [
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {
     name: "task-steps",
-    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
+    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps&shell=classic`, // KIN-559: the attempts are on the classic page only; the workbench desk shows no logs
     open: async (page) => {
       await page.locator(".attempt-list summary").first().click();
       await page.locator(".attempt-body .attempt-workspace, .attempt-body .attempt-log").first().waitFor();
@@ -459,7 +459,7 @@ export const screens: Screen[] = [
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",
-    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
+    path: (ids) => `/tasks/${ids.blockedTask}?tab=steps&shell=classic`, // KIN-559: the attempts are on the classic page only; the workbench desk shows no logs
     answer: {
       path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/thinking)?$/,
       json: async (get, path) => {

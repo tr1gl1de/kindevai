@@ -28,7 +28,7 @@ const note = (over: Partial<AgentNote>): AgentNote => ({ id: "n1", author: owner
   read: null, ...over });
 
 function serve(d: TaskDetail, notes: AgentNotes) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   const posted: string[] = [];
   server.use(
     http.get("/api/auth/me", () => json(owner)),

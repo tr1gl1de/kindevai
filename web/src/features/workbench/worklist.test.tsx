@@ -34,7 +34,7 @@ const offline: Alert = {
 };
 
 function serve(q: AgentQueues | null = queues(), alerts: Alert[] = []) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/projects", () => json([alpha, beta])),

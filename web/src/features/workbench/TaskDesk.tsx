@@ -20,7 +20,7 @@ import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
-import { chatIcon, tasksIcon } from "../../ui/icons";
+import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { RiskBadge } from "../approvals/badges";
@@ -36,6 +36,8 @@ import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-421: the task chat loads when its tab is first chosen.
+// KIN-564: the steps with attempts and logs load when the desk shows them (the bundle budget).
+const StepsSection = page(() => import("../tasks/StepsSection"), "StepsSection");
 const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
 
 /**
@@ -88,14 +90,25 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
   // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
-  const tab = params.get("tab") === "chat" ? "chat" : "task";
+  // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
+  const asked = params.get("tab");
+  const tab = asked === "chat" || asked === "steps" ? asked : "task";
+  // #ci needs no tab here: the pull requests with their CI stand in the header, always shown, and scroll into view.
+  const stepsOpen = asked === "steps";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
-    if (id === "chat") next.set("tab", "chat");
+    if (id === "chat" || id === "steps") next.set("tab", id);
     else next.delete("tab");
     const search = next.toString();
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
+  const steps = (
+    <ChunkErrorBoundary>
+      <Suspense fallback={<Skeleton variant="card" />}>
+        <StepsSection d={d} isOwner={isOwner} />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
   const summary = (
     <div className="stack">
       <TaskAutonomy taskId={task.id} state={task.state} />
@@ -126,6 +139,12 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           </Suspense>
         </ChunkErrorBoundary>
       </Folded>
+      {/* KIN-564: no tab on a phone or in the Mini App: the steps are a section of the screen, open when linked (?tab=steps). */}
+      {talkScreen && (
+        <Folded title={t("tasks.stepsTitle")} open={stepsOpen} id="desk-steps">
+          {steps}
+        </Folded>
+      )}
       {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
       <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
       <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
@@ -166,6 +185,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             icon: tasksIcon,
             content: summary,
           },
+          { id: "steps", label: t("tasks.stepsTitle"), icon: stepsIcon, content: steps },
           {
             id: "chat",
             label: t("workbench.deskChat"),
@@ -253,11 +273,11 @@ function Decision({ a }: { a: Approval }) {
   );
 }
 
-function Folded({ title, children }: { title: string; children: ReactNode }) {
+function Folded({ title, children, open, id: anchor }: { title: string; children: ReactNode; open?: boolean; id?: string }) {
   const id = useId();
   return (
-    <section className="card" aria-labelledby={id}>
-      <details>
+    <section className="card" aria-labelledby={id} id={anchor}>
+      <details open={open || undefined}>
         <summary id={id} className="wb-fold-title">{title}</summary>
         {children}
       </details>

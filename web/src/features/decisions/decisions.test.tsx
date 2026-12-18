@@ -35,7 +35,7 @@ const decision = (over: Partial<AgentDecision> = {}): AgentDecision => ({
 });
 
 function serve(list: AgentDecisions) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   server.use(
     http.get("/api/auth/me", () => json(owner)),
     http.get("/api/tasks/t1", () => json(detail)),
@@ -212,7 +212,7 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
   it("the classic task page shows the open request above its tabs, to answer there", async () => {
     restore = stubViewport(1440);
     serve({ canAnswer: true, decisions: [decision(), decision({ id: "d0", state: "expired", question: "An older question?" })] });
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     const { container } = await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     const card = await screen.findByRole("region", { name: "The agent asks you to choose" });
@@ -234,7 +234,7 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
       answers.push(await request.json());
       return json({ ...list.decisions[0], state: "answered", answer: "files", answeredBy: owner.id, closedAt: "2026-12-15T10:06:00Z" });
     }));
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     const { container } = await renderApp("/tasks/t1");
     const card = await screen.findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
     expect(within(card).getByText("<i>Which</i> store?")).toBeInTheDocument();
@@ -254,7 +254,7 @@ describe("agent decision requests in the right panel (KIN-481)", () => {
       http.post("/api/tasks/t1/decisions/pd1/answer", () =>
         json({ error: "hourly_message_limit", message: "limit" }, 429)),
     );
-    localStorage.setItem("kindevai.shell", "classic");
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1");
     const card = await screen.findByRole("region", { name: "The agent asks you to choose" }, { timeout: 15_000 });
     await userEvent.click(within(card).getByRole("button", { name: "Alter in place" }));

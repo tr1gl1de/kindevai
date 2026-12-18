@@ -122,7 +122,7 @@ p.overview-facts {
 .capacity-meters {
   display: grid;
   gap: var(--space-12) var(--space-16);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
 }
 .capacity-problems {
   display: grid;

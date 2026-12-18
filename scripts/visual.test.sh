@@ -36,7 +36,15 @@ case "$1 $2" in
   "run list") while [ "$1" != --jq ]; do shift; done; printf '%s' "$FAKE_RUNS" | jq -r "$2" ;;
   "run view") case "$*" in *headSha*) echo "$FAKE_SHA" ;; *) echo "${FAKE_VISUAL_JOB:-failure}" ;; esac ;;
   "run download") echo "download $3" >&2; [ -z "${FAKE_NO_ARTIFACT:-}" ] || exit 1
-    while [ "$1" != --dir ]; do shift; done; mkdir -p "$2/desktop-light-en"; echo new >"$2/desktop-light-en/overview.png" ;;
+    case "$*" in *"--pattern visual-baselines*"*) ;; *) echo "download without the shard pattern" >&2; exit 1 ;; esac
+    while [ "$1" != --dir ]; do shift; done; d=$2
+    if [ -n "${FAKE_FLAT:-}" ]; then # a run before KIN-560: one artifact, no folder per artifact
+      mkdir -p "$d/desktop-light-en"; echo new >"$d/desktop-light-en/overview.png"
+    else # shards: a folder per artifact, a different variant in each
+      mkdir -p "$d/visual-baselines-light-en/desktop-light-en" "$d/visual-baselines-dark-en/mobile-dark-en"
+      echo new >"$d/visual-baselines-light-en/desktop-light-en/overview.png"
+      echo shard2 >"$d/visual-baselines-dark-en/mobile-dark-en/board.png"
+    fi ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 G
@@ -64,6 +72,22 @@ check "unknown screen" "$out" "unknown screen 'bord'"
 (FAKE_DOCKER_RC=1 v check >/dev/null); code "differing screens fail the run" $? 1
 v >/dev/null; code "no mode" $? 1
 
+# a timeout is not a screenshot difference
+out=$(FAKE_DOCKER_RC=124 VISUAL_TIMEOUT=900 v check); code "timeout keeps its exit code" $? 124
+check "timeout: says so" "$out" "did not finish in 900s"
+check "timeout: configurable inside the container" "$(VISUAL_TIMEOUT=900 v check)" "[timeout][900]"
+check "timeout: default" "$(v check)" "[timeout][1500]"
+refute "other failures are no timeout" "$(FAKE_DOCKER_RC=1 v check)" "did not finish"
+(VISUAL_TIMEOUT=soon v check >/dev/null); code "bad timeout" $? 1
+
+# ---- the CI shards cover the matrix, each variant once ----
+want_variants=$(sed -n 's/.*variant("\([a-z]*\)", [A-Za-z]*, theme, "\(en\|ru\)".*/\1 \2/p' "$here/../web/e2e/support/matrix.ts" |
+  while read -r size lang; do for t in light dark; do echo "$size-$t-$lang"; done; done | sort)
+got_variants=$(sed -n 's/^ *variants: //p' "$here/../.github/workflows/visual.yml" | tr ' ' '\n' | sort)
+[ -n "$want_variants" ] && [ "$want_variants" = "$got_variants" ] ||
+  { echo "FAIL: the shards of visual.yml must list every variant of matrix.ts exactly once"; echo "want: $want_variants"; echo "got: $got_variants"; fail=1; }
+check "terminal has its own shard" "$(cat "$here/../.github/workflows/visual.yml")" "screens: terminal"
+
 # ---- visual-baselines.sh ----
 g() { git -C "$r" "$@"; }
 png="$r/web/e2e/__screenshots__/desktop-light-en/overview.png"
@@ -77,7 +101,12 @@ runs '[9,"push",""],[8,"push","cancelled"],[7,"pull_request","failure"],[6,"push
 out=$(pull); code "pull" $? 0
 check "newest finished run of dev itself" "$out" "download 6"
 check "copied" "$(cat "$png")" "new"
-g checkout -q -- web
+check "shards merge into one set" "$(cat "$r/web/e2e/__screenshots__/mobile-dark-en/board.png")" "shard2"
+refute "no folder per artifact left" "$(ls "$r/web/e2e/__screenshots__")" "visual-baselines"
+g checkout -q -- web; g clean -fdq -- web
+out=$(FAKE_FLAT=1 pull 5); code "single artifact of an older run" $? 0
+check "single artifact of an older run" "$(cat "$png")" "new"
+g checkout -q -- web; g clean -fdq -- web
 runs '[6,"push","failure"],[5,"push","failure"]'
 out=$(FAKE_VISUAL_JOB=success pull); code "only the demo flow is red" $? 0
 check "only the demo flow is red" "$out" "up to date"
@@ -86,7 +115,7 @@ out=$(FAKE_VISUAL_JOB=success pull); code "green" $? 0
 check "green: nothing to pull" "$out" "up to date"
 refute "green: no download" "$out" "download"
 check "explicit run" "$(pull 42)" "download 42"
-g checkout -q -- web
+g checkout -q -- web; g clean -fdq -- web
 runs ''; pull >/dev/null; code "no runs" $? 1
 runs '[6,"push","failure"]'
 FAKE_NO_ARTIFACT=1 pull >/dev/null; code "no artifact" $? 1
@@ -117,5 +146,5 @@ mkdir -p "$r/web/e2e/__screenshots__/terminal"; echo first >"$r/web/e2e/__screen
 check "only the terminal" "$(report diffs)" "[--project=terminal][--no-deps]"
 report >/dev/null; code "no mode" $? 2
 
-[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh: all tests passed"
+[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh, shards: all tests passed"
 exit "$fail"

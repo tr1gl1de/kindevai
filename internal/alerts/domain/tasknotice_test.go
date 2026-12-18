@@ -104,6 +104,7 @@ func TestRenderTaskEventLines(t *testing.T) {
 		{domain.TaskEvent{Kind: domain.TaskEventFailed}, "Task failed", "ошибкой"},
 		{domain.TaskEvent{Kind: domain.TaskEventPROpened, PullRequest: 7}, "Pull request #7 opened", "pull request #7"},
 		{domain.TaskEvent{Kind: domain.TaskEventMerged}, "Merged into dev", "Смержено в dev"},
+		{domain.TaskEvent{Kind: domain.TaskEventMerged, PullRequest: 12}, "pull request #12", "pull request #12"}, // KIN-541
 		{domain.TaskEvent{Kind: domain.TaskEventAwaitingApproval, Revision: 3}, "revision 3", "Ревизия плана 3"},
 		{domain.TaskEvent{Kind: domain.TaskEventPlanAnswer}, "plan chat", "чате плана"},
 		{domain.TaskEvent{Kind: domain.TaskEventBlocked, Reason: "cli_limit"}, "usage limit", "лимит"},

@@ -112,17 +112,17 @@ describe("task desk (KIN-393)", () => {
   it("KIN-421: the classic task page has the chat tab too", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.removeItem("kindevai.shell");
+    localStorage.setItem("kindevai.shell", "classic");
     server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
     await renderApp("/tasks/t1?tab=chat");
     expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
-  it("keeps the classic task page without the flag", async () => {
+  it("keeps the classic task page for a browser that chose the classic frame", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.removeItem("kindevai.shell");
+    localStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("tablist")).toBeInTheDocument();
   });

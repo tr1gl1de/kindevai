@@ -89,7 +89,8 @@ for (const lang of ["en", "ru"] as const) {
     await page.getByLabel(t("setup.platformName"), { exact: true }).fill("Acme");
     await page.getByRole("button", { name: t("setup.submit") }).click();
     await expect(page.getByRole("heading", { level: 1, name: t("setupGuide.title") })).toBeVisible();
-    const reminder = page.getByRole("navigation").getByRole("link", { name: t("setupGuide.menuTitle", { done: 1, total: 6 }) });
+    // KIN-396: in the workbench the reminder stands in the left panel, in the classic frame in the menu.
+    const reminder = page.getByRole("link", { name: t("setupGuide.menuTitle", { done: 1, total: 6 }) });
     await expect(reminder).toBeVisible();
 
     // 2. GitHub in one click, then the App on the repository.
@@ -143,7 +144,7 @@ for (const lang of ["en", "ru"] as const) {
     // 6. The sample task: the plan waits for the Owner, the pull request ends the guide, nothing is merged.
     await button("setupGuide.sampleStart").click();
     await expect(page).toHaveURL(/\/tasks\/[^/]+$/);
-    await page.getByRole("navigation").getByRole("link", { name: t("setupGuide.menuTitle", { done: 5, total: 6 }) }).click();
+    await page.getByRole("link", { name: t("setupGuide.menuTitle", { done: 5, total: 6 }) }).click();
     await main.getByRole("link", { name: t("setupGuide.sampleApprove") }).click({ timeout: 90_000 });
     expect(github.pulls).toEqual([]);
     const approve = page.getByRole("button", { name: t("approvals.approve", { number: 1 }) });

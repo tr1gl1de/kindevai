@@ -42,6 +42,7 @@
 | `--artifact-shares` | `KINDEV_ARTIFACT_SHARES` | `true` | разрешить разовые ссылки `<public-url>/s/<token>` |
 | `--cli-usage-high-notice` | `KINDEV_CLI_USAGE_HIGH_NOTICE` | `false` | уведомлять ещё и при 90% окна лимита CLI |
 | `--live-thinking` | `KINDEV_LIVE_THINKING` | `true` | показывать вживую ход мыслей агента, пока идёт попытка; он нигде не хранится. `false`: раннеры его не передают и не запрашивают у CLI |
+| `--runner-slot-ceiling` | `KINDEV_RUNNER_SLOT_CEILING` | `6` | максимум шагов workflow, которые раннер выполняет одновременно (1..64). Раннер без лимита получает 6; `ai-runner run --max-parallel-steps` и лимит Владельца для раннера могут его понизить, но не выше этого потолка. Заданное нечисловое значение останавливает запуск |
 | `--live-answer` | `KINDEV_LIVE_ANSWER` | `true` | показывать ответ в чате задачи, пока AI CLI его пишет, отдельно от хода мыслей; черновик нигде не хранится, сохраняется только готовый ответ. `false`: ответ появляется, когда он готов |
 | `--terminal-recording` | `KINDEV_TERMINAL_RECORDING` | `false` | записывать вывод терминала раннера (ввод — никогда) в asciicast |
 | `--terminal-recording-retention-days` | `KINDEV_TERMINAL_RECORDING_RETENTION_DAYS` | `30` | сколько дней хранятся записи |

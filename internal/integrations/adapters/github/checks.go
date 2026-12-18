@@ -110,13 +110,19 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 				ref.Message, ref.Reason = mf.message, domain.ClassifyMergeRefusal(mf.message)
 			}
 			if ref.Reason == domain.MergeRefusedBaseModified && attempt < mergeAttempts {
-				if c.sleep(ctx, mergeRetryBase<<(attempt-1)) == nil {
-					continue
+				if err := c.sleep(ctx, mergeRetryBase<<(attempt-1)); err != nil {
+					return "", err // cancelled while waiting: not a refusal, the caller retries the merge
 				}
+				continue
 			}
 			return "", ref
 		case code == http.StatusUnprocessableEntity:
-			return "", domain.ErrNotMergeable
+			ref := &domain.MergeRefusal{Reason: domain.MergeRefusedUnknown}
+			var mf *messagedFailure
+			if errors.As(err, &mf) {
+				ref.Message = mf.message
+			}
+			return "", ref
 		case err != nil:
 			return "", err
 		case !out.Merged:

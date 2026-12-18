@@ -3,7 +3,9 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode"
 )
 
 // CI on a pull request's head and its merge (KIN-37, KB KIN-A-20): the CI status of a commit combines all its
@@ -204,14 +206,21 @@ func ClassifyMergeRefusal(message string) MergeRefusalReason {
 	return MergeRefusedUnknown
 }
 
-// BoundMergeMessage trims a GitHub message to one printable line of at most 200 runes.
+var tokenLike = regexp.MustCompile(`(?i)(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+\S+)`)
+
+// BoundMergeMessage trims a GitHub message to one printable line of at most 200 runes: control and format
+// characters (C1, bidi overrides, zero-width) are dropped and token-like strings are masked.
 func BoundMergeMessage(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
+		switch {
+		case r == '\n' || r == '\t' || r == '\r':
 			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			return -1
 		}
 		return r
 	}, s)
+	s = tokenLike.ReplaceAllString(s, "[redacted]")
 	s = strings.Join(strings.Fields(s), " ")
 	if rs := []rune(s); len(rs) > 200 {
 		s = string(rs[:200])

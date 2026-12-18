@@ -2,6 +2,7 @@ package github_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -41,7 +42,7 @@ func TestMergeRefusalReasons(t *testing.T) {
 
 func TestMergeRefusalMessageIsBounded(t *testing.T) {
 	t.Parallel()
-	got := domain.BoundMergeMessage("a\nb\x00" + string(make([]rune, 0)) + repeat("x", 500))
+	got := domain.BoundMergeMessage("a\nb\x00" + repeat("x", 500))
 	if len([]rune(got)) != 200 || got[:3] != "a b" {
 		t.Fatalf("%q", got)
 	}
@@ -103,5 +104,34 @@ func TestMergeOtherRefusalsAreNotRetried(t *testing.T) {
 	c.Sleep = func(context.Context, time.Duration) error { waits++; return nil }
 	if _, err := c.MergePullRequest(t.Context(), refToken(t), "acme", "api", 5, contractSHA, "dev"); err == nil || waits != 0 {
 		t.Fatalf("err %v waits %d", err, waits)
+	}
+}
+
+func TestMergeRefusalMessageDropsFormatCharsAndMasksTokens(t *testing.T) {
+	t.Parallel()
+	got := domain.BoundMergeMessage("a\u202eb\u200bc\u0085d ghs_AbC123 Bearer xyz github_pat_11AA_zz")
+	if got != "abcd [redacted] [redacted] [redacted]" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestMergeCancelledWhileWaitingIsNotARefusal(t *testing.T) {
+	t.Parallel()
+	c, _, _ := flaky(t, 100)
+	c.Sleep = func(ctx context.Context, _ time.Duration) error { return context.Canceled }
+	_, err := c.MergePullRequest(t.Context(), refToken(t), "acme", "api", 5, contractSHA, "dev")
+	if _, ok := domain.MergeRefusalOf(err); ok || err == nil {
+		t.Fatalf("a cancelled wait looks like a refusal: %v", err)
+	}
+}
+
+func TestMerge422IsAnUnknownRefusal(t *testing.T) {
+	t.Parallel()
+	_, c := contractClient(t, contractAnswer{Method: "PUT", Path: "/repos/acme/api/pulls/5/merge", Status: 422,
+		Body: []byte(`{"message":"Validation Failed"}`)})
+	_, err := c.MergePullRequest(t.Context(), refToken(t), "acme", "api", 5, contractSHA, "dev")
+	ref, ok := domain.MergeRefusalOf(err)
+	if !ok || ref.Reason != domain.MergeRefusedUnknown || ref.Message != "Validation Failed" || !errors.Is(err, domain.ErrNotMergeable) {
+		t.Fatalf("%v %+v", err, ref)
 	}
 }

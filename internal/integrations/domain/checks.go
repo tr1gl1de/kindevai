@@ -3,7 +3,9 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode"
 )
 
 // CI on a pull request's head and its merge (KIN-37, KB KIN-A-20): the CI status of a commit combines all its
@@ -142,4 +144,86 @@ type PullRequestState struct {
 	HeadSHA        string
 	Base           string
 	MergeableState string // clean | has_hooks | unstable | blocked | behind | dirty | draft | unknown ("" while computed)
+}
+
+// MergeRefusalReason says why GitHub refused a merge (KIN-364), for the UI or chat to render.
+type MergeRefusalReason string
+
+const (
+	MergeRefusedCommitsDisabled MergeRefusalReason = "merge_commits_disabled"
+	MergeRefusedReviewRequired  MergeRefusalReason = "review_required"
+	MergeRefusedCheckRequired   MergeRefusalReason = "check_required"
+	MergeRefusedMergeQueue      MergeRefusalReason = "merge_queue"
+	MergeRefusedBaseModified    MergeRefusalReason = "base_modified"
+	MergeRefusedUnknown         MergeRefusalReason = "unknown"
+)
+
+// MergeRefusal is a refused merge with its classified reason; it is an ErrNotMergeable. Message is GitHub's own
+// text, bounded and without control characters (GitHub's answers carry no secrets).
+type MergeRefusal struct {
+	Reason  MergeRefusalReason
+	Message string
+}
+
+func (r *MergeRefusal) Error() string {
+	if r.Message == "" {
+		return ErrNotMergeable.Error() + ": " + string(r.Reason)
+	}
+	return ErrNotMergeable.Error() + ": " + string(r.Reason) + ": " + r.Message
+}
+
+func (r *MergeRefusal) Unwrap() error { return ErrNotMergeable }
+
+// MergeRefusalOf is the refusal inside err, if any.
+func MergeRefusalOf(err error) (*MergeRefusal, bool) {
+	var r *MergeRefusal
+	return r, errors.As(err, &r)
+}
+
+// ClassifyMergeRefusal reads GitHub's 405 message leniently (case, wording drift); unknown texts stay unknown.
+func ClassifyMergeRefusal(message string) MergeRefusalReason {
+	m := strings.ToLower(message)
+	has := func(subs ...string) bool {
+		for _, s := range subs {
+			if strings.Contains(m, s) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case has("base branch was modified"):
+		return MergeRefusedBaseModified
+	case has("merge queue"):
+		return MergeRefusedMergeQueue
+	case has("merge commits are not allowed", "merge commit is not allowed", "merge commits not allowed"):
+		return MergeRefusedCommitsDisabled
+	case has("approving review", "review is required", "reviews are required", "changes requested", "review required"):
+		return MergeRefusedReviewRequired
+	case has("status check", "check is expected", "checks are expected", "checks have not", "required check"):
+		return MergeRefusedCheckRequired
+	}
+	return MergeRefusedUnknown
+}
+
+var tokenLike = regexp.MustCompile(`(?i)(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|bearer\s+\S+)`)
+
+// BoundMergeMessage trims a GitHub message to one printable line of at most 200 runes: control and format
+// characters (C1, bidi overrides, zero-width) are dropped and token-like strings are masked.
+func BoundMergeMessage(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t' || r == '\r':
+			return ' '
+		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
+	s = tokenLike.ReplaceAllString(s, "[redacted]")
+	s = strings.Join(strings.Fields(s), " ")
+	if rs := []rune(s); len(rs) > 200 {
+		s = string(rs[:200])
+	}
+	return s
 }

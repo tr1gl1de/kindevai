@@ -1,0 +1,68 @@
+/* KIN-516: the review card of the task chat. The card is the decision, so it takes the band of "awaiting the person"
+   (warning) like a decision request; the numbers sit in plain rows, and on a phone the buttons fill the width. */
+.review-card {
+  display: grid;
+  gap: var(--space-12);
+  min-width: 0;
+  padding: var(--space-16);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 4px solid var(--warn-border);
+  border-radius: var(--radius-lg);
+}
+.review-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.review-card-title {
+  margin: 0;
+}
+.review-card-pulls {
+  display: grid;
+  gap: var(--space-12);
+}
+.review-card-pr,
+.review-card-reviewer {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.review-card-files {
+  display: grid;
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+.review-card-summary {
+  display: block;
+  margin-block-start: var(--space-4);
+  color: var(--muted);
+}
+.review-card-add {
+  color: var(--success);
+}
+.review-card-del {
+  color: var(--danger);
+}
+.review-card-risk {
+  margin: 0;
+  color: var(--warn-text);
+  overflow-wrap: anywhere;
+}
+.review-card-why {
+  flex-basis: 100%;
+  margin: 0;
+}
+.review-card-form {
+  display: grid;
+  gap: var(--space-8);
+}
+.review-card [aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+@media (max-width: 40rem) {
+  .review-card-actions > .button {
+    flex: 1 1 100%;
+  }
+}

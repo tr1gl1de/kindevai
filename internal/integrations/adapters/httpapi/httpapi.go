@@ -236,6 +236,9 @@ func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
 func (h *Handler) fail(w http.ResponseWriter, err error) {
 	var ve *domain.ValidationError
 	switch {
+	case errors.Is(err, app.ErrPasswordCheckLimited):
+		w.Header().Set("Retry-After", "60")
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many requests, try again later")
 	case errors.Is(err, domain.ErrForbidden):
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "not allowed")
 	case errors.Is(err, domain.ErrNotFound):
@@ -377,7 +380,7 @@ func (h *Handler) putYouTrack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	confirm(w, r, h.StepUp, YouTrackSecretScope, func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.Service.ConfigureYouTrack(r.Context(), p, req.BaseURL, req.Token)
+		v, err := h.Service.ConfigureYouTrack(app.WithClient(r.Context(), httpx.ClientIP(r)), p, req.BaseURL, req.Token)
 		if err != nil {
 			h.fail(w, err)
 			return

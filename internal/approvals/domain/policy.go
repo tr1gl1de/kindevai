@@ -25,6 +25,8 @@ var (
 	// ErrNotReady: the task is not in a state where this approval can take effect (e.g. integrate_dev before
 	// verification, or the task was closed).
 	ErrNotReady = errors.New("task is not ready for this decision")
+	// ErrReworkExhausted: the step has had its last rework round (KIN-516); the approval stays pending.
+	ErrReworkExhausted = errors.New("no rework round left")
 )
 
 // ValidationError reports invalid input for one field with a stable code.

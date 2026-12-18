@@ -371,6 +371,8 @@ type TaskChatThread struct {
 	WaitDetail string
 	CanAsk     bool
 	Limits     domain.DiscussionLimits
+	// Review is the review card while the merge into dev waits for the Owner (KIN-516); nil otherwise.
+	Review *ReviewCard
 }
 
 // TaskChat returns the task's chat to anyone who sees the task (domain.ErrNotFound otherwise).
@@ -438,7 +440,10 @@ func (s *Service) TaskChat(ctx context.Context, p auth.Principal, taskID string)
 	case !errors.Is(err, domain.ErrNotFound):
 		return out, err
 	}
-	out.Limits, err = s.Discussion.DiscussionLimits(ctx)
+	if out.Limits, err = s.Discussion.DiscussionLimits(ctx); err != nil {
+		return out, err
+	}
+	out.Review, err = s.reviewCard(ctx, t)
 	return out, err
 }
 

@@ -130,6 +130,9 @@ func (s *Service) published(ctx context.Context, before, e *domain.Execution, no
 		if st.CIRound > 0 { // KIN-37: a CI fix round may publish the same head again; its pull request is reused
 			key += "/ci" + strconv.Itoa(st.CIRound)
 		}
+		if st.ReworkRound > 0 { // KIN-516: likewise an Owner rework round
+			key += "/rework" + strconv.Itoa(st.ReworkRound)
+		}
 		if st.ConflictRound > 0 { // KIN-389: likewise a conflict resolution round
 			key += "/conflict" + strconv.Itoa(st.ConflictRound)
 		}

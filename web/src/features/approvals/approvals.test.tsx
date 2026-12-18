@@ -258,6 +258,23 @@ describe("approval center (owner)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/not ready/i);
   });
 
+  it("approves a merge for the changes on screen: the fingerprint of the detail goes with the approve (KIN-516)", async () => {
+    let body: unknown;
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/approvals/a3", () => json({ ...detail(integ, true, "VERIFYING"), fingerprint: "fp-seen" })),
+      http.post("/api/approvals/a3/approve", async ({ request }) => {
+        body = await request.json();
+        return json({ ...integ, state: "approved", approver: "owner" });
+      }),
+    );
+    await renderApp("/approvals/a3");
+    const approve = await screen.findByRole("button", { name: "Approve revision 2" });
+    lookAtThePage();
+    await userEvent.setup().click(approve);
+    await waitFor(() => expect(body).toMatchObject({ planRevision: 2, reviewed: "fp-seen" }));
+  });
+
   it("shows the files of a step that went beyond its approved scope", async () => {
     const scope: Approval = { ...exec, id: "a9", reason: "scope_exceeded", stepKey: "backend", paths: ["web/app.ts"], findings: [] };
     server.use(

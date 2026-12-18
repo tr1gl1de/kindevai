@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -24,6 +25,7 @@ import (
 const (
 	KindYouTrackConfigured     = "integration.youtrack_configured"
 	KindYouTrackDisconnected   = "integration.youtrack_disconnected"
+	KindYouTrackTokenRejected  = "integration.youtrack_token_rejected" // the value was the saver's own password (KIN-388)
 	KindYouTrackCheckRequested = "integration.youtrack_check_requested"
 	KindYouTrackChecked        = "integration.youtrack_checked"
 	KindYouTrackProjectBound   = "integration.youtrack_project_bound"
@@ -112,15 +114,32 @@ type YouTrackProbe interface {
 	Probe(ctx context.Context, baseURL string, token domain.Secret) domain.CheckResult
 }
 
+// PasswordMatcher answers whether a candidate equals the user's own password (KIN-388). It is implemented by the
+// identity context with its Argon2id hasher (the shared concurrency cap bounds the cost); an account without a
+// password never matches. The candidate is never logged or stored.
+type PasswordMatcher interface {
+	Matches(ctx context.Context, userID, candidate string) (bool, error)
+}
+
+// youTrackShaped reports a permanent YouTrack token ("perm:" in older servers, "perm-" in newer ones, the prefixes
+// internal/platform/redact also treats as tokens): such a value is never compared with the password, so ordinary
+// saves spend no attempts and no Argon2 work.
+func youTrackShaped(t string) bool {
+	l := strings.ToLower(t)
+	return strings.HasPrefix(l, "perm:") || strings.HasPrefix(l, "perm-")
+}
+
 // Service implements the integrations use cases.
 type Service struct {
-	Vault    *Vault
-	Store    Store
-	Projects Projects
-	Tx       TxRunner
-	Audit    AuditLog
-	Outbox   Outbox
-	Probe    YouTrackProbe
+	// Passwords rejects a token that equals the saver's own password (KIN-388); nil turns the check off.
+	Passwords PasswordMatcher
+	Vault     *Vault
+	Store     Store
+	Projects  Projects
+	Tx        TxRunner
+	Audit     AuditLog
+	Outbox    Outbox
+	Probe     YouTrackProbe
 	// YouTrackLister reads the projects the token can see (KIN-321).
 	YouTrackLister YouTrackProjectSource
 	Now            func() time.Time
@@ -279,7 +298,49 @@ func (s *Service) CheckDisconnectYouTrack(ctx context.Context, actor auth.Princi
 	return err
 }
 
+// checksPassword reports whether saving token is compared with the saver's password. The rate limit lives in the
+// PasswordMatcher the service is given (LimitedPasswordMatcher), so every caller of ConfigureYouTrack is limited.
+func (s *Service) checksPassword(token string) bool {
+	t := strings.TrimSpace(token)
+	return s.Passwords != nil && t != "" && !youTrackShaped(t)
+}
+
+// rejectOwnPassword refuses a token equal to the actor's password, before any write or request to YouTrack. The
+// value is compared as sent and trimmed; neither it nor the outcome of a non-match is logged or audited.
+func (s *Service) rejectOwnPassword(ctx context.Context, actor auth.Principal, token string) error {
+	if !s.checksPassword(token) {
+		return nil
+	}
+	candidates := []string{token}
+	if t := strings.TrimSpace(token); t != token {
+		candidates = append(candidates, t)
+	}
+	for _, c := range candidates {
+		ok, err := s.Passwords.Matches(ctx, actor.UserID, c)
+		if err != nil {
+			return fmt.Errorf("checking token against password: %w", err)
+		}
+		if !ok {
+			continue
+		}
+		if err := s.inTx(ctx, func(ctx context.Context) error {
+			return s.record(ctx, auditapp.UserActor(actor), KindYouTrackTokenRejected, "", youtrackSubject,
+				map[string]string{"reason": "matches_password"})
+		}); err != nil {
+			return err
+		}
+		return &domain.ValidationError{Field: "token", Code: "token_is_password"}
+	}
+	return nil
+}
+
 func (s *Service) ConfigureYouTrack(ctx context.Context, actor auth.Principal, baseURL, token string) (YouTrackView, error) {
+	if err := ownerOnly(actor); err != nil {
+		return YouTrackView{}, err
+	}
+	if err := s.rejectOwnPassword(ctx, actor, token); err != nil {
+		return YouTrackView{}, err
+	}
 	u, tok, err := parseYouTrack(actor, baseURL, token)
 	if err != nil {
 		return YouTrackView{}, err

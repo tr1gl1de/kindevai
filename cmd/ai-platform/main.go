@@ -229,6 +229,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	tel := newTelemetry(inst, msg, logger)
 	modules := append(identity.Modules, newProjects(inst, identity, audit, hub, tel, logger)...)
 	integ := newIntegrations(inst, msg, audit, ghURL, logger)
+	wirePasswordGuard(integ, identity, inst) // KIN-388
 	intake := newYouTrackIntake(inst, msg, integ, identity, logger)
 	apv := newApprovals(inst, msg, audit, integ, logger)
 	modules = append(modules, msg.HTTP, audit.HTTP, integ.HTTP, intake.HTTP, apv.HTTP, apv.Tasks)

@@ -130,6 +130,7 @@ var unguardedRoutes = map[string]string{
 	"POST /api/alerts/{id}/analysis-task":                   "routine",
 	"POST /api/alerts/{id}/{action}":                        "routine",
 	"POST /api/approvals/{id}/reject":                       "routine",
+	"POST /api/tasks/{id}/review/rework":                    "routine: like a rejection it grants nothing (KIN-516)",
 	"POST /api/auth/passkeys/login/begin":                   "routine",
 	"POST /api/auth/passkeys/login/finish":                  "routine",
 	"POST /api/auth/passkeys/register/finish":               "routine",

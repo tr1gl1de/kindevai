@@ -39,6 +39,11 @@ func TestPlanWaves(t *testing.T) {
 		{"priority then FIFO", []WaveTask{a(5, 1, []string{"r"}, []string{"x"}, false), a(4, 1, []string{"r"}, []string{"x"}, false), a(9, 0, []string{"r"}, []string{"x"}, false)}, nil, 5, [][]int{{9}, {4}, {5}}},
 		{"port collision n mod 800", []WaveTask{a(1, 0, []string{"a"}, []string{"x"}, false), a(801, 0, []string{"b"}, []string{"y"}, false)}, nil, 5, [][]int{{1}, {801}}},
 		{"port collision with in-flight", []WaveTask{a(801, 0, []string{"b"}, []string{"y"}, false)}, []WaveTask{a(1, 0, []string{"a"}, []string{"x"}, false)}, 5, [][]int{{}, {801}}},
+		{"in-flight count caps wave 1", []WaveTask{a(1, 0, []string{"a"}, []string{"x"}, false), a(2, 0, []string{"b"}, []string{"x"}, false), a(3, 0, []string{"c"}, []string{"x"}, false)}, []WaveTask{a(9, 0, []string{"z"}, []string{"x"}, false)}, 2, [][]int{{1}, {2, 3}}},
+		{"no free slot gives empty wave 1 then later waves", []WaveTask{a(1, 0, []string{"a"}, []string{"x"}, false)}, []WaveTask{a(9, 0, []string{"z"}, []string{"x"}, false)}, 1, [][]int{{}, {1}}},
+		{"empty repos conflicts with a repo task", []WaveTask{a(1, 0, nil, []string{"x"}, false), a(2, 0, []string{"r"}, []string{"x"}, false)}, nil, 5, [][]int{{1}, {2}}},
+		{"both empty repos conflict", []WaveTask{a(1, 0, nil, []string{"x"}, false), a(2, 0, nil, []string{"x"}, false)}, nil, 5, [][]int{{1}, {2}}},
+		{"negative number port slot", []WaveTask{a(-1, 0, []string{"a"}, []string{"x"}, false), a(799, 0, []string{"b"}, []string{"y"}, false)}, nil, 5, [][]int{{-1}, {799}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

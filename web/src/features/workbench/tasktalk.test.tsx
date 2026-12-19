@@ -28,7 +28,7 @@ const note = (over: Partial<AgentNote>): AgentNote => ({ id: "n1", author: owner
   read: null, ...over });
 
 function serve(d: TaskDetail, notes: AgentNotes) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   const posted: string[] = [];
   server.use(
     http.get("/api/auth/me", () => json(owner)),
@@ -194,5 +194,30 @@ describe("talk with the agent (KIN-394)", () => {
     await renderApp("/tasks/t1");
     const panel = await talk();
     expect(await within(panel).findByText(/Nothing said yet\. Write to the agent what it should keep in mind/)).toBeInTheDocument();
+  });
+
+  it("greets an empty talk with a title over the hint, while the agent works", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    expect(await within(panel).findByText("Talk to the agent while it works")).toBeInTheDocument();
+  });
+
+  it("the new composer in the right panel: a round Send named by its word, Enter and the button both send", async () => {
+    restore = stubViewport(1440);
+    const posted = serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [] });
+    const { container } = await renderApp("/tasks/t1");
+    const panel = await talk();
+    const field = await within(panel).findByRole("textbox", { name: "Message to the agent" });
+    const send = within(panel).getByRole("button", { name: "Send" });
+    expect(send).toHaveClass("composer-send");
+    await userEvent.type(field, "By Enter.{Enter}");
+    await waitFor(() => expect(posted).toEqual(["By Enter."]));
+    await waitFor(() => expect(field).toHaveValue(""));
+    await userEvent.type(field, "By the button.");
+    await userEvent.click(within(panel).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(posted).toEqual(["By Enter.", "By the button."]));
+    await expectAccessible(container);
   });
 });

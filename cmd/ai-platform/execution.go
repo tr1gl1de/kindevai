@@ -34,6 +34,8 @@ const DefaultSchedulerInterval = time.Second
 func wireExecution(wf *workflowapp.Service, ch *runnersapp.Channel, gw *runnersgw.Handler, tel *runnersapp.Telemetry,
 	hub *runnersapp.Hub, logger *slog.Logger) {
 	wf.Runners = workflowRunners{tel: tel, hub: hub}
+	wf.Touches = &workflowapp.TouchCache{}
+	wf.SlotCeiling = tel.SlotCeiling                                                // KIN-536: the task slots of a project use the runners' ceiling
 	wf.Presence = workflowPresence{tel: tel, online: hub.Online, started: wf.Now()} // KIN-118
 	wf.Dispatcher = runnerDispatcher{ch: ch}
 	ch.Reconciler = workflowReconciler{wf: wf}
@@ -309,9 +311,9 @@ func (l workflowAttemptLog) AttemptTools(ctx context.Context, stepID string, fen
 		}
 		switch a.Kind {
 		case "tool_use":
-			out = append(out, workflowdomain.ToolEvent{ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
+			out = append(out, workflowdomain.ToolEvent{Seq: e.AttemptSeq, ID: a.ID, Tool: a.Tool, Input: a.Input, At: e.RunnerAt})
 		case "tool_result":
-			out = append(out, workflowdomain.ToolEvent{Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
+			out = append(out, workflowdomain.ToolEvent{Seq: e.AttemptSeq, Result: true, ID: a.ID, Output: a.Text, Failed: a.Failed, At: e.RunnerAt})
 		}
 	}
 	return out, nil

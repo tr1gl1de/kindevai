@@ -85,6 +85,40 @@ describe("task chat (KIN-421)", () => {
     expect(await screen.findByText("Stopped.")).toBeInTheDocument();
   });
 
+  it("an empty chat greets and offers questions; a card fills the composer, the round Send sends it", async () => {
+    const asked: { text: string }[] = [];
+    server.use(
+      http.get(base, () => json(chat())),
+      http.post(`${base}/messages`, async ({ request }) => {
+        asked.push((await request.json()) as { text: string });
+        const q = question(turn("QUEUED"));
+        return json({ message: q, wait: null }, 202);
+      }),
+    );
+    const { container } = await show();
+    const user = userEvent.setup();
+    expect(await screen.findByText("What would you like to know about this task?")).toBeInTheDocument();
+    const cards = screen.getByRole("list", { name: "Questions to start with" });
+    expect(within(cards).getAllByRole("button")).toHaveLength(3);
+    await expectAccessible(container);
+    await user.click(within(cards).getByRole("button", { name: /What is left/ }));
+    const box = screen.getByRole("textbox", { name: "Your question to the agent" });
+    expect(box).toHaveValue("What is left to do on this task?");
+    expect(box).toHaveFocus();
+    expect(asked).toHaveLength(0); // a card never sends by itself
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]!.text).toBe("What is left to do on this task?");
+  });
+
+  it("greets in Russian; a reader who cannot ask gets no cards", async () => {
+    server.use(http.get(base, () => json(chat({ canAsk: false }))));
+    await show("ru");
+    expect(await screen.findByText(/Спросите агента об этой задаче/)).toBeInTheDocument();
+    expect(screen.queryByText("Что вы хотите узнать об этой задаче?")).toBeNull();
+    expect(screen.queryByRole("list", { name: "С чего начать" })).toBeNull();
+  });
+
   it("streams the answer with the thinking folded, then shows the stored one with time, cost and a fresh session", async () => {
     const running = question(turn("RUNNING"));
     let state = chat({ messages: [running], active: running.turn! });
@@ -111,8 +145,8 @@ describe("task chat (KIN-421)", () => {
     expect(within(fold).getByText("Looking at the cache.", { selector: "p" })).toBeInTheDocument();
     await expectAccessible(container);
     expect(await screen.findByText("reads", {}, { timeout: 4000 })).toBeInTheDocument();
-    expect(reads[0]).toBe("?after=0&thinkingAfter=0");
-    expect(reads[1]).toBe("?after=8&thinkingAfter=21");
+    expect(reads[0]).toBe("?after=0&thinkingAfter=0&toolsAfter=0");
+    expect(reads[1]).toBe("?after=8&thinkingAfter=21&toolsAfter=0");
     expect(screen.getByText("claude · opus · took 12 sec · $0.0123")).toBeInTheDocument();
     expect(screen.getByText(/Answered in a fresh session/)).toBeInTheDocument();
     expect(screen.queryByText("Thinking")).toBeNull();
@@ -210,11 +244,34 @@ describe("task chat tool calls (KIN-497)", () => {
     await expectAccessible(container);
   });
 
-  it("keeps the newest live read's calls (gather)", () => {
-    const tools = { calls: [{ tool: "Read", at, status: "running" as const }] };
-    const r: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false }, tools };
-    expect(gather(undefined, r).tools).toEqual(tools);
-    expect(gather(gather(undefined, r), { ...r, tools: undefined }).tools).toBeUndefined();
+  it("merges the live reads' calls by id and carries the tool cursor (gather, KIN-540)", () => {
+    const idle: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false } };
+    const one = gather(undefined, { ...idle, toolsNext: 7, tools: { calls: [{ id: "a", tool: "Read", at, status: "running" }, { id: "b", tool: "Bash", at, status: "running" }] } });
+    expect(one.toolsAfter).toBe(7);
+    const two = gather(one, { ...idle, toolsNext: 9, tools: { calls: [{ id: "a", tool: "Read", at, status: "done" }, { id: "c", tool: "Edit", at, status: "running" }] } });
+    expect(two.tools?.calls.map((c) => `${c.id}:${c.status}`)).toEqual(["a:done", "b:running", "c:running"]);
+    expect(two.toolsAfter).toBe(9);
+    const quiet = gather(two, { ...idle, toolsNext: 9 });
+    expect(quiet.tools).toEqual(two.tools);
+    expect(quiet.toolsAfter).toBe(9);
+  });
+
+  it("asks the tool calls on from the cursor of the last read (reconnect)", async () => {
+    const running = question(turn("RUNNING"));
+    server.use(
+      http.get(base, () => json(chat({ messages: [running], active: running.turn! }))),
+      http.get(`${base}/turns/c1/live`, ({ request }) => {
+        const after = new URL(request.url).searchParams.get("toolsAfter");
+        const live: TaskChatLive = { turn: turn("RUNNING"), answer: { state: "waiting", from: 0, next: 0 }, thinking: { state: "off", from: 0, next: 0, active: false },
+          toolsNext: after === "0" ? 41 : 42, tools: after === "0" ? { calls: [{ id: "a", tool: "Read", at, status: "running" }] } : undefined };
+        asks.push(after ?? "");
+        return json(live);
+      }),
+    );
+    const asks: string[] = [];
+    await show();
+    await waitFor(() => expect(asks.length).toBeGreaterThan(1), { timeout: 4000 });
+    expect(asks.slice(0, 3)).toEqual(["0", "41", "42"].slice(0, Math.min(3, asks.length)));
   });
 });
 

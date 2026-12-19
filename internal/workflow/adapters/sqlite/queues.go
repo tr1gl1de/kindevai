@@ -171,6 +171,10 @@ type taskIndex = map[string]domain.Task
 
 // queueTasks loads the tasks of running executions and active planning runs, the READY tasks and the held ones.
 func (r *Repository) queueTasks(ctx context.Context, c db.Executor) (queueTasks, error) {
+	order, err := queueOrders(ctx, c)
+	if err != nil {
+		return queueTasks{}, err
+	}
 	rows, err := c.QueryContext(ctx, `SELECT `+taskSelect+`, `+cardPriority+` FROM tasks t WHERE state = 'READY' OR `+heldTasks+`
 		OR id IN (SELECT task_id FROM executions WHERE state = 'RUNNING')
 		OR id IN (SELECT task_id FROM planning_runs WHERE `+activePlanning+`)
@@ -185,6 +189,9 @@ func (r *Repository) queueTasks(ctx context.Context, c db.Executor) (queueTasks,
 		t, err := scanTask(withColumn{rows, &p})
 		if err != nil {
 			return queueTasks{}, err
+		}
+		if o, ok := order[t.ID]; ok {
+			t.PinnedAt, t.RaisedSince, t.Pinned = o.pinned, o.raised, !o.pinned.IsZero()
 		}
 		out.taskIndex[t.ID], out.priority[t.ID] = t, p
 		out.ordered = append(out.ordered, t)
@@ -276,4 +283,36 @@ func (r *Repository) WorkSamples(ctx context.Context, perKey int, since time.Tim
 		}
 	}
 	return out, rows.Err()
+}
+
+type queueOrder struct{ pinned, raised time.Time }
+
+// queueOrders reads the pins and raises (KIN-538) of every task that has one.
+func queueOrders(ctx context.Context, c db.Executor) (map[string]queueOrder, error) {
+	out := map[string]queueOrder{}
+	err := each(ctx, c, `SELECT task_id, pinned_at, raised_since FROM task_queue_order`, func(rows *sql.Rows) error {
+		var id string
+		var pinned, raised sql.NullString
+		if err := rows.Scan(&id, &pinned, &raised); err != nil {
+			return err
+		}
+		var o queueOrder
+		var err error
+		if pinned.Valid {
+			if o.pinned, err = parseTS(pinned.String); err != nil {
+				return err
+			}
+		}
+		if raised.Valid {
+			if o.raised, err = parseTS(raised.String); err != nil {
+				return err
+			}
+		}
+		out[id] = o
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("reading the queue order: %w", err)
+	}
+	return out, nil
 }

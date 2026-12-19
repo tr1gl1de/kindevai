@@ -53,6 +53,8 @@ type TaskView struct {
 	BlockReason   string    `json:"blockReason,omitempty"` // runner | network | approval | cli_limit (BLOCKED only)
 	Reason        string    `json:"reason,omitempty"`
 	PlanRevision  int       `json:"planRevision"`
+	Paused        bool      `json:"paused,omitempty"`     // a person paused it (KIN-533); only the detail read fills it
+	Pinned        bool      `json:"pinned,omitempty"`     // pinned to the head of the start order (KIN-538); only the detail read fills it
 	Repository    string    `json:"repository,omitempty"` // the one chosen for the task, where planning starts (KIN-325)
 	CreatedAt     time.Time `json:"createdAt"`
 	UpdatedAt     time.Time `json:"updatedAt"`
@@ -98,18 +100,22 @@ func timeView(t app.TaskTime) TimeView {
 
 // AttemptView is one runner launch of a step, with its agent and work period (runner clock).
 type AttemptView struct {
-	Number        int        `json:"number"`
-	RunnerID      string     `json:"runnerId"`
-	Fence         int64      `json:"fence"`
-	State         string     `json:"state"`
-	Error         string     `json:"error,omitempty"`
-	StartedAt     time.Time  `json:"startedAt"`
-	FinishedAt    *time.Time `json:"finishedAt"`
-	Agent         string     `json:"agent,omitempty"`
-	WorkStartedAt *time.Time `json:"workStartedAt"`
-	WorkEndedAt   *time.Time `json:"workEndedAt"`
-	WorkStatus    string     `json:"workStatus"`
-	WorkMs        int64      `json:"workMs"`
+	Number   int    `json:"number"`
+	RunnerID string `json:"runnerId"`
+	Fence    int64  `json:"fence"`
+	State    string `json:"state"`
+	Error    string `json:"error,omitempty"`
+	// InterruptPending: the Owner interrupted the attempt and its runner has not stopped it yet (the mark is not an
+	// error, so Error is empty then). Interrupted: the attempt ended at the Owner's interrupt (KIN-532).
+	InterruptPending bool       `json:"interruptPending,omitempty"`
+	Interrupted      bool       `json:"interrupted,omitempty"`
+	StartedAt        time.Time  `json:"startedAt"`
+	FinishedAt       *time.Time `json:"finishedAt"`
+	Agent            string     `json:"agent,omitempty"`
+	WorkStartedAt    *time.Time `json:"workStartedAt"`
+	WorkEndedAt      *time.Time `json:"workEndedAt"`
+	WorkStatus       string     `json:"workStatus"`
+	WorkMs           int64      `json:"workMs"`
 	// What the AI CLI reported (KIN-79): its native session, model, CLI version and usage; omitted for the mock
 	// agent.
 	Session    string     `json:"session,omitempty"`
@@ -399,7 +405,10 @@ type DetailView struct {
 	// CanWork: the caller may start the agent on the task, answer the planner, cancel, retry and resume it (KIN-384);
 	// whyNot says why a member may not: member_starts_off | not_your_task. StartedBy is the login of whoever started the
 	// agent last, or created the task before any start.
-	CanWork   bool   `json:"canWork"`
+	CanWork bool `json:"canWork"`
+	// CanStop (KIN-551): the caller may pause and resume the task (the managers, and the member who created it, even
+	// when members' starts are off).
+	CanStop   bool   `json:"canStop"`
 	WhyNot    string `json:"whyNot,omitempty"`
 	StartedBy string `json:"startedBy,omitempty"`
 	// CanMergeWithoutCI: the caller may merge a task's pull requests without CI checks (KIN-113: the Owner).
@@ -675,7 +684,11 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/tasks/{id}/plan", h.plan)
 	mux.HandleFunc("POST /api/tasks/{id}/cancel", h.cancel)
 	mux.HandleFunc("POST /api/tasks/{id}/retry", h.retry)
-	mux.HandleFunc("POST /api/tasks/{id}/resume", h.resumeCI)
+	mux.HandleFunc("POST /api/tasks/{id}/pause", h.pause) // KIN-533
+	mux.HandleFunc("POST /api/tasks/{id}/resume", h.resume)
+	mux.HandleFunc("POST /api/tasks/{id}/raise", func(w http.ResponseWriter, r *http.Request) { h.taskAction(w, r, h.Service.RaiseTaskAs) })
+	mux.HandleFunc("POST /api/tasks/{id}/pin", func(w http.ResponseWriter, r *http.Request) { h.taskAction(w, r, h.Service.PinTaskAs) })
+	mux.HandleFunc("POST /api/tasks/{id}/unpin", func(w http.ResponseWriter, r *http.Request) { h.taskAction(w, r, h.Service.UnpinTaskAs) })
 	mux.HandleFunc("POST /api/tasks/{id}/retry-merge", h.retryMerge)
 	mux.HandleFunc("POST /api/tasks/{id}/merge-without-ci", h.mergeWithoutCI)
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/events", h.events)
@@ -684,6 +697,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/tasks/{id}/steps/{step}/attempts/{fence}/tools", h.attemptTools)
 	h.registerDiscussion(mux)
 	h.registerAgentNotes(mux)     // KIN-398
+	h.registerInterrupt(mux)      // KIN-532
 	h.registerTaskChat(mux)       // KIN-417
 	h.registerDecisions(mux)      // KIN-480
 	h.registerTrackerActions(mux) // KIN-487
@@ -742,8 +756,16 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 func taskView(t domain.Task) TaskView {
 	return TaskView{ID: t.ID, ProjectID: t.ProjectID, Title: t.Title, YouTrackIssue: t.YouTrackIssue,
 		Issue: issueRef(t.Issue()), State: string(t.State),
-		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Repository: t.Repository, CreatedAt: t.CreatedAt,
+		BlockReason: string(t.BlockReason), Reason: t.Reason.Detail, PlanRevision: t.PlanRevision, Paused: t.Paused, Pinned: t.Pinned, Repository: t.Repository, CreatedAt: t.CreatedAt,
 		UpdatedAt: t.UpdatedAt}
+}
+
+// attemptError is the error an attempt shows: the interrupt's marks are states of their own, not errors (KIN-532).
+func attemptError(a domain.Attempt) string {
+	if a.InterruptPending() || a.Interrupted() {
+		return ""
+	}
+	return a.Error
 }
 
 func orEmpty(xs []string) []string {
@@ -767,7 +789,8 @@ func executionView(e domain.Execution, now time.Time, manager bool) *ExecutionVi
 			st, d := a.Work(now)
 			rules, hidden := ruleFilesView(a.Report.Rules, manager)
 			sv.Attempts = append(sv.Attempts, AttemptView{Number: a.Number, RunnerID: a.RunnerID, Fence: a.Fence,
-				State: string(a.State), Error: a.Error, StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
+				State: string(a.State), Error: attemptError(a), InterruptPending: a.InterruptPending(), Interrupted: a.Interrupted(),
+				StartedAt: a.StartedAt, FinishedAt: a.FinishedAt, Agent: a.Agent,
 				WorkStartedAt: a.WorkStart, WorkEndedAt: a.WorkEnd, WorkStatus: string(st), WorkMs: d.Milliseconds(),
 				Session: a.Report.Session, Model: a.Report.Model, CLIVersion: a.Report.Version, Usage: usageView(a.Report.Usage),
 				Role: a.Role, Round: a.Round, TestStatus: a.TestStatus(), Rules: rules,
@@ -811,7 +834,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 		h.fail(w, err)
 		return
 	}
-	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, WhyNot: string(d.WhyNot),
+	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, CanStop: d.CanStop, WhyNot: string(d.WhyNot),
 		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
 		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
 		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
@@ -941,9 +964,14 @@ func (h *Handler) retry(w http.ResponseWriter, r *http.Request) {
 	h.detail(w, r, p, r.PathValue("id"), http.StatusOK)
 }
 
-// resumeCI resumes a task BLOCKED on CI (KIN-105).
-func (h *Handler) resumeCI(w http.ResponseWriter, r *http.Request) {
-	h.taskAction(w, r, h.Service.ResumeCIAs)
+// pause pauses a READY or RUNNING task (KIN-533); pausing a paused task answers the same.
+func (h *Handler) pause(w http.ResponseWriter, r *http.Request) {
+	h.taskAction(w, r, h.Service.PauseTaskAs)
+}
+
+// resume lifts a task's pause (KIN-533), or resumes a task BLOCKED on CI (KIN-105).
+func (h *Handler) resume(w http.ResponseWriter, r *http.Request) {
+	h.taskAction(w, r, h.Service.ResumeTaskAs)
 }
 
 // retryMerge retries the refused merge of a task BLOCKED on CI (KIN-105).

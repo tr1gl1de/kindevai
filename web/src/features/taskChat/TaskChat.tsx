@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type { ReviewCardData, TaskChat as Chat, TaskChatMessage, TaskChatTurn } from "../../api/types";
 import { ActivityFold } from "../../ui/ActivityFold";
 import { Button } from "../../ui/Button";
@@ -9,7 +10,8 @@ import { ErrorState, FormAlert } from "../../ui/feedback";
 import { formatDuration } from "../../ui/format";
 import { numberFormat } from "../../ui/intl";
 import { MessageActions } from "../../ui/MessageActions";
-import { MessageList, type ChatMessage } from "../../ui/MessageList";
+import { ChatWelcome, MessageList, type ChatMessage, type ChatSuggestion } from "../../ui/MessageList";
+import { codeFileIcon, helpIcon, tasksIcon } from "../../ui/icons";
 import { Skeleton } from "../../ui/Skeleton";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
@@ -28,12 +30,13 @@ import "./taskChat.css";
  * failed one can be sent again, a waiting or running one stopped, the last question edited and sent anew. Attachments
  * are off. Every text of the agent is untrusted: ui/Markdown keeps it safe.
  */
-export function TaskChat({ taskId, canManage }: { taskId: string; canManage: boolean }) {
+export function TaskChat({ taskId, canManage, screen = false }: { taskId: string; canManage: boolean; screen?: boolean }) {
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
   const userId = useMe(true).data?.id ?? "";
+  const root = useFillView<HTMLElement>(screen);
   return (
-    <section className="task-chat" aria-label={t("taskChat.title")}>
+    <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
         <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} />
       ) : q.isError ? (
@@ -43,6 +46,24 @@ export function TaskChat({ taskId, canManage }: { taskId: string; canManage: boo
       )}
     </section>
   );
+}
+
+/**
+ * KIN-428: as a screen the chat takes what is left of the view below its own top edge (its block-size, measured, not
+ * guessed): header, back link and title above it are whatever they are in this shell and language. Measured again when the
+ * window or Telegram's viewport changes; the keyboard's room is taken by the composer's own inset (ui/Composer).
+ */
+function useFillView<T extends HTMLElement>(on: boolean) {
+  const el = useRef<T>(null);
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!on || !node) return;
+    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(node.getBoundingClientRect().top))}px - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [on]);
+  return el;
 }
 
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {
@@ -145,7 +166,14 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
 
   return (
     <>
-      {chat.messages.length === 0 && <p className="muted task-chat-intro">{t("taskChat.intro")}</p>}
+      {chat.messages.length === 0 && (
+        <ChatWelcome title={chat.canAsk ? t("taskChat.welcome") : undefined} text={t("taskChat.intro")}
+          suggestionsLabel={t("taskChat.suggestions")} suggestions={suggestions(t)}
+          onPick={chat.canAsk ? (text) => {
+            setDraft(text);
+            box.current?.focus();
+          } : undefined} />
+      )}
       <MessageList label={t("taskChat.history")} messages={shown} />
       {chat.review && <Review taskId={taskId} card={chat.review} />}
       <Waiting chat={chat} />
@@ -165,6 +193,15 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       )}
     </>
   );
+}
+
+/** Questions to start an empty chat with: what the intro says the agent answers (why, how, what is left). */
+function suggestions(t: TFunction): ChatSuggestion[] {
+  return [
+    { id: "why", icon: helpIcon, title: t("taskChat.suggest.why.title"), text: t("taskChat.suggest.why.text") },
+    { id: "how", icon: codeFileIcon, title: t("taskChat.suggest.how.title"), text: t("taskChat.suggest.how.text") },
+    { id: "left", icon: tasksIcon, title: t("taskChat.suggest.left.title"), text: t("taskChat.suggest.left.text") },
+  ];
 }
 
 /** KIN-516: the pull request into dev waits for the Owner: decide here, ask the agent in the composer below. */

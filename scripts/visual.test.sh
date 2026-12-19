@@ -32,11 +32,23 @@ exit "${FAKE_DOCKER_RC:-0}"
 D
 cat >"$tmp/bin/gh" <<'G'
 #!/bin/sh
+# run list/view apply the --jq of the caller to fixtures; api serves the artifact list and the zips of $FAKE_ART/<id>
+jqarg() { while [ $# -gt 0 ]; do [ "$1" = --jq ] && { echo "$2"; return; }; shift; done; echo .; }
 case "$1 $2" in
-  "run list") while [ "$1" != --jq ]; do shift; done; printf '%s' "$FAKE_RUNS" | jq -r "$2" ;;
-  "run view") case "$*" in *headSha*) echo "$FAKE_SHA" ;; *) echo "${FAKE_VISUAL_JOB:-failure}" ;; esac ;;
-  "run download") echo "download $3" >&2; [ -z "${FAKE_NO_ARTIFACT:-}" ] || exit 1
-    while [ "$1" != --dir ]; do shift; done; mkdir -p "$2/desktop-light-en"; echo new >"$2/desktop-light-en/overview.png" ;;
+  "run list") printf '%s' "$FAKE_RUNS" | jq -r "$(jqarg "$@")" ;;
+  "run view") case "$*" in *headSha*) echo "$FAKE_SHA" ;; *) printf '{"jobs":%s}' "$FAKE_JOBS" | jq -r "$(jqarg "$@")" ;; esac ;;
+  "api --paginate") echo "api $3" >&2; printf '%s' "$FAKE_ARTS" | jq -r "$(jqarg "$@")" ;;
+  api\ repos/*) id=$(echo "$2" | sed -n 's|.*/artifacts/\([0-9]*\)/zip|\1|p'); [ -n "$id" ] || exit 1
+    python3 -I - "$FAKE_ART/$id" <<'P'
+import sys, os, io, zipfile
+b = io.BytesIO()
+with zipfile.ZipFile(b, "w") as z:
+    for d, _, fs in os.walk(sys.argv[1]):
+        for f in fs:
+            p = os.path.join(d, f); z.write(p, os.path.relpath(p, sys.argv[1]))
+sys.stdout.buffer.write(b.getvalue())
+P
+    ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 G
@@ -64,6 +76,25 @@ check "unknown screen" "$out" "unknown screen 'bord'"
 (FAKE_DOCKER_RC=1 v check >/dev/null); code "differing screens fail the run" $? 1
 v >/dev/null; code "no mode" $? 1
 
+# a timeout is not a screenshot difference
+out=$(FAKE_DOCKER_RC=124 VISUAL_TIMEOUT=900 v check); code "timeout keeps its exit code" $? 124
+check "timeout: says so" "$out" "did not finish in 900s"
+m="$r/web/e2e/__screenshots__/INCOMPLETE"
+[ -e "$m" ] || { echo "FAIL: a timeout leaves the INCOMPLETE marker"; fail=1; }
+v check >/dev/null; [ ! -e "$m" ] || { echo "FAIL: the next run removes the marker"; fail=1; }
+check "timeout: configurable inside the container" "$(VISUAL_TIMEOUT=900 v check)" "[timeout][900]"
+check "timeout: default" "$(v check)" "[timeout][1500]"
+refute "other failures are no timeout" "$(FAKE_DOCKER_RC=1 v check)" "did not finish"
+(VISUAL_TIMEOUT=soon v check >/dev/null); code "bad timeout" $? 1
+
+# ---- the CI shards cover the matrix, each variant once ----
+want_variants=$(sed -n 's/.*variant("\([a-z]*\)", [A-Za-z]*, theme, "\(en\|ru\)".*/\1 \2/p' "$here/../web/e2e/support/matrix.ts" |
+  while read -r size lang; do for t in light dark; do echo "$size-$t-$lang"; done; done | sort)
+got_variants=$(sed -n 's/^ *variants: //p' "$here/../.github/workflows/visual.yml" | tr ' ' '\n' | sort)
+[ -n "$want_variants" ] && [ "$want_variants" = "$got_variants" ] ||
+  { echo "FAIL: the shards of visual.yml must list every variant of matrix.ts exactly once"; echo "want: $want_variants"; echo "got: $got_variants"; fail=1; }
+check "terminal has its own shard" "$(cat "$here/../.github/workflows/visual.yml")" "screens: terminal"
+
 # ---- visual-baselines.sh ----
 g() { git -C "$r" "$@"; }
 png="$r/web/e2e/__screenshots__/desktop-light-en/overview.png"
@@ -73,23 +104,73 @@ export FAKE_SHA=$sha
 pull() { (cd "$r" && scripts/visual-baselines.sh "$@" 2>&1); }
 runs() { FAKE_RUNS=$(jq -nc --arg s "$sha" "[$1] | map({databaseId:.[0], headSha:\$s, event:.[1], conclusion:.[2]})"); export FAKE_RUNS; }
 
+# jobs: name, conclusion, startedAt; artifacts: id, name, createdAt (content in $FAKE_ART/<id>)
+export FAKE_ART="$tmp/art"
+jobs() { FAKE_JOBS=$(jq -nc "[$1] | map({name:.[0], conclusion:.[1], startedAt:(.[2] // \"2026-12-01T10:00:00Z\")})"); export FAKE_JOBS; }
+arts() { FAKE_ARTS=$(jq -nc "{artifacts: ([$1] | map({id:.[0], name:.[1], created_at:.[2], expired:false}))}"); export FAKE_ARTS; }
+art() { mkdir -p "$FAKE_ART/$1/$2"; echo "$3" >"$FAKE_ART/$1/$2/$4"; } # id variant content file
+art 1 desktop-light-en new overview.png
+art 2 mobile-dark-en shard2 board.png
+art 3 desktop-light-en stale overview.png # an earlier attempt of shard 1
+art 4 desktop-light-en old overview.png   # the single artifact of a run before KIN-560
+art 5 desktop-light-en part overview.png; echo x >"$FAKE_ART/5/INCOMPLETE"
+T1=2026-12-01T10:05:00Z
+two='[1,"visual-baselines-light-en","'$T1'"],[2,"visual-baselines-dark-en","'$T1'"]'
+jobs '["visual","failure"],["visual-shard (light-en)","failure"],["visual-shard (dark-en)","failure"],["demo-flow","success"]'
+arts "$two"
+
 runs '[9,"push",""],[8,"push","cancelled"],[7,"pull_request","failure"],[6,"push","failure"],[5,"push","success"]'
 out=$(pull); code "pull" $? 0
-check "newest finished run of dev itself" "$out" "download 6"
+check "newest finished run of dev itself" "$out" "runs/6/artifacts"
 check "copied" "$(cat "$png")" "new"
-g checkout -q -- web
+check "shards merge into one set" "$(cat "$r/web/e2e/__screenshots__/mobile-dark-en/board.png")" "shard2"
+refute "no folder per artifact left" "$(ls "$r/web/e2e/__screenshots__")" "visual-baselines"
+g checkout -q -- web; g clean -fdq -- web
+arts '[4,"visual-baselines","'$T1'"]'
+out=$(pull 5); code "single artifact of an older run" $? 0
+check "single artifact of an older run" "$(cat "$png")" "old"
+g checkout -q -- web; g clean -fdq -- web
+# a re-run of one shard: the older artifact of that name loses, and an artifact older than the shard's start is dropped
+arts '[3,"visual-baselines-light-en","2026-12-01T10:01:00Z"],[1,"visual-baselines-light-en","'$T1'"],[2,"visual-baselines-dark-en","'$T1'"]'
+out=$(pull 5); code "re-run" $? 0
+check "re-run: the newest artifact of a name" "$(cat "$png")" "new"
+g checkout -q -- web; g clean -fdq -- web
+jobs '["visual","failure"],["visual-shard (light-en)","failure","2026-12-01T10:03:00Z"],["visual-shard (dark-en)","failure","2026-12-01T10:07:00Z"]'
+out=$(pull 5); code "dark-en rerun after its artifact" $? 0
+check "an artifact older than the latest attempt of its shard is dropped" "$out" "skipping visual-baselines-dark-en"
+[ ! -e "$r/web/e2e/__screenshots__/mobile-dark-en/board.png" ] || { echo "FAIL: stale shard artifact was merged"; fail=1; }
+g checkout -q -- web; g clean -fdq -- web
+arts "$two"
+# an unfinished shard
+jobs '["visual","failure"],["visual-shard (light-en)","failure"],["visual-shard (dark-en)","cancelled"]'
+out=$(pull 5); code "cancelled shard" $? 1
+check "cancelled shard is refused" "$out" "visual-shard (dark-en): cancelled"
+[ ! -e "$png" ] || [ "$(cat "$png")" = old ] || { echo "FAIL: nothing is copied from an unfinished run"; fail=1; }
+out=$(FORCE=1 pull 5); code "cancelled shard, forced" $? 0
+g checkout -q -- web; g clean -fdq -- web
+jobs '["visual","failure"],["visual-shard (light-en)","failure"],["visual-shard (dark-en)","failure"]'
+# a shard stopped by the timeout leaves the INCOMPLETE marker in its artifact
+arts '[5,"visual-baselines-light-en","'$T1'"],[2,"visual-baselines-dark-en","'$T1'"]'
+out=$(pull 5); code "partial shard" $? 1
+check "partial shard is refused" "$out" "partial"
+out=$(FORCE=1 pull 5); code "partial shard, forced" $? 0
+check "partial shard, forced: copied" "$(cat "$png")" "part"
+[ ! -e "$r/web/e2e/__screenshots__/INCOMPLETE" ] || { echo "FAIL: the marker is not a baseline"; fail=1; }
+g checkout -q -- web; g clean -fdq -- web
+arts "$two"
 runs '[6,"push","failure"],[5,"push","failure"]'
-out=$(FAKE_VISUAL_JOB=success pull); code "only the demo flow is red" $? 0
+jobs '["visual","success"],["visual-shard (light-en)","success"],["demo-flow","failure"]'
+out=$(pull); code "only the demo flow is red" $? 0
 check "only the demo flow is red" "$out" "up to date"
-runs '[6,"push","success"],[5,"push","failure"]'
-out=$(FAKE_VISUAL_JOB=success pull); code "green" $? 0
-check "green: nothing to pull" "$out" "up to date"
-refute "green: no download" "$out" "download"
-check "explicit run" "$(pull 42)" "download 42"
-g checkout -q -- web
+refute "green: no download" "$out" "artifacts"
+jobs '["visual","failure"],["visual-shard (light-en)","failure"],["visual-shard (dark-en)","failure"]'
+check "explicit run" "$(pull 42)" "runs/42/artifacts"
+g checkout -q -- web; g clean -fdq -- web
 runs ''; pull >/dev/null; code "no runs" $? 1
 runs '[6,"push","failure"]'
-FAKE_NO_ARTIFACT=1 pull >/dev/null; code "no artifact" $? 1
+arts ''
+pull >/dev/null; code "no artifact" $? 1
+arts "$two"
 echo newer >"$png"; g commit -qam two
 out=$(pull); code "stale set" $? 1
 check "stale set is refused" "$out" "differ between run 6"
@@ -115,7 +196,21 @@ check "against the committed baselines" "$(cat "$png")" "newer"
 [ ! -e "$r/web/e2e/__screenshots__/mobile-dark-ru/board.png" ] || { echo "FAIL: a new baseline stays before the comparison"; fail=1; }
 mkdir -p "$r/web/e2e/__screenshots__/terminal"; echo first >"$r/web/e2e/__screenshots__/terminal/terminal.png"
 check "only the terminal" "$(report diffs)" "[--project=terminal][--no-deps]"
+# prune: the upload holds what changed, not the whole committed set
+g checkout -q -- web; g clean -fdq -- web
+sh="$r/web/e2e/__screenshots__"
+echo c >"$sh/desktop-light-en/board.png"; g add web; g commit -qm three
+echo changed >"$png"; mkdir -p "$sh/mobile-dark-ru"; echo fresh >"$sh/mobile-dark-ru/new.png"
+report prune >/dev/null; code "prune" $? 0
+[ -e "$png" ] && [ -e "$sh/mobile-dark-ru/new.png" ] || { echo "FAIL: prune keeps the changed and new baselines"; fail=1; }
+[ ! -e "$sh/desktop-light-en/board.png" ] || { echo "FAIL: prune removes an unchanged committed baseline"; fail=1; }
+check "prune: only the changed ones count" "$(report changed)" "2 screenshots differ"
+g checkout -q -- web; [ -e "$sh/desktop-light-en/board.png" ] || { echo "FAIL: the committed baselines come back"; fail=1; }
+g checkout -q -- web; g clean -fdq -- web; echo x >"$sh/INCOMPLETE"
+check "the marker counts as a change (it is uploaded)" "$(report changed)" "INCOMPLETE"
+check "the marker is no picture to compare" "$(report diffs)" "no picture differs"
+g clean -fdq -- web
 report >/dev/null; code "no mode" $? 2
 
-[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh: all tests passed"
+[ "$fail" = 0 ] && echo "visual.sh, visual-baselines.sh, visual-report.sh, shards: all tests passed"
 exit "$fail"

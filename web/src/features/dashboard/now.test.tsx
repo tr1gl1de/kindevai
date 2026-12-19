@@ -86,6 +86,7 @@ describe("waiting for you", () => {
       const card = await region("Waiting for you · 8");
       expect(within(card).getAllByRole("listitem")).toHaveLength(shown);
       expect(within(card).getByRole("link", { name: "Show all 8" })).toHaveAttribute("href", "/inbox");
+      expect(within(card).getByRole("link", { name: "Show all 8" })).toHaveClass("touch-link"); // KIN-558: 44 px on a phone
     } finally {
       restore();
     }
@@ -187,7 +188,7 @@ describe("waiting for you", () => {
 });
 
 const item = (q: Partial<QueueItem> = {}): QueueItem => ({
-  id: "q1", kind: "step", taskId: "t1", taskTitle: "Add login", projectId: "p1", phase: "implement", agent: "claude", status: "running", position: 0,
+  id: "q1", canStop: false, canWork: false, kind: "step", taskId: "t1", taskTitle: "Add login", projectId: "p1", phase: "implement", agent: "claude", status: "running", position: 0,
   runnerId: "r1", eligibleRunners: [], since: "2026-12-07T14:00:00Z", startedAt: "2026-12-07T14:27:00Z", elapsedMs: 0, eta: null, ...q,
 });
 const queues = (q: Partial<AgentQueues>, name = "build-01"): AgentQueues => ({

@@ -709,8 +709,9 @@ ai-runner fingerprint                                    # compare with the runn
   READY steps only to APPROVED, connected, reachable runners granted the project, with the step's capabilities and
   no critical volume; without one the task is `BLOCKED` (reason `runner`) until one appears. Among those it prefers a
   runner without 2+ failed or lost attempts in the last hour, then the emptier disk (ok, warning, high), then the
-  fewest held steps; a runner started with `ai-runner run --max-parallel-steps N` gets at most N workflow steps at
-  once (planning runs are not counted; a step only such full runners could take waits as `WAITING(runner)`). The runner checks every
+  fewest held steps; a runner gets 6 workflow steps at once by default; `ai-runner run --max-parallel-steps N` or the Owner's per-runner
+  limit (runner page, Parallel steps) lowers it, and the platform ceiling (`--runner-slot-ceiling` /
+  `KINDEV_RUNNER_SLOT_CEILING`, default 6, max 64) caps every value (planning runs are not counted; a step only such full runners could take waits as `WAITING(runner)`). The runner checks every
   assignment again (`ai-runner run --projects <id,…>` / `KINDEV_RUNNER_PROJECTS` limits the projects it accepts) and
   runs the mock agent as a child process in its own process group; a cancel sends SIGTERM to the group, SIGKILL
   after 5 s. A lost runner's attempt becomes `UNKNOWN` when its 60 s lease (renewed by heartbeats) runs out and
@@ -1271,6 +1272,43 @@ by what it writes in those seconds).
 On macOS there is no strict sandbox, so no session store and no such limit: the CLI keeps its sessions in its own
 home directory. A strict profile needs `api.anthropic.com` in its allowlist
 for Claude Code (telemetry to `*.datadoghq.com` is optional).
+
+### Project chat and orchestrator
+
+Each project has a chat where the Owner and the project's managers say what they want in plain words. A read-only AI CLI
+on one of the project's runners answers and may ask for actions on the project's tasks. On a computer the chat is the right
+pane of the workbench; on a phone and in the Telegram Mini App it is a full-screen page (**Chat**). It is the same
+conversation everywhere, with a live line showing the steps of the running turn. Other roles do not see the chat.
+
+- **Closed list of actions:** create a task, cancel, interrupt, revise the plan of a running task, a note to the agent,
+  reorder, pause, resume, answer. Anything else, or a task of another project, is refused and audited. The model cannot
+  grant itself rights: each action runs as the person whose message it answers.
+- **Automatic or a card.** Answers, pause, resume, reorder and notes run at once. Cancel, interrupt and plan revision run at
+  once only for a task the message **names** (task id, YouTrack key or board key); a new task only when the message asks for
+  one. Anything else becomes a card with **Confirm** (runs with the confirming manager's rights) and **Dismiss**; an
+  unconfirmed card expires after 24 h. This lowers the risk that text from task titles or repository files steers the model into
+  destructive actions; it is a safeguard, not a guarantee (see Limits below). Caps: 3 destructive and 3 creating actions per run, 30 automatic actions per project per hour.
+- **Restart:** messages no reply answered are picked up again after a restart.
+- **Task controls** (task and queue pages, the same as the chat uses): **Interrupt** stops the agent at a safe point (it waits at most 2 minutes for the current tool call) and
+  resumes it with your message, keeping the worktree; **Pause / Resume** per task (only READY and RUNNING tasks can be paused; a READY one is simply not started; managers and the member who created the task may pause or resume); a running task's plan can be revised
+  without a new approval, but never widened (no new scope, capabilities, migrations or parallelism, no dropped review);
+  **Raise** and **Pin** change the start order, never taking a running step back.
+- **Parallel work:** independent tasks start together on free runner slots; tasks touching the same area, or two that add
+  migrations, wait one after another and the queue says why. A runner gives 6 steps at once by default; the Owner sets the
+  limit per runner up to the platform ceiling (`--runner-slot-ceiling`, 1..64, default 6).
+- **Finish summary:** when a task is done, failed or needs review, a summary with the PR link is posted to the chat and sent
+  to Telegram in your language.
+- **History:** the Owner's settings `orchestrator.keep_messages` (default 500) and `orchestrator.keep_action_days` (default 90)
+  bound what is kept (messages 50..100000, days 1..3650; an out-of-range value falls back to the default and logs a warning). An action is kept while it is younger than the limit or while its message is still in the chat.
+
+**Limits.** The assistant's CLI can read the repository checkout and may echo it into a reply; replies get only line-level
+redaction (`redact.Lines`). "Named" means the task id or key appears in the text of the person who wrote the message. `create_task`
+runs without a card only for an imperative at the start of a sentence or clause ("create a task ...", "please add a ticket ...";
+a question, a negated clause, "issue" or "file" does not count): one automatic create per request. An auto-created task's title
+and description come from your own words, taken by the server from your message, never from the model; if the model proposes
+a different title or body, or anything else, it is a card to tap (KIN-556, KIN-562). At most one task is created without a tap per message; fenced and quoted lines are not read as requests.
+
+User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.md).
 
 ### Approvals and risk policy
 

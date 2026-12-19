@@ -100,7 +100,7 @@ func TestTokenAndRunnerRoundTrip(t *testing.T) {
 	if err := run.Approve([]string{"p2", "p1"}, "owner1", t0.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.SetMaxParallelSteps(3); err != nil { // KIN-116
+	if err := run.SetMaxParallelSteps(3, 0); err != nil { // KIN-116
 		t.Fatal(err)
 	}
 	if err := r.SaveRunner(ctx, run); err != nil {

@@ -1,5 +1,6 @@
 // KIN-393: the task in the workbench's centre — what is needed first, what was done in plain words, no code anywhere.
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
@@ -43,7 +44,7 @@ const task = (state: TaskDetail["task"]["state"]): TaskDetail => ({
 }) as TaskDetail;
 
 function serve(d: TaskDetail, approvals: Approval[] = []) {
-  localStorage.setItem("kindevai.shell", "ide");
+  sessionStorage.setItem("kindevai.shell", "ide");
   const detail: ApprovalDetail = { approval, task: { id: "t1", title: "Add billing", state: d.task.state, planRevision: 2 }, revision,
     previous: null, changes: [], related: [approval], canDecide: true };
   server.use(
@@ -92,6 +93,9 @@ describe("task desk (KIN-393)", () => {
     expect(within(checks).getByText("1 remark")).toBeInTheDocument();
     const prs = within(main).getByRole("region", { name: "Pull requests" });
     expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
+    // KIN-558: the desk's own links are 44 px touch targets on a phone (base.css .touch-link).
+    expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveClass("touch-link");
+    expect(main.querySelector("dl.details a")).toHaveClass("touch-link");
     // One place each (KIN-399): the pull request in its section, the review in "What was done".
     expect(within(main).getAllByRole("link", { name: /#7/ })).toHaveLength(1);
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
@@ -112,17 +116,17 @@ describe("task desk (KIN-393)", () => {
   it("KIN-421: the classic task page has the chat tab too", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.removeItem("kindevai.shell");
+    sessionStorage.setItem("kindevai.shell", "classic");
     server.use(http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })));
     await renderApp("/tasks/t1?tab=chat");
     expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
-  it("keeps the classic task page without the flag", async () => {
+  it("keeps the classic task page for a browser that chose the classic frame", async () => {
     restore = stubViewport(1440);
     serve({ ...task("VERIFYING"), pullRequests: [] });
-    localStorage.removeItem("kindevai.shell");
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1");
     expect(await screen.findByRole("tablist")).toBeInTheDocument();
   });
@@ -159,5 +163,71 @@ describe("task desk (KIN-393)", () => {
     expect(facts).toHaveTextContent("Автор demo"); // "Кто запустил" once a planner ran; no gender brackets either way
     expect(facts).toHaveTextContent("YouTrack ATLAS-105");
     expect(facts.textContent).not.toMatch(/\(а\)/);
+  });
+
+  // KIN-564: attempts, steps and the interrupt states are reachable in the workbench, not only on the classic page.
+  const interrupted = (): TaskDetail => {
+    const d = task("RUNNING");
+    const e = d.execution!;
+    e.steps = [{ ...step, state: "RUNNING", attempts: [
+      { ...step.attempts[0]!, number: 1, state: "RUNNING", finishedAt: null, interruptPending: true },
+      { ...step.attempts[0]!, number: 2, state: "CANCELLED", interrupted: true },
+    ] }];
+    return d;
+  };
+
+  it("KIN-564: on a computer the steps are a tab with the attempts and the interrupt states", async () => {
+    restore = stubViewport(1440);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    expect(await screen.findByRole("tab", { name: "Steps" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("list", { name: /api/ })).toBeInTheDocument();
+    expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
+    expect(screen.getByText(/Interrupted by you/)).toBeInTheDocument();
+  });
+
+  it("KIN-564: on a phone the steps are a folded section of the screen, open when linked", async () => {
+    restore = stubViewport(390);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(screen.queryByRole("tab", { name: "Steps" })).toBeNull();
+    expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
+    expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
+  });
+
+  it("KIN-564: a stopping attempt turns into an interrupted one when the task refreshes", async () => {
+    restore = stubViewport(1440);
+    serve(interrupted());
+    await renderApp("/tasks/t1?tab=steps");
+    expect(await screen.findByText(/Stopping at a safe point/, {}, { timeout: 15_000 })).toBeInTheDocument();
+    const later = interrupted();
+    later.execution!.steps[0]!.attempts[0] = { ...later.execution!.steps[0]!.attempts[0]!, interruptPending: false, state: "CANCELLED", interrupted: true, finishedAt: "2026-12-15T10:06:00Z" };
+    server.use(http.get("/api/tasks/t1", () => json(later)));
+    await waitFor(() => expect(screen.queryByText(/Stopping at a safe point/)).toBeNull(), { timeout: 9_000 });
+    expect(screen.getAllByText(/Interrupted by you/)).toHaveLength(2);
+  }, 30_000);
+
+  it("KIN-564: on a 375 px phone the folded steps open by a tap, without the link", async () => {
+    restore = stubViewport(375);
+    serve(interrupted());
+    await renderApp("/tasks/t1");
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    expect(screen.queryByRole("list", { name: /api/ })).toBeNull(); // folded: not in the accessible tree
+    await userEvent.click(await screen.findByText("Steps", { selector: "summary" }));
+    expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
+  });
+
+  it("KIN-564: #ci lands on the pull requests with their CI, on a computer and on a phone", async () => {
+    for (const width of [1440, 375]) {
+      restore = stubViewport(width);
+      serve(task("VERIFYING"));
+      const { unmount } = await renderApp("/tasks/t1#ci");
+      const heading = await screen.findByRole("heading", { level: 2, name: /Pull request/i }, { timeout: 15_000 });
+      expect(heading).toBeVisible();
+      await waitFor(() => expect(heading).toHaveFocus());
+      unmount();
+      restore();
+    }
   });
 });

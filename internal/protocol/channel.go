@@ -321,6 +321,11 @@ const CancelStaleFence = "stale_fence"
 // CancelCancelled is Cancel.Reason for an attempt of a cancelled task or execution.
 const CancelCancelled = "cancelled"
 
+// CancelInterrupted is Cancel.Reason for an attempt the Owner interrupted (KIN-532): the runner stops the AI CLI at a
+// safe point (once the tool call in flight has its result), keeps the worktree's work on the step's branch and reports
+// the attempt cancelled with the reason "interrupted" and the CLI's session, which the next attempt resumes.
+const CancelInterrupted = "interrupted"
+
 // CancelRunnerDisabled is Cancel.Reason for the attempts of a runner the Owner disabled (KIN-63). CancelRunnerRevoked
 // is never sent (a revoked runner never connects again): it is the reason a revoked runner stops its attempts with
 // itself, on close code 4410.

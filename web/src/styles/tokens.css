@@ -37,7 +37,7 @@
   --radius-sm: 6px; /* inside a control: menu items, tooltips, inline code */
   --radius: 10px; /* controls (the medium tier) */
   --radius-lg: 16px; /* cards, popovers, messages */
-  --radius-xl: 24px; /* the largest: dialogs and sheets */
+  --radius-xl: 20px; /* the largest: dialogs, sheets and the workbench's floating panels (a little rounder looked toy-like) */
   --radius-full: 999px; /* pills, dots, avatars */
   --space-4: 4px;
   --space-8: 8px;
@@ -80,6 +80,19 @@
   --shadow-float:
     0 1px 2px color-mix(in srgb, var(--shadow-ink) 10%, transparent),
     0 12px 32px -8px color-mix(in srgb, var(--shadow-ink) 24%, transparent);
+  /* The workbench's floating skeleton: panels lie on the page apart by --frame-gap and lift off it by a soft shadow
+     (they stay in place, unlike a menu: a low, wide shadow, not --shadow-float); in dark, where shadows fade, the panel's
+     hairline edge carries it. */
+  --frame-gap: var(--space-8);
+  --panel-edge: color-mix(in srgb, var(--border) 60%, transparent);
+  --shadow-panel:
+    0 1px 2px color-mix(in srgb, var(--shadow-ink) 5%, transparent),
+    0 6px 24px -12px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
+  /* The dark ink pair: the text colour as a fill with the page colour on it (the --text on --bg pair, 14:1 in both themes),
+     for the one main action of a workbench view. Its hover mixes a little page colour in and keeps well above 4.5:1. */
+  --ink-fill: var(--text);
+  --ink-fill-text: var(--bg);
+  --ink-fill-hover: color-mix(in srgb, var(--text) 86%, var(--bg));
   /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
      any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
   --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
@@ -289,7 +302,7 @@
     --radius-sm: 5px;
     --radius: 8px;
     --radius-lg: 12px;
-    --radius-xl: 18px;
+    --radius-xl: 16px;
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);
     --stack-gap: var(--space-8);

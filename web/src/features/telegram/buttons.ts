@@ -2,12 +2,14 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { navPageOf } from "../../app/navigation";
 import { useTelegramLaunch } from "./TelegramContext";
-import { onTelegramEvent, postEvent, setupBackButton, setupMainButton } from "./webapp";
+import { onTelegramEvent } from "./client";
+import { postEvent, setupBackButton, setupMainButton } from "./webapp";
 
 const DETAIL = /^\/(projects|tasks|machines|github-runners|approvals)\/[^/]+$/;
 const REVISION = /^(\/tasks\/[^/]+)\/plan\/revisions\/[^/]+$/;
 const TALK = /^(\/tasks\/[^/]+)\/talk$/; // KIN-395: the talk with the agent, a screen after its task
 
+const CHAT = /^(\/(?:tasks|projects)\/[^/]+)\/chat$/; // KIN-428, KIN-542: the chat, a screen after its task / project
 const BOARD = /^\/projects\/[^/]+\/board$/;
 const CARD = /^\/issues\/[^/]+$/;
 
@@ -17,6 +19,8 @@ export function parentPath(pathname: string): string | null {
   if (revision) return revision[1]!;
   const talk = TALK.exec(pathname);
   if (talk) return talk[1]!;
+  const chat = CHAT.exec(pathname);
+  if (chat) return chat[1]!;
   // KIN-249: a board is under its project; a card opened by a link leads to the last board.
   if (BOARD.test(pathname)) return pathname.replace(/\/board$/, "");
   if (CARD.test(pathname)) return "/board";

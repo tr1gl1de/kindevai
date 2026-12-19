@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "./Button";
-import { Icon } from "./Icon";
+import { BareButton, IconButton } from "./Button";
+import { Icon, type IconNode } from "./Icon";
 import { moveDownIcon } from "./icons";
 import { Markdown } from "./Markdown";
 import { Tooltip } from "./Tooltip";
@@ -210,5 +210,46 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
       {m.error && <div className="message-error">{m.error}</div>}
       {m.actions}
     </article>
+  );
+}
+
+/** A question the empty chat offers to start with: a title, the words it puts into the composer, an icon. */
+export interface ChatSuggestion {
+  id: string;
+  title: string;
+  text: string;
+  icon: IconNode;
+}
+
+/**
+ * What an empty chat shows (owner, 18.12.2026): a greeting with one line on what the agent can do, and short cards of
+ * questions to start with. A card only puts its words into the composer (`onPick`): the person reads, edits and sends
+ * them; nothing is sent by the card itself.
+ */
+export function ChatWelcome({ title, text, suggestions, suggestionsLabel, onPick }: {
+  title?: string;
+  text: string;
+  suggestions?: ChatSuggestion[];
+  suggestionsLabel?: string;
+  onPick?: (text: string) => void;
+}) {
+  return (
+    <div className="chat-welcome">
+      {title && <p className="chat-welcome-title">{title}</p>}
+      <p className="muted chat-welcome-text">{text}</p>
+      {onPick && suggestions && suggestions.length > 0 && (
+        <ul className="plain-list chat-suggestions" aria-label={suggestionsLabel}>
+          {suggestions.map((x) => (
+            <li key={x.id}>
+              <BareButton className="chat-suggestion" onClick={() => onPick(x.text)}>
+                <span className="chat-suggestion-icon" aria-hidden="true"><Icon of={x.icon} /></span>
+                <span className="chat-suggestion-title">{x.title}</span>
+                <span className="chat-suggestion-text muted">{x.text}</span>
+              </BareButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

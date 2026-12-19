@@ -61,9 +61,10 @@ for (const name of mainScreens) {
   });
 }
 
-// A window too short for a pane (a phone on its side with a desktop width): the page flows and the window scrolls to the
-// page's end, never past it.
-test("a very short desktop window scrolls the page itself, without an empty area", async ({ page }, info) => {
+// A window too short for a pane (a phone on its side with a desktop width): the workbench frame (KIN-391) stays one
+// screen tall and the page scrolls inside its pane to its very end, never past it and never into an empty area. (The
+// classic frame let the window flow here; the workbench has no such mode, see KIN-559.)
+test("a very short desktop window keeps the frame one screen and scrolls the page inside its pane", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop-light-en", "one variant: the rule depends on the window's size only");
   const v = info.project.metadata as Variant;
   const s = screens.find((x) => x.name === "task-plan")!;
@@ -72,7 +73,54 @@ test("a very short desktop window scrolls the page itself, without an empty area
   await page.goto(s.path(ids()));
   await settle(page);
   const m = await measure(page);
-  expect(await page.locator("#main").evaluate((main) => getComputedStyle(main).overflowY), "main does not scroll on its own").toBe("visible");
-  expect(m.scrollHeight, "the window scrolls").toBeGreaterThan(m.innerHeight);
-  expect(m.scrollHeight, `empty area below the content: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.contentBottom + 1);
+  expect(m.scrollHeight, `the window has nothing to scroll: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.innerHeight + 1);
+  const end = await page.locator("#main").evaluate((main) => {
+    const overflowY = getComputedStyle(main).overflowY;
+    const before = main.scrollHeight > main.clientHeight;
+    main.scrollTo(0, main.scrollHeight);
+    const last = main.lastElementChild!.getBoundingClientRect().bottom;
+    return { overflowY, before, last: Math.round(last), paneBottom: Math.round(main.getBoundingClientRect().bottom) };
+  });
+  expect(end.overflowY, "main is the page's scroll pane").toBe("auto");
+  expect(end.before, "the page does not fit the short pane, so it scrolls").toBe(true);
+  expect(end.last, "the page's end is in view at the end of its scroll, with no empty area below it").toBeLessThanOrEqual(end.paneBottom);
+  expect(end.last, "no empty area below the page's end").toBeGreaterThan(end.paneBottom - 120);
 });
+
+// The new view (?shell=ide, KIN-391): the frame is exactly one screen, the document has nothing to scroll and no empty
+// area below the frame, and a pane scrolled to its end never hands the scroll (or the rubber band) on to the page.
+const workbenchScreens = ["overview", "task-chat"];
+
+for (const name of workbenchScreens) {
+  test(`workbench ${name}: the page does not scroll below the frame`, async ({ page }, info) => {
+    const v = info.project.metadata as Variant;
+    test.skip(v.miniApp || v.viewport.width < 1024, "the workbench is a desktop frame; phones and the Mini App keep the classic one");
+    const s = screens.find((x) => x.name === name)!;
+    await prepare(page, v, s);
+    const path = s.path(ids());
+    await page.goto(path + (path.includes("?") ? "&" : "?") + "shell=ide");
+    await settle(page);
+    await expect(page.locator(".workbench")).toBeVisible();
+    const m = await measure(page);
+    expect(m.scrollHeight, `document taller than the window: ${JSON.stringify(m)}`).toBeLessThanOrEqual(m.innerHeight + 1);
+    const frame = await page.locator(".workbench").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), height: window.innerHeight };
+    });
+    expect(frame.top, "the frame starts at the window's top").toBe(0);
+    expect(frame.bottom, "the frame ends at the window's bottom, nothing under it").toBe(frame.height);
+    const root = await page.evaluate(() => ({
+      html: getComputedStyle(document.documentElement).overscrollBehaviorY,
+      body: getComputedStyle(document.body).overscrollBehaviorY,
+      main: getComputedStyle(document.getElementById("main")!).overscrollBehaviorY,
+    }));
+    expect(root.html, "the page does not rubber-band").toBe("none");
+    expect(root.main, "the centre keeps its scroll to itself").toBe("contain");
+    // Scrolling past the end of the centre leaves the window where it is.
+    await page.locator("#main").hover();
+    await page.mouse.wheel(0, 5000);
+    await page.mouse.wheel(0, 5000);
+    expect(await page.evaluate(() => document.scrollingElement!.scrollTop), "the window stays where it is").toBe(0);
+    expect((await measure(page)).scrollHeight, "still nothing to scroll after the pane's end").toBeLessThanOrEqual(m.innerHeight + 1);
+  });
+}

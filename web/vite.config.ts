@@ -30,7 +30,16 @@ export default defineConfig({
     // KIN-284: measured 482 kB as written to disk, the lists of chunks to preload included (they were not counted before: the
     // same files were 495.8 kB then). react-dom is 228 kB of it, i18next 37, react-router 37, react-query 32.
     // KIN-359: 490.1 kB (+113 B, measured 490113 B): the one waiting count (useWaiting) with the Owner's failed connections, and "Show all N".
-    bundleBudget({ limit: 490_120, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-396: 490.14 kB (+13 B, measured 490126 B): the hybrid shell is the default, so its flag keeps the "classic" choice and the switch link.
+    // KIN-542: +130 B (measured 490258 B) for the project chat's lazy chunks in the shell: preload maps, the right-panel hook and the chat-in-panel context.
+    // KIN-536: +20 B for the three queue wait labels (task_overlap, migration_lane, task_slots) in EN and RU.
+    // KIN-551: +26 B (measured 490296 B): the task header's pause/resume/interrupt wiring; the interrupt dialog is a lazy chunk.
+    // KIN-428: +391 B for the task chat screen's route, its lazy chunk's preload map and the Back button's chat case.
+    // KIN-539: +1 B over (measured 490751 B): the audit labels of the held-action kinds (core catalogue) and the run stream hook in the shell.
+    // KIN-544: +470 B: the queue rows (also on the machine page) show a pin and a pause and read unknown waits; the actions, the stepper and the order calls are lazy chunks.
+    // KIN-555: -3.07 kB (measured 488186 B): the Mini App's theme, safe-area and event code is a chunk fetched only on a Telegram launch (telegram/client.ts); limit = measured + ~100 B. +345 B (measured 488531 B) after merging dev and the client chunk's retry-and-reload guard (telegram/loadClient.ts).
+    // KIN-564: +202 B (measured 488852 B): the shell flag keeps two sources (the tab's link choice, the menu's persisted one); the steps are a lazy chunk.
+    bundleBudget({ limit: 488_950, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",

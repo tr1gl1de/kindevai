@@ -66,8 +66,26 @@ export interface LiveAnswer {
   thinkingActive: boolean;
   /** The turn is no longer RUNNING: the stored answer counts. */
   ended: boolean;
-  /** KIN-497: the turn's tool calls as the newest read gave them (each read sends them whole). */
+  /** KIN-497, KIN-540: the turn's tool calls, the reads' new and changed calls merged by id. */
   tools?: ToolCalls;
+  /** KIN-540: where the next read asks the tool calls on from (a log place the server gave). */
+  toolsAfter: number;
+}
+
+/** The page keeps at most this many of a turn's tool calls (the server sends the newest in bounds, oldest first). */
+export const MAX_LIVE_TOOL_CALLS = 100;
+
+/** Merges a read's calls into those held: a call seen before is replaced (a finished one for its running version), a new one is added. */
+export function mergeToolCalls(was: ToolCalls | undefined, got: ToolCalls | undefined): ToolCalls | undefined {
+  if (!got) return was;
+  const calls = [...(was?.calls ?? [])];
+  for (const c of got.calls) {
+    const i = c.id ? calls.findIndex((x) => x.id === c.id) : -1;
+    if (i >= 0) calls[i] = c;
+    else calls.push(c);
+  }
+  const over = Math.max(0, calls.length - MAX_LIVE_TOOL_CALLS);
+  return { calls: calls.slice(over), earlier: !!(was?.earlier || got.earlier || over > 0) || undefined };
 }
 
 /** Adds a read to what was gathered: a part that does not follow on (the older text is gone) starts the text anew. */
@@ -91,7 +109,8 @@ export function gather(was: LiveAnswer | undefined, r: TaskChatLive): LiveAnswer
     thinkingOn: r.thinking.state !== "off",
     thinkingActive: r.thinking.active,
     ended: r.turn.state !== "RUNNING" || r.answer.state === "ended",
-    tools: r.tools,
+    tools: mergeToolCalls(was?.tools, r.tools),
+    toolsAfter: r.toolsNext ?? was?.toolsAfter ?? 0,
   };
 }
 
@@ -113,7 +132,8 @@ export function useLiveAnswer(taskId: string, turnId: string | undefined) {
       // Another view of the same turn read it a moment ago: what it got is the answer for now.
       if (was && now - (lastRead.get(id) ?? 0) < LIVE_POLL_MS - 100) return was;
       lastRead.set(id, now);
-      const q = new URLSearchParams({ after: String(was?.after ?? 0), thinkingAfter: String(was?.thinkingAfter ?? 0) });
+      const q = new URLSearchParams({ after: String(was?.after ?? 0), thinkingAfter: String(was?.thinkingAfter ?? 0),
+        toolsAfter: String(was?.toolsAfter ?? 0) });
       const r = await api<TaskChatLive>("GET", `${path(taskId)}/turns/${encodeURIComponent(turnId ?? "")}/live?${q}`, undefined, signal);
       const next = gather(was, r);
       if (next.ended) {

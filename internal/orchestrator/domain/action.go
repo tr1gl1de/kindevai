@@ -1,0 +1,227 @@
+// Package domain is the project orchestrator's model (KIN-531): the closed set of actions a model may ask for, the
+// project chat and the record of every action decision. No I/O. The model's output is untrusted data: it can name an
+// action, never grant itself rights; who may do what is decided by the signed-in caller (app.Service).
+package domain
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+)
+
+// ActionType is one entry of the closed allowlist. Anything else is rejected and never executed.
+type ActionType string
+
+// The allowlist.
+const (
+	ActionCreateTask    ActionType = "create_task"
+	ActionCancelTask    ActionType = "cancel_task"
+	ActionInterruptTask ActionType = "interrupt_task"
+	ActionRevisePlan    ActionType = "revise_plan" // the plan's steps of a running task (KIN-534), destructive
+	ActionNoteTask      ActionType = "note_task"   // a note the running task's agent reads at its next attempt
+	ActionReorder       ActionType = "reorder"
+	ActionPauseTask     ActionType = "pause_task"
+	ActionResumeTask    ActionType = "resume_task"
+	ActionAnswer        ActionType = "answer"
+)
+
+// ActionTypes is the allowlist in a stable order.
+func ActionTypes() []ActionType {
+	return []ActionType{ActionCreateTask, ActionCancelTask, ActionInterruptTask, ActionRevisePlan, ActionNoteTask, ActionReorder,
+		ActionPauseTask, ActionResumeTask, ActionAnswer}
+}
+
+// Limits of an action's fields.
+const (
+	MaxTitleLen   = 200
+	MaxTextLen    = 8000
+	MaxReorderIDs = 100
+	MaxIDLen      = 128
+	MaxPayload    = 32 << 10 // bytes of one raw action
+	MaxSteps      = 50       // steps of one revise_plan
+	MaxStepsBytes = 24 << 10
+)
+
+// ErrInvalidAction is wrapped by every reason an action is refused as malformed or not allowed.
+var ErrInvalidAction = errors.New("invalid action")
+
+func invalid(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalidAction, fmt.Sprintf(format, a...))
+}
+
+// Action is a validated action. Which fields are set depends on Type: TaskID for the actions on one task, Title and
+// Text for create_task, Text for note_task and answer, Steps (a JSON array) for revise_plan, TaskIDs for reorder.
+type Action struct {
+	Type    ActionType
+	TaskID  string
+	TaskIDs []string
+	Title   string
+	Text    string
+	Steps   json.RawMessage // revise_plan: the plan's steps, decoded and checked by the workflow
+}
+
+// fields are the keys each type uses; any other key makes the action malformed: the schema has no place for a "role", a
+// "projectId" or a "permissions" the model made up, so it can neither be read nor widen anything.
+var fields = map[ActionType][]string{
+	ActionCreateTask:    {"type", "title", "text"},
+	ActionCancelTask:    {"type", "taskId"},
+	ActionInterruptTask: {"type", "taskId"},
+	ActionPauseTask:     {"type", "taskId"},
+	ActionResumeTask:    {"type", "taskId"},
+	ActionRevisePlan:    {"type", "taskId", "steps"},
+	ActionNoteTask:      {"type", "taskId", "text"},
+	ActionAnswer:        {"type", "taskId", "text"},
+	ActionReorder:       {"type", "taskIds"},
+}
+
+// decodeObject reads one JSON object into its raw members. Keys are matched exactly (encoding/json would fold case) and
+// a repeated key is refused.
+func decodeObject(payload []byte) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, invalid("not an action object")
+	}
+	m := map[string]json.RawMessage{}
+	for dec.More() {
+		t, err := dec.Token()
+		key, ok := t.(string)
+		if err != nil || !ok {
+			return nil, invalid("not an action object")
+		}
+		if _, dup := m[key]; dup {
+			return nil, invalid("repeated key")
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, invalid("not an action object")
+		}
+		m[key] = v
+	}
+	if t, err := dec.Token(); err != nil || t != json.Delim('}') {
+		return nil, invalid("not an action object")
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, invalid("trailing data")
+	}
+	return m, nil
+}
+
+func str(m map[string]json.RawMessage, k string) (string, error) {
+	raw, ok := m[k]
+	if !ok {
+		return "", nil
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", invalid("%s must be a string", k)
+	}
+	return s, nil
+}
+
+// PayloadHash is the SHA-256 (hex) of the action exactly as received, valid or not: the audit trail can prove which
+// bytes were decided on without keeping them in the log.
+func PayloadHash(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:])
+}
+
+// ParseAction validates one raw action (a JSON object). The result is a safe value or an error wrapping
+// ErrInvalidAction.
+func ParseAction(payload []byte) (Action, error) {
+	if len(payload) > MaxPayload {
+		return Action{}, invalid("payload too large")
+	}
+	m, err := decodeObject(payload)
+	if err != nil {
+		return Action{}, err
+	}
+	typ, err := str(m, "type")
+	if err != nil {
+		return Action{}, err
+	}
+	a := Action{Type: ActionType(typ)}
+	if !allowed(a.Type) {
+		return Action{}, invalid("unknown action type")
+	}
+	for k := range m {
+		if !slices.Contains(fields[a.Type], k) {
+			return Action{}, invalid("%s takes no %q", a.Type, k)
+		}
+	}
+	var terr [3]error
+	a.TaskID, terr[0] = str(m, "taskId")
+	a.Title, terr[1] = str(m, "title")
+	a.Text, terr[2] = str(m, "text")
+	if err := errors.Join(terr[:]...); err != nil {
+		return Action{}, invalid("a field has the wrong type")
+	}
+	if raw, ok := m["taskIds"]; ok {
+		if err := json.Unmarshal(raw, &a.TaskIDs); err != nil {
+			return Action{}, invalid("taskIds must be a list of strings")
+		}
+	}
+	a.TaskID, a.Title, a.Text = strings.TrimSpace(a.TaskID), strings.TrimSpace(a.Title), strings.TrimSpace(a.Text)
+	if len(a.TaskID) > MaxIDLen || len(a.Title) > MaxTitleLen || len(a.Text) > MaxTextLen {
+		return Action{}, invalid("a field is too long")
+	}
+	switch a.Type {
+	case ActionCreateTask:
+		if a.Title == "" {
+			return Action{}, invalid("create_task needs a title")
+		}
+	case ActionRevisePlan:
+		if a.TaskID == "" {
+			return Action{}, invalid("revise_plan needs a task id")
+		}
+		raw := bytes.TrimSpace(m["steps"])
+		var steps []json.RawMessage
+		if len(raw) > MaxStepsBytes || json.Unmarshal(raw, &steps) != nil || len(steps) == 0 || len(steps) > MaxSteps {
+			return Action{}, invalid("revise_plan needs 1..%d steps as a JSON array", MaxSteps)
+		}
+		a.Steps = slices.Clone(raw)
+	case ActionNoteTask, ActionAnswer:
+		if a.TaskID == "" || a.Text == "" {
+			return Action{}, invalid("%s needs a task id and a text", a.Type)
+		}
+	case ActionReorder:
+		if len(a.TaskIDs) == 0 || len(a.TaskIDs) > MaxReorderIDs {
+			return Action{}, invalid("reorder needs 1..%d task ids", MaxReorderIDs)
+		}
+		seen := map[string]bool{}
+		for _, id := range a.TaskIDs {
+			if id == "" || len(id) > MaxIDLen || seen[id] {
+				return Action{}, invalid("reorder task ids must be non-empty and unique")
+			}
+			seen[id] = true
+		}
+	default: // cancel, interrupt, pause, resume
+		if a.TaskID == "" {
+			return Action{}, invalid("%s needs a task id", a.Type)
+		}
+	}
+	return a, nil
+}
+
+func allowed(t ActionType) bool {
+	for _, k := range ActionTypes() {
+		if k == t {
+			return true
+		}
+	}
+	return false
+}
+
+// Tasks are the task ids the action touches (what must belong to the project).
+func (a Action) Tasks() []string {
+	var ids []string
+	if a.TaskID != "" {
+		ids = append(ids, a.TaskID)
+	}
+	return append(ids, a.TaskIDs...)
+}

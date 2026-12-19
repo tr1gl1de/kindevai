@@ -1,8 +1,7 @@
 import { Suspense, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import { useMediaQuery } from "../../ui/useMediaQuery";
-import { useTelegramLaunch } from "../telegram/TelegramContext";
+import { useTalkScreen } from "./useTalkScreen";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
@@ -21,7 +20,7 @@ import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
-import { chatIcon, tasksIcon } from "../../ui/icons";
+import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
 import { RiskBadge } from "../approvals/badges";
@@ -37,6 +36,8 @@ import { PrBadges, TestsBadge, VerdictBadge } from "../tasks/workBadges";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-421: the task chat loads when its tab is first chosen.
+// KIN-564: the steps with attempts and logs load when the desk shows them (the bundle budget).
+const StepsSection = page(() => import("../tasks/StepsSection"), "StepsSection");
 const TaskChat = page(() => import("../taskChat/TaskChat"), "TaskChat");
 
 /**
@@ -50,14 +51,14 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
-  const { hash } = useLocation();
+  const { hash, search } = useLocation();
   // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
-  const wide = useMediaQuery("(min-width: 1024px)");
-  const telegram = useTelegramLaunch() !== null;
-  const talkScreen = !wide || telegram;
+  const talkScreen = useTalkScreen();
   const back = { to: "/tasks", label: t("tasks.back") };
   // A chat link (Telegram's "open the chat", #chat) lands on the talk: its own screen without a right panel.
   if (talkScreen && hash === taskChatHash) return <Navigate to={`/tasks/${encodeURIComponent(id)}/talk`} replace />;
+  // KIN-428: the same for the task chat: no tab squeezed under the header, a screen of its own (`/tasks/:id/chat`).
+  if (talkScreen && new URLSearchParams(search).get("tab") === "chat") return <Navigate to={`/tasks/${encodeURIComponent(id)}/chat`} replace />;
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
   if (isApiError(q.error, "not_found") || isApiError(q.error, "forbidden")) {
     return (
@@ -89,14 +90,66 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
   const unknown = d.canManage && approvals.isError && !approvals.data;
   // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
-  const tab = params.get("tab") === "chat" ? "chat" : "task";
+  // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
+  const asked = params.get("tab");
+  const tab = asked === "chat" || asked === "steps" ? asked : "task";
+  // #ci needs no tab here: the pull requests with their CI stand in the header, always shown, and scroll into view.
+  const stepsOpen = asked === "steps";
   const select = (id: string) => {
     const next = new URLSearchParams(params);
-    if (id === "chat") next.set("tab", "chat");
+    if (id === "chat" || id === "steps") next.set("tab", id);
     else next.delete("tab");
     const search = next.toString();
     void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
   };
+  const steps = (
+    <ChunkErrorBoundary>
+      <Suspense fallback={<Skeleton variant="card" />}>
+        <StepsSection d={d} isOwner={isOwner} />
+      </Suspense>
+    </ChunkErrorBoundary>
+  );
+  const summary = (
+    <div className="stack">
+      <TaskAutonomy taskId={task.id} state={task.state} />
+      <TaskRequest d={d} />
+      <Folded title={t("workbench.deskPlan")}>
+        <Plan d={d} />
+      </Folded>
+      <Folded title={t("workbench.deskChecks")}>
+        <Checks d={d} />
+      </Folded>
+      <Folded title={t("tasks.details")}>
+        <dl className="details">
+          <dt>{t("tasks.project")}</dt>
+          <dd>
+            <Link to={tasksPath(task)} className="touch-link">{projectName}</Link>
+          </dd>
+          <dt>{t("tasks.createdAt")}</dt>
+          <dd><RelativeTime iso={task.createdAt} /></dd>
+          <dt>{t("tasks.updatedAt")}</dt>
+          <dd><RelativeTime iso={task.updatedAt} /></dd>
+          <dt>{t("tasks.agentTime")}</dt>
+          <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
+        </dl>
+        {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
+        <ChunkErrorBoundary>
+          <Suspense fallback={<Skeleton variant="card" />}>
+            <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
+          </Suspense>
+        </ChunkErrorBoundary>
+      </Folded>
+      {/* KIN-564: no tab on a phone or in the Mini App: the steps are a section of the screen, open when linked (?tab=steps). */}
+      {talkScreen && (
+        <Folded title={t("tasks.stepsTitle")} open={stepsOpen} id="desk-steps">
+          {steps}
+        </Folded>
+      )}
+      {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
+      <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
+      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+    </div>
+  );
   // The first screen (KIN-399): what is needed from the person, then what was done; the facts, the other actions and the
   // rest below.
   return (
@@ -111,12 +164,16 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             {talkScreen && (
               <p>
                 <Link to={`/tasks/${encodeURIComponent(task.id)}/talk`} className={buttonClass("secondary")}>{t("workbench.talkOpen")}</Link>
+                {" "}
+                <Link to={`/tasks/${encodeURIComponent(task.id)}/chat`} className={buttonClass("secondary")}>{t("workbench.chatOpen")}</Link>
               </p>
             )}
             <WhatWasDone d={d} pullRequests={false} />
             <PullRequests prs={(d.pullRequests ?? []).filter((p) => p.current !== false)} />
           </>
         } />
+      {/* KIN-428: no right panel (a phone, the Mini App): the chat is a screen of its own, so no tab is left to choose. */}
+      {talkScreen ? summary : (
       <Tabs
         label={t("workbench.deskTabs")}
         selected={tab}
@@ -126,42 +183,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             id: "task",
             label: t("workbench.deskSummary"),
             icon: tasksIcon,
-            content: (
-              <div className="stack">
-                <TaskAutonomy taskId={task.id} state={task.state} />
-                <TaskRequest d={d} />
-                <Folded title={t("workbench.deskPlan")}>
-                  <Plan d={d} />
-                </Folded>
-                <Folded title={t("workbench.deskChecks")}>
-                  <Checks d={d} />
-                </Folded>
-                <Folded title={t("tasks.details")}>
-                  <dl className="details">
-                    <dt>{t("tasks.project")}</dt>
-                    <dd>
-                      <Link to={tasksPath(task)}>{projectName}</Link>
-                    </dd>
-                    <dt>{t("tasks.createdAt")}</dt>
-                    <dd><RelativeTime iso={task.createdAt} /></dd>
-                    <dt>{t("tasks.updatedAt")}</dt>
-                    <dd><RelativeTime iso={task.updatedAt} /></dd>
-                    <dt>{t("tasks.agentTime")}</dt>
-                    <dd><AgentTimeValue ms={d.time.agentMs} status={d.time.agentStatus} /></dd>
-                  </dl>
-                  {/* The machine and its CLI limits: details, not the talk (the right panel is the conversation). */}
-                  <ChunkErrorBoundary>
-                    <Suspense fallback={<Skeleton variant="card" />}>
-                      <RunnerStatusCard taskId={task.id} isOwner={isOwner} />
-                    </Suspense>
-                  </ChunkErrorBoundary>
-                </Folded>
-                {/* The files the agents returned: the right panel on a computer, the page on a phone (ContextPanelContent). */}
-                <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
-                <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
-              </div>
-            ),
+            content: summary,
           },
+          { id: "steps", label: t("tasks.stepsTitle"), icon: stepsIcon, content: steps },
           {
             id: "chat",
             label: t("workbench.deskChat"),
@@ -176,6 +200,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
           },
         ]}
       />
+      )}
     </div>
   );
 }
@@ -202,7 +227,7 @@ function PullRequests({ prs }: { prs: PullRequest[] }) {
         {prs.map((p) => (
           <li key={`${p.repository} ${p.branch}`} className="row">
             {p.url && p.number ? (
-              <ExternalLink href={p.url}>{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
+              <ExternalLink href={p.url} className="touch-link">{t("tasks.prLink", { repository: p.repository, n: p.number })}</ExternalLink>
             ) : (
               <strong>{p.repository}</strong>
             )}
@@ -248,11 +273,11 @@ function Decision({ a }: { a: Approval }) {
   );
 }
 
-function Folded({ title, children }: { title: string; children: ReactNode }) {
+function Folded({ title, children, open, id: anchor }: { title: string; children: ReactNode; open?: boolean; id?: string }) {
   const id = useId();
   return (
-    <section className="card" aria-labelledby={id}>
-      <details>
+    <section className="card" aria-labelledby={id} id={anchor}>
+      <details open={open || undefined}>
         <summary id={id} className="wb-fold-title">{title}</summary>
         {children}
       </details>

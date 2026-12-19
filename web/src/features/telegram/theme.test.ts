@@ -1,7 +1,11 @@
 // KIN-114: the Mini App follows Telegram's theme after a reload and when the user switches it inside Telegram,
 // instead of falling back to the OS scheme.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followTheme, readLaunch, relativeLuminance } from "./webapp";
+import { applyThemeParams, followTheme, relativeLuminance } from "./client";
+import { isLaunch, readLaunch as read } from "./webapp";
+
+/** readLaunch with the theme module, as main.tsx loads it for a Mini App launch. */
+const readLaunch = (loc?: Location) => read(loc, applyThemeParams);
 
 const INIT = "query_id=AAQ&user=%7B%22id%22%3A42%7D&auth_date=1800000000&hash=abc";
 const DARK = { bg_color: "#17212b", text_color: "#f5f5f5", hint_color: "#708499", link_color: "#6ab3f3" };
@@ -36,6 +40,14 @@ afterEach(() => {
 });
 
 describe("Telegram theme", () => {
+  // KIN-555: only a Telegram launch (fresh or reloaded) makes main.tsx download the theme chunk.
+  it("tells a Telegram launch, also after a reload, from a normal visit", () => {
+    expect(isLaunch(at(""))).toBe(false);
+    expect(isLaunch(at(launchHash(DARK)))).toBe(true);
+    readLaunch(at(launchHash(DARK)));
+    expect(isLaunch(at(""))).toBe(true);
+  });
+
   // KIN-431: compact density must never reach the Mini App, also in Telegram Desktop with a mouse.
   it("marks the root as the Mini App, also after a reload", () => {
     expect(root.dataset.tg).toBeUndefined();
@@ -229,5 +241,24 @@ describe("Telegram theme contrast", () => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(tg("button-color").slice(i, i + 2), 16));
     expect(b).toBeGreaterThan(g!);
     expect(g).toBeGreaterThan(r!);
+  });
+});
+
+describe("isLaunch (KIN-555)", () => {
+  const STORE = "kindevai.tg-launch";
+  const cases: [string, string, string | null][] = [
+    ["a launch fragment", launchHash(DARK), null],
+    ["a fragment with a start parameter", `#tgWebAppData=${encodeURIComponent(`${INIT}&start_param=task_abc`)}`, null],
+    ["a saved launch", "", JSON.stringify({ initData: INIT, startParam: "", languageCode: "" })],
+    ["corrupt saved launch", "", "{not json"],
+    ["a saved null", "", "null"],
+    ["an empty saved value", "", ""],
+    ["a plain visit", "", null],
+    ["an unrelated fragment", "#section", null],
+  ];
+  it.each(cases)("agrees with readLaunch for %s", (_name, hash, saved) => {
+    window.sessionStorage.clear();
+    if (saved !== null) window.sessionStorage.setItem(STORE, saved);
+    expect(isLaunch(at(hash))).toBe(read(at(hash)) !== null);
   });
 });

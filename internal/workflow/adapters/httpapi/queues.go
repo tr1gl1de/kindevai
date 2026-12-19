@@ -54,6 +54,10 @@ type QueueItemView struct {
 	TaskTitle       string     `json:"taskTitle"`
 	ProjectID       string     `json:"projectId"`
 	Issue           *IssueRef  `json:"issue,omitempty"`    // the task's card or YouTrack issue
+	Pinned          bool       `json:"pinned,omitempty"`   // pinned to the head of the start order (KIN-538)
+	Paused          bool       `json:"paused,omitempty"`   // a person paused the task (KIN-533, KIN-544)
+	CanStop         bool       `json:"canStop"`            // the caller may pause and resume the task (KIN-544)
+	CanWork         bool       `json:"canWork"`            // the caller may interrupt it
 	Priority        string     `json:"priority,omitempty"` // the card's: critical | high | normal | low; absent without a card (queued as normal)
 	StepKey         string     `json:"stepKey,omitempty"`
 	StepTitle       string     `json:"stepTitle,omitempty"`
@@ -124,7 +128,7 @@ func queueItems(items []app.QueueItem) []QueueItemView {
 	out := make([]QueueItemView, 0, len(items))
 	for _, it := range items {
 		v := QueueItemView{ID: it.ID, Kind: it.Kind, TaskID: it.TaskID, TaskTitle: it.TaskTitle, ProjectID: it.ProjectID,
-			Issue: issueRef(it.Issue), Priority: string(it.Priority),
+			Issue: issueRef(it.Issue), Priority: string(it.Priority), Pinned: it.Pinned, Paused: it.Paused, CanStop: it.CanStop, CanWork: it.CanWork,
 			StepKey: it.StepKey, StepTitle: it.StepTitle, Phase: it.Phase, Agent: it.Agent, Status: it.Status,
 			Position: it.Position, RunnerID: it.RunnerID, PinnedRunner: it.PinnedRunner,
 			EligibleRunners: append([]string{}, it.EligibleRunners...), WaitReason: string(it.Wait),

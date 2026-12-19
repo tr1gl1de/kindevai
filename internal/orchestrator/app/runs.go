@@ -1,0 +1,730 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/redact"
+)
+
+// The orchestrator's run loop (KIN-539, KB KIN-A-14). A chat message starts a read-only CLI run on a runner of the
+// project (Placer); the run answers with one JSON object, and Runs applies it: the reply becomes an assistant message and
+// every action goes through Service.Submit — the allowlist, the project check and the audit — under the principal who
+// wrote the message (their rights, checked again at that moment), never under anything the model wrote. Messages that
+// arrive while a run is active wait and are answered by the next run, which resumes the CLI's session. Run state is in
+// memory: a lost run leaves its messages unanswered and the next message starts again.
+
+// Timing of the loop.
+const (
+	// WaitLimit is how long a run waits for a runner before it fails and says so in the chat.
+	WaitLimit = 5 * time.Minute
+	// Grace is added to the runner's time limit before the Control Plane gives up on a silent run.
+	Grace = time.Minute
+)
+
+// Limits on what the model's output does on its own (KIN-539). Beyond them an action is held for the owner's tap or refused.
+const (
+	// MaxDestructivePerRun: cancel_task, interrupt_task and revise_plan that run without a tap, per run.
+	MaxDestructivePerRun = 3
+	// MaxCreatesPerRun: create_task that run without a tap, per run (per message): pasted text with many "create a task"
+	// lines must not fan out (KIN-562).
+	MaxCreatesPerRun = 1
+	// MaxAutoPerHour: actions that ran on their own in one project in an hour; more are rejected (rate_limited).
+	MaxAutoPerHour = 30
+	// MaxAttempts: runs for the same messages before the orchestrator stops retrying them on its own.
+	MaxAttempts = 3
+)
+
+// ActorResolver rebuilds the principal of a user (after a restart nobody's request is at hand). Optional: without one
+// only authors seen since the process started can act.
+type ActorResolver interface {
+	Principal(ctx context.Context, userID string) (auth.Principal, error)
+}
+
+// Placer sends a run to a runner of the project. The adapter runs it read-only (the chat role) whatever the prompt says.
+type Placer interface {
+	// Place returns ok false (nothing sent) when no runner can take the run now.
+	Place(ctx context.Context, r PlaceRequest) (Placement, bool, error)
+	Cancel(ctx context.Context, runnerID, stepID string, fence int64, reason string) error
+}
+
+// PlaceRequest is a run to send. Session is the CLI session of the previous run: it is continued only on the runner and
+// CLI that held it.
+type PlaceRequest struct {
+	ProjectID string
+	StepID    string
+	Fence     int64
+	Prompt    string
+	Session   SessionRef
+}
+
+// SessionRef names a CLI session and where it lives.
+type SessionRef struct{ ID, RunnerID, Agent string }
+
+// Placement says where the run went and how long it may take.
+type Placement struct {
+	RunnerID string
+	Agent    string
+	Timeout  time.Duration
+}
+
+// Briefer lists the project's tasks the model may name (untrusted titles; the caller bounds them).
+type Briefer interface {
+	Tasks(ctx context.Context, projectID string) ([]domain.TaskLine, error)
+}
+
+// ToolSource reads the run's tool calls the reader has not seen (KIN-540). Calls is the adapter's JSON-ready view.
+type ToolSource interface {
+	Tools(ctx context.Context, stepID string, fence, cursor int64, running bool) (ToolsPage, error)
+}
+
+// ToolsPage is a slice of a run's tool calls: Next is the cursor to ask on with, Capped says more is waiting.
+type ToolsPage struct {
+	Calls  any
+	Next   int64
+	Capped bool
+}
+
+// Runs drives the orchestrator's runs of every project.
+type Runs struct {
+	Svc      *Service
+	Placer   Placer
+	Brief    Briefer
+	Tools    ToolSource    // optional
+	Actors   ActorResolver // optional
+	Logger   *slog.Logger
+	NewFence func() int64
+
+	mu       sync.Mutex
+	projects map[string]*projectState
+	actors   map[string]auth.Principal // authors seen in a request since the start
+
+	limMu  sync.Mutex
+	autoAt map[string][]time.Time // per project: when actions ran on their own in the last hour
+}
+
+type projectState struct {
+	run *domain.Run
+	// The run answers the messages of ONE author: its actions run under that author's principal and rights, and the
+	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text.
+	author    auth.Principal
+	ownerText string              // the author's messages the run answers (untrusted-for-intent checks read this)
+	keys      map[string][]string // task id -> the keys the UI shows for it (issue key, local-board key), for "the owner named it"
+	messageID string              // the newest message the run answers
+	prompt    string              // of the waiting run
+	session   SessionRef
+	again     bool // messages arrived while the run was active
+	failures  int  // runs in a row that ended without an answer
+	since     time.Time
+	deadline  time.Time
+	// last is the run shown by the live view after it ended.
+	last *domain.Run
+}
+
+func (r *Runs) state(projectID string) *projectState {
+	if r.projects == nil {
+		r.projects = map[string]*projectState{}
+	}
+	st := r.projects[projectID]
+	if st == nil {
+		st = &projectState{}
+		r.projects[projectID] = st
+	}
+	return st
+}
+
+func (r *Runs) log() *slog.Logger {
+	if r.Logger == nil {
+		return slog.New(slog.DiscardHandler)
+	}
+	return r.Logger
+}
+
+// Kick tells the loop that p wrote to the project's chat: it starts a run, or queues the message for the active one.
+// p comes from the authenticated request; its rights on the project are checked here and again at every action. The
+// run's actor is never replaced while it is active: a later message waits for the next run.
+func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) error {
+	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.actors == nil {
+		r.actors = map[string]auth.Principal{}
+	}
+	r.actors[p.UserID] = p
+	st := r.state(projectID)
+	if st.run != nil {
+		st.again = true
+		return nil
+	}
+	st.failures = 0
+	return r.start(ctx, projectID, st)
+}
+
+// Recover starts the runs of the projects whose chat holds messages no reply answered (after a restart or a crash).
+func (r *Runs) Recover(ctx context.Context) error {
+	ids, err := r.Svc.Repo.ProjectsWithUnanswered(ctx)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var errs []error
+	for _, pid := range ids {
+		if st := r.state(pid); st.run == nil {
+			if err := r.start(ctx, pid, st); err != nil {
+				errs = append(errs, fmt.Errorf("project %s: %w", pid, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, bool) {
+	if p, ok := r.actors[userID]; ok {
+		return p, true
+	}
+	if r.Actors != nil {
+		if p, err := r.Actors.Principal(ctx, userID); err == nil {
+			return p, true
+		}
+	}
+	return auth.Principal{}, false
+}
+
+// start builds the prompt from the oldest unanswered messages of one author and places the run. The caller holds r.mu.
+func (r *Runs) start(ctx context.Context, projectID string, st *projectState) error {
+	msgs, err := r.Svc.Repo.Messages(ctx, projectID, 0, domain.MaxHistory+50)
+	if err != nil {
+		return err
+	}
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 { // oldest first
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+	answered, err := r.Svc.Repo.AnsweredUpTo(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	var group []domain.Message
+	author := ""
+	inGroup := map[int64]bool{}
+	for _, m := range msgs {
+		if m.Role != domain.RoleUser || m.Seq <= answered {
+			continue
+		}
+		if author == "" {
+			author = m.AuthorID
+		}
+		if m.AuthorID != author {
+			break // another person's words wait for the next run: they are context here, never intent
+		}
+		group = append(group, m)
+		inGroup[m.Seq] = true
+	}
+	if len(group) == 0 {
+		return nil
+	}
+	actor, ok := r.actor(ctx, author)
+	if !ok {
+		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
+		return nil
+	}
+	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil {
+		return err
+	} else if !can {
+		return nil // a line of someone who may not use the orchestrator is never a request
+	}
+	var history []domain.Message
+	var own strings.Builder
+	for _, m := range msgs {
+		if inGroup[m.Seq] {
+			continue
+		}
+		m.Text = redact.Lines(m.Text)
+		history = append(history, m)
+	}
+	for i := range group {
+		own.WriteString(group[i].Text + "\n")
+		group[i].Text = redact.Lines(group[i].Text)
+	}
+	history = history[max(len(history)-domain.MaxHistory, 0):]
+	tasks, err := r.Brief.Tasks(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	keys := map[string][]string{}
+	for i := range tasks {
+		keys[tasks[i].ID] = []string{tasks[i].Key, tasks[i].LocalKey}
+		tasks[i].Title = redact.Text(tasks[i].Title)
+	}
+	last := group[len(group)-1]
+	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
+	st.run, st.again, st.since = run, false, r.Svc.Now()
+	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
+	st.prompt = domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""})
+	return r.place(ctx, st)
+}
+
+func (r *Runs) fence() int64 {
+	if r.NewFence != nil {
+		return r.NewFence()
+	}
+	return r.Svc.Now().UnixNano()
+}
+
+// place sends the waiting run. The caller holds r.mu.
+func (r *Runs) place(ctx context.Context, st *projectState) error {
+	run := st.run
+	pl, ok, err := r.Placer.Place(ctx, PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence,
+		Prompt: st.prompt, Session: st.session})
+	if err != nil {
+		return fmt.Errorf("placing the orchestrator run: %w", err)
+	}
+	if !ok {
+		return nil // stays waiting; Tick tries again
+	}
+	run.State, run.RunnerID, run.Agent = domain.RunRunning, pl.RunnerID, pl.Agent
+	st.deadline = r.Svc.Now().Add(pl.Timeout + Grace)
+	return nil
+}
+
+// Tick places waiting runs, ends the ones past their time and is called every few seconds.
+func (r *Runs) Tick(ctx context.Context) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.Svc.Now()
+	for pid, st := range r.projects {
+		run := st.run
+		if run == nil {
+			continue
+		}
+		switch {
+		case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
+			r.finish(ctx, pid, st, "no runner could take the request in time")
+		case run.State == domain.RunWaiting:
+			if err := r.place(ctx, st); err != nil {
+				r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
+			}
+		case run.State == domain.RunRunning && now.After(st.deadline):
+			_ = r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "timeout")
+			r.finish(ctx, pid, st, "no answer in time")
+		}
+	}
+}
+
+// finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
+// the owner is never asked to send them twice. The caller holds r.mu.
+func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why string) {
+	run := st.run
+	run.State = domain.RunFailed
+	st.run, st.last, st.again = nil, run, false
+	st.failures++
+	retry := st.failures < MaxAttempts
+	text := "The orchestrator could not answer: " + oneLine(why) + "."
+	if retry {
+		text += " Trying again."
+	}
+	if _, err := r.Svc.AddAssistantMessage(ctx, projectID, text, 0); err != nil {
+		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
+	}
+	if retry {
+		if err := r.start(ctx, projectID, st); err != nil {
+			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
+		}
+	}
+}
+
+func oneLine(s string) string {
+	s = strings.Join(strings.Fields(redact.Text(s)), " ")
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return strings.ToValidUTF8(s, "")
+}
+
+// current returns the project's state when step, runner and fence name its running run. The caller holds r.mu.
+func (r *Runs) current(step, runnerID string, fence int64) (string, *projectState, error) {
+	id, ok := domain.RunIDOf(step)
+	if !ok {
+		return "", nil, domain.ErrStaleRun
+	}
+	for pid, st := range r.projects {
+		if run := st.run; run != nil && run.ID == id {
+			if run.State != domain.RunRunning || run.RunnerID != runnerID || run.Fence != fence {
+				return "", nil, domain.ErrStaleRun
+			}
+			return pid, st, nil
+		}
+	}
+	return "", nil, domain.ErrStaleRun
+}
+
+// Check verifies that the runner's event is about the current run (any event of it).
+func (r *Runs) Check(step, runnerID string, fence int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, _, err := r.current(step, runnerID, fence)
+	return err
+}
+
+// Fail ends the run the runner could not answer.
+func (r *Runs) Fail(ctx context.Context, step, runnerID string, fence int64, reason string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pid, st, err := r.current(step, runnerID, fence)
+	if err != nil {
+		return err
+	}
+	r.finish(ctx, pid, st, reason)
+	return nil
+}
+
+// ChangedFiles stops a run whose CLI changed files: it must only read.
+func (r *Runs) ChangedFiles(ctx context.Context, step, runnerID string, fence int64) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	pid, st, err := r.current(step, runnerID, fence)
+	if err != nil {
+		return err
+	}
+	_ = r.Placer.Cancel(ctx, runnerID, step, fence, "read-only")
+	r.finish(ctx, pid, st, "the run changed files, which it may not")
+	return nil
+}
+
+// Complete applies the run's answer, only while the run is RUNNING under this runner and fence. The output and the
+// session id are the runner's untrusted report. The lock is not held while actions run: they may be slow.
+func (r *Runs) Complete(ctx context.Context, step, runnerID string, fence int64, output, session string) error {
+	r.mu.Lock()
+	pid, st, err := r.current(step, runnerID, fence)
+	if err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	run, actor, text, keys, messageID := st.run, st.author, st.ownerText, st.keys, st.messageID
+	// Over first: a failure below must not run the same actions twice.
+	run.State = domain.RunAnswered
+	st.run, st.last, st.failures = nil, run, 0
+	if session != "" {
+		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
+	}
+	r.mu.Unlock()
+
+	reply := domain.ParseReply(output)
+	out := redact.Lines(reply.Text)
+	if out == "" {
+		out = "Done."
+	}
+	if reply.Dropped > 0 {
+		out += fmt.Sprintf("\n\n(%d more actions were dropped: at most %d per answer.)", reply.Dropped, domain.MaxActionsPerRun)
+	}
+	_, err = r.Svc.AddAssistantMessage(ctx, pid, out, run.Covers)
+	if err != nil {
+		return fmt.Errorf("storing the reply: %w", err)
+	}
+	policy := r.policy(pid, text, keys)
+	for _, raw := range reply.Actions {
+		rec, err := r.Svc.SubmitWith(ctx, actor, pid, messageID, raw, policy)
+		if errors.Is(err, domain.ErrNotFound) {
+			// The author lost the right to use the project: audited by Submit, nothing stored; the rest is not tried.
+			r.log().Warn("orchestrator actions refused: caller may not use the project", "project", pid)
+			break
+		}
+		if err != nil {
+			r.log().Warn("orchestrator action not decided", "project", pid, "type", rec.Type, "err", err)
+		}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st.run == nil { // a message may have started the next run meanwhile
+		if err := r.start(ctx, pid, st); err != nil {
+			r.log().Warn("orchestrator next run not started", "project", pid, "err", err)
+		}
+	}
+	return nil
+}
+
+// policy decides which of a run's actions run on their own (KIN-539). The model's output is untrusted: repository files,
+// task titles and other people's lines can make it emit anything, and each action runs with the owner's rights. So only
+// the owner's own words authorise the dangerous ones: cancel, interrupt and a plan revision run without a tap only for a
+// task the owner's message names (its id or key), create_task only when the message asks for something new; every other
+// one is held as a card to confirm. Pause, resume, reorder, notes and answers stay automatic. The caps and the hourly rate
+// bound what even a named or asked-for action can do in a burst.
+func (r *Runs) policy(projectID, ownerText string, keys map[string][]string) Policy {
+	destructive, creates := 0, 0
+	derived := createTitles(ownerText)
+	used := make([]bool, len(derived))
+	return func(a *domain.Action) (Verdict, string) {
+		switch a.Type {
+		case domain.ActionAnswer:
+			return VerdictRun, ""
+		case domain.ActionCancelTask, domain.ActionInterruptTask, domain.ActionRevisePlan:
+			if !named(ownerText, a.TaskID, keys[a.TaskID]) || destructive >= MaxDestructivePerRun {
+				return VerdictHold, ""
+			}
+			destructive++
+		case domain.ActionCreateTask:
+			// Only the owner's words create a task unasked: the title is the one the server derives from the message and
+			// the body is the message itself. A model version that differs is held as a card showing it (KIN-562).
+			i, body := derivedTitle(derived, used, a.Title), bodyFence(ownerText)
+			if i < 0 || !ownBody(a.Text, ownerText) || len(body) > domain.MaxTextLen || creates >= MaxCreatesPerRun {
+				return VerdictHold, ""
+			}
+			used[i], a.Title, a.Text = true, derived[i], body
+			creates++
+		}
+		if !r.allowAuto(projectID) {
+			return VerdictReject, domain.ReasonRateLimited
+		}
+		return VerdictRun, ""
+	}
+}
+
+// allowAuto counts one action that runs on its own against the project's hourly limit.
+func (r *Runs) allowAuto(projectID string) bool {
+	r.limMu.Lock()
+	defer r.limMu.Unlock()
+	if r.autoAt == nil {
+		r.autoAt = map[string][]time.Time{}
+	}
+	now := r.Svc.Now()
+	kept := r.autoAt[projectID][:0]
+	for _, t := range r.autoAt[projectID] {
+		if now.Sub(t) < time.Hour {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= MaxAutoPerHour {
+		r.autoAt[projectID] = kept
+		return false
+	}
+	r.autoAt[projectID] = append(kept, now)
+	return true
+}
+
+// The create phrase (KIN-562): an imperative that opens a clause, optionally after a polite lead-in, then the task noun
+// right away or after an article. "issue" and "file" are not triggers, nor is anything mid-sentence ("I want to make ...").
+const (
+	phraseNoun   = `(?:task|ticket|задачу|тикет)`
+	phraseArt    = `(?:(?:a|an|the|new|one|another|нов(?:ую|ый|ая)|одну|ещ[её])\s+){0,3}`
+	phraseVerb   = `(?:create|make|add|open|start|созда(?:й|йте)|заведи(?:те)?|сделай(?:те)?|добавь(?:те)?|открой(?:те)?)`
+	phraseInf    = `(?:создать|завести|сделать|добавить|открыть)`
+	phrasePolite = `(?:(?:please|пожалуйста|can\s+you|could\s+you|можешь|можете)\s+)`
+	phraseConj   = `(?:(?:and|then|also|but|и|а|но|потом|затем)\s+)?`
+)
+
+var createPhrase = regexp.MustCompile(`(?i)^\s*` + phraseConj + `(?:` + phrasePolite + `{1,3}(?:` + phraseVerb + `|` + phraseInf + `)|` + phraseVerb + `)\s+` +
+	phraseArt + phraseNoun + `(?:[^\p{L}\p{N}]|$)`)
+
+var (
+	sentenceEnd = regexp.MustCompile(`[.!?？！。\n]+`)
+	clauseSplit = regexp.MustCompile(`[;,；，]+`)
+	politeComma = regexp.MustCompile(`(?i)(please|пожалуйста)\s*,`)
+	negators    = map[string]bool{"not": true, "no": true, "never": true, "cannot": true, "cant": true, "dont": true, "wont": true,
+		"не": true, "ни": true, "нет": true, "нельзя": true, "никогда": true}
+)
+
+// ownLines drops what is not the owner's own instruction: fenced code blocks and quoted lines (">"), where pasted
+// material (a file, a log, another person's message) can hold "create a task ..." lines (KIN-562).
+func ownLines(text string) string {
+	var out []string
+	fenced := false
+	for _, line := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			fenced = !fenced
+			continue
+		}
+		if fenced || strings.HasPrefix(t, ">") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+// negated reports whether a clause holds a negator anywhere: English not/no/never/cannot and any n't, Russian не/ни/нельзя/никогда.
+func negated(clause string) bool {
+	for _, w := range strings.FieldsFunc(strings.ToLower(clause), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' && r != '’' }) {
+		if negators[w] || strings.HasSuffix(w, "n't") || strings.HasSuffix(w, "n’t") {
+			return true
+		}
+	}
+	return false
+}
+
+// createTitles returns, for each explicit create request in the owner's text, the title the server derives for it: the
+// rest of the clause after the phrase, cleaned. A clause is a request only if it opens with the phrase, its sentence does
+// not end in "?" and it holds no negator; fenced and quoted lines are not read. Nothing the model wrote takes part.
+func createTitles(text string) []string {
+	text = politeComma.ReplaceAllString(ownLines(text), "$1 ")
+	var out []string
+	start := 0
+	for _, loc := range append(sentenceEnd.FindAllStringIndex(text, -1), []int{len(text), len(text)}) {
+		sentence, end := text[start:loc[0]], text[loc[0]:loc[1]]
+		start = loc[1]
+		// A question is not a request, in any of its clauses ("create a task, or maybe not?").
+		if strings.ContainsAny(end, "?？") {
+			continue
+		}
+		for _, clause := range clauseSplit.Split(sentence, -1) {
+			if negated(clause) {
+				continue
+			}
+			m := createPhrase.FindStringIndex(clause)
+			if m == nil {
+				continue
+			}
+			if t := cleanTitle(clause[m[1]:]); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// cleanTitle makes owner text a single-line title: control characters (newlines too) and backticks removed, whitespace
+// collapsed, leading separators dropped, cut to domain.MaxTitleLen bytes on a character boundary. Empty when no letter or digit is left.
+func cleanTitle(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '`':
+			return -1
+		case unicode.IsControl(r) || unicode.IsSpace(r):
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Trim(strings.Join(strings.Fields(s), " "), " :-–—")
+	if len(s) > domain.MaxTitleLen {
+		s = s[:domain.MaxTitleLen]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		s = strings.TrimSpace(s)
+	}
+	if !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return ""
+	}
+	return s
+}
+
+// derivedTitle finds the unused derived title the model's title equals (case and spacing aside); -1 when none does.
+func derivedTitle(derived []string, used []bool, model string) int {
+	model = strings.Join(strings.Fields(model), " ")
+	for i, d := range derived {
+		if !used[i] && strings.EqualFold(d, model) {
+			return i
+		}
+	}
+	return -1
+}
+
+// bodyFence quotes the owner's own message as the body of a task created on its own. The fence is longer than any
+// backtick run inside, so the message cannot close it early.
+func bodyFence(owner string) string {
+	run, longest := 0, 0
+	for _, r := range owner {
+		if r == '`' {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	fence := strings.Repeat("`", max(3, longest+1))
+	return fence + "owner\n" + strings.TrimSpace(owner) + "\n" + fence
+}
+
+// ownBody reports whether a create's body is empty or exactly the owner's message (plain or fenced): the model's own body
+// text never rides along with an unconfirmed create (KIN-556).
+func ownBody(body, owner string) bool {
+	b := strings.TrimSpace(body)
+	return b == "" || b == strings.TrimSpace(owner) || b == bodyFence(owner)
+}
+
+// named reports whether the owner's text names the task by its id or any key the UI shows for it.
+func named(text, id string, keys []string) bool {
+	if mentions(text, id) {
+		return true
+	}
+	for _, k := range keys {
+		if mentions(text, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// mentions reports whether text contains needle as a whole token (not inside a longer id or key).
+func mentions(text, needle string) bool {
+	if needle == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(text[from:], needle)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(needle)
+		if (i == 0 || !isIDByte(text[i-1])) && (end == len(text) || !isIDByte(text[end])) {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+func isIDByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+}
+
+// Live is what a reader of the project's chat sees of the current (or latest) run.
+type Live struct {
+	RunID   string
+	State   domain.RunState // "" when the project has no run in memory
+	Running bool
+	Tools   ToolsPage
+}
+
+// Live returns the run's state and its tool calls after the cursor, for anyone who may use the project.
+func (r *Runs) Live(ctx context.Context, p auth.Principal, projectID string, cursor int64) (Live, error) {
+	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
+		return Live{}, err
+	}
+	r.mu.Lock()
+	var run domain.Run
+	if st := r.projects[projectID]; st != nil {
+		switch {
+		case st.run != nil:
+			run = *st.run
+		case st.last != nil:
+			run = *st.last
+		}
+	}
+	r.mu.Unlock()
+	if run.ID == "" {
+		return Live{}, nil
+	}
+	out := Live{RunID: run.ID, State: run.State, Running: run.State == domain.RunRunning}
+	out.Tools.Next = cursor
+	if r.Tools != nil && run.State != domain.RunWaiting {
+		page, err := r.Tools.Tools(ctx, run.StepID(), run.Fence, cursor, out.Running)
+		if err != nil {
+			return Live{}, err
+		}
+		out.Tools = page
+	}
+	return out, nil
+}

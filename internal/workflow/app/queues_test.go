@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+
 	trackerdomain "github.com/tr1gl1de/kindevai/internal/tracker/domain"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -96,11 +98,11 @@ func TestQueueOrderMatchesTheSchedulersClaims(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv()
 	sortableIDs(e) // the in-memory repository lists by id: ids sort as they are made, like created_at
-	for range 3 {
-		e.task(t, onlyStep())
+	for i := range 3 {
+		e.task(t, distinct(onlyStep(), i))
 	}
 	e.schedule(t) // no runner: the three executions start and wait for one
-	e.task(t, onlyStep())
+	e.task(t, distinct(onlyStep(), 9))
 	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 1})
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true, MaxParallel: 1})
 
@@ -210,8 +212,8 @@ func TestRunningWorkAndETA(t *testing.T) {
 func TestQueuedETAWaitsForTheWorkAhead(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv()
-	for range 3 {
-		e.task(t, onlyStep())
+	for i := range 3 {
+		e.task(t, distinct(onlyStep(), i))
 	}
 	e.schedule(t)
 	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true, MaxParallel: 1})
@@ -226,8 +228,8 @@ func TestQueuedETAWaitsForTheWorkAhead(t *testing.T) {
 	}
 
 	e2, _ := newRoutedEnv()
-	for range 3 {
-		e2.task(t, onlyStep())
+	for i := range 3 {
+		e2.task(t, distinct(onlyStep(), i))
 	}
 	e2.schedule(t)
 	e2.pool.set("p1", Candidate{ID: "r1", Tools: []string{"codex"}, DiskHeavyAllowed: true, MaxParallel: 1})
@@ -462,7 +464,7 @@ func TestMemberPositionsHaveNoGaps(t *testing.T) {
 	if _, err := e.svc.SubmitPlan(t.Context(), theirs.ID, onlyStep(), "planner"); err != nil {
 		t.Fatal(err)
 	}
-	e.task(t, onlyStep())
+	e.task(t, distinct(onlyStep(), 9))
 	q, _ := newQueues(e)
 	all := snapshot(t, q)
 	mine, err := q.Snapshot(t.Context(), member)
@@ -516,4 +518,51 @@ type limitsOnly struct {
 
 func (l limitsOnly) DiscussionLimits(context.Context) (domain.DiscussionLimits, error) {
 	return l.lim, nil
+}
+
+// KIN-544: a task a person paused (KIN-533) is marked in the read model, so the queue page offers Resume and not Pause.
+func TestQueueMarksPausedTasks(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.task(t, onlyStep())
+	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}})
+	if snap := snapshot(t, q); len(snap.Queue) != 1 || snap.Queue[0].Paused {
+		t.Fatalf("before the pause %+v", snap.Queue)
+	}
+	taskID := snapshot(t, q).Queue[0].TaskID
+	if _, err := e.repo.SetTaskPaused(t.Context(), taskID, true, "u1", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if snap := snapshot(t, q); len(snap.Queue) != 1 || !snap.Queue[0].Paused {
+		t.Fatalf("after the pause %+v", snap.Queue)
+	}
+}
+
+// KIN-544: each row says whether the caller may stop (pause, resume) and work with (interrupt) its task, as the task's
+// detail does: the managers may both; the creator may stop it always and work while they may start agents.
+func TestQueueRowsCarryWhatTheCallerMay(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv()
+	e.task(t, onlyStep()) // created by u1
+	e.pool.set("p1", Candidate{ID: "r1", DiskHeavyAllowed: true})
+	q, _ := newQueues(e, QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}})
+	e.svc.Access = fakeAccess{"admin": {"p1": RoleProjectAdmin}, "member": {"p1": "member"}, "u1": {"p1": "member"}, "starter": {"p1": "starter"}}
+	cases := map[string]struct {
+		p          auth.Principal
+		stop, work bool
+	}{
+		"admin":   {admin, true, true},
+		"creator": {auth.Principal{UserID: "u1"}, true, false}, // may not start agents: stops, does not work
+		"member":  {member, false, false},
+	}
+	for name, c := range cases {
+		snap, err := q.Snapshot(t.Context(), c.p)
+		if err != nil || len(snap.Queue) != 1 {
+			t.Fatalf("%s: %v %+v", name, err, snap.Queue)
+		}
+		if it := snap.Queue[0]; it.CanStop != c.stop || it.CanWork != c.work {
+			t.Errorf("%s: canStop %v canWork %v, want %v %v", name, it.CanStop, it.CanWork, c.stop, c.work)
+		}
+	}
 }

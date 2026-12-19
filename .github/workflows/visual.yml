@@ -33,10 +33,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  visual:
+  # KIN-560: one shard = a group of the variants of web/e2e/support/matrix.ts (the suite alone is ~23 min), so every job
+  # ends well inside its limit and a failing shard still uploads what it recorded. Each variant sits in exactly one
+  # shard (scripts/visual.test.sh checks it); the terminal check has its own. The artifacts are visual-baselines-<shard>:
+  # `make test-visual-pull` merges them into one set.
+  visual-shard:
+    name: visual-shard (${{ matrix.shard }})
     if: github.event_name != 'pull_request' || github.event.label.name == 'visual'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # A shard takes 6-10 min; the container stops it at VISUAL_TIMEOUT (15 min, and leaves a marker the pull refuses),
+    # the job at 25: setup and the upload steps always have the remaining time.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: light-en
+            variants: desktop-light-en tablet-light-en mobile-light-en
+          - shard: light-other
+            variants: desktop-light-ru mobile-light-ru miniapp-light-en
+          - shard: dark-en
+            variants: desktop-dark-en tablet-dark-en mobile-dark-en
+          - shard: dark-other
+            variants: desktop-dark-ru mobile-dark-ru miniapp-dark-en
+          - shard: terminal
+            screens: terminal
+    env:
+      VARIANTS: ${{ matrix.variants }}
+      SCREENS: ${{ matrix.screens }}
+      VISUAL_TIMEOUT: "900"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -59,15 +84,20 @@ jobs:
         id: ran
         if: ${{ !cancelled() }}
         run: test -f web/test-results/.last-run.json
+      # Also after a timeout: what was recorded before it is still uploaded.
       - name: Every screen looks like its baseline
         id: same
-        if: ${{ !cancelled() && steps.ran.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         run: scripts/visual-report.sh changed
+      # Only the re-recorded pictures go into the artifact; the diffs step below puts the committed ones back.
+      - name: Keep only the re-recorded baselines
+        if: ${{ !cancelled() && steps.same.outcome == 'failure' }}
+        run: scripts/visual-report.sh prune
       - name: Upload the re-recorded baselines
         if: ${{ !cancelled() && steps.same.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-baselines
+          name: visual-baselines-${{ matrix.shard }}
           path: web/e2e/__screenshots__
           if-no-files-found: error
           retention-days: 14
@@ -76,21 +106,33 @@ jobs:
         if: ${{ !cancelled() && steps.visual.outcome == 'failure' && steps.ran.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-checks-report
+          name: visual-checks-report-${{ matrix.shard }}
           path: web/playwright-report
           retention-days: 14
       - name: Compare the changed screens for the report
         id: diffs
-        if: ${{ !cancelled() && steps.same.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.ran.outcome == 'success' && steps.same.outcome == 'failure' }}
         continue-on-error: true
         run: scripts/visual-report.sh diffs
       - name: Upload the report with the diffs
         if: ${{ !cancelled() && steps.diffs.outcome == 'failure' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: visual-report
+          name: visual-report-${{ matrix.shard }}
           path: web/playwright-report
           retention-days: 14
+
+  # One stable status name for the whole suite: green only when every shard is.
+  visual:
+    needs: visual-shard
+    if: ${{ always() && (github.event_name != 'pull_request' || github.event.label.name == 'visual') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.visual-shard.result }}
+        run: test "$SHARDS" = success
 
   # KIN-183/KIN-184: the investor demo path end to end, on its own fresh demo seed.
   demo-flow:

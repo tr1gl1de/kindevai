@@ -8,7 +8,8 @@ import { OldMachineAddress } from "../machines/OldMachineAddress";
 import { StartRedirect } from "./StartRedirect";
 import { TelegramContext } from "./TelegramContext";
 import { parentPath, useTelegramBackButton, useTelegramMainButton, useTelegramNoSwipeClose, type MainButtonOptions } from "./buttons";
-import { followSafeArea, type TelegramLaunch } from "./webapp";
+import { followSafeArea } from "./client";
+import type { TelegramLaunch } from "./webapp";
 
 const launch: TelegramLaunch = { initData: "query_id=AAQ&hash=abc", startParam: "", languageCode: "en" };
 
@@ -53,6 +54,8 @@ describe("Telegram Back button", () => {
     expect(parentPath("/tasks/T1")).toBe("/tasks");
     expect(parentPath("/tasks/T1/plan/revisions/2")).toBe("/tasks/T1");
     expect(parentPath("/tasks/T1/talk")).toBe("/tasks/T1"); // KIN-395
+    expect(parentPath("/tasks/T1/chat")).toBe("/tasks/T1"); // KIN-428
+    expect(parentPath("/projects/P1/chat")).toBe("/projects/P1"); // KIN-542
     expect(parentPath("/projects/P1")).toBe("/projects");
     expect(parentPath("/machines/R1")).toBe("/machines");
     expect(parentPath("/machines/add")).toBe("/machines");

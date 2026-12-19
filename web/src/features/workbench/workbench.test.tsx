@@ -2,6 +2,8 @@
 // CSS side is checked in a real browser (KIN-396).
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskDetail } from "../../api/types";
@@ -34,12 +36,32 @@ describe("workbench (KIN-391)", () => {
     vi.mocked(devBuild).mockReturnValue(true);
   });
 
-  it("is off by default: the classic shell", async () => {
+  it("is the classic frame only when this browser chose it", async () => {
     restore = stubViewport(1440);
     signedIn();
-    await renderApp("/");
+    await renderApp("/?shell=classic");
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+  });
+
+  it("KIN-564: a menu choice survives a new session, a link's ?shell=classic does not", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    sessionStorage.removeItem("kindevai.shell");
+    await renderApp("/?shell=classic");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("kindevai.shell")).toBe("classic");
+    expect(localStorage.getItem("kindevai.shell")).toBeNull();
+  });
+
+  it("KIN-564: a choice kept by an earlier version is honoured and not deleted on read", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    sessionStorage.removeItem("kindevai.shell");
+    localStorage.setItem("kindevai.shell", "classic");
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(localStorage.getItem("kindevai.shell")).toBe("classic");
   });
 
   it("KIN-433: the workbench frame opts in to compact density by itself", async () => {
@@ -51,7 +73,7 @@ describe("workbench (KIN-391)", () => {
     expect(document.querySelector(".shell")).toBeNull();
   });
 
-  it("turns on with ?shell=ide in a development build and stays on, with rail, panels, tabs and status line", async () => {
+  it("comes back with ?shell=ide, with rail, panels, tabs and status line", async () => {
     restore = stubViewport(1440);
     signedIn();
     const { container } = await renderApp("/?shell=ide");
@@ -62,34 +84,41 @@ describe("workbench (KIN-391)", () => {
     // The right panel is the talk on a task; elsewhere it starts closed, its toggle says so.
     expect(screen.getByRole("button", { name: "Right panel (Alt+2)" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("contentinfo", { name: "Status" })).toHaveTextContent("Nothing waits for you");
-    expect(localStorage.getItem("kindevai.shell")).toBe("ide");
+    expect(sessionStorage.getItem("kindevai.shell")).toBe("ide");
     await expectAccessible(container);
   });
 
-  // KIN-401: the new view is an opt-in preview of every build, chosen from the user menu and left the same way.
-  it("is offered in the user menu of a production build, stays chosen, and the way back is in view", async () => {
+  it("is on by default, also in a production build", async () => {
     vi.mocked(devBuild).mockReturnValue(false);
+    sessionStorage.removeItem("kindevai.shell");
     restore = stubViewport(1440);
     signedIn();
+    await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+  });
+
+  // KIN-401 + KIN-396: the way between the views is in the user menu, in both directions, and stays chosen.
+  it("lets the user leave for the old view and come back from the user menu", async () => {
+    restore = stubViewport(1440);
+    signedIn();
+    sessionStorage.removeItem("kindevai.shell"); // the suites' default is the classic frame; this one starts from a fresh browser
     const user = userEvent.setup();
     await renderApp("/");
+    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("classic")); // the menu: kept for good
     await user.click(screen.getByRole("button", { name: /User menu/ }));
     await user.click(await screen.findByRole("link", { name: "Try the new view" }));
     expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBe("ide")); // written by an effect after the view switched
-    await user.click(screen.getByRole("link", { name: "Back to the old view" }));
-    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Open tasks" })).toBeNull());
-    expect(localStorage.getItem("kindevai.shell")).toBeNull();
-    await user.click(screen.getByRole("button", { name: /User menu/ }));
-    expect(screen.getByRole("link", { name: "Try the new view" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("kindevai.shell")).toBeNull());
   });
 
   it("keeps the page's query and hash when switching", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
     restore = stubViewport(1440);
     signedIn();
+    sessionStorage.setItem("kindevai.shell", "classic");
     const user = userEvent.setup();
     await renderApp("/tasks?state=RUNNING#top");
     await user.click(await screen.findByRole("button", { name: /User menu/ }));
@@ -97,24 +126,16 @@ describe("workbench (KIN-391)", () => {
     expect(link).toHaveAttribute("href", "/tasks?state=RUNNING&shell=ide#top");
   });
 
-  it("follows ?shell=ide in a production build too", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
-    restore = stubViewport(1440);
-    signedIn();
-    await renderApp("/?shell=ide");
-    expect(await screen.findByRole("navigation", { name: "Open tasks" })).toBeInTheDocument();
-  });
-
   it("leads the talk's address to the task in the classic view", async () => {
-    vi.mocked(devBuild).mockReturnValue(false);
     restore = stubViewport(1440);
     signedIn();
+    sessionStorage.setItem("kindevai.shell", "classic");
     await renderApp("/tasks/t1/talk");
     expect(await screen.findByRole("heading", { level: 1, name: "Add login" })).toBeInTheDocument();
   });
 
   it("keeps the classic shell on phones", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(390);
     signedIn();
     await renderApp("/");
@@ -123,7 +144,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("opens a tab per task, remembers them, and closing the current one goes to its neighbour", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, JSON.stringify([{ id: "t2", title: "Export CSV" }]));
     restore = stubViewport(1440);
     signedIn();
@@ -138,7 +159,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("folds panels with the toggles and Alt+1, Alt+2, Alt+0, and remembers the choice", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -155,11 +176,11 @@ describe("workbench (KIN-391)", () => {
     fireEvent.keyDown(window, { key: "0", code: "Digit0", altKey: true });
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 })).toBeInTheDocument();
   });
 
   it("changes a panel's width with the splitter's keys, within its bounds, and remembers it", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -176,20 +197,20 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("shows one side panel at a time below 1280 px", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1100);
     signedIn();
     await renderApp("/");
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Task panel" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
-    expect(await screen.findByRole("complementary", { name: "Task panel" })).toBeInTheDocument();
+    expect(await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull();
     await act(async () => {});
   });
 
   it("opens search with a double Shift, as in Rider", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     const page = stubViewport(1440);
     const box = stubContainerWidth(600); // the palette's list measures itself
     restore = () => {
@@ -205,7 +226,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("leaves Alt+digit and Shift alone while typing in a field", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     await renderApp("/");
@@ -221,7 +242,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("survives broken remembered values and hands the focus to the toggle when a panel folds", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     localStorage.setItem(`kindevai.workbench.tabs.${owner.id}`, "null");
     localStorage.setItem(`kindevai.workbench.left.${owner.id}`, JSON.stringify("wide"));
     restore = stubViewport(1440);
@@ -235,7 +256,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("adds no tab for a task that cannot be read", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     restore = stubViewport(1440);
     signedIn();
     server.use(http.get("/api/tasks/gone", () => apiError(404, "not_found")));
@@ -246,7 +267,7 @@ describe("workbench (KIN-391)", () => {
   });
 
   it("keeps the frame and the page when the window crosses 1024 px", async () => {
-    localStorage.setItem("kindevai.shell", "ide");
+    sessionStorage.setItem("kindevai.shell", "ide");
     const view = stubViewport(1440);
     restore = view;
     signedIn();
@@ -259,5 +280,117 @@ describe("workbench (KIN-391)", () => {
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Projects and tasks" })).toBeNull());
     act(() => view.resize(1440));
     expect(await screen.findByRole("complementary", { name: "Projects and tasks" })).toBeInTheDocument();
+  });
+
+  describe("the project's chat in the right panel (KIN-542)", () => {
+    const project = (myRole: string) => ({ id: "p1", slug: "web", name: "Web", myRole, createdAt: "2026-12-15T10:00:00Z" });
+    function serveProject(myRole: string) {
+      server.use(
+        http.get("/api/auth/me", () => json(myRole === "owner" ? owner : { ...owner, id: "u2", login: "bob", role: "user" })),
+        http.get("/api/projects", () => json([project(myRole)])),
+        http.get("/api/projects/p1", () => json(project(myRole))),
+        http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })),
+      );
+    }
+
+    it("shows a manager the chat in the right pane, and leads the chat's own address there", async () => {
+      restore = stubViewport(1440);
+      serveProject("owner");
+      sessionStorage.removeItem("kindevai.shell");
+      await renderApp("/projects/p1/chat");
+      const right = await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
+      expect(await within(right).findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 })).toBeInTheDocument();
+      // On the computer the pane holds it: the project page offers no second "Chat" button.
+      expect(screen.queryByRole("link", { name: "Chat" })).toBeNull();
+    });
+
+    it("keeps the runner card for a member", async () => {
+      restore = stubViewport(1440);
+      serveProject("member");
+      sessionStorage.removeItem("kindevai.shell");
+      localStorage.setItem("kindevai.workbench.rightOpenElsewhere.u2", "true");
+      await renderApp("/projects/p1");
+      await screen.findByRole("heading", { level: 1, name: "Web" }, { timeout: 15_000 });
+      const right = await screen.findByRole("complementary", { name: "Task panel" }, { timeout: 15_000 });
+      expect(within(right).queryByRole("textbox", { name: "Message to the orchestrator" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Chat" })).toBeNull();
+    });
+
+    it("is the full page where there is no panel (narrow)", async () => {
+      restore = stubViewport(390);
+      serveProject("owner");
+      await renderApp("/projects/p1/chat");
+      expect(await screen.findByRole("textbox", { name: "Message to the orchestrator" }, { timeout: 15_000 })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { level: 1, name: "Project chat" })).toBeInTheDocument();
+    });
+  });
+});
+
+// The floating skeleton: the rail, the side panels and the centre are rounded cards with a gap between them instead of
+// divider lines; buttons and one-line fields are pills; the main action of the workbench is a dark pill. jsdom has no
+// layout, so the stylesheets are the contract here and the screenshots (make test-visual) show the result.
+describe("workbench skeleton: floating panels and pills", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const wb = read("./workbench.css");
+  const tokens = read("../../styles/tokens.css");
+  /** The declarations of the first rule whose selector list is exactly `selector`. */
+  const rule = (css: string, selector: string) => {
+    const m = new RegExp(`(?:^|[}\\s])${selector.replace(/[.[\]>()*:"=]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css);
+    if (!m) throw new Error(`${selector} not found`);
+    return m[1]!;
+  };
+
+  it("draws the rail, both side panels and the centre as floating panels", async () => {
+    sessionStorage.setItem("kindevai.shell", "ide");
+    restore = stubViewport(1440);
+    signedIn();
+    await renderApp("/");
+    const tabs = await screen.findByRole("navigation", { name: "Open tasks" });
+    await userEvent.click(screen.getByRole("button", { name: "Right panel (Alt+2)" }));
+    const right = await screen.findByRole("complementary", { name: "Task panel" });
+    const panels = [screen.getByRole("navigation", { name: "Main" }), screen.getByRole("complementary", { name: "Projects and tasks" }), right, tabs.closest(".wb-centre")!];
+    for (const p of panels) expect(p).toHaveClass("wb-float");
+  });
+
+  it("separates the panels by a gap, never by divider lines, and rounds them with the largest tier", () => {
+    expect(rule(wb, ".workbench")).toMatch(/gap:\s*var\(--frame-gap\)/);
+    expect(rule(wb, ".workbench")).toMatch(/padding:[^;]*var\(--frame-gap\)/);
+    const float = rule(wb, ".wb-float");
+    expect(float).toMatch(/border-radius:\s*var\(--radius-xl\)/);
+    expect(float).toMatch(/box-shadow:\s*var\(--shadow-panel\)/);
+    expect(float).toMatch(/overflow:\s*hidden/);
+    for (const sel of [".wb-rail", ".wb-left", ".wb-right", ".wb-top", ".wb-status", ".wb-tabs"]) {
+      expect([sel, rule(wb, sel)]).not.toEqual([sel, expect.stringMatching(/border-(right|left|top|bottom):\s*1px/)]);
+    }
+    expect(tokens).toMatch(/--frame-gap:\s*var\(--space-8\)/);
+    expect(tokens).toMatch(/--shadow-panel:/);
+  });
+
+  it("keeps the radii a little smaller than before: dialogs and panels at 20 px, 16 px in compact", () => {
+    const comfy = tokens.split("@media")[0]!;
+    expect(comfy).toMatch(/--radius-xl:\s*20px/);
+    expect(tokens).toMatch(/\[data-density="compact"\][^{]*\{[^}]*--radius-xl:\s*16px/);
+  });
+
+  it("makes buttons and one-line fields pills; a box of several lines keeps the control radius", () => {
+    expect(rule(read("../../styles/buttons.css"), ".button")).toMatch(/border-radius:\s*var\(--radius-full\)/);
+    const forms = read("../../styles/forms.css");
+    expect(forms).toMatch(/input,\s*select,\s*textarea\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
+    expect(forms).toMatch(/textarea,\s*select\[multiple\],\s*select\[size\]\s*\{[^}]*border-radius:\s*var\(--radius\)/);
+  });
+
+  it("fills the workbench's main action with the dark ink pair, unless Telegram sets its own button colour", () => {
+    const frame = rule(wb, ".workbench");
+    expect(frame).toMatch(/--primary:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill\)\)/);
+    expect(frame).toMatch(/--primary-text:\s*var\(--tg-theme-button-text-color,\s*var\(--ink-fill-text\)\)/);
+    expect(frame).toMatch(/--primary-hover:\s*var\(--tg-theme-button-color,\s*var\(--ink-fill-hover\)\)/);
+    expect(tokens).toMatch(/--ink-fill:\s*var\(--text\)/);
+    expect(tokens).toMatch(/--ink-fill-text:\s*var\(--bg\)/);
   });
 });

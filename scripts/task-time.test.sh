@@ -148,5 +148,72 @@ grep -q '/api/issues/KIN-7/comments .*posted 10m' "$writes" || check "report com
 new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"; out=$(TASK_TIME_NOW=2000 tt status KIN-7)
 case "$out" in *"1970-01-01"*"10 min unposted"*) ;; *) check "status format: $out";; esac
 
+# KIN-550: the whole executor life across worktrees (phase 1 -> pause -> phase 2 -> flush) is recorded; paused time is
+# excluded, everything else counted, and a flush from another worktree sees the same segments
+new_repo; git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i
+git -C "$repo" worktree add -q "$tmp/wt$n" -b feature/KIN-7-x
+ttw() { (cd "$tmp/wt$n" && "$script" "$@" 2>&1); }
+TASK_TIME_NOW=0 ttw start KIN-7 research >/dev/null
+TASK_TIME_NOW=300 ttw start KIN-7 dev >/dev/null
+TASK_TIME_NOW=1500 tt start KIN-7 test >/dev/null
+TASK_TIME_NOW=2100 ttw start KIN-7 docs >/dev/null
+TASK_TIME_NOW=2400 ttw pause KIN-7 >/dev/null     # READY, waiting for the review: 2400-6000 not counted
+TASK_TIME_NOW=6000 tt resume KIN-7 >/dev/null     # phase 2 resumes from another cwd
+TASK_TIME_NOW=6600 tt start KIN-7 dev >/dev/null  # review fixes
+TASK_TIME_NOW=7200 tt start KIN-7 docs >/dev/null
+: >"$writes"; out=$(TASK_TIME_NOW=7500 ttw flush KIN-7 "x"); rc=$?
+[ $rc = 0 ] || check "cross-worktree flush exit $rc: $out"
+case "$out" in *"total 65 min"*) ;; *) check "active time lost: want total 65 min: $out";; esac
+
+# KIN-550: a task whose stages were never started (no dev segment) is called out by flush, not silently under-recorded
+new_repo; printf 'docs\t1000\t1600\t0\n' >"$seg"
+out=$(tt flush KIN-7 a)
+case "$out" in *"WARNING"*"no dev segment"*) ;; *) check "missing stages not flagged: $out";; esac
+
+# KIN-550: flush while paused says the paused time since the pause is not counted
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=600 tt pause KIN-7 >/dev/null
+out=$(TASK_TIME_NOW=5000 tt flush KIN-7 a)
+case "$out" in *"WARNING"*"paused"*) ;; *) check "flush while paused not flagged: $out";; esac
+
+# research opened and nothing else ever started: no dev, one stage type -> both flagged, in the summary line
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 research >/dev/null
+out=$(TASK_TIME_NOW=600 tt flush KIN-7 a)
+case "$out" in *"flush summary"*"WARNING"*"no dev segment"*"only one stage type"*) ;; *) check "lone research not flagged in the summary: $out";; esac
+# ... and in the issue comment
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 research >/dev/null; : >"$writes"
+TASK_TIME_NOW=600 TASK_TIME_REPORT=1 tt flush KIN-7 a >/dev/null
+grep -q 'comments .*WARNING' "$writes" || check "warning missing from the report comment: $(cat "$writes")"
+
+# a healthy run has no warning; a second flush of an already flushed task posts nothing and exits 0
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 research >/dev/null; TASK_TIME_NOW=300 tt start KIN-7 dev >/dev/null
+out=$(TASK_TIME_NOW=900 tt flush KIN-7 a); case "$out" in *WARNING*) check "healthy flush warned: $out";; esac
+: >"$writes"; out=$(TASK_TIME_NOW=1000 tt flush KIN-7 a); rc=$?
+[ $rc = 0 ] && [ "$(rcount)" = 0 ] || check "re-flush rc=$rc posted $(rcount): $out"
+
+# start of the type already running is a no-op: one segment, not two
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=100 tt start KIN-7 dev >/dev/null
+[ "$(wc -l <"$seg")" = 1 ] || check "repeated start split the segment: $(cat "$seg")"
+
+# start while paused ends the pause loudly and counts from now (phase 2 without a resume)
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null; TASK_TIME_NOW=600 tt pause KIN-7 >/dev/null
+out=$(TASK_TIME_NOW=5000 tt start KIN-7 dev); case "$out" in *WARNING*paused*) ;; *) check "start while paused silent: $out";; esac
+out=$(TASK_TIME_NOW=5300 tt status KIN-7); case "$out" in *"total all       15 min"*) ;; *) check "start while paused: $out";; esac
+
+# a segment open for hours (dead executor) is flagged by flush and pause
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null
+out=$(TASK_TIME_NOW=36000 tt pause KIN-7); case "$out" in *WARNING*"10 h old"*) ;; *) check "stale pause not flagged: $out";; esac
+new_repo; TASK_TIME_NOW=0 tt start KIN-7 dev >/dev/null
+out=$(TASK_TIME_NOW=36000 tt flush KIN-7 a); case "$out" in *WARNING*"10 h old"*) ;; *) check "stale flush not flagged: $out";; esac
+
+# a worktree created long before the executor starts (pre-existing worktree): nothing is recorded until `start`
+new_repo; git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m i; git -C "$repo" worktree add -q "$tmp/pre$n" -b feature/KIN-7-p
+[ ! -s "$seg" ] || check "worktree creation recorded time: $(cat "$seg")"
+
+# no yt.py: flush says so, exits 1, keeps the segments unposted
+new_repo; printf 'dev\t1000\t1600\t0\n' >"$seg"
+out=$(cd "$repo" && YT_PY=/nonexistent/yt.py "$script" flush KIN-7 a 2>&1); rc=$?
+[ $rc = 1 ] && case "$out" in *"yt.py not found, set YT_PY"*) true;; *) false;; esac || check "missing yt.py: rc=$rc $out"
+grep -q '	0$' "$seg" || check "missing yt.py: segment marked posted"
+
 [ "$fail" = 0 ] && echo "task-time.test.sh: ok"
 exit "$fail"

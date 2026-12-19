@@ -1,5 +1,5 @@
 import { telegramTheme } from "../../e2e/support/matrix";
-import { applyThemeParams } from "../features/telegram/webapp";
+import { applyThemeParams } from "../features/telegram/client";
 
 export const THEMES = ["system", "light", "dark", "telegramLight", "telegramDark"] as const;
 export type GalleryTheme = (typeof THEMES)[number];

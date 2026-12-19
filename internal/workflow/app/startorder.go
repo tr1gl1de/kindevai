@@ -22,6 +22,8 @@ type StartEntry struct {
 	// Since is the creation of the planning run, the task (READY) or the execution. A started task waits for runners
 	// as an execution, so its ageing counts from the execution's creation.
 	Since time.Time
+	// Pinned is when a person pinned the task (KIN-538); zero when not. Pinned entries start before all others.
+	Pinned time.Time
 }
 
 // PriorityAgeing keeps low priorities from starving: having waited this much longer makes up for one priority
@@ -43,7 +45,7 @@ func inStartOrder[T any](items []T, entry func(T) StartEntry) []T {
 	out := slices.Clone(items)
 	slices.SortStableFunc(out, func(a, b T) int {
 		x, y := entry(a), entry(b)
-		return startOrder(x.Priority, y.Priority, x.Since, y.Since)
+		return comparePinned(x, y, startOrder(x.Priority, y.Priority, x.Since, y.Since))
 	})
 	return out
 }
@@ -51,4 +53,19 @@ func inStartOrder[T any](items []T, entry func(T) StartEntry) []T {
 // startEntries is inStartOrder for the scheduler's own reads.
 func startEntries(es []StartEntry) []StartEntry {
 	return inStartOrder(es, func(e StartEntry) StartEntry { return e })
+}
+
+// comparePinned puts the pinned entries first, the earlier pin before the later one, and leaves the rest to rest (the
+// priority-then-arrival order). A raise needs no rule here: it lowers the entry's Since (RaiseTaskAs), so it stays a
+// plain, transitive comparison. Pins and raises only order the queue: nothing already running is taken back.
+func comparePinned(x, y StartEntry, rest int) int {
+	switch {
+	case x.Pinned.IsZero() && y.Pinned.IsZero():
+		return rest
+	case x.Pinned.IsZero():
+		return 1
+	case y.Pinned.IsZero():
+		return -1
+	}
+	return cmp.Or(x.Pinned.Compare(y.Pinned), rest)
 }

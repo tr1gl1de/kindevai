@@ -28,6 +28,7 @@ import { Markdown } from "../ui/Markdown";
 import { Menu } from "../ui/Menu";
 import { MessageActions } from "../ui/MessageActions";
 import { Meter } from "../ui/Meter";
+import { NotApplied } from "../ui/NotApplied";
 import { PathChips } from "../ui/PathChips";
 import { Popover } from "../ui/Popover";
 import { useNotify } from "../ui/notify";
@@ -375,6 +376,11 @@ export function Molecules({ s }: { s: Strings }) {
       </Group>
 
       <Group title={s.groups.content}>
+        <Part name="NotApplied">
+          <Specimen wide label={s.invalid}>
+            <NotApplied q={{ notApplied: true, error: new Error(s.reason), refetch: nothing }} />
+          </Specimen>
+        </Part>
         <Part name="DescriptionList">
           <Specimen wide label={s.filled}>
             <DescriptionList items={[

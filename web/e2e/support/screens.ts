@@ -1,3 +1,4 @@
+import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
 import type { Page } from "@playwright/test";
 import type { Ids } from "./demo";
@@ -327,7 +328,7 @@ const suspectPaths: Screen["answer"] = {
     { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "db/**.sql"], suspect: [{ pattern: "db/**.sql", code: "pattern_stars" }] },
     { category: "security", risk: "L3", patterns: ["**/auth/**"] },
     { category: "db_schema", risk: "L0", patterns: ["a/**, b/**"], suspect: [{ pattern: "a/**, b/**", code: "pattern_comma" }] },
-  ], defaults: [], version: "v1", maxPatterns: 32 }),
+  ], defaults: [], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
 };
 
 async function openProjectSide(page: Page) {
@@ -337,10 +338,21 @@ async function openProjectSide(page: Page) {
   await page.mouse.move(0, 0);
 }
 
+/** KIN-584: leaves a visit of a month ago in the browser and opens the page again. */
+async function lastVisit(page: Page) {
+  const { user } = (await (await page.request.get("/api/auth/session")).json()) as { user: { id: string } };
+  const look = new Date(Date.parse(DEMO_NOW) - 30 * 24 * 3600_000).toISOString();
+  await page.evaluate(([key, visit]) => window.localStorage.setItem(key!, visit!),
+    [`kindevai.visit.${user.id}`, JSON.stringify({ look, at: Date.parse(look) })]);
+  await page.reload();
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
   { name: "overview", path: () => "/" },
+  // KIN-584: the person was last here a month before the demo's "now".
+  { name: "overview-since", path: () => "/", open: lastVisit },
   // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
   { name: "overview-chat-menu", path: () => "/", open: async (page) => page.locator(".page-head .menu-wrap button").click() },
   { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
@@ -505,7 +517,7 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
         { category: "security", risk: "L3", patterns: ["**/auth/**"] },
         { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
-      ], version: "v1", maxPatterns: 32 }),
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
@@ -524,6 +536,30 @@ export const screens: Screen[] = [
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
       await page.getByRole("dialog").getByRole("group").first().evaluate((e) => e.scrollIntoView());
+    },
+  },
+  // KIN-597: what a return to the default rules changes, asked before it happens.
+  {
+    name: "project-risk-policy-reset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: ["billing/**", "deploy/**"] },
+        { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L2", patterns: ["**/auth/**", "internal/crypto"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], defaults: [
+        { category: "paths", risk: "L2", patterns: [".github/workflows/**", "**/Dockerfile", "deploy/**", "**/*.tf"] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**", "**/*.sql"] },
+        { category: "security", risk: "L3", patterns: ["**/auth/**", "**/crypto/**", "**/secrets/**"] },
+        { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+      ], version: "v1", maxPatterns: 32, defaultsVersion: "d1" }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").locator(".dialog-actions button").first().click();
+      await page.getByRole("alertdialog").waitFor();
     },
   },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.

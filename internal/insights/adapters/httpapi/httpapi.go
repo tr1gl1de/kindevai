@@ -86,6 +86,64 @@ type OverviewView struct {
 // Register mounts the routes.
 func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("GET /api/overview", h.overview)
+	mux.HandleFunc("GET /api/overview/news", h.news)
+}
+
+// NewsTaskView is a task that finished or failed.
+type NewsTaskView struct {
+	TaskID    string    `json:"taskId"`
+	ProjectID string    `json:"projectId"`
+	TaskTitle string    `json:"taskTitle"`
+	At        time.Time `json:"at"`
+}
+
+// NewsListView is the newest tasks of one kind; more says there are others than those listed.
+type NewsListView struct {
+	Tasks []NewsTaskView `json:"tasks"`
+	More  bool           `json:"more"`
+}
+
+// NewsView is the response of GET /api/overview/news (KIN-584): what ended since the caller's last visit, which the
+// client remembers. Without since (a first visit) it only tells the server's time.
+type NewsView struct {
+	Now      time.Time    `json:"now"`
+	Since    *time.Time   `json:"since"`
+	Clamped  bool         `json:"clamped"`
+	Finished NewsListView `json:"finished"`
+	Failed   NewsListView `json:"failed"`
+}
+
+func (h *Handler) news(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.FromContext(r.Context())
+	if !ok {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+		return
+	}
+	var since *time.Time
+	if v := r.URL.Query().Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			httpx.WriteJSON(w, http.StatusUnprocessableEntity, httpx.ErrorBody{Error: "validation", Message: "since_invalid", Field: "since"})
+			return
+		}
+		since = &t
+	}
+	n, err := h.Service.News(r.Context(), p, since)
+	if err != nil {
+		h.logger().Error("overview news API", "err", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal", "internal error")
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, NewsView{Now: n.Now, Since: n.Since, Clamped: n.Clamped,
+		Finished: newsList(n.Finished), Failed: newsList(n.Failed)})
+}
+
+func newsList(l app.NewsList) NewsListView {
+	out := NewsListView{Tasks: make([]NewsTaskView, 0, len(l.Tasks)), More: l.More}
+	for _, t := range l.Tasks {
+		out.Tasks = append(out.Tasks, NewsTaskView{TaskID: t.TaskID, ProjectID: t.ProjectID, TaskTitle: t.TaskTitle, At: t.At})
+	}
+	return out
 }
 
 func (h *Handler) logger() *slog.Logger {

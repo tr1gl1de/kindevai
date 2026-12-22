@@ -86,6 +86,18 @@ func (c insightDelivery) Failures(ctx context.Context, ids []string, since time.
 	return out, nil
 }
 
+func (c insightDelivery) Ended(ctx context.Context, ids []string, state string, since time.Time, limit int) ([]insights.EndedTask, error) {
+	ts, err := c.repo.EndedSince(ctx, ids, state, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]insights.EndedTask, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, insights.EndedTask{TaskID: t.TaskID, TaskTitle: t.TaskTitle, ProjectID: t.ProjectID, At: t.At})
+	}
+	return out, nil
+}
+
 type insightApprovals struct{ repo *approvalsdb.Repository }
 
 func (c insightApprovals) Waiting(ctx context.Context, ids []string) (int, error) {

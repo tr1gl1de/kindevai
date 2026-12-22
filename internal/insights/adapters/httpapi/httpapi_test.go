@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,13 @@ func (delivery) TasksByState(context.Context, []string) (map[string]int, error) 
 }
 func (delivery) Failures(context.Context, []string, time.Time, int) ([]domain.Activity, error) {
 	return nil, nil
+}
+
+func (delivery) Ended(_ context.Context, _ []string, state string, _ time.Time, _ int) ([]domain.EndedTask, error) {
+	if state != "FAILED" {
+		return nil, nil
+	}
+	return []domain.EndedTask{{TaskID: "t3", TaskTitle: "Fix VAT export", At: now.Add(-time.Minute)}}, nil
 }
 
 type approvals struct{}
@@ -141,5 +149,33 @@ func TestOverviewAPIRejectsAnUnknownPeriodAndAnonymousCalls(t *testing.T) {
 	}
 	if code, _ := get(t, "", "/api/overview"); code != http.StatusUnauthorized {
 		t.Errorf("anonymous: status %d", code)
+	}
+}
+
+func TestNewsAPI(t *testing.T) {
+	t.Parallel()
+	code, body := get(t, "owner", "/api/overview/news?since=2026-12-07T14:00:00Z")
+	if code != http.StatusOK {
+		t.Fatalf("%d %s", code, body)
+	}
+	var v httpapi.NewsView
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatal(err)
+	}
+	if !v.Now.Equal(now) || v.Since == nil || len(v.Failed.Tasks) != 1 || v.Failed.Tasks[0].TaskID != "t3" || v.Finished.Tasks == nil {
+		t.Fatalf("%s", body)
+	}
+	if code, body := get(t, "owner", "/api/overview/news"); code != http.StatusOK || !strings.Contains(string(body), `"since":null`) {
+		t.Fatalf("first visit: %d %s", code, body)
+	}
+}
+
+func TestNewsAPIRejectsABadMomentAndAnonymousCalls(t *testing.T) {
+	t.Parallel()
+	if code, body := get(t, "owner", "/api/overview/news?since=yesterday"); code != http.StatusUnprocessableEntity {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, _ := get(t, "", "/api/overview/news"); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", code)
 	}
 }

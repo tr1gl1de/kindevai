@@ -1012,6 +1012,8 @@ export interface RiskPolicy {
   version: string;
   /** How many paths a category may have. */
   maxPatterns: number;
+  /** Names `defaults`; a reset sends it back. */
+  defaultsVersion: string;
 }
 
 // Agent autonomy (KIN-291).
@@ -2087,6 +2089,23 @@ export interface OverviewActivity {
   /** KIN-179: the approval's scope; one plan may ask for both at once. */
   scope?: ApprovalScope;
   decision?: "approved" | "rejected";
+}
+
+/** GET /api/overview/news?since= (KIN-584): what ended since a visit; without since only the server's time. */
+export interface OverviewNews {
+  /** The server's clock: the next visit reads from here. */
+  now: string;
+  since: string | null;
+  /** since was older than the server reads back (30 days). */
+  clamped: boolean;
+  finished: OverviewNewsList;
+  failed: OverviewNewsList;
+}
+
+export interface OverviewNewsList {
+  tasks: { taskId: string; projectId: string; taskTitle: string; at: string }[];
+  /** There are more than those listed. */
+  more: boolean;
 }
 
 export interface Overview {

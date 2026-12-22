@@ -49,9 +49,9 @@
   content: "";
   position: absolute;
   inset: auto var(--space-8) 0;
-  height: 3px; /* the mark of the current tab, as the nav's (3:1 against the page) */
+  height: var(--mark); /* the mark of the current tab, in the text colour: Honey is for the row a person is on */
   border-radius: var(--radius-full) var(--radius-full) 0 0;
-  background: var(--accent);
+  background: var(--text);
   transform: scaleX(0);
   transition: transform var(--motion-base) var(--ease-move);
 }

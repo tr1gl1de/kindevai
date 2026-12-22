@@ -251,7 +251,6 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
         <Segmented
           label={t("ui.slider.presets", { name: label })}
           hideLegend
-          dotless
           options={presets.map((p) => ({ ...p, disabled }))}
           value={shown}
           onChange={(v) => {

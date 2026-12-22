@@ -38,10 +38,6 @@
   color: var(--text);
   text-decoration: none;
 }
-.palette-row[aria-selected="true"] {
-  background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 .palette-name {
   flex: 1;
   min-width: 0;

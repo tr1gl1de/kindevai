@@ -90,10 +90,6 @@
   border-radius: var(--radius);
   color: var(--text);
 }
-.gallery-rail [aria-current] {
-  background: var(--surface);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
 /* The name is in the link all the time; a pointer or the keyboard shows it beside the icon. */
 .gallery-rail span {
   position: absolute;
@@ -223,4 +219,15 @@
   flex-direction: column;
   gap: var(--space-8);
   height: 28rem;
+}
+/* KIN-567: a row of a list alone, with the room a panel gives it. */
+.gallery-rows a {
+  display: grid;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-field);
+  color: var(--text);
+  text-decoration: none;
+}
+.gallery-segmented {
+  margin: 0;
 }

@@ -330,12 +330,15 @@
 /* ---- phones and the Mini App: one column, chosen with the switcher */
 .board-switcher {
   position: relative; /* as .board-grid */
-  min-inline-size: 0; /* a fieldset is as wide as its content by default */
   max-width: 100%;
+  margin: 0 0 var(--space-12);
+}
+.board-switcher .segments {
   flex-wrap: nowrap;
   overflow-x: auto;
-  margin: 0 0 var(--space-12);
-  padding: var(--hairline);
+}
+.board-switcher .segments label {
+  outline-offset: -3px; /* inside the row that scrolls */
 }
 .board-switcher-count {
   font-variant-numeric: tabular-nums;

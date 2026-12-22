@@ -532,6 +532,15 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-567: the left panel's second view, with the open task selected in the tree (a phone has no left panel).
+  {
+    name: "workbench-projects", path: (ids) => `/tasks/${ids.chatTask}`,
+    open: async (page) => {
+      if (page.viewportSize()!.width < 1024) return;
+      await page.locator(".wb-views label").nth(1).click();
+      await page.locator("#wb-left [role=tree]").waitFor();
+    },
+  },
   // KIN-569: the planner asks: the card above the tabs and in the talk; and the page when the requests cannot be read.
   { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
   // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).

@@ -274,8 +274,8 @@ describe("project page (KIN-160)", () => {
       await screen.findByRole("link", { name: "All tasks of this project" }),
     ];
     for (const link of links) expect(link).toHaveClass("tap-link");
-    const css = baseCss();
-    expect(css).toMatch(/\.tap-link \{[^}]*min-height: var\(--tap\);/);
+    // For a finger (base.css); a mouse gets the height of a small button (KIN-567).
+    expect(baseCss()).toMatch(/@media \(pointer: coarse\), \(max-width: 767\.98px\) \{[^}]*a\.tap-link,[^}]*min-height: var\(--tap\);/);
   });
 
   it("is translated into Russian", async () => {

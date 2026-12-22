@@ -18,9 +18,11 @@
   --control: var(--tg-theme-button-color, #805300);
   --border: #d9d5c9; /* decorative dividers and outlines only */
   --border-strong: #817f74; /* control boundaries, chart axes: 3.7 / 4.0 / 3.5:1 (KIN-111) */
+  --field-edge: #8a887c; /* KIN-567: the lightest edge of a field, and fill of a chart, that keeps 3:1: 3.3 / 3.5 / 3.1:1 */
   --danger: #b42335; /* 6.0:1 */
   --danger-text: #ffffff;
   --warn-bg: #fcefd0;
+  --warn-tint: var(--warn-bg); /* KIN-567: a warning badge; on dark the ground is too near the surface, so there a mix */
   --warn-border: #875700; /* brand warning: 5.7 / 6.2 / 5.4:1 (KIN-110) */
   /* Text, hints and links on --warn-bg. Never Telegram's colours: nothing bounds those against --warn-bg (KIN-114). */
   --warn-text: #242420;
@@ -39,6 +41,11 @@
   --radius-lg: 16px; /* cards, popovers, messages */
   --radius-xl: 20px; /* the largest: dialogs, sheets and the workbench's floating panels (a little rounder looked toy-like) */
   --radius-full: 999px; /* pills, dots, avatars */
+  /* KIN-567: the radius by role (docs/brand/components.md, "Direction"): an action is a pill, a field and a segmented track
+     have the corner of a control, a surface the large one. Redeclared in the compact block, where the tiers change. */
+  --radius-action: var(--radius-full);
+  --radius-field: var(--radius);
+  --radius-surface: var(--radius-lg);
   --space-4: 4px;
   --space-8: 8px;
   --space-12: 12px;
@@ -46,6 +53,10 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-48: 48px;
+  /* KIN-567: vertical rhythm by role. Parts of a page or panel, a heading and what it heads, sentences and rows. */
+  --gap-section: var(--space-24);
+  --gap-head: var(--space-8);
+  --gap-text: var(--space-12);
   --hairline: 2px; /* optical gap inside one control (a badge's padding, stacked nav rows), not layout spacing */
   --tap: 44px;
   /* KIN-431: density. Comfortable (default) keeps the touch size; [data-density="compact"] (below) tightens a desktop
@@ -72,8 +83,13 @@
   --shadow-ink: var(--terminal-bg);
   --lip: 1px;
   --shadow-lip: inset 0 calc(-1 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 16%, transparent);
-  --shadow-lip-strong: inset 0 calc(-2 * var(--lip)) 0 color-mix(in srgb, var(--shadow-ink) 24%, transparent);
   --shadow-well: inset 0 1px 2px color-mix(in srgb, var(--shadow-ink) 7%, transparent);
+  /* KIN-567: what is on or chosen among a few lies raised on its track: the surface in light, a lighter step of it in dark. */
+  --thumb-raised: color-mix(in srgb, var(--text) 18%, var(--surface));
+  --thumb: var(--surface);
+  --shadow-thumb:
+    0 0 0 1px color-mix(in srgb, var(--shadow-ink) 8%, transparent),
+    0 1px 3px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
   /* The frame of a floating layer: a hairline in light; in dark, where shadows do not show on the dark page,
      the control boundary colour (redeclared in both dark blocks). */
   --float-edge: var(--border);
@@ -88,19 +104,22 @@
   --shadow-panel:
     0 1px 2px color-mix(in srgb, var(--shadow-ink) 5%, transparent),
     0 6px 24px -12px color-mix(in srgb, var(--shadow-ink) 18%, transparent);
-  /* The dark ink pair: the text colour as a fill with the page colour on it (the --text on --bg pair, 14:1 in both themes),
-     for the one main action of a workbench view. Its hover mixes a little page colour in and keeps well above 4.5:1. */
-  --ink-fill: var(--text);
-  --ink-fill-text: var(--bg);
-  --ink-fill-hover: color-mix(in srgb, var(--text) 86%, var(--bg));
   /* State layers (Material): a veil of the text colour over whatever fill a control has, so hover and selection work on
      any surface and in any theme, Telegram's included. --tint: how much of a tone a badge or a chosen segment takes. */
   --state-hover: color-mix(in srgb, var(--text) 6%, transparent);
   --state-press: color-mix(in srgb, var(--text) 10%, transparent);
   --state-hover-layer: linear-gradient(var(--state-hover), var(--state-hover));
+  /* KIN-567: an ordinary action is a filled shape without an outline, and the same fill says which section or open tab is
+     current. The tint of the main colour (Telegram's own in the Mini App) with a bar in --accent is for one place on a
+     screen: the row a person is on. The text on both is computed in contrast.test.ts (MIXES). */
+  --action-fill: color-mix(in srgb, var(--text) 8%, transparent);
+  --state-selected: color-mix(in srgb, var(--primary) 20%, transparent);
+  --mark: 3px; /* the bar of what is chosen, as the current tab's */
   --tint: 14%;
+  --chart: var(--field-edge); /* a quantity that is neither good nor bad: columns, lines, shares, a meter in its limits */
   --disabled-opacity: 0.55;
   /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
+  --weight-quiet: 500; /* the ones not chosen, beside the chosen one in strong */
   --weight-label: 600;
   --weight-strong: 700;
   --weight-heading: 800;
@@ -139,6 +158,12 @@
   --leading-h3: 28px;
   --size-body: 16px;
   --leading-body: 24px;
+  /* KIN-567: text by role. The interface is 14 px in compact density (below) and 16 px on touch and in the Mini App; what is
+     read or written at length (chat, plans, Markdown) is 16 px everywhere. */
+  --size-ui: 16px;
+  --leading-ui: 24px;
+  --size-read: 16px;
+  --leading-read: 24px;
   --size-compact: 14px;
   --leading-compact: 20px; /* labels, facts, rows; sentences in this step take 1.5 (base.css) */
   --size-caption: 12px;
@@ -203,10 +228,13 @@
     --control: var(--tg-theme-button-color, #ffb928);
     --border: #46463c;
     --border-strong: #88887b; /* 4.9 / 4.3 / 4.1:1 */
+    --field-edge: #74746a; /* 3.7 / 3.3 / 3.1:1 */
+    --thumb: var(--thumb-raised);
     --float-edge: var(--border-strong);
     --danger: #ff9aa5;
     --danger-text: #242420;
     --warn-bg: #2e2815;
+    --warn-tint: color-mix(in srgb, var(--warn-border) 20%, var(--surface));
     --warn-border: #ffd16a;
     --warn-text: #f9f6ec;
     --warn-muted: #bdbdae;
@@ -245,10 +273,13 @@
   --control: var(--tg-theme-button-color, #ffb928);
   --border: #46463c;
   --border-strong: #88887b;
+  --field-edge: #74746a;
+  --thumb: var(--thumb-raised);
   --float-edge: var(--border-strong);
   --danger: #ff9aa5;
   --danger-text: #242420;
   --warn-bg: #2e2815;
+  --warn-tint: color-mix(in srgb, var(--warn-border) 20%, var(--surface));
   --warn-border: #ffd16a;
   --warn-text: #f9f6ec;
   --warn-muted: #bdbdae;
@@ -294,6 +325,8 @@
     --control-h: 32px;
     --size-control: var(--size-compact);
     --leading-control: var(--leading-compact);
+    --size-ui: var(--size-compact);
+    --leading-ui: var(--leading-compact);
     --control-pad-y: calc((var(--control-h) - var(--leading-control)) / 2 - var(--control-border));
     --control-pad-icon: calc((var(--control-h) - var(--icon-control)) / 2 - var(--control-border));
     --control-h-sm: 28px;
@@ -303,6 +336,8 @@
     --radius: 8px;
     --radius-lg: 12px;
     --radius-xl: 16px;
+    --radius-field: var(--radius);
+    --radius-surface: var(--radius-lg);
     --control-pad: var(--space-12);
     --card-pad: var(--space-12);
     --stack-gap: var(--space-8);

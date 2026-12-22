@@ -15,7 +15,6 @@
   border-style: solid;
 }
 .attachment-button {
-  min-height: 44px;
   cursor: pointer;
 }
 .attachment-input:focus-visible + .attachment-button {

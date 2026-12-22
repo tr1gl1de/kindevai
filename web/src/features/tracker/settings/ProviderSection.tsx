@@ -7,7 +7,7 @@ import { Badge } from "../../../ui/Badge";
 import { Button } from "../../../ui/Button";
 import { Card } from "../../../ui/Card";
 import { ConfirmDialog } from "../../../ui/ConfirmDialog";
-import { errorMessage } from "../../../ui/errors";
+import { errorMessage, useShownData } from "../../../ui/errors";
 import { FormAlert } from "../../../ui/feedback";
 import { useNotify } from "../../../ui/notify";
 import { useProjectYouTrack } from "../../integrations/intakeApi";
@@ -34,7 +34,7 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
   const { t } = useTranslation();
   const notify = useNotify();
   const categoryName = useCategoryName();
-  const youtrack = useProjectYouTrack(project.id);
+  const youtrack = useShownData(useProjectYouTrack(project.id)); // after a refusal nothing of the link stays (KIN-574)
   const current = useTrackerSettings(project.id);
   const tasks = useTasks({ projectId: project.id, state: "" });
   const save = useSaveTrackerSettings(project.id);
@@ -46,8 +46,8 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
   const waits = useId();
 
   const other: TrackerProvider = settings.provider === "local" ? "youtrack" : "local";
-  const linked = youtrack.data?.binding?.shortName;
-  const unlinked = youtrack.isSuccess && !linked;
+  const linked = youtrack?.binding?.shortName;
+  const unlinked = !!youtrack && !linked;
   const active = tasks.data?.tasks.filter((x) => !isTerminal(x.state)) ?? [];
   const cards = settings.columns.reduce((n, c) => n + c.count, 0);
 
@@ -127,9 +127,6 @@ export function ProviderSection({ project, settings, canManage, unsaved }: {
       {settings.provider === "youtrack" && unlinked && (
         <div className="card warn">
           <p>{t("trackerSettings.youtrackUnlinked")}</p>
-          <Link to={`/projects/${encodeURIComponent(project.id)}/repositories`} className="tap-link">
-            {t("trackerSettings.youtrackOpen")}
-          </Link>
         </div>
       )}
       {canManage && <p className="muted">{t("trackerSettings.switchRule")}</p>}

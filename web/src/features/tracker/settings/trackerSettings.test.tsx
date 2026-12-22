@@ -86,7 +86,12 @@ async function open({ me = owner, project = web, locale = "en", path = "/project
   return r;
 }
 
-const columnsForm = () => screen.findByRole("form", { name: "Board settings" });
+/** The board settings are folded: their row is what one opens. */
+const boardRow = async (name = "Board settings") => (await screen.findByRole("heading", { level: 3, name })).closest("summary")!;
+async function columnsForm(name?: string) {
+  await userEvent.click(await boardRow(name));
+  return screen.findByRole("form", { name: name ?? "Board settings" });
+}
 const column = (name: string) => screen.getByRole("listitem", { name: new RegExp(`^Column \\d+: ${name}$`) });
 const order = () => screen.getAllByRole("listitem", { name: /^Column \d+:/ }).map((li) => li.getAttribute("aria-label")?.replace(/^Column \d+: /, ""));
 const save = () => screen.getByRole("button", { name: "Save board settings" });
@@ -115,7 +120,7 @@ describe("a new project's tracker (KIN-248)", () => {
 
   it("shows the default column names in Russian and stores them unchanged", async () => {
     const { container } = await open({ locale: "ru" });
-    await screen.findByRole("form", { name: "Настройки доски" });
+    await columnsForm("Настройки доски");
     const names = screen.getAllByRole("listitem", { name: /^Колонка \d+:/ }).map((li) => li.getAttribute("aria-label"));
     expect(names).toEqual(["Колонка 1: Бэклог", "Колонка 2: К выполнению", "Колонка 3: В работе", "Колонка 4: Ревью", "Колонка 5: Заблокировано", "Колонка 6: Готово"]);
     await expectAccessible(container);
@@ -145,7 +150,7 @@ describe("switching the provider (KIN-248)", () => {
     await expectStatus("The project now takes its tasks from YouTrack.");
     expect(puts[0]).toMatchObject({ version: 11, provider: "youtrack", key: "WEB" });
     expect(within(screen.getByRole("region", { name: "YouTrack" })).getByText("In use")).toBeInTheDocument();
-    expect(screen.getByText(/No YouTrack project is linked to this project yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No YouTrack project is linked yet, so no tasks arrive/)).toBeInTheDocument();
   });
 
   it("warns that a linked YouTrack project is not used and offers the switch", async () => {
@@ -246,7 +251,7 @@ describe("the board settings (KIN-248)", () => {
     await fill(user, name, "Doing");
     await user.click(within(column("Backlog")).getByRole("button", { name: "Delete Backlog" }));
     expect(order()).toEqual(["To do", "Review", "Doing", "Blocked", "Done"]);
-    expect(within(column("To do")).getByLabelText("Name")).toHaveFocus();
+    expect(column("To do").querySelector("summary")).toHaveFocus();
 
     await user.click(screen.getByRole("button", { name: "Add column" }));
     const added = screen.getAllByRole("listitem", { name: /^Column \d+:/ }).at(-1)!;
@@ -272,6 +277,34 @@ describe("the board settings (KIN-248)", () => {
       ],
     });
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("is folded to a summary, with a row for each column, and shows unsaved input and errors (KIN-589)", async () => {
+    current.columns[2]!.count = 3;
+    const { container } = await open();
+    const user = userEvent.setup();
+    const row = await boardRow();
+    expect(row).toHaveTextContent("6 columns, key WEB");
+    expect(row.closest("details")).not.toHaveAttribute("open");
+    await expectAccessible(container);
+    await columnsForm();
+    const progress = column("In progress").querySelector("details")!;
+    expect(progress).not.toHaveAttribute("open");
+    expect(progress.querySelector("summary")).toHaveTextContent("In progress3 cards, limit 2");
+    await user.click(progress.querySelector("summary")!);
+    const wip = within(progress).getByLabelText("WIP limit");
+    await user.clear(wip);
+    await fill(user, wip, "0");
+    // Folded again, the rows still say what waits; a refused save opens the field that is wrong.
+    await user.click(progress.querySelector("summary")!);
+    await user.click(row);
+    expect(progress).not.toHaveAttribute("open");
+    expect(row).toHaveTextContent("Unsaved changes");
+    await user.click(row);
+    await user.click(save());
+    expect(progress).toHaveAttribute("open");
+    expect(wip).toHaveFocus();
+    expect(puts).toHaveLength(0);
   });
 
   it("keeps a column with cards and the last Done column", async () => {
@@ -424,19 +457,5 @@ describe("the tracker for a member (KIN-248)", () => {
       http.get("/api/projects/p1/tracker", () => apiError(500, "internal")));
     await renderApp("/projects/p1/tracker");
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
-  });
-});
-
-describe("YouTrack intake of a project on the built-in board (KIN-248)", () => {
-  it("says that tagged issues do not start tasks and links the tracker tab", async () => {
-    binding = { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} };
-    server.use(
-      http.get("/api/auth/me", () => json(owner)), http.get("/api/projects/p1", () => json(web)),
-      http.get("/api/projects/p1/tracker", () => json(current)),
-      http.get("/api/projects/p1/youtrack", () => json({ connected: true, binding, status: "ok", lastPolledAt: null, recent: [] })),
-    );
-    await renderApp("/projects/p1/repositories");
-    expect(await screen.findByText(/This project uses the built-in board/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Switch to YouTrack in the tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
   });
 });

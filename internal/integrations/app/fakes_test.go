@@ -27,6 +27,7 @@ type store struct {
 	mu       sync.Mutex
 	secrets  map[domain.SecretName]storedSecret
 	yt       *domain.YouTrackConnection
+	ytNew    *domain.YouTrackConnection
 	bindings map[string]string // project -> short name
 	repos    map[string]domain.Repository
 	gh       *domain.GitHubApp
@@ -158,6 +159,29 @@ func (s *store) SaveYouTrack(_ context.Context, c domain.YouTrackConnection) err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.yt = &c
+	return nil
+}
+
+func (s *store) YouTrackCandidate(context.Context) (domain.YouTrackConnection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ytNew == nil {
+		return domain.YouTrackConnection{}, domain.ErrNotConfigured
+	}
+	return *s.ytNew, nil
+}
+
+func (s *store) SaveYouTrackCandidate(_ context.Context, c domain.YouTrackConnection) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytNew = &c
+	return nil
+}
+
+func (s *store) DeleteYouTrackCandidate(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ytNew = nil
 	return nil
 }
 

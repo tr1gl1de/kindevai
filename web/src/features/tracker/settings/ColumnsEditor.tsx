@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ColumnCategory } from "../../../api/types";
 import { Button, IconButton } from "../../../ui/Button";
+import { Disclosure } from "../../../ui/Disclosure";
 import { SelectField, TextField } from "../../../ui/Field";
 import { FieldGroup } from "../../../ui/FieldGroup";
 import { CATEGORIES, columnName, MAX_COLUMNS, MAX_NAME, moved, type ColumnDraft } from "./model";
@@ -20,7 +21,7 @@ const BIN = <Icon of={deleteIcon} />;
 const PLUS = <Icon of={addIcon} />;
 
 /**
- * The board's columns in order. Reordering is by buttons, so it works alike with a keyboard, a screen reader and on a
+ * The board's columns in order, a row each; a row opens to change the column (KIN-589). Reordering is by buttons, so it works alike with a keyboard, a screen reader and on a
  * phone: focus stays with the moved column and the new place is announced. Nothing changes before the form is saved.
  */
 export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixed }: {
@@ -38,13 +39,13 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
   const added = useRef(0);
   const [said, setSaid] = useState("");
   // Where focus goes after the list changed: a control (data-focus) of the column with this uid.
-  const [focus, setFocus] = useState<{ uid: string; to: ("up" | "down" | "name")[] }>();
+  const [focus, setFocus] = useState<{ uid: string; to: ("up" | "down" | "name" | "row")[] }>();
 
   useEffect(() => {
     if (!focus) return;
     const row = [...(list.current?.children ?? [])].find((li) => (li as HTMLElement).dataset.uid === focus.uid);
     for (const to of focus.to) {
-      const el = row?.querySelector<HTMLElement>(to === "name" ? "input" : `[data-move="${to}"]:not(:disabled)`);
+      const el = row?.querySelector<HTMLElement>(to === "name" ? "input" : to === "row" ? "summary" : `[data-move="${to}"]:not(:disabled)`);
       if (el) {
         el.focus();
         return;
@@ -69,7 +70,7 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
     onFixed(c.uid);
     setSaid(t("trackerSettings.deleted", { name: shown(c) }));
     const neighbour = next[Math.min(at, next.length - 1)];
-    if (neighbour) setFocus({ uid: neighbour.uid, to: ["name"] });
+    if (neighbour) setFocus({ uid: neighbour.uid, to: ["row"] });
   };
   const add = () => {
     const uid = `new-${++added.current}`;
@@ -86,42 +87,50 @@ export function ColumnsEditor({ columns, counts, errors, error, onChange, onFixe
           const e = errors[c.uid] ?? {};
           return (
             <li key={c.uid} data-uid={c.uid} className="tracker-column" aria-label={t("trackerSettings.columnLabel", { n: i + 1, name })}>
-              <TextField
-                label={t("trackerSettings.name")}
-                measure="full"
-                error={e.name}
-                maxLength={MAX_NAME}
-                autoComplete="off"
-                value={columnName(c, categoryName)}
-                onChange={(ev) => patch(c, { name: ev.target.value })}
-              />
-              <SelectField
-                label={t("trackerSettings.category")}
-                measure="full"
-                value={c.category}
-                // The name stays as shown: a default name does not change with the category.
-                onChange={(ev) => patch(c, { name: columnName(c, categoryName), category: ev.target.value as ColumnCategory })}
+              <Disclosure
+                variant="section"
+                title={name}
+                // A new column has nothing to show yet; one with an error opens at it.
+                defaultOpen={!c.id}
+                reveal={!!e.name || !!e.wip}
+                meta={[c.id ? t("trackerSettings.cards", { count }) : t("trackerSettings.newColumn"), c.wip && t("trackerSettings.wipShort", { limit: c.wip })].filter(Boolean).join(", ")}
               >
-                {CATEGORIES.map((x) => (
-                  <option key={x} value={x}>
-                    {categoryName(x)}
-                  </option>
-                ))}
-              </SelectField>
-              <TextField
-                label={t("trackerSettings.wip")}
-                measure="full"
-                error={e.wip}
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="—"
-                value={c.wip}
-                onChange={(ev) => patch(c, { wip: ev.target.value })}
-              />
+                <div className="tracker-column-fields">
+                  <TextField
+                    label={t("trackerSettings.name")}
+                    measure="full"
+                    error={e.name}
+                    maxLength={MAX_NAME}
+                    autoComplete="off"
+                    value={columnName(c, categoryName)}
+                    onChange={(ev) => patch(c, { name: ev.target.value })}
+                  />
+                  <SelectField
+                    label={t("trackerSettings.category")}
+                    measure="full"
+                    value={c.category}
+                    // The name stays as shown: a default name does not change with the category.
+                    onChange={(ev) => patch(c, { name: columnName(c, categoryName), category: ev.target.value as ColumnCategory })}
+                  >
+                    {CATEGORIES.map((x) => (
+                      <option key={x} value={x}>
+                        {categoryName(x)}
+                      </option>
+                    ))}
+                  </SelectField>
+                  <TextField
+                    label={t("trackerSettings.wip")}
+                    measure="full"
+                    error={e.wip}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="—"
+                    value={c.wip}
+                    onChange={(ev) => patch(c, { wip: ev.target.value })}
+                  />
+                </div>
+              </Disclosure>
               <div className="tracker-column-side">
-                <span className="muted tracker-column-count">
-                  {c.id ? t("trackerSettings.cards", { count }) : t("trackerSettings.newColumn")}
-                </span>
                 <IconButton data-move="up" label={t("trackerSettings.moveUp", { name })} icon={UP} disabled={i === 0} onClick={() => move(c, i, "up")} />
                 <IconButton
                   data-move="down"

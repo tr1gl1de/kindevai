@@ -61,6 +61,9 @@ export function PullRequestsSection({ prs }: { prs: PullRequest[] }) {
             {p.merge === "merged" && p.mergeSha && (
               <p className="muted">{t("tasks.mergedAs", { base: p.base ?? "", sha: p.mergeSha.slice(0, 10) })}</p>
             )}
+            {p.merge === "merged" && p.mergedHead && (
+              <p>{t("tasks.mergedUnchecked", { merged: p.mergedHead.slice(0, 10), checked: p.headSha.slice(0, 10) })}</p>
+            )}
             {p.mergeWaitsForOthers ? (
               <p>{t("tasks.mergeWaitsForOthers")}</p>
             ) : (

@@ -102,6 +102,40 @@ func TestYouTrackConnection(t *testing.T) {
 	}
 }
 
+// KIN-589: new settings wait beside the connection in use; neither touches the other.
+func TestYouTrackCandidateStandsApart(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if _, err := r.YouTrackCandidate(ctx); !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := r.SaveYouTrack(ctx, domain.NewYouTrackConnection("https://a.youtrack.cloud", t0)); err != nil {
+		t.Fatal(err)
+	}
+	c := domain.NewYouTrackConnection("https://b.youtrack.cloud", t0)
+	c.StartCheck("c1", t0)
+	if err := r.SaveYouTrackCandidate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	c.FinishCheck("c1", domain.CheckResult{Code: "unauthorized", Detail: "HTTP 401"}, t0.Add(time.Second))
+	if err := r.SaveYouTrackCandidate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.YouTrackCandidate(ctx); err != nil || got.BaseURL != c.BaseURL || got.Check.Status != domain.CheckFailed || got.Check.Code != "unauthorized" {
+		t.Fatalf("candidate %+v %v", got, err)
+	}
+	if err := r.DeleteYouTrackCandidate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.YouTrack(ctx); err != nil || got.BaseURL != "https://a.youtrack.cloud" || got.Check.Status != domain.CheckNone {
+		t.Fatalf("connection %+v %v", got, err)
+	}
+	if _, err := r.YouTrackCandidate(ctx); !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("after delete: %v", err)
+	}
+}
+
 func TestProjectBindingAndRepositories(t *testing.T) {
 	t.Parallel()
 	r := sqlite.New(testDB(t))

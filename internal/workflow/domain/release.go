@@ -11,6 +11,8 @@ type ReleaseEntry struct {
 	PullRequest int
 	Issue       string // the tracker's key, "" for a task without one
 	Title       string
+	// Checked and Merged are set when it was merged on GitHub at another commit than the one the platform checked (KIN-611).
+	Checked, Merged string
 }
 
 // maxReleaseEntries bounds the tasks listed in the description.
@@ -36,6 +38,10 @@ func ReleaseText(head, base string, entries []ReleaseEntry, commits int, partial
 				fmt.Fprintf(&b, " %s", codeSpan(e.Issue))
 			}
 			fmt.Fprintf(&b, " %s\n", codeSpan(e.Title))
+			if e.Merged != "" {
+				fmt.Fprintf(&b, "  - Merged on GitHub at %s. Kindevai checked %s; commits after it were not checked by Kindevai.\n",
+					codeSpan(e.Merged), codeSpan(e.Checked))
+			}
 		}
 		b.WriteString("\n")
 	}

@@ -868,6 +868,15 @@ ai-runner fingerprint                                    # compare with the runn
   approval, or resolve it by hand. A resolution leaving the step's scope is held by the scope check; it merges within the
   task's autonomy, otherwise the Owner approves it (members' tasks always, KIN-384), shown in plain words. The task's
   conversation and Telegram say what clashed, how it was resolved and what was tested; file names only as a folded list.
+- A pull request merged on GitHub by a person (KIN-611): the task notices it from the webhook, or without one within
+  about five minutes, also while it is BLOCKED or an agent works on the pull request (that round is stopped and pushes
+  nothing more). It counts when GitHub reports it as merged with a merge commit; closed is not merged. The history says who merged
+  it and that it was neither the platform nor an approval, and tells a merge at another commit than the checked one
+  apart; pending approvals about it are closed. The task completes when all its pull requests are merged, the others go
+  through the merge gate as before. A merge into another branch than the task's does not count: the task is BLOCKED.
+  Commits that Kindevai did not check are named in the notification, on the pull request's row and in the release pull
+  request. A merge that is reverted on GitHub later still counts as merged. After the update to this version, tasks whose
+  pull requests were merged by hand earlier finish within minutes, each with its own notification.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner
@@ -989,7 +998,10 @@ GitHub repositories (`owner/name`, integration branch `dev` by default; `main` a
 never be an integration branch). Credentials are encrypted one by one with the installation key (AES-256-GCM, the
 credential's name bound as associated data) and are write-only: the API only says whether a token is set and when it
 changed, and leaving the token field empty keeps the stored one. **Test connection** queues the check in the outbox;
-the page shows the result when the background delivery finishes. Every change is audited without the secret. Owner
+the page shows the result when the background delivery finishes. A new address or token does not replace a working
+one unseen: it is stored apart, tested the same way and taken into use only when YouTrack accepts it; a refused or
+unanswered one is deleted and the page says why. Writes still queued for the old address are delivered to the new one. Every change is audited without the secret. A project's YouTrack
+(the link, the trigger tag, the states, the import) is set on one tab, **Project → Tracker**. Owner
 API: `GET /api/integrations`, `PUT|DELETE /api/integrations/youtrack`, `POST /api/integrations/youtrack/check`,
 `GET /api/projects/{id}/integrations`, `PUT /api/projects/{id}/integrations/youtrack`,
 `POST /api/projects/{id}/repositories`, `PUT|DELETE /api/projects/{id}/repositories/{repoId}`.
@@ -1521,7 +1533,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
    and Knowledge Base articles, comment, apply commands (state changes), and update articles if you want KB
    write-back.
 2. **Settings → Integrations** → **YouTrack** → **Set up**: enter the base URL and the token, then **Test connection**.
-3. Per project: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
+3. Per project, on its **Tracker** tab: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
    to their YouTrack logins: only the account of whoever applied the tag can start a task. Optionally map task
    states to YouTrack states (`PUT /api/projects/{id}/integrations/youtrack/states`) and set up the webhook. Polling
    works without it.

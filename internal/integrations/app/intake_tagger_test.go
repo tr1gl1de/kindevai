@@ -270,7 +270,7 @@ func TestSpoofingIsRejectedThroughTheYouTrackClient(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	e := newIntakeEnv(t)
-	if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, srv.URL, ytToken); err != nil {
+	if err := e.replaceConnection(t.Context(), srv.URL, ytToken); err != nil {
 		t.Fatal(err)
 	}
 	e.intake.Source = &youtrack.Client{HTTP: srv.Client()}

@@ -74,6 +74,11 @@ const (
 	// code, why).
 	NoticeConflictResolved = "conflict_resolved"
 	NoticeConflictStopped  = "conflict_stopped"
+	// KIN-611: somebody merged the task's pull request on GitHub; at another commit than the platform checked; into
+	// another branch than the task's. Details: pullRequest, repository, base, by; into (merged_elsewhere).
+	NoticeMergedOnGitHub  = "merged_on_github"
+	NoticeMergedUnchecked = "merged_unchecked"
+	NoticeMergedElsewhere = "merged_elsewhere"
 )
 
 // Discussion bounds.

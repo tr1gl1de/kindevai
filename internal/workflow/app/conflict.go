@@ -170,7 +170,9 @@ func (s *Service) HandleConflictCheck(ctx context.Context, d messaging.Delivery)
 		return nil
 	case err != nil:
 		return s.refusedRead(ctx, p.ExecutionID, a, err)
-	case c.Merged || c.Closed || c.BaseChanged || !c.Conflict && !c.Unknown:
+	case c.Merged:
+		return s.lookForMerge(ctx, a, "conflict-check", d.Key)
+	case c.Closed || c.BaseChanged || !c.Conflict && !c.Unknown:
 		return nil
 	case c.Unknown:
 		return messaging.NotReady(errStillComputing)
@@ -333,7 +335,7 @@ func stopWhy(st *domain.Step) string {
 // ConflictOptions is what the person is told they can do about a conflict the agent stopped on.
 const ConflictOptions = "The pull request is unchanged. Options: (1) Retry merge: the agent resolves it anyway, " +
 	"beyond its limits, and the merge then waits for the Owner's approval; (2) resolve it yourself: merge %s into %s " +
-	"on GitHub or locally and merge the pull request, then cancel this task"
+	"on GitHub or locally and merge the pull request there: the task notices the merge and goes on"
 
 // conflictStopped records that a round stopped (or could not start): the merge is refused with why, the task is
 // BLOCKED for a person (reason ci) with both options, and the conversation and the task's audience are told.

@@ -385,17 +385,19 @@ describe("a failed background read (KIN-574)", () => {
   });
 
   it.each([
-    ["/api/projects/p1/integrations", "acme/web"],
-    ["/api/projects/p1/youtrack", "Trigger tag"],
-  ])("the repositories tab: a refused %s leaves nothing of it", async (path, old) => {
+    ["repositories", "/api/projects/p1/integrations", "acme/web"],
+    ["tracker", "/api/projects/p1/youtrack", "Change the trigger tag"],
+    ["tracker", "/api/projects/p1/integrations", "Change the YouTrack project"],
+  ])("the %s tab: a refused %s leaves nothing of it", async (tab, path, old) => {
     restore = stubViewport(1024);
     const api = serve();
-    const { client } = await renderApp("/projects/p1/repositories", "en", null, QUERIES);
-    expect((await screen.findAllByText(old, { exact: false }, { timeout: 15_000 })).length).toBeGreaterThan(0);
+    const { client } = await renderApp(`/projects/p1/${tab}`, "en", null, QUERIES);
+    const shown = () => screen.queryAllByText(old, { exact: false }).length + screen.queryAllByRole("button", { name: old }).length;
+    await waitFor(() => expect(shown()).toBeGreaterThan(0), { timeout: 15_000 });
     await waitFor(() => expect(client.isFetching()).toBe(0));
     api.fail(path, 403);
     await refetch(client);
-    await waitFor(() => expect(screen.queryByText(old, { exact: false })).not.toBeInTheDocument());
+    await waitFor(() => expect(shown()).toBe(0));
     expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
   });
 

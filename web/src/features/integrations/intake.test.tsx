@@ -227,7 +227,7 @@ describe("project YouTrack panel", () => {
         return json(e, 202);
       }),
     );
-    const { container } = await renderApp("/projects/p1/repositories");
+    const { container } = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     expect(await screen.findByText("Issues of YouTrack project KIN tagged “kindevai” become tasks.")).toBeInTheDocument();
     expect(screen.getByText(/Creating an issue is not the same as the right to start AI/)).toBeInTheDocument();
@@ -254,17 +254,17 @@ describe("project YouTrack panel", () => {
   it("shows states for an unconnected installation, an unbound project and an outage (RU)", async () => {
     const state = { v: view({ connected: false, binding: null }) };
     projectRoutes(member, state);
-    const first = await renderApp("/projects/p1/repositories", "ru");
+    const first = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText(/YouTrack не подключён/)).toBeInTheDocument();
     first.unmount();
 
     state.v = view({ binding: null });
-    const second = await renderApp("/projects/p1/repositories", "ru");
+    const second = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText("Проект ещё не привязан к проекту YouTrack.")).toBeInTheDocument();
     second.unmount();
 
     state.v = view({ status: "degraded", lastPolledAt: null });
-    const { container } = await renderApp("/projects/p1/repositories", "ru");
+    const { container } = await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText(/Проблемы: последние запросы к YouTrack/)).toBeInTheDocument();
     expect(screen.getByText("Ещё не проверялось.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запустить по ID задачи" })).toBeInTheDocument();
@@ -274,7 +274,7 @@ describe("project YouTrack panel", () => {
   it("says in plain words that the tag or the project is not in YouTrack (KIN-348)", async () => {
     const state = { v: view({ waiting: "tag_missing" }) };
     projectRoutes(member, state);
-    const { container, unmount } = await renderApp("/projects/p1/repositories");
+    const { container, unmount } = await renderApp("/projects/p1/tracker");
     expect(await screen.findByText(/The tag “kindevai” does not exist in YouTrack yet, or the user whose token/)).toBeInTheDocument();
     expect(screen.getByText(/Open any issue of KIN in YouTrack, add a tag/)).toBeInTheDocument();
     expect(screen.getByText(/Waiting for the tag/)).toBeInTheDocument();
@@ -282,7 +282,7 @@ describe("project YouTrack panel", () => {
     unmount();
 
     state.v = view({ waiting: "project_missing" });
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     expect(await screen.findByText(/YouTrack has no project KIN/)).toBeInTheDocument();
     expect(screen.queryByText(/The tag “kindevai” does not exist/)).not.toBeInTheDocument();
   });
@@ -300,7 +300,7 @@ describe("project YouTrack panel", () => {
         return json({ shortName: "KIN", triggerTag: b.triggerTag, autoPlan: false });
       }),
     );
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Change the trigger tag" }));
     const input = await screen.findByLabelText("Trigger tag");
@@ -327,7 +327,7 @@ describe("project YouTrack panel", () => {
         return json(state.v.binding);
       }),
     );
-    const first = await renderApp("/projects/p1/repositories");
+    const first = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     const box = await screen.findByRole("checkbox", { name: "Plan new tasks from YouTrack with AI automatically" });
     expect(box).not.toBeChecked();
@@ -339,7 +339,7 @@ describe("project YouTrack panel", () => {
     first.unmount();
 
     projectRoutes(member, state);
-    await renderApp("/projects/p1/repositories", "ru");
+    await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByText("Новые задачи из YouTrack планируются ИИ автоматически.")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
@@ -356,7 +356,7 @@ describe("project YouTrack panel", () => {
         return json(b);
       }),
     );
-    const first = await renderApp("/projects/p1/repositories");
+    const first = await renderApp("/projects/p1/tracker");
     const user = userEvent.setup();
     expect(await screen.findByText("Completed → Done")).toBeInTheDocument(); // what is set is read without the form
     await user.click(screen.getByRole("button", { name: "Change YouTrack states" }));
@@ -384,7 +384,7 @@ describe("project YouTrack panel", () => {
     first.unmount();
 
     projectRoutes(member, state);
-    await renderApp("/projects/p1/repositories", "ru");
+    await renderApp("/projects/p1/tracker", "ru");
     expect(await screen.findByRole("heading", { name: "Статусы YouTrack" })).toBeInTheDocument();
     expect(screen.getByText("Выполняется → In Progress")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Изменить статусы YouTrack" })).not.toBeInTheDocument();
@@ -392,7 +392,7 @@ describe("project YouTrack panel", () => {
 
   it("tells members when no task state is written to YouTrack", async () => {
     projectRoutes(member, { v: view({ binding: { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} } }) });
-    await renderApp("/projects/p1/repositories");
+    await renderApp("/projects/p1/tracker");
     expect(await screen.findByText("Task states are not written to YouTrack: comments only.")).toBeInTheDocument();
   });
 });

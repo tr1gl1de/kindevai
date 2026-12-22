@@ -17,6 +17,7 @@ import { useInMiniApp } from "../telegram/TelegramContext";
 import { useCancelGitHubManifest, useCheckGitHub, useReachableRepositories, useStartGitHubManifest } from "./api";
 import { fieldError } from "./fieldError";
 import { leaveTo, rememberStart } from "./leave";
+import { RunnerRightSteps, withoutRunners } from "./RunnerRight";
 import { incomplete } from "./status";
 import { Disclosure } from "../../ui/Disclosure";
 
@@ -55,7 +56,8 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
   const { errors, show, clear, register } = useFieldErrors(["organization"] as const);
   const [account, setAccount] = useState<"personal" | "organization">("personal");
   const [organization, setOrganization] = useState("");
-  const [administration, setAdministration] = useState(true);
+  // Only GitHub runners need it, so it is asked for on request (KIN-589); an App that has it is replaced by one that has it.
+  const [administration, setAdministration] = useState(() => !!app?.installations?.some((i) => i.runners));
   const [webhook, setWebhook] = useState(manifest.webhook);
   const [confirm, setConfirm] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -238,10 +240,15 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
             {i.missing.length > 0 && (
               <p>{t("githubConnect.pendingText", { permissions: i.missing.map((p) => t(`githubConnect.perm_${p}`)).join(", ") })}</p>
             )}
-            {!i.runners && <p className="muted">{t("githubConnect.noRunners")}</p>}
+            {!i.runners && !i.suspended && <p className="muted">{t("githubConnect.noRunners")}</p>}
           </li>
         ))}
       </ul>
+      {withoutRunners(app).length > 0 && (
+        <Disclosure title={t("githubConnect.runnersHow")}>
+          <RunnerRightSteps app={app} />
+        </Disclosure>
+      )}
       <h4>{t("githubConnect.repositories")}</h4>
       {repos.isError && <FormAlert message={errorMessage(t, repos.error)} />}
       {repos.data?.length === 0 && <p aria-live="polite">{t("githubConnect.repositoriesReading")}</p>}

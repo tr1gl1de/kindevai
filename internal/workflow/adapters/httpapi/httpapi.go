@@ -508,7 +508,9 @@ type PullRequestView struct {
 	CIWaivedReason string `json:"ciWaivedReason,omitempty"`
 	Merge          string `json:"merge,omitempty"`
 	MergeSHA       string `json:"mergeSha,omitempty"`
-	MergeError     string `json:"mergeError,omitempty"`
+	// MergedHead is the commit somebody merged on GitHub when it is not HeadSHA, the checked one (KIN-611).
+	MergedHead string `json:"mergedHead,omitempty"`
+	MergeError string `json:"mergeError,omitempty"`
 	// MergeCause says why a refused merge was refused (KIN-528); for a conflict the agent stopped on, MergeConflicts are
 	// the first of the MergeConflictsTotal conflicting files (the runner's paths: untrusted).
 	MergeCause     string   `json:"mergeCause,omitempty"`
@@ -545,7 +547,7 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution, agent map[
 	for _, a := range inMergeOrder(arts, e) {
 		v := PullRequestView{Repository: a.Repository, Branch: a.Branch, HeadSHA: a.HeadSHA, State: string(a.State),
 			Number: a.PRNumber, Base: a.PRBase, Error: a.Error, CI: string(a.CI), CIDetail: a.CIDetail,
-			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergeError: a.MergeError,
+			CIMaxRounds: domain.MaxCIFixRounds, Merge: string(a.Merge), MergeSHA: a.MergeSHA, MergedHead: a.MergedHead, MergeError: a.MergeError,
 			CINoChecksBlockMinutes: int(domain.NoCIBlockAfter / time.Minute), CIWaived: a.CIWaivedOnHead(),
 			CINoChecksMergeMinutes: int(domain.NoCIMergeAfter / time.Minute),
 			UpdatedAt:              a.UpdatedAt, Current: e != nil && e.ID == a.ExecutionID,

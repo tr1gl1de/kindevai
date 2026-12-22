@@ -45,6 +45,7 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 		Tx:             db.Transactor{DB: inst.DB},
 		Audit:          audit.Service,
 		Outbox:         msg.Outbox,
+		Health:         msg.Outbox.Health(),
 		Probe:          &youtrack.Probe{},
 		YouTrackLister: &youtrack.Client{},
 		Now:            time.Now,
@@ -52,7 +53,8 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 		Logger:         logger,
 	}
 	msg.Outbox.Handle(integrationsapp.TopicYouTrackCheck, svc.HandleYouTrackCheck)
-	msg.Outbox.Handle(integrationsapp.TopicYouTrackProjects, svc.HandleYouTrackProjects) // KIN-321
+	msg.Outbox.Handle(integrationsapp.TopicYouTrackCandidateCheck, svc.HandleYouTrackCandidateCheck) // KIN-589
+	msg.Outbox.Handle(integrationsapp.TopicYouTrackProjects, svc.HandleYouTrackProjects)             // KIN-321
 	gh := &integrationsapp.GitHubService{
 		Vault:    svc.Vault,
 		Store:    repo,

@@ -686,6 +686,16 @@ export interface YouTrackConnection {
   token: SecretMeta;
   updatedAt: string;
   check: ConnectionCheck;
+  /** New settings that YouTrack has not accepted (yet): "pending" or "failed". The ones above stay in use until then (KIN-589). */
+  candidate?: { baseUrl: string; check: ConnectionCheck } | null;
+  /** The projects linked to a YouTrack project: a change of the connection touches them. */
+  projects?: YouTrackLinkedProject[];
+}
+
+export interface YouTrackLinkedProject {
+  id: string;
+  name: string;
+  shortName: string;
 }
 
 /** The installation's GitHub App (KIN-28); key and webhook secret are write-only. */
@@ -1642,6 +1652,8 @@ export interface PullRequest {
   ciWaivedReason?: "no_ci_checks";
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
+  /** The commit somebody merged on GitHub when it is not headSha, the one Kindevai checked (KIN-611). */
+  mergedHead?: string;
   mergeError?: string;
   /** Why a refused merge was refused (KIN-528); absent for one stored before causes were. */
   mergeCause?: MergeCause;
@@ -1659,7 +1671,7 @@ export type MergeCause =
   | "conflict" | "head_moved" | "base_changed" | "base_modified" | "behind" | "check_required" | "review_required"
   | "changes_requested"
   | "blocked" | "protected_branch" | "not_green" | "draft" | "closed" | "merge_commits_disabled" | "merge_queue"
-  | "permission" | "unknown";
+  | "merged_elsewhere" | "permission" | "unknown";
 
 /** One recorded runner event of an attempt; data is process output (plain text, never markup). */
 export interface AttemptEvent {
@@ -1846,7 +1858,10 @@ export type DiscussionNotice =
   | "plan_not_applied"
   | "options_rejected"
   | "conflict_resolved"
-  | "conflict_stopped";
+  | "conflict_stopped"
+  | "merged_on_github"
+  | "merged_unchecked"
+  | "merged_elsewhere";
 export type DiscussionLimitCode = "message_too_long" | "answer_in_flight" | "plan_message_limit" | "hourly_message_limit";
 
 export interface DiscussionMessage {
@@ -1862,7 +1877,7 @@ export interface DiscussionMessage {
   notice?: DiscussionNotice;
   /** revision_created: the revision the answer created. */
   revision?: number;
-  /** conflict_resolved / conflict_stopped (KIN-389): what the UI words in the reader's language. */
+  /** conflict_resolved / conflict_stopped (KIN-389), merged_* (KIN-611): what the UI words in the reader's language. */
   details?: Record<string, string>;
   replyTo?: string;
   agent?: string;

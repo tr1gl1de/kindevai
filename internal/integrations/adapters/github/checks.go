@@ -60,16 +60,25 @@ func (c *Client) PullRequest(ctx context.Context, tok domain.Secret, owner, name
 		Merged         bool   `json:"merged"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
 		MergeableState string `json:"mergeable_state"`
-		Head           ghRef  `json:"head"`
-		Base           ghRef  `json:"base"`
+		URL            string `json:"html_url"`
+		MergedBy       *struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"merged_by"`
+		Head ghRef `json:"head"`
+		Base ghRef `json:"base"`
 	}
 	if _, err := c.call(ctx, http.MethodGet, repoPath(owner, name)+"/pulls/"+strconv.Itoa(number), tok.Reveal(), nil, &p,
 		http.StatusOK); err != nil {
 		return domain.PullRequestState{}, err
 	}
-	return domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
-		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref,
-		MergeableState: p.MergeableState}, nil
+	st := domain.PullRequestState{Number: p.Number, State: p.State, Merged: p.Merged, MergeCommitSHA: p.MergeCommitSHA,
+		HeadRef: p.Head.Ref, HeadSHA: p.Head.SHA, Base: p.Base.Ref, URL: p.URL,
+		MergeableState: p.MergeableState}
+	if p.MergedBy != nil {
+		st.MergedBy, st.MergedByBot = domain.BoundMergeMessage(p.MergedBy.Login), p.MergedBy.Type == "Bot"
+	}
+	return st, nil
 }
 
 // HasWorkflows reports whether branch holds anything in .github/workflows.

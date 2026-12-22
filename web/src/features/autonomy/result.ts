@@ -1,12 +1,14 @@
 import type { TFunction } from "i18next";
 import type { AutonomySetting, AutonomySwitches } from "../../api/types";
 
-/** Keys under `autonomy.` of the sentences that say what a setting amounts to, the main one first. */
+/**
+ * Keys under `autonomy.` of the sentences that say what a setting amounts to, the main one first. The agent always starts
+ * on its own (the backend asks only for "ask me"), so what differs is who merges (KIN-514, KIN-570).
+ */
 export function resultKeys(s: AutonomySwitches) {
-  const main = s.start ? (s.merge ? (s.releasePr ? "result_main" : "result_dev") : "result_start") : s.merge ? "result_merge" : "result_ask";
+  const main = !s.merge ? "result_review" : s.releasePr ? "result_main" : "result_dev";
   return [
     main,
-    ...(s.start && s.merge ? [] : ["resultLowRisk" as const]),
     ...(s.releasePr && main !== "result_main" ? ["resultReleasePr" as const] : []),
     ...(s.requireCi ? ["resultRequireCi" as const] : []),
     ...(s.bypassPermissions ? ["resultBypass" as const] : []),

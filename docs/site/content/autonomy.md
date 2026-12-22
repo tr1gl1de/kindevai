@@ -41,7 +41,9 @@ At neither level does a plan wait for your approval before work starts; to be as
 
 A project set up before these two levels may show **Full (no release PR)** or **Earlier combination**: it works as stored until you pick one of the two and save.
 
-Low-risk plans (L0 and L1) start and merge without asking under both levels, as [the risk levels](first-task.md#plan) say.
+Work starts without asking under both levels. **With review**, every merge into `dev` waits for you. **Full** still waits
+for you before merging a change that touches a category switched on in the project's **Risk policy**, or a plan the agent
+itself rated as risky (L2 or L3, see [the risk levels](first-task.md#plan)).
 
 !!! info "The agent still has to be started"
     This setting begins to work when a plan is ready. Work itself starts as before: with **Run with agent** on a card, by a
@@ -52,10 +54,10 @@ Low-risk plans (L0 and L1) start and merge without asking under both levels, as 
 - **CI has to be green.** Failing checks are never merged.
 - **A second agent has to approve** the change. When the attempts to fix it run out, the task stops and asks.
 - **`main` and `master` are yours.** The platform can open a pull request there, but it cannot merge or push.
-- The agent stays inside the files of the plan, the [sandbox](security.md#sandbox) and the [address check](network.md#ipv4).
+- Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the agent. The [sandbox](security.md#sandbox) and the [address check](network.md#ipv4) are optional and set up separately.
 
 ??? info "A repository without any CI"
-    Such a repository is normally not merged without you. The switch **Require CI** appears under both levels. On, a repository without any CI check is never merged: the task waits for you. Off, it is merged only if, for 10 minutes, GitHub shows no check on the pull request, the target branch has no checks or workflows either, and GitHub calls the pull request ready to merge.
+    The switch **Require CI** appears under both levels. On, a repository without any CI check is never merged: the task waits for you. Off (the default), a merge that is already allowed goes ahead if, for 3 minutes after the push, GitHub shows no check or commit status, the target branch has no checks or workflows either, and GitHub calls the pull request ready to merge.
 
 ## One repository is different
 
@@ -69,7 +71,7 @@ The **Autonomy** tab has a block **Project members** with two decisions. Only th
 | Decision | What it means |
 |---|---|
 | **Let members start agents** | A member creates tasks, starts the agent on them, writes to it, cancels and retries their own tasks. This spends your Claude or Codex subscription and runs code on your machines. At most 20 starts of a member in a project within a day |
-| **Stop asking about members' tasks** | Their tasks follow the setting above, like yours: low-risk ones reach `dev` without a question |
+| **Stop asking about members' tasks** | Their tasks follow the setting above, like yours: with **Full**, their changes can reach `dev` without a question, except what the risk policy holds; with review, every merge still waits |
 
 Until the second is on, **every task of a member waits for you twice**: before work begins and before the merge, even when the
 risk is low and the project works alone. The task and the request say who started it. Members cannot approve their own tasks.

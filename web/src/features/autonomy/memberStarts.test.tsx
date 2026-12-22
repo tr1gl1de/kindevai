@@ -84,6 +84,27 @@ describe("members start agents (KIN-384)", () => {
     expect(puts.at(-1)).toEqual({ project: off, repositories: { "acme/web": { ...off, merge: true } }, memberTasks: true, acknowledged: [] });
   });
 
+  it("says that following the setting never merges a member's work with review (KIN-570)", async () => {
+    const user = userEvent.setup();
+    setup({ enabled: true, decided: true });
+    await renderApp("/projects/p1/autonomy");
+    await user.click(await screen.findByRole("button", { name: "Stop asking about members' tasks" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/With review, every merge still waits for you/);
+    expect(dialog).not.toHaveTextContent(/low-risk tasks always/);
+  });
+
+  it("does not promise an approval of each start and merge where members' tasks already follow the setting (KIN-570)", async () => {
+    const user = userEvent.setup();
+    setup({ enabled: false, decided: true });
+    server.use(http.get("/api/projects/p1/autonomy", () => json({ ...autonomy, memberTasks: { by: "owner", at: "2026-12-15T10:00:00Z" } })));
+    await renderApp("/projects/p1/autonomy");
+    await user.click(await screen.findByRole("button", { name: "Let members start agents" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).not.toHaveTextContent(/You still approve/);
+    expect(dialog).toHaveTextContent(/follow the project's setting/);
+  });
+
   it("tells the Owner once about older projects, and closing it decides nothing", async () => {
     const user = userEvent.setup();
     setup({ enabled: false, decided: false });

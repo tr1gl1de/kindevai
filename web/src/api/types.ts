@@ -998,6 +998,8 @@ export interface RiskRule {
   category: RiskCategory;
   risk: RiskLevel;
   patterns: string[];
+  /** Stored paths that do not work as written, each with the validation code a changed list is refused with (KIN-593). */
+  suspect?: { pattern: string; code: string }[];
 }
 
 /** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. A PUT sends version and rules. */

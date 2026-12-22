@@ -901,6 +901,74 @@ describe("project risk policy", () => {
     expect(field).toHaveValue("web/**\nmine/**");
   });
 
+  // Paths stored before the server checked them (KIN-593): the first two categories have only such paths, one of them
+  // matching in part; the third has a good one too; the fourth is switched off.
+  const marked: RiskPolicy = { ...mixed, rules: [
+    { category: "paths", risk: "L2", patterns: ["{a,b}/**", "a, b"], suspect: [{ pattern: "{a,b}/**", code: "pattern_braces" }, { pattern: "a, b", code: "pattern_comma" }] },
+    { category: "migrations", risk: "L2", patterns: ["docs/**.md"], suspect: [{ pattern: "docs/**.md", code: "pattern_stars" }] },
+    { category: "security", risk: "L3", patterns: ["!x/**", "**/auth/**"], suspect: [{ pattern: "!x/**", code: "pattern_negated" }] },
+    { category: "db_schema", risk: "L0", patterns: ["C:/db"], suspect: [{ pattern: "C:/db", code: "pattern_drive" }] },
+  ] };
+  const doubt = "Check the paths: this may not wait for you";
+
+  it("does not promise that a category waits when none of its paths works as written (KIN-593)", async () => {
+    stored(marked);
+    const { container } = await renderApp("/projects/p1/risk-policy");
+    const list = await screen.findByRole("list", { name: "Before a merge into dev" });
+    const items = within(list).getAllByRole("listitem");
+    [doubt, doubt, "Waits for you", "Does not wait"].forEach((state, i) => expect(within(items[i]!).getByText(state)).toBeInTheDocument());
+    expect(items[0]).toHaveTextContent(/\{a,b\}\/\*\* This path does not work as written\. Braces .*put \? or \* in its place\./);
+    expect(items[1]).toHaveTextContent("docs/**.md This path does not work as written. ** works only as a whole folder name");
+    expect(items[2]).toHaveTextContent("!x/** This path does not work as written.");
+    expect(items[2]).not.toHaveTextContent("**/auth/** This path");
+    expect(list).not.toHaveTextContent(/never match/);
+    await expectAccessible(container);
+  });
+
+  it("clears the mark with its line, and blocks neither the switch nor the save (KIN-593)", async () => {
+    const puts = stored(marked);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    const card = box(dialog, "Paths").closest<HTMLElement>(".card")!;
+    expect(box(dialog, "Paths")).toBeChecked();
+    expect(box(dialog, "Paths")).toHaveAccessibleDescription(doubt);
+    expect(box(dialog, "Sign-in and security")).toHaveAccessibleDescription("Ask me before merging if it is touched");
+    expect(within(card).getAllByText(/This path does not work as written/)).toHaveLength(2);
+
+    const field = await paths(user, dialog, "Paths");
+    await user.clear(field);
+    await user.type(field, "a, b{Enter}good/**");
+    expect(within(card).getAllByText(/This path does not work as written/)).toHaveLength(1);
+    expect(box(dialog, "Paths")).toHaveAccessibleDescription("Ask me before merging if it is touched");
+    await user.clear(field);
+    await user.type(field, "good/**");
+    expect(within(card).queryByText(/This path does not work as written/)).not.toBeInTheDocument();
+
+    await user.click(box(dialog, "Database schema"));
+    expect(box(dialog, "Database schema")).toBeChecked();
+    expect(box(dialog, "Database schema")).toHaveAccessibleDescription(doubt);
+    await expectAccessible(dialog);
+    await saveIt(user, dialog);
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([[
+      { category: "paths", risk: "L2", patterns: ["good/**"] }, { category: "migrations", risk: "L2", patterns: ["docs/**.md"] },
+      { category: "security", risk: "L3", patterns: ["!x/**", "**/auth/**"] }, { category: "db_schema", risk: "L2", patterns: ["C:/db"] },
+    ]]);
+  });
+
+  it("sends nothing for an untouched policy with marked paths, and marks them in Russian (KIN-593)", async () => {
+    const puts = stored(marked);
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/risk-policy", "ru");
+    expect(await screen.findAllByText("Проверьте пути: может не ждать вас")).toHaveLength(2);
+    expect(screen.getAllByText(/Этот путь не работает так, как написан\./)).toHaveLength(5);
+    await user.click(screen.getByRole("button", { name: "Изменить правила" }));
+    const dialog = screen.getByRole("dialog", { name: "Политика риска" });
+    await user.click(within(dialog).getByRole("button", { name: "Сохранить политику риска" }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(puts).toEqual([]);
+  });
+
   it.each([["follows the default rules", policy, 1], ["has its own rules", mixed, 0]])("says before saving what it means for a project that %s (KIN-593)", async (_, p, times) => {
     stored(p);
     const dialog = await openForm(userEvent.setup());
@@ -937,7 +1005,7 @@ describe("project risk policy", () => {
 
   it.each([
     ["rules[3].patterns[1]", "pattern_format", /^“\/etc” cannot be used\. Write a path inside the repository/],
-    ["rules[3].patterns[1]", "pattern_braces", /^“\/etc” cannot be used\. Braces \{ \} do not work here/],
+    ["rules[3].patterns[1]", "pattern_braces", /^“\/etc” cannot be used\. Braces \{ \} do not work here: .* If a name has a brace in it, put \? or \* in its place\.$/],
     ["rules[3].patterns", "too_many_patterns", /^Use at most 32 paths per category\.$/],
   ])("shows the server's refusal of %s in words at the paths it is about (KIN-593)", async (field, code, text) => {
     stored(mixed);

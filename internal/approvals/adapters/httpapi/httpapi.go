@@ -167,6 +167,14 @@ type RuleView struct {
 	Category string   `json:"category"`
 	Risk     string   `json:"risk"`
 	Patterns []string `json:"patterns"`
+	// Suspect names the patterns that do not work as written (KIN-593); a PUT ignores it.
+	Suspect []SuspectView `json:"suspect,omitempty"`
+}
+
+// SuspectView is a stored pattern that does not work as written; Code is the one a changed list is refused with.
+type SuspectView struct {
+	Pattern string `json:"pattern"`
+	Code    string `json:"code"`
 }
 
 // PolicyView is GET/PUT /api/projects/{id}/risk-policy. Defaults are the recommended rules (domain.DefaultPolicy), which
@@ -445,7 +453,11 @@ func policyView(v app.PolicyView) PolicyView {
 func ruleViews(p domain.Policy) []RuleView {
 	out := make([]RuleView, 0, len(p.Rules))
 	for _, r := range p.Rules {
-		out = append(out, RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)})
+		v := RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)}
+		for _, x := range r.Suspect() {
+			v.Suspect = append(v.Suspect, SuspectView{Pattern: x.Pattern, Code: x.Code})
+		}
+		out = append(out, v)
 	}
 	return out
 }

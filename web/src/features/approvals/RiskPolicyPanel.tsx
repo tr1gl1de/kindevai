@@ -15,7 +15,7 @@ import { errorMessage, validationMessage } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
-import { matches, missingPaths, nextRisk, pathLines, waits, wrongPath } from "./risk";
+import { matches, mayNotWait, missingPaths, nextRisk, pathLines, suspects, waits, wrongPath } from "./risk";
 import "./approvals.css";
 import { Intro } from "../../ui/Intro";
 
@@ -61,13 +61,40 @@ function Rules({ policy }: { policy: RiskPolicy }) {
             <p>
               <strong>{t(`approvals.category_${r.category}`)}</strong>
             </p>
-            <Badge tone={matches(r) && waits(r.risk) ? "info" : "neutral"}>{t(matches(r) && waits(r.risk) ? "riskPolicy.waits" : "riskPolicy.passes")}</Badge>
+            <div className="stack">
+              <div>
+                <StateBadge rule={r} />
+              </div>
+              <SuspectPaths paths={suspects(r)} />
+            </div>
             {!matches(r) && <p className="muted small">{t("riskPolicy.noPaths")}</p>}
           </li>
         ))}
       </ul>
       <p className="muted">{t("riskPolicy.withReview")}</p>
     </>
+  );
+}
+
+function StateBadge({ rule }: { rule: RiskRule }) {
+  const { t } = useTranslation();
+  if (!matches(rule) || !waits(rule.risk)) return <Badge>{t("riskPolicy.passes")}</Badge>;
+  return mayNotWait(rule) ? <Badge tone="warning">{t("riskPolicy.mayNotWait")}</Badge> : <Badge tone="info">{t("riskPolicy.waits")}</Badge>;
+}
+
+/** The paths stored before the server checked them that do not work as written, each with its reason. */
+function SuspectPaths({ paths }: { paths: NonNullable<RiskRule["suspect"]> }) {
+  const { t } = useTranslation();
+  if (paths.length === 0) return null;
+  return (
+    <div className="warning small">
+      {paths.map((s) => (
+        <p key={s.pattern}>
+          <code>{s.pattern}</code>
+          <br /> {t("riskPolicy.suspect")} {validationMessage(t, s.code)}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -103,7 +130,7 @@ function PolicyForm({ projectId, policy, reload, onDone }: {
   const list = useRef<HTMLFieldSetElement>(null);
   const wrong = useFieldErrors(order);
   const rules = drafts.map(asRule);
-  const dirty = JSON.stringify(rules) !== JSON.stringify(base.rules);
+  const dirty = JSON.stringify(rules) !== JSON.stringify(draftsOf(base).map(asRule));
   const change = (i: number, d: Partial<Draft>) => setDrafts((ds) => ds.map((x, j) => (j === i ? { ...x, ...d } : x)));
 
   /** Says at a category's paths what is wrong with them, every time: the fold may have been closed since the last one. */
@@ -239,7 +266,7 @@ function CategoryFields({ draft, stored, recommended, max, error, open, onOpen, 
         ref={box}
         checked={matches(rule) && waits(draft.risk)}
         disabled={!matches(rule)}
-        note={matches(rule) ? t("riskPolicy.switchNote") : undefined}
+        note={matches(rule) ? t(waits(draft.risk) && mayNotWait(rule, stored.suspect) ? "riskPolicy.mayNotWait" : "riskPolicy.switchNote") : undefined}
         aria-describedby={matches(rule) ? undefined : `${id}-none`}
         onCheckedChange={(on) => onChange({ risk: nextRisk(stored.risk, draft.category, on) })}
       >
@@ -251,6 +278,7 @@ function CategoryFields({ draft, stored, recommended, max, error, open, onOpen, 
             {t("riskPolicy.noPaths")}
           </p>
         )}
+        <SuspectPaths paths={suspects(rule, stored.suspect)} />
       </div>
       {missing.length > 0 && (
         <div className="row">

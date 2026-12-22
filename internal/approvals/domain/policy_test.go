@@ -136,6 +136,33 @@ func TestRevisePolicyRefusesPathsThatNeverMatch(t *testing.T) {
 	}
 }
 
+// KIN-593: a path stored before the check came stays in force as it is, and is named with what is wrong with it.
+func TestRuleNamesItsSuspectPatterns(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		patterns []string
+		want     []SuspectPattern
+	}{
+		{[]string{"a/**", "internal/auth"}, nil},
+		{[]string{"{a,b}/**", "!docs/**"}, []SuspectPattern{{"!docs/**", "pattern_negated"}, {"{a,b}/**", "pattern_braces"}}},
+		{[]string{"a/**, b/**", "c/**"}, []SuspectPattern{{"a/**, b/**", "pattern_comma"}}},
+		{[]string{"docs/**.md"}, []SuspectPattern{{"docs/**.md", "pattern_stars"}}},
+	} {
+		p, err := NewPolicy([]Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: tt.patterns}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Rule(CategoryPaths).Suspect(); !slices.Equal(got, tt.want) {
+			t.Errorf("%q: suspect = %v, want %v", tt.patterns, got, tt.want)
+		}
+	}
+	for _, r := range DefaultPolicy().Rules {
+		if got := r.Suspect(); got != nil {
+			t.Errorf("a recommended path is suspect: %v", got)
+		}
+	}
+}
+
 func TestPolicyVersion(t *testing.T) {
 	t.Parallel()
 	d := DefaultPolicy()

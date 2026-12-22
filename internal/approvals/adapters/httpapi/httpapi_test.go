@@ -358,6 +358,43 @@ func TestRiskPolicyAPI(t *testing.T) {
 	}
 }
 
+// KIN-593: a stored path that does not work as written is named by GET and PUT, and blocks neither the switch nor the save.
+func TestRiskPolicyNamesSuspectPaths(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	stored, err := domain.NewPolicy([]domain.Rule{{Category: domain.CategoryPaths, Risk: domain.RiskL0, Patterns: []string{"{a,b}/**", "ok/**"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approvalsdb.New(s.d).SavePolicy(t.Context(), "p1", stored, "", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{map[string]any{"pattern": "{a,b}/**", "code": "pattern_braces"}}
+	check := func(w *httptest.ResponseRecorder, body map[string]any, risk string) {
+		t.Helper()
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d %v", w.Code, body)
+		}
+		rules := body["rules"].([]any)
+		first := rules[0].(map[string]any)
+		if !reflect.DeepEqual(first["suspect"], want) || first["risk"] != risk || len(first["patterns"].([]any)) != 2 {
+			t.Fatalf("rule = %v", first)
+		}
+		if _, has := rules[1].(map[string]any)["suspect"]; has {
+			t.Fatalf("a rule without such paths = %v", rules[1])
+		}
+	}
+	w, body := s.do(t, "owner", http.MethodGet, "/api/projects/p1/risk-policy", nil)
+	check(w, body, "L0")
+	if body["version"] != stored.Version(true) {
+		t.Fatal("the marks changed the version")
+	}
+	// The rules go back as they came, marks included, with the category switched on.
+	body["rules"].([]any)[0].(map[string]any)["risk"] = "L2"
+	w, body = s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", map[string]any{"version": body["version"], "rules": body["rules"]})
+	check(w, body, "L2")
+}
+
 // A runner reports changes beyond the approved scope: the step stops and waits for the Owner (SQLite end to end).
 func TestFilesOutsideTheScopeNoLongerStopTheStep(t *testing.T) {
 	t.Parallel()

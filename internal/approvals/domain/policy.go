@@ -144,8 +144,8 @@ func patternProblem(p string) string {
 	return ""
 }
 
-// deadPatternProblem is the code of what makes a path match nothing, or not what it says, although patternProblem lets it
-// pass (KIN-593): habits of other glob dialects, which would leave a category that only looks protective.
+// deadPatternProblem is the code of what keeps a path from working as written, although patternProblem lets it pass
+// (KIN-593): habits of other glob dialects, which would leave a category that only looks protective.
 func deadPatternProblem(p string) string {
 	switch {
 	case strings.ContainsAny(p, "{}"):
@@ -208,7 +208,25 @@ func NewPolicy(rules []Rule) (Policy, error) {
 	return out, nil
 }
 
-// Revise is the policy that replaces p when the Owner saves rules: NewPolicy, and no path that can never match in a
+// SuspectPattern is a stored path that does not work as written, and the code of the reason.
+type SuspectPattern struct {
+	Pattern string
+	Code    string
+}
+
+// Suspect lists the rule's paths that Revise would refuse in a changed list (KIN-593). They were stored before that check
+// and stay in force as they are, so the panel has to say which ones may not hold what they seem to.
+func (r Rule) Suspect() []SuspectPattern {
+	var out []SuspectPattern
+	for _, p := range r.Patterns {
+		if code := deadPatternProblem(p); code != "" {
+			out = append(out, SuspectPattern{Pattern: p, Code: code})
+		}
+	}
+	return out
+}
+
+// Revise is the policy that replaces p when the Owner saves rules: NewPolicy, and no path that does not work as written in a
 // category whose list changed. An untouched list passes as it is, so an old path does not block another category.
 func (p Policy) Revise(rules []Rule) (Policy, error) {
 	next, err := NewPolicy(rules)

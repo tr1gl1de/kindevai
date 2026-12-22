@@ -1320,8 +1320,8 @@ verification. On the **Risk policy** tab the Owner sets one switch per category 
 security), off is L0, and a level left untouched is saved as stored. **Add the recommended paths** adds the
 server's default paths a category lacks; its own ones (up to 32) stay, folded under **Which files belong here**. `internal/auth`
 and `internal/auth/**` cover the whole folder, `Makefile` that file, `**/*.sql` such files in any folder, `*.sql` only those at the
-root. In a list that is changed, paths that could never match are refused with the reason: a comma, `{a,b}`, a leading `!`, `C:`,
-`**` inside a longer name. A category without paths matches nothing, so it never holds a merge, and the panel says so. A decision
+root. In a list that is changed, paths that do not work as written are refused with the reason: a comma, `{a,b}`, a leading `!`, `C:`,
+`**` inside a longer name; ones stored earlier stay in force and are marked. A category without paths matches nothing, so it never holds a merge, and the panel says so. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step,
 and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their

@@ -28,3 +28,10 @@ export function wrongPath(field: string | undefined, sent: RiskRule[]): { catego
   const rule = m ? sent[Number(m[1])] : undefined;
   return rule && { category: rule.category, path: m?.[2] === undefined ? undefined : rule.patterns[Number(m[2])] };
 }
+
+/** The rule's paths the server marked, by their text: a mark goes with its line (KIN-593). */
+export const suspects = (rule: RiskRule, marked: RiskRule["suspect"] = rule.suspect) => (marked ?? []).filter((s) => rule.patterns.includes(s.pattern));
+
+/** Whether no path of the rule surely works, so that a category that is switched on may not wait. */
+export const mayNotWait = (rule: RiskRule, marked?: RiskRule["suspect"]) =>
+  matches(rule) && suspects(rule, marked).length === new Set(rule.patterns).size;

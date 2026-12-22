@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Disclosure } from "./Disclosure";
 
 /**
  * A section's help text (KIN-165, brand tone of voice): one short sentence, with any further detail folded behind
@@ -10,10 +11,9 @@ export function Intro({ text, more, tone = "muted" }: { text: string; more?: str
     <>
       <p className={tone === "muted" ? "muted" : undefined}>{text}</p>
       {more && (
-        <details className="learn-more">
-          <summary>{t("ui.learnMore")}</summary>
+        <Disclosure className="learn-more" title={t("ui.learnMore")}>
           <p className="muted">{more}</p>
-        </details>
+        </Disclosure>
       )}
     </>
   );

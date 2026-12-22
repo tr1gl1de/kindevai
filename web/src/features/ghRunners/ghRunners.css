@@ -289,17 +289,6 @@
   border-top: 1px solid var(--border);
   padding-top: var(--space-8);
 }
-.gh-advanced summary {
-  min-height: var(--tap);
-  display: flex;
-  align-items: center;
-  font-weight: var(--weight-label);
-  cursor: pointer;
-}
-.gh-advanced summary:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
 .gh-advanced-body {
   display: grid;
   gap: var(--space-16);
@@ -456,17 +445,10 @@
   align-items: start;
 }
 /* KIN-276: the thresholds, closed until someone needs them. */
-.gh-tuning > summary {
-  cursor: pointer;
-}
-.gh-tuning > summary h2 {
-  display: inline;
-  margin-right: var(--space-12);
+/* The thresholds' row is titled like the cards beside it. */
+.gh-tuning > summary > .disclosure-title {
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
-}
-.gh-tuning > summary > span {
-  display: inline-block;
 }
 .gh-group {
   padding: var(--space-16) 0;

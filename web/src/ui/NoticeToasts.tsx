@@ -39,11 +39,24 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
       setHovered(e.pointerType !== "touch" && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom);
     };
     update();
+    // KIN-581: the pinned one stays while screens change under it: a page that loaded, a tab bar that came back as the
+    // focus left a field (after the event, hence the frame).
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(update);
+    };
+    const page = new ResizeObserver(later);
+    page.observe(document.body);
+    document.addEventListener("focusout", later);
     document.addEventListener("pointermove", onMove);
     document.addEventListener("focusin", update);
     document.addEventListener("scroll", update, { passive: true, capture: true });
     window.addEventListener("resize", update); // a phone's keyboard opening
     return () => {
+      cancelAnimationFrame(frame);
+      page.disconnect();
+      document.removeEventListener("focusout", later);
       document.removeEventListener("pointermove", onMove);
       window.removeEventListener("resize", update);
       document.removeEventListener("focusin", update);

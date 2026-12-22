@@ -22,6 +22,7 @@ import { addressReach, ciApplies, defaultInstallOptions, installCommand, install
 import { runnersKey } from "./queries";
 import { ProjectsForm } from "./ProjectsForm";
 import { needsCli } from "../machines/readiness";
+import { Disclosure } from "../../ui/Disclosure";
 import "./runners.css";
 
 // KIN-290: the next step after the machine is online; loaded then.
@@ -210,8 +211,7 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
   const ci = ciApplies(install, value);
   const system = value.system || ci;
   return (
-    <details className="learn-more add-runner-options">
-      <summary>{t("addRunner.options")}</summary>
+    <Disclosure className="add-runner-options" title={t("addRunner.options")}>
       <Segmented
         label={t("addRunner.platform")}
         describedBy={value.platform === "linux" ? undefined : `${id}-platform`}
@@ -248,7 +248,7 @@ function Options({ install, value, onChange }: { install: RunnerInstall; value: 
           )}
         </>
       )}
-    </details>
+    </Disclosure>
   );
 }
 

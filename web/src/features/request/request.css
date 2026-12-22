@@ -24,19 +24,23 @@
   margin: 0;
   color: var(--muted);
 }
-/* KIN-581: under a message that waits for the network, on its side of the list. */
+/* KIN-581: under a message that waits for the network, on its side of the list: why, and what can be done about it. */
 .unsent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4) var(--space-8);
   max-width: min(85%, var(--width-text));
 }
 .unsent p {
-  flex-wrap: nowrap;
+  display: flex;
+  gap: var(--space-8);
   margin: 0;
 }
-.unsent .icon {
+.unsent svg {
   flex: none;
-}
-.unsent .row {
-  justify-content: flex-end;
+  height: 1lh; /* in the middle of the first line */
 }
 .request-what {
   position: relative;

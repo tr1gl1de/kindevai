@@ -89,15 +89,15 @@ function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string
   const [handOn] = useState(() => (el: HTMLElement | null) => () => {
     if (el?.contains(document.activeElement)) box.current?.focus();
   });
-  if (m.state === "sending") return <p className="row unsent small muted"><Spinner size="sm" /> {t("chat.sending")}</p>;
+  if (m.state === "sending") return <div className="unsent small muted"><Spinner size="sm" /> {t("chat.sending")}</div>;
   return (
     <div className="unsent small">
-      <p className="row muted">
+      <p className="muted">
         <Icon of={m.state === "held" ? warningIcon : noNetworkIcon} size={16} />
         {m.state === "held" ? why : t("request.unsentWaiting")}
       </p>
       {looksSecret(m.text) && <p className="muted">{t("request.draftSecret")}</p>}
-      <div className="row unsent-actions">
+      <div className="actions">
         {m.state === "held" && <Button ref={handOn} size="sm" onClick={onSend}>{t("request.unsentSend")}</Button>}
         <Button ref={handOn} size="sm" variant="ghost" onClick={onCancel}>{t("request.unsentCancel")}</Button>
       </div>

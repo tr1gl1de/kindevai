@@ -166,7 +166,3 @@
 .approval-technical {
   margin-block: 0;
 }
-.approval-talk > summary {
-  font-weight: var(--weight-label);
-  cursor: pointer;
-}

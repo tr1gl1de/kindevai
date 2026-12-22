@@ -7,6 +7,7 @@ import { Intro } from "../../ui/Intro";
 import { Drops, Usage } from "./OutputStorageSummary";
 import { StorageMeter } from "./StorageMeter";
 import { numberFormat } from "../../ui/intl";
+import { Disclosure } from "../../ui/Disclosure";
 
 // Runner output stored in the Control Plane's database against its limit (KIN-52, KIN-59, KB KIN-A-18).
 
@@ -21,8 +22,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
       <Intro text={t("storageOutput.intro")} more={t("storageOutput.introMore")} />
       <Usage o={o} />
       <Drops o={o} />
-      <details className="fold">
-        <summary>{t("storageOutput.more")}</summary>
+      <Disclosure title={t("storageOutput.more")}>
         <dl className="details">
           <div className="details-row">
             <dt>{t("storageOutput.limit")}</dt>
@@ -81,7 +81,7 @@ export function OutputStorageSection({ o, machines }: { o: RunnerOutputStorage; 
             {t("storageOutput.droppedTotal", { count: o.droppedEvents })}
           </p>
         )}
-      </details>
+      </Disclosure>
     </section>
   );
 }

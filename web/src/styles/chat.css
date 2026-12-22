@@ -22,6 +22,8 @@
   --jump-clear: calc(var(--control-h) + var(--space-16) + var(--space-8));
 }
 .message-list {
+  /* The names for a screen reader are positioned: they scroll with the list and add nothing to the page's height. */
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   /* Takes the column's width: a long line of code scrolls in its block, never widens the list (WCAG 1.4.10). */

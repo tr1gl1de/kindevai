@@ -10,6 +10,7 @@ import { Markdown } from "../../ui/Markdown";
 import { TaskStateBadge } from "../tasks/badges";
 import { PlanView } from "../tasks/PlanView";
 import { StateBadge } from "./badges";
+import { Disclosure } from "../../ui/Disclosure";
 
 // What a decision rests on (KIN-370): read when the decision itself raises a question.
 
@@ -106,8 +107,7 @@ export function Technical({ d }: { d: ApprovalDetail }) {
   const a = d.approval;
   return (
     <Card title={t("approvals.details")}>
-      <details className="learn-more approval-technical">
-        <summary>{t("approvals.technical")}</summary>
+      <Disclosure variant="technical" className="approval-technical" title={t("approvals.technical")}>
         <dl className="details">
           <dt>{t("approvals.request")}</dt>
           <dd>{t(`approvals.scope_${a.scope}`)} · {t(`approvals.reason_${a.reason}`)}</dd>
@@ -134,7 +134,7 @@ export function Technical({ d }: { d: ApprovalDetail }) {
             </>
           )}
         </dl>
-      </details>
+      </Disclosure>
     </Card>
   );
 }

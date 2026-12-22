@@ -5,13 +5,13 @@ import { ExternalLink } from "../../ui/ExternalLink";
 import { Spinner } from "../../ui/Spinner";
 import { docsUrl } from "../runners/install";
 import type { StepId } from "./steps";
+import { Disclosure } from "../../ui/Disclosure";
 
 /** "Not working?" under everything that waits: the usual causes, then the page of the docs that has the rest. */
 export function Trouble({ causes, docs }: { causes: ReactNode[]; docs: string }) {
   const { t, i18n } = useTranslation();
   return (
-    <details className="learn-more setup-trouble">
-      <summary>{t("setupGuide.trouble")}</summary>
+    <Disclosure className="setup-trouble" title={t("setupGuide.trouble")}>
       <ul>
         {causes.map((cause, i) => (
           <li key={i}>{cause}</li>
@@ -22,7 +22,7 @@ export function Trouble({ causes, docs }: { causes: ReactNode[]; docs: string })
           {t("setupGuide.troubleDocs")}
         </ExternalLink>
       </p>
-    </details>
+    </Disclosure>
   );
 }
 

@@ -92,7 +92,8 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
     if (following.current) end(log.current);
   }, [messages]);
 
-  // A streamed answer, a code block or a fold that opens grows the list without a new message.
+  // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
+  // that comes takes room from its box.
   useEffect(() => {
     const el = content.current;
     if (!el) return;
@@ -100,6 +101,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
       if (following.current) end(log.current);
     });
     observer.observe(el);
+    if (log.current) observer.observe(log.current);
     return () => observer.disconnect();
   }, []);
 

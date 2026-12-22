@@ -1,6 +1,6 @@
 import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -40,6 +40,20 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 **Checking the rounding**
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
+
+const noNetwork = (route: Route) => route.abort("internetdisconnected");
+
+/** KIN-581: nothing gets through any more, and then the person sends a message in the chat on screen. */
+async function sendOffline(page: Page) {
+  await page.route("**/api/**", noNetwork);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator(".notice").waitFor();
+  const composer = page.locator(".composer").filter({ visible: true }).first();
+  await composer.locator("textarea").fill("Сначала проверьте округление сумм в иенах, потом меняйте расчёт выплаты.");
+  await composer.locator(".composer-send").click();
+  await page.locator(".unsent").waitFor();
+  await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
+}
 
 /** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
 const plannerAsks: Screen["answer"] = {
@@ -499,7 +513,7 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      await page.getByRole("dialog").locator("details.fold > summary").click();
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
       const box = page.getByRole("dialog").getByRole("checkbox", { name: /No permission prompts|Без запросов разрешений/ });
       await box.click();
       // The end of what the mode means, so the warning above it is in view too.
@@ -512,7 +526,7 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      await page.getByRole("dialog").locator("details.fold > summary").click();
+      await page.getByRole("dialog").locator(".disclosure > summary").click();
       const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
       await take.click();
       await take.scrollIntoViewIfNeeded();
@@ -550,7 +564,7 @@ export const screens: Screen[] = [
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
-      await page.getByRole("dialog").locator("details.fold > summary").last().click();
+      await page.getByRole("dialog").locator(".disclosure > summary").last().click();
       await page.getByRole("dialog").getByRole("textbox").last().scrollIntoViewIfNeeded();
     },
   },
@@ -634,6 +648,24 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-581: no network: the notice, a message that waits in the talk and in the task chat, and one that did not go by
+  // itself because the talk went on meanwhile.
+  { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },
+  { name: "task-chat-offline", path: (ids) => `/tasks/${ids.chatTask}/chat`, tabBar: true, open: sendOffline },
+  {
+    name: "talk-unsent", path: (ids) => `/tasks/${ids.chatTask}/talk`,
+    open: async (page) => {
+      await sendOffline(page);
+      await page.unroute("**/api/**", noNetwork);
+      await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+        const res = await route.fetch();
+        const th = (await res.json()) as { messages: { id: string }[] };
+        await route.fulfill({ response: res, json: { ...th, messages: [...th.messages, { ...th.messages.at(-1), id: "later" }] } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".unsent .button").nth(1).waitFor();
+    },
+  },
   // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
   // the planner's question open it is counted on "This task".
   { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },

@@ -99,12 +99,6 @@
   font-weight: var(--weight-strong);
   border-bottom-color: var(--border-strong);
 }
-.md-fold summary {
-  cursor: pointer;
-  min-height: var(--control-h);
-  display: flex;
-  align-items: center;
-}
 .md-inline {
   overflow-wrap: anywhere;
 }

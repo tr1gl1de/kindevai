@@ -253,7 +253,9 @@ describe("one-click GitHub App (KIN-280)", () => {
     await renderApp("/integrations");
     const section = await github();
     expect(within(section).getByText("Connected")).toBeInTheDocument();
-    expect(within(section).getByText("Where the App is installed: acme").closest("details")).not.toHaveAttribute("open");
+    const fold = within(section).getByText("Where the App is installed").closest("summary")!;
+    expect(fold).toHaveTextContent("acme");
+    expect(fold.closest("details")).not.toHaveAttribute("open");
     expect(within(section).queryByRole("region", { name: "Where the App is installed" })).not.toBeInTheDocument();
   });
 

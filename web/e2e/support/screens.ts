@@ -271,6 +271,9 @@ export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
   { name: "overview", path: () => "/" },
+  // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
+  { name: "overview-chat-menu", path: () => "/", open: async (page) => page.locator(".page-head .menu-wrap button").click() },
+  { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },
   // KIN-271: "More" in the tab bar, and the settings hub
   {
     name: "menu-more",

@@ -227,6 +227,12 @@ signed launch data) is not a step-up, and removing a passkey from a Mini App ses
 `Host` the browser used, or an origin listed in `--public-url`), otherwise sign-in and step-up are refused as
 cross-origin. Set `--trusted-proxies` so rate limits see the real client address.
 
+### On the phone's home screen
+
+The Dashboard can be added to the home screen of an iPhone (Safari: Share, then **Add to Home Screen**) or an Android
+phone (Chrome: menu, then **Install app** or **Add to Home screen**); it opens in its own window. This needs HTTPS. There is no
+offline mode: the app needs the Control Plane. Each browser tab is named after what is on screen.
+
 ### Projects and access
 
 The Owner creates projects and grants memberships (`project_admin` or `member`); in the MVP only the Owner

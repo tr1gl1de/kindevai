@@ -61,7 +61,7 @@ function RevisionView({ d, onBase }: { d: RevisionDiff; onBase: (m: number) => v
   const others = Array.from({ length: latest }, (_, i) => i + 1).filter((m) => m !== r.number);
   return (
     <>
-      <PageHeader back={{ to: `/tasks/${encodeURIComponent(d.task.id)}`, label: d.task.title }} title={t("planRevision.title", { n: r.number })} />
+      <PageHeader back={{ to: `/tasks/${encodeURIComponent(d.task.id)}`, label: d.task.title, className: "object-name" }} title={t("planRevision.title", { n: r.number })} />
 
       <nav aria-label={t("planRevision.navLabel")} className="revision-nav">
         {r.number > 1 && (

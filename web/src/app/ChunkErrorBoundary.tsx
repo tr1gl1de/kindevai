@@ -6,7 +6,9 @@ function Failed({ reload }: { reload: () => void }) {
   const { t } = useTranslation();
   return (
     <div className="error-state">
-      <p role="alert">{t("app.loadFailed")}</p>
+      <p role="alert" className="error-state-title">
+        {t("app.loadFailed")}
+      </p>
       <Button onClick={reload}>
         {t("app.reload")}
       </Button>

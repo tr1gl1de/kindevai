@@ -162,6 +162,13 @@ func TestNewGitHubAppIsTestedWhileTheOldOneFails(t *testing.T) {
 		t.Fatalf("losses the Owner did not see: %d %s", w.Code, w.Body)
 	}
 
+	// Agreed, but tested again first; the page sees that it is on its way.
+	if w := e.do(t, "owner", "POST", path+"/candidate/use", GitHubCandidateRequest{AppID: 43, Losing: g.Candidate.Losing}); w.Code != http.StatusAccepted {
+		t.Fatalf("use: %d %s", w.Code, w.Body)
+	} else if v := decode[GitHub](t, w); v.AppID != 42 || v.Candidate.State != "testing" || !v.Candidate.Switching || v.Candidate.Changed {
+		t.Fatalf("use: %+v", v.Candidate)
+	}
+
 	gh.install("43", 70)
 	if w := e.do(t, "owner", "POST", path+"/candidate/check", GitHubCandidateRequest{AppID: 43}); w.Code != http.StatusAccepted {
 		t.Fatalf("check: %d %s", w.Code, w.Body)

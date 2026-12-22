@@ -156,6 +156,9 @@ type GitHubService struct {
 	// Health is what the outbox knows about GitHub; an App that takes over starts without the failures of the replaced
 	// one. nil: nothing is tracked.
 	Health AdapterHealth
+	// InstallationsChanged runs in the transaction in which another App takes over: every repository known by name gets the
+	// new App's installation on it, 0 while that is unknown (ghrunners keeps its own list, KIN-613).
+	InstallationsChanged func(ctx context.Context, on func(fullName string) int64) error
 	// RunnerRepositories are the repositories that GitHub Actions runners of the platform serve (ghrunners): they lose
 	// their runners with an App that does not reach them (KIN-613). nil: there are none.
 	RunnerRepositories func(ctx context.Context) ([]domain.AppUse, error)
@@ -331,7 +334,9 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 				}
 			}
 			if sameApp = a.AppID == appID; !sameApp {
-				a.Slug, a.Installations = "", nil
+				old := a
+				a.AppID, a.Slug, a.Installations = appID, "", nil
+				a.Replace(old)
 			}
 			a.AppID, a.UpdatedAt = appID, now
 		}
@@ -349,7 +354,12 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 			return fmt.Errorf("saving github app: %w", err)
 		}
 		if !key.IsZero() {
-			if err := s.resyncRepositories(ctx, keepInstallations(sameApp)); err != nil {
+			if sameApp {
+				err = s.resyncRepositories(ctx, func(r domain.Repository) int64 { return r.GitHub.InstallationID })
+			} else {
+				err = s.moveRepositories(ctx, unknownInstallation)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -441,15 +451,19 @@ func (s *GitHubService) startCheck(ctx context.Context, a *domain.GitHubApp) err
 	return enqueueCheck(ctx, s.Outbox, AdapterGitHub, TopicGitHubCheck, githubCheckKey, id)
 }
 
-// keepInstallations keeps what is known of the installations while the App stays the same; another App has others, which
-// the reads that follow find (domain.ErrInstallationUnknown until then).
-func keepInstallations(sameApp bool) func(domain.Repository) int64 {
-	return func(r domain.Repository) int64 {
-		if sameApp {
-			return r.GitHub.InstallationID
+// unknownInstallation: the reads that follow find the installations of another App (domain.ErrInstallationUnknown until
+// then); the replaced App's are never used with the new key.
+func unknownInstallation(string) int64 { return 0 }
+
+// moveRepositories gives every repository the installation of the App that takes over, in the caller's transaction, and
+// reads it again.
+func (s *GitHubService) moveRepositories(ctx context.Context, on func(fullName string) int64) error {
+	if s.InstallationsChanged != nil {
+		if err := s.InstallationsChanged(ctx, on); err != nil {
+			return fmt.Errorf("moving repositories to the new app: %w", err)
 		}
-		return 0
 	}
+	return s.resyncRepositories(ctx, func(r domain.Repository) int64 { return on(r.FullName()) })
 }
 
 // resyncRepositories reads every registered repository from GitHub again, in the caller's transaction; installation is
@@ -1049,8 +1063,7 @@ func (s *GitHubService) mergeOf(ctx context.Context, pr domain.PullRequestState,
 	if err != nil {
 		return domain.PullRequestMerge{}, fmt.Errorf("loading github app: %w", err)
 	}
-	bot, _ := domain.AppBotIdentity(a.Slug)
-	m.ByPlatform = bot == "" || strings.EqualFold(bot, pr.MergedBy) // an unknown slug: the App is the bot we know of
+	m.ByPlatform = a.IsBot(pr.MergedBy)
 	return m, nil
 }
 

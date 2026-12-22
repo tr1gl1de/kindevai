@@ -131,8 +131,8 @@ func (s *Service) HandleDeleteRunner(ctx context.Context, d messaging.Delivery) 
 	} else if err != nil {
 		return err
 	}
-	if repo.Gone {
-		return nil
+	if repo.Gone { // the App does not reach it any more, or it was deleted: the registration may stay on GitHub
+		return s.githubFailed(ctx, domain.Runner{ID: p.RunnerID, Name: p.Name, Repo: repo}, "runner_delete", protocol.TokenCodeRepoUnavailable)
 	}
 	// The id came from the agent (the runner's .runner file, which a workflow could rewrite): delete only a runner
 	// GitHub lists under this runner's own name, never another runner of the repository.

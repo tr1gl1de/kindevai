@@ -151,6 +151,26 @@ type GitHubApp struct {
 	Slug           string     // github.com/apps/<slug>; "" until the App was created or tested (KIN-280)
 	// Installations as of the last successful test; nil when they have not been read, empty when there are none.
 	Installations []InstallationState
+	// ReplacedSlug is the slug of the App this one replaced: a merge it made is the platform's (KIN-613).
+	ReplacedSlug string
+}
+
+// Replace records the App that a takes the place of.
+func (a *GitHubApp) Replace(old GitHubApp) {
+	a.ReplacedSlug = old.ReplacedSlug
+	if a.AppID != old.AppID && old.Slug != "" {
+		a.ReplacedSlug = old.Slug
+	}
+}
+
+// IsBot reports whether login is the bot of the App or of the one it replaced; an App whose slug is unknown may be any.
+func (a GitHubApp) IsBot(login string) bool {
+	bot, _ := AppBotIdentity(a.Slug)
+	if bot == "" || strings.EqualFold(bot, login) {
+		return true
+	}
+	old, _ := AppBotIdentity(a.ReplacedSlug)
+	return old != "" && strings.EqualFold(old, login)
 }
 
 // NewGitHubApp is an App connection that has not been tested yet.

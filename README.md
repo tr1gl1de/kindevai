@@ -1062,7 +1062,9 @@ checked once a minute. A connected App is replaced only after a confirmation. Gi
 **Changing a working App:** a new App ID or key does not replace a working one unseen (KIN-613). It is stored apart, tested
 through the outbox and taken into use only when GitHub accepts it; a refused or unanswered one is deleted and the page says
 why. If repositories in use would lose access (not installed, suspended, a permission missing), the new App waits up to 24
-hours: the page names them, and it takes over by itself once nothing is lost, or when the Owner uses it anyway. An App
+hours: the page names them, and it takes over by itself once nothing is lost, or when the
+Owner uses it anyway. The platform tests it again every hour, and once more before it is used anyway: if more would be lost
+than the Owner agreed to, it goes on waiting. An App
 created in one click waits the same way. A webhook secret alone applies at once, because GitHub offers no test for it.
 
 **By hand:** on the **Integrations** page the Owner enters the App ID, the App's private key (`.pem`) and the webhook secret (16+ characters); both credentials

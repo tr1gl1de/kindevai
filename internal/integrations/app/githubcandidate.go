@@ -47,13 +47,7 @@ type LosingRepository struct {
 	Project  string // "" for one that only GitHub Actions runners serve
 	Reason   domain.AccessLoss
 	Missing  []string // permissions, with domain.LossPermission
-}
-
-// AcceptedLoss is a loss the Owner was shown and agreed to.
-type AcceptedLoss struct {
-	FullName string
-	Reason   domain.AccessLoss
-	Missing  []string
+	New      bool     // found after the Owner agreed to the others
 }
 
 type appUse struct {
@@ -138,9 +132,14 @@ func (s *GitHubService) candidateView(ctx context.Context, current domain.GitHub
 	}
 	v.WebhookSecret = hook.Set
 	if v.AcceptedAt != nil { // also while it is tested again
-		v.Losing, err = s.losing(ctx, current, v.GitHubCandidate)
+		if v.Losing, err = s.losing(ctx, current, v.GitHubCandidate); err != nil {
+			return nil, err
+		}
+		for i, l := range v.Losing {
+			v.Losing[i].New = v.Outdated() && !v.Consent.Covers(l.FullName, l.Reason, l.Missing)
+		}
 	}
-	return v, err
+	return v, nil
 }
 
 func (s *GitHubService) deleteCandidateSecrets(ctx context.Context) error {
@@ -225,9 +224,9 @@ func (s *GitHubService) stageManifestApp(ctx context.Context, m domain.GitHubMan
 	if err := s.putCandidate(ctx, c, conv.PrivateKey, conv.WebhookSecret, m.UserID); err != nil {
 		return false, err
 	}
-	if err := s.record(ctx, auditapp.System(), KindGitHubChangeRequested, "", githubSubject, map[string]string{
+	if err := s.record(ctx, auditapp.User(m.UserID, m.UserLogin), KindGitHubChangeRequested, "", githubSubject, map[string]string{
 		"appId": strconv.FormatInt(conv.AppID, 10), "replacesAppId": strconv.FormatInt(current.AppID, 10), "via": "manifest",
-		"flow": m.ID, "startedBy": m.UserID}); err != nil {
+		"flow": m.ID}); err != nil {
 		return false, err
 	}
 	return true, s.finishManifest(ctx, m, "")
@@ -349,12 +348,21 @@ func (s *GitHubService) finishCandidate(ctx context.Context, checkID string, fou
 		if err != nil {
 			return err
 		}
-		if len(losing) > 0 {
+		more := c.Consent == nil // a loss the Owner did not agree to
+		for _, l := range losing {
+			more = more || !c.Consent.Covers(l.FullName, l.Reason, l.Missing)
+		}
+		if len(losing) > 0 && (more || c.Outdated()) {
+			if !more {
+				c.Consent = nil // nothing new is left to tell
+			} else if c.Consent != nil {
+				c.Consent.Outdated = true
+			}
 			c.Wait(now)
 			err = s.Store.SaveGitHubCandidate(ctx, *c)
 			auditapp.AddList(details, "losing", lostNames(losing))
 		} else {
-			used, err = true, s.useCandidate(ctx, auditapp.System(), current, *c, nil)
+			used, err = true, s.useCandidate(ctx, current, *c, losing)
 		}
 		if err != nil {
 			return err
@@ -380,7 +388,8 @@ func lostNames(losing []LosingRepository) []string {
 }
 
 // useCandidate makes the accepted App the one in use, in the caller's transaction; call appReplaced after the commit.
-func (s *GitHubService) useCandidate(ctx context.Context, actor auditapp.Actor, current domain.GitHubApp, c domain.GitHubCandidate, losing []LosingRepository) error {
+// losing are the losses the Owner agreed to.
+func (s *GitHubService) useCandidate(ctx context.Context, current domain.GitHubApp, c domain.GitHubCandidate, losing []LosingRepository) error {
 	meta, err := s.Vault.Meta(ctx, domain.SecretGitHubCandidateKey)
 	if err != nil {
 		return err
@@ -408,6 +417,7 @@ func (s *GitHubService) useCandidate(ctx context.Context, actor auditapp.Actor, 
 	}
 	a, sameApp := c.App, c.App.AppID == current.AppID
 	a.UpdatedAt = s.Now()
+	a.Replace(current)
 	if sameApp {
 		a.LastDeliveryAt, a.LastEvent = current.LastDeliveryAt, current.LastEvent
 	}
@@ -417,11 +427,12 @@ func (s *GitHubService) useCandidate(ctx context.Context, actor auditapp.Actor, 
 	if err := s.dropCandidate(ctx); err != nil {
 		return err
 	}
-	installation := keepInstallations(sameApp)
-	if !sameApp { // the test found them: work goes on before the repositories are read again
-		installation = func(r domain.Repository) int64 { return c.InstallationOn(r.FullName()) }
+	if sameApp {
+		err = s.resyncRepositories(ctx, func(r domain.Repository) int64 { return r.GitHub.InstallationID })
+	} else { // the test found them: work goes on before the repositories are read again
+		err = s.moveRepositories(ctx, c.InstallationOn)
 	}
-	if err := s.resyncRepositories(ctx, installation); err != nil {
+	if err != nil {
 		return err
 	}
 	if s.InstallationsRead != nil {
@@ -431,8 +442,11 @@ func (s *GitHubService) useCandidate(ctx context.Context, actor auditapp.Actor, 
 	}
 	details := map[string]string{"appId": strconv.FormatInt(a.AppID, 10), "replacedAppId": strconv.FormatInt(current.AppID, 10),
 		"privateKeyChanged": "true", "webhookSecretChanged": strconv.FormatBool(hookChanged), "requestedBy": meta.UpdatedBy}
-	auditapp.AddList(details, "losing", lostNames(losing))
-	return s.record(ctx, actor, KindGitHubConfigured, "", githubSubject, details)
+	if len(losing) > 0 && c.Consent != nil {
+		details["acceptedBy"] = c.Consent.By
+		auditapp.AddList(details, "losing", lostNames(losing))
+	}
+	return s.record(ctx, auditapp.System(), KindGitHubConfigured, "", githubSubject, details)
 }
 
 // appReplaced forgets what belongs to the App or key that was in use: the circuit its failures opened and the lists of
@@ -446,22 +460,34 @@ func (s *GitHubService) appReplaced() {
 	}
 }
 
-// waitingCandidate loads the App that waits for the Owner; domain.ErrCandidateChanged when none does.
+// waitingCandidate loads the App that waits for the Owner, also while it is tested again; domain.ErrCandidateChanged when
+// none does.
 func (s *GitHubService) waitingCandidate(ctx context.Context, appID int64) (domain.GitHubCandidate, error) {
 	c, err := s.candidate(ctx)
 	if err != nil {
 		return domain.GitHubCandidate{}, err
 	}
-	if c == nil || c.App.AppID != appID || c.At(s.Now()).State() != domain.CandidateWaiting {
+	if c == nil || c.App.AppID != appID || c.At(s.Now()).AcceptedAt == nil {
 		return domain.GitHubCandidate{}, domain.ErrCandidateChanged
 	}
-	return *c, nil
+	return c.At(s.Now()), nil
 }
 
-// UseGitHubCandidate puts the waiting App appID in use although repositories lose access (Owner only): the ones in
-// accepted, as the Owner saw them. Any other loss is domain.ErrCandidateChanged.
-func (s *GitHubService) UseGitHubCandidate(ctx context.Context, actor auth.Principal, appID int64, accepted []AcceptedLoss) (GitHubView, error) {
-	v, err := s.changeCandidate(ctx, actor, func(ctx context.Context, current domain.GitHubApp) error {
+// retest starts another test of the waiting App, in the caller's transaction; one that runs is superseded.
+func (s *GitHubService) retest(ctx context.Context, c domain.GitHubCandidate) (checkID string, err error) {
+	id := s.NewID()
+	c.App.Check.Start(id, s.Now())
+	if err := s.Store.SaveGitHubCandidate(ctx, c); err != nil {
+		return "", err
+	}
+	return id, enqueueCheck(ctx, s.Outbox, AdapterGitHubCandidate, TopicGitHubCandidateCheck, githubCheckKey, id)
+}
+
+// UseGitHubCandidate agrees to use the waiting App appID although repositories lose access (Owner only): the ones in
+// accepted, as the Owner saw them. A page that shows less than is known is domain.ErrCandidateChanged. What is known may
+// be a day old, so the App is tested first; finishCandidate puts it in use if nothing else would be lost.
+func (s *GitHubService) UseGitHubCandidate(ctx context.Context, actor auth.Principal, appID int64, accepted []domain.AcceptedLoss) (GitHubView, error) {
+	return s.changeCandidate(ctx, actor, func(ctx context.Context, current domain.GitHubApp) error {
 		c, err := s.waitingCandidate(ctx, appID)
 		if err != nil {
 			return err
@@ -470,36 +496,36 @@ func (s *GitHubService) UseGitHubCandidate(ctx context.Context, actor auth.Princ
 		if err != nil {
 			return err
 		}
-		for _, l := range losing {
-			if !slices.ContainsFunc(accepted, func(a AcceptedLoss) bool {
+		c.Consent = &domain.Consent{By: actor.UserID}
+		for _, l := range losing { // only what is known now, not whatever a request names
+			i := slices.IndexFunc(accepted, func(a domain.AcceptedLoss) bool {
 				return strings.EqualFold(a.FullName, l.FullName) && a.Reason == l.Reason && slices.Equal(a.Missing, l.Missing)
-			}) {
+			})
+			if i < 0 {
 				return domain.ErrCandidateChanged
 			}
+			c.Consent.Losses = append(c.Consent.Losses, accepted[i])
 		}
-		return s.useCandidate(ctx, auditapp.UserActor(actor), current, c, losing)
-	})
-	if err == nil {
-		s.appReplaced()
-		s.logger().Info("new github app in use", "app_id", appID, "by", actor.UserID)
-	}
-	return v, err
-}
-
-// CheckGitHubCandidate tests the waiting App appID again (Owner only), e.g. after installing it: it takes over by itself
-// once nothing would be lost.
-func (s *GitHubService) CheckGitHubCandidate(ctx context.Context, actor auth.Principal, appID int64) (GitHubView, error) {
-	return s.changeCandidate(ctx, actor, func(ctx context.Context, _ domain.GitHubApp) error {
-		c, err := s.waitingCandidate(ctx, appID)
+		id, err := s.retest(ctx, c)
 		if err != nil {
 			return err
 		}
-		id := s.NewID()
-		c.App.Check.Start(id, s.Now())
-		if err := s.Store.SaveGitHubCandidate(ctx, c); err != nil {
+		details := map[string]string{"appId": strconv.FormatInt(appID, 10), "replacesAppId": strconv.FormatInt(current.AppID, 10), "checkId": id}
+		auditapp.AddList(details, "losing", lostNames(losing))
+		return s.record(ctx, auditapp.UserActor(actor), KindGitHubChangeRequested, "", githubSubject, details)
+	})
+}
+
+// CheckGitHubCandidate tests the waiting App appID again (Owner only), e.g. after installing it: it takes over by itself
+// once nothing would be lost. A test on its way goes on.
+func (s *GitHubService) CheckGitHubCandidate(ctx context.Context, actor auth.Principal, appID int64) (GitHubView, error) {
+	return s.changeCandidate(ctx, actor, func(ctx context.Context, _ domain.GitHubApp) error {
+		c, err := s.waitingCandidate(ctx, appID)
+		if err != nil || c.State() == domain.CandidateTesting {
 			return err
 		}
-		if err := enqueueCheck(ctx, s.Outbox, AdapterGitHubCandidate, TopicGitHubCandidateCheck, githubCheckKey, id); err != nil {
+		id, err := s.retest(ctx, c)
+		if err != nil {
 			return err
 		}
 		return s.record(ctx, auditapp.UserActor(actor), KindGitHubCheckRequested, "", githubSubject,
@@ -544,13 +570,21 @@ func (s *GitHubService) changeCandidate(ctx context.Context, actor auth.Principa
 }
 
 // ExpireGitHubCandidate ends a test or a wait whose time is over, wherever its message is: the key does not wait for it.
+// An App that still waits is tested again every domain.CandidateRecheck.
 func (s *GitHubService) ExpireGitHubCandidate(ctx context.Context) error {
-	if c, err := s.candidate(ctx); err != nil || c == nil || !c.Overdue(s.Now()) {
+	now := s.Now()
+	if c, err := s.candidate(ctx); err != nil || c == nil || !c.Overdue(now) && !c.RecheckDue(now) {
 		return err // most of the time: no write transaction
 	}
 	return s.inTx(ctx, func(ctx context.Context) error {
 		c, err := s.candidate(ctx)
-		if err != nil || c == nil || !c.Overdue(s.Now()) {
+		if err != nil || c == nil {
+			return err
+		}
+		if !c.Overdue(now) {
+			if c.RecheckDue(now) {
+				_, err = s.retest(ctx, *c)
+			}
 			return err
 		}
 		ended := c.At(s.Now())

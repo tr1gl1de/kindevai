@@ -409,9 +409,9 @@ func (r *Repository) GitHubApp(ctx context.Context) (domain.GitHubApp, error) {
 	var updated, status string
 	var requested, checked, delivered, installations sql.NullString
 	err := r.conn(ctx).QueryRowContext(ctx, `SELECT app_id, updated_at, check_status, check_id, check_code, check_detail,
-		check_requested_at, checked_at, last_delivery_at, last_event, slug, installations FROM github_app WHERE id = 1`).Scan(&a.AppID, &updated, &status,
+		check_requested_at, checked_at, last_delivery_at, last_event, slug, installations, replaced_slug FROM github_app WHERE id = 1`).Scan(&a.AppID, &updated, &status,
 		&a.Check.ID, &a.Check.Code, &a.Check.Detail, &requested, &checked, &delivered, &a.LastEvent,
-		&a.Slug, &installations)
+		&a.Slug, &installations, &a.ReplacedSlug)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, domain.ErrNotConfigured
 	}
@@ -446,16 +446,16 @@ func (r *Repository) SaveGitHubApp(ctx context.Context, a domain.GitHubApp) erro
 		return fmt.Errorf("encoding installations: %w", err)
 	}
 	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO github_app(id, app_id, updated_at, check_status, check_id, check_code,
-		check_detail, check_requested_at, checked_at, last_delivery_at, last_event, slug, installations)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		check_detail, check_requested_at, checked_at, last_delivery_at, last_event, slug, installations, replaced_slug)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET app_id = excluded.app_id, updated_at = excluded.updated_at,
 		check_status = excluded.check_status, check_id = excluded.check_id, check_code = excluded.check_code,
 		check_detail = excluded.check_detail, check_requested_at = excluded.check_requested_at, checked_at = excluded.checked_at,
 		last_delivery_at = excluded.last_delivery_at, last_event = excluded.last_event,
-		slug = excluded.slug, installations = excluded.installations`,
+		slug = excluded.slug, installations = excluded.installations, replaced_slug = excluded.replaced_slug`,
 		a.AppID, ts(a.UpdatedAt), string(status), a.Check.ID, a.Check.Code, a.Check.Detail,
 		nullTS(a.Check.RequestedAt), nullTS(a.Check.CheckedAt), nullTS(a.LastDeliveryAt), a.LastEvent,
-		a.Slug, installations)
+		a.Slug, installations, a.ReplacedSlug)
 	if err != nil {
 		return fmt.Errorf("saving github app: %w", err)
 	}

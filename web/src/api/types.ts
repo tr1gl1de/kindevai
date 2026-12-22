@@ -726,6 +726,10 @@ export interface GitHubCandidate {
   /** GitHub accepted it before; it waits until then, also while it is tested again. */
   waitsUntil?: string;
   losing: LosingRepository[];
+  /** The Owner agreed to the losses; it is tested once more and then takes over. */
+  switching: boolean;
+  /** That test found more than the Owner agreed to (see LosingRepository.new). */
+  changed: boolean;
 }
 
 /** A repository that loses access with the new App. */
@@ -733,7 +737,8 @@ export interface LosingRepository {
   fullName: string;
   project?: string;
   reason: "not_installed" | "suspended" | "permission_missing" | "runners" | "unchecked";
-  missing?: GitHubInstallation["missing"];
+  missing?: (GitHubInstallation["missing"][number] | "administration")[];
+  new?: boolean;
 }
 
 /** An account the GitHub App is installed on. */

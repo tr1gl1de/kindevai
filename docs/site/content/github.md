@@ -141,8 +141,10 @@ key again.
 Another App may reach fewer repositories. Then it does not take over at once: the card names every repository that would lose
 access and the reason. You have 24 hours to choose:
 
-- **Open the App on GitHub**, install it on these repositories or accept its permissions, and come back. It takes over by itself.
-- **Use it anyway**: agents and runners stop in the named repositories until you fix the access.
+- **Open the App on GitHub**, install it on these repositories or accept its permissions. It takes over by itself:
+  Kindevai checks when you come back to the page, and every hour.
+- **Use it anyway**: Kindevai tests the App once more and switches. Agents and runners then stop in the named repositories
+  until you fix the access. If the test finds that more would be lost, nothing changes and the card marks what is new.
 - **Discard the new App**: everything stays as it was.
 
 Another App has its own webhook secret: enter it with the key. A new webhook secret alone works at once, so change it on

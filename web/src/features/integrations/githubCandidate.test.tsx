@@ -19,7 +19,7 @@ function app(over: Partial<GitHubApp> = {}): GitHubApp {
   };
 }
 const candidate = (over: Partial<GitHubCandidate> = {}): GitHubCandidate => ({
-  appId: 43, state: "testing", check: { status: "pending", requestedAt: at, checkedAt: null }, webhookSecret: true, losing: [], ...over,
+  appId: 43, state: "testing", check: { status: "pending", requestedAt: at, checkedAt: null }, webhookSecret: true, losing: [], switching: false, changed: false, ...over,
 });
 const refused = (code: string, over: Partial<GitHubCandidate> = {}) =>
   candidate({ state: "refused", check: { status: "failed", code, requestedAt: at, checkedAt: at }, webhookSecret: false, ...over });
@@ -70,7 +70,7 @@ describe("a new GitHub App or key (KIN-613)", () => {
     expect(within(await card()).getByText(/Testing the new key of App 42.*webhook secret takes effect together/)).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "The new settings are not in use" }, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.getByText(/GitHub rejected the App credentials/)).toBeInTheDocument();
-    expect(screen.getByText(/App 42 keeps working with its old key/)).toBeInTheDocument();
+    expect(screen.getByText(/App 42 keeps working with its old key.*webhook secret entered with it was not applied either/)).toBeInTheDocument();
     expect(screen.getByText("Authenticated as kindevai-x.")).toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain("PRIVATE KEY-----");
     await expectAccessible(container);
@@ -112,8 +112,8 @@ describe("a new GitHub App or key (KIN-613)", () => {
       http.post("/api/integrations/github/candidate/use", async ({ request }) => {
         bodies.push(await request.json());
         if (bodies.length === 1) return apiError(409, "candidate_changed");
-        state.github = app({ appId: 43, updatedAt: "2026-12-12T11:00:00Z" });
-        return json(state.github);
+        state.github = app({ candidate: waiting({ state: "testing", check: { status: "pending", requestedAt: at, checkedAt: null }, switching: true }) });
+        return json(state.github, 202);
       }),
     );
     const { container } = await renderApp("/integrations");
@@ -126,16 +126,35 @@ describe("a new GitHub App or key (KIN-613)", () => {
 
     await user.click(within(notice).getByRole("button", { name: "Use it anyway" }));
     let dialog = screen.getByRole("alertdialog", { name: "Use App 43 now?" });
-    expect(dialog).toHaveTextContent(/deletes the key of App 42.*acme\/api/);
+    expect(dialog).toHaveTextContent(/tests App 43 once more and switches if nothing else would be lost.*key of App 42 is deleted.*acme\/api/);
     expect(bodies).toEqual([]);
     await user.click(within(dialog).getByRole("button", { name: "Use it anyway" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/list changed meanwhile/);
     await user.click(within(notice).getByRole("button", { name: "Use it anyway" }));
     dialog = screen.getByRole("alertdialog", { name: "Use App 43 now?" });
     await user.click(within(dialog).getByRole("button", { name: "Use it anyway" }));
-    expect(await screen.findByText("GitHub App 43 is configured.")).toBeInTheDocument();
+    // Agreed, but tested first: the page says so, and nothing can be pressed twice.
+    expect(await within(notice).findByText(/Testing App 43 once more before the switch.*App 42 keeps working/)).toBeInTheDocument();
+    expect(within(notice).getByRole("button", { name: "Use it anyway" })).toBeDisabled();
+    expect(screen.getByText("GitHub App 42 is configured.")).toBeInTheDocument();
+    state.github = app({ appId: 43, updatedAt: "2026-12-12T11:00:00Z" });
+    await waitFor(() => expect(screen.getByText("GitHub App 43 is configured.")).toBeInTheDocument(), { timeout: 10_000 });
     expect(screen.queryByText("App 43 is not in use yet")).not.toBeInTheDocument();
+    await expectStatus("The new GitHub settings are in use.");
     expect(bodies[1]).toEqual({ appId: 43, losing });
+  });
+
+  it("says what changed when more would be lost than the Owner agreed to", async () => {
+    const more: LosingRepository[] = [losing[0]!, { fullName: "acme/web", project: "Alpha", reason: "permission_missing", missing: ["contents", "administration"], new: true }];
+    serve(app({ candidate: waiting({ changed: true, losing: more }) }));
+    const { container } = await renderApp("/integrations");
+    const notice = await screen.findByRole("region", { name: "App 43 is not in use yet" });
+    expect(within(notice).getByText(/more would be lost than you agreed to.*marked as new/)).toBeInTheDocument();
+    expect(within(notice).getByText("Permissions missing: Contents, Administration")).toBeInTheDocument();
+    expect(within(notice).getAllByText("New")).toHaveLength(1);
+    expect(within(notice).getByText("New").closest("li")).toHaveTextContent("acme/web");
+    expect(within(notice).getByRole("button", { name: "Use it anyway" })).toBeEnabled();
+    await expectAccessible(container);
   });
 
   it("folds a long list", async () => {

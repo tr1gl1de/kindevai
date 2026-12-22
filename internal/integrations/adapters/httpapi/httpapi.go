@@ -110,6 +110,8 @@ type GitHubCandidate struct {
 	WebhookSecret bool               `json:"webhookSecret"`        // a webhook secret waits with it
 	WaitsUntil    *time.Time         `json:"waitsUntil,omitempty"` // then the key is deleted
 	Losing        []LosingRepository `json:"losing"`
+	Switching     bool               `json:"switching"` // tested to take over: the Owner agreed to Losing
+	Changed       bool               `json:"changed"`   // that test found more, so the App still waits
 }
 
 // LosingRepository would lose access with the new App.
@@ -118,6 +120,7 @@ type LosingRepository struct {
 	Project  string   `json:"project,omitempty"`
 	Reason   string   `json:"reason"`            // not_installed | suspended | permission_missing | runners | unchecked
 	Missing  []string `json:"missing,omitempty"` // permissions, with permission_missing
+	New      bool     `json:"new,omitempty"`     // not among the ones the Owner agreed to (see Changed)
 }
 
 // GitHubCandidateRequest names the waiting App; Losing (to use it) is what the Owner saw and agreed to.
@@ -389,13 +392,13 @@ func githubCandidateView(v *app.GitHubCandidateView) *GitHubCandidate {
 		return nil
 	}
 	out := &GitHubCandidate{AppID: v.App.AppID, Slug: v.App.Slug, State: string(v.State()), Check: checkView(v.App.Check),
-		WebhookSecret: v.WebhookSecret, Losing: make([]LosingRepository, 0, len(v.Losing))}
+		WebhookSecret: v.WebhookSecret, Switching: v.Switching(), Changed: v.Outdated(), Losing: make([]LosingRepository, 0, len(v.Losing))}
 	if v.AcceptedAt != nil {
 		until := v.AcceptedAt.Add(domain.CandidateWait)
 		out.WaitsUntil = &until
 	}
 	for _, l := range v.Losing {
-		out.Losing = append(out.Losing, LosingRepository{FullName: l.FullName, Project: l.Project, Reason: string(l.Reason), Missing: l.Missing})
+		out.Losing = append(out.Losing, LosingRepository{FullName: l.FullName, Project: l.Project, Reason: string(l.Reason), Missing: l.Missing, New: l.New})
 	}
 	return out
 }
@@ -774,10 +777,10 @@ func (h *Handler) changeCandidate(w http.ResponseWriter, r *http.Request, status
 }
 
 func (h *Handler) useGitHubCandidate(w http.ResponseWriter, r *http.Request) {
-	h.changeCandidate(w, r, http.StatusOK, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
-		accepted := make([]app.AcceptedLoss, 0, len(req.Losing))
+	h.changeCandidate(w, r, http.StatusAccepted, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
+		accepted := make([]domain.AcceptedLoss, 0, len(req.Losing))
 		for _, l := range req.Losing {
-			accepted = append(accepted, app.AcceptedLoss{FullName: l.FullName, Reason: domain.AccessLoss(l.Reason), Missing: l.Missing})
+			accepted = append(accepted, domain.AcceptedLoss{FullName: l.FullName, Reason: domain.AccessLoss(l.Reason), Missing: l.Missing})
 		}
 		return gh.UseGitHubCandidate(r.Context(), p, req.AppID, accepted)
 	})

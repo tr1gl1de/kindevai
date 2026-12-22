@@ -20,6 +20,10 @@ const (
 // organisation approve the installation. Its credentials are deleted then.
 const CandidateWait = 24 * time.Hour
 
+// CandidateRecheck is how often the platform itself tests a waiting App again, so that it takes over once nothing would be
+// lost even when nobody looks.
+const CandidateRecheck = time.Hour
+
 // ErrCandidateChanged: the App the Owner agreed to use is not waiting any more, or it would take away more than they saw.
 var ErrCandidateChanged = errors.New("the new github app changed since it was shown")
 
@@ -50,6 +54,69 @@ type GitHubCandidate struct {
 	// ClearWebhook: the App has no webhook, so the secret of the replaced one goes with it.
 	ClearWebhook bool
 	Access       []RepositoryAccess
+	// Consent is the Owner's word to use a waiting App although repositories lose access.
+	Consent *Consent
+}
+
+// AcceptedLoss is a loss the Owner was shown and agreed to.
+type AcceptedLoss struct {
+	FullName string     `json:"fullName"`
+	Reason   AccessLoss `json:"reason"`
+	Missing  []string   `json:"missing,omitempty"`
+}
+
+// Consent holds for one test: the App takes over if that finds no loss but the accepted ones. Otherwise it is Outdated and
+// stays only to tell what changed.
+type Consent struct {
+	By       string         `json:"by"`
+	Losses   []AcceptedLoss `json:"losses"`
+	Outdated bool           `json:"outdated,omitempty"`
+}
+
+// Covers reports whether the Owner agreed to this loss, or to a greater one of the same repository.
+func (c Consent) Covers(fullName string, why AccessLoss, missing []string) bool {
+	return slices.ContainsFunc(c.Losses, func(a AcceptedLoss) bool {
+		if !strings.EqualFold(a.FullName, fullName) {
+			return false
+		}
+		switch a.Reason {
+		case LossNotInstalled, LossSuspended: // everything
+			return true
+		case LossPermission:
+			if why == LossRunners {
+				missing = []string{AdministrationPermission}
+			} else if why != LossPermission {
+				return false
+			}
+			return !slices.ContainsFunc(missing, func(p string) bool { return !slices.Contains(a.Missing, p) })
+		}
+		return a.Reason == why
+	})
+}
+
+// Switching reports that the App is tested to take over with the Owner's consent.
+func (c GitHubCandidate) Switching() bool {
+	return c.Consent != nil && !c.Consent.Outdated && c.App.Check.Status == CheckPending
+}
+
+// Outdated reports that the last consent did not cover what the test found.
+func (c GitHubCandidate) Outdated() bool { return c.Consent != nil && c.Consent.Outdated }
+
+// failed withdraws a consent whose test gave no answer: the Owner is asked again.
+func (c *GitHubCandidate) failed() {
+	if !c.Outdated() {
+		c.Consent = nil
+	}
+}
+
+// RecheckDue reports a waiting App whose last test is CandidateRecheck old; not when another one could outlast the wait.
+func (c GitHubCandidate) RecheckDue(now time.Time) bool {
+	if c.At(now).State() != CandidateWaiting || !now.Add(CheckTimeout).Before(c.AcceptedAt.Add(CandidateWait)) {
+		return false
+	}
+	k := c.App.Check
+	due := func(at *time.Time) bool { return at == nil || !now.Before(at.Add(CandidateRecheck)) }
+	return due(k.RequestedAt) && due(k.CheckedAt)
 }
 
 // CandidateState is what the Owner sees.
@@ -63,7 +130,10 @@ const (
 
 // At is the candidate as it stands at now: an overdue test has failed, an overdue wait is over.
 func (c GitHubCandidate) At(now time.Time) GitHubCandidate {
-	c.App.Check = c.App.Check.At(now)
+	if was := c.App.Check.Status; was != c.App.Check.At(now).Status {
+		c.App.Check = c.App.Check.At(now)
+		c.failed()
+	}
 	if c.AcceptedAt != nil && c.App.Check.Status != CheckPending && !now.Before(c.AcceptedAt.Add(CandidateWait)) {
 		c.AcceptedAt = nil
 		c.App.Check.Status, c.App.Check.Code, c.App.Check.Detail = CheckFailed, "expired", ""
@@ -94,8 +164,11 @@ func (c *GitHubCandidate) Finish(id string, r CheckResult, now time.Time) bool {
 	if !c.App.Check.FinishInTime(id, r, now) {
 		return false
 	}
-	if c.App.Check.Status == CheckFailed && blamesSettings(c.App.Check.Code) {
-		c.AcceptedAt = nil
+	if c.App.Check.Status == CheckFailed {
+		c.failed()
+		if blamesSettings(c.App.Check.Code) {
+			c.AcceptedAt = nil
+		}
 	}
 	return true
 }
@@ -159,6 +232,9 @@ func (c GitHubCandidate) Loss(current GitHubApp, u AppUse) (AccessLoss, []string
 			}
 		}
 		if len(missing) > 0 {
+			if u.Runners && !a.Installation.Runners { // the runners go, too: the Owner is to know
+				missing = append(missing, AdministrationPermission)
+			}
 			return LossPermission, missing
 		}
 	}

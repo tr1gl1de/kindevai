@@ -20,12 +20,13 @@ func TestGitHubAppRoundTrip(t *testing.T) {
 	a.Check.Start("c1", t0)
 	a.Check.Finish("c1", domain.CheckResult{OK: true, Detail: "kindev-bot"}, t0)
 	a.Delivered("ping", t0)
+	a.ReplacedSlug = "old-bot"
 	if err := r.SaveGitHubApp(ctx, a); err != nil {
 		t.Fatal(err)
 	}
 	got, err := r.GitHubApp(ctx)
 	if err != nil || got.AppID != 42 || got.Check.Status != domain.CheckOK || got.Check.Detail != "kindev-bot" ||
-		got.LastEvent != "ping" || got.LastDeliveryAt == nil || !got.LastDeliveryAt.Equal(t0) || !got.UpdatedAt.Equal(t0) {
+		got.LastEvent != "ping" || got.ReplacedSlug != "old-bot" || got.LastDeliveryAt == nil || !got.LastDeliveryAt.Equal(t0) || !got.UpdatedAt.Equal(t0) {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
 	if err := r.DeleteGitHubApp(ctx); err != nil {
@@ -58,6 +59,7 @@ func TestGitHubCandidateStandsApart(t *testing.T) {
 	c.Finish("c1", domain.CheckResult{OK: true, Detail: "new-app"}, t0)
 	c.Wait(t0)
 	c.ClearWebhook, c.App.Slug = true, "new-app"
+	c.Consent = &domain.Consent{By: "u1", Losses: []domain.AcceptedLoss{{FullName: "acme/web", Reason: domain.LossPermission, Missing: []string{"checks"}}}, Outdated: true}
 	c.App.Installations = []domain.InstallationState{{ID: 70, Account: "acme", Missing: []string{"checks"}}}
 	c.Access = []domain.RepositoryAccess{{FullName: "acme/api", Installation: c.App.Installations[0]}, {FullName: "acme/web", Unknown: true}}
 	if err := r.SaveGitHubCandidate(ctx, c); err != nil {

@@ -1079,6 +1079,10 @@ export const screens: Screen[] = [
   // KIN-613: a new App beside the one in use: refused, and waiting because repositories would lose access.
   { name: "integrations-github-key-refused", path: () => "/integrations", answers: newGitHubApp({ appId: 2104417, state: "refused", check: { status: "failed", code: "unauthorized", detail: "HTTP 401", requestedAt: at, checkedAt: at }, losing: [] }) },
   { name: "integrations-github-waiting", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp) },
+  {
+    name: "integrations-github-changed", path: () => "/integrations",
+    answers: newGitHubApp({ ...waitingGitHubApp, changed: true, losing: waitingGitHubApp.losing.map((r) => ({ ...r, new: r.fullName === "acme/web" })) }),
+  },
   { name: "integrations-github-use", path: () => "/integrations", answers: newGitHubApp(waitingGitHubApp), open: (page) => openDialog(page, ".github-candidate .form-actions .button:nth-of-type(2)") },
   { name: "integrations-github-refused", path: () => "/integrations/github/callback" },
   // KIN-284: the pages of the user menu, and an Owner's page opened by somebody else. The sign-ins are the suite's own.

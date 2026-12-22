@@ -528,6 +528,32 @@ func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, 
 	return out, nil
 }
 
+// AppReplaced gives every repository, and the runners in it, the installation of the GitHub App that takes over (0: not known
+// yet), in the caller's transaction (KIN-613): the replaced App's installation never meets the new key.
+func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName string) int64) error {
+	repos, err := s.Repo.Repositories(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		r.InstallationID = installationOn(r.FullName)
+		if err := s.Repo.SaveRepository(ctx, r); err != nil {
+			return err
+		}
+	}
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return fmt.Errorf("listing runners: %w", err)
+	}
+	for _, r := range runners {
+		r.Repo.InstallationID = installationOn(r.Repo.FullName)
+		if err := s.Repo.SaveRunner(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncRepositories queues a sync with GitHub in the caller's transaction: the App's installations were just read
 // (KIN-280), so a repository the Owner gave the App shows up without waiting for the next scheduled sync.
 func (s *Service) SyncRepositories(ctx context.Context) error {

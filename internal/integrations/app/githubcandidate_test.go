@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/app"
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
@@ -223,7 +224,7 @@ func TestAnAppThatLosesRepositoriesWaitsForTheOwner(t *testing.T) {
 		"not installed": {want: app.LosingRepository{Reason: domain.LossNotInstalled}},
 		"suspended":     {installations: []domain.Installation{{ID: 70, Suspended: true, Permissions: full}}, want: app.LosingRepository{Reason: domain.LossSuspended}},
 		"permission": {installations: []domain.Installation{{ID: 70, Permissions: limited}},
-			want: app.LosingRepository{Reason: domain.LossPermission, Missing: []string{"pull_requests"}}},
+			want: app.LosingRepository{Reason: domain.LossPermission, Missing: []string{"pull_requests", "administration"}}},
 		"runners":   {installations: []domain.Installation{{ID: 70, Permissions: noAdmin}}, want: app.LosingRepository{Reason: domain.LossRunners}},
 		"renamed":   {installations: []domain.Installation{{ID: 70, Permissions: full}}, reachErr: domain.ErrGitHubRepositoryRenamed, want: app.LosingRepository{Reason: domain.LossUnchecked}},
 		"forbidden": {installations: []domain.Installation{{ID: 70, Permissions: full}}, reachErr: domain.ErrGitHubForbidden, want: app.LosingRepository{Reason: domain.LossUnchecked}},
@@ -331,37 +332,123 @@ func TestAKeyRevokedWhileWaitingIsRefused(t *testing.T) {
 	e.appInUse(t, 42, hookSecret)
 }
 
-// The Owner agrees to the losses they were shown, not to later ones.
-func TestTheOwnerUsesTheWaitingAppAllTheSame(t *testing.T) {
-	t.Parallel()
-	e := waiting(t)
-	ctx := t.Context()
-	seen := []app.AcceptedLoss{{FullName: "acme/api", Reason: domain.LossNotInstalled}}
-	if _, err := e.gh.UseGitHubCandidate(ctx, bob, 43, seen); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("member: %v", err)
-	}
+// waitingForOne is App 43 waiting because it does not reach acme/api; it reaches acme/web.
+func waitingForOne(t *testing.T) *ghEnv {
+	t.Helper()
+	e := workingApp(t)
 	e.addRepo(t, "p2", "acme", "web")
 	e.deliver(t, app.TopicRepositorySync)
-	if _, err := e.gh.UseGitHubCandidate(ctx, owner, 43, seen); !errors.Is(err, domain.ErrCandidateChanged) {
-		t.Fatalf("a repository added meanwhile: %v", err)
-	}
-	e.appInUse(t, 42, hookSecret)
-	if l := e.view(t).Candidate.Losing; len(l) != 2 || l[1].FullName != "acme/web" || l[1].Reason != domain.LossUnchecked {
+	e.enter(t, "43", newHookSecret)
+	e.api.installations = []domain.Installation{{ID: 70, Account: "acme", Permissions: full}}
+	e.api.reaches = map[string]int64{"acme/web": 70}
+	e.accept(t)
+	if l := e.view(t).Candidate.Losing; len(l) != 1 || l[0].FullName != "acme/api" {
 		t.Fatalf("losing %+v", l)
 	}
-	v, err := e.gh.UseGitHubCandidate(ctx, owner, 43, append(seen, app.AcceptedLoss{FullName: "acme/web", Reason: domain.LossUnchecked}))
-	if err != nil || v.App.AppID != 43 || v.Candidate != nil {
-		t.Fatalf("%+v %v", v, err)
+	return e
+}
+
+func (e *ghEnv) use(t *testing.T, losses ...domain.AcceptedLoss) app.GitHubView {
+	t.Helper()
+	v, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, losses)
+	if err != nil {
+		t.Fatal(err)
 	}
+	return v
+}
+
+var apiLost = domain.AcceptedLoss{FullName: "acme/api", Reason: domain.LossNotInstalled}
+
+// The Owner agrees to the losses they were shown. The test behind that list may be a day old: a new one decides.
+func TestUsingTheWaitingAppTestsItAgain(t *testing.T) {
+	t.Parallel()
+	e := waitingForOne(t)
+	ctx := t.Context()
+	if _, err := e.gh.UseGitHubCandidate(ctx, bob, 43, []domain.AcceptedLoss{apiLost}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("member: %v", err)
+	}
+	if _, err := e.gh.UseGitHubCandidate(ctx, owner, 43, nil); !errors.Is(err, domain.ErrCandidateChanged) {
+		t.Fatalf("a loss the page did not show: %v", err)
+	}
+	e.api.reaches = nil // meanwhile the App was taken off acme/web, too
+	if v := e.use(t, apiLost); v.App.AppID != 42 || v.Candidate == nil || v.Candidate.State() != domain.CandidateTesting || !v.Candidate.Switching() {
+		t.Fatalf("switched on an old test: %+v", v)
+	}
+	e.appInUse(t, 42, hookSecret)
+	e.accept(t)
+	e.appInUse(t, 42, hookSecret)
+	c := e.view(t).Candidate
+	if c.State() != domain.CandidateWaiting || c.Switching() || !c.Outdated() || len(c.Losing) != 2 || c.Losing[0].New || !c.Losing[1].New || c.Losing[1].FullName != "acme/web" {
+		t.Fatalf("what changed is not said: %+v", c)
+	}
+	// Tested once more without an answer from the Owner, it still does not switch and still says so.
+	if _, err := e.gh.CheckGitHubCandidate(ctx, owner, 43); err != nil {
+		t.Fatal(err)
+	}
+	e.accept(t)
+	e.appInUse(t, 42, hookSecret)
+
+	e.use(t, apiLost, domain.AcceptedLoss{FullName: "acme/web", Reason: domain.LossNotInstalled})
+	agreed := e.audit.entries[len(e.audit.entries)-1]
+	if agreed.Kind != app.KindGitHubChangeRequested || agreed.Actor.ID != owner.UserID || !strings.Contains(agreed.Details["losing"], "acme/web") {
+		t.Fatalf("audit %+v", agreed)
+	}
+	e.accept(t)
 	e.appInUse(t, 43, newHookSecret)
 	e.noCandidateSecrets(t)
 	if _, err := e.gh.RepositoryToken(ctx, "p1", "acme/api"); !errors.Is(err, domain.ErrInstallationUnknown) {
 		t.Fatalf("a token of the old installation: %v", err)
 	}
-	last := e.audit.entries[len(e.audit.entries)-1]
-	if last.Kind != app.KindGitHubConfigured || last.Actor.ID != owner.UserID || !strings.Contains(last.Details["losing"], "acme/api") {
-		t.Fatalf("audit %+v", last)
+	i := slices.IndexFunc(e.audit.entries, func(x auditapp.Entry) bool {
+		return x.Kind == app.KindGitHubConfigured && x.Details["acceptedBy"] != ""
+	})
+	if i < 0 || e.audit.entries[i].Details["acceptedBy"] != owner.UserID || !strings.Contains(e.audit.entries[i].Details["losing"], "acme/api") {
+		t.Fatalf("audit %+v", e.audit.entries)
 	}
+}
+
+func TestUseCoversFewerLossesButNotAnOutage(t *testing.T) {
+	t.Parallel()
+	e := waitingForOne(t)
+	e.use(t, apiLost)
+	e.api.check = domain.CheckResult{Code: "unavailable"}
+	e.testNew(t)
+	if c := e.view(t).Candidate; c.State() != domain.CandidateWaiting || c.Switching() || c.App.Check.Code != "unavailable" {
+		t.Fatalf("after an outage: %+v", c)
+	}
+	e.appInUse(t, 42, hookSecret)
+	e.api.reaches["acme/api"] = 70 // installed after all, on both: nothing is lost
+	e.use(t, apiLost)
+	e.accept(t)
+	e.appInUse(t, 43, newHookSecret)
+}
+
+// Without an open page the server tests the waiting App every hour, so it takes over by itself.
+func TestTheServerTestsTheWaitingAppAgain(t *testing.T) {
+	t.Parallel()
+	e := waitingForOne(t)
+	queued := func() (n int) {
+		for _, m := range e.out.msgs {
+			if m.Topic == app.TopicGitHubCandidateCheck {
+				n++
+			}
+		}
+		return n
+	}
+	before := queued()
+	e.now = e.now.Add(domain.CandidateRecheck - time.Second)
+	if err := e.gh.ExpireGitHubCandidate(t.Context()); err != nil || queued() != before {
+		t.Fatalf("too early: %d %v", queued(), err)
+	}
+	e.now = e.now.Add(2 * time.Second)
+	for range 2 { // the second tick finds it running
+		if err := e.gh.ExpireGitHubCandidate(t.Context()); err != nil || queued() != before+1 {
+			t.Fatalf("%d tests, %v", queued()-before, err)
+		}
+	}
+	e.api.reaches["acme/api"] = 70
+	e.accept(t)
+	e.appInUse(t, 43, newHookSecret)
 }
 
 // Missing permissions other than those shown are another loss.
@@ -372,12 +459,12 @@ func TestConsentNamesTheMissingPermissions(t *testing.T) {
 	e.api.installations = []domain.Installation{{ID: 70, Permissions: map[string]string{"metadata": "read", "checks": "read"}}}
 	e.api.reaches = map[string]int64{"acme/api": 70}
 	e.accept(t)
-	loss := app.AcceptedLoss{FullName: "acme/api", Reason: domain.LossPermission, Missing: []string{"pull_requests"}}
-	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []app.AcceptedLoss{loss}); !errors.Is(err, domain.ErrCandidateChanged) {
+	loss := domain.AcceptedLoss{FullName: "acme/api", Reason: domain.LossPermission, Missing: []string{"pull_requests"}}
+	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []domain.AcceptedLoss{loss}); !errors.Is(err, domain.ErrCandidateChanged) {
 		t.Fatalf("fewer permissions shown: %v", err)
 	}
 	loss.Missing = e.view(t).Candidate.Losing[0].Missing
-	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []app.AcceptedLoss{loss}); err != nil || len(loss.Missing) != 2 {
+	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []domain.AcceptedLoss{loss}); err != nil || len(loss.Missing) != 2 {
 		t.Fatalf("as shown (%v): %v", loss.Missing, err)
 	}
 }
@@ -522,11 +609,130 @@ func TestManifestAppWaitsWhileTheOldOneWorks(t *testing.T) {
 		t.Fatalf("%+v flow %+v", c, me.flows.m)
 	}
 	me.wantNoLeaks(t)
-	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 77, []app.AcceptedLoss{{FullName: "acme/api", Reason: domain.LossNotInstalled}}); err != nil {
+	last := e.audit.entries[slices.Index(e.audit.kinds(), app.KindGitHubChangeRequested)]
+	if last.Actor.ID != owner.UserID || last.Actor.Label != owner.Login {
+		t.Fatalf("the person is not the actor: %+v", last.Actor)
+	}
+	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 77, []domain.AcceptedLoss{apiLost}); err != nil {
 		t.Fatal(err)
 	}
+	e.api.installations = nil
+	e.accept(t)
 	if v := e.view(t); v.App.AppID != 77 || v.WebhookSecret.Set {
 		t.Fatalf("the replaced App's webhook secret stays: %+v", v)
+	}
+}
+
+// switchTx has another App take over right before the first transaction.
+type switchTx struct{ during func() }
+
+func (s *switchTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if do := s.during; do != nil {
+		s.during = nil
+		do()
+	}
+	return fn(ctx)
+}
+
+// The repository was loaded before the switch: its old installation must not meet the new key.
+func TestATokenNeverMixesTwoApps(t *testing.T) {
+	t.Parallel()
+	e := workingApp(t)
+	e.gh.Tx = &switchTx{during: func() {
+		e.store.gh.AppID = 43
+		for id, r := range e.store.repos {
+			r.GitHub.InstallationID = 70
+			e.store.repos[id] = r
+		}
+	}}
+	if _, err := e.gh.RepositoryToken(t.Context(), "p1", "acme/api"); err != nil || !slices.Equal(e.api.tokenOf, []int64{43, 70}) {
+		t.Fatalf("token of App and installation %v, %v", e.api.tokenOf, err)
+	}
+}
+
+// A candidate does not outlive the App it would have replaced.
+func TestReplacingABrokenAppDropsTheCandidate(t *testing.T) {
+	t.Parallel()
+	t.Run("by hand", func(t *testing.T) {
+		t.Parallel()
+		e := workingApp(t)
+		e.enter(t, "43", newHookSecret)
+		e.store.gh.Check = domain.Check{Status: domain.CheckFailed, Code: "unauthorized"}
+		if v := e.enter(t, "44", newHookSecret); v.App.AppID != 44 || v.Candidate != nil {
+			t.Fatalf("%+v", v)
+		}
+		e.noCandidateSecrets(t)
+		e.accept(t) // the test of 43 is still on its way
+		e.appInUse(t, 44, newHookSecret)
+	})
+	t.Run("manifest", func(t *testing.T) {
+		t.Parallel()
+		m := newManifestEnv(t)
+		m.configure(t)
+		m.enter(t, "43", newHookSecret) // no repository in use: the manifest App replaces 42 at once
+		if err := m.gh.HandleManifestExchange(t.Context(), m.toExchange(t, 42)); err != nil {
+			t.Fatal(err)
+		}
+		m.noCandidateSecrets(t)
+		if m.view(t).Candidate != nil {
+			t.Fatal("the candidate stayed")
+		}
+		m.accept(t)
+		m.appInUse(t, 77, hookSecret)
+	})
+}
+
+// The calls to GitHub get only what is left of the time the Owner was told.
+func TestTheTestOfACandidateEndsInTime(t *testing.T) {
+	t.Parallel()
+	e := workingApp(t)
+	e.enter(t, "43", "")
+	e.now = e.now.Add(domain.CheckTimeout - 10*time.Second)
+	e.testNew(t)
+	if e.api.checkTimeout <= 0 || e.api.checkTimeout > 10*time.Second {
+		t.Fatalf("the call had %v", e.api.checkTimeout)
+	}
+	e.enter(t, "43", "")
+	e.now = e.now.Add(domain.CheckTimeout)
+	calls := len(e.api.checked)
+	e.testNew(t)
+	if len(e.api.checked) != calls {
+		t.Fatal("GitHub was asked after the time limit")
+	}
+}
+
+// Another App takes over: whoever keeps installations of its own hears of it in the same transaction, on every way.
+func TestInstallationsChangeWithTheApp(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		do   func(*testing.T, *ghEnv)
+		want []int64
+	}{
+		"accepted": {func(t *testing.T, e *ghEnv) {
+			e.enter(t, "43", "")
+			e.api.installations = []domain.Installation{{ID: 70, Permissions: full}}
+			e.api.reaches = map[string]int64{"acme/api": 70}
+			e.accept(t)
+		}, []int64{70, 0}},
+		"broken App replaced": {func(t *testing.T, e *ghEnv) {
+			e.store.gh.Check = domain.Check{Status: domain.CheckFailed, Code: "unauthorized"}
+			e.enter(t, "43", "")
+		}, []int64{0, 0}},
+		"new key of the same App": {func(t *testing.T, e *ghEnv) { e.enter(t, "42", ""); e.accept(t) }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := workingApp(t)
+			var got []int64
+			e.gh.InstallationsChanged = func(_ context.Context, on func(string) int64) error {
+				got = append(got, on("Acme/API"), on("acme/other"))
+				return nil
+			}
+			tc.do(t, e)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("installations %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

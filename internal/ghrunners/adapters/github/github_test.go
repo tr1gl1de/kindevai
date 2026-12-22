@@ -17,6 +17,7 @@ import (
 
 type fakeAPI struct {
 	err       error
+	mintErr   error // of RunnerToken alone
 	tokenRepo int64
 	tokenInst int64
 	got       string
@@ -33,6 +34,9 @@ func (f *fakeAPI) InstallationRepositories(_ context.Context, _ iapp.AppCredenti
 func (f *fakeAPI) RunnerToken(_ context.Context, _ iapp.AppCredentials, inst, repo int64) (idomain.Secret, error) {
 	f.tokenInst, f.tokenRepo = inst, repo
 	s, _ := idomain.NewSecret("ghs_installation")
+	if f.mintErr != nil {
+		return idomain.Secret{}, f.mintErr
+	}
 	return s, f.err
 }
 
@@ -119,7 +123,6 @@ func TestErrorMapping(t *testing.T) {
 		want error
 	}{
 		{idomain.ErrGitHubPermissionMissing, app.ErrGitHubPermission},
-		{idomain.ErrGitHubNotFound, app.ErrGitHubNotFound},
 		{idomain.ErrGitHubRateLimited, app.ErrGitHubRateLimited},
 		{idomain.ErrGitHubUnavailable, app.ErrGitHubUnavailable},
 		{messaging.Permanent(idomain.ErrGitHubAnswerTooLarge), app.ErrGitHubAnswerTooLarge},
@@ -137,5 +140,23 @@ func TestErrorMapping(t *testing.T) {
 	}
 	if err := adapter(&fakeAPI{}, nil).RemoveLabels(t.Context(), domain.Repository{FullName: "bad"}, 1); !errors.Is(err, app.ErrGitHubNotFound) {
 		t.Fatalf("bad name: %v", err)
+	}
+}
+
+// KIN-613: GitHub does not know the installation of the App (another one took over, or it was uninstalled). That says
+// nothing about the runner: the call is made again once the next sync knows more, and opens no circuit.
+func TestAnUnknownInstallationIsNotAMissingRunner(t *testing.T) {
+	t.Parallel()
+	repo := domain.Repository{ID: 42, InstallationID: 5, FullName: "acme/app"}
+	for name, c := range map[string]struct {
+		inst int64
+		err  error
+	}{"not found": {5, idomain.ErrGitHubNotFound}, "not known yet": {0, nil}} {
+		repo.InstallationID = c.inst
+		api := &fakeAPI{mintErr: c.err}
+		err := adapter(api, nil).DeleteRunner(t.Context(), repo, 9)
+		if errors.Is(err, app.ErrGitHubNotFound) || !errors.Is(err, app.ErrGitHubUnavailable) || !messaging.IsNotReady(err) || api.got != "" {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

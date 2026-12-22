@@ -56,6 +56,7 @@ func wireGHRunners(inst *bootstrap.Installation, msg *messagingModule, audit *au
 		svc.GitHub = noGitHub{}
 	}
 	integ.GitHub.InstallationsRead = svc.SyncRepositories                                        // KIN-280: a tested App refreshes the repository list
+	integ.GitHub.InstallationsChanged = svc.AppReplaced                                          // KIN-613
 	integ.GitHub.RunnerRepositories = func(ctx context.Context) ([]integrations.AppUse, error) { // KIN-613
 		served, err := svc.ServedRepositories(ctx)
 		out := make([]integrations.AppUse, 0, len(served))
@@ -124,6 +125,8 @@ func (n ghrunnerNodes) Node(ctx context.Context, id string) (ghrunnersapp.NodeIn
 
 // noGitHub stands in when the GitHub client is not the real one (tests, demo): every call is "not set up".
 type noGitHub struct{}
+
+func (noGitHub) App(context.Context) (int64, error) { return 0, ghrunnersapp.ErrGitHubNotSetUp }
 
 func (noGitHub) Repositories(context.Context) ([]ghrunners.Repository, error) {
 	return nil, ghrunnersapp.ErrGitHubNotSetUp

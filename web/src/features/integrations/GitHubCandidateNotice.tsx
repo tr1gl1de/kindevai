@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { GitHubApp, GitHubCandidate, LosingRepository } from "../../api/types";
+import { Badge } from "../../ui/Badge";
 import { Button, buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -23,7 +24,15 @@ const Repositories = ({ list }: { list: LosingRepository[] }) => {
   return (
     <ul className="plain-list github-repos">
       {list.map((r) => (
-        <li key={r.fullName}>{r.project ? t("githubCandidate.repository", { repository: r.fullName, project: r.project }) : r.fullName}</li>
+        <li key={r.fullName}>
+          {r.project ? t("githubCandidate.repository", { repository: r.fullName, project: r.project }) : r.fullName}
+          {r.new && (
+            <>
+              {" "}
+              <Badge tone="warning">{t("githubCandidate.new")}</Badge>
+            </>
+          )}
+        </li>
       ))}
     </ul>
   );
@@ -105,7 +114,9 @@ function Waiting({ app, candidate: c, until }: { app: GitHubApp; candidate: GitH
   return (
     <Card tone="warn" title={t("githubCandidate.waitingTitle", values)} headingLevel={3} className="github-candidate github-notice">
       <FormAlert message={failed ? (isApiError(failed, "candidate_changed") ? t("githubCandidate.changed") : errorMessage(t, failed)) : undefined} />
-      <p>{t("githubCandidate.waitingText", values)}</p>
+      <div aria-live="polite">
+        <p>{c.switching ? t("githubCandidate.switching", values) : c.changed ? t("githubCandidate.grew", values) : t("githubCandidate.waitingText", values)}</p>
+      </div>
       <Losses losing={c.losing} />
       {c.check.status === "failed" && <p>{t("githubCandidate.lastTest", { reason: githubFailure(t, c.check) })}</p>}
       <p>{t("githubCandidate.waitingNext", { ...values, date: formatDateTime(until, i18n.language) })}</p>
@@ -132,7 +143,7 @@ function Waiting({ app, candidate: c, until }: { app: GitHubApp; candidate: GitH
           confirmLabel={t("githubCandidate.use")}
           cancelLabel={t("users.cancel")}
           busy={use.isPending}
-          onConfirm={() => use.mutate(c, { onSuccess: () => notify(t("githubCandidate.inUse")), onSettled: close })}
+          onConfirm={() => use.mutate(c, { onSettled: close })}
           onCancel={close}
         >
           <Losses losing={c.losing} />

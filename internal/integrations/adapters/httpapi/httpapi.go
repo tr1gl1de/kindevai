@@ -777,7 +777,7 @@ func (h *Handler) useGitHubCandidate(w http.ResponseWriter, r *http.Request) {
 	h.changeCandidate(w, r, http.StatusOK, func(gh *app.GitHubService, p auth.Principal, req GitHubCandidateRequest) (app.GitHubView, error) {
 		accepted := make([]app.AcceptedLoss, 0, len(req.Losing))
 		for _, l := range req.Losing {
-			accepted = append(accepted, app.AcceptedLoss{FullName: l.FullName, Reason: domain.AccessLoss(l.Reason)})
+			accepted = append(accepted, app.AcceptedLoss{FullName: l.FullName, Reason: domain.AccessLoss(l.Reason), Missing: l.Missing})
 		}
 		return gh.UseGitHubCandidate(r.Context(), p, req.AppID, accepted)
 	})

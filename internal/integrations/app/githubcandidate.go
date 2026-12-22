@@ -53,6 +53,7 @@ type LosingRepository struct {
 type AcceptedLoss struct {
 	FullName string
 	Reason   domain.AccessLoss
+	Missing  []string
 }
 
 type appUse struct {
@@ -470,7 +471,9 @@ func (s *GitHubService) UseGitHubCandidate(ctx context.Context, actor auth.Princ
 			return err
 		}
 		for _, l := range losing {
-			if !slices.ContainsFunc(accepted, func(a AcceptedLoss) bool { return strings.EqualFold(a.FullName, l.FullName) && a.Reason == l.Reason }) {
+			if !slices.ContainsFunc(accepted, func(a AcceptedLoss) bool {
+				return strings.EqualFold(a.FullName, l.FullName) && a.Reason == l.Reason && slices.Equal(a.Missing, l.Missing)
+			}) {
 				return domain.ErrCandidateChanged
 			}
 		}

@@ -364,6 +364,24 @@ func TestTheOwnerUsesTheWaitingAppAllTheSame(t *testing.T) {
 	}
 }
 
+// Missing permissions other than those shown are another loss.
+func TestConsentNamesTheMissingPermissions(t *testing.T) {
+	t.Parallel()
+	e := workingApp(t)
+	e.enter(t, "43", newHookSecret)
+	e.api.installations = []domain.Installation{{ID: 70, Permissions: map[string]string{"metadata": "read", "checks": "read"}}}
+	e.api.reaches = map[string]int64{"acme/api": 70}
+	e.accept(t)
+	loss := app.AcceptedLoss{FullName: "acme/api", Reason: domain.LossPermission, Missing: []string{"pull_requests"}}
+	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []app.AcceptedLoss{loss}); !errors.Is(err, domain.ErrCandidateChanged) {
+		t.Fatalf("fewer permissions shown: %v", err)
+	}
+	loss.Missing = e.view(t).Candidate.Losing[0].Missing
+	if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, []app.AcceptedLoss{loss}); err != nil || len(loss.Missing) != 2 {
+		t.Fatalf("as shown (%v): %v", loss.Missing, err)
+	}
+}
+
 func TestTheOwnerGivesTheWaitingAppUp(t *testing.T) {
 	t.Parallel()
 	e := waiting(t)

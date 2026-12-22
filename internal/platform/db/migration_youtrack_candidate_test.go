@@ -55,7 +55,7 @@ func TestMigrationYouTrackCandidateKeepsTheConnection(t *testing.T) {
 // KIN-613: the same for the GitHub App.
 func TestMigrationGitHubCandidateKeepsTheApp(t *testing.T) {
 	t.Parallel()
-	d := openBefore(t, "0119")
+	d := openBefore(t, "0120")
 	ctx := t.Context()
 	if _, err := d.ExecContext(ctx, `INSERT INTO github_app(id, app_id, updated_at, check_status) VALUES (1, 42, 'x', 'ok')`); err != nil {
 		t.Fatal(err)

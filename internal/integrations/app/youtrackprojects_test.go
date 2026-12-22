@@ -165,15 +165,17 @@ func TestYouTrackProjectsFollowTheConnection(t *testing.T) {
 	// Another token may see other projects; a reading made with the old one is dropped.
 	e.now = e.now.Add(time.Minute)
 	_, _ = e.svc.RefreshYouTrackProjects(ctx, owner)
-	if _, err := e.svc.ConfigureYouTrack(ctx, owner, "https://acme.youtrack.cloud", token); err != nil {
+	stale := e.out.msgs[len(e.out.msgs)-1]
+	if err := e.replaceConnection(ctx, "https://acme.youtrack.cloud", token); err != nil {
 		t.Fatal(err)
 	}
-	e.deliver(t)
+	if err := e.svc.HandleYouTrackProjects(ctx, messaging.Delivery{Payload: stale.Payload, Key: stale.Key, Attempt: 1}); err != nil {
+		t.Fatal(err)
+	}
 	if v, err := e.svc.YouTrackProjects(ctx, owner, ""); err != nil || v.Total != 0 || v.List.ReadAt != nil || l.calls != 1 {
 		t.Fatalf("after a new token: %+v %v (%d listings)", v, err, l.calls)
 	}
-	_, _ = e.svc.RefreshYouTrackProjects(ctx, owner)
-	e.deliver(t)
+	e.deliver(t) // the new token's own reading, queued when it was accepted
 	if err := e.svc.DisconnectYouTrack(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +217,7 @@ func TestProjectsListedWithAReplacedTokenAreDropped(t *testing.T) {
 	e, l := listingEnv(t)
 	_, _ = e.svc.RefreshYouTrackProjects(t.Context(), owner)
 	l.during = func() {
-		if _, err := e.svc.ConfigureYouTrack(t.Context(), owner, "https://acme.youtrack.cloud", token); err != nil {
+		if err := e.replaceConnection(t.Context(), "https://acme.youtrack.cloud", token); err != nil {
 			t.Error(err)
 		}
 	}

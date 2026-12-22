@@ -77,3 +77,45 @@ test("ask the agent on the classic task page on a phone", async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390); // no horizontal scroll at phone width
 });
+
+// KIN-577: a finger types. Enter is a new line, and while the field has the focus nothing is left between the composer
+// and the bottom edge: the tab bar is hidden and its room goes with it. The keyboard itself no desktop browser shows.
+test("on a phone Enter starts a line, and the focused composer comes down to the bottom edge", async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "en-US" });
+  const page = await context.newPage();
+  await signIn(page);
+  await openTask(page, "classic");
+  const chat = page.getByRole("region", { name: "Chat with the agent" });
+  const composer = chat.locator("form.composer");
+  const box = chat.getByRole("textbox", { name: "Your question to the agent" });
+  const tabs = page.locator(".tab-bar");
+  const bar = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bottom-bar").trim());
+  const below = async () => {
+    const r = (await composer.boundingBox())!;
+    return Math.round(page.viewportSize()!.height - r.y - r.height);
+  };
+  await expect(box).toHaveAttribute("enterkeyhint", "enter");
+  await chat.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const before = await below();
+  expect(await bar()).toBe("60px");
+
+  await box.tap();
+  await expect(tabs).toBeHidden();
+  expect(await bar()).toBe("0px");
+  await expect.poll(below).toBeLessThanOrEqual(before - 59);
+
+  await box.pressSequentially("Two");
+  await box.press("Enter");
+  await box.pressSequentially("lines");
+  await expect(box).toHaveValue("Two\nlines");
+  await chat.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(box).toHaveValue("");
+  await expect(box).toBeFocused(); // the tap on Send left the keyboard up
+
+  await box.blur();
+  await expect(tabs).toBeVisible();
+  expect(await bar()).toBe("60px");
+  await chat.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await expect.poll(below).toBe(before);
+  await context.close();
+});

@@ -4706,7 +4706,7 @@ export const ru: Messages = {
     planLink: "Открыть ревизию {{n}}",
     composerLabel: "Сообщение для ИИ",
     composerPlaceholder: "Напишите сообщение для ИИ",
-    composerHint: "Enter — отправить, Shift+Enter — новая строка. ИИ видит текущую ревизию плана и это обсуждение.",
+    composerHint: "ИИ видит текущую ревизию плана и это обсуждение.",
     counter: "{{n}} / {{max}}",
     required: "Сначала напишите сообщение или прикрепите файл.",
     attachments: {
@@ -5550,7 +5550,7 @@ export const ru: Messages = {
     history: "Сообщения чата проекта",
     label: "Сообщение оркестратору",
     placeholder: "Опишите, что нужно сделать, или спросите о проекте",
-    hint: "Enter отправляет, Shift+Enter переносит строку. До {{max}} байт: около {{max}} латинских или {{half}} русских букв.",
+    hint: "До {{max}} байт: около {{max}} латинских или {{half}} русских букв.",
     you: "Вы",
     someone: "Коллега",
     orchestrator: "Оркестратор",
@@ -6232,6 +6232,8 @@ export const ru: Messages = {
     },
   },
   chat: {
+    keys: "Enter отправляет, Shift+Enter переносит строку.",
+    keysTouch: "Enter переносит строку; отправляет кнопка или Ctrl/⌘+Enter.",
     overLimit: "Превышен лимит",
     code: "Код",
     tableScrolls: "Таблица (прокручивается вбок)",

@@ -4710,7 +4710,7 @@ export const en = {
     planLink: "Open revision {{n}}",
     composerLabel: "Message to the AI",
     composerPlaceholder: "Write your message to the AI",
-    composerHint: "Enter sends, Shift+Enter starts a new line. The AI sees the current plan revision and this discussion.",
+    composerHint: "The AI sees the current plan revision and this discussion.",
     counter: "{{n}} / {{max}}",
     required: "Write a message or attach a file first.",
     attachments: {
@@ -5554,7 +5554,7 @@ export const en = {
     history: "Messages of the project chat",
     label: "Message to the orchestrator",
     placeholder: "Describe what you want done, or ask about the project",
-    hint: "Enter sends, Shift+Enter starts a new line. Up to {{max}} bytes: about {{max}} Latin or {{half}} Cyrillic letters.",
+    hint: "Up to {{max}} bytes: about {{max}} Latin or {{half}} Cyrillic letters.",
     you: "You",
     someone: "A colleague",
     orchestrator: "Orchestrator",
@@ -6236,6 +6236,8 @@ export const en = {
     },
   },
   chat: {
+    keys: "Enter sends, Shift+Enter starts a new line.",
+    keysTouch: "Enter starts a new line; send with the button or Ctrl/⌘+Enter.",
     overLimit: "Over the limit",
     code: "Code",
     tableScrolls: "Table (scrolls sideways)",

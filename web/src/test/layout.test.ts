@@ -193,6 +193,29 @@ describe("tab bar", () => {
   });
 });
 
+// KIN-577: with the on-screen keyboard up nothing is left under the composer.
+describe("phone composer", () => {
+  const coarse = all.filter((r) => r.media === "@media (pointer: coarse)");
+
+  it("gives the tab bar's room back while the bar is hidden by focus, by the same condition", () => {
+    const hidden = coarse.find((r) => /:focus\) \.tab-bar$/.test(r.selector))!;
+    const room = coarse.find((r) => r.decls["--bottom-bar"] === "0px")!;
+    const condition = /:has\((main .*:focus)\) \.tab-bar$/.exec(hidden.selector)![1]!;
+    expect(room.selector.startsWith(":root:has(.tab-bar)")).toBe(true);
+    expect(room.selector).toContain(`:has(${condition})`);
+    // A form's bar stuck to the bottom would jump from under the finger when the field loses the focus.
+    expect(room.selector).toContain(":not(:has(main :is(.form-footer.sticky, .gh-bulkbar)))");
+  });
+
+  it("lets an empty chat grow past its column, so nothing that follows lies on the field", () => {
+    for (const column of [".task-chat", ".chat-column"]) expect(decl(`${column}:has(> .chat-welcome)`, "min-block-size")).toBe("max-content");
+  });
+
+  it("does not count the safe area twice under the keyboard", () => {
+    expect(decl(".composer", "margin-bottom")).toBe("max(0px, calc(var(--keyboard-inset) - var(--safe-bottom, 0px)))");
+  });
+});
+
 // KIN-136, KIN-271: "business IDE" — a 360 px context panel as a third column (the shell asks for it from 1440 px) or a
 // drawer over the page everywhere else, never a section under it.
 describe("business IDE layout", () => {

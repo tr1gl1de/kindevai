@@ -372,11 +372,13 @@
 
 /* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list
    above it scrolls). On a phone ui/Composer keeps the keyboard's height in --keyboard-inset: the composer lifts by that
-   margin and the list gives up the room, so nothing is pinned over the conversation. */
+   margin and the list gives up the room, so nothing is pinned over the conversation. Less the safe area, which the column
+   already leaves and the keyboard covers (KIN-577). */
 .composer {
   --keyboard-inset: 0px;
   flex: none;
-  margin-bottom: var(--keyboard-inset);
+  /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a floor of zero, not a spacing */
+  margin-bottom: max(0px, calc(var(--keyboard-inset) - var(--safe-bottom, 0px)));
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
@@ -424,8 +426,17 @@
 .composer-hint {
   flex: 1 1 10rem;
   min-width: 0;
+  padding-inline-start: var(--space-8); /* in line with the text above (KIN-577) */
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
+}
+/* KIN-577: on a phone, beside pill actions the line has the width to itself, above them: between them and Send it was a
+   narrow column of short lines. */
+@media (max-width: 767.98px) {
+  .composer-actions + .composer-hint {
+    order: -1;
+    flex-basis: 100%;
+  }
 }
 .composer-counter {
   flex: none;
@@ -469,6 +480,12 @@
   gap: var(--space-8);
   padding: var(--space-16) var(--space-4);
   text-align: center;
+}
+/* KIN-577: an empty chat taller than the height its screen gives it (a small phone) makes the page longer, so the field
+   is never under what follows the chat. */
+.task-chat:has(> .chat-welcome),
+.chat-column:has(> .chat-welcome) {
+  min-block-size: max-content;
 }
 .chat-welcome + .message-list-frame {
   flex: 0 1 auto;

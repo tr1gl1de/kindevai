@@ -70,4 +70,9 @@
   .shell:has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus) .tab-bar {
     display: none;
   }
+  /* KIN-577: the room it took goes with it, or the chat keeps an empty band above the keyboard. Not where a form's own
+     bar is stuck to the bottom: it would move from under the finger when the tap on it takes the field's focus. */
+  :root:has(.tab-bar):has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"])):focus):not(:has(main :is(.form-footer.sticky, .gh-bulkbar))) {
+    --bottom-bar: 0px;
+  }
 }

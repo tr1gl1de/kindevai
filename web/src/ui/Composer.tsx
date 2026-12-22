@@ -4,6 +4,7 @@ import { buttonClass, IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { attachmentIcon, moveUpIcon, stopIcon } from "./icons";
 import { Input, TextArea } from "./Input";
+import { useMediaQuery } from "./useMediaQuery";
 
 /** Sets a text field's height to its text's, borders included (the box is border-box, forms.css). */
 function fit(el: HTMLTextAreaElement | null) {
@@ -25,6 +26,12 @@ function keyboardInset(viewport: VisualViewport): number {
   return Math.round(Math.min(Math.max(0, inset), window.innerHeight * MAX_INSET));
 }
 
+/** Typed with a finger: a touch screen, or the Telegram Mini App (features/telegram/webapp.ts marks the root). */
+function useTouchTyping(): boolean {
+  const coarse = useMediaQuery("(pointer: coarse)");
+  return coarse || document.documentElement.dataset.tg !== undefined;
+}
+
 /** Files offered to the screen, which checks its limits and lists them (`children`, above the text). */
 export interface ComposerAttachments {
   onFiles: (files: File[]) => void;
@@ -35,8 +42,10 @@ export interface ComposerAttachments {
 
 /**
  * Where the person writes to the agent (KIN-429), as in Claude and Cursor. The text grows with what is typed up to the
- * height the stylesheet allows, then scrolls. Enter sends, Shift+Enter starts a new line, and a word still being composed
- * by an input method is never sent. While the answer streams, Stop takes Send's place and the draft is kept.
+ * height the stylesheet allows, then scrolls. With a mouse Enter sends and Shift+Enter starts a new line; where a finger
+ * types (KIN-577: a coarse pointer, the Mini App) there is no Shift, so Enter starts a line and the button sends.
+ * Ctrl/Cmd+Enter sends everywhere (a hardware keyboard on a tablet), and a word still being composed by an input method is
+ * never sent. The line under the text says which of the two it is, so no screen says it itself. While the answer streams, Stop takes Send's place and the draft is kept.
  * `attachments` (off unless given): files by paste, by drop, or by the button that does the same (WCAG 2.5.7).
  * On a phone it stays above the on-screen keyboard: the visual viewport's lower edge is kept in `--keyboard-inset`, a
  * bottom margin, so the screen's chat column (the list above it scrolls) gives up that room. The screen gives the column
@@ -78,6 +87,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   const id = useId();
   const area = useRef<HTMLTextAreaElement | null>(null);
   const frame = useRef<HTMLFormElement>(null);
+  const touch = useTouchTyping();
   const [over, setOver] = useState(false);
 
   // On every change of the text, the screen's too (cleared after sending, a question put back to edit).
@@ -132,7 +142,8 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // 229: the key went to an input method (Safari reports no isComposing for the Enter that ends a word).
-    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (!(e.ctrlKey || e.metaKey) && (e.shiftKey || touch)) return; // a new line
     e.preventDefault();
     send();
   };
@@ -173,6 +184,11 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         setOver(false);
       }}
       onDrop={onDrop}
+      // A tap on the composer's own buttons keeps the field's focus: a blur would close the keyboard and bring the tab
+      // bar back under the finger before the tap arrives.
+      onMouseDown={(e) => {
+        if (touch && e.target !== area.current && document.activeElement === area.current) e.preventDefault();
+      }}
     >
       <label htmlFor={id} className="visually-hidden">{label}</label>
       {attachments?.children}
@@ -187,8 +203,8 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
         rows={1}
         value={value}
         placeholder={placeholder}
-        enterKeyHint="send"
-        aria-describedby={[counter && `${id}-counter`, hint && `${id}-hint`].filter(Boolean).join(" ") || undefined}
+        enterKeyHint={touch ? "enter" : "send"}
+        aria-describedby={[counter && `${id}-counter`, `${id}-hint`].filter(Boolean).join(" ")}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         onPaste={onPaste}
@@ -216,7 +232,7 @@ export function Composer({ label, value, onChange, onSend, onStop, streaming, pl
             {actions}
           </div>
         )}
-        {hint && <span id={`${id}-hint`} className="composer-hint muted">{hint}</span>}
+        <span id={`${id}-hint`} className="composer-hint muted">{t(touch ? "chat.keysTouch" : "chat.keys")}{hint && <> {hint}</>}</span>
         {counter && (
           <>
             <span id={`${id}-counter`} className={overLimit ? "composer-counter over" : "composer-counter"}>

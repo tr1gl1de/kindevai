@@ -25,6 +25,12 @@ function Box({ onSend = () => {}, initial = "", ...rest }: Partial<Parameters<ty
   );
 }
 
+/** A screen touched by a finger (or not): the only media query the composer asks. */
+function stubPointer(coarse: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: coarse && query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+  return () => vi.unstubAllGlobals();
+}
+
 /** jsdom has no layout: the sizes a scrolling box would have. */
 function layout(el: HTMLElement, box: { scrollHeight: number; clientHeight: number }) {
   Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => box.scrollHeight });
@@ -101,6 +107,73 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledWith("にほん");
+  });
+
+  it("sends with Enter where there is a mouse and a keyboard, and says so under the field (KIN-577)", async () => {
+    await renderWithI18n(<Box hint="The agent reads the task." />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAttribute("enterkeyhint", "send");
+    expect(box).toHaveAccessibleDescription("Enter sends, Shift+Enter starts a new line. The agent reads the task.");
+  });
+
+  it.each([
+    ["on a touch screen", () => stubPointer(true)],
+    ["in the Telegram Mini App", () => {
+      document.documentElement.dataset.tg = "";
+      return () => delete document.documentElement.dataset.tg;
+    }],
+  ])("%s Enter starts a line and only the button sends (KIN-577)", async (_, setup) => {
+    const restore = setup();
+    try {
+      const user = userEvent.setup();
+      const onSend = vi.fn<(text: string) => void>();
+      const { container } = await renderWithI18n(<Box onSend={onSend} />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      expect(box).toHaveAttribute("enterkeyhint", "enter");
+      expect(box).toHaveAccessibleDescription("Enter starts a new line; send with the button or Ctrl/⌘+Enter.");
+      await user.type(box, "Why{Enter}this way?");
+      expect(box).toHaveValue("Why\nthis way?");
+      expect(onSend).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      expect(onSend).toHaveBeenCalledWith("Why\nthis way?");
+      await expectAccessible(container);
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([false, true])("sends with Ctrl+Enter and Cmd+Enter everywhere (touch: %s), never a word still being composed", async (touch) => {
+    const restore = stubPointer(touch);
+    try {
+      const onSend = vi.fn<(text: string) => void>();
+      await renderWithI18n(<Box onSend={onSend} initial="ok" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, isComposing: true });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true, keyCode: 229 });
+      expect(onSend).not.toHaveBeenCalled();
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      fireEvent.change(box, { target: { value: "again" } });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+      expect(onSend).toHaveBeenLastCalledWith("again");
+    } finally {
+      restore();
+    }
+  });
+
+  it("on a touch screen a tap on the composer's buttons leaves the focus, and so the keyboard and the layout, alone (KIN-577)", async () => {
+    const restore = stubPointer(true);
+    try {
+      await renderWithI18n(<Box initial="words" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      const send = screen.getByRole("button", { name: "Send" });
+      expect(fireEvent.mouseDown(send)).toBe(true); // nothing focused: nothing to keep
+      box.focus();
+      expect(fireEvent.mouseDown(send)).toBe(false);
+      expect(fireEvent.mouseDown(box)).toBe(true); // the caret is still placed by a tap
+    } finally {
+      restore();
+    }
   });
 
   it("offers Stop instead of Send while the answer streams, and keeps the draft", async () => {

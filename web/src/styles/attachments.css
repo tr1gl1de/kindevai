@@ -43,7 +43,7 @@
   overflow-wrap: anywhere;
 }
 .attachment-name {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   min-width: 0;
 }
 .attachment-item progress {
@@ -63,6 +63,6 @@
 /* KIN-229: a removed file keeps its name (struck through, muted) and says why it is gone. */
 .attachment-item.purged .attachment-name {
   color: var(--muted);
-  font-weight: 400;
+  font-weight: var(--weight-text);
   text-decoration: line-through;
 }

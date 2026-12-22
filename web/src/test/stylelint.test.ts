@@ -51,6 +51,11 @@ describe("stylesheet lint", () => {
     "animation: spin 0.8s linear infinite",
     "animation-duration: 2s",
     "animation: blink var(--motion-slow) step-end infinite",
+    "font-weight: 600",
+    "font-weight: 400",
+    "font-weight: bold",
+    "font-weight: normal",
+    "font-weight: bolder",
   ])("refuses a value past the tokens: %s", async (declaration) => {
     const result = await lintCode(`.a {\n  ${declaration};\n}\n`);
 
@@ -58,6 +63,8 @@ describe("stylesheet lint", () => {
   });
 
   it.each([
+    "font-weight: var(--weight-label)",
+    "font-weight: inherit",
     "margin: 0 auto",
     "margin: calc(-1 * var(--space-8)) 0",
     "padding: var(--space-4) var(--space-12)",

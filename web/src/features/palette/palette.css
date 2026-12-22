@@ -26,7 +26,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .palette-row {
   display: flex;

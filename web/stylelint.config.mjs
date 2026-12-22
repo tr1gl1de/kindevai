@@ -13,6 +13,8 @@ export default {
       {
         "/^(margin|padding|gap|row-gap|column-gap)(-|$)/": [/(?<![\w.-])-?(?:\d*\.)?\d+(?:px|r?em|r?ex|r?lh|ch|[sdl]?v[whib]|vmin|vmax|pt|cm|mm)\b/i],
         "/^border-([a-z]+-)*radius$/": [/(?<![\w.-])(?:\d*\.)?\d+(?:px|rem|em|%)/i],
+        // KIN-573: a weight is a role (--weight-*), never a number or a keyword.
+        "font-weight": [/^(?:\d|bold|normal|lighter)/i],
         "z-index": [/^(?!(?:0|-1)$)-?\d/],
         "/^(transition|animation)(-|$)/": [
           /(?<![\w.-])(?:\d*\.)?\d+m?s\b/i,

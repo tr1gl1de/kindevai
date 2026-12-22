@@ -70,7 +70,7 @@
 /* A title takes its whole line; the button or the badge stands beside the facts. */
 .overview-list-title {
   grid-column: 1 / -1;
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .overview-list p {
@@ -196,6 +196,7 @@ p.overview-facts {
 }
 .state-track {
   --meter-track: color-mix(in srgb, var(--chart) 8%, var(--surface)); /* as in ui/Meter */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chart) 45%, var(--surface));
   height: 8px;
   border-radius: var(--radius-full);
   background: var(--meter-track);

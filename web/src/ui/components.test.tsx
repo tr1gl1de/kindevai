@@ -183,6 +183,22 @@ describe("DataTable", () => {
     await expectAccessible(container);
   });
 
+  it("draws the sort state as an icon and says it in words", async () => {
+    const user = userEvent.setup();
+    await renderTable();
+    const header = screen.getByRole("columnheader", { name: /Size/ });
+    const button = within(header).getByRole("button");
+    const icon = () => button.querySelector("svg.sort-icon")!.innerHTML;
+    expect(button).toHaveTextContent(/^Sizesortable$/);
+    const unsorted = icon();
+    await user.click(button);
+    expect(button).toHaveTextContent(/^Sizesorted ascending$/);
+    const ascending = icon();
+    await user.click(button);
+    expect(button).toHaveTextContent(/^Sizesorted descending$/);
+    expect(new Set([unsorted, ascending, icon()]).size).toBe(3);
+  });
+
   it("sorts by a column header, ascending then descending, and says so with aria-sort", async () => {
     const user = userEvent.setup();
     const { container } = await renderTable();
@@ -570,6 +586,16 @@ describe("Toolbar", () => {
     const bar = screen.getByRole("group", { name: "Filter alerts" });
     expect(bar).toHaveClass("toolbar");
     expect(within(bar).getAllByRole("button")).toHaveLength(2);
+    await expectAccessible(container);
+  });
+});
+
+describe("a field's error (KIN-573)", () => {
+  it("carries an icon beside its words, not a symbol drawn by CSS", async () => {
+    const { container } = await renderWithI18n(<TextField label="Login" error="Enter the login." />);
+    const error = screen.getByText("Enter the login.").closest(".field-error")!;
+    expect(error.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByLabelText("Login")).toHaveAccessibleDescription("Enter the login.");
     await expectAccessible(container);
   });
 });

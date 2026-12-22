@@ -10,7 +10,7 @@
   color: var(--muted);
 }
 .task-total-value {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .agent-time .badge {
   margin-left: var(--space-8);
@@ -59,7 +59,7 @@
 }
 .attempt-part {
   margin: var(--space-16) 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .attempt-error {
   margin: 0 0 var(--space-8);
@@ -184,7 +184,7 @@ td.ws-path {
 }
 .review-loop .list-title {
   margin: var(--space-8) 0 0;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* Plan revision diff (KIN-97) */
 .revision-nav {

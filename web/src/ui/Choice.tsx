@@ -4,6 +4,7 @@ import * as RadixSwitch from "@radix-ui/react-switch";
 import { createContext, use, useId, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Icon } from "./Icon";
 import { doneIcon } from "./icons";
+import { FieldError } from "./FieldError";
 
 // KIN-434: the boxes run on Radix primitives (MIT, the shadcn/ui pattern) restyled with our tokens (styles/controls.css). Each
 // is a <button> with role checkbox, switch or radio; inside a form Radix adds a hidden input, so a form still submits it.
@@ -87,9 +88,9 @@ function useLine(kind: "check" | "switch", props: Common): [Wiring, (box: ReactN
       <div className={`check-block${place}`}>
         {line("")}
         {error && (
-          <p id={`${id}-error`} className="field-error">
+          <FieldError id={`${id}-error`}>
             {error}
-          </p>
+          </FieldError>
         )}
         {hint && (
           <p id={`${id}-hint`} className="field-hint">
@@ -172,9 +173,9 @@ export function RadioGroup<V extends string>({ legend, hideLegend, hint, error, 
           </legend>
           {/* No role="alert": the group's description reads it already, like ui/Field (a form's summary is the alert). */}
           {error && (
-            <p id={`${id}-error`} className="field-error">
+            <FieldError id={`${id}-error`}>
               {error}
-            </p>
+            </FieldError>
           )}
           {hint && (
             <p id={`${id}-hint`} className="field-hint">

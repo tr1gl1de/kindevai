@@ -12,6 +12,7 @@ import { usePauseTask, useResumeTask } from "../tasks/api";
 import { QUEUES_KEY } from "./api";
 import { useQueueOrder, type OrderAction } from "./orderApi";
 import { hasActions, rowActions } from "./rowActions";
+import { FieldError } from "../../ui/FieldError";
 
 const InterruptDialog = lazy(() => import("../tasks/InterruptDialog").then((m) => ({ default: m.InterruptDialog })));
 
@@ -83,7 +84,7 @@ export function QueueActions({ it }: { it: QueueItem }) {
         {can.resume && <Button size="sm" variant="ghost" icon={<Icon of={runIcon} />} disabled={busy} onClick={() => toggle(false)}>{t("queues.resume")}</Button>}
         {can.interrupt && <Button size="sm" variant="ghost" icon={<Icon of={interruptIcon} />} disabled={busy} onClick={() => setInterrupting(true)}>{t("queues.interrupt")}</Button>}
       </div>
-      {error && <p role="alert" className="field-error small">{error}</p>}
+      {error && <FieldError role="alert" className="small">{error}</FieldError>}
       </>
       )}
       {dialog}

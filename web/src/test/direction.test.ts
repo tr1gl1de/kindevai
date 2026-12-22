@@ -45,6 +45,13 @@ describe("one main button (criterion 2)", () => {
 const FORCED = "(forced-colors: active)";
 const NAV = ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a";
 
+describe("a gauge's track is seen on any ground (KIN-573)", () => {
+  it.each([".meter-track", ".meter-track::-webkit-progress-bar"])("%s has a hairline edge in its own tone", (selector) => {
+    expect(decl(selector, "box-shadow")).toBe("inset 0 0 0 1px var(--meter-edge)");
+    expect(decl(".meter-track", "--meter-edge")).toContain("var(--fill)");
+  });
+});
+
 describe("selected is not hovered (criterion 3)", () => {
   it.each([
     ["a row of a list and the menu", ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover", `${NAV}[aria-current]`, `${NAV}[aria-current]::before`],

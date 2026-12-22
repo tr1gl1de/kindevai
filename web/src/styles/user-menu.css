@@ -22,7 +22,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .user-menu-chevron {
   flex: none;
@@ -63,7 +63,7 @@
   min-width: 0;
 }
 .user-menu-name {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
 /* Text colour, not --muted: Telegram's hint colour is not bound to 4.5:1 at this size. */

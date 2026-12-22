@@ -1,6 +1,7 @@
 import { useId, useState, type DragEvent, type ReactNode } from "react";
 import { buttonClass } from "./Button";
 import { Progress } from "./Progress";
+import { FieldError } from "./FieldError";
 
 /**
  * Chooses files (KIN-337): a button that is the label of a native file input, and a place to drop them. `children` are the
@@ -56,7 +57,7 @@ export function FileRow({ name, meta, progress, error, failed = !!error, action 
       <span className="attachment-name">{name}</span>
       <span className="muted">{meta}</span>
       {progress && <Progress active={progress.active} value={progress.value} aria-label={progress.label} />}
-      {error && <span className="field-error" role="alert">{error}</span>}
+      {error && <FieldError role="alert">{error}</FieldError>}
       {action}
     </li>
   );

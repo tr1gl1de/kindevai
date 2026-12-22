@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // PlanningState is a state of a planning run (KIN-34): the planner agent analysing a task on a runner.
@@ -247,6 +249,7 @@ type ContextArticle struct {
 
 // Bounded cuts the context to its limits.
 func (c PlanningContext) Bounded() PlanningContext {
+	c.IssueText, c.Note = plaintext.Clean(c.IssueText), plaintext.Clean(c.Note)
 	out := PlanningContext{IssueText: cutUTF8(c.IssueText, MaxContextIssueText), Note: cutUTF8(c.Note, maxContextNote),
 		Truncated: c.Truncated || len(c.Articles) > MaxContextArticles}
 	out.Truncated = out.Truncated || len(out.IssueText) < len(c.IssueText)
@@ -254,6 +257,7 @@ func (c PlanningContext) Bounded() PlanningContext {
 		if i == MaxContextArticles {
 			break
 		}
+		a.Title, a.Text = plaintext.Clean(a.Title), plaintext.Clean(a.Text)
 		b := ContextArticle{ID: cutUTF8(a.ID, 64), Title: cutUTF8(a.Title, MaxTitleLen), Text: cutUTF8(a.Text, MaxContextArticleText)}
 		out.Truncated = out.Truncated || len(b.Text) < len(a.Text)
 		out.Articles = append(out.Articles, b)

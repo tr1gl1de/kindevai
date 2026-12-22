@@ -595,7 +595,7 @@ func (s *Service) SubmitPlan(ctx context.Context, taskID string, plan domain.Pla
 			return err
 		}
 		// KIN-405: a capability no runner can report would hold its step forever; it is dropped with a note instead.
-		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability)
+		plan = plan.DropUnknownCapabilities(protocol.KnownStepCapability).Cleaned() // KIN-618: the policy judges what is seen
 		risk, err := s.Policy.EffectiveRisk(ctx, t.ProjectID, plan.Normalize())
 		if err != nil {
 			return fmt.Errorf("evaluating plan risk: %w", err)
@@ -1210,6 +1210,14 @@ func (s *Service) ApprovePlan(ctx context.Context, taskID string, revision int, 
 	return s.updateTask(ctx, taskID, func(ctx context.Context, t *domain.Task, now time.Time) error {
 		if err := s.currentRevision(ctx, t, revision, hash); err != nil {
 			return err
+		}
+		// KIN-618: a revision stored before could hold what the Owner cannot see; its hash stays, the approval does not.
+		rev, err := s.Repo.Revision(ctx, t.ID, revision)
+		if err != nil {
+			return err
+		}
+		if rev.Plan().HasHiddenText() {
+			return domain.ErrHiddenText
 		}
 		return t.Approve(revision, now)
 	})

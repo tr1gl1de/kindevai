@@ -239,6 +239,9 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "not found")
 	case errors.Is(err, domain.ErrStaleRevision):
 		httpx.WriteError(w, http.StatusConflict, "stale_revision", "the plan revision is no longer current")
+	case errors.Is(err, domain.ErrHiddenText):
+		httpx.WriteError(w, http.StatusConflict, "hidden_text",
+			"the plan has hidden characters and cannot be approved. Reject it to get a new plan.")
 	case errors.Is(err, domain.ErrAlreadyDecided), errors.Is(err, app.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "already_decided", "the approval was already decided")
 	case errors.Is(err, domain.ErrPolicyChanged):

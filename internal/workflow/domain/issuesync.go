@@ -34,6 +34,9 @@ func boundArticles(cs []ArticleChange) []ArticleChange {
 		if len(out) == maxArticleChanges {
 			break
 		}
+		if hasHidden(c.Article) { // an id is refused, not rewritten
+			continue
+		}
 		c.Article = boundText(c.Article, maxHandoffItem)
 		c.Section = strings.Join(strings.Fields(boundText(c.Section, maxArticleSection)), " ")
 		c.Content = boundText(c.Content, maxArticleContent)

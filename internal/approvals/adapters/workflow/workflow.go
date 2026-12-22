@@ -23,6 +23,8 @@ func translate(err error) error {
 		return errors.Join(domain.ErrNotFound, err)
 	case errors.Is(err, wf.ErrStaleRevision), errors.Is(err, wf.ErrStaleFence):
 		return errors.Join(domain.ErrStaleRevision, err)
+	case errors.Is(err, wf.ErrHiddenText):
+		return errors.Join(domain.ErrHiddenText, err)
 	case errors.Is(err, wf.ErrReworkBudgetExhausted):
 		return errors.Join(domain.ErrReworkExhausted, err)
 	case errors.Is(err, wf.ErrInvalidTransition), errors.Is(err, wf.ErrAttemptUnknown):

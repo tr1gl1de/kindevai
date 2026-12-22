@@ -254,7 +254,7 @@ func TestAnswerDecisionInWords(t *testing.T) {
 	srv, svc, _ := newServerWith(t, nil)
 	task, id := waitingDecision(t, svc, domain.RiskL1)
 	path := "/api/tasks/" + task.ID + "/decisions/" + id + "/answer"
-	for _, body := range []string{`{}`, `{"option":"a","text":"or this"}`, `{"text":"   "}`, `{"text":"bad\u202etext"}`,
+	for _, body := range []string{`{}`, `{"option":"a","text":"or this"}`, `{"text":"   "}`, `{"text":"\u202e\u200b"}`,
 		`{"text":"` + strings.Repeat("я", domain.MaxDecisionAnswer+1) + `"}`} {
 		if code := call(t, srv, "owner", http.MethodPost, path, body, nil); code != http.StatusUnprocessableEntity {
 			t.Fatalf("%.40s: %d", body, code)

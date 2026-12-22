@@ -169,13 +169,13 @@ func TestAgentPullRequestTextIsInert(t *testing.T) {
 	}
 }
 
-// Review of KIN-438: only bidi controls, zero-width space, word joiner and BOM are dropped; joiners that writing
+// KIN-618 (before: review of KIN-438): what a person cannot see is dropped, the soft hyphen too; joiners that writing
 // systems and emoji need stay.
 func TestOnlyDangerousInvisibleCharactersAreDropped(t *testing.T) {
 	t.Parallel()
 	in := "a\u202eb\u2066c\u200bd\u2060e\ufefff\u200dg\u200ch\u00adi"
 	title, _ := PullRequestText(Task{}, "s", &PullRequestDraft{Title: in})
-	if title != "abcdef\u200dg\u200ch\u00adi" {
+	if title != "abcdef\u200dg\u200chi" {
 		t.Fatalf("title %q", title)
 	}
 }

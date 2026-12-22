@@ -10,7 +10,8 @@ import { notice } from "./support/flow";
 
 // KIN-328: one task in two private repositories of a free plan, backend and frontend, where the frontend needs the backend
 // first. Panel and runner are the real binaries with real git; GitHub and Claude Code are fakes (support/firstRun.ts). On the
-// way: red CI in one repository (nothing is merged), then a refused second merge (the page says what is in and what is not).
+// way: red CI in one repository (nothing is merged), the repaired code asks the Owner again (nothing is merged), then a
+// refused second merge (the page says what is in and what is not). KIN-514: the plan starts unasked; the merge waits.
 test.use({ actionTimeout: 20_000 });
 
 const PASSWORD = "four random words here";
@@ -107,32 +108,6 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await until("the runner says what it can do", () => call<{ runners: { supported: boolean }[] }>("GET", `/api/projects/${project}/read-access`), (a) => !!a.runners[0]?.supported);
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
-  // The task is planned in the main repository; the planner knows the other one by its description.
-  const { task } = await call<Detail>("POST", "/api/tasks", { projectId: project, title: "Show the delivery date on the order page" });
-  const detail = () => call<Detail>("GET", `/api/tasks/${task.id}`);
-  await call("POST", `/api/tasks/${task.id}/plan`, {});
-  await until("the plan waits for the Owner", detail, (d) => d.task.state === "AWAITING_APPROVAL");
-  const planner = machine.prompts()[0]!;
-  expect(planner).toContain(`a checkout of ${WEB}`);
-  expect(planner).toContain(`${API} [backend]: Orders and payments`);
-
-  // The Owner sees which repositories the plan changes and why, and approves both the work and the merge.
-  const t = words("en");
-  const approve = async (subject: string) => {
-    await page.goto(`${panel.url}/approvals`);
-    await page.getByRole("link", { name: new RegExp(`\\(${subject}:`) }).click();
-    const button = page.getByRole("button", { name: t("approvals.approve", { number: 1 }) });
-    await button.waitFor();
-    return async () => {
-      await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
-      await button.click();
-      await expect(notice(page, t("approvals.approved"))).toBeVisible();
-    };
-  };
-  const run = await approve(t("approvals.scope_execute"));
-  await expect(page.getByText(t("tasks.planRepositories_other", { count: 2 }))).toBeVisible();
-  await expect(page.getByText("Returns the delivery date")).toBeVisible();
-  await expect(page.getByText("Shows it on the order page")).toBeVisible();
   // CI answers by what is on the branch: the page without a dash for null is red.
   let webhook = "";
   github.ci = (repository, sha) => {
@@ -142,7 +117,28 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   };
   const fixed = (sha: string) => github.read(sha, "page.txt", WEB).includes("dash");
   github.refuseMerge.add(WEB); // from the start: the platform also looks by itself, not only when a webhook tells it
-  await run();
+  // The task is planned in the main repository; the planner knows the other one by its description.
+  const { task } = await call<Detail>("POST", "/api/tasks", { projectId: project, title: "Show the delivery date on the order page" });
+  const detail = () => call<Detail>("GET", `/api/tasks/${task.id}`);
+  await call("POST", `/api/tasks/${task.id}/plan`, {});
+  await until("the plan starts unasked", () => Promise.resolve(machine.prompts()), (p) => p.length > 0);
+  const planner = machine.prompts()[0]!;
+  expect(planner).toContain(`a checkout of ${WEB}`);
+  expect(planner).toContain(`${API} [backend]: Orders and payments`);
+
+  const t = words("en");
+  type Asked = { id: string; scope: string; state: string };
+  const approvals = () => call<Asked[]>("GET", `/api/approvals?taskId=${task.id}`);
+  const openApproval = async () => {
+    await page.goto(`${panel.url}/approvals`);
+    await page.getByRole("link", { name: new RegExp(`\\(${t("approvals.scope_integrate_dev")}:`) }).click();
+    await page.getByRole("button", { name: t("approvals.approve", { number: 1 }) }).waitFor();
+  };
+  const approve = async () => {
+    await page.waitForTimeout(700); // a press as the button appears is ignored on purpose (KIN-277)
+    await page.getByRole("button", { name: t("approvals.approve", { number: 1 }) }).click();
+    await expect(notice(page, t("approvals.approved"))).toBeVisible();
+  };
 
   // Backend first, then the frontend, which is told the contract and what the backend did.
   await until("both pull requests are open", detail, (d) => d.task.state === "VERIFYING" && d.pullRequests.filter((p) => p.number).length === 2);
@@ -155,7 +151,14 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await expect.poll(() => api.body, { timeout: 30_000 }).toContain(`1. **this pull request**\n2. ${WEB}#1`);
   await expect.poll(() => web.body, { timeout: 30_000 }).toContain(`1. ${API}#1\n2. **this pull request**`);
 
-  await (await approve(t("approvals.scope_integrate_dev")))();
+  // One approval covers both repositories. The Owner sees which of them the plan changes and why, and approves the merge.
+  await until("the merge is asked for", approvals, (as) => as.some((x) => x.state === "pending"));
+  expect((await approvals()).map((x) => [x.scope, x.state])).toEqual([["integrate_dev", "pending"]]); // no start was asked
+  await openApproval();
+  await expect(page.getByText(t("tasks.planRepositories_other", { count: 2 }))).toBeVisible();
+  await expect(page.getByText("Returns the delivery date")).toBeVisible();
+  await expect(page.getByText("Shows it on the order page")).toBeVisible();
+  await approve();
 
   /** GitHub reports that the checks on the pull request's head have finished, and how. */
   const checksDone = async (pull: Pull) => {
@@ -191,6 +194,14 @@ test("one task in two repositories: red CI merges nothing, a refused second merg
   await until("the repaired head is verified", detail, (d) => d.task.state !== "RUNNING");
   await checksDone(web);
   await checksDone(api);
+  // KIN-514: the approval was for the code before the repair. Green in both repositories, neither is merged without a
+  // new one.
+  await until("the merge of the repaired code is asked for", approvals, (as) => as.some((x) => x.state === "pending"));
+  await checksDone(web);
+  await checksDone(api);
+  expect(github.merges).toEqual([]);
+  await openApproval();
+  await approve();
   const stuck = await until("the task waits for the Owner", detail, (d) => d.task.state === "BLOCKED");
   expect(github.merges).toEqual([`${API}#1`]);
   expect(github.read("dev", "orders.txt", API)).toBe("deliveryDate\n");

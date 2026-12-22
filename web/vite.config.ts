@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { bundleBudget, preloadOnlyNew } from "./tooling/bundleBudget.ts";
 import { catalogueSplit } from "./tooling/catalogueSplit.ts";
+import { chunkFileNames, FIRST_LOAD_GROUPS, groupTest } from "./tooling/firstLoadChunks.ts";
 import { CORE_KEYS } from "./src/i18n/core.ts";
 
 const preload = preloadOnlyNew();
@@ -53,6 +54,7 @@ export default defineConfig({
     // returning browser re-downloads only the app code. Size of the first visit is unchanged.
     rolldownOptions: {
       output: {
+        chunkFileNames,
         codeSplitting: {
           groups: [
             {
@@ -73,6 +75,8 @@ export default defineConfig({
               name: "places",
               test: /\/lucide\/dist\/esm\/icons\/(flag|plug|send|users|globe|database|wrench|clipboard-list|hourglass|stamp|construction|book-bookmark|ticket|sliders-horizontal|scale|activity|gauge|key-round|map|list-tree)\.mjs$/,
             },
+            // KIN-598: 26 more small files of the first visit in two (tooling/firstLoadChunks.ts).
+            ...FIRST_LOAD_GROUPS.map((g) => ({ name: g.name, test: groupTest(g.modules) })),
           ],
         },
       },

@@ -18,19 +18,37 @@ const screens = () => import("./SignedOutScreens");
 export function rememberSignedOut(me: object | null | undefined) {
   try {
     if (me === null) localStorage.setItem(SIGNED_OUT_KEY, "1");
-    else if (me) localStorage.removeItem(SIGNED_OUT_KEY);
+    else if (me) {
+      localStorage.removeItem(SIGNED_OUT_KEY);
+      sessionStorage.removeItem(RELOADED_KEY); // a later release may reload once again
+    }
   } catch {
     // storage blocked: the chunk is fetched after the probe
   }
 }
 
-/** At start: a browser that was signed out asks for the screens beside the session probe, not after its answer. */
-export function preloadSignedOut(load: () => Promise<Screens> = screens) {
+/** The request made at start: the gate takes it as its first attempt, so a failure met there is not lost. */
+let early: { load: () => Promise<Screens>; chunk: Promise<Screens> } | undefined;
+
+/**
+ * At start: a browser that was signed out asks for the screens beside the session probe, not after its answer. So does
+ * the Mini App, which signs in with these screens on every first launch and expired session.
+ */
+export function preloadSignedOut(miniApp: boolean, load: () => Promise<Screens> = screens) {
   try {
-    if (localStorage.getItem(SIGNED_OUT_KEY)) void load().catch(() => {}); // a failure is met again, and told, by the gate
+    if (!miniApp && !localStorage.getItem(SIGNED_OUT_KEY)) return;
   } catch {
-    // storage blocked
+    return; // storage blocked
   }
+  early = { load, chunk: load() };
+  early.chunk.catch(() => {}); // told by the gate
+}
+
+function takeEarly(load: () => Promise<Screens>) {
+  if (early?.load !== load) return load();
+  const { chunk } = early;
+  early = undefined;
+  return chunk;
 }
 
 export function createSignedOut(load: () => Promise<Screens> = screens, reload: () => void = () => window.location.reload()) {
@@ -44,7 +62,7 @@ export function createSignedOut(load: () => Promise<Screens> = screens, reload: 
       if (chunk) return;
       let live = true;
       // Offline, a reload would end on the browser's own error page.
-      loadWithReload(load, RELOADED_KEY, reload, safeSession(), () => navigator.onLine).then(
+      loadWithReload(() => takeEarly(load), RELOADED_KEY, reload, safeSession(), () => navigator.onLine).then(
         (m) => {
           loaded = m;
           if (live) setChunk(() => m);

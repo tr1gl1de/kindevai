@@ -23,6 +23,7 @@ async function show(Gate: ReturnType<typeof createSignedOut>, locale: Locale = "
 }
 
 afterEach(() => {
+  vi.restoreAllMocks(); // navigator.onLine
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -64,17 +65,53 @@ describe("signed-out screens (KIN-605)", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  // Vite counts a stylesheet that failed as loaded: the next import of the chunk succeeds, unstyled.
+  const noStyles = () => Promise.reject(new Error("Unable to preload CSS for /assets/AuthLayout-x.css"));
+
+  it("reloads at once, without a second import, when its stylesheet did not load", async () => {
+    const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens)).mockImplementationOnce(noStyles);
+    const reload = vi.fn<() => void>();
+    await show(createSignedOut(load, reload));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("does the same when the stylesheet failed in the request made at start", async () => {
+    const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens)).mockImplementationOnce(noStyles);
+    const reload = vi.fn<() => void>();
+    rememberSignedOut(null);
+    preloadSignedOut(false, load);
+    await show(createSignedOut(load, reload));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("may reload again for a later release once the reload landed on a signed-in person", async () => {
+    const reload = vi.fn<() => void>();
+    sessionStorage.setItem("kindevai.sign-in-reloaded", "1");
+    rememberSignedOut({ id: "u1" });
+    await show(createSignedOut(gone, reload));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it("asks for the chunk at start in the Mini App, whatever was answered last", () => {
+    const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens));
+    preloadSignedOut(true, load);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("asks for the chunk at start only where the last answer was signed out", () => {
     const load = vi.fn<() => Promise<Screens>>(() => Promise.resolve(screens));
-    preloadSignedOut(load);
+    preloadSignedOut(false, load);
     rememberSignedOut(undefined); // not answered yet
-    preloadSignedOut(load);
+    preloadSignedOut(false, load);
     expect(load).not.toHaveBeenCalled();
     rememberSignedOut(null);
-    preloadSignedOut(load);
+    preloadSignedOut(false, load);
     expect(load).toHaveBeenCalledTimes(1);
     rememberSignedOut({ id: "u1" });
-    preloadSignedOut(load);
+    preloadSignedOut(false, load);
     expect(load).toHaveBeenCalledTimes(1);
   });
 });

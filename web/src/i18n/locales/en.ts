@@ -1981,7 +1981,20 @@ export const en = {
     files_other: "{{count}} files",
     more: "Only the latest tasks are listed.",
   },
+  // KIN-584: the summary of what happened since the last visit; it comes with the summary, not with the first load.
+  sinceVisit: {
+    title: "Since your last visit",
+    long: "In the last 30 days",
+    waiting: "New in “Waiting for you”: {{n}}",
+    marked: "Marked “New” above.",
+    further: "Marked “New” above: {{n}}. Further down the list:",
+    failed: "Failed: {{n}}",
+    done: "Finished: {{n}}",
+    allFailed: "All failed tasks",
+    allDone: "All finished tasks",
+  },
   overview: {
+    sinceNew: "New",
     waitingNone: "Nothing is waiting for you.",
     waitingAll: "Show all {{count}}",
     waitingPartial: "Some of it could not be loaded: {{error}}",

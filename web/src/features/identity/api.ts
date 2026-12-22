@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { LoginRequest, LoginResult, Me, SessionStatus, SetupRequest, SetupStatus } from "../../api/types";
+import { forgetVisits } from "../dashboard/visitStore";
 import { forgetDrafts } from "../request/forget";
 
 export const keys = {
@@ -45,6 +46,7 @@ export function useLogout() {
     mutationFn: () => api<void>("POST", "/api/auth/logout"),
     onSettled: () => {
       forgetDrafts();
+      forgetVisits();
       // Drop everything the signed-in user could see, keep the gate's own state.
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
       qc.setQueryData(keys.me, null);

@@ -111,6 +111,78 @@ p.overview-facts {
   }
 }
 
+/* KIN-584: since the last visit. Parts of one card: a hairline between them, never a card in a card. */
+.since-card {
+  container: since / inline-size;
+}
+.waiting-new {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+.since-card .card-body,
+.since-ended {
+  display: grid;
+  gap: var(--gap-text);
+}
+.since-card :is(h3, p) {
+  margin: 0;
+}
+.since-card h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-head);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.since-failed h3 svg {
+  color: var(--danger);
+}
+.since-done h3 svg {
+  color: var(--success);
+}
+.since-waiting + .since-ended {
+  padding-top: var(--gap-text);
+  border-top: 1px solid var(--border);
+}
+/* Each row is one line: the title takes what is left, the time keeps to the end. */
+.since-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap-text);
+}
+/* A long title takes two lines: a hairline tells the rows apart, as in the lists around. */
+.since-list li + li {
+  border-top: 1px solid var(--border);
+}
+.since-card .card-body > div > p.muted {
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.since-list a {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h); /* a row is a target of its own (WCAG 2.5.8) */
+  min-width: 0;
+  color: var(--text);
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
+}
+.since-list a:not(:hover, :focus-visible) {
+  text-decoration: none;
+}
+.since-list time {
+  flex: none;
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+@container since (min-width: 640px) {
+  .since-ended:has(> .since-failed + .since-done) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-32);
+  }
+}
+
 /* Capacity: what limits the work side by side, then a line per machine that needs attention. */
 .capacity-card .card-body {
   display: grid;
@@ -407,8 +479,8 @@ p.overview-facts {
     display: none;
   }
   .agent-hours .chart-plot {
-    min-height: 96px;
-    flex-basis: 96px;
+    min-height: 80px; /* KIN-594: the page stays within its phone budget */
+    flex-basis: 80px;
   }
 }
 

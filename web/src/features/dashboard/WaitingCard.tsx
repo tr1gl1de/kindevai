@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -15,10 +16,14 @@ import { LoadProblem } from "./LoadProblem";
 import { isOpenFor } from "../inbox/waiting";
 import type { useWaitingItems } from "./api";
 import { useOnDemand } from "./useOnDemand";
+import { newSince } from "./visitStore";
 import type { WaitingItem } from "./waiting";
 
 export const SHOWN = 5;
 const SHOWN_PHONE = 3;
+
+/** How many rows the card shows on this screen. */
+export const useShownWaiting = () => (useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
 
 type Waiting = ReturnType<typeof useWaitingItems>;
 type AlertText = (a: Alert) => string;
@@ -38,10 +43,16 @@ export function useAlertTexts(needed: boolean): AlertText | null | undefined {
  * KIN-273: what needs the user, first on the page: at most five things (three on a phone), the most urgent on top. Every
  * row's button looks the same: the order says what comes first (KIN-567). The three lists behind it are one click away with their counts.
  */
-export function WaitingCard({ waiting, owner, alertText }: { waiting: Waiting; owner: boolean; alertText: AlertText | null | undefined }) {
+export function WaitingCard({ waiting, owner, alertText, since }: {
+  waiting: Waiting;
+  owner: boolean;
+  alertText: AlertText | null | undefined;
+  /** KIN-584: what started to wait after it is marked new. */
+  since?: string;
+}) {
   const { t } = useTranslation();
   const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
-  const shown = items.slice(0, useMediaQuery("(max-width: 767.98px)") ? SHOWN_PHONE : SHOWN);
+  const shown = items.slice(0, useShownWaiting());
   const list = useRef<HTMLUListElement>(null);
   useHighlightNew(list, items.map((i) => i.key)); // all of them: one that moves up into view is no news
   // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
@@ -70,7 +81,7 @@ export function WaitingCard({ waiting, owner, alertText }: { waiting: Waiting; o
       ) : (
         <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
           {shown.map((i) => (
-            <Row key={i.key} i={i} alertText={alertText} />
+            <Row key={i.key} i={i} alertText={alertText} isNew={newSince(i, since)} />
           ))}
         </ul>
       )}
@@ -81,15 +92,19 @@ export function WaitingCard({ waiting, owner, alertText }: { waiting: Waiting; o
   );
 }
 
-function Row({ i, alertText }: { i: WaitingItem; alertText: AlertText | null | undefined }) {
+/** An alert is told by its own words; until they arrive, by what it is about. */
+export const waitingTitle = (i: WaitingItem, alertText: AlertText | null | undefined, t: TFunction) =>
+  i.title ?? (i.alert && (alertText ? alertText(i.alert) : t("overview.waitingAlert", { subject: i.alert.names?.[i.alert.subject] ?? i.alert.subject }))) ?? "";
+
+function Row({ i, alertText, isNew }: { i: WaitingItem; alertText: AlertText | null | undefined; isNew: boolean }) {
   const { t } = useTranslation();
-  const a = i.alert;
   const approval = i.what === "approval_plan" || i.what === "approval_merge" || i.what === "approval_scope" ? i.what : null;
-  const title = i.title ?? (a && (alertText ? alertText(a) : t("overview.waitingAlert", { subject: a.names?.[a.subject] ?? a.subject })));
+  const title = waitingTitle(i, alertText, t);
   return (
     <li className="waiting-row">
-      <p className="overview-list-title"><NameText>{title ?? ""}</NameText></p>
+      <p className="overview-list-title"><NameText>{title}</NameText></p>
       <Facts>
+        {isNew && <strong className="waiting-new">{t("overview.sinceNew")}</strong>}
         {/* An approval's button says what is asked. */}
         {i.what === "integration" ? t("overview.integration_failed") : i.what !== "alert" && !approval && t(`blockers.kind_${i.what}`)}
         {i.project}

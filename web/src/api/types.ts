@@ -2089,6 +2089,23 @@ export interface OverviewActivity {
   decision?: "approved" | "rejected";
 }
 
+/** GET /api/overview/news?since= (KIN-584): what ended since a visit; without since only the server's time. */
+export interface OverviewNews {
+  /** The server's clock: the next visit reads from here. */
+  now: string;
+  since: string | null;
+  /** since was older than the server reads back (30 days). */
+  clamped: boolean;
+  finished: OverviewNewsList;
+  failed: OverviewNewsList;
+}
+
+export interface OverviewNewsList {
+  tasks: { taskId: string; projectId: string; taskTitle: string; at: string }[];
+  /** There are more than those listed. */
+  more: boolean;
+}
+
 export interface Overview {
   period: OverviewPeriod;
   /** Start of the current period (whole UTC days ending today) and now. */

@@ -119,6 +119,10 @@ export const handlers = [
       leadTimeSeconds: { current: null, previous: null }, approvalsWaiting: 0, openAlerts: 0, runners: null, tasksByState: [],
       agentSecondsByDay: [], activity: [] }),
   ),
+  // KIN-584: nothing ended since the last visit unless a test says otherwise.
+  http.get("/api/overview/news", () =>
+    json({ now: "2026-12-07T12:00:00Z", since: null, clamped: false, finished: { tasks: [], more: false }, failed: { tasks: [], more: false } }),
+  ),
   http.get("/api/storage/overview", () =>
     json({ generatedAt: "2026-11-24T12:00:00Z", machines: [],
       thresholds: { warningPercent: 75, highPercent: 85, criticalPercent: 95, minHeadroomBytes: 2147483648 } }),

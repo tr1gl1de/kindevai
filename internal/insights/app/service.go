@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/insights/domain"
@@ -27,6 +28,8 @@ type Delivery interface {
 	TasksByState(ctx context.Context, projectIDs []string) (map[string]int, error)
 	// Failures lists the tasks that failed since the given time, newest first, at most limit.
 	Failures(ctx context.Context, projectIDs []string, since time.Time, limit int) ([]domain.Activity, error)
+	// Ended lists the tasks that are in the state (COMPLETED or FAILED) since the given time, newest first, at most limit.
+	Ended(ctx context.Context, projectIDs []string, state string, since time.Time, limit int) ([]domain.EndedTask, error)
 }
 
 // Approvals is the approvals context's read side.
@@ -142,4 +145,48 @@ func (s *Service) Overview(ctx context.Context, p auth.Principal, period domain.
 	}
 	v.Activity = domain.RecentActivity(w, items, MaxActivity)
 	return v, nil
+}
+
+// NewsList is the newest tasks of one kind, at most domain.MaxNews; More says there are others.
+type NewsList struct {
+	Tasks []domain.EndedTask
+	More  bool
+}
+
+// News is what ended since a person's last visit (KIN-584).
+type News struct {
+	Now     time.Time  // the server's clock: the next visit reads from here
+	Since   *time.Time // nil on a first visit
+	Clamped bool       // Since was cut to domain.MaxNewsAge
+	// Finished holds completed tasks only: nothing else is shown as a success.
+	Finished, Failed NewsList
+}
+
+// News returns what finished and failed in p's projects since the given time; nil is a first visit and reads nothing.
+func (s *Service) News(ctx context.Context, p auth.Principal, since *time.Time) (News, error) {
+	n := News{Now: s.Now(), Finished: NewsList{Tasks: []domain.EndedTask{}}, Failed: NewsList{Tasks: []domain.EndedTask{}}}
+	if since == nil {
+		return n, nil
+	}
+	from, clamped := domain.NewsSince(*since, n.Now)
+	n.Since, n.Clamped = &from, clamped
+	ids, err := s.Projects.Visible(ctx, p)
+	if err != nil {
+		return News{}, fmt.Errorf("listing projects: %w", err)
+	}
+	if len(ids) == 0 {
+		return n, nil
+	}
+	for _, l := range []struct {
+		state string
+		into  *NewsList
+	}{{"COMPLETED", &n.Finished}, {"FAILED", &n.Failed}} {
+		ts, err := s.Delivery.Ended(ctx, ids, l.state, from, domain.MaxNews+1)
+		if err != nil {
+			return News{}, fmt.Errorf("listing %s tasks: %w", strings.ToLower(l.state), err)
+		}
+		l.into.More = len(ts) > domain.MaxNews
+		l.into.Tasks = append(l.into.Tasks, ts[:min(len(ts), domain.MaxNews)]...)
+	}
+	return n, nil
 }

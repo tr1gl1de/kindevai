@@ -28,13 +28,29 @@ let quiet = false;
 /** The connection is back and what failed is being read again: nothing to say until it is known whether that helped. */
 let catchingUp = false;
 export type OldBecause = "offline" | "stale" | false;
+/** A lift, a tunnel: the network that is back within this time is not worth a word. What sends does not wait for it. */
+export const SAY_AFTER_MS = 1500;
+let saying: ReturnType<typeof setTimeout> | undefined;
+let said = false;
+/** What stood there as the network went: it stays until there is more to say. */
+let before: OldBecause = false;
+const old = (): OldBecause => !catchingUp && [...sources].some((s) => !dismissed.has(s.okAt)) && "stale";
 const shown = (): OldBecause => {
-  if (isOffline()) return !quiet && "offline";
-  return !catchingUp && [...sources].some((s) => !dismissed.has(s.okAt)) && "stale";
+  if (!isOffline()) return old();
+  return !quiet && (said ? "offline" : before);
 };
 let was = false;
 onConnection(() => {
   const back = was && !isOffline();
+  if (!was && isOffline()) {
+    before = old();
+    said = false;
+    saying = setTimeout(() => {
+      said = true;
+      changed();
+    }, SAY_AFTER_MS);
+  }
+  if (!isOffline()) clearTimeout(saying);
   was = isOffline();
   if (back) {
     quiet = false;

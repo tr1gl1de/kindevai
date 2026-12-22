@@ -1,8 +1,9 @@
 // KIN-581: whether requests get through. The browser's own answer (navigator.onLine, its events) is only a hint: it is true
 // behind a dead Wi-Fi and can be false beside a server that answers. So a failed request or the browser's event raises a
-// doubt, a probe settles it, and any answer of the server ends "offline".
+// doubt, a probe settles it, and any answer of the server itself (not of a portal or a proxy before it) ends "offline".
 import { onlineManager } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
+import type { Health } from "./types";
 
 /** A probe with no answer for so long has failed: a dead connection may keep a request open for minutes. */
 const PROBE_MS = 8000;
@@ -40,7 +41,7 @@ function settle(now: boolean) {
   if (news) listeners.forEach((l) => l());
 }
 
-/** The server answered, whatever it said. */
+/** The server itself answered, whatever it said. */
 export function reached() {
   answers++;
   clearTimeout(timer);
@@ -48,7 +49,19 @@ export function reached() {
   if (offline || doubt) settle(false);
 }
 
-/** Asks the server whether it can be reached; true when it answered. One probe at a time. */
+/**
+ * An answer came to a request. `ours`: it reads like the server's own. A sign-in page of the Wi-Fi or a proxy's 502 proves
+ * nothing: a probe finds out.
+ */
+export function answered(ours: boolean) {
+  if (ours) reached();
+  else if (!offline) void checkConnection();
+}
+
+/** A proxy's word that the server is not there now, or the server's that it cannot: later it may. */
+export const gatewayStatus = (status: number) => status === 502 || status === 503 || status === 504;
+
+/** Asks the server whether it can be reached; true when it answered itself. One probe at a time. */
 export function checkConnection(): Promise<boolean> {
   return (probing ??= probe().finally(() => (probing = undefined)));
 }
@@ -59,7 +72,8 @@ async function probe(): Promise<boolean> {
   const give = new AbortController();
   const slow = setTimeout(() => give.abort(), PROBE_MS);
   try {
-    await fetch("/api/health", { cache: "no-store", signal: give.signal });
+    const res = await fetch("/api/health", { cache: "no-store", signal: give.signal });
+    if (((await res.json()) as Partial<Health> | null)?.status !== "ok") throw new Error("not the server");
     reached();
     return true;
   } catch {

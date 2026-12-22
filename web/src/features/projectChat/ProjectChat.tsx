@@ -127,7 +127,7 @@ function Sender({ projectId, userId, draft, unsent, box }: {
   box: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useTranslation();
-  const post = usePostProjectMessage(projectId);
+  const post = usePostProjectMessage();
   const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
   const qc = useQueryClient();
   const { text, setText } = draft;
@@ -147,7 +147,7 @@ function Sender({ projectId, userId, draft, unsent, box }: {
     }
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
     unsent.send(value, {
-      post: (requestKey, signal) => post.mutateAsync({ text: value, requestKey, signal }),
+      post: (requestKey, signal) => post.mutateAsync({ projectId, text: value, requestKey, signal }),
       // The orchestrator acts on what it is told: "merge it" may mean something else after an answer nobody has read.
       mark: () => {
         const seen = new Set(oldestFirst(qc.getQueryData<InfiniteData<ProjectChatPage>>(keys.chat(projectId))?.pages).map((m) => m.id));

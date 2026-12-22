@@ -2,13 +2,17 @@
 // any time before it goes. It lives as long as the page, whichever screen is open; on the device it is a draft like any
 // other (textDrafts.ts), so a reload makes it words in the field again and never sends it.
 import { api, ApiError, isApiError } from "../../api/client";
-import { checkConnection, isOffline, onConnection } from "../../api/connection";
+import { checkConnection, gatewayStatus, isOffline, onConnection } from "../../api/connection";
 import type { DiscussionAttachment, SessionStatus } from "../../api/types";
 import { DRAFT_TTL_MS, kept, live, session } from "./forget";
-import { forgetCopies, forgetText, dropOwn, writeText } from "./textDrafts";
+import { forgetCopies, forgetText, dropOwn, onTaken, takenElsewhere, writeText } from "./textDrafts";
 
 /** No answer for so long: is it the network? */
 const SLOW_MS = 15_000;
+/** The server is there but cannot take it (502, 503, 504): asked again after so long, then twice as long each time. */
+const FIRST_RETRY_MS = 3000;
+const MAX_RETRY_MS = 30_000;
+const notNow = (e: unknown) => e instanceof ApiError && gatewayStatus(e.status);
 
 export interface Message {
   text: string;
@@ -38,7 +42,7 @@ export interface Unsent extends Message, Sending {
   still?: Still;
   /** `held`: it did not go and will not by itself; `why` says it, and the person decides. */
   state: "waiting" | "sending" | "held";
-  why?: "moved" | "old" | { error: unknown };
+  why?: "moved" | "old" | "elsewhere" | { error: unknown };
 }
 
 // Beside the drafts in memory, so whatever forgets them (a sign-out, another person, a day) forgets this too.
@@ -69,6 +73,15 @@ const same = (place: string, m: Unsent) => {
   const now = unsentOf(place);
   return now?.requestKey === m.requestKey && now.at === m.at;
 };
+
+const hold = (place: string, m: Unsent, why: Unsent["why"]) => void (same(place, m) && put(place, { ...m, state: "held", why }));
+
+/** Another tab has its words in a field now and may have changed them: two versions must not both go by themselves. */
+function holdTaken(place: string, m: Unsent) {
+  if (!takenElsewhere(leftAt(place))) return false;
+  hold(place, m, "elsewhere");
+  return true;
+}
 
 export class OneAtATime extends Error {}
 
@@ -108,7 +121,7 @@ export async function sendOrWait(place: string, m: Message, how: Sending): Promi
     await attempt(how.post);
     return true;
   } catch (e) {
-    if (!isApiError(e, "network") || (!isOffline() && (await checkConnection()))) throw e;
+    if (!(isApiError(e, "network") || notNow(e)) || (!isOffline() && (await checkConnection()))) throw e;
     wait(true);
     return false;
   }
@@ -128,27 +141,36 @@ export function takeBack(place: string): Unsent | undefined {
 export async function sendAnyway(place: string) {
   const m = unsentOf(place);
   if (m?.state !== "held") return;
+  // The person has decided about the copy in the other tab too.
+  if (m.why === "elsewhere") writeText(leftAt(place), { text: m.text, sent: m.sent, requestKey: m.requestKey });
   // Without a network it waits again, for what is known now.
   put(place, { ...m, state: "waiting", why: undefined, still: isOffline() ? m.mark?.() : undefined, at: Date.now() });
   if (!isOffline()) await go(place);
 }
 
 const going = new Set<string>();
+/** How long the next try of a place waits, while the server is there and cannot. */
+const waits = new Map<string, number>();
+function later(place: string) {
+  const ms = waits.get(place) ?? FIRST_RETRY_MS;
+  waits.set(place, Math.min(MAX_RETRY_MS, ms * 2));
+  setTimeout(() => void go(place), ms);
+}
 
 async function go(place: string) {
   const m = unsentOf(place);
-  if (m?.state !== "waiting" || going.has(place)) return;
+  if (m?.state !== "waiting" || going.has(place) || isOffline() || holdTaken(place, m)) return;
   going.add(place);
-  const hold = (why: Unsent["why"]) => void (same(place, m) && put(place, { ...m, state: "held", why }));
   try {
     // The cookie may be another person's by now, or nobody's.
     const s = await api<SessionStatus>("GET", "/api/auth/session");
-    if (!s.authenticated || s.user?.id !== place.split("/")[0]) return hold({ error: new ApiError(401, "unauthenticated") });
-    if (Date.now() - m.at > DRAFT_TTL_MS) return hold("old");
-    if (m.still && !(await m.still(m.tried))) return hold("moved");
-    if (!same(place, m)) return;
+    if (!s.authenticated || s.user?.id !== place.split("/")[0]) return hold(place, m, { error: new ApiError(401, "unauthenticated") });
+    if (Date.now() - m.at > DRAFT_TTL_MS) return hold(place, m, "old");
+    if (m.still && !(await m.still(m.tried))) return hold(place, m, "moved");
+    if (!same(place, m) || holdTaken(place, m)) return;
     put(place, { ...m, state: "sending" });
     await attempt(m.post);
+    waits.delete(place);
     if (!same(place, m)) return;
     kept.delete(slot(place));
     forgetText(leftAt(place), m.text, undefined, m.requestKey);
@@ -157,8 +179,10 @@ async function go(place: string) {
   } catch (e) {
     if (!same(place, m)) return;
     const tried = m.tried || unsentOf(place)?.state === "sending";
-    if (isApiError(e, "network") && isOffline()) put(place, { ...m, state: "waiting", tried });
-    else put(place, { ...m, state: "held", why: { error: e }, tried });
+    if (notNow(e) || (isApiError(e, "network") && isOffline())) {
+      put(place, { ...m, state: "waiting", tried });
+      if (!isOffline()) later(place);
+    } else put(place, { ...m, state: "held", why: { error: e }, tried });
   } finally {
     going.delete(place);
   }
@@ -173,7 +197,15 @@ export function noNews(seen: ReadonlySet<string>, now: { id: string; text: strin
   return news.length === 0 || (tried && news.some((m) => m.mine && m.text === text));
 }
 
+const places = () => [...kept.keys()].filter((key) => key.endsWith(TAIL)).map((key) => key.slice(0, -TAIL.length));
 onConnection(() => {
   if (isOffline()) return;
-  for (const key of kept.keys()) if (key.endsWith(TAIL)) void go(key.slice(0, -TAIL.length));
+  waits.clear();
+  for (const place of places()) void go(place);
+});
+onTaken(() => {
+  for (const place of places()) {
+    const m = unsentOf(place);
+    if (m?.state === "waiting") holdTaken(place, m);
+  }
 });

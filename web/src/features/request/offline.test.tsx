@@ -21,8 +21,8 @@ import { forgetDrafts, kept } from "./forget";
 
 const at = "2026-12-16T10:00:00Z";
 const message = (id: string, text: string, author = "u1") => ({ id, role: "user", author, authorId: author, text, createdAt: at, status: "ANSWERED", cursor: 9, planRevision: 1 });
-const task = (fence: number) => ({
-  task: { id: "t1", projectId: "p1", title: "Add billing", state: "RUNNING", planRevision: 1, createdAt: at, updatedAt: at },
+const task = (fence: number, id: string) => ({
+  task: { id, projectId: "p1", title: "Add billing", state: "RUNNING", planRevision: 1, createdAt: at, updatedAt: at },
   revision: null, planning: null, canManage: true, pullRequests: [],
   execution: { id: "e1", steps: [{ id: "s1", title: "Build", attempts: [{ fence, state: "RUNNING", startedAt: at }] }] },
   time: { agentMs: 0, agentStatus: "running", calendarMs: 0, running: true, started: true },
@@ -30,16 +30,20 @@ const task = (fence: number) => ({
 
 /** The server of all four chats; `net.up` false: nothing gets through. */
 function world() {
-  const net = { up: true, fence: 1, me: owner as typeof owner | null, news: [] as ReturnType<typeof message>[], posts: [] as { text: string; requestKey: string }[],
+  const net = { up: true, fence: 1, me: owner as typeof owner | null, news: [] as ReturnType<typeof message>[], posts: [] as { text: string; requestKey: string; attachments?: string[] }[],
+    /** Where they went, and the files waiting in the plan chat. */
+    urls: [] as string[], files: [] as object[],
     /** The next post arrives, and its answer is lost. */
-    loseAnswer: false, refuse: undefined as Response | undefined };
+    loseAnswer: false, refuse: undefined as (() => Response) | undefined };
   const when = (answer: () => Response | Promise<Response>) => () => (net.up ? answer() : HttpResponse.error());
   const post = (path: string, wrap: (m: object) => object) =>
     http.post(path, async ({ request }) => {
       if (!net.up) return HttpResponse.error();
-      const m = (await request.json()) as { text: string; requestKey: string };
+      const m = (await request.json()) as (typeof net.posts)[number];
       net.posts.push(m);
-      if (net.refuse) return net.refuse;
+      net.urls.push(new URL(request.url).pathname);
+      if (net.refuse) return net.refuse();
+      net.files = net.files.filter((f) => !m.attachments?.includes((f as { id: string }).id));
       if (!net.news.some((x) => x.id === m.requestKey)) net.news.push(message(m.requestKey, m.text));
       if (net.loseAnswer) {
         net.loseAnswer = false;
@@ -51,33 +55,37 @@ function world() {
   server.use(
     http.get("/api/health", when(() => json({ status: "ok", version: "t" }))),
     http.get("/api/auth/session", when(() => json(net.me ? { authenticated: true, user: net.me } : { authenticated: false }))),
-    http.get("/api/tasks/t1", when(() => json(task(net.fence)))),
-    http.get("/api/tasks/t1/chat", when(() => json({ messages: net.news, active: null, wait: null, canAsk: true, maxMessageChars: 4000 }))),
-    http.get("/api/tasks/t1/discussion", when(() => json({ messages: net.news, canWrite: true, inFlight: false, used: 0, hasSession: true,
+    http.get("/api/tasks/:id", ({ params }) => when(() => json(task(net.fence, String(params.id))))()),
+    http.get("/api/tasks/:id/chat", when(() => json({ messages: net.news, active: null, wait: null, canAsk: true, maxMessageChars: 4000 }))),
+    http.get("/api/tasks/:id/discussion", when(() => json({ messages: net.news, canWrite: true, inFlight: false, used: 0, hasSession: true,
+      drafts: net.files, attachmentLimits: { maxFileBytes: 1000, maxFiles: 3, maxMessageBytes: 3000 },
       limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 } }))),
-    http.get("/api/tasks/t1/notes", when(() => json({ notes: net.news.map((m) => ({ ...m, read: null })), canWrite: true, maxMessageChars: 4000 }))),
-    http.get("/api/projects/p1/orchestrator/messages", when(() => json({ messages: [...net.news].reverse(), nextBefore: 0 }))),
-    http.get("/api/projects/p1/orchestrator/actions", when(() => json({ actions: [], nextBefore: 0 }))),
-    http.get("/api/projects/p1/orchestrator/live", when(() => json({ running: false }))),
-    post("/api/tasks/t1/chat/messages", (m) => ({ message: m, wait: null })),
-    post("/api/tasks/t1/discussion/messages", (m) => m),
-    post("/api/tasks/t1/notes", (m) => ({ ...m, read: null })),
-    post("/api/projects/p1/orchestrator/messages", (m) => m),
+    http.get("/api/tasks/:id/notes", when(() => json({ notes: net.news.map((m) => ({ ...m, read: null })), canWrite: true, maxMessageChars: 4000 }))),
+    http.get("/api/projects/:id/orchestrator/messages", when(() => json({ messages: [...net.news].reverse(), nextBefore: 0 }))),
+    http.get("/api/projects/:id/orchestrator/actions", when(() => json({ actions: [], nextBefore: 0 }))),
+    http.get("/api/projects/:id/orchestrator/live", when(() => json({ running: false }))),
+    post("/api/tasks/:id/chat/messages", (m) => ({ message: m, wait: null })),
+    post("/api/tasks/:id/discussion/messages", (m) => m),
+    post("/api/tasks/:id/notes", (m) => ({ ...m, read: null })),
+    post("/api/projects/:id/orchestrator/messages", (m) => m),
   );
   return net;
 }
 
+/** `show(ui)`: other props for the same screen, without mounting it anew. */
 async function mount(ui: ReactElement, lng: Locale = "en") {
   const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const i18n = await createI18n({ lng });
   await loadFullCatalogue(i18n);
-  return render(
+  const all = (x: ReactElement) => (
     <QueryClientProvider client={client}>
       <I18nextProvider i18n={i18n}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <MemoryRouter>{x}</MemoryRouter>
       </I18nextProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(all(ui));
+  return { ...view, show: (x: ReactElement | null) => view.rerender(all(x ?? <></>)) };
 }
 
 const settle = () => act(async () => void (await checkConnection()));
@@ -99,10 +107,10 @@ const lines = () => screen.queryAllByRole("article").filter((x) => x.matches(".m
 const waits = () => screen.queryByText("Waiting for the network", { ignore: "output" });
 
 const chats = [
-  { name: "task chat", label: "Your question to the agent", ui: () => <TaskChat taskId="t1" canManage />, moves: false },
-  { name: "plan chat", label: "Message to the AI", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />, moves: true },
-  { name: "project chat", label: "Message to the orchestrator", ui: () => <ProjectChat projectId="p1" userId="u1" />, moves: true },
-  { name: "message to the working agent", label: "Message to the agent", ui: () => <TaskTalk taskId="t1" userId="u1" />, moves: true },
+  { name: "task chat", label: "Your question to the agent", ui: (id = "1") => <TaskChat taskId={`t${id}`} canManage />, moves: false },
+  { name: "plan chat", label: "Message to the AI", ui: (id = "1") => <DiscussionPanel taskId={`t${id}`} currentRevision={1} />, moves: true },
+  { name: "project chat", label: "Message to the orchestrator", ui: (id = "1") => <ProjectChat projectId={`p${id}`} userId="u1" />, moves: true },
+  { name: "message to the working agent", label: "Message to the agent", ui: (id = "1") => <TaskTalk taskId={`t${id}`} userId="u1" />, moves: true },
 ];
 
 describe.each(chats)("the $name without a network (KIN-581)", (c) => {
@@ -241,12 +249,56 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
     await send("second");
     expect(await screen.findByText("One message at a time: the one above has not gone yet.")).toBeInTheDocument();
     expect(await box()).toHaveValue("second");
-    net.refuse = apiError(403, "forbidden");
+    net.refuse = () => apiError(403, "forbidden");
     await restore(net);
     expect(await screen.findByText(/^Not sent\. /, { ignore: "output" })).toBeInTheDocument();
     expect(await box()).toHaveValue("second");
     await settle();
     expect(net.posts).toHaveLength(1);
+  });
+
+  it("goes where it was written, whatever the screen shows by then", async () => {
+    const net = world();
+    const view = await mount(c.ui());
+    await box();
+    await view.show(c.ui("2")); // read before, as on a visit
+    await box();
+    view.show(c.ui());
+    await box();
+    await lose(net);
+    await send("for the first one");
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    view.show(c.ui("2"));
+    await waitFor(() => expect(waits()).not.toBeInTheDocument());
+    await restore(net);
+    await waitFor(() => expect(net.urls).toHaveLength(1));
+    expect(net.urls[0]).toMatch(/\/[tp]1\//);
+  });
+
+  it("says that a try without an answer may have arrived, on the line and after Cancel", async () => {
+    const net = world();
+    await mount(c.ui());
+    await box();
+    net.loseAnswer = true;
+    await send("lost");
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    expect(screen.getByText("An earlier try may already have arrived.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText(/^This message may already have arrived/, { ignore: "output" })).toBeInTheDocument();
+    await userEvent.clear(await box());
+    await waitFor(() => expect(screen.queryByText(/may already have arrived/)).not.toBeInTheDocument());
+  });
+
+  it("does not say so of one that never went", async () => {
+    const net = world();
+    await mount(c.ui());
+    await box();
+    await lose(net);
+    await send("never went");
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    expect(screen.queryByText(/may already have arrived/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText(/may already have arrived/)).not.toBeInTheDocument();
   });
 
   it("does not write a secret that waits to the device", async () => {
@@ -285,4 +337,100 @@ it("says it in Russian (KIN-581)", async () => {
   await user.click(screen.getByRole("button", { name: "Отправить" }));
   expect(await screen.findByText("Ждёт сети", { ignore: "output" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Отменить" })).toBeInTheDocument();
+});
+
+it("keeps waiting while a gateway answers for the server, and tries again by itself with the same key (KIN-581)", async () => {
+  const net = world();
+  await mount(<ProjectChat projectId="p1" userId="u1" />);
+  const user = userEvent.setup();
+  await fill(user, await screen.findByRole("textbox"), "patience");
+  await lose(net);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(waits()).toBeInTheDocument());
+  net.refuse = () => new Response("Bad gateway", { status: 502 });
+  await restore(net);
+  await waitFor(() => expect(net.posts).toHaveLength(1));
+  await waitFor(() => expect(waits()).toBeInTheDocument());
+  net.refuse = undefined;
+  await waitFor(() => expect(net.posts).toHaveLength(2), { timeout: 4500 });
+  expect(net.posts[1]!.requestKey).toBe(net.posts[0]!.requestKey);
+  await waitFor(() => expect(waits()).not.toBeInTheDocument());
+}, 15_000);
+
+it("holds the message and asks once another tab took its words over (KIN-581)", async () => {
+  const net = world();
+  await mount(<ProjectChat projectId="p1" userId="u1" />);
+  const user = userEvent.setup();
+  await fill(user, await screen.findByRole("textbox"), "first version");
+  await lose(net);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(waits()).toBeInTheDocument());
+  const key = Object.keys(localStorage).find((k) => k.includes("/waiting#"))!;
+  const taken = JSON.stringify({ ...(JSON.parse(localStorage.getItem(key)!) as object), taken: true });
+  localStorage.setItem(key, taken); // what the other tab's field does as it comes up (takeLeft)
+  act(() => void window.dispatchEvent(new StorageEvent("storage", { key, newValue: taken })));
+  expect(await screen.findByText(/^Another tab has this message/, { ignore: "output" })).toBeInTheDocument();
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  await restore(net);
+  await settle();
+  expect(net.posts).toEqual([]);
+  await user.click(within(lines().at(-1)!).getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(net.posts.map((p) => p.text)).toEqual(["first version"]));
+});
+
+it("does not send a taken message either when the other tab's word did not come through (KIN-581)", async () => {
+  const net = world();
+  await mount(<ProjectChat projectId="p1" userId="u1" />);
+  const user = userEvent.setup();
+  await fill(user, await screen.findByRole("textbox"), "first version");
+  await lose(net);
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(waits()).toBeInTheDocument());
+  const key = Object.keys(localStorage).find((k) => k.includes("/waiting#"))!;
+  localStorage.setItem(key, JSON.stringify({ ...(JSON.parse(localStorage.getItem(key)!) as object), taken: true }));
+  await restore(net);
+  expect(await screen.findByText(/^Another tab has this message/, { ignore: "output" })).toBeInTheDocument();
+  expect(net.posts).toEqual([]);
+});
+
+describe("a file of the plan chat (KIN-581)", () => {
+  const file = { id: "a1", name: "notes.md", size: 30, kind: "text", contentType: "text/plain", createdAt: at };
+  const plan = <DiscussionPanel taskId="t1" currentRevision={1} />;
+  const say = async (text: string) => {
+    const user = userEvent.setup();
+    await fill(user, await screen.findByRole("textbox"), text);
+    await user.click(screen.getByRole("button", { name: "Send" }));
+  };
+
+  it("sent while the chat was closed is not in the field again, and the next message goes without it", async () => {
+    const net = world();
+    net.files = [file];
+    const view = await mount(plan);
+    await screen.findByText("notes.md");
+    await lose(net);
+    await say("see the file");
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    view.show(null);
+    await restore(net);
+    await waitFor(() => expect(net.posts).toHaveLength(1));
+    expect(net.posts[0]!.attachments).toEqual(["a1"]);
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    view.show(plan);
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(screen.queryByText("notes.md")).not.toBeInTheDocument();
+    await say("and the next");
+    await waitFor(() => expect(net.posts).toHaveLength(2));
+    expect(net.posts[1]!.attachments).toBeUndefined();
+  });
+
+  it("sent from another tab leaves this field with the next read", async () => {
+    const net = world();
+    net.files = [file];
+    const view = await mount(plan);
+    await screen.findByText("notes.md");
+    net.files = [];
+    view.show(null);
+    view.show(plan);
+    await waitFor(() => expect(screen.queryByText("notes.md")).not.toBeInTheDocument());
+  });
 });

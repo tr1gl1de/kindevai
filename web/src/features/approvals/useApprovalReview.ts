@@ -25,7 +25,7 @@ export function useApprovalReview(id: string) {
   const task = useTask(taskId, !!d);
   const thread = useDiscussion(taskId, d?.approval.scope === "execute" && d.revision.number > 0);
   const decide = useDecide(id);
-  const post = usePostMessage(taskId);
+  const post = usePostMessage();
   const review: Review | undefined = d && {
     d,
     task,
@@ -34,7 +34,7 @@ export function useApprovalReview(id: string) {
     decide: ({ approve, comment }) => decide.mutateAsync({ approve, comment, planRevision: d.approval.planRevision, planHash: d.approval.planHash,
       // A merge is approved for the changes on screen (KIN-516): a diff that moved since is refused as stale.
       ...(approve && d.fingerprint ? { reviewed: d.fingerprint } : {}) }),
-    ask: (text) => post.mutateAsync({ text, attachments: [] }),
+    ask: (text) => post.mutateAsync({ taskId, text, attachments: [] }),
   };
   // The request is shown with what stands above and beside it, so that nothing moves under a hand that reaches for a button.
   const loading = useFirstLoad(query, task, thread);

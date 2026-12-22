@@ -157,7 +157,7 @@
 }
 .chat-column > .message-list-frame {
   min-block-size: 8rem;
-  max-block-size: max(8rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+  max-block-size: max(8rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
 }
 
 /* The actions under a message (with .row-actions): always there, for touch and keyboard too. */
@@ -592,6 +592,6 @@
 @media (max-width: 767.98px) {
   .chat-column.discussion-chat > .message-list-frame {
     min-block-size: 24rem;
-    max-block-size: max(24rem, calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
+    max-block-size: max(24rem, calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 16rem));
   }
 }

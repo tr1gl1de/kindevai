@@ -176,8 +176,18 @@ function posted(was: TaskChat, r: TaskChatPosted): TaskChat {
 }
 
 /** Asks a question (202: queued for a runner); the same request key gets the first one back. */
-export const useAskTaskChat = (taskId: string) =>
-  useChatAction(taskId, ({ signal, ...q }: { text: string; requestKey: string; signal?: AbortSignal }) => api<TaskChatPosted>("POST", `${path(taskId)}/messages`, q, signal), posted);
+export function useAskTaskChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    // The task is part of the question: one that waited goes where it was written, whatever is on screen by then (KIN-581).
+    mutationFn: ({ taskId, signal, ...q }: { taskId: string; text: string; requestKey: string; signal?: AbortSignal }) =>
+      api<TaskChatPosted>("POST", `${path(taskId)}/messages`, q, signal),
+    onSuccess: (r, { taskId }) => {
+      qc.setQueryData<TaskChat>(keys.chat(taskId), (was) => was && posted(was, r));
+    },
+    onSettled: (_, _e, { taskId }) => qc.invalidateQueries({ queryKey: keys.chat(taskId) }),
+  });
+}
 
 /** Sends a question whose turn FAILED again (a new turn). */
 export const useRetryTaskChat = (taskId: string) =>

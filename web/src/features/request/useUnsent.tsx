@@ -56,9 +56,13 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
     }
   };
 
+  // A message taken back after a try without an answer: the server may have it. Said until the field is empty or sends.
+  const [doubt, setDoubt] = useState("");
+  if (doubt && (doubt !== place || !draft.text.trim())) setDoubt("");
   const cancel = () => {
     const m = takeBack(place);
     if (!m) return;
+    setDoubt(m.tried ? place : "");
     draft.putBack(m);
     onBack?.(m);
     box.current?.focus();
@@ -71,17 +75,28 @@ export function useUnsent(place: string, draft: ChatDraft, box: RefObject<HTMLTe
     pending: true,
     under: <UnsentState m={waiting} why={why} onCancel={cancel} onSend={() => void sendAnyway(place)} box={box} />,
   };
+  const state = waiting?.state === "waiting" ? t("request.unsentWaiting") : why;
+  const told = !waiting ? doubt && t("request.unsentDoubt")
+    : state && mayHaveArrived(waiting) ? `${state.replace(/\.$/, "")}. ${t("request.unsentTried")}` : state;
   return {
     send,
     /** A send is out, or its fate is being found out. */
     sending: out,
     waiting,
     line,
-    status: <output className="visually-hidden">{waiting?.state === "waiting" ? t("request.unsentWaiting") : why}</output>,
+    status: (
+      <>
+        <output className="visually-hidden">{told}</output>
+        {doubt && !waiting && <p className="small muted">{t("request.unsentDoubt")}</p>}
+      </>
+    ),
     /** What to say of a send that was rejected. */
     say: (e: unknown) => (e instanceof OneAtATime ? t("request.unsentFirst") : say(e)),
   };
 }
+
+/** An earlier try may have arrived, its answer lost. `moved` has looked for it in the chat: it did not. */
+const mayHaveArrived = (m: Unsent) => m.tried && m.why !== "moved";
 
 function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string; onCancel: () => void; onSend: () => void; box: RefObject<HTMLTextAreaElement | null> }) {
   const { t } = useTranslation();
@@ -96,6 +111,7 @@ function UnsentState({ m, why, onCancel, onSend, box }: { m: Unsent; why: string
         <Icon of={m.state === "held" ? warningIcon : noNetworkIcon} size={16} />
         {m.state === "held" ? why : t("request.unsentWaiting")}
       </p>
+      {mayHaveArrived(m) && <p className="muted">{t("request.unsentTried")}</p>}
       {looksSecret(m.text) && <p className="muted">{t("request.draftSecret")}</p>}
       <div className="actions">
         {m.state === "held" && <Button ref={handOn} size="sm" onClick={onSend}>{t("request.unsentSend")}</Button>}

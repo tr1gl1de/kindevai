@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { api, isApiError } from "../../api/client";
 import type { LoginRequest, LoginResult, Me, SessionStatus, SetupRequest, SetupStatus } from "../../api/types";
-import { forgetDrafts } from "../request/forget";
+import { isOffline } from "../../api/connection";
+import { coreErrorMessage } from "../../ui/coreErrors";
+import { useNotify } from "../../ui/notify";
+import { askedToSignOut, forgetDrafts, signOutAnswered } from "../request/forget";
 
 export const keys = {
   setup: ["setup-status"] as const,
@@ -22,7 +26,9 @@ export function useMe(enabled: boolean) {
     enabled,
     queryFn: async ({ signal }): Promise<Me | null> => {
       const s = await api<SessionStatus>("GET", "/api/auth/session", undefined, signal);
-      return s.authenticated && s.user ? s.user : null;
+      const me = s.authenticated && s.user ? s.user : null;
+      signOutAnswered(!me);
+      return me;
     },
   });
 }
@@ -41,11 +47,19 @@ export function useLogin() {
 
 export function useLogout() {
   const qc = useQueryClient();
+  const { t } = useTranslation();
+  const notify = useNotify();
   return useMutation({
     mutationFn: () => api<void>("POST", "/api/auth/logout"),
     onSettled: (_, e) => {
-      // KIN-581: the server did not hear of it, so the session lives: not signed out, and the menu says so.
-      if (isApiError(e, "network")) return;
+      // KIN-581: no answer, so the session most likely lives: not signed out here, and it says so. If the server heard of
+      // it all the same, the next look at the session finds nobody, and then the drafts go.
+      if (isApiError(e, "network")) {
+        askedToSignOut();
+        notify(coreErrorMessage(t, e));
+        void qc.invalidateQueries({ queryKey: keys.me, refetchType: isOffline() ? "none" : "active" });
+        return;
+      }
       forgetDrafts();
       // Drop everything the signed-in user could see, keep the gate's own state.
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });

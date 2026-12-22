@@ -84,8 +84,31 @@ globalThis.addEventListener?.("pageshow", (e) => {
   kept.clear();
 });
 
+/**
+ * KIN-581: signing out was asked for and the answer was lost. The device remembers it over a reload: if the session turns out
+ * to be over, it was that sign-out and nothing stays; if it lives, the note goes (a session that ends by itself later loses
+ * no words).
+ */
+const ASKED = "kindevai.sign-out-asked";
+let asked = false;
+export function askedToSignOut() {
+  asked = true;
+  storage((s) => s.setItem(ASKED, "1"));
+}
+/** A look at the session was answered. */
+export function signOutAnswered(signedOut: boolean) {
+  if (!asked && !storage((s) => s.getItem(ASKED))) return;
+  if (signedOut) return forgetDrafts();
+  forgetAsked();
+}
+function forgetAsked() {
+  asked = false;
+  storage((s) => s.removeItem(ASKED));
+}
+
 /** Signing out leaves nothing of what was written on the device. */
 export function forgetDrafts() {
+  forgetAsked();
   sessions++;
   kept.clear();
   storage((x) => {

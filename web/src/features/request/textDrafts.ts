@@ -91,6 +91,13 @@ export function watchText(place: string, from: object, hear: Hear) {
   return () => void fields.delete(field);
 }
 
+/** KIN-581: whether another tab took over what this one has of the place on the device (takeLeft). */
+export const takenElsewhere = (place: string) => !!storage((s) => parse(s.getItem(ownKey(place))))?.taken;
+
+/** Hears that another tab took over something of this one; which it is, takenElsewhere tells. */
+export const onTaken = (l: () => void) =>
+  globalThis.addEventListener?.("storage", (e) => e.key?.startsWith(TAIL) && e.key.endsWith(`#${tab}`) && parse(e.newValue)?.taken && l());
+
 /** The oldest go when a new one comes. */
 function makeRoom(store: Storage, adding: string) {
   if (store.getItem(adding) !== null) return;

@@ -1,14 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import { isApiError } from "../api/client";
 import type { Me } from "../api/types";
 import { useLogout } from "../features/identity/api";
 import { LanguageSwitcher } from "../i18n/LanguageSwitcher";
 import { Avatar } from "../ui/Avatar";
 import { BareButton } from "../ui/Button";
-import { coreErrorMessage } from "../ui/coreErrors";
-import { useNotify } from "../ui/notify";
 import { Select } from "../ui/Input";
 import { readTheme, saveTheme, THEMES, type ThemeChoice } from "../ui/theme";
 import { NavIcon } from "./NavIcon";
@@ -25,7 +22,6 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
   const { t } = useTranslation();
   const id = useId();
   const logout = useLogout();
-  const notify = useNotify();
   // Open for the page it was opened on: any navigation closes it.
   const location = useLocation();
   const { pathname } = location;
@@ -101,7 +97,7 @@ export function UserMenu({ me, themeChoice }: { me: Me; themeChoice: boolean }) 
             <LanguageSwitcher className="menu-field" />
             {themeChoice && <ThemeSwitcher />}
           </div>
-          <BareButton className="user-menu-item" onClick={() => logout.mutate(undefined, { onError: (e) => isApiError(e, "network") && notify(coreErrorMessage(t, e)) })} disabled={logout.isPending}>
+          <BareButton className="user-menu-item" onClick={() => logout.mutate()} disabled={logout.isPending}>
             <Icon of={signOutIcon} className="nav-icon" />
             {t("login.signOut")}
           </BareButton>

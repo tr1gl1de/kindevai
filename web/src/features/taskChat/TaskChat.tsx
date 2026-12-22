@@ -70,7 +70,9 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   useLayoutEffect(() => {
     const node = el.current;
     if (!on || !node) return;
-    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(node.getBoundingClientRect().top))}px - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
+    // Without the line under the header (ui/notify): it comes and goes, and its height is a variable.
+    const top = () => node.getBoundingClientRect().top - (parseFloat(document.documentElement.style.getPropertyValue("--notice-line")) || 0);
+    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(top()))}px - var(--notice-line) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
@@ -85,7 +87,7 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
   const { text: written, setText: setDraft } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
-  const ask = useAskTaskChat(taskId);
+  const ask = useAskTaskChat();
   const retry = useRetryTaskChat(taskId);
   const cancel = useCancelTaskChat(taskId);
   const active = chat.active;
@@ -126,8 +128,8 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the question is out.
     const out = fromComposer
       // A question reads and changes nothing: one that waited for the network goes whatever happened meanwhile.
-      ? unsent.send(text, { post: (requestKey, signal) => ask.mutateAsync({ text, requestKey, signal }) })
-      : ask.mutateAsync({ text, requestKey: (again.current = again.current?.text === text ? again.current : { text, key: newRequestKey() }).key });
+      ? unsent.send(text, { post: (requestKey, signal) => ask.mutateAsync({ taskId, text, requestKey, signal }) })
+      : ask.mutateAsync({ taskId, text, requestKey: (again.current = again.current?.text === text ? again.current : { text, key: newRequestKey() }).key });
     out.then(
       (done) => {
         if (!fromComposer) again.current = null;

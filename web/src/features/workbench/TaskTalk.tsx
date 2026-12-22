@@ -195,6 +195,7 @@ function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; sh
       {unread && <Skeleton />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}
+      {plan.status}
       {notes.data?.canWrite && <NoteComposer taskId={d.task.id} userId={userId} max={notes.data.maxMessageChars} draft={draft} unsent={unsent} box={box} />}
     </div>
   );
@@ -215,7 +216,7 @@ function NoteComposer({ taskId, userId, max, draft, unsent, box }: {
   box: RefObject<HTMLTextAreaElement | null>;
 }) {
   const { t } = useTranslation();
-  const post = usePostAgentNote(taskId);
+  const post = usePostAgentNote();
   const qc = useQueryClient();
   const { text, setText } = draft;
   const [failed, setFailed] = useState<string | undefined>();
@@ -228,7 +229,7 @@ function NoteComposer({ taskId, userId, max, draft, unsent, box }: {
     }
     // The promise, not the callbacks of mutate(): those are dropped when the field is taken down while the words are out.
     unsent.send(value, {
-      post: (requestKey, signal) => post.mutateAsync({ text: value, requestKey, signal }),
+      post: (requestKey, signal) => post.mutateAsync({ taskId, text: value, requestKey, signal }),
       // The next attempt reads it: if another one works by now, the words may be about something that is over.
       mark: () => {
         const run = runOf(qc.getQueryData<TaskDetail>(taskKeys.one(taskId)));

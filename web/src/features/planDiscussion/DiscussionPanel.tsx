@@ -572,7 +572,7 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
   const waiting = th.messages.find(isOpen);
   const mayStop = !!waiting && (waiting.author === me.data?.id || !!canManage);
   const notify = useNotify();
-  const post = usePostMessage(taskId);
+  const post = usePostMessage();
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = box ?? own;
   const qc = useQueryClient();
@@ -609,7 +609,7 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
     // tried again, so the server gives the first message back instead of storing a second. The promise, not the
     // callbacks of mutate(): those are dropped when the chat is taken down while the message is on its way.
     unsent.send(value, {
-      post: (requestKey, signal) => post.mutateAsync({ text: value, attachments: ids, requestKey, signal }),
+      post: (requestKey, signal) => post.mutateAsync({ taskId, text: value, attachments: ids, requestKey, signal }),
       // Written about the plan and the answers on screen: not for others that came meanwhile.
       mark: () => {
         const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));

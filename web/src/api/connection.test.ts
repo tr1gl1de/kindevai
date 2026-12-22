@@ -38,6 +38,37 @@ describe("the connection (KIN-581)", () => {
     off();
   });
 
+  it("is not there while something else answers for the server: a Wi-Fi's sign-in page, a proxy", async () => {
+    const page = () => new Response("<html>Sign in to the Wi-Fi</html>", { headers: { "Content-Type": "text/html" } });
+    let answer: () => Response = page;
+    server.use(http.get("/api/health", () => answer()), http.get("/api/projects", () => answer()));
+    await expect(api("GET", "/api/projects")).rejects.toMatchObject({ status: 0, code: "network" });
+    expect(isOffline()).toBe(true);
+    answer = () => new Response("Bad gateway", { status: 502 });
+    await expect(api("GET", "/api/projects")).rejects.toMatchObject({ status: 502 });
+    expect(await checkConnection()).toBe(false);
+    answer = () => json({ status: "ok", version: "t" });
+    expect(await checkConnection()).toBe(true);
+    expect(isOffline()).toBe(false);
+  });
+
+  it("is doubted by a gateway's error, not by the server's own refusal", async () => {
+    let own = true;
+    server.use(health(() => false), http.get("/api/projects", () => (own ? json({ error: "maintenance" }, 503) : new Response("", { status: 504 }))));
+    await expect(api("GET", "/api/projects")).rejects.toMatchObject({ code: "maintenance" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(isOffline()).toBe(false);
+    own = false;
+    await expect(api("GET", "/api/projects")).rejects.toMatchObject({ status: 504 });
+    await vi.waitFor(() => expect(isOffline()).toBe(true));
+  });
+
+  it("takes an empty answer for what it is", async () => {
+    server.use(http.post("/api/x", () => new Response(null, { status: 202 })), http.post("/api/y", () => new Response(null, { status: 204 })));
+    await expect(api("POST", "/api/x")).resolves.toBeUndefined();
+    await expect(api("POST", "/api/y")).resolves.toBeUndefined();
+  });
+
   it("comes back by itself", async () => {
     let up = false;
     server.use(health(() => up));

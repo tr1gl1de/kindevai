@@ -68,11 +68,23 @@ export interface NewMessage {
   signal?: AbortSignal;
 }
 
-/** Sends a message (202: the AI answers asynchronously). */
-export const usePostMessage = (taskId: string) =>
-  useThreadAction(taskId, ({ text, attachments, requestKey, signal }: NewMessage) =>
-    api<DiscussionMessage>("POST", `${path(taskId)}/messages`, attachments.length ? { text, attachments, requestKey } : { text, requestKey }, signal),
-  );
+/**
+ * Sends a message (202: the AI answers asynchronously). The task is part of it: one that waited goes where it was written,
+ * whatever is on screen by then (KIN-581).
+ */
+export function usePostMessage() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, text, attachments, requestKey, signal }: NewMessage & { taskId: string }) =>
+      api<DiscussionMessage>("POST", `${path(taskId)}/messages`, attachments.length ? { text, attachments, requestKey } : { text, requestKey }, signal),
+    // Its files are the message's now: a chat opened before the next read must not take them for files still to send.
+    onSuccess: async (_, { taskId, attachments }) => {
+      await qc.cancelQueries({ queryKey: keys.thread(taskId) });
+      qc.setQueryData<DiscussionThread>(keys.thread(taskId), (was) => was && { ...was, drafts: was.drafts?.filter((d) => !attachments.includes(d.id)) });
+    },
+    onSettled: (_, _e, { taskId }) => qc.invalidateQueries({ queryKey: keys.thread(taskId) }),
+  });
+}
 
 /** Where an attachment downloads (images also preview from here). */
 export const attachmentUrl = (taskId: string, id: string) => `${path(taskId)}/attachments/${encodeURIComponent(id)}`;

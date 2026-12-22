@@ -1,7 +1,10 @@
 import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
+import { Icon } from "./Icon";
+import { noNetworkIcon } from "./icons";
 import { dismissStale, retryStale, type OldBecause } from "./stale";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
@@ -17,9 +20,11 @@ function closeTopDialog() {
  * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
  * a modal <dialog> is open, so the announcer container is the region itself (KIN-447).
  */
-export default function NoticeToasts({ shown, pinned, announcer, remove }: {
+export default function NoticeToasts({ shown, pinned, line, announcer, remove }: {
   shown: Notice[];
   pinned?: OldBecause;
+  /** Where the pinned one stands apart from the others (NoticeLine). */
+  line?: HTMLElement | null;
   announcer: HTMLElement;
   remove: (id: number) => void;
 }) {
@@ -27,7 +32,7 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
   const ref = useRef<HTMLOListElement>(null);
   const cameFrom = useRef<Element | null>(null);
   const [hovered, setHovered] = useState(false);
-  const count = shown.length + (pinned ? 1 : 0);
+  const count = shown.length + (pinned && !line ? 1 : 0);
   // Placed before they are painted, and again when the focus or the page moves under them.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -91,8 +96,9 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
       <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")}>
-        {pinned && <PinnedItem why={pinned} />}
+        {pinned && !line && <PinnedItem why={pinned} />}
       </Toast.Viewport>
+      {pinned && line && createPortal(<PinnedItem why={pinned} line />, line)}
     </Toast.Provider>
   );
 }
@@ -106,10 +112,10 @@ const handFocusOn = (el: HTMLButtonElement) => () => {
 };
 
 /** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
-function PinnedItem({ why }: { why: Exclude<OldBecause, false> }) {
+function PinnedItem({ why, line = false }: { why: Exclude<OldBecause, false>; line?: boolean }) {
   const { t } = useTranslation();
   const message = t(`app.${why}`);
-  const item = useRef<HTMLLIElement>(null);
+  const item = useRef<HTMLElement>(null);
   // Written into the status region once it is on the page: a region that arrives with its text is not always read.
   const said = useRef<HTMLOutputElement>(null);
   const [again] = useState(() => told);
@@ -136,8 +142,9 @@ function PinnedItem({ why }: { why: Exclude<OldBecause, false> }) {
   }, []);
   // A click leaves the focus where the person was typing.
   const keep = (e: { preventDefault: () => void }) => e.preventDefault();
-  return (
-    <li ref={item} className="notice">
+  const parts = (
+    <>
+      {line && why === "offline" && <Icon of={noNetworkIcon} size={16} />}
       <output ref={said} className="notice-text" aria-live={again ? "off" : undefined} />
       {/* Offline there is nothing to press: the connection is watched, and the notice goes with its return. */}
       {why === "stale" && (
@@ -148,8 +155,11 @@ function PinnedItem({ why }: { why: Exclude<OldBecause, false> }) {
       <button type="button" className="notice-action notice-close" aria-label={t("app.dismiss")} onMouseDown={keep} onClick={dismissStale}>
         ×
       </button>
-    </li>
+    </>
   );
+  return line
+    ? <section ref={item} className="notice" aria-label={t("app.state")}>{parts}</section>
+    : <li ref={(el) => void (item.current = el)} className="notice">{parts}</li>;
 }
 
 function NoticeItem({ notice, onAction, onFocus, onGone }: {

@@ -998,12 +998,20 @@ export interface RiskRule {
   category: RiskCategory;
   risk: RiskLevel;
   patterns: string[];
+  /** Stored paths that do not work as written, each with the validation code a changed list is refused with (KIN-593). */
+  suspect?: { pattern: string; code: string }[];
 }
 
-/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. */
+/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. A PUT sends version and rules. */
 export interface RiskPolicy {
   custom: boolean;
   rules: RiskRule[];
+  /** The recommended rules, whatever the project has of its own (KIN-593). */
+  defaults: RiskRule[];
+  /** Names these rules: a PUT sends it back, and is refused with 409 policy_changed once others are in force. */
+  version: string;
+  /** How many paths a category may have. */
+  maxPatterns: number;
 }
 
 // Agent autonomy (KIN-291).

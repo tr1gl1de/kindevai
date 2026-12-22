@@ -72,6 +72,26 @@ const PRESSURE = ["cpu_pressure", "memory_pressure", "io_pressure", "network_pre
 type Pressure = (typeof PRESSURE)[number];
 const isPressure = (c: string): c is Pressure => (PRESSURE as readonly string[]).includes(c);
 
+/** The way back from a pause. A return threshold of 0 falls back to the pause one (governor/domain CPURecoveryPercent,
+ * MemoryRecoveryBytes, which adds a margin for memory); what neither sets is not checked. */
+function resumeText(t: TFunction, sec: (s: number) => string, { suspend, recovery }: ResourcePolicy): string {
+  const cpu = recovery.cpuBelowPercent || suspend.cpuAbovePercent;
+  const conditions = [
+    cpu ? t("ghRunners.resume_if_cpu", { cpu }) : "",
+    recovery.memoryAvailableAbovePercent
+      ? t("ghRunners.resume_if_memory", { memory: recovery.memoryAvailableAbovePercent })
+      : suspend.memoryAvailableBelowPercent
+        ? t("ghRunners.resume_if_memoryMargin", { memory: suspend.memoryAvailableBelowPercent })
+        : "",
+  ].filter(Boolean);
+  if (conditions.length === 0) return t("ghRunners.resume_pressure_short");
+  return t("ghRunners.resume_pressure_auto", {
+    conditions: conditions.length === 2 ? t("ghRunners.resume_both", { first: conditions[0]!, second: conditions[1]! }) : conditions[0]!,
+    sustained: sec(recovery.sustainedSec),
+    interval: sec(recovery.startupIntervalSec),
+  });
+}
+
 /**
  * Why the runner is not running and what brings it back (KIN-219 AC 1). With the server's policy the text names the
  * thresholds the governor used and the recovery conditions; without it (the list) a short generic line.
@@ -93,19 +113,12 @@ export function reasonTexts(
         disk: formatGib(policy.disk.minFreeBytes, lng, t("ghPolicy.unitShort_gib")),
       }
     : { cpu: "—", memory: "—", sustained: "—", disk: "—" };
-  const why = t(`ghRunners.why_${code}`, vars);
+  // A threshold of 0 is not set, so no text names it (KIN-588).
+  const unset = policy && { cpu_pressure: !policy.suspend.cpuAbovePercent, memory_pressure: !policy.suspend.memoryAvailableBelowPercent, disk_pressure: !policy.disk.minFreeBytes };
+  const why = unset?.[code as keyof typeof unset] ? t(`ghRunners.why_${code as keyof typeof unset}_any`) : t(`ghRunners.why_${code}`, vars);
   let resume: string;
   if (isPressure(code)) {
-    resume = !policy
-      ? t("ghRunners.resume_pressure_short")
-      : policy.autoResume
-        ? t("ghRunners.resume_pressure_auto", {
-            cpu: policy.recovery.cpuBelowPercent,
-            memory: policy.recovery.memoryAvailableAbovePercent,
-            sustained: sec(policy.recovery.sustainedSec),
-            interval: sec(policy.recovery.startupIntervalSec),
-          })
-        : t("ghRunners.resume_pressure_manual");
+    resume = !policy ? t("ghRunners.resume_pressure_short") : policy.autoResume ? resumeText(t, sec, policy) : t("ghRunners.resume_pressure_manual");
   } else {
     resume = t(`ghRunners.resume_${code}`);
   }

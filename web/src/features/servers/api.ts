@@ -22,6 +22,7 @@ const node = (id: string) => `/api/runners/${encodeURIComponent(id)}`;
 export function useNodeMetrics(id: string) {
   return useQuery({
     queryKey: ["runners", id, "metrics"],
+    enabled: !!id,
     refetchInterval: 30_000,
     queryFn: ({ signal }) => api<NodeMetrics>("GET", `${node(id)}/metrics`, undefined, signal),
   });
@@ -31,6 +32,7 @@ export function useNodeMetrics(id: string) {
 export function useNodeBudget(id: string) {
   return useQuery({
     queryKey: ["runners", id, "budget"],
+    enabled: !!id,
     refetchInterval: 60_000,
     queryFn: ({ signal }) => api<NodeBudget>("GET", `${node(id)}/budget`, undefined, signal),
   });
@@ -40,6 +42,7 @@ export function useNodeBudget(id: string) {
 export function useNodePolicy(id: string) {
   return useQuery({
     queryKey: ["runners", id, "resource-policy"],
+    enabled: !!id,
     queryFn: ({ signal }) => api<NodePolicy>("GET", `${node(id)}/resource-policy`, undefined, signal),
   });
 }

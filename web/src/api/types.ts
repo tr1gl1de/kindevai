@@ -3514,7 +3514,7 @@ export interface OrchestratorAction {
   type: string;
   /** `pending_confirmation`: waits for a tap (confirm runs it as the person who taps, dismiss drops it). */
   status: "accepted" | "rejected" | "applied" | "failed" | "pending_confirmation" | "dismissed";
-  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`), not words. */
+  /** A code (`forbidden`, `malformed`, `task_not_in_project`, `execute_failed`, `not_interruptible`, `rate_limited`, `interrupted`), not words. */
   reason?: string;
   payloadHash: string;
   payload: string;

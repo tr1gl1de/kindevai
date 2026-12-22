@@ -145,14 +145,15 @@ describe("task desk (KIN-393)", () => {
     expect(screen.queryByRole("link", { name: /Approve/ })).toBeNull();
   });
 
-  it("says when the requests could not be read, and keeps the CLI's words out", async () => {
+  it("says when the requests could not be read, and keeps the CLI's words folded away", async () => {
     restore = stubViewport(1440);
     serve({ ...task("FAILED"), task: { ...task("FAILED").task, reason: "panic: runtime error at main.go:12" } });
     server.use(http.get("/api/approvals", () => apiError(500, "internal")));
     await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.getByRole("main")).not.toHaveTextContent("main.go:12");
+    // KIN-583: the original text is there for who looks into it, folded.
+    expect((await screen.findByText(/main\.go:12/)).closest("details")).not.toHaveAttribute("open");
   });
 
   it("keeps words apart in the header and says who started the task in plain words", async () => {

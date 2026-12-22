@@ -31,10 +31,18 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
   });
   return {
     // Whatever the answer, the card is read again: a diff that moved is refused as stale and the new card shows it.
-    merge: () =>
-      decide.mutateAsync({ approve: true, comment: "", planRevision: card.planRevision, planHash: card.planHash, reviewed: card.fingerprint })
-        .finally(() => void qc.invalidateQueries({ queryKey: ["task-chat", taskId] })),
-    rework: (comment: string) => rework.mutateAsync(comment),
+    merge: () => {
+      rework.reset(); // one refusal on the card: the one of the last try
+      return decide.mutateAsync({ approve: true, comment: "", planRevision: card.planRevision, planHash: card.planHash, reviewed: card.fingerprint })
+        .finally(() => {
+          void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
+          void qc.invalidateQueries({ queryKey: ["task", taskId] });
+        });
+    },
+    rework: (comment: string) => {
+      decide.reset();
+      return rework.mutateAsync(comment);
+    },
     busy: decide.isPending ? "merge" : rework.isPending ? "rework" : null,
     error: decide.error ?? rework.error,
   } as const;

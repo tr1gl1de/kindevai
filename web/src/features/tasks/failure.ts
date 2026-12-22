@@ -1,0 +1,49 @@
+import type { Blocker, BlockerKind, TaskDetail } from "../../api/types";
+import { blockerDetail } from "../blockers/model";
+
+/** The codes there are words for (blockers.kind_*). A newer server's kind is not guessed at. */
+const KNOWN: Record<BlockerKind, true> = {
+  decision: true, approval_plan: true, approval_scope: true, approval_merge: true, ci_failing: true, ci_no_checks: true,
+  merge_failed: true, pr_failed: true, runner_offline: true, runner_disabled: true, pinned_runner_offline: true,
+  pinned_runner_disabled: true, runner_lost: true, no_runner: true, runners_at_limit: true, cli_limit: true,
+  agent_unavailable: true, network: true, planning_queued: true, plan_needed: true, review_findings: true, failed: true,
+  dependency: true, manual: true,
+};
+
+export interface Failure {
+  /** The blocker that names the cause; absent when no known code does. */
+  cause?: Blocker;
+  /** What else holds the task. */
+  others: Blocker[];
+  /** What the platform, the agent's CLI or GitHub said. Untrusted: plain text, folded. */
+  detail?: string;
+  attempts: number;
+  ciRounds: number;
+  ciMax: number;
+}
+
+/**
+ * KIN-583: why a FAILED or BLOCKED task stands still and what was tried, from what the task and its blockers carry.
+ * Nothing is read out of free text: a cause comes from a blocker's kind only.
+ */
+export function failureOf(d: TaskDetail, blockers: Blocker[]): Failure | undefined {
+  const task = d.task;
+  if (task.state !== "FAILED" && task.state !== "BLOCKED") return undefined;
+  // A blocker read before the task's last change no longer holds.
+  const held = blockers.filter((b) => b.taskId === task.id && (!b.taskState || b.taskState === task.state))
+    .sort((x, y) => Number(y.actionable) - Number(x.actionable));
+  const cause = held.find((b) => Object.hasOwn(KNOWN, b.kind));
+  const steps = d.execution?.steps ?? [];
+  const prs = (d.pullRequests ?? []).filter((p) => p.current !== false);
+  const ci = prs.reduce((most, p) => ((p.ciRound ?? 0) > (most?.ciRound ?? 0) ? p : most), prs[0]);
+  // A question of the agent is not a technical text: it stands on its own card with the answers.
+  const said = cause && cause.kind !== "decision" ? blockerDetail(cause) : undefined;
+  return {
+    cause,
+    others: held.filter((b) => b !== cause && Object.hasOwn(KNOWN, b.kind)),
+    detail: said || task.reason || steps.find((s) => s.state === "FAILED" && s.reason)?.reason,
+    attempts: steps.reduce((n, s) => n + s.attempts.length, 0),
+    ciRounds: ci?.ciRound ?? 0,
+    ciMax: ci?.ciMaxRounds ?? 0,
+  };
+}

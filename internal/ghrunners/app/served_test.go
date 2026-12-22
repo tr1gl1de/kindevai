@@ -95,10 +95,10 @@ type switchingGitHub struct {
 	during func()
 }
 
-func (g switchingGitHub) Repositories(ctx context.Context) ([]domain.Repository, error) {
-	rs, err := g.fakeGitHub.Repositories(ctx)
+func (g switchingGitHub) Repositories(ctx context.Context) ([]domain.Repository, domain.Suspensions, error) {
+	rs, suspended, err := g.fakeGitHub.Repositories(ctx)
 	g.during()
-	return rs, err
+	return rs, suspended, err
 }
 
 func TestAListingOfTheReplacedAppIsDropped(t *testing.T) {

@@ -128,6 +128,11 @@ export function reasonTexts(
   return { why: policy || !needsPolicy ? why : "", resume };
 }
 
+/** KIN-619: the account that suspended the GitHub App, and the reasons its suspension causes, which would mislead. */
+export const suspendedAccount = (r: GHRunner) => r.repository.split("/")[0]!;
+export const shownReason = (r: GHRunner) =>
+  r.installationSuspended && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
+
 /** The message for a failed operation: the runner's own 409 codes first, then the shared ones. */
 export function opErrorMessage(t: TFunction, e: unknown): string {
   if (isApiError(e)) {
@@ -137,6 +142,7 @@ export function opErrorMessage(t: TFunction, e: unknown): string {
       case "node_offline":
       case "node_unavailable":
       case "repo_unavailable":
+      case "installation_suspended":
       case "public_repository":
       case "public_repository_dind":
       case "workloads_unsupported":

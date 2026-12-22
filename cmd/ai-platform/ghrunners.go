@@ -128,8 +128,8 @@ type noGitHub struct{}
 
 func (noGitHub) App(context.Context) (int64, error) { return 0, ghrunnersapp.ErrGitHubNotSetUp }
 
-func (noGitHub) Repositories(context.Context) ([]ghrunners.Repository, error) {
-	return nil, ghrunnersapp.ErrGitHubNotSetUp
+func (noGitHub) Repositories(context.Context) ([]ghrunners.Repository, ghrunners.Suspensions, error) {
+	return nil, nil, ghrunnersapp.ErrGitHubNotSetUp
 }
 
 func (noGitHub) Runners(context.Context, ghrunners.Repository) ([]ghrunnersapp.GitHubRunner, error) {

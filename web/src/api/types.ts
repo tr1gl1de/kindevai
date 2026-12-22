@@ -2518,6 +2518,8 @@ export interface GHRunner {
   repositoryId: number;
   repository: string;
   repositoryGone: boolean;
+  /** KIN-619: the repository's account has suspended the GitHub App; the runner cannot be managed on GitHub. */
+  installationSuspended?: boolean;
   labels: string[];
   image: string;
   dockerMode: string;

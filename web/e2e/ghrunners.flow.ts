@@ -302,6 +302,12 @@ test("the runner page says why it stands, asks before an action and edits one se
   await expect(notice(page, /^Settings of .* saved\.$/)).toBeVisible();
   await expect(line.locator("summary")).toContainText("35");
   await expect(line.locator("summary")).not.toContainText("Unsaved changes");
+
+  // At 320 px nothing runs off the side, with a line open (KIN-623).
+  await page.setViewportSize({ width: 320, height: 700 });
+  await settings.locator("details > summary").first().press("Enter");
+  await expect(settings.getByRole("slider", { name: "CPU limit" })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 test("bulk start and stop, then force-stop and remove with a step-up, from the runner list", async ({ page }) => {

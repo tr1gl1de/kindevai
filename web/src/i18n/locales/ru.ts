@@ -5046,6 +5046,7 @@ export const ru: Messages = {
       orchestrator_action_confirmed: "Действие оркестратора подтверждено",
       orchestrator_action_dismissed: "Действие оркестратора отклонено владельцем",
       orchestrator_action_expired: "Действие оркестратора истекло без ответа",
+      orchestrator_run_stopped: "Ответ оркестратора остановлен",
       network_profile_created: "Сетевой профиль создан",
       network_profile_updated: "Сетевой профиль изменён",
       network_profile_deleted: "Сетевой профиль удалён",

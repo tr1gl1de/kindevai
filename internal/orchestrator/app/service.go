@@ -27,6 +27,8 @@ const (
 	KindActionHeld      = "orchestrator.action_held"
 	KindActionConfirmed = "orchestrator.action_confirmed"
 	KindActionDismissed = "orchestrator.action_dismissed"
+	// KindRunStopped: a person stopped the chat's answer (KIN-576).
+	KindRunStopped = "orchestrator.run_stopped"
 )
 
 // MaxRejectedPayload bounds the payload kept of a rejected action, in bytes: a rejected one is the model's (or an

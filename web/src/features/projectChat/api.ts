@@ -64,7 +64,7 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
 export function usePostProjectMessage(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (text: string) => api<ProjectChatMessage>("POST", path(projectId), { text }),
+    mutationFn: (m: { text: string; requestKey: string }) => api<ProjectChatMessage>("POST", path(projectId), m),
     onSuccess: (m) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {

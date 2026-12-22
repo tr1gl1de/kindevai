@@ -16,7 +16,8 @@ import { useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { ToolCallList } from "../../ui/ToolCalls";
-import { newRequestKey } from "../request/requestKey";
+import { DraftNotice } from "../request/DraftNotice";
+import { useDraft } from "../request/useDraft";
 import { useAgentNotes, usePostAgentNote } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
@@ -178,22 +179,21 @@ function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; sh
       {unread && <Skeleton />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}
-      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} max={notes.data.maxMessageChars} />}
+      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} userId={userId} max={notes.data.maxMessageChars} />}
     </div>
   );
 }
 
 /** The field to write to the agent while it works: it reads the message at the start of its next attempt (KIN-398). */
-function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
+function NoteComposer({ taskId, userId, max }: { taskId: string; userId: string; max: number }) {
   const { t } = useTranslation();
   const post = usePostAgentNote(taskId);
-  const [text, setText] = useState("");
+  const draft = useDraft(`${userId}/chat/note/${taskId}`);
+  const { text, setText, delivered } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   // Set at once, before React shows the request as pending: a second Enter sends nothing more.
   const busy = useRef(false);
-  // One request key per draft (KIN-397): the same while the same text is tried again, new after a success or a change.
-  const draftKey = useRef<{ text: string; key: string } | null>(null);
   const send = (value: string) => {
     if (busy.current || post.isPending) return;
     const wrong = !value ? t("workbench.noteEmpty") : [...value].length > max ? t("workbench.noteTooLong", { max }) : undefined; // characters, as the server counts
@@ -202,26 +202,27 @@ function NoteComposer({ taskId, max }: { taskId: string; max: number }) {
       box.current?.focus();
       return;
     }
-    if (draftKey.current?.text !== value) draftKey.current = { text: value, key: newRequestKey() };
     busy.current = true;
-    post.mutate({ text: value, requestKey: draftKey.current.key }, {
-      onSuccess: () => {
+    // The promise, not the callbacks of mutate(): those are dropped when the field is taken down while the words are out.
+    // The request key (KIN-397) is kept with the draft: the same while the same text is tried again.
+    post.mutateAsync({ text: value, requestKey: draft.requestKey(value) }).then(
+      () => {
         busy.current = false;
-        draftKey.current = null;
         // Only the text that went is cleared: words typed while it was on its way stay.
-        setText((now) => (now.trim() === value ? "" : now));
+        delivered(value);
       },
-      onError: (err) => {
+      (err: unknown) => {
         busy.current = false;
         const limit = limitHit(err);
         setFailed(limit ? t(`planDiscussion.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
           : errorMessage(t, err));
       },
-    });
+    );
   };
   return (
     <>
       <FormAlert message={failed} />
+      <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
       <Composer ref={box} label={t("workbench.noteLabel")} placeholder={t("workbench.notePlaceholder")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
         onSend={send} sending={post.isPending} sendEmpty quiet />
     </>

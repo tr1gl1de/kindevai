@@ -45,6 +45,10 @@ func (r *fakeRepo) AddMessage(_ context.Context, m domain.Message) (domain.Messa
 	r.msgs = append(r.msgs, m)
 	return m, nil
 }
+func (r *fakeRepo) MessageByRequestKey(context.Context, string, string, string) (domain.Message, error) {
+	return domain.Message{}, domain.ErrNotFound
+}
+func (r *fakeRepo) ForgetRequestKey(context.Context, string) error { return nil }
 func (r *fakeRepo) Messages(_ context.Context, pid string, before int64, limit int) ([]domain.Message, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

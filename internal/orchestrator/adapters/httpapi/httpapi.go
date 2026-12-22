@@ -15,6 +15,7 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 )
 
 // Handler serves the orchestrator API.
@@ -48,6 +49,9 @@ type MessagesView struct {
 // PostMessageRequest is the body of POST .../orchestrator/messages.
 type PostMessageRequest struct {
 	Text string `json:"text"`
+	// RequestKey (8–64 of [A-Za-z0-9_-], optional, KIN-580): a retry of the same draft returns the first message (200)
+	// instead of a second (201).
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // ActionView is one decided action. The payload is the model's own text: shown, never interpreted by the client.
@@ -149,7 +153,7 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	m, err := h.Service.PostMessage(r.Context(), p, r.PathValue("id"), req.Text)
+	m, replayed, err := h.Service.PostMessageKeyed(r.Context(), p, r.PathValue("id"), req.Text, req.RequestKey)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -161,7 +165,11 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 			h.logger().Warn("orchestrator run not started", "project", r.PathValue("id"), "err", err)
 		}
 	}
-	httpx.WriteJSON(w, http.StatusCreated, messageView(m))
+	status := http.StatusCreated
+	if replayed {
+		status = http.StatusOK
+	}
+	httpx.WriteJSON(w, status, messageView(m))
 }
 
 // LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
@@ -314,6 +322,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action expired or was already decided")
 	case errors.Is(err, domain.ErrRunOver):
 		httpx.WriteError(w, http.StatusConflict, "not_running", "this answer is already over")
+	case errors.Is(err, requestkey.ErrInvalid):
+		httpx.WriteError(w, http.StatusBadRequest, "invalid_request_key", "the request key is not 8-64 letters, digits, '-' or '_'")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
 	default:

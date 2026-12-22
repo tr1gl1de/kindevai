@@ -900,7 +900,8 @@ export const screens: Screen[] = [
   { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
   { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
   // KIN-563: the task page while the agent works, and after it is done.
-  { name: "task-running", path: (ids) => `/tasks/${ids.runningTask}` },
+  // The talk's streaming message is busy by design while the agent works.
+  { name: "task-running", path: (ids) => `/tasks/${ids.runningTask}`, busy: ".message" },
   { name: "task-done", path: (ids) => `/tasks/${ids.doneTask}` },
   // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
@@ -948,6 +949,7 @@ export const screens: Screen[] = [
   // KIN-371: an attempt that runs now, and what its agent thinks (the demo's agents do not think).
   {
     name: "task-thinking",
+    busy: ".message",
     path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
     answer: {
       path: /^\/api\/tasks\/[^/]+(\/steps\/[^/]+\/attempts\/\d+\/thinking)?$/,

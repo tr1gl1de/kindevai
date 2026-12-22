@@ -11,6 +11,8 @@ import (
 	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
 	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/db"
+	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	runnersdomain "github.com/tr1gl1de/kindevai/internal/runners/domain"
 	workflowapp "github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -157,7 +159,7 @@ func TestExecutorNamesTheTaskItCouldNotPlan(t *testing.T) {
 // The runner channel: an orchestrator run's reports reach the orchestrator, never the workflow; a stale one is stale.
 func TestOrchestratorExecutionsRouteRunSteps(t *testing.T) {
 	t.Parallel()
-	ex := orchestratorExecutions{runs: &orchapp.Runs{}}
+	ex := orchestratorExecutions{runs: &orchapp.Runs{Svc: &orchapp.Service{Tx: db.Transactor{DB: dbtest.Open(t)}}}}
 	err := ex.CheckAttempt(t.Context(), "r1", "orch-nope", 1)
 	if !errors.Is(err, runnersdomain.ErrStaleAttempt) {
 		t.Fatalf("unknown run: %v", err)

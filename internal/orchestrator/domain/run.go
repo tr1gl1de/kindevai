@@ -87,7 +87,7 @@ var jsonFence = regexp.MustCompile("(?s)^```(?:json)?\\s*\n(.*?)\n?```\\s*$")
 // text outside the contract can never ask for anything.
 func ParseReply(output string) Reply {
 	out := strings.TrimSpace(strings.ToValidUTF8(truncateBytes(output, MaxOutput), ""))
-	plain := Reply{Text: truncateBytes(out, MaxReplyLen)}
+	plain := Reply{Text: CutReply(out, MaxReplyLen)}
 	body := out
 	if m := jsonFence.FindStringSubmatch(out); m != nil {
 		body = strings.TrimSpace(m[1])
@@ -108,7 +108,7 @@ func ParseReply(output string) Reply {
 	if err != nil {
 		return plain
 	}
-	r := Reply{Text: truncateBytes(strings.TrimSpace(text), MaxReplyLen)}
+	r := Reply{Text: CutReply(strings.TrimSpace(text), MaxReplyLen)}
 	if raw, ok := m["actions"]; ok {
 		var list []json.RawMessage
 		if err := json.Unmarshal(raw, &list); err != nil {
@@ -224,6 +224,17 @@ func transcript(ms []Message) string {
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	return truncateBytes(s, n)
+}
+
+// cutMark ends a reply that was cut. It is shown in the chat as it is, so it is in no language.
+const cutMark = "\n\n[…]"
+
+// CutReply shortens a reply to at most n bytes, on a whole character, and marks that something is missing.
+func CutReply(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return truncateBytes(strings.TrimSuffix(s, cutMark), n-len(cutMark)) + cutMark
 }
 
 func truncateBytes(s string, n int) string {

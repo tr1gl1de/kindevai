@@ -40,6 +40,47 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
 
+/** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
+const plannerAsks: Screen["answer"] = {
+  path: /^\/api\/tasks\/[^/]+\/decisions$/,
+  json: async () => ({
+    canAnswer: true,
+    decisions: [{
+      id: "demo-decision", stepId: "planner_demo", stepKey: "planner", fence: 1, kind: "choice", state: "open", recommended: "digest",
+      question: "How should the existing card fingerprints be moved to the encrypted column?",
+      options: [
+        { id: "digest", label: "Backfill in batches", detail: "The service keeps running; both columns are read until the backfill ends." },
+        { id: "window", label: "One migration in a maintenance window", detail: "Simpler, but payments stop for a few minutes." },
+      ],
+      createdAt: "2026-12-01T08:30:00Z", expiresAt: "2026-12-04T08:30:00Z",
+    }],
+  }),
+};
+
+/** KIN-569: the task stands on its agent's question: the card and the header's "decision" blocker together. */
+const blockedOnQuestion: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+(\/decisions)?)$/,
+  json: async (get, path) => {
+    if (path.endsWith("/decisions")) return plannerAsks!.json(get, path);
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { state: string } };
+      return d.task ? { ...d, task: { ...d.task, state: "BLOCKED" } } : d;
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string; title: string }[] };
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    return {
+      ...list,
+      blockers: [
+        { id: `decision/${task.id}`, kind: "decision", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "owner" }, action: "answer_decision", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z",
+          actionable: true, mine: true, detail: "How should the existing card fingerprints be moved to the encrypted column?" },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
 /** KIN-252: the preview of a YouTrack import (the demo is not connected to a YouTrack). */
 const importPreview = (project: (get: (path: string) => Promise<unknown>) => Promise<string>): Screen["answer"] => ({
   path: /^\/api\/projects\/[^/]+\/tracker\/import$/,
@@ -488,6 +529,11 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-569: the planner asks: the card above the tabs and in the talk; and the page when the requests cannot be read.
+  { name: "task-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks },
+  // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
+  { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
+  { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

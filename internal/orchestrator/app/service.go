@@ -16,6 +16,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
+	"github.com/tr1gl1de/kindevai/internal/platform/requestkey"
 )
 
 // Audit event kinds of the orchestrator.
@@ -47,6 +48,10 @@ type Repository interface {
 	// SessionOf returns the project's chat session, creating it on first use.
 	SessionOf(ctx context.Context, projectID, newID string, at time.Time) (domain.Session, error)
 	AddMessage(ctx context.Context, m domain.Message) (domain.Message, error)
+	// MessageByRequestKey finds the author's message of the project that came with key; domain.ErrNotFound.
+	MessageByRequestKey(ctx context.Context, projectID, authorID, key string) (domain.Message, error)
+	// ForgetRequestKey lets go of a message's request key (past its window).
+	ForgetRequestKey(ctx context.Context, messageID string) error
 	// Messages returns the project's messages newest first: at most limit, only those with Seq < before (0: from the newest).
 	Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error)
 	AddAction(ctx context.Context, a domain.ActionRecord) (domain.ActionRecord, error)
@@ -136,11 +141,36 @@ func (s *Service) authorize(ctx context.Context, p auth.Principal, projectID str
 
 // PostMessage appends a user's message to the project's chat.
 func (s *Service) PostMessage(ctx context.Context, p auth.Principal, projectID, text string) (domain.Message, error) {
+	m, _, err := s.PostMessageKeyed(ctx, p, projectID, text, "")
+	return m, err
+}
+
+// PostMessageKeyed is PostMessage with the key of the submission (KIN-580, as KIN-397): while the key is live, the same
+// author sending it again in the project gets the first message back (replayed) instead of a second.
+func (s *Service) PostMessageKeyed(ctx context.Context, p auth.Principal, projectID, text, key string) (out domain.Message, replayed bool, err error) {
 	if err := s.authorize(ctx, p, projectID); err != nil {
-		return domain.Message{}, err
+		return domain.Message{}, false, err
 	}
-	var out domain.Message
-	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+	if err := requestkey.Valid(key); err != nil {
+		return domain.Message{}, false, err
+	}
+	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		replayed = false
+		if key != "" {
+			before, err := s.Repo.MessageByRequestKey(ctx, projectID, p.UserID, key)
+			switch {
+			case errors.Is(err, domain.ErrNotFound):
+			case err != nil:
+				return err
+			case requestkey.Live(before.CreatedAt, s.Now()):
+				out, replayed = before, true
+				return nil
+			default:
+				if err := s.Repo.ForgetRequestKey(ctx, before.ID); err != nil {
+					return err
+				}
+			}
+		}
 		sess, err := s.Repo.SessionOf(ctx, projectID, s.NewID(), s.Now())
 		if err != nil {
 			return err
@@ -149,10 +179,11 @@ func (s *Service) PostMessage(ctx context.Context, p auth.Principal, projectID, 
 		if err != nil {
 			return err
 		}
+		m.RequestKey, m.CreatedAt = key, m.CreatedAt.UTC() // as it is read back: a repeat answers the same
 		out, err = s.Repo.AddMessage(ctx, m)
 		return err
 	})
-	return out, err
+	return out, replayed, err
 }
 
 // AddAssistantMessage appends the model's reply, which answers the user messages up to answersUpTo (0: it answers none:

@@ -1,4 +1,5 @@
 import { ApiError } from "./client";
+import { checkConnection, reached } from "./connection";
 
 /** An upload in progress: abort() cancels it. */
 export interface Upload<T> {
@@ -21,6 +22,7 @@ export function uploadFile<T>(url: string, file: File, onProgress?: (p: number) 
       if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
     };
     xhr.onload = () => {
+      reached();
       let data: Record<string, unknown> | undefined;
       try {
         data = xhr.responseText ? (JSON.parse(xhr.responseText) as Record<string, unknown>) : undefined;
@@ -34,7 +36,7 @@ export function uploadFile<T>(url: string, file: File, onProgress?: (p: number) 
       const str = (v: unknown) => (typeof v === "string" ? v : undefined);
       reject(new ApiError(xhr.status, str(data?.error) ?? "unknown", str(data?.field), str(data?.message), data));
     };
-    xhr.onerror = () => reject(new ApiError(0, "network"));
+    xhr.onerror = () => void checkConnection().then(() => reject(new ApiError(0, "network")));
     xhr.onabort = () => reject(new ApiError(0, "aborted"));
     const form = new FormData();
     form.append("file", file, file.name);

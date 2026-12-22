@@ -1,5 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type RefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { api } from "../../api/client";
 import type { TaskDetail, ToolCalls } from "../../api/types";
 import { Composer } from "../../ui/Composer";
 import { ErrorState, FormAlert } from "../../ui/feedback";
@@ -12,13 +14,14 @@ import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
 import { OpenDecisions, useDecisionLines, useFirstDecisionsRead } from "../decisions/AgentDecisions";
-import { useTask } from "../tasks/queries";
+import { keys as taskKeys, path as taskPath, useTask } from "../tasks/queries";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { DraftNotice } from "../request/DraftNotice";
-import { useDraft } from "../request/useDraft";
-import { useAgentNotes, usePostAgentNote } from "./notesApi";
+import { useDraft, type ChatDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
+import { notesKey, readNotes, useAgentNotes, usePostAgentNote, type AgentNotes } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
 
@@ -169,62 +172,82 @@ function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; sh
       ),
     });
   }
+  const place = `${userId}/chat/note/${d.task.id}`;
+  const draft = useDraft(place);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const say = (err: unknown) => {
+    const limit = limitHit(err);
+    return limit ? t(`planDiscussion.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
+      : errorMessage(t, err);
+  };
+  const unsent = useUnsent(place, draft, box, say);
+  // What waited to go into the plan chat when the work began: it was not sent, and its words can still go to the agent.
+  const plan = useUnsent(`${userId}/chat/plan/${d.task.id}`, draft, box, say);
+  if (plan.line) shown.push({ ...plan.line, id: "unsent-plan" });
+  if (unsent.line) shown.push(unsent.line);
   if (holding && !drawn) return <Skeleton variant="card" />;
   const unread = unreadChat || unreadNotes;
   const failed = chatFailed ? chat : notesFailed ? notes : undefined;
   return (
     <div className="chat-column wb-talk-chat">
-      {nothingSaid && !unread && !failed && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
+      {nothingSaid && !unsent.line && !plan.line && !unread && !failed && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {unread && <Skeleton />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}
-      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} userId={userId} max={notes.data.maxMessageChars} />}
+      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} userId={userId} max={notes.data.maxMessageChars} draft={draft} unsent={unsent} box={box} />}
     </div>
   );
 }
 
+/** What works on the task now, which a message to the agent is written for: the plan, the run and its attempts. */
+const runOf = (d: TaskDetail | undefined) =>
+  d && JSON.stringify([WORKING.includes(d.task.state), d.task.planRevision, d.execution?.id,
+    (d.execution?.steps ?? []).flatMap((s) => (s.attempts.at(-1)?.state === "RUNNING" ? [s.id, s.attempts.at(-1)!.fence] : []))]);
+
 /** The field to write to the agent while it works: it reads the message at the start of its next attempt (KIN-398). */
-function NoteComposer({ taskId, userId, max }: { taskId: string; userId: string; max: number }) {
+function NoteComposer({ taskId, userId, max, draft, unsent, box }: {
+  taskId: string;
+  userId: string;
+  max: number;
+  draft: ChatDraft;
+  unsent: ReturnType<typeof useUnsent>;
+  box: RefObject<HTMLTextAreaElement | null>;
+}) {
   const { t } = useTranslation();
   const post = usePostAgentNote(taskId);
-  const draft = useDraft(`${userId}/chat/note/${taskId}`);
-  const { text, setText, delivered } = draft;
+  const qc = useQueryClient();
+  const { text, setText } = draft;
   const [failed, setFailed] = useState<string | undefined>();
-  const box = useRef<HTMLTextAreaElement>(null);
-  // Set at once, before React shows the request as pending: a second Enter sends nothing more.
-  const busy = useRef(false);
   const send = (value: string) => {
-    if (busy.current || post.isPending) return;
     const wrong = !value ? t("workbench.noteEmpty") : [...value].length > max ? t("workbench.noteTooLong", { max }) : undefined; // characters, as the server counts
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
       return;
     }
-    busy.current = true;
     // The promise, not the callbacks of mutate(): those are dropped when the field is taken down while the words are out.
-    // The request key (KIN-397) is kept with the draft: the same while the same text is tried again.
-    post.mutateAsync({ text: value, requestKey: draft.requestKey(value) }).then(
-      () => {
-        busy.current = false;
-        // Only the text that went is cleared: words typed while it was on its way stay.
-        delivered(value);
+    unsent.send(value, {
+      post: (requestKey, signal) => post.mutateAsync({ text: value, requestKey, signal }),
+      // The next attempt reads it: if another one works by now, the words may be about something that is over.
+      mark: () => {
+        const run = runOf(qc.getQueryData<TaskDetail>(taskKeys.one(taskId)));
+        const seen = new Set(qc.getQueryData<AgentNotes>(notesKey(taskId))?.notes.map((n) => n.id));
+        return async (tried) => {
+          if (runOf(await api<TaskDetail>("GET", taskPath(taskId))) === run) return true;
+          // Arrived already: sending it again gives that one back.
+          return tried && (await readNotes(taskId)).notes.some((n) => !seen.has(n.id) && n.author === userId && n.text === value);
+        };
       },
-      (err: unknown) => {
-        busy.current = false;
-        const limit = limitHit(err);
-        setFailed(limit ? t(`planDiscussion.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
-          : errorMessage(t, err));
-      },
-    );
+    }).catch((err: unknown) => setFailed(unsent.say(err)));
   };
   return (
     <>
       <FormAlert message={failed} />
+      {unsent.status}
       <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
       <Composer ref={box} label={t("workbench.noteLabel")} placeholder={t("workbench.notePlaceholder")} hint={t("workbench.noteHint", { max })} value={text} onChange={setText}
-        onSend={send} sending={post.isPending} sendEmpty quiet />
+        onSend={send} sending={unsent.sending} sendEmpty quiet />
     </>
   );
 }

@@ -2,7 +2,7 @@ import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
-import { dismissStale, retryStale } from "./stale";
+import { dismissStale, retryStale, type OldBecause } from "./stale";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
 function closeTopDialog() {
@@ -19,7 +19,7 @@ function closeTopDialog() {
  */
 export default function NoticeToasts({ shown, pinned, announcer, remove }: {
   shown: Notice[];
-  pinned?: boolean;
+  pinned?: OldBecause;
   announcer: HTMLElement;
   remove: (id: number) => void;
 }) {
@@ -78,7 +78,7 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
       <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")}>
-        {pinned && <PinnedItem />}
+        {pinned && <PinnedItem why={pinned} />}
       </Toast.Viewport>
     </Toast.Provider>
   );
@@ -87,10 +87,15 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
 /** Whether the notice of this episode has been said: each dialog shows it again, none says it again. */
 let told = false;
 
+/** Refresh was pressed and the answer is "no network": the button goes with the focus on it, and Dismiss takes it. */
+const handFocusOn = (el: HTMLButtonElement) => () => {
+  if (el === document.activeElement) el.parentElement?.querySelector<HTMLElement>(".notice-close")?.focus();
+};
+
 /** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
-function PinnedItem() {
+function PinnedItem({ why }: { why: Exclude<OldBecause, false> }) {
   const { t } = useTranslation();
-  const message = t("app.stale");
+  const message = t(`app.${why}`);
   const item = useRef<HTMLLIElement>(null);
   // Written into the status region once it is on the page: a region that arrives with its text is not always read.
   const said = useRef<HTMLOutputElement>(null);
@@ -121,9 +126,12 @@ function PinnedItem() {
   return (
     <li ref={item} className="notice">
       <output ref={said} className="notice-text" aria-live={again ? "off" : undefined} />
-      <button type="button" className="notice-action" onMouseDown={keep} onClick={retryStale}>
-        {t("app.refresh")}
-      </button>
+      {/* Offline there is nothing to press: the connection is watched, and the notice goes with its return. */}
+      {why === "stale" && (
+        <button ref={handFocusOn} type="button" className="notice-action" onMouseDown={keep} onClick={retryStale}>
+          {t("app.refresh")}
+        </button>
+      )}
       <button type="button" className="notice-action notice-close" aria-label={t("app.dismiss")} onMouseDown={keep} onClick={dismissStale}>
         ×
       </button>

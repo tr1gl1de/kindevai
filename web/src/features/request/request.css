@@ -24,6 +24,20 @@
   margin: 0;
   color: var(--muted);
 }
+/* KIN-581: under a message that waits for the network, on its side of the list. */
+.unsent {
+  max-width: min(85%, var(--width-text));
+}
+.unsent p {
+  flex-wrap: nowrap;
+  margin: 0;
+}
+.unsent .icon {
+  flex: none;
+}
+.unsent .row {
+  justify-content: flex-end;
+}
 .request-what {
   position: relative;
 }

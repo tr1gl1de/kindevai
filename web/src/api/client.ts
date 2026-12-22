@@ -1,3 +1,4 @@
+import { checkConnection, isOffline, reached } from "./connection";
 import type { ApiErrorBody, Health, StepUpMethod } from "./types";
 
 /** A failed API call. status 0 means the server could not be reached. */
@@ -94,8 +95,12 @@ async function send<T>(method: string, path: string, body: unknown, signal: Abor
     });
   } catch (e) {
     if (signal?.aborted) throw e;
+    // KIN-581: whether it is this request or the network is found out first, so that it is said right.
+    if (!isOffline()) await checkConnection();
+    if (signal?.aborted) throw e;
     throw new ApiError(0, "network");
   }
+  reached();
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let data: unknown;

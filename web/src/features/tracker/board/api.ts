@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "../../../api/client";
+import { checkConnection, isOffline, reached } from "../../../api/connection";
 import type { Board, IssueDetail, MoveIssueRequest } from "../../../api/types";
 import { boardPath, moveTo, spotOf, type BoardFilters } from "./model";
 import { useLastShown } from "../../../ui/lastShown";
@@ -30,8 +31,11 @@ export async function fetchBoard<T = Board>(path: string, signal?: AbortSignal):
     });
   } catch (e) {
     if (signal?.aborted) throw e;
+    if (!isOffline()) await checkConnection();
+    if (signal?.aborted) throw e;
     throw new ApiError(0, "network");
   }
+  reached();
   if (res.status === 304 && known) return known.board as T;
   if (!res.ok || res.status === 304) {
     // An error body is read like api() reads it; a 304 without a board we know is retried without the validator.

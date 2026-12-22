@@ -1,8 +1,10 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { isApiError } from "../../api/client";
 import type { OrchestratorAction } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
+import { errorMessage } from "../../ui/errors";
 import { useDecideAction } from "./api";
 
 /** What the card shows of an action's payload. The payload is the model's text: only strings are taken, and shown as text. */
@@ -114,7 +116,7 @@ export function ActionCard({ action: a, projectId }: { action: OrchestratorActio
               {t("projectChat.actions.dismiss")}
             </Button>
           </div>
-          {decide.isError && <p className="project-chat-text small" role="alert">{t("projectChat.actions.decideFailed")}</p>}
+          {decide.isError && <p className="project-chat-text small" role="alert">{isApiError(decide.error, "network") ? errorMessage(t, decide.error) : t("projectChat.actions.decideFailed")}</p>}
         </>
       )}
     </li>

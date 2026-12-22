@@ -137,11 +137,39 @@ export function forgetText(place: string, words: string, from?: object, confirme
     kept.delete(place);
     storage((s) => s.removeItem(ownKey(place)));
   }
+  forgetCopies(place, gone, confirmed);
+  tell(place, undefined, gone, from);
+}
+
+/** What other tabs' entries of the place hold of a message that was sent: exactly its words, or its request key. */
+export function forgetCopies(place: string, gone: string, confirmed?: string) {
   for (const { key, entry } of stored(place)) {
+    if (key === ownKey(place)) continue;
     if (gone && entry.value.text.trim() === gone) storage((s) => s.removeItem(key));
     // A used key must not stand for other words later.
     else if (confirmed && entry.value.requestKey === confirmed)
       storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text } })));
   }
-  tell(place, undefined, gone, from);
+}
+
+/** KIN-581: this tab's words left the field without being sent (they wait for the network): other tabs keep theirs. */
+export function dropOwn(place: string, words: string, from?: object) {
+  kept.delete(place);
+  storage((s) => s.removeItem(ownKey(place)));
+  tell(place, undefined, words.trim(), from);
+}
+
+/**
+ * KIN-581: a message that waited when its page went away, for the field to take back: this tab's own (a reload), else, for
+ * an empty field, one of another tab, which is marked and not removed: that tab may still be open.
+ */
+export function takeLeft(place: string, empty: boolean): TextDraft | undefined {
+  const own = readOwn(place);
+  if (own) {
+    dropOwn(place, own.text);
+    return own;
+  }
+  const other = empty ? newest(place) : undefined;
+  if (other) storage((s) => s.setItem(other.key, JSON.stringify({ ...other.entry, taken: true })));
+  return other?.entry.value;
 }

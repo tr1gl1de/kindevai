@@ -177,7 +177,7 @@ function posted(was: TaskChat, r: TaskChatPosted): TaskChat {
 
 /** Asks a question (202: queued for a runner); the same request key gets the first one back. */
 export const useAskTaskChat = (taskId: string) =>
-  useChatAction(taskId, (q: { text: string; requestKey: string }) => api<TaskChatPosted>("POST", `${path(taskId)}/messages`, q), posted);
+  useChatAction(taskId, ({ signal, ...q }: { text: string; requestKey: string; signal?: AbortSignal }) => api<TaskChatPosted>("POST", `${path(taskId)}/messages`, q, signal), posted);
 
 /** Sends a question whose turn FAILED again (a new turn). */
 export const useRetryTaskChat = (taskId: string) =>

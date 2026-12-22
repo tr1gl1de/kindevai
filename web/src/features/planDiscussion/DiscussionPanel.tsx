@@ -1,9 +1,9 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
+import type { Approval, DiscussionAttachment, DiscussionMessage, DiscussionThread } from "../../api/types";
 import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Composer } from "../../ui/Composer";
@@ -18,11 +18,13 @@ import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
 import { DraftNotice } from "../request/DraftNotice";
+import { noNews } from "../request/unsent";
 import { useDraft, type ChatDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { revisionPath } from "../tasks/api";
-import { isOpen, limitHit, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
+import { isOpen, limitHit, readThread, threadKey, useDiscussion, useCancelMessage, usePostMessage, useRetryMessage, type LimitHit } from "./api";
 import { MessageArtifacts } from "../artifacts/ArtifactsPanel";
 import { DraftFiles, filesHint, MessageAttachments, useDraftAttachments } from "./Attachments";
 import { plainText } from "./plainText";
@@ -174,15 +176,17 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
       ),
     });
   }
+  const unsent = usePlanUnsent(taskId, draft, box);
+  if (unsent.line) shown.push(unsent.line);
   return (
     <div className="chat-column discussion-chat">
-      {th.messages.length === 0 ? (
+      {shown.length === 0 ? (
         // KIN-188: a chat nobody can write in says only why (in the footer).
         th.canWrite && <p className="discussion-empty">{t("planDiscussion.empty")}</p>
       ) : (
         <MessageList label={t("planDiscussion.messages")} messages={shown} />
       )}
-      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} box={box} thinking={false} />
+      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} unsent={unsent} box={box} thinking={false} />
     </div>
   );
 }
@@ -272,12 +276,14 @@ function MessageMeta({ author, m }: { author: string; m: DiscussionMessage }) {
  * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
  * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
  */
-export function ThreadFooter({ taskId, th, canManage, draft, box, thinking = true }: {
+export function ThreadFooter({ taskId, th, canManage, draft, unsent, box, thinking = true }: {
   taskId: string;
   th: DiscussionThread;
   canManage?: boolean;
   /** The text being written (usePlanDraft): the screen's, so that it can put a question back to edit. */
   draft: ChatDraft;
+  /** What waits for the network (usePlanUnsent): the screen's, as its line stands in the screen's list. */
+  unsent: ReturnType<typeof usePlanUnsent>;
   box?: RefObject<HTMLTextAreaElement | null>;
   /** Show what the AI thinks here; off where the list shows it over the answer being written. */
   thinking?: boolean;
@@ -293,7 +299,7 @@ export function ThreadFooter({ taskId, th, canManage, draft, box, thinking = tru
       )}
       {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
-        <PlanComposer taskId={taskId} th={th} draft={draft} box={box} canManage={canManage} />
+        <PlanComposer taskId={taskId} th={th} draft={draft} unsent={unsent} box={box} canManage={canManage} />
       ) : (
         <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
@@ -528,14 +534,37 @@ const chars = (s: string) => [...s].length;
 /** The words for the plan chat of a task not sent yet (KIN-580), by person. */
 export function usePlanDraft(taskId: string): ChatDraft {
   const me = useMe(true).data?.id;
-  return useDraft(me ? `${me}/chat/plan/${taskId}` : "");
+  return useDraft(planPlace(me, taskId));
+}
+
+const planPlace = (me: string | undefined, taskId: string) => (me ? `${me}/chat/plan/${taskId}` : "");
+
+/** The plan chat's message that waits for the network (KIN-581); its files wait with it, out of the field. */
+export function usePlanUnsent(taskId: string, draft: ChatDraft, box: RefObject<HTMLTextAreaElement | null>) {
+  const me = useMe(true).data?.id;
+  const [returned, setReturned] = useState<{ files: DiscussionAttachment[] }>();
+  const unsent = useUnsent(planPlace(me, taskId), draft, box, useLimitWords(), (m) => m.files && setReturned({ files: m.files }));
+  const names = (unsent.waiting?.files ?? []).map((f) => f.name).join(", ");
+  const line = unsent.line && names ? { ...unsent.line, under: <><p className="small muted">{names}</p>{unsent.line.under}</> } : unsent.line;
+  /** `returned`: the files of a message that was taken back. */
+  return { ...unsent, line, returned };
+}
+
+/** A refusal in one sentence: the limit it hit, else the error. */
+function useLimitWords() {
+  const { t } = useTranslation();
+  return (e: unknown) => {
+    const hit = limitHit(e);
+    return hit ? t(`planDiscussion.limits.${hit.code}`, { limit: hit.limit, minutes: Math.max(1, Math.ceil(hit.retryAfterSec / 60)) }) : errorMessage(t, e);
+  };
 }
 
 /**
  * The plan chat's composer: ui/Composer (Enter sends, Shift+Enter starts a line) with the files of the message, the
  * characters counted against the limit, and why a message could not go — the limit it hit, with when to continue.
  */
-function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; th: DiscussionThread; draft: ChatDraft; box?: RefObject<HTMLTextAreaElement | null>; canManage?: boolean }) {
+function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: string; th: DiscussionThread; draft: ChatDraft;
+  unsent: ReturnType<typeof usePlanUnsent>; box?: RefObject<HTMLTextAreaElement | null>; canManage?: boolean }) {
   const { t, i18n } = useTranslation();
   const me = useMe(true);
   const cancel = useCancelMessage(taskId);
@@ -546,16 +575,22 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
   const post = usePostMessage(taskId);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = box ?? own;
-  const { text, setText, delivered } = draft;
+  const qc = useQueryClient();
+  const { text, setText } = draft;
   const [error, setError] = useState<LimitHit | string>();
-  // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
-  const busy = useRef(false);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
-  const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
+  const away = unsent.waiting?.files;
+  const drafts = useMemo(() => th.drafts?.filter((a) => !away?.some((f) => f.id === a.id)), [th.drafts, away]);
+  const att = useDraftAttachments(taskId, th.attachmentLimits, drafts);
+  const { back } = att;
+  const { returned } = unsent;
+  useEffect(() => {
+    if (returned) back(returned.files);
+  }, [returned, back]);
 
   const send = (value: string) => {
-    if (busy.current || post.isPending) return;
+    if (unsent.sending) return;
     setError(undefined);
     if (att.busy || att.failed) {
       setError(t(att.busy ? "planDiscussion.attachments.stillUploading" : "planDiscussion.attachments.removeFailedFirst"));
@@ -569,28 +604,31 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
       return;
     }
     const ids = att.ids;
-    busy.current = true;
+    const files = att.items.flatMap((i) => i.attachment ?? []);
     // One request key per draft (KIN-397, as the task chat), kept with it: the same while the same text and files are
     // tried again, so the server gives the first message back instead of storing a second. The promise, not the
     // callbacks of mutate(): those are dropped when the chat is taken down while the message is on its way.
-    post.mutateAsync({ text: value, attachments: ids, requestKey: draft.requestKey(`${ids.join()}\n${value}`) }).then(
-      () => {
-        busy.current = false;
-        // Only the text that went is cleared: words typed while it was on its way stay.
-        delivered(value);
-        att.sent(ids);
-        notify(t("planDiscussion.sent"));
+    unsent.send(value, {
+      post: (requestKey, signal) => post.mutateAsync({ text: value, attachments: ids, requestKey, signal }),
+      // Written about the plan and the answers on screen: not for others that came meanwhile.
+      mark: () => {
+        const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));
+        return async (tried) => noNews(seen, (await readThread(taskId)).messages.map((m) => ({ id: m.id, text: m.text, mine: m.role === "user" && m.author === me.data?.id })), value, tried);
       },
-      (err: unknown) => {
-        busy.current = false;
-        setError(limitHit(err) ?? errorMessage(t, err));
+    }, { sent: `${ids.join()}\n${value}`, files }).then(
+      (done) => {
+        if (done === undefined) return;
+        att.sent(ids); // gone, or waiting with their message
+        if (done) notify(t("planDiscussion.sent"));
       },
+      (err: unknown) => setError(limitHit(err) ?? unsent.say(err)),
     );
   };
 
   return (
     <div className="stack">
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
+      {unsent.status}
       <DraftNotice draft={draft} files={!!th.attachmentLimits} onDiscard={() => ref.current?.focus()} />
       <Composer
         ref={ref}
@@ -598,7 +636,7 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
         value={text}
         onChange={setText}
         onSend={send}
-        sending={post.isPending}
+        sending={unsent.sending}
         streaming={th.inFlight}
         onStop={mayStop && waiting ? () => {
           setError(undefined);
@@ -613,7 +651,7 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
         attachments={th.attachmentLimits ? {
           onFiles: att.add,
           hint: filesHint(t, th.attachmentLimits, i18n.language),
-          children: <DraftFiles items={att.items} onRemove={att.remove} disabled={post.isPending} />,
+          children: <DraftFiles items={att.items} onRemove={att.remove} disabled={unsent.sending} />,
         } : undefined}
       />
     </div>

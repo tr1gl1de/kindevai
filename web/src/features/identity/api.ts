@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../../api/client";
+import { api, isApiError } from "../../api/client";
 import type { LoginRequest, LoginResult, Me, SessionStatus, SetupRequest, SetupStatus } from "../../api/types";
 import { forgetDrafts } from "../request/forget";
 
@@ -43,7 +43,9 @@ export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>("POST", "/api/auth/logout"),
-    onSettled: () => {
+    onSettled: (_, e) => {
+      // KIN-581: the server did not hear of it, so the session lives: not signed out, and the menu says so.
+      if (isApiError(e, "network")) return;
       forgetDrafts();
       // Drop everything the signed-in user could see, keep the gate's own state.
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });

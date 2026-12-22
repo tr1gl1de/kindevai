@@ -140,8 +140,17 @@ export function useDraftAttachments(taskId: string, limits: AttachmentLimits | u
     },
     [commit],
   );
+  /** KIN-581: a message that waited with these files was taken back. */
+  const back = useCallback(
+    (files: DiscussionAttachment[]) => {
+      files.forEach((a) => gone.current.delete(a.id));
+      const here = new Set(now.current.map((i) => i.attachment?.id));
+      commit([...files.filter((a) => !here.has(a.id)).map(fromDraft), ...now.current]);
+    },
+    [commit],
+  );
   return {
-    items, add, remove, sent,
+    items, add, remove, sent, back,
     busy: items.some((i) => i.upload ?? i.file ?? i.removing),
     failed: items.some((i) => i.error),
     ids: items.flatMap((i) => (i.attachment ? [i.attachment.id] : [])),

@@ -73,6 +73,12 @@
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
+/* KIN-581: not in the conversation yet: an outline where a message will be. */
+.message[data-pending] > .message-bubble {
+  background: none;
+  border: 1px dashed var(--border-strong);
+  box-shadow: none;
+}
 .message-answer {
   min-width: 0;
 }

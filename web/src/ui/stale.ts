@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { ApiError } from "../api/client";
+import { isOffline, onConnection } from "../api/connection";
 
 /**
  * KIN-574: a read that fails in the background leaves what was read before on the screen, unless the server refuses it now.
@@ -19,11 +20,34 @@ const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
   listeners.add(l);
-  return () => listeners.delete(l);
+  return () => void listeners.delete(l);
 };
-const shown = () => [...sources].some((s) => !dismissed.has(s.okAt));
 
-/** Whether the app has to say that something on the screen may be out of date. */
+/** KIN-581: the one notice says "no network" instead: that is why nothing is read. Put away, it is for this time offline. */
+let quiet = false;
+/** The connection is back and what failed is being read again: nothing to say until it is known whether that helped. */
+let catchingUp = false;
+export type OldBecause = "offline" | "stale" | false;
+const shown = (): OldBecause => {
+  if (isOffline()) return !quiet && "offline";
+  return !catchingUp && [...sources].some((s) => !dismissed.has(s.okAt)) && "stale";
+};
+let was = false;
+onConnection(() => {
+  const back = was && !isOffline();
+  was = isOffline();
+  if (back) {
+    quiet = false;
+    catchingUp = true;
+    void Promise.allSettled([...sources].map((s) => s.retry())).then(() => {
+      catchingUp = false;
+      changed();
+    });
+  }
+  changed();
+});
+
+/** Whether the app has to say that something on the screen may be out of date, and why. */
 export const useStale = () => useSyncExternalStore(subscribe, shown);
 
 export const retryStale = () => sources.forEach((s) => void s.retry());
@@ -31,6 +55,7 @@ export const retryStale = () => sources.forEach((s) => void s.retry());
 /** It returns for a read that was not failing now, or that fails after having succeeded again. */
 export function dismissStale() {
   sources.forEach((s) => dismissed.add(s.okAt));
+  quiet = isOffline();
   changed();
 }
 

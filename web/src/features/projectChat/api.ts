@@ -5,7 +5,7 @@ import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, Pro
 import { mergeToolCalls } from "../taskChat/api";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 
-const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
+export const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
 const path = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/messages`;
 
 export const PAGE_SIZE = 30;
@@ -64,7 +64,7 @@ export function useAwaiting(list: ProjectChatMessage[]): boolean {
 export function usePostProjectMessage(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (m: { text: string; requestKey: string }) => api<ProjectChatMessage>("POST", path(projectId), m),
+    mutationFn: ({ signal, ...m }: { text: string; requestKey: string; signal?: AbortSignal }) => api<ProjectChatMessage>("POST", path(projectId), m, signal),
     onSuccess: (m) => {
       // The line shows at once, without waiting for the next read; the read then confirms it.
       qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
@@ -76,6 +76,9 @@ export function usePostProjectMessage(projectId: string) {
     },
   });
 }
+
+/** The newest lines, read now. */
+export const readNewest = (projectId: string) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
 
 const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */

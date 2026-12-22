@@ -144,26 +144,46 @@ func (r *Repository) TasksByState(ctx context.Context, projectIDs []string) (map
 
 // FailedSince lists the projects' tasks that failed since the given time, newest first, at most limit.
 func (r *Repository) FailedSince(ctx context.Context, projectIDs []string, since time.Time, limit int) ([]FailedTask, error) {
-	out := []FailedTask{}
+	ts, err := r.EndedSince(ctx, projectIDs, "FAILED", since, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]FailedTask, len(ts))
+	for i, t := range ts {
+		out[i] = FailedTask(t)
+	}
+	return out, nil
+}
+
+// EndedTask is a task in a final state with its last change.
+type EndedTask struct {
+	TaskID, TaskTitle, ProjectID string
+	At                           time.Time
+}
+
+// EndedSince lists the projects' tasks in the state whose last change is not older than since, newest first, at most
+// limit: a range of tasks_project_state_updated per project (KIN-584).
+func (r *Repository) EndedSince(ctx context.Context, projectIDs []string, state string, since time.Time, limit int) ([]EndedTask, error) {
+	out := []EndedTask{}
 	if len(projectIDs) == 0 {
 		return out, nil
 	}
 	where, args := inProjects("project_id", projectIDs)
 	err := r.each(ctx, `SELECT id, title, project_id, updated_at FROM tasks WHERE `+where+
-		` AND state = 'FAILED' AND updated_at >= ? ORDER BY updated_at DESC, id LIMIT ?`, append(args, ts(since), limit),
+		` AND state = ? AND updated_at >= ? ORDER BY updated_at DESC, id LIMIT ?`, append(args, state, ts(since), limit),
 		func(row scanner) error {
-			var f FailedTask
+			var t EndedTask
 			var at string
-			if err := row.Scan(&f.TaskID, &f.TaskTitle, &f.ProjectID, &at); err != nil {
+			if err := row.Scan(&t.TaskID, &t.TaskTitle, &t.ProjectID, &at); err != nil {
 				return err
 			}
 			var err error
-			f.At, err = parseTS(at)
-			out = append(out, f)
+			t.At, err = parseTS(at)
+			out = append(out, t)
 			return err
 		})
 	if err != nil {
-		return nil, fmt.Errorf("listing failed tasks: %w", err)
+		return nil, fmt.Errorf("listing %s tasks: %w", strings.ToLower(state), err)
 	}
 	return out, nil
 }

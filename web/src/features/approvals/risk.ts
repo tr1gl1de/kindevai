@@ -12,3 +12,6 @@ export function nextRisk(stored: RiskLevel, category: RiskRule["category"], on: 
   if (!on) return "L0";
   return category === "security" ? "L3" : "L2";
 }
+
+/** A rule without paths matches nothing (the evaluator skips it), so no level stored with it makes a merge wait. */
+export const matches = (rule: RiskRule) => rule.patterns.length > 0;

@@ -389,6 +389,24 @@ export const screens: Screen[] = [
       await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
     },
   },
+  // KIN-570: categories without paths never match, so they are not waiting and cannot be switched on.
+  {
+    name: "project-risk-policy-unset",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    answer: {
+      path: /^\/api\/projects\/[^/]+\/risk-policy$/,
+      json: async () => ({ custom: true, rules: [
+        { category: "paths", risk: "L2", patterns: [] },
+        { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
+        { category: "security", risk: "L0", patterns: [] },
+        { category: "db_schema", risk: "L0", patterns: ["**/schema.*"] },
+      ] }),
+    },
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },

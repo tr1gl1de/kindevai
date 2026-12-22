@@ -76,7 +76,9 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
       {open && (
         <section aria-labelledby="task-autonomy">
           <h2 id="task-autonomy" className="visually-hidden">{t("autonomy.title")}</h2>
-          {alone && <p className="small">{resultKeys(a.inForce).map((k) => t(`autonomy.${k}`)).join(" ")}</p>}
+          {alone && (
+            <p className="small">{[...(a.pause ? (["whenResumed"] as const) : []), ...resultKeys(a.inForce)].map((k) => t(`autonomy.${k}`)).join(" ")}</p>
+          )}
           {a.member && <p>{t(a.memberHeld ? "autonomy.memberHeld" : "autonomy.memberFollows", { member: a.member.by })}</p>}
           <FormAlert message={error} />
           {a.canEdit ? (

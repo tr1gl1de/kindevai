@@ -264,7 +264,8 @@ describe("agent autonomy of a project", () => {
     await renderApp("/projects/p1/autonomy");
     await screen.findByRole("region", { name: "With review" });
     expect(document.body.textContent).not.toMatch(/sandbox|network checks/i);
-    expect(document.body.textContent).toMatch(/independent review, the limits on fix rounds and the plan's list of files stay on/);
+    expect(document.body.textContent).toMatch(/independent review and the limits on fix rounds stay on/);
+    expect(document.body.textContent).toMatch(/Files changed outside the plan's list are shown to you.*do not stop the agent/);
   });
 
   it("folds CI, the CLI mode and the agent's decisions under Additional, which tells what differs from the defaults (KIN-570)", async () => {

@@ -738,7 +738,7 @@ ai-runner fingerprint                                    # compare with the runn
   Knowledge Base articles (read through the outbox, bounded, fenced as untrusted text that cannot change the rules,
   scope or permissions) and the plan JSON Schema (`internal/workflow/domain/plan.schema.json`, v1: steps DAG, repos,
   scope, risk, contracts, migrations, tests, docs). The answer is parsed strictly; a valid plan becomes the next plan
-  revision through the risk policy (L0/L1 READY, L2/L3 approval), an invalid one gets one repeat told why, then the
+  revision through the risk policy (READY; the plan waits only for "Ask me" or a member's task), an invalid one gets one repeat told why, then the
   task FAILS with the reason. The planner's native session is kept: a repeat or replan on the same runner and the plan
   chat continue it. `KINDEV_REAL_CLI_SMOKE=1 go test -run TestRealCLIPlannerSmoke ./cmd/ai-platform/` asks the
   installed Claude CLI for a real plan.
@@ -1319,8 +1319,8 @@ autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for 
 verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
 security), off is L0, and a level left untouched is saved as stored. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
-returns 409. A running step that changes files outside its approved scope (or above the approved risk) is stopped
-until the Owner approves the extra files. Only the Owner decides and edits the policy; Project Admins see their
+returns 409. A running step that changes files outside its approved scope is not stopped: they are shown in the review,
+and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),
 `GET/PUT /api/projects/{id}/risk-policy`.

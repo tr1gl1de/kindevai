@@ -631,6 +631,8 @@ describe("project risk policy", () => {
     ],
   };
   const names = ["Paths", "Migrations", "Sign-in and security", "Database schema"];
+  // The merge question matters in Full only; the level also feeds the agent's own choices and the step-up in every mode.
+  const withReview = /With review, every merge waits for you, so these switches change merging only in Full\. In every mode, a switched-off category also does not raise a plan's risk:.*take its own advised option.*no extra identity check\./;
 
   /** Serves the policy and collects what is saved. */
   function stored(p: RiskPolicy) {
@@ -663,7 +665,7 @@ describe("project risk policy", () => {
     expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual([
       "PathsDoes not wait", "MigrationsDoes not wait", "Sign-in and securityWaits for you", "Database schemaWaits for you",
     ]);
-    expect(within(section).getByText(/With review, every merge waits for you\. These switches act in Full\./)).toBeInTheDocument();
+    expect(within(section).getByText(withReview)).toBeInTheDocument();
     expect(section.textContent).not.toMatch(/\bL[0-3]\b/);
     expect(within(section).queryByText("**/auth/**")).not.toBeInTheDocument();
   });
@@ -679,7 +681,7 @@ describe("project risk policy", () => {
       expect(boxes[i]).toHaveAccessibleName(name);
       expect(boxes[i]).toHaveAccessibleDescription("Ask me before merging if it is touched");
     });
-    expect(within(dialog).getByText(/With review, every merge waits for you\. These switches act in Full\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(withReview)).toBeInTheDocument();
     expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // the paths are not edited here
     expect(dialog.textContent).not.toMatch(/\bL[0-3]\b/);
@@ -729,7 +731,51 @@ describe("project risk policy", () => {
     const section = await screen.findByRole("region", { name: "Политика риска" });
     expect(await within(section).findAllByText("Ждёт вас")).toHaveLength(2);
     expect(within(section).getAllByText("Не ждёт")).toHaveLength(2);
-    expect(within(section).getByText(/С ревью вас ждёт каждое слияние\. Переключатели действуют в «Полной»\./)).toBeInTheDocument();
+    expect(within(section).getByText(/С ревью вас ждёт каждое слияние, поэтому на слияние переключатели влияют только в «Полной»\. В любом режиме выключенная категория ещё и не повышает риск плана/)).toBeInTheDocument();
+  });
+
+  it("says that a step which leaves the plan's files runs on and the merge waits (KIN-570)", async () => {
+    stored(mixed);
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    await within(section).findByRole("list", { name: "Before a merge into dev" });
+    expect(section.textContent).toMatch(/A step that changes a file the plan did not list is not stopped: it runs on.*the merge into dev waits for you/);
+    expect(section.textContent).not.toMatch(/stops until you answer/);
+  });
+
+  // Policy.match skips a rule without paths, so nothing of such a category ever waits, whatever level is stored.
+  const unset: RiskPolicy = {
+    custom: true,
+    rules: [
+      { category: "security", risk: "L0", patterns: [] },
+      { category: "paths", risk: "L2", patterns: [] },
+    ],
+  };
+
+  it("never says that a category without paths waits (KIN-570)", async () => {
+    stored(unset);
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    const list = await within(section).findByRole("list", { name: "Before a merge into dev" });
+    for (const item of within(list).getAllByRole("listitem")) {
+      expect(item).toHaveTextContent("Does not wait");
+      expect(item).toHaveTextContent("No paths set, so this never matches");
+    }
+    expect(within(list).queryByText("Waits for you")).not.toBeInTheDocument();
+  });
+
+  it("cannot switch on a category without paths, and saves it as stored (KIN-570)", async () => {
+    const puts = stored(unset);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    for (const box of within(dialog).getAllByRole("checkbox")) {
+      expect(box).not.toBeChecked();
+      expect(box).toBeDisabled();
+      expect(box).toHaveAccessibleDescription("No paths set, so this never matches");
+    }
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([unset.rules]);
   });
 
   it("is read-only for a project admin", async () => {

@@ -11,7 +11,7 @@ import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
-import { nextRisk, waits } from "./risk";
+import { matches, nextRisk, waits } from "./risk";
 import "./approvals.css";
 import { Intro } from "../../ui/Intro";
 
@@ -56,7 +56,8 @@ function Rules({ policy }: { policy: RiskPolicy }) {
             <p>
               <strong>{t(`approvals.category_${r.category}`)}</strong>
             </p>
-            <Badge tone={waits(r.risk) ? "info" : "neutral"}>{t(waits(r.risk) ? "riskPolicy.waits" : "riskPolicy.passes")}</Badge>
+            <Badge tone={matches(r) && waits(r.risk) ? "info" : "neutral"}>{t(matches(r) && waits(r.risk) ? "riskPolicy.waits" : "riskPolicy.passes")}</Badge>
+            {!matches(r) && <p className="muted small">{t("riskPolicy.noPaths")}</p>}
           </li>
         ))}
       </ul>
@@ -104,7 +105,9 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
         <div className="stack">
           {rules.map((r, i) => (
             <div key={r.category} className="card">
-              <Checkbox checked={waits(r.risk)} note={t("riskPolicy.switchNote")} onCheckedChange={(on) => set(i, on)}>
+              {/* The paths are not edited here, so a switch without any could only look protective. */}
+              <Checkbox checked={matches(r) && waits(r.risk)} disabled={!matches(r)} note={t(matches(r) ? "riskPolicy.switchNote" : "riskPolicy.noPaths")}
+                onCheckedChange={(on) => set(i, on)}>
                 <strong>{t(`approvals.category_${r.category}`)}</strong>
               </Checkbox>
             </div>

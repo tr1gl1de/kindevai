@@ -107,7 +107,7 @@ func TestRunningTask_RaisedRiskAndStartedStepChangesAreRejected(t *testing.T) {
 	// Dropping the step that already runs is refused too.
 	err := e.svc.Tx.InTx(t.Context(), func(ctx_ context.Context) error {
 		_, err := e.svc.ReviseRunningPlan(ctx_, e.task.ID, domain.Plan{Risk: domain.RiskL1, MaxParallel: 1, Summary: "s",
-			Steps: []domain.PlanStep{{Key: "other", Title: "O", Repository: "api", Scope: []string{"src/"}}}}, "p", "m1")
+			Steps: []domain.PlanStep{{Key: "other", Title: "O", Repository: "api", Scope: []string{"src/"}}}}, "p", "m1", 0)
 		return err
 	})
 	var ve *domain.ValidationError
@@ -121,15 +121,30 @@ func TestRunningTask_RevisionDropsPendingStepAndChangesNothingRunning(t *testing
 	e, _ := revisionEnv(t)
 	ctx := t.Context()
 	two := withStep(domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/"}, DependsOn: []string{"only"}})
-	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p", "m1"); err != nil {
+	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p", "m1", 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, onlyStep(), "p", "m1"); err != nil {
+	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, onlyStep(), "p", "m1", 0); err != nil {
 		t.Fatal(err)
 	}
 	ex, _ := e.svc.Repo.RunningExecution(ctx, e.task.ID)
 	if st := ex.StepByKey("tests"); st.State != domain.StepCancelled || ex.PlanRevision != 3 {
 		t.Fatalf("step %s revision %d", st.State, ex.PlanRevision)
+	}
+}
+
+// KIN-582: the base revision is compared where the revision is written, not on an earlier read.
+func TestRunningTask_RevisionAgainstAStaleBaseIsRefused(t *testing.T) {
+	t.Parallel()
+	e, _ := revisionEnv(t)
+	ctx := t.Context()
+	two := withStep(domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/"}, DependsOn: []string{"only"}})
+	if _, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, two, "p", "m1", 1); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.svc.ReviseRunningPlan(ctx, e.task.ID, onlyStep(), "p", "m2", 1)
+	if task, _ := e.state(t, e.task.ID); !errors.Is(err, domain.ErrInvalidTransition) || task.PlanRevision != 2 {
+		t.Fatalf("revision %d, err %v", task.PlanRevision, err)
 	}
 }
 
@@ -145,7 +160,7 @@ func TestRunningTask_LoweredRiskIsRejected(t *testing.T) {
 	t.Parallel()
 	e, _ := revisionEnv(t)
 	e.policy.lower = true // the evaluator returns L0 for an L1 plan
-	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1")
+	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1", 0)
 	var ve *domain.ValidationError
 	if !errors.As(err, &ve) || ve.Code != "revision_changes_risk" {
 		t.Fatalf("got %v", err)
@@ -158,7 +173,7 @@ func TestRunningTask_RevisionWhilePausedIsRejected(t *testing.T) {
 	if _, err := e.svc.Repo.SetTaskPaused(t.Context(), e.task.ID, true, "owner", t0); err != nil {
 		t.Fatal(err)
 	}
-	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1")
+	_, err := e.svc.ReviseRunningPlan(t.Context(), e.task.ID, withStep(domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{"src/"}}), "p", "m1", 0)
 	var ve *domain.ValidationError
 	if !errors.As(err, &ve) || ve.Code != "revision_while_paused" {
 		t.Fatalf("got %v", err)

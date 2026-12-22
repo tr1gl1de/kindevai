@@ -54,7 +54,7 @@ describe("project chat (KIN-542)", () => {
   it("shows the empty state", async () => {
     server.use(http.get(base, () => json(page([]))));
     await show();
-    expect(await screen.findByText(/Nothing here yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Write in your own words/)).toBeInTheDocument();
   });
 
   it("sends free text, clears the field and shows the line", async () => {
@@ -125,7 +125,7 @@ describe("project chat (KIN-542)", () => {
   it("speaks Russian", async () => {
     server.use(http.get(base, () => json(page([]))));
     await show("ru");
-    expect(await screen.findByText(/Здесь пока пусто/)).toBeInTheDocument();
+    expect(await screen.findByText(/Напишите своими словами/)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Сообщение оркестратору" })).toBeInTheDocument();
   });
 

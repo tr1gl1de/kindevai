@@ -25,6 +25,8 @@ export interface ChatMessage {
   pending?: boolean;
   /** The answer is still being written: its text grows. */
   streaming?: boolean;
+  /** Words of what a streaming line is doing ("waiting for a machine"): announced, and again when they change. */
+  status?: string;
   /** Folded thinking and steps over the answer (ui/ActivityFold). */
   activity?: ReactNode;
   /** What went wrong with this message, with what to do (ux.md, errors). */
@@ -72,7 +74,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
   const [away, setAway] = useState(false);
   const [scrolled, setScrolled] = useState(false); // something lies above the top edge: it fades (no layout read)
   const [said, setSaid] = useState("");
-  const seen = useRef<Map<string, boolean> | null>(null);
+  const seen = useRef<Map<string, boolean | string> | null>(null);
   const sayLater = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(sayLater.current), []);
   const known = useRef<Set<string> | null>(null);
@@ -107,7 +109,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
 
   useEffect(() => {
     const before = seen.current;
-    const now = new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, !!m.streaming] as const));
+    const now = new Map(messages.filter((m) => m.author === "agent").map((m) => [m.id, m.streaming ? (m.status ?? true) : false] as const));
     seen.current = now;
     if (!before) return; // what was there when the list opened is not news
     const say = (text: string) => {
@@ -119,13 +121,13 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
       if (m.author !== "agent") continue;
       const was = before.get(m.id);
       // A retried answer streams again under its own id.
-      if (m.streaming && was !== true) say(t("chat.answering"));
+      if (m.streaming && was !== (m.status ?? true)) say(m.status ?? t("chat.answering"));
       else if (!m.streaming && was !== false) say(t("chat.answered", { text: plain(m.text) }));
     }
   }, [messages, t]);
 
   return (
-    <div className="message-list-frame">
+    <div className="message-list-frame" data-away={away || undefined}>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the handler only keeps a focused child clear of the jump button; it adds no interaction of its own */}
       <div
         ref={log}
@@ -136,25 +138,6 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
         tabIndex={0}
         className="message-list"
         data-scrolled={scrolled || undefined}
-        // KIN-502: scroll-padding only counts when the browser scrolls at all; a control that is already inside the list's
-        // box (a message action near its bottom edge) gets no scroll and may stay under the floating jump button.
-        onFocus={({ currentTarget: list, target }) => {
-          const jump = list.parentElement?.querySelector(".message-list-jump");
-          // A mouse click never moves the list; only keyboard focus does.
-          if (!jump || target === list || !(target instanceof Element) || !target.matches(":focus-visible")) return;
-          const item = target.getBoundingClientRect();
-          const b = jump.getBoundingClientRect();
-          const top = list.getBoundingClientRect().top;
-          // A target taller than the free area above the button cannot clear it: leave it to the browser.
-          if (item.height > b.top - top) return;
-          if (item.left < b.right && item.right > b.left && item.bottom > b.top && item.top < b.bottom) {
-            // Never more than brings its top to the list's top edge: its ring stays visible.
-            list.scrollBy({ top: Math.min(item.bottom - b.top + 1, item.top - top) });
-            // At the very end the jump button goes away now, not when the scroll event arrives.
-            following.current = list.scrollHeight - list.scrollTop - list.clientHeight < NEAR_PX;
-            setAway(!following.current);
-          }
-        }}
         onScroll={({ currentTarget: el }) => {
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_PX;
           setAway(!following.current);

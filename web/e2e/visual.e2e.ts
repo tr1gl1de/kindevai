@@ -24,14 +24,14 @@ for (const s of screens) {
       await prepare(page, variant, s);
       await recordLayoutShift(page);
       await page.goto(s.path(ids()) + (variant.miniApp ? miniAppFragment(variant) : ""));
-      await settle(page);
+      await settle(page, s.busy);
       const shift = await layoutShift(page);
       // KIN-604: the task page beside its two panels holds tighter: the work list and the talk come in whole.
       const limit = variant.viewport.width === 1440 && (s.name === "task-chat" || s.name === "task-decision") ? 0.03 : 0.1;
       expect.soft(shift.total, `layout shift while loading: ${shift.worst.join("; ")}`).toBeLessThanOrEqual(limit);
       if (s.open) {
         await s.open(page);
-        await settle(page);
+        await settle(page, s.busy);
       }
 
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -188,7 +188,7 @@ for (const s of clsScreens) {
       await recordLayoutShift(page);
       await prepare(page, info.project.metadata as Variant, s, 700);
       await page.goto(s.path(ids()));
-      await settle(page);
+      await settle(page, s.busy);
       const shift = await layoutShift(page);
       expect(shift.total, `cumulative layout shift: ${shift.worst.join("; ")}`).toBeLessThan(0.05);
     });

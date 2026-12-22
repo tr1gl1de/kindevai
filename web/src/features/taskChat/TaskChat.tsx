@@ -195,7 +195,8 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover, scre
       {chat.messages.length === 0 && !unsent.line && (
         <ChatWelcome title={chat.canAsk ? t("taskChat.welcome") : undefined} text={t("taskChat.intro")}
           suggestionsLabel={t("taskChat.suggestions")} suggestions={suggestions(t)}
-          onPick={chat.canAsk ? (text) => {
+          // KIN-582: a suggestion never replaces typed or restored words.
+          onPick={chat.canAsk && !written.trim() ? (text) => {
             setDraft(text);
             box.current?.focus();
           } : undefined} />

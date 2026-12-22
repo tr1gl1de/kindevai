@@ -181,55 +181,14 @@ test("on a phone the chat fits 320 px, its targets are 44 px, and axe finds noth
   expect(errors).toEqual([]);
 });
 
-// KIN-502: a focused control never rests under the floating "Jump to latest" button, but only the keyboard moves the list.
-// Scrolls the list so that a button of it sits in the jump button's band; returns where (after the scroll).
-async function buttonUnderJump(page: Page) {
+// KIN-502, KIN-582: the "Jump to latest" button has a row of its own, so no control is ever under it.
+test("the jump button never lies over the message list", async ({ page }, info) => {
+  await open(page, info.project.metadata as Variant);
   const log = page.locator(".message-list").first();
   await log.focus();
   await page.keyboard.press("Home");
-  const jump = page.locator(".message-list-jump button");
+  const jump = page.locator(".message-list-jump button").first();
   await expect(jump).toBeVisible();
-  await log.evaluate((el) => {
-    const j = el.parentElement!.querySelector(".message-list-jump")!.getBoundingClientRect();
-    const b = [...el.querySelectorAll("button")].find((x) => {
-      const r = x.getBoundingClientRect();
-      return r.left < j.right && r.right > j.left && r.height > 0;
-    })!;
-    el.scrollTop += b.getBoundingClientRect().bottom - j.top - 4;
-  });
-  return log.evaluate((el) => {
-    const j = el.parentElement!.querySelector(".message-list-jump")!.getBoundingClientRect();
-    const r = [...el.querySelectorAll("button")]
-      .map((x) => x.getBoundingClientRect())
-      .find((x) => x.left < j.right && x.right > j.left && x.bottom > j.top && x.top < j.bottom)!;
-    // A point of the button beside the jump button, which would take the click itself.
-    return { x: r.left < j.left - 4 ? r.left + 2 : r.right - 2, y: Math.min(r.bottom, j.bottom) - 2, top: el.scrollTop };
-  });
-}
-
-test("a mouse click on a control near the jump button does not scroll the list", async ({ page }, info) => {
-  test.skip(info.project.name !== "mobile-dark-ru", "on the phone the buttons reach the jump button's band");
-  await open(page, info.project.metadata as Variant);
-  const at = await buttonUnderJump(page);
-  const log = page.locator(".message-list").first();
-  await page.mouse.click(at.x, at.y);
-  expect(await log.evaluate((el) => el.scrollTop)).toBe(at.top);
-});
-
-test("a tall focusable under the jump button is not scrolled out of the list's top", async ({ page }, info) => {
-  test.skip(info.project.name !== "mobile-dark-ru", "on the phone the buttons reach the jump button's band");
-  await open(page, info.project.metadata as Variant);
-  await buttonUnderJump(page);
-  const log = page.locator(".message-list").first();
-  await log.evaluate((el) => {
-    const pre = document.createElement("pre");
-    pre.id = "tall";
-    pre.tabIndex = 0;
-    pre.style.height = `${el.clientHeight}px`;
-    el.querySelector(".message-list-content")!.prepend(pre);
-  });
-  await page.keyboard.press("Shift+Tab"); // a keyboard stop: focus-visible
-  await page.locator("#tall").focus();
-  const top = await page.evaluate(() => document.getElementById("tall")!.getBoundingClientRect().top - document.querySelector(".message-list")!.getBoundingClientRect().top);
-  expect(top).toBeGreaterThanOrEqual(-1); // taller than the free area: left to the browser, its top and ring stay in the list
+  const list = (await log.boundingBox())!;
+  expect((await jump.boundingBox())!.y).toBeGreaterThanOrEqual(list.y + list.height - 0.5);
 });

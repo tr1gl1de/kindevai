@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { OrchestratorAction, OrchestratorActionsPage, OrchestratorLive, ProjectChatMessage, ProjectChatPage, ToolCalls } from "../../api/types";
 import { mergeToolCalls } from "../taskChat/api";
+import { useShownData } from "../../ui/errors";
+import { refused } from "../../ui/stale";
 import { usePaused, useReadOnResume } from "../thinking/paused";
 
 export const keys = { chat: (projectId: string) => ["project-chat", projectId] as const };
@@ -74,37 +76,112 @@ export function usePostProjectMessage() {
         return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
       });
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: liveKey(projectId) }); // the run it starts shows at once, not at the idle poll
     },
   });
 }
 
+/** KIN-576: ends the run the person saw. A run that is over already (409) is not an error: everything is read again. */
+export function useStopRun(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (runId: string) => {
+      try {
+        return await api<ProjectChatMessage>("POST", `/api/projects/${encodeURIComponent(projectId)}/orchestrator/stop`, { runId });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) return null;
+        throw e;
+      }
+    },
+    onSuccess: (m, runId) => {
+      if (m) {
+        qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
+          if (!old || old.pages.length === 0 || old.pages.some((pg) => pg.messages.some((x) => x.id === m.id))) return old;
+          const [first, ...rest] = old.pages;
+          return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
+        });
+        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false } : old));
+      }
+      void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+      void qc.invalidateQueries({ queryKey: liveKey(projectId) });
+    },
+  });
+}
+
+const liveKey = (projectId: string) => ["project-live", projectId] as const;
+
 /** The newest lines, read now. */
 export const readNewest = (projectId: string) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
+
+const ENDED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+/** Tasks that are merely blocked move rarely: they wait for a person. */
+export const BLOCKED_POLL_MS = 60_000;
+
+/** How often the newest cards are worth reading again without an answer awaited: a held action may be decided in another
+ * tab, a task on a card may move. */
+export function actionsPace(actions: OrchestratorAction[]): number | false {
+  const states = actions.flatMap((a) => (a.tasks ?? []).map((x) => x.state));
+  if (actions.some((a) => a.status === "pending_confirmation") || states.some((x) => x !== "BLOCKED" && !ENDED.has(x))) return IDLE_POLL_MS;
+  return states.includes("BLOCKED") ? BLOCKED_POLL_MS : false;
+}
 
 const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
 export const ACTIONS_LIMIT = 100;
+const actionsKey = (projectId: string) => ["project-actions", projectId] as const;
+const newestKey = (projectId: string) => ["project-actions", projectId, "newest"] as const;
+const noRetryOnRefusal = (n: number, err: unknown) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2;
 
 /**
- * What became of the orchestrator's actions (KIN-543), newest page first, older pages on request. Read only while an
- * answer is awaited (`waiting`); otherwise the caller invalidates it when the newest chat line changes. Off when the chat
- * itself cannot be read (`enabled`); a refusal (403/404) is not retried.
+ * What became of the orchestrator's actions (KIN-543), newest page first, older pages on request. Only the newest page is
+ * polled (KIN-582): often while an answer is awaited (`waiting`), slowly while something on it can still change. The
+ * caller invalidates both when the newest chat line changes. Off when the chat itself cannot be read (`enabled`); a
+ * refusal (403/404) is not retried.
  */
 export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
   const paused = usePaused();
-  const acts = useInfiniteQuery({
-    queryKey: ["project-actions", projectId],
+  const read = (before: number, signal: AbortSignal) =>
+    api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${before ? `&before=${before}` : ""}`, undefined, signal);
+  const older = useInfiniteQuery({
+    queryKey: actionsKey(projectId),
     enabled,
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) =>
-      api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
+    queryFn: ({ pageParam, signal }) => read(pageParam, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
-    retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
-    refetchInterval: waiting && !paused ? ACTIVE_POLL_MS : false,
+    retry: noRetryOnRefusal,
+  });
+  const olderData = useShownData(older);
+  const cache = useQueryClient();
+  const known = cache.getQueryData<OrchestratorActionsPage>(newestKey(projectId));
+  const every = waiting ? ACTIVE_POLL_MS : actionsPace(merge(olderData?.pages, older.dataUpdatedAt, known, cache.getQueryState(newestKey(projectId))?.dataUpdatedAt ?? 0));
+  const newest = useQuery({
+    queryKey: newestKey(projectId),
+    enabled: enabled && older.isSuccess && every !== false,
+    queryFn: ({ signal }) => read(0, signal),
+    retry: noRetryOnRefusal,
+    refetchInterval: paused ? false : every,
     refetchIntervalInBackground: false,
   });
-  useReadOnResume(paused, () => enabled && acts.refetch({ cancelRefetch: false }));
-  return acts;
+  // KIN-582: a failed read of the newest page leaves only older data on the screen, which may be old just the same.
+  const behind = newest.isError && newest.data === undefined && !refused(newest.error);
+  const newestData = useShownData(behind ? { ...newest, data: { actions: [], nextBefore: 0 }, dataUpdatedAt: older.dataUpdatedAt } : newest);
+  useReadOnResume(paused, () => enabled && older.refetch({ cancelRefetch: false }));
+  return {
+    /** What is on the screen may be old: nothing is confirmed on it. */
+    stale: older.isError || newest.isError,
+    actions: merge(olderData?.pages, older.dataUpdatedAt, newestData, newest.dataUpdatedAt),
+    hasNextPage: older.hasNextPage,
+    isFetchingNextPage: older.isFetchingNextPage,
+    fetchNextPage: older.fetchNextPage,
+  };
+}
+
+/** Both reads by id: what was read later wins. */
+function merge(pages: OrchestratorActionsPage[] | undefined, pagesAt: number, newest: OrchestratorActionsPage | undefined, newestAt: number) {
+  const a = (pages ?? []).flatMap((p) => p.actions);
+  const b = newest?.actions ?? [];
+  return [...new Map((newestAt >= pagesAt ? [...a, ...b] : [...b, ...a]).map((x) => [x.id, x])).values()];
 }
 
 const livePath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/live`;
@@ -116,6 +193,7 @@ export const LIVE_IDLE_MS = 10_000;
 export interface RunStream {
   runId?: string;
   state?: OrchestratorLive["state"];
+  wait?: OrchestratorLive["wait"];
   running: boolean;
   tools?: ToolCalls;
   capped: boolean;
@@ -128,6 +206,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
   return {
     runId: r.runId,
     state: r.state,
+    wait: r.wait,
     running: r.running,
     tools: mergeToolCalls(same ? was.tools : undefined, r.tools),
     capped: !!r.toolsCapped,
@@ -142,7 +221,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
  */
 export function useRunStream(projectId: string, enabled: boolean) {
   const qc = useQueryClient();
-  const key = ["project-live", projectId] as const;
+  const key = liveKey(projectId);
   const paused = usePaused();
   const live = useQuery({
     queryKey: key,
@@ -165,15 +244,26 @@ export function useRunStream(projectId: string, enabled: boolean) {
   return live;
 }
 
+export type Decision = { action: OrchestratorAction; decision: "confirm" | "dismiss" };
+
 /**
- * KIN-539: one tap on a held action's card. Confirm runs it under the tapping person's own rights; dismiss drops it. A
- * second tap (or another device's) is a 409: the list is read again and shows what it became.
+ * KIN-539: one tap on a held action's card. Confirm runs it under the tapping person's own rights and says what they were
+ * shown (KIN-582); dismiss drops it. What the server returns goes into the cache at once. A refusal (decided elsewhere,
+ * proposal changed) reads the list again, and the tap stays pending until it is read.
  */
 export function useDecideAction(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: "confirm" | "dismiss" }) =>
-      api<OrchestratorAction>("POST", `${actionsPath(projectId)}/${encodeURIComponent(id)}/${decision}`, {}),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ["project-actions", projectId] }),
+    mutationFn: ({ action: a, decision }: Decision) =>
+      api<OrchestratorAction>("POST", `${actionsPath(projectId)}/${encodeURIComponent(a.id)}/${decision}`,
+        decision === "confirm" ? { payloadHash: a.payloadHash, planRevision: a.proposal?.planRevision } : {}),
+    onSuccess: async (done) => {
+      // A read already on its way was asked before the decision: it must not bring the buttons back.
+      await qc.cancelQueries({ queryKey: actionsKey(projectId) });
+      const put = (p: OrchestratorActionsPage) => ({ ...p, actions: p.actions.map((x) => (x.id === done.id ? done : x)) });
+      qc.setQueryData<InfiniteData<OrchestratorActionsPage, number>>(actionsKey(projectId), (old) => old && { ...old, pages: old.pages.map(put) });
+      qc.setQueryData<OrchestratorActionsPage>(newestKey(projectId), (old) => old && put(old));
+    },
+    onError: () => qc.invalidateQueries({ queryKey: actionsKey(projectId) }),
   });
 }

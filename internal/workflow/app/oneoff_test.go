@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -100,24 +101,24 @@ func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
 		}
 		return b
 	}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, json.RawMessage(`[{"key":"only","bogus":1}]`), "m1"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, json.RawMessage(`[{"key":"only","bogus":1}]`), "m1", 0); err == nil {
 		t.Fatal("an unknown field was accepted")
 	}
 	// Widening: a scope outside the approved plan is refused and nothing changes.
 	wide := domain.PlanStep{Key: "x", Title: "X", Repository: "api", Scope: []string{".github/"}}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(wide), "m1"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(wide), "m1", 0); err == nil {
 		t.Fatal("a widening revision was applied")
 	}
 	if task, _ := e.state(t, e.task.ID); task.PlanRevision != 1 {
 		t.Fatalf("revision %d", task.PlanRevision)
 	}
 	next := domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api", Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}}
-	rev, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1")
+	rev, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1", 0)
 	if err != nil || rev.Number() != 2 {
 		t.Fatalf("%v %v", rev, err)
 	}
 	// The same call again (an executor retry) adds no third revision.
-	if rev, err = e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1"); err != nil || rev.Number() != 2 {
+	if rev, err = e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next), "m1", 0); err != nil || rev.Number() != 2 {
 		t.Fatalf("retry: %v %v", rev, err)
 	}
 	if got, err := e.svc.PlanStepsJSON(ctx, e.task.ID, 1<<20); err != nil || got == "" {
@@ -131,11 +132,32 @@ func TestReviseStepsAsKeepsRevisionChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	more := domain.PlanStep{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"src/y_test.go"}, DependsOn: []string{"only"}}
-	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next, more), "m2"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, owner, e.task.ID, steps(next, more), "m2", 0); err == nil {
 		t.Fatal("a paused task was revised")
 	}
 	// A stranger may not.
-	if _, err := e.svc.ReviseStepsAs(ctx, auth.Principal{UserID: "zoe"}, e.task.ID, steps(next, more), "m2"); err == nil {
+	if _, err := e.svc.ReviseStepsAs(ctx, auth.Principal{UserID: "zoe"}, e.task.ID, steps(next, more), "m2", 0); err == nil {
 		t.Fatal("a stranger revised the plan")
+	}
+}
+
+// KIN-582: a revision confirmed against revision N does not replace a later one.
+func TestReviseStepsAsRefusesAStaleBase(t *testing.T) {
+	t.Parallel()
+	e, _ := revisionEnv(t)
+	owner := auth.Principal{UserID: "owner"}
+	steps, err := json.Marshal(append(onlyStep().Steps, domain.PlanStep{Key: "tests", Title: "Tests", Repository: "api",
+		Scope: []string{"src/x_test.go"}, DependsOn: []string{"only"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rev, cur, err := e.svc.CurrentSteps(t.Context(), e.task.ID); err != nil || rev != 1 || len(cur) != 1 {
+		t.Fatalf("%d %v %v", rev, cur, err)
+	}
+	if _, err := e.svc.ReviseStepsAs(t.Context(), owner, e.task.ID, steps, "m1", 7); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("stale base: %v", err)
+	}
+	if rev, err := e.svc.ReviseStepsAs(t.Context(), owner, e.task.ID, steps, "m1", 1); err != nil || rev.Number() != 2 {
+		t.Fatalf("%v %v", rev, err)
 	}
 }

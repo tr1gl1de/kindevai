@@ -30,6 +30,12 @@ type fakeFlow struct {
 	interruptErr error
 	// raiseErr maps a task id to what RaiseTaskAs answers for it.
 	raiseErr map[string]error
+	// now is what TaskWithPause answers: the task as it is.
+	now workflowdomain.Task
+}
+
+func (f *fakeFlow) TaskWithPause(context.Context, string) (workflowdomain.Task, error) {
+	return f.now, nil
 }
 
 func (f *fakeFlow) log(p auth.Principal, format string, a ...any) {
@@ -66,7 +72,7 @@ func (f *fakeFlow) PostAgentNoteKeyed(_ context.Context, p auth.Principal, id, t
 	f.log(p, "note %s %q key=%s", id, text, key)
 	return workflowdomain.AgentNote{}, false, f.err
 }
-func (f *fakeFlow) ReviseStepsAs(_ context.Context, p auth.Principal, id string, steps json.RawMessage, msg string) (workflowdomain.PlanRevision, error) {
+func (f *fakeFlow) ReviseStepsAs(_ context.Context, p auth.Principal, id string, steps json.RawMessage, msg string, _ int) (workflowdomain.PlanRevision, error) {
 	f.log(p, "revise %s %s msg=%s", id, steps, msg)
 	return workflowdomain.PlanRevision{}, f.err
 }
@@ -137,12 +143,48 @@ func TestExecutorIsIdempotentOnActionID(t *testing.T) {
 	}
 	// A state the action already reached is success; a refusal of the person's rights is not.
 	f.err = fmt.Errorf("pause: %w", workflowdomain.ErrInvalidTransition)
+	f.now = workflowdomain.Task{State: workflowdomain.TaskRunning, Paused: true}
 	if _, err := e.Execute(t.Context(), "act2", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); err != nil {
 		t.Fatal(err)
 	}
 	f.err = errForbidden
 	if _, err := e.Execute(t.Context(), "act3", "p1", asOwner, orchdomain.Action{Type: orchdomain.ActionPauseTask, TaskID: "d"}); !errors.Is(err, errForbidden) {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// KIN-582: a refused change of state is success only for a task that is in the wanted state; else it says which one.
+func TestExecutorSucceedsOnlyInTheWantedState(t *testing.T) {
+	t.Parallel()
+	task := func(s workflowdomain.TaskState, paused bool) workflowdomain.Task {
+		return workflowdomain.Task{State: s, Paused: paused}
+	}
+	for name, c := range map[string]struct {
+		typ   orchdomain.ActionType
+		now   workflowdomain.Task
+		state string // "": success
+	}{
+		"cancel cancelled":   {orchdomain.ActionCancelTask, task(workflowdomain.TaskCancelled, false), ""},
+		"cancel completed":   {orchdomain.ActionCancelTask, task(workflowdomain.TaskCompleted, false), "COMPLETED"},
+		"pause paused":       {orchdomain.ActionPauseTask, task(workflowdomain.TaskRunning, true), ""},
+		"pause failed":       {orchdomain.ActionPauseTask, task(workflowdomain.TaskFailed, false), "FAILED"},
+		"resume running":     {orchdomain.ActionResumeTask, task(workflowdomain.TaskRunning, false), ""},
+		"resume cancelled":   {orchdomain.ActionResumeTask, task(workflowdomain.TaskCancelled, false), "CANCELLED"},
+		"resume blocked":     {orchdomain.ActionResumeTask, task(workflowdomain.TaskBlocked, false), "BLOCKED"},
+		"resume still pause": {orchdomain.ActionResumeTask, task(workflowdomain.TaskRunning, true), "PAUSED"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeFlow{tasks: map[string]workflowdomain.Task{}, err: fmt.Errorf("no: %w", workflowdomain.ErrInvalidTransition), now: c.now}
+			out, err := orchestratorExecutor{f}.Execute(t.Context(), "act1", "p1", asOwner, orchdomain.Action{Type: c.typ, TaskID: "d"})
+			var ee *orchdomain.ExecError
+			switch {
+			case c.state == "" && err != nil:
+				t.Fatal(err)
+			case c.state != "" && (!errors.As(err, &ee) || ee.Reason != orchdomain.ReasonWrongState || out.Text != c.state || !errors.Is(err, orchdomain.ErrRefused)):
+				t.Fatalf("%+v %v", out, err)
+			}
+		})
 	}
 }
 

@@ -45,7 +45,8 @@ document.addEventListener("visibilitychange", () => document.visibilityState ===
 
 const initial = (place: string): State => {
   const text = held(place)?.text ?? "";
-  return { place, text, restored: text !== "", other: elsewhere.get(place), own: false };
+  const heard = elsewhere.get(place);
+  return { place, text, restored: text !== "", other: heard?.since === session() ? heard.text : undefined, own: false };
 };
 
 /**

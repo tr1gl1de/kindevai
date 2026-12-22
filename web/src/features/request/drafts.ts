@@ -94,8 +94,8 @@ async function put(key: string, value: unknown, since: number): Promise<boolean>
 type Said = Partial<Omit<Draft, "files">> | undefined;
 type Watcher = { from: object; hear: (value: Said) => void };
 const watchers = new Map<string, Set<Watcher>>();
-/** Another tab's different words for a place nobody shows here now. */
-export const elsewhere = new Map<string, string>();
+/** Another tab's different words for a place nobody shows here now, with the session they came in. */
+export const elsewhere = new Map<string, { text: string; since: number }>();
 const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("kindevai.drafts") : undefined;
 const hearAll = (key: string, value: Said, from?: object) => {
   for (const w of watchers.get(key) ?? []) if (w.from !== from) w.hear(value);
@@ -107,7 +107,7 @@ channel?.addEventListener("message", (e: MessageEvent<{ key?: unknown; value?: S
   const text = value?.text;
   const mine = (kept.get(key) as { value?: Partial<Draft> } | undefined)?.value?.text;
   if (mine === undefined) return; // read from the device when it is opened
-  if (text && text !== mine) elsewhere.set(key, text);
+  if (text && text !== mine) elsewhere.set(key, { text, since: session() });
 });
 const tell = (key: string, value: Said, from?: object) => {
   channel?.postMessage({ key, value });
@@ -145,8 +145,8 @@ export function saveNow(key: string, value: Omit<Draft, "files">, since: number)
 
 async function get<T>(key: string): Promise<T | undefined> {
   let part = (kept.get(key) ?? (await run("readonly", (s) => s.get(key)).catch(() => undefined))) as Part | undefined;
-  const last = tail(key);
-  if (last && (!part || last.at >= part.at)) part = last;
+  const atLeaving = tail(key);
+  if (atLeaving && (!part || atLeaving.at >= part.at)) part = atLeaving;
   if (!part) return undefined;
   if (Date.now() - part.at < DRAFT_TTL_MS) return part.value as T;
   kept.delete(key);

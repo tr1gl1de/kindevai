@@ -311,31 +311,33 @@ func (r *Runs) Tick(ctx context.Context) {
 		}
 		switch {
 		case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
-			r.finish(ctx, pid, st, "no runner could take the request in time")
+			r.finish(ctx, pid, st, domain.FailNoRunner, "")
 		case run.State == domain.RunWaiting:
 			if err := r.place(ctx, st); err != nil {
 				r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
 			}
 		case run.State == domain.RunRunning && now.After(st.deadline):
 			_ = r.Placer.Cancel(ctx, run.RunnerID, run.StepID(), run.Fence, "timeout")
-			r.finish(ctx, pid, st, "no answer in time")
+			r.finish(ctx, pid, st, domain.FailTimeout, "")
 		}
 	}
 }
 
 // finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
-// the owner is never asked to send them twice. The caller holds r.mu.
-func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why string) {
+// the owner is never asked to send them twice. detail is the runner's own (untrusted) words, for FailAgent only. The caller
+// holds r.mu.
+func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
 	run.State = domain.RunFailed
 	st.run, st.last, st.again = nil, run, false
 	st.failures++
 	retry := st.failures < MaxAttempts
-	text := "The orchestrator could not answer: " + oneLine(why) + "."
+	detail = oneLine(detail)
+	text := "The orchestrator could not answer: " + failureText(why, detail) + "."
 	if retry {
 		text += " Trying again."
 	}
-	if _, err := r.Svc.AddAssistantMessage(ctx, projectID, text, 0); err != nil {
+	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, domain.RunFailedNotice(why, detail, retry)); err != nil {
 		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
 	}
 	if retry {
@@ -343,6 +345,19 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
 		}
 	}
+}
+
+// failureText is the English sentence for clients that do not know the reason codes.
+func failureText(why domain.RunFailure, detail string) string {
+	switch why {
+	case domain.FailNoRunner:
+		return "no runner could take the request in time"
+	case domain.FailTimeout:
+		return "no answer in time"
+	case domain.FailChangedFiles:
+		return "the run changed files, which it may not"
+	}
+	return detail
 }
 
 func oneLine(s string) string {
@@ -386,7 +401,7 @@ func (r *Runs) Fail(ctx context.Context, step, runnerID string, fence int64, rea
 	if err != nil {
 		return err
 	}
-	r.finish(ctx, pid, st, reason)
+	r.finish(ctx, pid, st, domain.FailAgent, reason)
 	return nil
 }
 
@@ -399,7 +414,7 @@ func (r *Runs) ChangedFiles(ctx context.Context, step, runnerID string, fence in
 		return err
 	}
 	_ = r.Placer.Cancel(ctx, runnerID, step, fence, "read-only")
-	r.finish(ctx, pid, st, "the run changed files, which it may not")
+	r.finish(ctx, pid, st, domain.FailChangedFiles, "")
 	return nil
 }
 

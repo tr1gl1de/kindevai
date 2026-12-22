@@ -178,40 +178,42 @@ type orchestratorWorkflow interface {
 // the action already reached is success. Interrupting a task that is paused or finished fails with not_interruptible.
 type orchestratorExecutor struct{ wf orchestratorWorkflow }
 
-func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (string, error) {
-	done := func(err error) (string, error) {
+func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (orchdomain.Outcome, error) {
+	done := func(err error) (orchdomain.Outcome, error) {
 		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
-			return "", nil // already cancelled, paused, resumed... by an earlier try or by hand
+			return orchdomain.Outcome{}, nil // already cancelled, paused, resumed... by an earlier try or by hand
 		}
-		return "", err
+		return orchdomain.Outcome{}, err
 	}
 	switch a.Type {
 	case orchdomain.ActionCreateTask:
 		t, err := e.wf.CreateTaskAs(ctx, actor, workflowapp.ManualTask{ProjectID: projectID, Title: a.Title, Description: a.Text,
 			RequestKey: actionID})
 		if err != nil {
-			return "", err
+			return orchdomain.Outcome{}, err
 		}
 		if t.State != workflowdomain.TaskCreated { // a replay: the first try already started it
-			return "", nil
+			return orchdomain.Outcome{TaskID: t.ID}, nil
 		}
 		_, err = e.wf.StartPlanning(ctx, actor, t.ID)
-		return done(err)
+		out, err := done(err)
+		out.TaskID = t.ID // created, whether or not it could be planned
+		return out, err
 	case orchdomain.ActionCancelTask:
 		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
 		return done(err)
 	case orchdomain.ActionInterruptTask:
 		_, err := e.wf.InterruptTask(ctx, actor, a.TaskID, "The owner asks you to stop and wait for their next message.", actionID)
 		if errors.Is(err, workflowapp.ErrNotInterruptible) {
-			return "", &orchdomain.ExecError{Reason: orchdomain.ReasonNotInterruptible, Err: err}
+			return orchdomain.Outcome{}, &orchdomain.ExecError{Reason: orchdomain.ReasonNotInterruptible, Err: err}
 		}
-		return "", err
+		return orchdomain.Outcome{}, err
 	case orchdomain.ActionNoteTask:
 		_, _, err := e.wf.PostAgentNoteKeyed(ctx, actor, a.TaskID, a.Text, actionID)
 		return done(err)
 	case orchdomain.ActionRevisePlan:
 		_, err := e.wf.ReviseStepsAs(ctx, actor, a.TaskID, a.Steps, actionID)
-		return "", err
+		return orchdomain.Outcome{}, err
 	case orchdomain.ActionPauseTask:
 		_, err := e.wf.PauseTaskAs(ctx, actor, a.TaskID)
 		return done(err)
@@ -228,18 +230,18 @@ func (e orchestratorExecutor) Execute(ctx context.Context, actionID, projectID s
 					skipped = append(skipped, a.TaskIDs[i])
 					continue
 				}
-				return "", err
+				return orchdomain.Outcome{}, err
 			}
 		}
 		if len(skipped) == 0 {
-			return "", nil
+			return orchdomain.Outcome{}, nil
 		}
 		slices.Reverse(skipped)
-		return "skipped (not queued): " + strings.Join(skipped, ", "), nil
+		return orchdomain.Outcome{Text: "skipped (not queued): " + strings.Join(skipped, ", ")}, nil
 	case orchdomain.ActionAnswer:
-		return "", nil // a remark: the chat already shows it
+		return orchdomain.Outcome{}, nil // a remark: the chat already shows it
 	}
-	return "", fmt.Errorf("orchestrator: no executor for %q", a.Type)
+	return orchdomain.Outcome{}, fmt.Errorf("orchestrator: no executor for %q", a.Type)
 }
 
 // ---- runner channel ----

@@ -3,7 +3,6 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 	"unicode"
 )
 
@@ -115,33 +114,28 @@ func DecodeNotice(code, params string) Notice {
 	return n
 }
 
-// invisible reports the characters dropped from untrusted text: bidi controls, zero-width space, word joiner and BOM. The
-// joiners that writing systems and emoji need (U+200C, U+200D) stay. The same set as in a pull request's text
-// (workflow/domain).
+// invisible reports the characters dropped from untrusted text, everything a person cannot see and a program still reads:
+// every format character (bidi controls, zero widths, Unicode tags) but the two joiners that writing systems and emoji
+// need (U+200C, U+200D), the default-ignorable plane 14 block (tags, supplementary variation selectors), the Mongolian
+// vowel separator and the blank fillers.
 func invisible(r rune) bool {
 	switch {
-	case r == '\u061c', r == '\u200e', r == '\u200f', r >= '\u202a' && r <= '\u202e', r >= '\u2066' && r <= '\u2069',
-		r == '\u200b', r == '\u2060', r == '\ufeff':
+	case r == '\u200c', r == '\u200d':
+		return false
+	case r >= 0xE0000 && r <= 0xE0FFF:
+		return true
+	case r == '\u180e', r == '\u115f', r == '\u1160', r == '\u3164', r == '\uffa0', r == '\u2800':
 		return true
 	}
-	return false
+	return unicode.Is(unicode.Cf, r)
 }
 
-// plain drops control characters except line breaks, and invisible ones, and cuts s to limit characters.
+// plain is clean text cut to limit characters.
 func plain(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case invisible(r):
-			return -1
-		case unicode.IsControl(r) && r != '\n':
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
-	r := []rune(strings.TrimSpace(s))
+	r := []rune(clean(s))
 	return string(r[:min(len(r), limit)])
 }
 
 func plainLine(s string, limit int) string {
-	return plain(strings.Join(strings.Fields(s), " "), limit)
+	return plain(line(s), limit)
 }

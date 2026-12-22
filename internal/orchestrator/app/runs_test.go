@@ -571,23 +571,23 @@ func TestConfirmAndDismissHeldActions(t *testing.T) {
 	ctx := t.Context()
 	f.runs.Svc.Access = access{"p1/u-owner": true, "p1/u-second": true}
 	second := auth.Principal{UserID: "u-second", Login: "second"}
-	rec, err := f.runs.Svc.Confirm(ctx, second, "p1", held[0].ID)
+	rec, err := f.runs.Svc.Confirm(ctx, second, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash})
 	if err != nil || rec.Status != domain.StatusApplied || len(f.ex.got) != 1 || f.ex.actors[0] != "u-second" {
 		t.Fatalf("%+v %v actors %v", rec, err, f.ex.actors)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[0].ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("a second tap: %v", err)
 	}
 	if rec, err = f.runs.Svc.Dismiss(ctx, owner, "p1", held[1].ID); err != nil || rec.Status != domain.StatusDismissed || len(f.ex.got) != 1 {
 		t.Fatalf("%+v %v", rec, err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[1].ID); !errors.Is(err, domain.ErrConflict) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p1", held[1].ID, app.Seen{PayloadHash: held[1].PayloadHash}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("confirm after dismiss: %v", err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, member, "p1", held[0].ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.runs.Svc.Confirm(ctx, member, "p1", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("a stranger: %v", err)
 	}
-	if _, err := f.runs.Svc.Confirm(ctx, owner, "p2", held[0].ID); !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.runs.Svc.Confirm(ctx, owner, "p2", held[0].ID, app.Seen{PayloadHash: held[0].PayloadHash}); !errors.Is(err, domain.ErrConflict) && !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("another project: %v", err)
 	}
 	kinds := map[string]int{}

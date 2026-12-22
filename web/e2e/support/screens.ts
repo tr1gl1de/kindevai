@@ -27,6 +27,8 @@ export interface Screen {
   expectRefusal?: boolean;
   /** KIN-456: a fixed WebAuthn API (PublicKeyCredential, navigator.credentials), whatever the test browser has. */
   webauthn?: boolean;
+  /** KIN-582: a part that stays busy on purpose (an answer under way): the page is settled around it. */
+  busy?: string;
   /** What to do after the page settled, e.g. open a dialog. */
   open?: (page: Page) => Promise<void>;
   /** KIN-252: an API path (pathname, matched in full) the suite answers itself, for a state the demo does not have. */
@@ -482,6 +484,42 @@ async function lastVisit(page: Page) {
   await page.reload();
 }
 
+/** KIN-582: a project chat with work in it: the demo has no orchestrator runner, so the suite answers. */
+function projectChat(run?: "running" | "waiting"): Screen["answer"] {
+  const ago = (min: number) => new Date(Date.parse(DEMO_NOW) - min * 60_000).toISOString();
+  const task = (id: string, title: string, state: string) => ({ id, title, state });
+  const act = (id: string, cursor: number, messageId: string, over: object) =>
+    ({ id, cursor, type: "create_task", status: "applied", payloadHash: "h", payload: "{}", tasks: [], messageId, createdAt: ago(20), ...over });
+  const line = (id: string, cursor: number, over: object) => ({ id, cursor, role: "assistant", text: "", createdAt: ago(30 - cursor), ...over });
+  return {
+    path: /^\/api\/projects\/[^/]+\/orchestrator\/(messages|actions|live)$/,
+    json: async (_get, path) => {
+      if (path.endsWith("/live")) return run ? { runId: "r1", state: run, wait: run === "waiting" ? "runners_busy" : undefined, running: run === "running", toolsNext: 0 } : { running: false, toolsNext: 0 };
+      if (path.endsWith("/actions")) return { nextBefore: 0, actions: [
+        act("a1", 1, "m2", { tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")] }),
+        act("a2", 2, "m2", { tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")] }),
+        act("a3", 3, "m4", { type: "note_task", tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")], proposal: { text: "Чек пусть открывается в новой вкладке" } }),
+        act("a4", 4, "m4", { type: "cancel_task", status: "pending_confirmation", tasks: [task("t-csv", "Удалить старый экспорт CSV", "READY")], proposal: {} }),
+        act("a5", 5, "m4", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")], proposal: { planRevision: 2,
+          steps: [
+            { key: "retry", title: "Повторять списание с паузами", repository: "acme/payments-api", scope: ["internal/capture/**"], change: "changed", changed: ["scope"] },
+            { key: "tests", title: "Тесты на повтор", repository: "acme/payments-api", scope: ["internal/capture/*_test.go"], dependsOn: ["retry"], change: "added" },
+          ],
+          removed: [{ key: "alert", title: "Оповещение дежурному" }] } }),
+      ] };
+      return { nextBefore: 0, messages: [
+        line("m1", 1, { role: "user", authorId: "someone", text: "Добавь ссылку на чек после оплаты. И почини повторное списание, если сеть моргнула" }),
+        line("m2", 2, { text: "Это две независимые задачи, поэтому делаю их одновременно." }),
+        line("m3", 3, { role: "user", authorId: "someone", text: "Чек пусть открывается в новой вкладке. И экспорт CSV нам, кажется, больше не нужен" }),
+        line("m4", 4, { text: "Передал агенту. Отмену экспорта подтвердите сами." }),
+        line("m5", 5, { role: "system", text: "x", code: "task_merged", params: { taskId: "t-journal", pullRequest: 41, untrusted: { title: "Экспорт журнала", summary: "Добавил выгрузку журнала в CSV и тесты на неё." } } }),
+        line("m6", 6, { role: "system", text: "x", code: "task_failed", params: { taskId: "t-py", untrusted: { title: "Python 3.13 в планировщике", summary: "Два теста планировщика падают: модуль distutils удалён." } } }),
+        ...(run ? [line("m7", 7, { role: "user", authorId: "someone", text: "Сначала почини списание", createdAt: ago(0) })] : []),
+      ].reverse() };
+    },
+  };
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -558,6 +596,34 @@ export const screens: Screen[] = [
   { name: "projects", path: () => "/projects" },
   { name: "project", path: (ids) => `/projects/${ids.project}` },
   // KIN-245: the kanban board (demo cards in every column, a WIP warning, a blocker)
+  // KIN-582: the project's chat: empty (the demo as it is), with cards, busy, and without a network.
+  { name: "orchestrator-chat", path: (ids) => `/projects/${ids.project}/chat` },
+  { name: "orchestrator-chat-cards", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat() },
+  {
+    name: "orchestrator-chat-cards-top",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => page.locator(".project-chat .message-list").evaluate((el) => el.scrollTo(0, 0)),
+  },
+  {
+    name: "orchestrator-chat-pending",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => page.locator(".project-chat .action-line").evaluate((el) => el.scrollIntoView({ block: "start" })),
+  },
+  {
+    name: "orchestrator-chat-plan",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => {
+      const card = page.locator(".project-chat .action-card").last();
+      await card.locator("summary").first().click();
+      await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    },
+  },
+  { name: "orchestrator-chat-busy", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("running"), busy: ".project-chat .message" },
+  { name: "orchestrator-chat-waiting", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("waiting"), busy: ".project-chat .message" },
+  { name: "orchestrator-chat-offline", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat(), open: sendOffline },
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },

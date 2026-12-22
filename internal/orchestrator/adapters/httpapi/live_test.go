@@ -196,7 +196,7 @@ func TestConfirmAndDismissRoutes(t *testing.T) {
 		t.Fatalf("unknown %d", rec.Code)
 	}
 	// With no executor wired the confirmed action is accepted and nothing else happens.
-	rec = do(mux, "owner", "POST", base+recs[1].ID+"/confirm", "{}")
+	rec = do(mux, "owner", "POST", base+recs[1].ID+"/confirm", fmt.Sprintf(`{"payloadHash":%q}`, recs[1].PayloadHash))
 	v = httpapi.ActionView{}
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil || v.Status != "accepted" {
 		t.Fatalf("confirm %d %s", rec.Code, rec.Body)

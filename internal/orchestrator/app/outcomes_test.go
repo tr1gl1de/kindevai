@@ -104,7 +104,7 @@ func TestCancelledRequestStillStoresTheOutcome(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			_, err = svc.Confirm(ctx, owner, "p1", held.ID)
+			_, err = svc.Confirm(ctx, owner, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash})
 			return err
 		},
 	} {
@@ -128,7 +128,7 @@ func TestCancelledRequestStillStoresTheOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec, err := svc.Confirm(ctx, owner, "p1", held.ID); err != nil || rec.Status != domain.StatusApplied {
+	if rec, err := svc.Confirm(ctx, owner, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash}); err != nil || rec.Status != domain.StatusApplied {
 		t.Fatalf("claimed, then cancelled: %+v %v", rec, err)
 	}
 }
@@ -227,7 +227,7 @@ func TestConfirmAnswersWithTasks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rec, err := svc.Confirm(t.Context(), owner, "p1", held.ID)
+		rec, err := svc.Confirm(t.Context(), owner, "p1", held.ID, app.Seen{PayloadHash: held.PayloadHash})
 		want := "t1"
 		if lookupErr != nil {
 			want = ""

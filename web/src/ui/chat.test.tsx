@@ -401,6 +401,16 @@ describe("MessageList", () => {
     expect(screen.getByRole("log")).toHaveAttribute("aria-live", "off");
   });
 
+  it("announces what a working line says, and again when that changes (KIN-582)", async () => {
+    const at = (words: string): ChatMessage[] => [...talk, { id: "w", author: "agent", text: words, status: words, streaming: true }];
+    const { again } = await list(talk);
+    const status = screen.getByRole("status");
+    again(at("Waiting for a machine"));
+    await waitFor(() => expect(status).toHaveTextContent("Waiting for a machine"));
+    again(at("The orchestrator is working"));
+    await waitFor(() => expect(status).toHaveTextContent("The orchestrator is working"));
+  });
+
   it("announces a retried answer again, even with the same words, and keeps a long one short", async () => {
     const at = (text: string, streaming: boolean): ChatMessage[] => [...talk, { id: "5", author: "agent", text, streaming }];
     const { again } = await list(at("Same answer.", false));

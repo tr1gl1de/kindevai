@@ -19,7 +19,7 @@ func TestRevisedExecutionIsStored(t *testing.T) {
 	next := plan()
 	next.Steps = []domain.PlanStep{next.Steps[0], next.Steps[2],
 		{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"internal/"}, DependsOn: []string{"backend"}}}
-	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1"); err != nil {
+	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1", 0); err != nil {
 		t.Fatal(err)
 	}
 	e, err := repo.RunningExecution(ctx, task.ID)
@@ -45,7 +45,7 @@ func TestStepCreatedByARevisionCanBeClaimed(t *testing.T) {
 	task, _ := running(t, svc)
 	next := plan()
 	next.Steps = append(next.Steps, domain.PlanStep{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"internal/"}})
-	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1"); err != nil {
+	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1", 0); err != nil {
 		t.Fatal(err)
 	}
 	e, _ := repo.RunningExecution(ctx, task.ID)
@@ -65,7 +65,7 @@ func TestSaveExecutionLeavesAReadyStepAlone(t *testing.T) {
 	task, _ := running(t, svc)
 	next := plan()
 	next.Steps = append(next.Steps, domain.PlanStep{Key: "docs", Title: "Docs", Repository: "api", Scope: []string{"internal/"}})
-	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1"); err != nil {
+	if _, err := svc.ReviseRunningPlan(ctx, task.ID, next, "planner", "m1", 0); err != nil {
 		t.Fatal(err)
 	}
 	e, _ := repo.RunningExecution(ctx, task.ID)

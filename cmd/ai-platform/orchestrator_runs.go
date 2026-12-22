@@ -40,6 +40,7 @@ func wireOrchestratorRuns(ctx context.Context, d *sql.DB, users identityapp.User
 	runs := &orchapp.Runs{Svc: svc, Placer: orchestratorPlacer{wf}, Brief: orchestratorBrief{d, wf}, Tools: orchestratorTools{wf},
 		Actors: orchestratorActors{shareAccounts{users}}, Logger: logger}
 	svc.Executor = orchestratorExecutor{wf}
+	svc.Plans = orchestratorPlans{wf}
 	h.Runs = runs
 	if base, ok := ch.Executions.(runnerExecutions); ok {
 		ch.Executions = orchestratorExecutions{runnerExecutions: base, runs: runs}
@@ -219,6 +220,25 @@ func (t orchestratorTools) Tools(ctx context.Context, stepID string, fence, curs
 	return page, nil
 }
 
+// orchestratorPlans reads the plan a proposed revision would replace (KIN-582).
+type orchestratorPlans struct{ wf *workflowapp.Service }
+
+func (p orchestratorPlans) CurrentSteps(ctx context.Context, taskID string) (int, []orchdomain.Step, error) {
+	rev, steps, err := p.wf.CurrentSteps(ctx, taskID)
+	if errors.Is(err, workflowdomain.ErrNotFound) {
+		return 0, nil, orchdomain.ErrNotFound
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	out := make([]orchdomain.Step, 0, len(steps))
+	for _, s := range steps {
+		out = append(out, orchdomain.Step{Key: s.Key, Title: s.Title, Repository: s.Repository, Role: s.Role, Scope: s.Scope,
+			DependsOn: s.DependsOn, Reads: s.Reads, Capabilities: s.Capabilities})
+	}
+	return rev, out, nil
+}
+
 // ---- executor ----
 
 // orchestratorWorkflow is the workflow's commands an action maps to; every one takes the acting principal and checks
@@ -229,10 +249,11 @@ type orchestratorWorkflow interface {
 	CancelTaskAs(ctx context.Context, p auth.Principal, taskID, reason string) (workflowdomain.Task, error)
 	InterruptTask(ctx context.Context, p auth.Principal, taskID, message, requestKey string) (workflowapp.Interrupted, error)
 	PostAgentNoteKeyed(ctx context.Context, p auth.Principal, taskID, text, requestKey string) (workflowdomain.AgentNote, bool, error)
-	ReviseStepsAs(ctx context.Context, p auth.Principal, taskID string, steps json.RawMessage, messageID string) (workflowdomain.PlanRevision, error)
+	ReviseStepsAs(ctx context.Context, p auth.Principal, taskID string, steps json.RawMessage, messageID string, base int) (workflowdomain.PlanRevision, error)
 	PauseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	ResumeTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
 	RaiseTaskAs(ctx context.Context, p auth.Principal, taskID string) (workflowdomain.Task, error)
+	TaskWithPause(ctx context.Context, taskID string) (workflowdomain.Task, error)
 }
 
 // orchestratorExecutor runs an accepted action through the workflow's own commands as the person who asked or confirmed,
@@ -259,11 +280,23 @@ func refusedByWorkflow(err error) bool {
 }
 
 func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (orchdomain.Outcome, error) {
-	done := func(err error) (orchdomain.Outcome, error) {
-		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
-			return orchdomain.Outcome{}, nil // already cancelled, paused, resumed... by an earlier try or by hand
+	// reached ends a change of state: a refusal is success only when the task is in the wanted state already.
+	reached := func(err error, wanted func(workflowdomain.Task) bool) (orchdomain.Outcome, error) {
+		if !errors.Is(err, workflowdomain.ErrInvalidTransition) {
+			return orchdomain.Outcome{}, err
 		}
-		return orchdomain.Outcome{}, err
+		t, rerr := e.wf.TaskWithPause(ctx, a.TaskID)
+		if rerr != nil {
+			return orchdomain.Outcome{}, rerr
+		}
+		if wanted(t) {
+			return orchdomain.Outcome{}, nil
+		}
+		state := string(t.State)
+		if t.Paused {
+			state = "PAUSED"
+		}
+		return orchdomain.Outcome{Text: state}, &orchdomain.ExecError{Reason: orchdomain.ReasonWrongState, Err: err}
 	}
 	switch a.Type {
 	case orchdomain.ActionCreateTask:
@@ -276,12 +309,13 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 			return orchdomain.Outcome{TaskID: t.ID}, nil
 		}
 		_, err = e.wf.StartPlanning(ctx, actor, t.ID)
-		out, err := done(err)
-		out.TaskID = t.ID // created, whether or not it could be planned
-		return out, err
+		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
+			err = nil // planned already, by an earlier try or by hand
+		}
+		return orchdomain.Outcome{TaskID: t.ID}, err // created, whether or not it could be planned
 	case orchdomain.ActionCancelTask:
 		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool { return t.State == workflowdomain.TaskCancelled })
 	case orchdomain.ActionInterruptTask:
 		_, err := e.wf.InterruptTask(ctx, actor, a.TaskID, "The owner asks you to stop and wait for their next message.", actionID)
 		if errors.Is(err, workflowapp.ErrNotInterruptible) {
@@ -292,14 +326,21 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 		_, _, err := e.wf.PostAgentNoteKeyed(ctx, actor, a.TaskID, a.Text, actionID)
 		return orchdomain.Outcome{}, err // a replay is answered by its key: a task that takes no notes did not get this one
 	case orchdomain.ActionRevisePlan:
-		_, err := e.wf.ReviseStepsAs(ctx, actor, a.TaskID, a.Steps, actionID)
+		_, err := e.wf.ReviseStepsAs(ctx, actor, a.TaskID, a.Steps, actionID, a.BaseRevision)
 		return orchdomain.Outcome{}, err
 	case orchdomain.ActionPauseTask:
 		_, err := e.wf.PauseTaskAs(ctx, actor, a.TaskID)
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool { return t.Paused })
 	case orchdomain.ActionResumeTask:
 		_, err := e.wf.ResumeTaskAs(ctx, actor, a.TaskID)
-		return done(err)
+		return reached(err, func(t workflowdomain.Task) bool {
+			switch t.State {
+			case workflowdomain.TaskAnalyzing, workflowdomain.TaskReady, workflowdomain.TaskAwaitingApproval,
+				workflowdomain.TaskRunning, workflowdomain.TaskVerifying:
+				return !t.Paused
+			}
+			return false
+		})
 	case orchdomain.ActionReorder:
 		// The first id ends up first; a replay reaches the same order. A task that cannot be raised (finished, cancelled)
 		// is skipped, not fatal: the others still move, and the skipped ids are the action's result.

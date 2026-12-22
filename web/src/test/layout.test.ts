@@ -163,13 +163,11 @@ describe("phones and the Telegram Mini App", () => {
   });
 });
 
-// KIN-501: the "Jump to latest" button floats over the bottom of the message list; a focused fold head never ends up under it.
+// KIN-501, KIN-582: the "Jump to latest" button stands in a row under the list: nothing is ever under it.
 describe("message list", () => {
-  it("keeps the focus clear of the floating jump button (WCAG 2.4.11)", () => {
-    expect(decl(".message-list-jump", "position")).toBe("absolute");
-    expect(decl(".message-list", "scroll-padding-bottom")).toBe("var(--jump-clear)");
-    expect(decl(".message-list-frame", "--jump-clear")).toBe("calc(var(--control-h) + var(--space-16) + var(--space-8))");
-    expect(decl(".message-list-jump", "bottom")).toBe("var(--space-16)");
+  it("gives the jump button its own room (WCAG 2.4.11)", () => {
+    expect(decl(".message-list-frame[data-away]", "padding-block-end")).toBe("calc(var(--control-h) + var(--space-8))");
+    expect(decl(".message-list-jump", "bottom")).toBe("var(--space-4)");
   });
 });
 

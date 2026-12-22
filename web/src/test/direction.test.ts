@@ -53,7 +53,6 @@ describe("a gauge's track is seen on any ground (KIN-573)", () => {
 });
 
 describe("forced colours keep the edges (KIN-573)", () => {
-  const FORCED = "(forced-colors: active)";
   it.each([".meter-track", ".meter-track::-webkit-progress-bar"])("%s has an outline", (selector) => {
     expect(decl(selector, "outline", FORCED)).toContain("CanvasText");
   });

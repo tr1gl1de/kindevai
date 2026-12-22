@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,25 @@ func (p projects) Visible(_ context.Context, pr auth.Principal) ([]string, error
 // delivery records the projects it was asked about; every project has the same facts.
 type delivery struct {
 	asked [][]string
+	ended []ended
 	err   error
+}
+
+// ended is one read of the tasks that ended since a moment.
+type ended struct {
+	project, state string
+	since          time.Time
+	limit          int
+}
+
+// Ended answers with as many completed tasks as asked for and one failed task.
+func (d *delivery) Ended(_ context.Context, ids []string, state string, since time.Time, limit int) ([]domain.EndedTask, error) {
+	d.ended = append(d.ended, ended{strings.Join(ids, ","), state, since, limit})
+	n := 1
+	if state == "COMPLETED" {
+		n = limit
+	}
+	return make([]domain.EndedTask, n), d.err
 }
 
 func (d *delivery) Facts(_ context.Context, ids []string, since time.Time) (domain.Facts, error) {
@@ -165,5 +184,56 @@ func TestOverviewReportsReadErrors(t *testing.T) {
 	_, err := service(&delivery{err: boom}, &alerts{}).Overview(t.Context(), member, domain.Period7d)
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v, want boom", err)
+	}
+}
+
+func TestNewsSinceTheLastVisit(t *testing.T) {
+	t.Parallel()
+	d := &delivery{}
+	s := service(d, &alerts{})
+	since := now.Add(-2 * time.Hour)
+	n, err := s.News(t.Context(), member, &since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !n.Now.Equal(now) || n.Since == nil || !n.Since.Equal(since) || n.Clamped {
+		t.Fatalf("window: %+v", n)
+	}
+	// Only this person's projects are read, both states since the visit, one more row than is counted.
+	want := []ended{{"p1", "COMPLETED", since, domain.MaxNews + 1}, {"p1", "FAILED", since, domain.MaxNews + 1}}
+	if !slices.Equal(d.ended, want) {
+		t.Fatalf("read %+v, want %+v", d.ended, want)
+	}
+	if len(n.Finished.Tasks) != domain.MaxNews || !n.Finished.More || len(n.Failed.Tasks) != 1 || n.Failed.More {
+		t.Fatalf("finished %d %v, failed %d %v", len(n.Finished.Tasks), n.Finished.More, len(n.Failed.Tasks), n.Failed.More)
+	}
+}
+
+func TestNewsOfAFirstVisitReadsNothing(t *testing.T) {
+	t.Parallel()
+	d := &delivery{}
+	n, err := service(d, &alerts{}).News(t.Context(), member, nil)
+	if err != nil || n.Since != nil || !n.Now.Equal(now) || len(d.ended) != 0 {
+		t.Fatalf("%+v %v read %v", n, err, d.ended)
+	}
+}
+
+func TestNewsAfterALongAbsenceIsBounded(t *testing.T) {
+	t.Parallel()
+	d := &delivery{}
+	long := now.Add(-365 * 24 * time.Hour)
+	n, err := service(d, &alerts{}).News(t.Context(), member, &long)
+	if err != nil || !n.Clamped || n.Since == nil || !n.Since.Equal(now.Add(-domain.MaxNewsAge)) || !d.ended[0].since.Equal(*n.Since) {
+		t.Fatalf("%+v %v", n, err)
+	}
+}
+
+func TestNewsWithoutProjectsReadsNothing(t *testing.T) {
+	t.Parallel()
+	d := &delivery{}
+	since := now.Add(-time.Hour)
+	n, err := service(d, &alerts{}).News(t.Context(), nobody, &since)
+	if err != nil || len(d.ended) != 0 || len(n.Finished.Tasks)+len(n.Failed.Tasks) != 0 {
+		t.Fatalf("%+v %v", n, err)
 	}
 }

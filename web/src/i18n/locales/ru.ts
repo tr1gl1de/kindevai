@@ -1996,7 +1996,18 @@ export const ru: Messages = {
     files_other: "{{count}} файла",
     more: "Показаны только последние задачи.",
   },
+  // KIN-584: the summary of what happened since the last visit; it comes with the summary, not with the first load.
+  sinceVisit: {
+    title: "С вашего прошлого визита",
+    long: "За последние 30 дней",
+    waiting: "Новое в «Ждут вас»: {{n}}",
+    failed: "Сломалось: {{n}}",
+    done: "Готово: {{n}}",
+    allFailed: "Все упавшие задачи",
+    allDone: "Все завершённые задачи",
+  },
   overview: {
+    sinceNew: "Новое",
     waitingNone: "Вас ничего не ждёт.",
     waitingAll: "Показать все: {{count}}",
     waitingPartial: "Загрузилось не всё: {{error}}",

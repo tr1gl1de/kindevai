@@ -86,6 +86,22 @@ func TestOverviewReads(t *testing.T) {
 		t.Errorf("failed %+v", failed)
 	}
 
+	// KIN-584: what finished since a visit, of the asked projects only, newest first, at most the limit.
+	done, err := repo.EndedSince(ctx, []string{"p1"}, "COMPLETED", since, 10)
+	if err != nil || len(done) != 1 || done[0].TaskID != "t1" || done[0].At.Format(insightsTS) != at(5, 10) {
+		t.Errorf("completed since: %+v %v", done, err)
+	}
+	all, err := repo.EndedSince(ctx, []string{"p1", "p2"}, "COMPLETED", time.Time{}, 10)
+	if err != nil || len(all) < 2 || all[0].At.Before(all[1].At) {
+		t.Errorf("newest first: %+v %v", all, err)
+	}
+	if one, err := repo.EndedSince(ctx, []string{"p1", "p2"}, "COMPLETED", time.Time{}, 1); err != nil || len(one) != 1 {
+		t.Errorf("limit: %+v %v", one, err)
+	}
+	if none, err := repo.EndedSince(ctx, nil, "COMPLETED", time.Time{}, 10); err != nil || len(none) != 0 {
+		t.Errorf("no projects: %+v %v", none, err)
+	}
+
 	both, err := repo.Delivery(ctx, []string{"p1", "p2"}, since)
 	if err != nil {
 		t.Fatal(err)

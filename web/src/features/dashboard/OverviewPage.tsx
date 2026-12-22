@@ -40,6 +40,9 @@ export function OverviewPage() {
   const hasAlert = waiting.items.slice(0, SHOWN).some((i) => i.alert);
   const alertText = useAlertTexts(hasAlert);
   const queues = useAgentQueues(WORKING_POLL_MS);
+  const [since, setSince] = useState<string>(); // KIN-584: what waits since then is marked new
+  const [newsSettled, setNewsSettled] = useState(!me);
+  const onNews = useCallback(() => setNewsSettled(true), []);
 
   // KIN-187: the content shows in one step, once what decides its height is known; until then a skeleton of the whole
   // page holds the place, so nothing moves while it loads.
@@ -64,7 +67,7 @@ export function OverviewPage() {
   const details = useOnDemand(loadDetails);
   const missing = details.got === null && <ErrorState message={t("errors.network")} onRetry={details.retry} />;
   const settled =
-    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading &&
+    firstMergeSettled && setupSettled && capacitySettled && ((integrationsSettled && startsSettled) || details.got === null) && keptSettled && !listsLoading && (newsSettled || firstRun || details.got === null) &&
     details.got !== undefined && (!hasAlert || alertText !== undefined);
   // A failed metrics read shows its error at once; once shown, the content never goes back under the skeleton.
   const [ready, setReady] = useState(false);
@@ -91,7 +94,10 @@ export function OverviewPage() {
       {!ready && <OverviewSkeleton owner={owner} />}
       <div className="overview" hidden={!ready}>
         {firstRun && (owner ? setup : <NoProjects />)}
-        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} />}
+        {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} since={since} />}
+        {!firstRun && me && details.got && (
+          <details.got.SinceVisit userId={me.id} waiting={waiting} shown={ready} onSince={setSince} onSettled={onNews} />
+        )}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}
         {me && <FirstMergeCard userId={me.id} onSettled={onFirstMerge} />}

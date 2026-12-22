@@ -1,3 +1,4 @@
+import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
 import type { Page } from "@playwright/test";
 import type { Ids } from "./demo";
@@ -337,10 +338,21 @@ async function openProjectSide(page: Page) {
   await page.mouse.move(0, 0);
 }
 
+/** KIN-584: leaves a visit of a month ago in the browser and opens the page again. */
+async function lastVisit(page: Page) {
+  const { user } = (await (await page.request.get("/api/auth/session")).json()) as { user: { id: string } };
+  const look = new Date(Date.parse(DEMO_NOW) - 30 * 24 * 3600_000).toISOString();
+  await page.evaluate(([key, visit]) => window.localStorage.setItem(key!, visit!),
+    [`kindevai.visit.${user.id}`, JSON.stringify({ look, at: Date.parse(look) })]);
+  await page.reload();
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
   { name: "overview", path: () => "/" },
+  // KIN-584: the person was last here a month before the demo's "now".
+  { name: "overview-since", path: () => "/", open: lastVisit },
   // KIN-575: who manages several projects picks the chat from a menu; with one project the heading links to it.
   { name: "overview-chat-menu", path: () => "/", open: async (page) => page.locator(".page-head .menu-wrap button").click() },
   { name: "overview-chat-one", path: () => "/", answers: { "/api/projects": [{ id: "shop", name: "Online shop", slug: "online-shop", myRole: "owner", createdAt: "2026-12-01T08:30:00Z" }] } },

@@ -213,17 +213,9 @@
 }
 
 /* KIN-220: deploy wizard, per-runner settings, schedule editor and the server policy editor. Brand tokens only. */
-.gh-row {
-  align-items: end;
-  gap: var(--space-8) var(--space-16);
-}
-.gh-row .field,
+/* The way to add a machine belongs to the field above it. */
 .gh-or {
-  margin: 0;
-  min-height: var(--tap);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-4);
+  margin-top: 0;
 }
 /* KIN-276: what is free, in one line with the way to change it; the rest opens under it. */
 .gh-server {
@@ -269,21 +261,10 @@
 .gh-mode .badge {
   margin-left: var(--space-8);
 }
-.gh-flags {
-  display: grid;
-  gap: 0 var(--space-16);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
-}
-.gh-auto h3,
-.gh-margins h3,
-.gh-bands h3,
 .gh-schedule-form h3 {
   margin: 0 0 var(--space-4);
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
-}
-.gh-auto p {
-  margin: 0;
 }
 .gh-advanced {
   border-top: 1px solid var(--border);
@@ -296,19 +277,15 @@
 }
 .gh-host-socket,
 .gh-no-repos,
-.gh-policy-warnings,
 .gh-risk {
   display: grid;
   gap: var(--space-4);
 }
 .gh-host-socket p,
 .gh-no-repos p,
-.gh-policy-warnings p,
 .gh-risk p {
   margin: 0;
 }
-.gh-policy-warnings ul,
-.gh-margins ul,
 .gh-notes {
   margin: 0;
   padding-left: var(--space-24);
@@ -444,29 +421,13 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
   align-items: start;
 }
-/* KIN-276: the thresholds, closed until someone needs them. */
-/* The thresholds' row is titled like the cards beside it. */
-.gh-tuning > summary > .disclosure-title {
-  font-size: var(--size-h3);
-  line-height: var(--leading-h3);
-}
-.gh-group {
-  padding: var(--space-16) 0;
-  border-top: 1px solid var(--border);
-}
-.gh-group > h3 {
-  margin: 0 0 var(--space-12);
+/* KIN-587: "Advanced" is titled like the cards above it. */
+.gh-advanced-policy > summary > .disclosure-title {
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
 }
 .gh-schedule-form .field {
   margin: 0;
-}
-.gh-margins {
-  margin-top: var(--space-12);
-  padding: var(--space-8) var(--space-12);
-  border-left: 4px solid var(--border-strong);
-  background: var(--bg);
 }
 /* A narrow card's facts: the label above its value, so long labels never squeeze the value into a sliver. */
 .gh-facts.details {
@@ -483,56 +444,18 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   align-items: start;
 }
+.gh-budget-limits,
 .gh-budget-facts,
 .gh-gauges {
   display: grid;
   gap: var(--space-12);
 }
-/* The suspend / resume bands on one track (hysteresis); the words under each track say the same as the colours. */
-.gh-bands {
-  display: grid;
-  gap: var(--space-12);
-  margin-top: var(--space-24);
+.gh-budget-limits {
+  gap: var(--space-24);
 }
-.gh-bands-row {
-  display: grid;
-  gap: var(--space-4);
-}
-.gh-bands-row p {
-  margin: 0;
-}
-.gh-bands-label {
-  font-weight: var(--weight-label);
-}
-.gh-bands-track {
-  position: relative;
-  height: 12px;
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  background: var(--border);
-}
-.gh-band {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-}
-.gh-band-resume {
-  background: var(--success);
-}
-.gh-band-hold {
-  background: var(--border-strong);
-}
-.gh-band-suspend {
-  background: var(--warn-border);
-}
-.gh-band-critical {
-  background: var(--danger);
-}
-.gh-bands-now {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  transform: translateX(-50%);
-  background: var(--text);
+/* What the limits leave, on its own quiet ground beside them. */
+.gh-budget-facts {
+  padding: var(--space-16);
+  border-radius: var(--radius);
+  background: var(--action-fill);
 }

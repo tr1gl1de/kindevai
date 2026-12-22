@@ -112,4 +112,4 @@ Most behaviour is configured in the UI, stored in the database and audited:
 | **Agents** | CLIs enabled, role routing (planner / implementer / reviewer), emergency stop |
 | **Network** | proxy, expected egress IP, enforcement mode, DNS policy, allowlist |
 | **Settings → Telegram** | bot, Mini App |
-| **Machines** → the machine → **Limits and policy** | governor thresholds, CI budget, schedule, `onBoot` |
+| **Machines** → the machine → **Limits and policy** | CI budget, pause under load, schedule, `onBoot` (governor thresholds: API) |

@@ -55,6 +55,24 @@ async function sendOffline(page: Page) {
   await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
 }
 
+/** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
+function ownPolicy(recovery: { cpuBelowPercent?: number } = {}): Screen["answer"] {
+  return {
+    path: /^\/api\/runners\/[^/]+\/resource-policy$/,
+    json: async (get, path) => {
+      const view = (await get(path)) as { policy: Record<"suspend" | "critical" | "recovery" | "disk", Record<string, unknown>> };
+      const p = view.policy;
+      return {
+        ...view,
+        policy: {
+          ...p, suspend: { ...p.suspend, cpuAbovePercent: 70 }, critical: { ...p.critical, forceStop: true },
+          recovery: { ...p.recovery, ...recovery }, disk: { minFreeBytes: 20 * 2 ** 30 },
+        },
+      };
+    },
+  };
+}
+
 /** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
 const plannerAsks: Screen["answer"] = {
   path: /^\/api\/tasks\/[^/]+\/decisions$/,
@@ -883,14 +901,36 @@ export const screens: Screen[] = [
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
   { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
-  // KIN-276: the thresholds are open and one of them is changed: the save bar is there.
+  // KIN-587: thresholds someone set before (the demo has the standard ones): "Advanced" open, then what it asks before
+  // returning the standard ones, and a save that a stored value holds back.
   {
-    name: "server-policy-tuning",
+    name: "server-policy-advanced",
     path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
     open: async (page) => {
-      await page.locator(".gh-tuning > summary").click();
-      await page.locator(".gh-tuning input").first().fill("80");
-      await page.locator(".form-footer.sticky").waitFor();
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy ul").waitFor();
+    },
+  },
+  {
+    name: "server-policy-restore",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
+    open: async (page) => {
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy button").click();
+      await page.locator("dialog[open]").waitFor();
+    },
+  },
+  {
+    name: "server-policy-refused",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy({ cpuBelowPercent: 90 }),
+    open: async (page) => {
+      await page.locator(".gh-policy input[type=number]").first().fill("6");
+      await page.keyboard.press("Tab");
+      await page.locator(".form-footer button[type=submit]").click();
+      await page.locator(".gh-policy .form-alert").waitFor();
     },
   },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that

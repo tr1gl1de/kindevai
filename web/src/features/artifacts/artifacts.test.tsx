@@ -123,12 +123,18 @@ describe("artifacts panel", () => {
     expect(within(p).getByText(/1 byte\b/)).toBeInTheDocument();
   });
 
-  it("says in one line that there are no files, without a large empty state (KIN-277)", async () => {
+  it("shows no section for a task with no files (KIN-563)", async () => {
+    let asked = false;
     page({ groups: [], canDelete: false });
+    server.use(http.get("/api/tasks/t1/artifacts", () => {
+      asked = true;
+      return json({ groups: [], canDelete: false });
+    }));
     await renderApp("/tasks/t1");
-    const p = await panel();
-    expect(await within(p).findByText("Files the AI returns with an answer or a step show up here.")).toBeInTheDocument();
-    expect(p.querySelector("svg, .empty-state")).toBeNull();
+    await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(asked).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("region", { name: "Files" })).toBeNull();
   });
 
   it("shows an error with retry when the list fails", async () => {

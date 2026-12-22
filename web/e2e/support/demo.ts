@@ -57,6 +57,9 @@ export function findIds(data: { projects: unknown; tasks: unknown; runners: unkn
 const LIVE_WINDOW_MS = 6 * 60 * 60 * 1000;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const MINUTE = 60_000;
+/** The most one running period counts (domain.MaxWorkPeriod), and how long the seeded running step has worked (demoNextStepFor). */
+const WORK_CAP = 24 * 60 * MINUTE;
+const RUNNING_FOR = 14 * MINUTE;
 const GiB = 1024 ** 3;
 
 /** A fixed Control Plane data volume: 512 GiB, 25% used. */
@@ -86,6 +89,11 @@ const CP_USED = CP_DISK.totalBytes - CP_DISK.availableBytes;
 export function pinLiveValues(json: string, wallClock: number = Date.now()): string {
   const now = Date.parse(DEMO_NOW);
   const shift = (ms: number) => Math.max(0, Math.round((ms - (wallClock - now)) / MINUTE) * MINUTE);
+  // A period at the cap no longer says when it began: each capped one reads as the seed's running step.
+  const running = (ms: number) => {
+    const capped = ms < wallClock - now ? Math.floor(ms / WORK_CAP) : 0; // longer than since "now": a real period
+    return capped > 0 ? ms - capped * (WORK_CAP - RUNNING_FOR) : shift(ms);
+  };
   const isLive = (t: number) => t > now && Math.abs(t - wallClock) <= LIVE_WINDOW_MS;
   // anchor: when the enclosing record was written live (its latest live, not future, timestamp), if any.
   const walk = (v: unknown, anchor?: number): unknown => {
@@ -104,7 +112,9 @@ export function pinLiveValues(json: string, wallClock: number = Date.now()): str
       const here = own.length > 0 ? Math.max(...own) : anchor;
       const o = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, here)]));
       if (o.running === true && typeof o.calendarMs === "number") o.calendarMs = shift(o.calendarMs);
-      if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = shift(o.agentMs);
+      if (o.agentStatus === "running" && typeof o.agentMs === "number") o.agentMs = running(o.agentMs);
+      if (o.status === "running" && typeof o.ms === "number") o.ms = running(o.ms);
+      if (o.workStatus === "running" && typeof o.workMs === "number") o.workMs = running(o.workMs);
       if (o.kind === "control_plane" && Array.isArray(o.volumes)) {
         o.volumes = o.volumes.map((vol) => (vol !== null && typeof vol === "object" ? { ...vol, ...CP_DISK } : vol));
       }

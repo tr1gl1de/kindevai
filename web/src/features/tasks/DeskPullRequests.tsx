@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import type { PullRequest, TaskDetail } from "../../api/types";
 import { ExternalLink } from "../../ui/ExternalLink";
-import { mergeRefusalOf } from "./mergeRefusal";
 import { MergeTogether } from "./MergeTogether";
 import { taskCIHash } from "./PullRequestsSection";
 import { PrBadges } from "./workBadges";
@@ -14,7 +13,13 @@ import "./tasks.css";
  * merge together; no branches, commits or GitHub's own sentences. A CI blocker's link (#ci) lands here. A pull request
  * the merge card shows is not listed again unless it has something the card does not say (KIN-563).
  */
-export function DeskPullRequests({ d, prs, carded }: { d: TaskDetail; prs: PullRequest[]; carded: ReadonlySet<string> }) {
+export function DeskPullRequests({ d, prs, carded, refused }: {
+  d: TaskDetail;
+  prs: PullRequest[];
+  carded: ReadonlySet<string>;
+  /** The pull request whose refused merge is told above with its own link: the row keeps only what that does not say. */
+  refused?: PullRequest;
+}) {
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   const toCI = useLocation().hash === taskCIHash && prs.length > 0;
@@ -24,8 +29,6 @@ export function DeskPullRequests({ d, prs, carded }: { d: TaskDetail; prs: PullR
     heading.current?.scrollIntoView?.({ block: "start" });
     heading.current?.focus({ preventScroll: true });
   }, [toCI]);
-  // KIN-528: a refused merge is told above with its own link to GitHub: the row keeps only what that does not say.
-  const refused = mergeRefusalOf(d)?.pr;
   // The status line already says which round of fixes runs (KIN-277).
   const fixing = d.task.state === "RUNNING" || d.task.state === "VERIFYING" ? prs.find((p) => p.state === "open" && p.ci === "failed") : undefined;
   if (rows.length === 0) return null;

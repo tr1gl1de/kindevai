@@ -27,9 +27,11 @@ export function ReviewSection({ review, stepKey, isOwner, brief = false }: {
         ? t("tasks.reviewPhaseImplementFix", { round: review.round, max: review.maxRounds })
         : t("tasks.reviewPhaseImplement");
   const headingId = `review-${stepKey}`;
+  // In the feed (brief) the step is a level 3 heading; on the classic page it is one level deeper.
+  const Title = brief ? "h4" : "h5";
   return (
     <section className="review-loop" aria-labelledby={headingId}>
-      <h5 id={headingId}>{t("tasks.reviewTitle")}</h5>
+      <Title id={headingId}>{t("tasks.reviewTitle")}</Title>
       <p>
         <Badge>{phase}</Badge>
         {review.pinnedRunner && <PinnedMachine id={review.pinnedRunner} isOwner={isOwner} />}
@@ -47,9 +49,10 @@ function PinnedMachine({ id, isOwner }: { id: string; isOwner: boolean }) {
 
 function HandoffBlock({ h, brief }: { h: Handoff; brief: boolean }) {
   const { t } = useTranslation();
+  const Part = brief ? "h5" : "h6";
   return (
     <div className="handoff">
-      <h6>{t("tasks.handoffTitle")}</h6>
+      <Part>{t("tasks.handoffTitle")}</Part>
       {h.agent && <p className="muted">{t("tasks.handoffAgent", { agent: agentLabel(t, h.agent), n: h.attempt })}</p>}
       {h.summary && <p className="prewrap">{h.summary}</p>}
       {h.baseSha && h.headSha && (
@@ -119,9 +122,10 @@ function TestEvidence({ status, run, brief }: { status: Handoff["testStatus"]; r
 
 function VerdictBlock({ v, stepKey, brief }: { v: Verdict; stepKey: string; brief: boolean }) {
   const { t } = useTranslation();
+  const Part = brief ? "h5" : "h6";
   return (
     <div className="verdict">
-      <h6>{t("tasks.verdictTitle")}</h6>
+      <Part>{t("tasks.verdictTitle")}</Part>
       <p>
         {!brief && <VerdictBadge verdict={v.verdict} />}
         {v.agent && <span className="muted"> {t("tasks.verdictBy", { agent: agentLabel(t, v.agent), n: v.attempt })}</span>}

@@ -1,12 +1,12 @@
 // KIN-563: the task page: a compact header, the tabs right under it, one feed of steps, each fact once.
 import { readFileSync } from "node:fs";
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Approval, ReviewCardData, Step, TaskDetail } from "../../api/types";
-import { json, owner, server } from "../../test/msw";
-import { expectAccessible, renderApp } from "../../test/render";
+import type { Approval, Blocker, ReviewCardData, Step, TaskDetail } from "../../api/types";
+import { apiError, json, owner, server } from "../../test/msw";
+import { expectAccessible, expectStatus, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
 
 
@@ -149,5 +149,154 @@ describe("task page (KIN-563)", () => {
     const block = css.slice(css.indexOf("@media print, (min-width: 1024px) and (max-height: 479.98px)"));
     expect(block).toMatch(/\.workbench \{[^}]*height: auto;[^}]*overflow: visible/);
     expect(block).toMatch(/\.wb-main[^{]*\{[^}]*overflow: visible/);
+  });
+});
+
+// Review fixes: the header's actions keep their state while the button and the menu change place, nothing is said
+// twice and nothing gets lost.
+describe("task page (KIN-563 review)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+
+  /** The task as the server has it now; polling (refetch) picks up a change. */
+  function live(first: TaskDetail, blockers: () => Blocker[] = () => []) {
+    restore = stubViewport(1440);
+    const state = { d: first };
+    serve(first);
+    server.use(
+      http.get("/api/tasks/t1", () => json(state.d)),
+      http.get("/api/blockers", () => json({ blockers: blockers(), generatedAt: at })),
+    );
+    return state;
+  }
+  const poll = (client: { refetchQueries: (f?: { type: "active" }) => Promise<void> }) => act(() => client.refetchQueries({ type: "active" }));
+  const running = () => task("RUNNING", { execution: { ...task("RUNNING").execution!, state: "RUNNING" } });
+  const paused = () => task("RUNNING", { task: { ...running().task, paused: true } });
+  const blocked = () => task("BLOCKED", { task: { ...running().task, state: "BLOCKED", blockReason: "ci" } });
+  const menu = async (main: HTMLElement, item: string) => {
+    await userEvent.click(within(main).getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+  };
+
+  it("tells that the task was paused although the button takes the menu's place, and keeps the focus on the page", async () => {
+    const state = live(running());
+    server.use(http.post("/api/tasks/t1/pause", async () => {
+      state.d = paused();
+      return json(state.d);
+    }));
+    const { main } = await open();
+    await menu(main, "Pause");
+    await within(main).findByRole("button", { name: "Resume" });
+    await expectStatus("paused");
+    await waitFor(() => expect(main.contains(document.activeElement)).toBe(true));
+  });
+
+  it("keeps the typed message to the agent when the task becomes blocked meanwhile", async () => {
+    const state = live(running());
+    const { main, client } = await open();
+    await menu(main, "Interrupt");
+    await userEvent.type(within(await screen.findByRole("alertdialog")).getByRole("textbox"), "use the old endpoint");
+    state.d = blocked();
+    await poll(client);
+    await within(main).findByRole("button", { name: "Resume" });
+    expect(within(screen.getByRole("alertdialog")).getByRole("textbox")).toHaveValue("use the old endpoint");
+    await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Do not interrupt" }));
+    await waitFor(() => expect(main.contains(document.activeElement)).toBe(true));
+  });
+
+  it("keeps the cancel confirmation open when the task becomes blocked meanwhile", async () => {
+    const state = live(running());
+    const { main, client } = await open();
+    await menu(main, "Cancel task");
+    await screen.findByRole("alertdialog", { name: /Cancel/ });
+    state.d = blocked();
+    await poll(client);
+    await within(main).findByRole("button", { name: "Resume" });
+    expect(screen.getByRole("alertdialog", { name: /Cancel/ })).toBeInTheDocument();
+  });
+
+  it("shows a refused action under the title, not beside it", async () => {
+    live(running());
+    server.use(http.post("/api/tasks/t1/pause", () => apiError(409, "conflict")));
+    const { main } = await open();
+    await menu(main, "Pause");
+    const alert = await within(main).findByRole("alert");
+    expect(alert.closest(".task-title-row")).toBeNull();
+    expect(alert.closest(".desk-head")).not.toBeNull();
+  });
+
+  it("does not send a second pause while the first is on its way", async () => {
+    live(running());
+    server.use(http.post("/api/tasks/t1/pause", () => new Promise<never>(() => {})));
+    const { main } = await open();
+    await menu(main, "Pause");
+    await userEvent.click(within(main).getByRole("button", { name: "More actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Pause" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not switch the open tab when the task changes under it", async () => {
+    const state = live(task("CREATED", { revision: undefined, execution: undefined, pullRequests: [] } as Partial<TaskDetail>));
+    const { main, client } = await open();
+    state.d = running();
+    await poll(client);
+    expect(within(main).getByRole("tab", { name: "About the task" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("says the refused merge of one repository when the red CI of the other stands above", async () => {
+    const pr = task("BLOCKED").pullRequests![0]!;
+    const d = task("BLOCKED", {
+      task: { ...blocked().task },
+      pullRequests: [{ ...pr, ci: "failed" }, { ...pr, repository: "acme/web", branch: "feature/t1--s2", number: 9, url: "https://github.com/acme/web/pull/9", merge: "failed", mergeCause: "review_required" }],
+    });
+    const blocker = (kind: Blocker["kind"]) => ({ id: kind, taskId: "t1", taskState: "BLOCKED", projectId: "p1", kind, who: { kind: "task_worker" }, actionable: true, since: at, where: { href: "/tasks/t1" } }) as unknown as Blocker;
+    live(d, () => [blocker("ci_failing"), blocker("merge_failed")]);
+    const { main } = await open();
+    const prs = await within(main).findByRole("region", { name: "Pull requests" });
+    expect(within(prs).getByRole("link", { name: /acme\/web/ })).toHaveAttribute("href", "https://github.com/acme/web/pull/9");
+    expect(within(prs).getByText("Merge refused")).toBeInTheDocument();
+  });
+
+  it("keeps each step's verdict when the merge card covers more than one step", async () => {
+    restore = stubViewport(1440);
+    const two = [step, { ...step, id: "s2", key: "web", title: "Billing page" }];
+    const pr = task("VERIFYING").pullRequests![0]!;
+    const d = task("VERIFYING", {
+      execution: { ...task("VERIFYING").execution!, steps: two },
+      pullRequests: [pr, { ...pr, branch: "feature/t1--s2", number: 8, url: "https://github.com/acme/api/pull/8" }],
+    });
+    serve(d, [mergeApproval], { ...card, pulls: [card.pulls[0]!, { ...card.pulls[0]!, number: 8, url: "https://github.com/acme/api/pull/8" }] });
+    const { main } = await open();
+    const feed = await within(main).findByRole("region", { name: "Steps" });
+    expect(within(feed).getAllByText("Approved")).toHaveLength(2);
+  });
+
+  it("says why a step failed once, folded", async () => {
+    const why = "exit status 1: boom";
+    const failed = { ...step, state: "FAILED", reason: why, report: "", review: undefined,
+      attempts: [{ ...step.attempts[0]!, state: "FAILED", error: why }] } as Step;
+    const d = task("FAILED", { execution: { ...task("FAILED").execution!, state: "FAILED", steps: [failed], reason: why } as TaskDetail["execution"] });
+    live(d);
+    const { main } = await open();
+    await within(main).findByRole("region", { name: "Steps" });
+    const said = within(main).getAllByText(why);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.closest("details.technical-details")).not.toBeNull();
+    expect(said[0]!.closest("details.technical-details")).not.toHaveAttribute("open");
+  });
+
+  it("skips no heading level in an opened step", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    const { main, container } = await open();
+    const feed = await within(main).findByRole("region", { name: "Steps" });
+    await userEvent.click(within(feed).getByText("How it was done"));
+    await userEvent.click(await within(feed).findByText("Handoff and remarks"));
+    await within(feed).findByRole("heading", { name: "Implementation and review" });
+    const levels = within(feed).getAllByRole("heading").map((h) => Number(h.tagName.slice(1)));
+    levels.forEach((l, i) => expect(l - (levels[i - 1] ?? 1)).toBeLessThanOrEqual(1));
+    await expectAccessible(container);
   });
 });

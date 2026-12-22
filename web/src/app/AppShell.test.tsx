@@ -204,12 +204,14 @@ describe("business IDE layout", () => {
   ])("on %s keeps a task's files in the page and the runner behind the button", async (_, width, telegram) => {
     restore = stubViewport(width);
     ideServer();
-    server.use(http.get("/api/tasks/t1/artifacts", () => json({ groups: [], canDelete: false })));
+    // KIN-563: without a file there is no section at all.
+    const file = { id: "a1", name: "report.md", kind: "markdown", contentType: "text/markdown", size: 1, createdAt: "2026-12-15T10:00:00Z" };
+    server.use(http.get("/api/tasks/t1/artifacts", () => json({ groups: [{ stepId: "s1", fence: 1, artifacts: [file] }], canDelete: false })));
     await renderApp("/tasks/t1", "en", telegram);
     await screen.findByRole("heading", { level: 1, name: /Add login/ });
     expect(screen.queryByRole("tree")).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Context" })).not.toBeInTheDocument();
-    const files = within(screen.getByRole("main")).getByRole("region", { name: "Files" });
+    const files = await within(screen.getByRole("main")).findByRole("region", { name: "Files" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Side panel" }));
     const panel = screen.getByRole("complementary", { name: "Context" });

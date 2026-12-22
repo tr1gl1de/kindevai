@@ -1,8 +1,9 @@
-import { Suspense, useContext, useId } from "react";
+import { Suspense, useContext, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
+import { failureOf, refusalSaid } from "../tasks/failure";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
 import { taskChatHash } from "../telegram/webapp";
@@ -73,7 +74,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
     );
   }
   if (failed || !q.data) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  return <Desk d={q.data} isOwner={isOwner} talkScreen={talkScreen} />;
+  return <Desk key={q.data.task.id} d={q.data} isOwner={isOwner} talkScreen={talkScreen} />;
 }
 
 /** `talkScreen`: no right panel (a phone, the Mini App), so the talk is a screen of its own, one link away. */
@@ -88,6 +89,9 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const talkHidden = useContext(TalkHiddenContext); // KIN-579: the project's chat stands in the talk's place
   const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && !talkHidden && talkHasDecisions(d);
   const readingDecisions = useFirstDecisionsRead(d);
+  // A task with nothing to show as steps yet opens on what it was asked to do. Chosen once: a poll that brings the plan
+  // does not take the open tab away.
+  const [first] = useState(() => (d.revision || d.execution ? "steps" : "about"));
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
   const requests = useShownData(approvals);
@@ -114,17 +118,16 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
     : decision && (mayMerge && chat.isPending ? <Skeleton variant="card" /> : <Decision a={decision} />);
   // KIN-563: one feed of the steps, what else is known about the task, and the chat: tabs right under the header.
   const asked = params.get("tab");
-  // A task with nothing to show as steps yet opens on what it was asked to do.
-  const first = d.revision || d.execution ? "steps" : "about";
   const tab = asked === "chat" || asked === "steps" || asked === "about" ? asked : first;
   const select = (id: string) => {
     const next = new URLSearchParams(params);
-    if (id === first) next.delete("tab");
-    else next.set("tab", id);
-    const search = next.toString();
-    void navigate({ search: search ? `?${search}` : "" }, { replace: true, preventScrollReset: true });
+    next.set("tab", id);
+    void navigate({ search: `?${next.toString()}` }, { replace: true, preventScrollReset: true });
   };
   const prs = (d.pullRequests ?? []).filter((p) => p.current !== false);
+  // What the header says about a stopped task, unless the decision stands in its place.
+  const failure = decisionBlock ? undefined : failureOf(d, holds ?? []);
+  const refused = refusalSaid(d, failure)?.pr;
   // What the merge card says about a pull request and the steps behind it is not said a second time.
   const carded = new Set(card?.pulls.map((p) => `${p.repository}#${p.number}`));
   const onCard = new Set((d.execution?.steps ?? []).filter((s) => prs.some((p) => carded.has(`${p.repository}#${p.number}`) && p.branch.endsWith(`--${s.id}`))).map((s) => s.id));
@@ -162,7 +165,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
                 <Link to={`/tasks/${encodeURIComponent(task.id)}/chat`} className={buttonClass("secondary")}>{t("workbench.chatOpen")}</Link>
               </p>
             )}
-            <DeskPullRequests d={d} prs={prs} carded={carded} />
+            <DeskPullRequests d={d} prs={prs} carded={carded} refused={refused} />
           </>
         } />
       {/* KIN-428: no right panel (a phone, the Mini App): the chat is a screen of its own, not a tab. */}
@@ -178,7 +181,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <StepFeed d={d} isOwner={isOwner} onCard={onCard} planShown={!!decision && !card} />
+                  <StepFeed d={d} isOwner={isOwner} onCard={onCard} planShown={!!decision && !card} told={failure?.detail} />
                 </Suspense>
               </ChunkErrorBoundary>
             ),
@@ -195,7 +198,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
       {/* The files the agents returned and what they did in the tracker: the right panel on a computer, the page on a
           phone (ContextPanelContent); whichever tab is chosen. */}
       <TaskTrackerActionsPanel taskId={task.id} state={task.state} />
-      <TaskArtifactsPanel taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
+      <TaskArtifactsPanel flat taskId={task.id} stepTitles={Object.fromEntries((d.execution?.steps ?? []).map((s) => [s.id, s.title]))} />
     </div>
   );
 }

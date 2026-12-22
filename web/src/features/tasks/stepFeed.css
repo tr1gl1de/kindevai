@@ -10,10 +10,6 @@
   white-space: pre-line;
   color: var(--muted);
 }
-.step-feed-reason {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .feed-list {
   display: grid;
   margin: 0;

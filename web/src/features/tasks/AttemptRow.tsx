@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { AgentUsage, Attempt, Verdict } from "../../api/types";
@@ -56,8 +57,12 @@ export function AttemptDisclosure({ line, facts, of: { agent, ...of }, id }: {
   );
 }
 
-/** An attempt of a plan step. An error stays in view under the line: nobody should have to open it to learn what failed. */
-export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }: {
+/**
+ * An attempt of a plan step. An error stays in view under the line: nobody should have to open it to learn what failed.
+ * In the desk's feed (`foldError`) it is another program's text on demand only (KIN-393), and not said again when the
+ * header already holds the same words.
+ */
+export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog, foldError }: {
   taskId: string;
   stepId: string;
   a: Attempt;
@@ -68,6 +73,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   isOwner: boolean;
   /** Inside the activity's live region: a running time would be read out on every refresh, so it waits for the end. */
   inLog?: boolean;
+  foldError?: { told?: string };
 }) {
   const { t } = useTranslation();
   const live = a.state === "RUNNING" || a.state === "UNKNOWN";
@@ -125,7 +131,8 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
       />
       {a.interruptPending && <output className="muted attempt-note">{t("tasks.attemptInterruptPending")}</output>}
       {a.interrupted && <p className="muted attempt-note">{t("tasks.attemptInterrupted")}</p>}
-      {a.error && <FieldError className="attempt-error">{a.error}</FieldError>}
+      {a.error && !foldError && <FieldError className="attempt-error">{a.error}</FieldError>}
+      {a.error && foldError && a.error !== foldError.told && <TechnicalDetails>{a.error}</TechnicalDetails>}
     </>
   );
 }

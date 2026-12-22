@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, Blocker, MockScenario, PullRequest, TaskDetail } from "../../api/types";
@@ -23,8 +23,8 @@ import {
 } from "./api";
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { FailureStatus } from "./FailureBlock";
-import { failureOf } from "./failure";
-import { mergeRefusalOf, retryMergeWords } from "./mergeRefusal";
+import { failureOf, refusalSaid } from "./failure";
+import { retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
@@ -69,15 +69,23 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   // KIN-583: a stopped task is explained in three parts instead of the note of what happens now.
   const failure = failureOf(d, blockers ?? []);
   // KIN-528: a refused merge links to its pull request on GitHub, so the header needs no second way to it.
-  const refusedOnGitHub = !!mergeRefusalOf(d)?.pr.url;
+  const refusedOnGitHub = !!refusalSaid(d, failure)?.pr.url;
   const why = !canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot
     && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>;
   // The desk's button stands with the reason it answers; without one the menu stands beside the title.
   const button = !plain || (!decision && (!!actions.primary || taskControls(d).resume));
-  const bar = (canWork(d) || canStop(d)) && (
-    <ActionBar d={d} primary={actions.primary} more={actions.more} approval={decidable(d, approvals)} isOwner={isOwner}
-      variant={!plain ? "classic" : button ? "desk" : "menu"} />
+  // One owner for the whole life of the header: what was typed, asked or refused stays when the button and the menu
+  // change place (KIN-563).
+  const own = useTaskActions({ d, primary: actions.primary, more: actions.more, approval: decidable(d, approvals), isOwner,
+    variant: !plain ? "classic" : button ? "desk" : "menu" });
+  const offered = (canWork(d) || canStop(d)) && own.controls;
+  const bar = offered && (
+    <div className={plain && !button ? "task-actions-bar task-actions-head" : "task-actions-bar"}>
+      {!plain && own.alert}
+      {own.controls}
+    </div>
   );
+  const header = useKeptFocus();
   // Nothing is needed from anybody: the desk says what happens in a line, not in a box.
   const loud = failure ? "card warn task-now failure" : needsPerson ? "card warn task-now" : plain ? "task-now quiet" : "card task-now";
   const facts = (
@@ -122,13 +130,15 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
     </ul>
   );
   return (
-    <header className={plain ? "task-header desk-head" : "task-header"}>
+    <header ref={header.ref} onFocus={header.onFocus} className={plain ? "task-header desk-head" : "task-header"}>
       <div className="row task-title-row">
         <PageHeading>{task.title}</PageHeading>
         {!plain && <TaskStateBadge state={task.state} />}
         {!plain && task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
         {plain && !button && bar}
       </div>
+      {/* Under the title and as wide as the page: beside the menu it would squeeze the title on a phone. */}
+      {plain && own.alert}
       {plain && facts}
       {first}
       {decision ? (
@@ -152,6 +162,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
       )}
       {summary}
       {!plain && facts}
+      {own.dialogs}
     </header>
   );
 }
@@ -249,7 +260,27 @@ function ReviewChip({ d }: { d: TaskDetail }) {
 
 const scenarios: MockScenario[] = ["success", "fail", "flaky", "crash", "hang", "gate", "scope"];
 
-function ActionBar({ d, primary, more, approval, isOwner, variant }: {
+/**
+ * The focus was on one of the header's actions or in its dialog and that element went away (the button and the menu
+ * changed place, a dialog closed over a moved trigger): it goes to the menu button, or to the heading.
+ */
+function useKeptFocus() {
+  const ref = useRef<HTMLElement>(null);
+  const last = useRef<Element | null>(null);
+  const onFocus = (e: FocusEvent) => {
+    last.current = e.target.closest(".task-actions-bar, dialog, [role=menu]") ? e.target : null;
+  };
+  useLayoutEffect(() => {
+    if (!last.current || last.current.isConnected || document.activeElement !== document.body) return;
+    last.current = null;
+    const to = ref.current?.querySelector<HTMLElement>('.task-actions-bar [aria-haspopup="menu"]') ?? ref.current?.querySelector("h1");
+    to?.focus({ preventScroll: true });
+  });
+  return { ref, onFocus };
+}
+
+/** The task's actions: the mutations, what is being confirmed or typed and what was refused; the parts to place. */
+function useTaskActions({ d, primary, more, approval, isOwner, variant }: {
   /**
    * `classic`: the buttons in a row, the rest in the menu. `desk`: the one main button, the rest in the menu.
    * `menu`: the menu alone, the main action first in it (a decision beside it has the page's button).
@@ -346,18 +377,16 @@ function ActionBar({ d, primary, more, approval, isOwner, variant }: {
     setInterrupting(true);
   };
   const items = [
-    ...(variant === "menu" && primary && primary !== "approve" ? [{ id: primary, label: label(primary), onSelect: () => press(primary) }] : []),
-    ...(variant === "menu" && controls.resume ? [{ id: "resume", label: t("tasks.resumeTask"), onSelect: doResume }] : []),
-    ...(folded && controls.pause ? [{ id: "pause", label: t("tasks.pause"), onSelect: doPause }] : []),
+    ...(variant === "menu" && primary && primary !== "approve" ? [{ id: primary, label: label(primary), onSelect: () => press(primary), disabled: run[primary].busy }] : []),
+    ...(variant === "menu" && controls.resume ? [{ id: "resume", label: t("tasks.resumeTask"), onSelect: doResume, disabled: unpause.isPending }] : []),
+    ...(folded && controls.pause ? [{ id: "pause", label: t("tasks.pause"), onSelect: doPause, disabled: pause.isPending }] : []),
     ...(folded && controls.interrupt ? [{ id: "interrupt", label: t("tasks.interrupt"), onSelect: doInterrupt }] : []),
     ...inMenu.map((a) => ({ id: a, label: label(a), danger: a === "mergeWithoutCI" || a === "cancel", onSelect: () => setConfirming(a) })),
     ...(folded && showDemo ? [{ id: "demo", label: t("tasks.demoLabel"), onSelect: () => setConfirming("demo") }] : []),
   ];
-  if (!primary && more.length === 0 && !showDemo && !controls.interrupt && !controls.pause && !controls.resume) return null;
-
-  return (
-    <div className={variant === "menu" ? "task-actions-bar task-actions-head" : "task-actions-bar"}>
-      <FormAlert message={error} />
+  const offered = !!primary || more.length > 0 || showDemo || controls.interrupt || controls.pause || controls.resume;
+  const buttons = offered && (
+    <>
       <div className="row task-actions-row">
         {variant === "menu" ? null : primary === "approve" && approval ? (
           <Link to={`/approvals/${encodeURIComponent(approval.id)}`} className={buttonClass("primary")}>
@@ -403,6 +432,10 @@ function ActionBar({ d, primary, more, approval, isOwner, variant }: {
       ) : (
         variant !== "menu" && primary && hint(primary) && <p className="muted small task-action-hint">{hint(primary)}</p>
       )}
+    </>
+  );
+  const dialogs = (
+    <>
       {interrupting && (
         <Suspense fallback={null}>
           <InterruptDialog taskId={task.id} onClose={() => setInterrupting(false)} />
@@ -447,6 +480,7 @@ function ActionBar({ d, primary, more, approval, isOwner, variant }: {
           }}
         />
       )}
-    </div>
+    </>
   );
+  return { alert: <FormAlert message={error} />, controls: buttons, dialogs };
 }

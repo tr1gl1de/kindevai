@@ -2,3 +2,4 @@
 export { ActivityFeed, AgentHoursChart, TasksByState } from "./Activity";
 export { IntegrationsCard } from "./IntegrationsCard";
 export { MemberStartsNotice } from "./MemberStartsNotice"; // KIN-384
+export { ProjectChatEntry } from "./ProjectChatEntry"; // KIN-575: in the heading, not below it

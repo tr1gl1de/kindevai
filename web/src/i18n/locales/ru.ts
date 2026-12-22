@@ -5065,6 +5065,8 @@ export const ru: Messages = {
       orchestrator_action_confirmed: "Действие оркестратора подтверждено",
       orchestrator_action_dismissed: "Действие оркестратора отклонено владельцем",
       orchestrator_action_expired: "Действие оркестратора истекло без ответа",
+      orchestrator_action_recovered: "Действие оркестратора повторено после прерывания",
+      orchestrator_action_interrupted: "Действие оркестратора прервано, итог неизвестен",
       orchestrator_run_stopped: "Ответ оркестратора остановлен",
       network_profile_created: "Сетевой профиль создан",
       network_profile_updated: "Сетевой профиль изменён",
@@ -5591,6 +5593,7 @@ export const ru: Messages = {
       reason_execute_failed: "выполнить не удалось, попробуйте ещё раз",
       reason_not_interruptible: "задача на паузе или завершена, прерывать нечего",
       reason_rate_limited: "слишком много действий за последний час",
+      reason_interrupted: "выполнение прервалось, поэтому неизвестно, подействовало ли действие. Проверьте результат, прежде чем просить снова",
       reason_unknown: "не указана",
     },
     stream: {

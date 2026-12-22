@@ -8,7 +8,7 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { FormDialog } from "../../ui/FormDialog";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, validationMessage, useLoadFailed } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
@@ -20,6 +20,7 @@ export function Members({ project, canManage }: { project: Project; canManage: b
   const { t } = useTranslation();
   const notify = useNotify();
   const members = useMembers(project.id, true);
+  const failed = useLoadFailed(members);
   const remove = useRemoveMember(project.id);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string>();
@@ -47,6 +48,12 @@ export function Members({ project, canManage }: { project: Project; canManage: b
       // The row (and its button) is gone; keep keyboard focus in the section.
       queueMicrotask(() => heading.current?.focus());
     }
+  }
+
+  // A refusal closes what was open for good: the right given back asks nobody to confirm a removal.
+  if (failed && (form || confirm)) {
+    setForm(undefined);
+    setConfirm(null);
   }
 
   const columns: Column<Member>[] = [
@@ -80,7 +87,7 @@ export function Members({ project, canManage }: { project: Project; canManage: b
         <h2 id="members-title" ref={heading} tabIndex={-1}>
           {t("members.title")}
         </h2>
-        {canManage && (
+        {canManage && !failed && (
           <Button variant="primary" onClick={() => setForm("new")}>
             {t("members.add")}
           </Button>
@@ -90,10 +97,10 @@ export function Members({ project, canManage }: { project: Project; canManage: b
       <DataTable
         caption={t("members.title")}
         columns={columns}
-        rows={members.data}
+        rows={failed ? undefined : members.data}
         rowKey={(m) => m.userId}
         motion={motion}
-        error={members.isError ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
+        error={failed ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
         empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
       />
       {form && (

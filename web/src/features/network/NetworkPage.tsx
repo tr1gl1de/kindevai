@@ -8,7 +8,7 @@ import { Button } from "../../ui/Button";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
@@ -26,6 +26,8 @@ import { Rules } from "./Rules";
 export function NetworkPage() {
   const { t } = useTranslation();
   const profiles = useNetworkProfiles();
+  const list = useShownData(profiles);
+  const failed = profiles.isError && !list;
   const runners = useRunners();
   const loading = useFirstLoad(profiles, runners, useProjects(), useNetworkAssignments(), useNetworkTests());
   const [editing, setEditing] = useState<NetworkProfile | "new" | null>(null);
@@ -34,17 +36,17 @@ export function NetworkPage() {
       {t("network.newProfile")}
     </Button>
   );
-  const none = profiles.data?.length === 0;
+  const none = list?.length === 0;
   return (
     <>
-      <PageHeader title={t("network.title")} action={profiles.isSuccess && !loading && !none && create} />
+      <PageHeader title={t("network.title")} action={list && !loading && !none && create} />
       <p className="muted">
         {t("network.intro")} <Link to="/machines">{t("network.introMachines")}</Link>
       </p>
       {!loading && <EgressCheckNotice runners={runners.data ?? []} />}
-      {profiles.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, profiles.error)} onRetry={() => void profiles.refetch()} />
-      ) : profiles.isPending || loading ? (
+      ) : !list || loading ? (
         <Loading />
       ) : (
         <>
@@ -55,11 +57,11 @@ export function NetworkPage() {
                 <p>{t("network.noProfilesHint")}</p>
               </EmptyState>
             ) : (
-              <ProfileList profiles={profiles.data} onEdit={setEditing} />
+              <ProfileList profiles={list} onEdit={setEditing} />
             )}
           </section>
-          {!none && <Rules profiles={profiles.data} />}
-          <NetworkTests profiles={profiles.data} />
+          {!none && <Rules profiles={list} />}
+          <NetworkTests profiles={list} />
         </>
       )}
       {editing && <ProfileForm key={editing === "new" ? "new" : editing.id} profile={editing === "new" ? null : editing} onDone={() => setEditing(null)} />}

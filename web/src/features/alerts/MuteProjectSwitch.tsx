@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch } from "../../ui/Choice";
 import { ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useMuteProject, useNotificationPreferences } from "./api";
 import "./alerts.css";
@@ -15,6 +15,7 @@ export function MuteProjectSwitch({ projectId, projectName }: { projectId: strin
   const { t } = useTranslation();
   const notify = useNotify();
   const prefs = useNotificationPreferences();
+  const failed = useLoadFailed(prefs);
   const mute = useMuteProject(projectId);
   const [error, setError] = useState<string>();
   const muted = prefs.data?.mutedProjects?.includes(projectId) ?? false;
@@ -33,7 +34,7 @@ export function MuteProjectSwitch({ projectId, projectName }: { projectId: strin
   }
 
   // Without the stored settings the switch would show "off" for a muted project: offer a retry instead.
-  if (prefs.isError) {
+  if (failed) {
     return (
       <div className="mute-project">
         <ErrorState message={errorMessage(t, prefs.error)} onRetry={() => void prefs.refetch()} />

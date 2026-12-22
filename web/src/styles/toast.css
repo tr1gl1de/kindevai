@@ -81,6 +81,11 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
+/* KIN-574: putting a notice away is the quiet one of the two: a mark, not a link, and close to the action. */
+.notice-close {
+  margin-inline: calc(-1 * var(--space-8));
+  text-decoration: none;
+}
 .notice-action:focus-visible {
   outline-color: currentcolor;
 }

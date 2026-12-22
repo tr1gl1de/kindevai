@@ -7,7 +7,7 @@ import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList, type DescriptionItem } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { StatTile, StatTiles } from "../../ui/StatTile";
@@ -31,7 +31,8 @@ const short = (names: string[]) => names.slice(0, 4).join(", ") + (names.length 
 export function Overview({ project, owner, manages }: { project: Project; owner: boolean; manages: boolean }) {
   const { t } = useTranslation();
   const tasks = useTasks({ projectId: project.id, state: "" });
-  const list = tasks.data?.tasks;
+  const read = useShownData(tasks);
+  const list = read?.tasks;
   const n = (pred: (x: TaskListItem) => boolean) => {
     const amount = list?.filter(pred).length;
     return { amount, value: amount ?? "—" };
@@ -47,11 +48,11 @@ export function Overview({ project, owner, manages }: { project: Project; owner:
           <StatTile label={t("tasks.state_AWAITING_APPROVAL")} {...n((x) => x.state === "AWAITING_APPROVAL")} />
           <StatTile label={t("tasks.state_FAILED")} {...n((x) => x.state === "FAILED")} />
           <StatTile label={t("projectPage.doneTasks")} {...n((x) => x.state === "COMPLETED")} />
-          <StatTile label={t("tasks.agentTime")} value={tasks.data ? <AgentTimeValue ms={tasks.data.total.ms} status={tasks.data.total.status} /> : "—"} />
+          <StatTile label={t("tasks.agentTime")} value={read ? <AgentTimeValue ms={read.total.ms} status={read.total.status} /> : "—"} />
         </StatTiles>
       </section>
       <SetUp project={project} owner={owner} manages={manages} />
-      <RecentTasks project={project} tasks={tasks} />
+      <RecentTasks project={project} tasks={tasks} list={list} />
     </div>
   );
 }
@@ -126,9 +127,8 @@ function SetUp({ project, owner, manages }: { project: Project; owner: boolean; 
   );
 }
 
-function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<typeof useTasks> }) {
+function RecentTasks({ project, tasks, list }: { project: Project; tasks: ReturnType<typeof useTasks>; list: TaskListItem[] | undefined }) {
   const { t } = useTranslation();
-  const list = tasks.data?.tasks;
   const recent = list && [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, RECENT);
   const columns: Column<TaskListItem>[] = [
     {
@@ -157,7 +157,7 @@ function RecentTasks({ project, tasks }: { project: Project; tasks: ReturnType<t
         rowKey={(x) => x.id}
         rowHref={(x) => `/tasks/${encodeURIComponent(x.id)}`}
         listBelow={RECENT_LIST_BELOW}
-        error={tasks.isError ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
+        error={tasks.isError && !list ? <ErrorState message={errorMessage(t, tasks.error)} onRetry={() => void tasks.refetch()} /> : undefined}
         empty={<EmptyState title={t("projectPage.noTasks")} mood="none" level={3} />}
       />
     </Card>

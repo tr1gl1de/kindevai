@@ -10,7 +10,7 @@ import { agentIcon, autonomyIcon, boardIcon, chatIcon, overviewIcon, repositorie
 import { Tabs } from "../../ui/Tabs";
 import { Loading, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { UnsavedChangesGuard, useConfirmLeave } from "../../ui/unsaved";
 import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
@@ -56,11 +56,12 @@ export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
   const { id = "", tab } = useParams();
   const project = useProject(id);
+  const failed = useLoadFailed(project);
 
   const back = { to: "/projects", label: t("projects.back"), className: "tap-link" };
   if (project.isPending) return <PageSkeleton back={back} title={t("projects.detailTitle")} />;
   if (isApiError(project.error, "not_found")) return <NotFoundPage />;
-  if (project.isError) {
+  if (failed || !project.data) {
     return <PageError title={t("projects.detailTitle")} back={back} message={errorMessage(t, project.error)} onRetry={() => void project.refetch()} />;
   }
   if (tab === "chat") {

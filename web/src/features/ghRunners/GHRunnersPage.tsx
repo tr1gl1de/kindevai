@@ -257,8 +257,17 @@ function StateCell({ r }: { r: GHRunner }) {
   return (
     <>
       <StateBadge state={r.actual} />
-      {r.registration === "lost" && <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>}
-      {r.installationSuspended && <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>}
+      {/* KIN-619: a second state is marked, so the list's row makes room for it instead of cutting it. */}
+      {r.registration === "lost" && (
+        <span className="gh-second-state">
+          <Badge tone="danger">{t("ghRunners.registration_lost")}</Badge>
+        </span>
+      )}
+      {r.installationSuspended && (
+        <span className="gh-second-state">
+          <Badge tone="warning">{t("ghRunners.appSuspended")}</Badge>
+        </span>
+      )}
       {r.operation && (
         <span className="gh-sub">{t("ghRunners.operationRunning", { op: t(`ghRunners.op_${r.operation.op}`, { defaultValue: r.operation.op }) })}</span>
       )}

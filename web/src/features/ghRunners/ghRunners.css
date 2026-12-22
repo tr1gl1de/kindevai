@@ -101,15 +101,15 @@
   overflow: hidden;
 }
 /* KIN-619: two states take two lines rather than one of them being cut; what follows them is left to the details. */
-.gh-list .data-list-row:has(.data-list-status > .badge ~ .badge) {
+.gh-list .data-list-row:has(.gh-second-state) {
   padding-block: var(--space-8);
 }
-.gh-list .data-list-line:has(.badge ~ .badge) {
+.gh-list .data-list-line:has(.gh-second-state) {
   height: auto;
   max-height: calc(2 * var(--list-line));
   margin-top: 0;
 }
-.gh-list .data-list-status:has(> .badge ~ .badge) {
+.gh-list .data-list-status:has(> .gh-second-state) {
   flex-wrap: wrap;
   row-gap: var(--space-4);
   min-width: 0;

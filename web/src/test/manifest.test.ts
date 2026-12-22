@@ -35,8 +35,8 @@ describe("web app manifest", () => {
     for (const icon of manifest.icons) {
       expect(icon.type).toBe("image/png");
       expect(png(icon.src).size).toBe(icon.sizes);
-      if (icon.purpose === "maskable") expect(png(icon.src).opaque).toBe(true);
     }
+    expect(manifest.icons.filter((i) => i.purpose === "maskable").map((i) => png(i.src).opaque)).toEqual([true]);
   });
 
   it("is linked from the page, with the name iPhone takes instead of the tab's title", () => {

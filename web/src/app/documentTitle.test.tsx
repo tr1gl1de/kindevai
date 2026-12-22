@@ -20,7 +20,6 @@ afterEach(() => {
   localStorage.clear();
 });
 
-const titled = (title: string) => waitFor(() => expect(document.title).toBe(title));
 
 /** The signed-in Owner; every other read answers `status`. */
 function signedIn(status = 500) {
@@ -113,7 +112,7 @@ describe("the tab title of every route", () => {
   ])("%s says what was not found", async (address, title) => {
     signedIn(404);
     await renderApp(address);
-    await titled(title);
+    await waitFor(() => expect(document.title).toBe(title));
   });
 });
 
@@ -122,47 +121,64 @@ describe("the tab title", () => {
     signedIn();
     await renderApp("/tasks");
     const user = userEvent.setup();
-    await titled("Tasks · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Tasks · Kindevai"));
     await user.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Projects" }));
-    await titled("Projects · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Projects · Kindevai"));
     // The page takes the focus to its heading; only then does a menu opened by hand stay open.
     await waitFor(() => expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toHaveFocus());
     await user.click(screen.getByRole("button", { name: "User menu: owner" }));
     await user.selectOptions(await screen.findByRole("combobox", { name: "Language" }), "ru");
-    await titled("Проекты · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Проекты · Kindevai"));
   });
 
   it("tells the pages of one menu item apart", async () => {
     signedIn();
     await renderApp("/approvals", "ru");
-    await titled("Решения · Ждут вас · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Решения · Ждут вас · Kindevai"));
   });
 
   it("names a section of Settings before Settings", async () => {
     signedIn();
     await renderApp("/users");
-    await titled("Users · Settings · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Users · Settings · Kindevai"));
+  });
+
+  it("says whose plan revision it is, once known", async () => {
+    signedIn();
+    server.use(
+      http.get("/api/tasks/t1/revisions/2", () =>
+        json({
+          task: { id: "t1", title: "Add login", state: "READY", planRevision: 2 },
+          revision: { number: 2, hash: "a".repeat(64), risk: "L1", createdBy: "chat", createdAt: "2026-11-24T10:00:00Z",
+            plan: { summary: "Login", risk: "L1", maxParallel: 1, steps: [], tests: [], contracts: [], migrations: [], docs: [] } },
+          previous: null,
+          changes: [],
+        }),
+      ),
+    );
+    await renderApp("/tasks/t1/plan/revisions/2");
+    await waitFor(() => expect(document.title).toBe("Plan revision 2 · Add login · Tasks · Kindevai"));
   });
 
   it("names the task once its data arrives", async () => {
     signedIn();
     server.use(task("Add login"));
     await renderApp("/tasks/t1");
-    await titled("Add login · Tasks · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Add login · Tasks · Kindevai"));
   });
 
   it("names the project", async () => {
     signedIn();
     server.use(http.get("/api/projects/p1", () => json({ id: "p1", name: "Billing", createdAt: "2026-11-24T10:00:00Z", canManage: true, members: [] })));
     await renderApp("/projects/p1");
-    await titled("Billing · Projects · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Billing · Projects · Kindevai"));
   });
 
   it("puts the task's title in as bounded plain text", async () => {
     signedIn();
     server.use(task(`<b>Hi</b>\u202e\n\t${"x".repeat(200)}`));
     await renderApp("/tasks/t1");
-    await titled(`<b>Hi</b> ${"x".repeat(69)}… · Tasks · Kindevai`);
+    await waitFor(() => expect(document.title).toBe(`<b>Hi</b> ${"x".repeat(69)}… · Tasks · Kindevai`));
     expect(document.querySelector("title")!.children).toHaveLength(0);
   });
 
@@ -170,7 +186,7 @@ describe("the tab title", () => {
     signedIn();
     server.use(task("Secret plan"));
     const { client } = await renderApp("/tasks/t1");
-    await titled("Secret plan · Tasks · Kindevai");
+    await waitFor(() => expect(document.title).toBe("Secret plan · Tasks · Kindevai"));
     server.use(http.get("/api/auth/session", () => json({ authenticated: false })));
     await client.invalidateQueries({ queryKey: ["me"] });
     await waitFor(() => expect(document.title).toMatch(/^Sign in.* · Kindevai$/));
@@ -180,7 +196,7 @@ describe("the tab title", () => {
 
   it("is left alone in the Telegram Mini App", async () => {
     signedIn();
-    await renderApp("/tasks", "en", { initData: "x", startParam: null });
+    await renderApp("/tasks", "en", { initData: "x", startParam: "", languageCode: "en" });
     await screen.findByRole("heading", { level: 1, name: "Tasks" });
     expect(document.title).toBe("Kindevai");
   });

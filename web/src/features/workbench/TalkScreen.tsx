@@ -15,7 +15,7 @@ export function TalkScreen({ userId }: { userId: string }) {
   return (
     <>
       <p className="breadcrumbs">
-        <Link to={`/tasks/${encodeURIComponent(id)}`}>{title ?? t("workbench.talkBack")}</Link>
+        <Link to={`/tasks/${encodeURIComponent(id)}`} className={title === undefined ? undefined : "object-name"}>{title ?? t("workbench.talkBack")}</Link>
       </p>
       <PageHeading>{t("workbench.talkTitle")}</PageHeading>
       <TaskTalk taskId={id} userId={userId} heading={false} />

@@ -20,11 +20,13 @@ export function boundTitlePart(text: string): string {
   return chars.length > LIMIT ? `${chars.slice(0, LIMIT - 1).join("")}…` : clean;
 }
 
-/** Filters of one page that share its heading: each names itself first. */
-const FILTERS: Record<string, string> = { "/approvals": "inbox.decisions", "/blockers": "inbox.blockers", "/alerts": "inbox.failures" };
+/** The words of a chosen tab: its own text, without the count beside it. */
+function chosenTab(): string {
+  const words = [...(document.querySelector('main .section-tabs a[aria-current="page"]')?.childNodes ?? [])];
+  return boundTitlePart(words.find((n) => n.nodeType === Node.TEXT_NODE)?.textContent ?? "");
+}
 
-/** Screens whose heading says what kind of screen it is; whose it is stands in the breadcrumb. */
-const OF_AN_OBJECT = /^\/(tasks|projects)\/[^/]+\/(chat|talk|plan\/revisions\/)/;
+const FILTERS = /^\/(approvals|blockers|alerts)$/;
 
 /**
  * KIN-578: names the browser tab "<the thing> · <its section> · Kindevai" after what is on screen, the page's heading. It
@@ -32,7 +34,7 @@ const OF_AN_OBJECT = /^\/(tasks|projects)\/[^/]+\/(chat|talk|plan\/revisions\/)/
  * pages, and the title never says more than the screen does.
  */
 export function DocumentTitle() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { pathname } = useLocation();
   const me = useMe(false).data;
   const inside = !!me && !me.mustChangePassword;
@@ -43,13 +45,10 @@ export function DocumentTitle() {
       const heading = text("h1.page-heading") || text(".error-state-title");
       const parts = [heading];
       if (inside) {
-        const filter = FILTERS[pathname];
-        if (filter && i18n.exists(filter)) parts.unshift(boundTitlePart(t(filter)));
-        if (OF_AN_OBJECT.test(pathname)) {
-          const name = text("main .breadcrumbs a");
-          // Until the object is known the breadcrumb only says "Back to the task".
-          if (name !== t("workbench.talkBack") && name !== t("planRevision.backToTask")) parts.push(name);
-        }
+        // Filters of one page share its heading: the chosen one names itself first. "All" is the page itself.
+        if (FILTERS.test(pathname)) parts.unshift(chosenTab());
+        // A screen headed by its kind ("Chat", "Plan revision 2") says whose it is in the breadcrumb, once known.
+        parts.push(text("main .breadcrumbs a.object-name"));
         const page = navPageOf(pathname);
         if (page) parts.push(t(`nav.${page}`));
       }
@@ -60,6 +59,6 @@ export function DocumentTitle() {
     const observer = new MutationObserver(update);
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
     return () => observer.disconnect();
-  }, [pathname, inside, t, i18n, i18n.language]);
+  }, [pathname, inside, t]);
   return null;
 }

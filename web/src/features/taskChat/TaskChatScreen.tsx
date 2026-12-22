@@ -28,7 +28,7 @@ function TaskChatScreen() {
   const q = useTask(id);
   return (
     <>
-      <PageHeader back={{ to: `/tasks/${encodeURIComponent(id)}`, label: q.data?.task.title ?? t("workbench.talkBack"), className: "tap-link" }} title={t("taskChat.title")} />
+      <PageHeader back={{ to: `/tasks/${encodeURIComponent(id)}`, label: q.data?.task.title ?? t("workbench.talkBack"), className: q.data ? "tap-link object-name" : "tap-link" }} title={t("taskChat.title")} />
       <TaskChat taskId={id} canManage={q.data?.canManage ?? false} screen />
     </>
   );

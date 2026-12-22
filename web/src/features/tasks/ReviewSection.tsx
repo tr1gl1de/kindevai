@@ -10,7 +10,13 @@ import { Disclosure } from "../../ui/Disclosure";
 const shownFiles = 20;
 
 /** A step's implementation and review loop (KIN-35): where it is, the latest handoff and the latest verdict. */
-export function ReviewSection({ review, stepKey, isOwner }: { review: ReviewLoop; stepKey: string; isOwner: boolean }) {
+export function ReviewSection({ review, stepKey, isOwner, brief = false }: {
+  review: ReviewLoop;
+  stepKey: string;
+  isOwner: boolean;
+  /** KIN-563: the step above already says the tests' result, the verdict and the files: they are not said again. */
+  brief?: boolean;
+}) {
   const { t } = useTranslation();
   const phase =
     review.phase === "publish"
@@ -28,8 +34,8 @@ export function ReviewSection({ review, stepKey, isOwner }: { review: ReviewLoop
         <Badge>{phase}</Badge>
         {review.pinnedRunner && <PinnedMachine id={review.pinnedRunner} isOwner={isOwner} />}
       </p>
-      {review.handoff && <HandoffBlock h={review.handoff} />}
-      {review.verdict && <VerdictBlock v={review.verdict} stepKey={stepKey} />}
+      {review.handoff && <HandoffBlock h={review.handoff} brief={brief} />}
+      {review.verdict && <VerdictBlock v={review.verdict} stepKey={stepKey} brief={brief} />}
     </section>
   );
 }
@@ -39,7 +45,7 @@ function PinnedMachine({ id, isOwner }: { id: string; isOwner: boolean }) {
   return <span className="muted"> {t("tasks.reviewPinned", { runner: useMachineName(id, isOwner) })}</span>;
 }
 
-function HandoffBlock({ h }: { h: Handoff }) {
+function HandoffBlock({ h, brief }: { h: Handoff; brief: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="handoff">
@@ -51,8 +57,8 @@ function HandoffBlock({ h }: { h: Handoff }) {
           {t("tasks.handoffCommits", { base: h.baseSha.slice(0, 10), head: h.headSha.slice(0, 10) })}
         </p>
       )}
-      <TestEvidence status={h.testStatus} run={h.tests} />
-      {h.files.length > 0 && (
+      <TestEvidence status={h.testStatus} run={h.tests} brief={brief} />
+      {!brief && h.files.length > 0 && (
         <Disclosure title={t("tasks.handoffFiles", { n: h.filesTotal })}>
           <ul className="file-list">
             {h.files.slice(0, shownFiles).map((f) => (
@@ -84,13 +90,13 @@ function TextList({ title, items }: { title: string; items: string[] }) {
 }
 
 /** The runner's test evidence: the status is text, never colour alone. */
-function TestEvidence({ status, run }: { status: Handoff["testStatus"]; run: TestRun | null }) {
+function TestEvidence({ status, run, brief }: { status: Handoff["testStatus"]; run: TestRun | null; brief: boolean }) {
   const { t, i18n } = useTranslation();
   const seconds = run ? numberFormat(i18n.language, { maximumFractionDigits: 1 }).format(run.durationMs / 1000) : "";
   return (
     <div className="tests">
       <p>
-        {t("tasks.testsTitle")}: <TestsBadge status={status} />
+        {t("tasks.testsTitle")}: {!brief && <TestsBadge status={status} />}
         {run && (
           <span className="muted">
             {" "}
@@ -111,13 +117,13 @@ function TestEvidence({ status, run }: { status: Handoff["testStatus"]; run: Tes
   );
 }
 
-function VerdictBlock({ v, stepKey }: { v: Verdict; stepKey: string }) {
+function VerdictBlock({ v, stepKey, brief }: { v: Verdict; stepKey: string; brief: boolean }) {
   const { t } = useTranslation();
   return (
     <div className="verdict">
       <h6>{t("tasks.verdictTitle")}</h6>
       <p>
-        <VerdictBadge verdict={v.verdict} />
+        {!brief && <VerdictBadge verdict={v.verdict} />}
         {v.agent && <span className="muted"> {t("tasks.verdictBy", { agent: agentLabel(t, v.agent), n: v.attempt })}</span>}
       </p>
       {v.summary && <p className="prewrap">{v.summary}</p>}

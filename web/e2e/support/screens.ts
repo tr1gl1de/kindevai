@@ -858,6 +858,9 @@ export const screens: Screen[] = [
   // KIN-569: the same question while the task stands on it (the decision blocker of KIN-568).
   { name: "task-decision-blocked", path: (ids) => `/tasks/${ids.blockedTask}`, answer: blockedOnQuestion },
   { name: "task-decision-failed", path: (ids) => `/tasks/${ids.chatTask}`, fail: /^\/api\/tasks\/[^/]+\/decisions$/ },
+  // KIN-563: the task page while the agent works, and after it is done.
+  { name: "task-running", path: (ids) => `/tasks/${ids.runningTask}` },
+  { name: "task-done", path: (ids) => `/tasks/${ids.doneTask}` },
   // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
   { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
@@ -869,6 +872,9 @@ export const screens: Screen[] = [
     name: "task-steps",
     path: (ids) => `/tasks/${ids.blockedTask}?tab=steps`,
     open: async (page) => {
+      // KIN-563: a step that is done keeps its attempts folded under "how it was done".
+      const how = page.locator(".feed-how").first();
+      if (!(await how.evaluate((el) => (el as HTMLDetailsElement).open))) await how.locator(":scope > summary").click();
       await page.locator(".attempt-list summary").first().click();
       await page.locator(".attempt-body .attempt-workspace, .attempt-body .attempt-log").first().waitFor();
       await page.evaluate(() => window.scrollTo(0, 0)); // the sticky header and menu stand at the top of the picture

@@ -65,18 +65,17 @@ describe("task desk (KIN-393)", () => {
     localStorage.clear();
   });
 
-  it("puts the decision first, then what was done in plain words, then the folded rest", async () => {
+  it("puts the decision first, then the feed of steps with what was done in plain words", async () => {
     restore = stubViewport(1440);
     serve(task("AWAITING_APPROVAL"), [approval]);
     const { container } = await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     const main = screen.getByRole("main");
     const decision = await within(main).findByRole("region", { name: "Run plan revision 2" });
-    const done = within(main).getByRole("region", { name: "What was done" });
+    const done = await within(main).findByRole("region", { name: "Steps" });
     expect(decision.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(done).getByText("Bills are stored and can be listed.")).toBeInTheDocument();
     expect(container.querySelectorAll("main .button.primary")).toHaveLength(1);
-    for (const name of ["Plan", "Checks", "Details"]) expect(within(main).getByRole("region", { name })).toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -85,7 +84,7 @@ describe("task desk (KIN-393)", () => {
     serve(task("ANALYZING"));
     await renderApp("/tasks/t1", "en", null, { retry: false, staleTime: 30_000 }); // as main.tsx
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
-    await screen.findByRole("region", { name: "What was done" });
+    await screen.findByRole("region", { name: "Steps" });
     expect(screen.queryByRole("region", { name: "Run plan revision 2" })).toBeNull();
     serve(task("AWAITING_APPROVAL"), [approval]);
     expect(await screen.findByRole("region", { name: "Run plan revision 2" }, { timeout: 10_000 })).toBeInTheDocument();
@@ -129,40 +128,19 @@ describe("task desk (KIN-393)", () => {
     await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
     const main = screen.getByRole("main");
-    await within(main).findByRole("region", { name: "What was done" });
+    await within(main).findByRole("region", { name: "Steps" });
     for (const code of ["func Bill()", "if err != nil", "x := 1", "ok  \tbilling", "go test ./..."]) {
       expect(main).not.toHaveTextContent(code);
     }
     expect(main.querySelector("pre")).toBeNull();
-    const checks = within(main).getByRole("region", { name: "Checks" });
-    expect(within(checks).getByText("1 remark")).toBeInTheDocument();
+    expect(within(main).getByRole("region", { name: "Steps" })).toHaveTextContent("1 remark");
     const prs = within(main).getByRole("region", { name: "Pull requests" });
     expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveAttribute("href", "https://github.com/acme/api/pull/7");
     // KIN-558: the desk's own links are 44 px touch targets on a phone (base.css .touch-link).
     expect(within(prs).getByRole("link", { name: /acme\/api #7/ })).toHaveClass("touch-link");
-    expect(main.querySelector("dl.details a")).toHaveClass("touch-link");
-    // One place each (KIN-399): the pull request in its section, the review in "What was done".
+    // One place each (KIN-399): the pull request under the status, the verdict at its step.
     expect(within(main).getAllByRole("link", { name: /#7/ })).toHaveLength(1);
     expect(within(main).getByRole("list", { name: "Task facts" })).not.toHaveTextContent("Review");
-  });
-
-  const review = (testStatus: "passed" | "failed" | "missing", verdict: "approve" | "changes_requested" | null) => ({
-    ...step.review!, handoff: { ...step.review!.handoff!, testStatus }, verdict: verdict && { ...step.review!.verdict!, verdict },
-  });
-  it.each([
-    ["passed", [review("passed", "approve")], "ChecksPassed"],
-    ["one of two failed its tests", [review("passed", null), review("failed", null)], "Checks1 of 2 failed"],
-    ["sent back by the second agent", [review("passed", "changes_requested")], "Checks1 of 1 failed"],
-    ["not known", [review("missing", null)], "Checks"],
-    ["only partly known", [review("passed", null), review("missing", null)], "Checks"],
-  ])("sums the checks up by their result: %s (KIN-585)", async (_name, reviews, text) => {
-    restore = stubViewport(1440);
-    const d = task("VERIFYING");
-    d.execution!.steps = reviews.map((r, i) => ({ ...step, id: `s${i}`, key: `k${i}`, review: r }));
-    serve(d);
-    await renderApp("/tasks/t1");
-    const heading = await screen.findByRole("heading", { level: 2, name: "Checks" }, { timeout: 15_000 });
-    expect(heading.closest("summary")!.textContent).toBe(text);
   });
 
   it("KIN-421: the chat with the agent is a tab of the task in any state, ?tab=chat opens it", async () => {
@@ -173,7 +151,7 @@ describe("task desk (KIN-393)", () => {
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
     expect(await screen.findByRole("tab", { name: "Ask the agent" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("textbox", { name: "Your question to the agent" }, { timeout: 15_000 })).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Plan" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Steps" })).toBeNull();
     await expectAccessible(container);
   });
 
@@ -202,7 +180,7 @@ describe("task desk (KIN-393)", () => {
     server.use(http.get("/api/approvals/a3", () => apiError(404, "not_found")));
     const { container } = await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
-    await screen.findByRole("region", { name: "What was done" });
+    await screen.findByRole("region", { name: "Steps" });
     expect(container.querySelectorAll("main .button.primary").length).toBeLessThanOrEqual(1);
     expect(screen.queryByRole("link", { name: /Approve/ })).toBeNull();
   });
@@ -254,12 +232,11 @@ describe("task desk (KIN-393)", () => {
     expect(screen.getByText(/Interrupted by you/)).toBeInTheDocument();
   });
 
-  it("KIN-564: on a phone the steps are a folded section of the screen, open when linked", async () => {
-    restore = stubViewport(390);
+  it("KIN-564: on a phone the steps are the first tab, with the attempts of a step that works", async () => {
+    restore = stubViewport(375);
     serve(interrupted());
-    await renderApp("/tasks/t1?tab=steps");
-    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
-    expect(screen.queryByRole("tab", { name: "Steps" })).toBeNull();
+    await renderApp("/tasks/t1");
+    expect(await screen.findByRole("tab", { name: "Steps" }, { timeout: 15_000 })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
     expect(screen.getByText(/Stopping at a safe point/)).toBeInTheDocument();
   });
@@ -276,15 +253,6 @@ describe("task desk (KIN-393)", () => {
     expect(screen.getAllByText(/Interrupted by you/)).toHaveLength(2);
   }, 30_000);
 
-  it("KIN-564: on a 375 px phone the folded steps open by a tap, without the link", async () => {
-    restore = stubViewport(375);
-    serve(interrupted());
-    await renderApp("/tasks/t1");
-    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
-    expect(screen.queryByRole("list", { name: /api/ })).toBeNull(); // folded: not in the accessible tree
-    await userEvent.click(await screen.findByText("Steps", { selector: ".disclosure-title" }));
-    expect(await screen.findByRole("list", { name: /api/ })).toBeVisible();
-  });
 
   it("KIN-564: #ci lands on the pull requests with their CI, on a computer and on a phone", async () => {
     for (const width of [1440, 375]) {
@@ -347,7 +315,7 @@ describe("open decisions on the task page (KIN-569)", () => {
     expect(within(c).getByRole("button", { name: "Files" })).toBeInTheDocument();
     const tabs = within(main).getByRole("tablist");
     expect(c.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const done = within(main).queryAllByRole("region", { name: "What was done" });
+    const done = within(main).queryAllByRole("region", { name: "Steps" });
     expect(done.every((x) => (c.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)).toBe(true);
   });
 
@@ -434,7 +402,7 @@ describe("open decisions on the task page (KIN-569)", () => {
     await renderApp("/tasks/t1");
     const main = await opened();
     await screen.findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
-    expect(await within(main).findByRole("region", { name: "What was done" })).toBeInTheDocument();
+    expect(await within(main).findByRole("region", { name: "Steps" })).toBeInTheDocument();
     expect(screen.getAllByText("Could not load the agent’s questions.")).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
     expect(within(main).getByRole("tablist")).toBeInTheDocument();
@@ -556,7 +524,7 @@ describe("decision cards kept and shared (KIN-569)", () => {
     serve(task("COMPLETED"));
     server.use(http.get("/api/tasks/t1/decisions", () => new Promise<never>(() => {})));
     await renderApp("/tasks/t1");
-    expect(await within(await main()).findByRole("region", { name: "What was done" }, { timeout: 1000 })).toBeInTheDocument();
+    expect(await within(await main()).findByRole("region", { name: "Steps" }, { timeout: 1000 })).toBeInTheDocument();
   });
 
   it("a slow read holds a working task's page only shortly, and late cards do not move what is in use", async () => {
@@ -570,7 +538,7 @@ describe("decision cards kept and shared (KIN-569)", () => {
     }));
     await renderApp("/tasks/t1");
     const m = await main();
-    await within(m).findByRole("region", { name: "What was done" }, { timeout: FIRST_READ_WAIT_MS * 3 });
+    await within(m).findByRole("region", { name: "Steps" }, { timeout: FIRST_READ_WAIT_MS * 3 });
     expect(within(m).queryByRole("region", card)).toBeNull();
     // The page's heading takes the focus in an effect, which under load can run after the page is already found
     // (KIN-602): the reader's own focus must come after it, or the heading takes it back before the cards arrive.

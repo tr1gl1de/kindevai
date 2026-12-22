@@ -95,7 +95,7 @@ function DoneStep({ s, pr, several }: { s: Step; pr?: PullRequest; several: bool
 }
 
 /** The count, and the names folded under it (owner, 15.12.2026: file names at most as a folded list with a count). */
-function FileLine({ files, total }: { files: string[]; total: number }) {
+export function FileLine({ files, total }: { files: string[]; total: number }) {
   const { t } = useTranslation();
   const more = total - files.length;
   return (

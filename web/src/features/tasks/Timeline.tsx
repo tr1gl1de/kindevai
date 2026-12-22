@@ -11,7 +11,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useHighlightNew } from "../../ui/useHighlightNew";
 import { StateBadge } from "../approvals/badges";
 import { useDiscussion } from "../planDiscussion/api";
-import { MessageItem, retryableId, ThreadFooter, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
+import { MessageItem, retryableId, ThreadFooter, usePlanDraft, useRefreshOnNews } from "../planDiscussion/DiscussionPanel";
 import { useMe } from "../identity/api";
 import { taskChatHash } from "../telegram/webapp";
 import { revisionPath } from "./api";
@@ -49,6 +49,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
 }) {
   const { t, i18n } = useTranslation();
   const me = useMe(true);
+  const draft = usePlanDraft(d.task.id);
   const events = buildTimeline(d, approvals, th?.messages ?? []);
   const retryable = th ? retryableId(th) : undefined;
   const list = useRef<HTMLOListElement>(null);
@@ -91,7 +92,7 @@ function TimelineView({ d, approvals, isOwner, th, stale, chatState }: {
       {th ? (
         <div className="timeline-composer">
           {th.messages.length === 0 && th.canWrite && <p className="muted">{t("planDiscussion.empty")}</p>}
-          <ThreadFooter taskId={d.task.id} th={th} canManage={canWork(d)} />
+          <ThreadFooter taskId={d.task.id} th={th} canManage={canWork(d)} draft={draft} />
         </div>
       ) : (
         (chatState ?? <p className="muted">{t("taskPage.chatAfterPlan")}</p>)

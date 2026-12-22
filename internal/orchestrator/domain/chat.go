@@ -44,6 +44,8 @@ type Message struct {
 	AuthorID  string // the user for RoleUser
 	Text      string
 	Key       string // idempotency key of a system post; empty for typed messages
+	// RequestKey is the client's key of a typed message (KIN-580, platform/requestkey); "": none. Not read back in lists.
+	RequestKey string
 	// AnswersUpTo (assistant only): the reply answers the user messages up to this Seq.
 	AnswersUpTo int64
 	// Notice (platform messages) is what Text says, as a code with parameters; Text stays for clients that do not know it.

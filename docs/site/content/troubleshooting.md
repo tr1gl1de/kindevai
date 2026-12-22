@@ -151,7 +151,7 @@ Open **Waiting for you → Blockers** and read the bold line. [The most frequent
 
 | What happens | What to do |
 |---|---|
-| Your server is missing in the wizard, or Docker is "not available" | It was added without the option for runners. [Switch it on](upgrading-reference.md#ci-workloads) |
+| Your server is missing in the deploy form, or Docker is "not available" | It was added without the option for runners. [Switch it on](upgrading-reference.md#ci-workloads) |
 | The list of repositories is empty | The App needs **Administration** and must be installed on the repository: [how](github.md#administration) |
 | "Image could not be pulled" | The server cannot reach the registry `ghcr.io`. Check its internet access |
 | "Suspended", "Low memory" | The server protects itself. It continues by itself; give the runners less memory if this repeats |

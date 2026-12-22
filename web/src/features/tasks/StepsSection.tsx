@@ -25,19 +25,23 @@ export function stages(steps: Step[]): Step[][] {
   return out.filter(Boolean);
 }
 
-/** The steps with their attempts, logs and thinking: the classic page's tab and the workbench desk's (KIN-564). */
-export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
-  const { t } = useTranslation();
-  const e = d.execution;
-  // KIN-583: a link to one attempt (#attempt-…) opens it and brings it into view.
+/** KIN-583: a link to one attempt (#attempt-…) opens it, and what it is folded in, and brings it into view. */
+export function useAttemptLink() {
   const { hash } = useLocation();
   useEffect(() => {
     const el = hash.startsWith("#attempt-") ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
     if (!(el instanceof HTMLDetailsElement)) return;
-    el.open = true;
+    for (let x: Element | null = el; x; x = x.parentElement) if (x instanceof HTMLDetailsElement) x.open = true;
     el.scrollIntoView?.({ block: "start" });
     el.querySelector("summary")?.focus({ preventScroll: true });
   }, [hash]);
+}
+
+/** The steps with their attempts, logs and thinking: the classic page's tab and the workbench desk's (KIN-564). */
+export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
+  const { t } = useTranslation();
+  const e = d.execution;
+  useAttemptLink();
   return (
     <section aria-labelledby="task-steps" className="section">
       <h2 id="task-steps">{t("tasks.stepsTitle")}</h2>

@@ -14,7 +14,7 @@ import "./tasks.css"; // KIN-393: it stands outside the task page too (the workb
  * No code: the change itself is on GitHub. A composition without page or width assumptions, for the task page and
  * the shell's centre (KIN-393). The reports are untrusted model output: React renders them as text, never markup.
  */
-export function WhatWasDone({ d, pullRequests = true }: { d: TaskDetail; pullRequests?: boolean }) {
+export function WhatWasDone({ d }: { d: TaskDetail }) {
   const { t } = useTranslation();
   const id = useId();
   const steps = d.execution?.steps ?? [];
@@ -24,7 +24,7 @@ export function WhatWasDone({ d, pullRequests = true }: { d: TaskDetail; pullReq
       <h2 id={id}>{t("tasks.doneTitle")}</h2>
       <ol className="plain-list done-steps">
         {steps.map((s) => (
-          <DoneStep key={s.id} s={s} pr={pullRequests ? pullRequestOf(d.pullRequests ?? [], s) : undefined} several={steps.length > 1} />
+          <DoneStep key={s.id} s={s} pr={pullRequestOf(d.pullRequests ?? [], s)} several={steps.length > 1} />
         ))}
       </ol>
     </section>
@@ -95,7 +95,7 @@ function DoneStep({ s, pr, several }: { s: Step; pr?: PullRequest; several: bool
 }
 
 /** The count, and the names folded under it (owner, 15.12.2026: file names at most as a folded list with a count). */
-function FileLine({ files, total }: { files: string[]; total: number }) {
+export function FileLine({ files, total }: { files: string[]; total: number }) {
   const { t } = useTranslation();
   const more = total - files.length;
   return (

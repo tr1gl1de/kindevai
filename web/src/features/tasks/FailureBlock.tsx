@@ -3,8 +3,8 @@ import { Link } from "react-router";
 import type { Blocker, TaskDetail } from "../../api/types";
 import { blockerTodo } from "../blockers/BlockerItem";
 import { whoIs } from "../blockers/who";
-import type { Failure } from "./failure";
-import { mergeRefusalOf, mergeRefusalWords } from "./mergeRefusal";
+import { refusalSaid, type Failure } from "./failure";
+import { mergeRefusalWords } from "./mergeRefusal";
 import { ConflictFiles, PullRequestLink } from "./MergeRefusalParts";
 
 /**
@@ -24,7 +24,7 @@ export function FailureStatus({ d, failure, known, work }: {
   const { cause, others, attempts, ciRounds, ciMax, where } = failure;
   const { state, blockReason } = d.task;
   // KIN-528: a refused merge is told by its typed cause: the sentence, and the step that fits it.
-  const refusal = !cause || cause.kind === "merge_failed" ? mergeRefusalOf(d) : undefined;
+  const refusal = refusalSaid(d, failure);
   const words = refusal && mergeRefusalWords(t, refusal);
   // "The agent's work failed" says nothing: the step and how it failed does, or that no reason is known.
   const vague = !cause || cause.kind === "failed";

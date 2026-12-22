@@ -183,7 +183,7 @@ export function useRunnerAction(id: string) {
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
 export const useStorageMachine = (id: string, days: 7 | 30) =>
-  useLastShown(useQuery({ ...storageMachine(id, days), meta: { scope: `storage machine ${id}` } }), id, String(days));
+  useLastShown(useQuery({ ...storageMachine(id, days), meta: { scope: `storage machine ${id}` } }), id, String(days), true);
 
 const storageMachine = (id: string, days: 7 | 30) => ({
   queryKey: ["storage-machine", id, days] as const,

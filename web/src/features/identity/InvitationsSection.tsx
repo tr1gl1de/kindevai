@@ -41,6 +41,7 @@ export function InvitationsSection({ inviting, onInvited }: { inviting: boolean;
   const data = useShownData(invitations);
   const failed = !data && invitations.isError;
   closeWhenRefused(invitations, confirm !== null, () => setConfirm(null));
+  closeWhenRefused(invitations, link !== null, () => setLink(null));
   const gone = isRefused(invitations);
   useEffect(() => {
     if (gone && inviting) onInvited(); // the parent's state: not to be set during render

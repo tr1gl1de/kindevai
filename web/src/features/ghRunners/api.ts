@@ -116,7 +116,7 @@ export function useRepositories(query: string) {
       (await api<{ repositories: GHRepository[] }>("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal))
         .repositories,
   });
-  return useLastShown(q, "", query);
+  return useLastShown(q, "", query, true);
 }
 
 /** Asks the Control Plane to sync the App's repositories with GitHub now (an outbox job). */

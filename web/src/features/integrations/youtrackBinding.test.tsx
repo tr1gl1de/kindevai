@@ -236,4 +236,17 @@ describe("the offer after creating a project (KIN-322)", () => {
     await client.invalidateQueries();
     await waitFor(() => expect(within(dialog).queryByRole("radio", { name: /Project 7/ })).not.toBeInTheDocument());
   });
+
+  it("does not say nothing matches a search that failed (KIN-600)", async () => {
+    const many = Array.from({ length: 30 }, (_, i): YouTrackProject => ({ shortName: `P${i}`, name: `Project ${i}`, archived: false, linkedTo: null }));
+    panel(many);
+    const { user, dialog } = await openForm();
+    const search = await within(dialog).findByRole("searchbox");
+    await user.type(search, "zz");
+    await within(dialog).findByText(/Nothing found for/);
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(500, "internal")));
+    await user.type(search, "q");
+    await within(dialog).findByText(/could not be applied/);
+    expect(within(dialog).queryByText(/Nothing found for/)).not.toBeInTheDocument();
+  });
 });

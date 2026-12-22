@@ -65,6 +65,13 @@ const nodePaths = {
   } },
   "/api/provisioning/jobs": { jobs: [] },
   "/api/runners/r1/metrics": metrics,
+  "/api/storage/machines/r1": {
+    id: "r1", kind: "runner", name: "build-01", status: "approved", availability: "online", lastHeartbeatAt: at, diskHeavyAllowed: true, days: 7, history: {}, consumers: null,
+    volumes: [{ role: "workspaces", mountOrVolumeId: "/", path: "/var/lib/kept-volume", totalBytes: 100, availableBytes: 50, freeBytes: 50, usedPercent: 50, level: "ok",
+      diskHeavyAllowed: true, stale: false, lastReportedAt: at,
+      forecast7d: { state: "not_needed", windowDays: 7, growthBytesPerDay: 0, daysTo85: null, daysTo90: null },
+      forecast30d: { state: "not_needed", windowDays: 30, growthBytesPerDay: 0, daysTo85: null, daysTo90: null } }],
+  },
   "/api/runners/r1/budget": { source: "budget", capacity: { cpuMillis: 8000, memoryBytes: 2 ** 35 }, allocated: { cpuMillis: 4000, memoryBytes: 2 ** 34 }, available: { cpuMillis: 4000, memoryBytes: 2 ** 34 }, runners: 2 },
   "/api/runners/r1/governor-decisions": { decisions: [{ id: "d1", at, action: "suspend", reason: "memory_pressure", detail: "swap storm", receivedAt: at }] },
   "/api/runners/r1/mirrors": { measuredAt: at, mirrors: [{ repository: "acme/mirrored", bytes: 1000, partial: false }], prune: null },
@@ -81,6 +88,21 @@ const volume = {
 };
 const storageMachine = { id: "r1", kind: "runner", name: "storage-box", status: "approved", availability: "online", lastHeartbeatAt: at, diskHeavyAllowed: true, volumes: [volume] };
 const invitation = { id: "i1", projectId: "p1", projectName: "Invited project", role: "member", state: "pending", createdAt: at, expiresAt: at };
+const profile = {
+  id: "p-office", name: "office-proxy", proxy: null, passwordSet: false, enforcement: "best_effort", dns: "system", failClosed: false,
+  expectedIpv4: "", expectedIpv6: "", allow: [], diagnosticUrl: "", assigned: [], createdAt: at, updatedAt: at,
+};
+const planTask = {
+  task: { id: "t1", projectId: "p1", title: "Add login", state: "READY", planRevision: 2, createdAt: at, updatedAt: at },
+  revision: null, planning: null, execution: null, canManage: false,
+  time: { agentMs: 0, agentStatus: "none", calendarMs: 0, running: false, started: false },
+};
+const revisionDiff = {
+  task: { id: "t1", title: "Add login", state: "READY", planRevision: 2 },
+  revision: { number: 2, hash: "2".repeat(64), risk: "L1", createdBy: "chat", createdAt: at,
+    plan: { summary: "Kept revision summary", risk: "L1", maxParallel: 1, steps: [], tests: [], contracts: [], migrations: [], docs: [] } },
+  previous: null, changes: [],
+};
 const account = { id: "u2", login: "carol", role: "user", disabled: false, mustChangePassword: false, createdAt: at };
 const reviewItem = { type: "runner", id: "x1", label: "reviewed-box", createdAt: at, creator: { kind: "user", id: "u1", login: "owner" }, state: "active" };
 
@@ -94,6 +116,8 @@ interface Case {
   shown: string;
   /** Opens a dialog over what is shown. */
   open?: () => Promise<unknown>;
+  /** The actions still offered after a refusal that should not be: none. */
+  gone?: () => unknown[];
 }
 
 const press = (name: string | RegExp) => async () => userEvent.click((await screen.findAllByRole("button", { name }))[0]!);
@@ -113,12 +137,15 @@ const cases: Case[] = [
   },
   {
     name: "AlertsPage", route: "/alerts", failing: "/api/alerts", shown: "Web project",
-    paths: { "/api/alerts": [{ id: "A1", projectId: "p1", projectName: "Web project", kind: "runner_offline", severity: "warning", subject: "r1", details: {}, state: "open", occurrences: 1, firstSeenAt: at, lastSeenAt: at, ackedAt: null, closedAt: null, canManage: true }] },
+    paths: { "/api/alerts": [{ id: "A1", projectId: "p1", projectName: "Web project", kind: "runner_offline", severity: "warning", subject: "r1", details: {}, state: "OPEN", occurrences: 1, firstSeenAt: at, lastSeenAt: at, ackedAt: null, closedAt: null, canManage: true }] },
   },
   node("nodeCards: metrics", "?tab=access", "/metrics", "EPYC 7543P"),
   node("nodeCards: allocation", "?tab=github", "/budget", "CPU allocated"),
   node("nodeCards: decisions", "?tab=limits", "/governor-decisions", "swap storm"),
-  node("MirrorsSection", "?tab=storage", "/mirrors", "acme/mirrored", press("Prune unused mirrors")),
+  {
+    ...node("MirrorsSection", "?tab=storage", "/mirrors", "acme/mirrored", press("Prune unused mirrors")),
+    gone: () => screen.queryAllByRole("button", { name: "Prune unused mirrors" }).filter((b) => !(b as HTMLButtonElement).disabled),
+  },
   node("TerminalSessionsSection", "?tab=access", "/terminal/sessions", "terminal-user", press("End session")),
   node("CliUsageSection", "?tab=limits", "/usage", "cli-account"),
   {
@@ -161,6 +188,7 @@ const cases: Case[] = [
   },
   {
     name: "UsersPage", route: "/users", failing: "/api/users", shown: "carol",
+    gone: () => ["New account", "Invite a person"].flatMap((name) => screen.queryAllByRole("button", { name })),
     paths: { "/api/users": [account, { ...account, id: "u3", login: "dave" }], "/api/invitations": [] },
     open: async () => {
       await userEvent.click(await screen.findByRole("button", { name: /Actions for carol/ }));
@@ -178,6 +206,26 @@ const cases: Case[] = [
       "/api/network/profiles": [], "/api/network/assignments": [], "/api/runners": [machine],
       "/api/network/tests": [{ id: "n1", runnerId: "r1", profileId: "", status: "ok", code: "", detail: "", expectedIpv4: "", expectedIpv6: "", observedIpv4: "203.0.113.7", observedIpv6: "", checks: [], durationMs: 1, requestedAt: at, completedAt: at }],
     },
+  },
+  node("PolicyCard", "?tab=limits", "/resource-policy", "Keeps free on disk"),
+  { name: "MachineVolumes", route: "/machines/r1?tab=storage", paths: nodePaths, failing: "/api/storage/machines/r1", shown: "/var/lib/kept-volume" },
+  {
+    name: "WorkloadsCard", route: "/machines/r1?tab=github", failing: "/api/ghrunners", shown: "acme/payments",
+    paths: { ...nodePaths, "/api/ghrunners": { runners: [ghRunner({ nodeId: "r1", name: "kdv-workload" })] } },
+  },
+  {
+    name: "Rules", route: "/network", failing: "/api/network/assignments", shown: "gone-box",
+    paths: { "/api/network/profiles": [profile], "/api/network/assignments": [{ level: "runner", target: "gone-box", profileId: "p-office" }], "/api/network/tests": [], "/api/runners": [machine] },
+    open: press(/^Edit the profile: /),
+  },
+  {
+    name: "NetworkPage: profiles", route: "/network", failing: "/api/network/profiles", shown: "office-proxy",
+    paths: { "/api/network/profiles": [profile], "/api/network/assignments": [], "/api/network/tests": [], "/api/runners": [machine] },
+    open: press("Edit profile office-proxy"),
+  },
+  {
+    name: "RevisionPage", route: "/tasks/t1/plan/revisions/2", failing: "/api/tasks/t1/revisions/2", shown: "Kept revision summary",
+    paths: { "/api/tasks/t1": planTask, "/api/tasks/t1/revisions/2": revisionDiff },
   },
   {
     name: "ReviewPage", route: "/audit/review", failing: "/api/audit/review", shown: "reviewed-box",
@@ -206,7 +254,7 @@ async function settled(client: ReturnType<typeof createQueryClient>) {
   await vi.dynamicImportSettled();
 }
 
-async function lifecycle(c: Pick<Case, "failing" | "shown" | "open">, api: ReturnType<typeof serve>, client: ReturnType<typeof createQueryClient>) {
+async function lifecycle(c: Pick<Case, "failing" | "shown" | "open" | "gone">, api: ReturnType<typeof serve>, client: ReturnType<typeof createQueryClient>) {
   const refetch = async () => {
     await act(() => client.invalidateQueries());
     await settled(client);
@@ -227,6 +275,13 @@ async function lifecycle(c: Pick<Case, "failing" | "shown" | "open">, api: Retur
   await waitFor(() => expect(seen(c.shown)).toBe(false));
   expect(dialog()).not.toBeInTheDocument();
   expect(notice()).not.toBeInTheDocument();
+
+  // A refusal holds until a success: a server that then does not answer brings nothing back.
+  api.fail(c.failing, 500);
+  await refetch();
+  expect(seen(c.shown)).toBe(false);
+  expect(dialog()).not.toBeInTheDocument();
+  expect(c.gone?.() ?? []).toEqual([]);
 
   // The right given back does not bring the dialog back by itself.
   api.heal();
@@ -320,9 +375,50 @@ describe("a new filter or search that fails (KIN-600)", () => {
     await f.change();
     expect(await screen.findByText(/could not be applied/)).toBeInTheDocument();
     expect(seen(f.shown)).toBe(true);
+    await settled(client);
+    expect(notice()).not.toBeInTheDocument(); // announced once, by the sign
     api.heal();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByText(/could not be applied/)).not.toBeInTheDocument());
   });
-});
 
+  const empties = [
+    { name: "ApprovalsPage", route: "/approvals?state=decided", path: "/api/approvals", body: [], empty: "No approvals yet.",
+      change: async () => userEvent.click(await screen.findByRole("radio", { name: "All" })) },
+    { name: "AlertsPage", route: "/alerts", path: "/api/alerts", body: [], empty: "No active alerts.",
+      change: async () => userEvent.click(await screen.findByRole("radio", { name: "All" })) },
+    { name: "ReviewPage", route: "/audit/review", path: "/api/audit/review", body: { since: at, items: [], changes: [], truncated: false }, empty: "Nothing was created",
+      change: async () => userEvent.click(await screen.findByRole("button", { name: "Show changes" })) },
+  ];
+
+  it.each(empties)("$name: an empty old result says nothing about the new filter", async (e) => {
+    const api = serve({ [e.path]: e.body });
+    const { client } = await renderApp(e.route, "en", null, QUERIES);
+    await screen.findByText(e.empty, {}, { timeout: 15_000 });
+    await settled(client);
+    api.fail(e.path);
+    await e.change();
+    await screen.findByText(/could not be applied/);
+    expect(screen.queryByText(e.empty)).not.toBeInTheDocument();
+  });
+
+  const actions = [
+    { name: "AlertsPage", route: "/alerts", path: "/api/alerts", paths: cases[2]!.paths, button: /^Acknowledge/,
+      change: async () => userEvent.click(await screen.findByRole("radio", { name: "All" })) },
+    { name: "ReviewPage", route: "/audit/review", path: "/api/audit/review", paths: { "/api/audit/review": { since: at, items: [reviewItem], changes: [], truncated: false } }, button: /^Revoke/,
+      change: async () => userEvent.click(await screen.findByRole("button", { name: "Show changes" })) },
+  ];
+
+  it.each(actions)("$name: no row is acted on while the filter is not applied, and the sign says why", async (a) => {
+    const api = serve(a.paths);
+    const { client } = await renderApp(a.route, "en", null, QUERIES);
+    const button = await screen.findByRole("button", { name: a.button }, { timeout: 15_000 });
+    expect(button).toBeEnabled();
+    await settled(client);
+    api.fail(a.path);
+    await a.change();
+    await screen.findByText(/could not be applied/);
+    expect(screen.getByRole("button", { name: a.button })).toBeDisabled();
+    expect(screen.getByRole("button", { name: a.button })).toHaveAccessibleDescription(/could not be applied/);
+  });
+});

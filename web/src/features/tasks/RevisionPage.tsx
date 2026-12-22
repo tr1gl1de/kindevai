@@ -33,7 +33,7 @@ export function RevisionPage() {
   const n = Number.parseInt(nParam, 10);
   const base = Number.parseInt(params.get("base") ?? "", 10) || 0;
   const valid = Number.isInteger(n) && n > 0 && String(n) === nParam;
-  const q = useLastShown(useRevisionDiff(id, valid ? n : 0, base), `${id}/${n}`, String(base));
+  const q = useLastShown(useRevisionDiff(id, valid ? n : 0, base), `${id}/${n}`, String(base), true);
   const data = useShownData(q);
 
   if (!valid || isApiError(q.error, "not_found")) {

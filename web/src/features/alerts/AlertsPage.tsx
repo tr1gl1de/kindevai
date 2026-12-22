@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import type { Alert, AlertSeverity } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
@@ -28,8 +29,9 @@ export function AlertsPage() {
   const { t } = useTranslation();
   const [params, change] = useUrlParams();
   const filter: AlertFilter = params.get("state") === "all" ? "all" : "active";
-  const list = useLastShown(useAlerts(filter), "", filter);
+  const list = useLastShown(useAlerts(filter), "", filter, true);
   const failed = useLoadFailed(list);
+  const sign = useId();
   return (
     <>
       <Intro text={t("alerts.intro")} more={t("alerts.introMore")} />
@@ -44,20 +46,20 @@ export function AlertsPage() {
           />
         }
       />
-      <NotApplied q={list} />
+      <NotApplied q={list} id={sign} />
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
       ) : failed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
-        <EmptyState
+        !list.notApplied && <EmptyState
           title={t(filter === "active" ? "alerts.emptyActive" : "alerts.emptyAll")}
           mood={filter === "active" ? "success" : "idle"}
         >
           {filter === "active" && <p>{t("alerts.emptyActiveText")}</p>}
         </EmptyState>
       ) : (
-        <AlertTable items={list.data} />
+        <AlertTable items={list.data} off={list.notApplied ? sign : undefined} />
       )}
     </>
   );
@@ -65,7 +67,8 @@ export function AlertsPage() {
 
 const severityRank: Record<AlertSeverity, number> = { info: 0, warning: 1, critical: 2 };
 
-function AlertTable({ items }: { items: Alert[] }) {
+/** `off`: the rows are kept under a failed filter and may be out of date: the id of what says so. */
+function AlertTable({ items, off }: { items: Alert[]; off?: string }) {
   const { t } = useTranslation();
   const text = useAlertText();
   const actions = useAlertActions();
@@ -111,7 +114,7 @@ function AlertTable({ items }: { items: Alert[] }) {
       key: "actions",
       inList: "actions",
       header: t("alerts.colActions"),
-      render: (a) => <AlertActions alert={a} text={text(a)} {...actions} none={<span className="muted">—</span>} />,
+      render: (a) => <AlertActions alert={a} text={text(a)} {...actions} off={off} none={<span className="muted">—</span>} />,
     },
   ];
 

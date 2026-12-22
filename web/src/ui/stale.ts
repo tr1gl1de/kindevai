@@ -38,6 +38,8 @@ interface Read<T> {
   isError: boolean;
   data: T | undefined;
   dataUpdatedAt: number;
+  /** A screen that says itself that its new filter failed (ui/NotApplied): one failure is announced once. */
+  notApplied?: boolean;
   refetch: (options?: { cancelRefetch?: boolean }) => unknown;
 }
 
@@ -50,7 +52,7 @@ export const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 
  */
 export function useShownData<T>(q: Read<T>): T | undefined {
   const data = q.data;
-  const stale = q.isError && data !== undefined;
+  const stale = q.isError && data !== undefined && !q.notApplied;
   const { refetch, dataUpdatedAt: okAt } = q;
   useEffect(() => {
     if (!stale) return;

@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { useMemo, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import type { AuditEvent, Project, ReviewItem, ReviewRef, ReviewRevokeResult } from "../../api/types";
@@ -47,7 +47,7 @@ export function ReviewPage() {
   const [params, setParams] = useSearchParams();
   const since = params.get("since") ?? undefined;
   const range: Window = params.get("window") === "custom" ? "custom" : isPreset(params.get("window")) ? (params.get("window") as Preset) : "7d";
-  const review = useLastShown(useSecurityReview(since), "", since ?? "");
+  const review = useLastShown(useSecurityReview(since), "", since ?? "", true);
   const data = useShownData(review);
   const projects = useProjects();
   const revoke = useReviewRevoke();
@@ -80,9 +80,12 @@ export function ReviewPage() {
     notify(t("review.revokedCount", { count: done }));
   }
 
+  const sign = useId();
+  // Rows kept under a failed window may be out of date: nothing is revoked from them.
+  const off = review.notApplied ? sign : undefined;
   const columns = useMemo(
-    () => itemColumns(t, lang, projectNames, revoke.isPending, (it) => setConfirm([{ type: it.type, id: it.id }])),
-    [t, lang, projectNames, revoke.isPending],
+    () => itemColumns(t, lang, projectNames, revoke.isPending, (it) => setConfirm([{ type: it.type, id: it.id }]), off),
+    [t, lang, projectNames, revoke.isPending, off],
   );
   const changeColumns = useMemo(() => changeCols(t, lang), [t, lang]);
   const one = confirm?.length === 1 ? items.find((i) => i.type === confirm[0]!.type && i.id === confirm[0]!.id) : undefined;
@@ -105,7 +108,7 @@ export function ReviewPage() {
       <FormAlert message={error} />
       {review.isPending && <Skeleton variant="table" columns={5} rows={5} />}
       {review.isError && !data && <ErrorState message={errorMessage(t, review.error)} onRetry={() => void review.refetch()} />}
-      <NotApplied q={review} />
+      <NotApplied q={review} id={sign} />
       {data && (
         <>
           <Card
@@ -113,14 +116,14 @@ export function ReviewPage() {
             className="page-section"
             actions={
               active.length > 1 && (
-                <Button variant="danger" loading={revoke.isPending} loadingText={t("form.submitting")} onClick={() => setConfirm(active.map(({ type, id }) => ({ type, id })))}>
+                <Button variant="danger" disabled={!!off} aria-describedby={off} loading={revoke.isPending} loadingText={t("form.submitting")} onClick={() => setConfirm(active.map(({ type, id }) => ({ type, id })))}>
                   {t("review.revokeAll", { count: active.length })}
                 </Button>
               )
             }
           >
             {items.length === 0 ? (
-              <EmptyState title={t("review.emptyTitle")} mood="success" level={3}>
+              !off && <EmptyState title={t("review.emptyTitle")} mood="success" level={3}>
                 <p>{t("review.empty")}</p>
               </EmptyState>
             ) : (
@@ -137,7 +140,7 @@ export function ReviewPage() {
               {t("review.changesIntro")} <Link to="/audit">{t("review.openAudit")}</Link>
             </p>
             {data.changes.length === 0 ? (
-              <p>{t("review.noChanges")}</p>
+              !off && <p>{t("review.noChanges")}</p>
             ) : (
               <DataTable caption={t("review.changesTitle")} columns={changeColumns} rows={data.changes} rowKey={(e) => String(e.id)} />
             )}
@@ -227,7 +230,7 @@ function actionLabel(t: T, it: ReviewItem): string {
 
 const STATE_TONE = { active: "warning", inactive: "success", protected: "neutral" } as const;
 
-function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: boolean, onRevoke: (it: ReviewItem) => void): Column<ReviewItem>[] {
+function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: boolean, onRevoke: (it: ReviewItem) => void, off?: string): Column<ReviewItem>[] {
   return [
     {
       key: "what",
@@ -262,7 +265,7 @@ function itemColumns(t: T, lang: string, projects: Map<string, string>, busy: bo
       hideHeader: true,
       render: (it) =>
         it.state === "active" ? (
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => onRevoke(it)} aria-label={`${actionLabel(t, it)}: ${itemName(t, it)}`}>
+          <Button size="sm" variant="danger" disabled={busy || !!off} aria-describedby={off} onClick={() => onRevoke(it)} aria-label={`${actionLabel(t, it)}: ${itemName(t, it)}`}>
             {actionLabel(t, it)}
           </Button>
         ) : null,

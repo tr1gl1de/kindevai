@@ -127,10 +127,10 @@ export function OverviewPage() {
               {q.data && <KpiRow o={q.data} />}
             </KpiCard>
             <div className="overview-grid">
-              {q.data && details.got && <details.got.AgentHoursChart o={q.data} />}
-              {q.data && details.got && <details.got.TasksByState o={q.data} />}
+              {q.data && details.got && <details.got.AgentHoursChart o={q.data} quiet={q.notApplied} />}
+              {q.data && details.got && <details.got.TasksByState o={q.data} quiet={q.notApplied} />}
               {owner && details.got && <details.got.IntegrationsCard onSettled={onIntegrations} />}
-              {q.data && details.got && <details.got.ActivityFeed o={q.data} />}
+              {q.data && details.got && <details.got.ActivityFeed o={q.data} quiet={q.notApplied} />}
               {missing}
             </div>
           </>

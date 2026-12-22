@@ -29,14 +29,14 @@ export function MachineVolumes({ id, days, consumers }: { id: string; days: 7 | 
       {data.volumes.length === 0 ? (
         <p className="muted">{t("storage.noReport")}</p>
       ) : (
-        data.volumes.map((v) => <VolumeDetail key={v.role} v={v} d={data} />)
+        data.volumes.map((v) => <VolumeDetail key={v.role} v={v} d={data} notApplied={q.notApplied} />)
       )}
       {consumers && <Consumers c={c && consumers === "withoutMirrors" ? { ...c, mirrors: undefined } : c} />}
     </div>
   );
 }
 
-function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
+function VolumeDetail({ v, d, notApplied }: { v: StorageVolume; d: StorageMachineDetail; notApplied?: boolean }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const role = t(`storage.role_${v.role}`);
@@ -61,7 +61,7 @@ function VolumeDetail({ v, d }: { v: StorageVolume; d: StorageMachineDetail }) {
       </p>
       <ForecastTable v={v} />
       {samples.length < 2 ? ( // one measurement is a dot, not a history
-        <p className="muted">{t("storagePage.noHistory")}</p>
+        !notApplied && <p className="muted">{t("storagePage.noHistory")}</p>
       ) : (
         <HistoryChart samples={samples} days={d.days} role={role} />
       )}

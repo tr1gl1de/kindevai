@@ -159,7 +159,7 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
               error={errors.shortName}
               onChange={choose}
             />
-            {data.total === 0 && <p className="muted">{query ? t("integrations.youtrackNoMatch", { query }) : t("integrations.youtrackNone")}</p>}
+            {data.total === 0 && !list.notApplied && <p className="muted">{query ? t("integrations.youtrackNoMatch", { query }) : t("integrations.youtrackNone")}</p>}
             {data.total > data.projects.length && <p className="muted">{t("integrations.youtrackMore", { shown: data.projects.length, total: data.total })}</p>}
             {data.truncated && <p className="muted">{t("integrations.youtrackTruncated")}</p>}
           </>

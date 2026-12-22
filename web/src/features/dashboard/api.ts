@@ -15,7 +15,7 @@ export function useOverview(period: OverviewPeriod) {
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
-  return useLastShown(q, "", period);
+  return useLastShown(q, "", period, true);
 }
 
 const MINUTE_MS = 60_000;

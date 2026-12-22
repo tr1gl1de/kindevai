@@ -180,7 +180,7 @@ export function useYouTrackProjects(query: string) {
     placeholderData: keepPreviousData, // the list does not blink while the search changes
     refetchInterval: (read) => (read.state.data?.check.status === "pending" ? CHECK_POLL_MS : false),
   });
-  return useLastShown(q, "", query);
+  return useLastShown(q, "", query, true);
 }
 
 /** Has the server read the projects from YouTrack again. */

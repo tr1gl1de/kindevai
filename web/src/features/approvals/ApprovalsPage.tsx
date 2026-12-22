@@ -90,14 +90,14 @@ function Pending() {
 
 function History({ filter }: { filter: ApprovalFilter }) {
   const { t } = useTranslation();
-  const list = useLastShown(useApprovals(filter), "history", filter);
+  const list = useLastShown(useApprovals(filter), "history", filter, true);
   const failed = useLoadFailed(list);
   if (list.isPending) return <Skeleton variant="table" columns={4} />;
   if (failed || !list.data) return <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
   return (
     <>
       <NotApplied q={list} />
-      {list.data.length === 0 ? <EmptyState title={t("approvals.emptyOther")} /> : <ApprovalTable items={list.data} />}
+      {list.data.length > 0 ? <ApprovalTable items={list.data} /> : !list.notApplied && <EmptyState title={t("approvals.emptyOther")} />}
     </>
   );
 }

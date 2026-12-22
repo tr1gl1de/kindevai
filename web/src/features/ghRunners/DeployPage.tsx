@@ -329,6 +329,8 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
         <Skeleton lines={4} />
       ) : reposFailed ? (
         <ErrorState message={errorMessage(t, repos.error)} onRetry={() => void repos.refetch()} />
+      ) : repos.notApplied && usableRepos.length === 0 ? (
+        sync // nothing is said about matches of a search that was not made
       ) : all && all.length === 0 && !deferred ? (
         <div className="warning gh-no-repos">
           <p>

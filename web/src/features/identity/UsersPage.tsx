@@ -37,6 +37,7 @@ export function UsersPage() {
   const gone = isRefused(users); // the right is gone: nothing to act on, nothing open
   closeWhenRefused(users, confirm !== null, () => setConfirm(null));
   closeWhenRefused(users, adding !== undefined, () => setAdding(undefined));
+  closeWhenRefused(users, secret !== null, () => setSecret(null));
 
   async function run(c: NonNullable<Confirm>) {
     setActionError(undefined);

@@ -106,6 +106,18 @@ describe("overview dashboard", () => {
     expect(screen.getByRole("article", { name: "Tasks completed" })).toBeInTheDocument();
   });
 
+  it("says nothing about an empty period under a period that failed (KIN-600)", async () => {
+    signedIn();
+    serve({ ...busy, activity: [], tasksByState: [] });
+    const user = userEvent.setup();
+    await renderApp("/");
+    await screen.findByText(/Nothing happened in the last 7 days yet/);
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    await user.click(await screen.findByRole("radio", { name: "30 days" }));
+    await screen.findByText(/could not be applied/);
+    expect(screen.queryByText(/Nothing happened in the last 7 days yet/)).not.toBeInTheDocument();
+  });
+
   it("shows tasks by state, agent hours per day with a data table, and recent activity with links", async () => {
     signedIn();
     serve();

@@ -5,7 +5,7 @@ import type { GitHubApp, SetupGuide } from "../../api/types";
 import { BareButton, Button, buttonClass } from "../../ui/Button";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { errorMessage } from "../../ui/errors";
-import { ErrorState, FormAlert, Loading, PageHeading } from "../../ui/feedback";
+import { FormAlert, Loading, PageError, PageHeading } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { boardIcon, doneIcon } from "../../ui/icons";
 import { Kibi } from "../../ui/Kibi";
@@ -66,7 +66,11 @@ export function SetupGuidePage() {
   };
 
   if (!steps || !guide || loading) {
-    return progress.error && !steps ? <ErrorState message={errorMessage(t, progress.error)} onRetry={progress.refetch} /> : <Loading />;
+    return progress.error && !steps ? (
+      <PageError title={t("setupGuide.title")} message={errorMessage(t, progress.error)} onRetry={progress.refetch} />
+    ) : (
+      <Loading />
+    );
   }
   const finished = complete(steps);
   return (

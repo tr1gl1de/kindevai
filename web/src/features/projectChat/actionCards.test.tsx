@@ -84,6 +84,11 @@ describe("action cards (KIN-543)", () => {
     await expectAccessible(container);
   });
 
+  it("says that an interrupted action may have taken effect (KIN-592)", async () => {
+    await show([act("a1", 1, { type: "cancel_task", status: "failed", reason: "interrupted", payload: '{"taskId":"KIN-7"}' })]);
+    expect(await screen.findByText(/may or may not have taken effect/)).toBeInTheDocument();
+  });
+
   it("puts no card under a line without actions and ignores a payload that is not an object", async () => {
     await show([act("a1", 1, { messageId: "other", payload: "not json" })]);
     await screen.findByText("I did it.");

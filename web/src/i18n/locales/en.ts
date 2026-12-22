@@ -5078,6 +5078,8 @@ export const en = {
       orchestrator_action_confirmed: "Orchestrator action confirmed",
       orchestrator_action_dismissed: "Orchestrator action dismissed",
       orchestrator_action_expired: "Orchestrator action expired unanswered",
+      orchestrator_action_recovered: "Orchestrator action run again after an interruption",
+      orchestrator_action_interrupted: "Orchestrator action interrupted, effect unknown",
       orchestrator_run_stopped: "Orchestrator answer stopped",
       network_profile_created: "Network profile created",
       network_profile_updated: "Network profile changed",
@@ -5604,6 +5606,7 @@ export const en = {
       reason_execute_failed: "it could not be carried out; try again",
       reason_not_interruptible: "the task is paused or finished, so there is nothing to interrupt",
       reason_rate_limited: "too many actions in the last hour",
+      reason_interrupted: "it was interrupted, so it may or may not have taken effect. Check the result before you ask again",
       reason_unknown: "not specified",
     },
     stream: {

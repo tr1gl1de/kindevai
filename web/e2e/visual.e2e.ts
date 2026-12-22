@@ -4,7 +4,7 @@ import type { Variant } from "./support/matrix";
 import { ids, miniAppFragment, prepare, settle, test } from "./support/page";
 import { screens, type Screen } from "./support/screens";
 import { layoutShift, recordLayoutShift } from "./support/layoutShift";
-import { blankTail, centreStretch, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
+import { blankTail, centreStretch, frameGap, inPageFrame, measureOverview, pageTopInDocument } from "./support/overviewLayout";
 import { smallTouchTargets } from "./support/touch";
 import { layOutName } from "./support/names";
 
@@ -137,15 +137,20 @@ for (const s of screens) {
       // pane's scrollable end: no blank tail, no empty dvh-sized box left under the content (the KIN-505 failure).
       const tail = await page.evaluate(blankTail);
       expect.soft(tail, "blank tail under the page's last content in its pane (px)").toBeLessThanOrEqual(48);
+      // KIN-567: the frame fills the window, however short the page.
+      const gap = await page.evaluate(frameGap);
+      if (gap) expect.soft(gap, "window under the frame, window scroll (px)").toEqual({ under: 0, scroll: 0 });
       // KIN-505: from 1024 px the page scrolls inside the one-screen frame, not the window. For the full-page picture the
       // frame lets the page flow, as it does on paper: every dvh-based height stays as on screen, and the picture shows the
       // whole page. Checked, so a pane that still scrolls cannot crop the picture unnoticed.
       // KIN-549: the hybrid shell's rail and side panels scroll inside themselves on screen; in the picture they must not
       // set its height, so they are sized by the row (contain: size) and the page alone decides how tall it is.
+      // KIN-567: never shorter than on screen, or a short page is drawn with an empty strip that no person sees.
       // (Inline styles through the CSSOM: the server's CSP refuses a <style> tag.)
       const cropped = await page.evaluate(() => {
         const main = document.getElementById("main");
         for (const frame of document.querySelectorAll<HTMLElement>(".shell, .workbench")) {
+          if (frame.matches(".workbench")) frame.style.setProperty("min-height", `${frame.getBoundingClientRect().height}px`, "important");
           frame.style.setProperty("height", "auto", "important");
           frame.style.setProperty("overflow", "visible", "important");
         }
@@ -157,6 +162,7 @@ for (const s of screens) {
       const stretch = await page.evaluate(centreStretch);
       expect.soft(stretch, "centre taller than its page (px)").toBeLessThanOrEqual(1);
       expect.soft(stretch, "centre shorter than its page and its bars (px)").toBeGreaterThanOrEqual(-1);
+      if (gap) expect.soft((await page.evaluate(frameGap))!.under, "strip under the frame in the picture (px)").toBeLessThanOrEqual(0);
       expect.soft(cropped, "page cut by its pane in the full-page picture (px)").toBeLessThanOrEqual(1);
       await expect.soft(page).toHaveScreenshot(`${s.name}.png`, { fullPage: true });
       // The failures the screen asks for are expected; anything else is a bug.

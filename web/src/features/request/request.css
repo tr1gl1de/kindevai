@@ -67,3 +67,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   margin-top: var(--space-12);
 }
+/* Side by side: the grid parts them, both start on one line. */
+.request-gauges > .meter {
+  margin-block-start: 0;
+}

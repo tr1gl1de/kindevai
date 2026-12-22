@@ -195,9 +195,10 @@ p.overview-facts {
   text-align: right;
 }
 .state-track {
+  --meter-track: color-mix(in srgb, var(--chart) 8%, var(--surface)); /* as in ui/Meter */
   height: 8px;
   border-radius: var(--radius-full);
-  background: var(--border);
+  background: var(--meter-track);
   overflow: hidden;
 }
 .state-bar {

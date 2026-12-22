@@ -20,7 +20,8 @@ a {
 /* KIN-567: three kinds of link. In a sentence: the link colour, underlined (above). The title of a thing in a list or a
    table: the text itself, a little heavier; the line comes with the pointer and the focus. A way on from a card or a list
    ("Show all") and the way back: a word on its own, so its place tells it, not a line. */
-:is(.overview-list-title, .activity-subject, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links) a,
+:is(.overview-list-title, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links) a,
+.activity-subject > a:last-child,
 .row-link,
 .queue-item-title,
 .project-link,
@@ -37,7 +38,8 @@ a {
 .breadcrumbs a {
   color: var(--muted);
 }
-:is(.overview-list-title, .activity-subject, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links, .card-actions, .section-head, .breadcrumbs) a:not(:hover, :focus-visible),
+:is(.overview-list-title, .data-list-title, .blocker-title, .inbox-title, .capacity-problems, .machine-now, .runner-list, .issue-links, .card-actions, .section-head, .breadcrumbs) a:not(:hover, :focus-visible),
+.activity-subject > a:last-child:not(:hover, :focus-visible),
 :is(.row-link, .queue-item-title, .project-link, .gh-name, .runner-name, .tap-link, .wb-more):not(:hover, :focus-visible) {
   text-decoration: none;
 }

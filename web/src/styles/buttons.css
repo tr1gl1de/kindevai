@@ -80,7 +80,8 @@
   box-shadow: inset 0 0 0 1px var(--muted);
 }
 /* Switches side by side (the workbench's two panels; KIN-567): one track, as tall and as quiet as the button beside it; what
-   is on lies raised on it, as a chosen segment does. */
+   is on lies raised on it, as a chosen segment does. An icon has no word to turn heavier, so the thumb has a ring (3:1).
+   .ghost in the selectors outranks the colour of an icon button and the hover veil (cascade.test.tsx). */
 .button-track {
   display: flex;
   gap: var(--hairline);
@@ -88,12 +89,15 @@
   border-radius: var(--radius-action);
   background: var(--action-fill);
 }
-.button-track > .button:not([aria-pressed="true"]) {
+.button-track > .button.ghost:not([aria-pressed="true"]) {
   color: var(--muted);
 }
-.button-track > .button[aria-pressed="true"] {
+.button-track > .button.ghost[aria-pressed="true"],
+.button-track > .button.ghost[aria-pressed="true"]:hover {
   background: var(--thumb);
-  box-shadow: var(--shadow-thumb);
+  box-shadow:
+    inset 0 0 0 1px var(--muted),
+    var(--shadow-thumb);
 }
 /* Forced colours drop the fill and the ring. The outline is inside and only while the focus does not need it: then the
    frame alone says "on" and the focus ring stands around it. */

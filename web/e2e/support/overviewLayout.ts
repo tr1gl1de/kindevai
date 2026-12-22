@@ -48,6 +48,21 @@ export function centreStretch(): number {
 }
 
 /**
+ * KIN-567: what is left of the window under the one-screen frame (the hybrid shell) and what the window can scroll: both 0,
+ * for a short page and a long one, on screen and in the full-page picture's window. null without the frame (a phone).
+ * Runs in the browser.
+ */
+export function frameGap(): { under: number; scroll: number } | null {
+  const frame = document.querySelector<HTMLElement>(".workbench");
+  if (!frame) return null;
+  const pad = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+  return {
+    under: Math.round(window.innerHeight - pad - frame.getBoundingClientRect().bottom),
+    scroll: Math.max(0, document.documentElement.scrollHeight - window.innerHeight),
+  };
+}
+
+/**
  * KIN-549/KIN-557: the blank part at the pane's scrollable end under the page's last content, less the pane's padding
  * (the KIN-505 failure: an empty dvh-sized box, which does not count as content). Only a pane that scrolls has one: a short page in a tall pane is free room,
  * not a tail. Runs in the browser.

@@ -230,6 +230,19 @@ describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme,
     expect(ratio(t[fg]!, ground)).toBeGreaterThanOrEqual(TEXT);
   });
 
+  // The end of a bar is where its fill meets its track, so the two are told apart by themselves.
+  it.each([["--chart", "--field-edge"], ["--warn-border", "--warn-border"], ["--danger", "--danger"]])("the fill of a bar in %s has 3:1 on its own track", (_name, fill) => {
+    const parts = [...css.matchAll(/--meter-track: color-mix\(in srgb, var\(--(?:fill|chart)\) (\d+)%, var\(--surface\)\)/g)].map((m) => Number(m[1]) / 100);
+    expect(parts.length).toBeGreaterThan(0);
+    for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
+    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
+    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
+    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  });
+
   it("the word on a raised thumb has 4.5:1", () => {
     const m = /--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%, var\(--surface\)\)/.exec(css)!;
     for (const thumb of [t["--surface"]!, over(t["--text"]!, Number(m[1]) / 100, t["--surface"]!)]) expect(ratio(t["--text"]!, thumb)).toBeGreaterThanOrEqual(TEXT);

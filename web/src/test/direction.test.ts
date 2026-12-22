@@ -75,12 +75,19 @@ describe("selected is not hovered (criterion 3)", () => {
     expect(decl(".tab::after", "background")).toBe("var(--text)");
   });
 
-  it.each([
-    ["a segment", ".segments label:has(:checked)::before"],
-    ["a switch of the header", '.button-track > .button[aria-pressed="true"]'],
-  ])("%s: a raised neutral thumb", (_, thumb) => {
+  it("a segment: a raised neutral thumb and its word in strong", () => {
+    const thumb = ".segments label:has(:checked)::before";
     expect([decl(thumb, "background"), decl(thumb, "box-shadow")]).toEqual(["var(--thumb)", "var(--shadow-thumb)"]);
     expect(decl(".segments label:has(:checked)", "font-weight")).toBe("var(--weight-strong)");
+  });
+
+  // The header's switches have no word: cascade.test.tsx.
+  it("a tablet's open tabs are as tall as every control (44 px on touch)", () => {
+    expect(decl(".wb-tab a", "min-height")).toBe("var(--control-h)");
+  });
+
+  it("a stale meter is hollow, unlike one within its limits", () => {
+    expect(decl(".meter-muted .meter-track::-webkit-progress-value", "background")).toBe("var(--surface)");
   });
 
   it("a segment's radio covers it, so a click on the control reaches the control", () => {

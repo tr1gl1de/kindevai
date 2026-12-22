@@ -20,8 +20,8 @@ describe("StatTile", () => {
 
   it.each([[1, "Up: 3"], [-1, "Down: 3"], [0, "3"]] as const)("draws the direction %s as an icon and says it in words", async (dir, word) => {
     await renderWithI18n(<StatTiles><StatTile label="Merged" value="12" delta={{ text: "3", vs: "vs last week", dir, tone: "neutral" }} /></StatTiles>);
-    const arrow = screen.getByRole("article").querySelector(".delta-arrow")!;
-    expect(arrow.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    const arrow = screen.getByRole("article").querySelector("svg.delta-arrow");
+    expect(arrow).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("article")).toHaveTextContent(new RegExp(`^Merged12${word} vs last week$`));
   });
 

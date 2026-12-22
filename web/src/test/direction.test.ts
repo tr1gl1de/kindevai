@@ -52,6 +52,15 @@ describe("a gauge's track is seen on any ground (KIN-573)", () => {
   });
 });
 
+describe("a dialog that scrolls says so (KIN-573)", () => {
+  it("draws an edge at the foot of its body only while more is below", () => {
+    const background = decl(".dialog-body", "background")!;
+    // The cover moves with the content and hides the edge at the end of the scroll; a body that fits shows none.
+    expect(background).toMatch(/no-repeat local,/);
+    expect(background).toContain("var(--border)");
+  });
+});
+
 describe("selected is not hovered (criterion 3)", () => {
   it.each([
     ["a row of a list and the menu", ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover", `${NAV}[aria-current]`, `${NAV}[aria-current]::before`],

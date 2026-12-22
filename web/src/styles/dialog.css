@@ -108,6 +108,13 @@
   overscroll-behavior: contain;
   min-width: 0;
   padding: var(--space-8) var(--space-24) var(--space-24);
+  /* KIN-573: a line cut by the edge of a scrolling body read as hidden under the buttons. While there is more below, the foot
+     carries a hairline with a soft shade; the first layer scrolls with the content and covers them at its end. */
+  background:
+    linear-gradient(transparent, var(--bg) 60%) bottom / 100% var(--space-24) no-repeat local,
+    linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat,
+    linear-gradient(transparent, color-mix(in srgb, var(--shadow-ink) 10%, transparent)) bottom / 100% var(--space-16) no-repeat,
+    var(--bg);
 }
 .dialog-body:has(+ .dialog-actions) {
   padding-bottom: var(--space-8);

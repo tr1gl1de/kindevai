@@ -5,6 +5,8 @@ export interface Draft {
   text: string;
   projectId?: string;
   repository?: string;
+  /** KIN-580: what `requestKey` was made for, in a chat. */
+  sent?: string;
   /** The key of this submission (KIN-397): kept until the thing exists, so a retry after a reload is the same one. */
   requestKey?: string;
   files: File[];
@@ -32,6 +34,13 @@ const storage = <T>(f: (s: Storage) => T): T | undefined => {
   }
 };
 export const markDrafts = (owner: string) => storage((s) => s.setItem(MARK, `${owner} ${Date.now()}`));
+
+// KIN-580: signed out in another tab: what this one still holds is not written back.
+globalThis.addEventListener?.("storage", (e) => {
+  if (e.key !== MARK || e.newValue !== null) return;
+  sessions++;
+  kept.clear();
+});
 
 /** Signing out leaves nothing of what was written on the device. */
 export function forgetDrafts() {

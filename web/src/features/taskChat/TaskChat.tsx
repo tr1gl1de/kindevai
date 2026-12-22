@@ -16,7 +16,9 @@ import { Skeleton } from "../../ui/Skeleton";
 import { ToolCallList } from "../../ui/ToolCalls";
 import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
+import { DraftNotice } from "../request/DraftNotice";
 import { newRequestKey } from "../request/requestKey";
+import { useDraft } from "../request/useDraft";
 import { ReviewCard } from "./ReviewCard";
 import { useReviewActions } from "./reviewApi";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
@@ -68,7 +70,8 @@ function useFillView<T extends HTMLElement>(on: boolean) {
 
 function Conversation({ taskId, userId, canManage, chat }: { taskId: string; userId: string; canManage: boolean; chat: Chat }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState("");
+  const draft = useDraft(userId ? `${userId}/chat/task/${taskId}` : "");
+  const { text: written, setText: setDraft } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const ask = useAskTaskChat(taskId);
@@ -87,7 +90,7 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
   };
   // One request key per question being sent (KIN-397): kept while the same text is tried again after a lost answer
   // or a server error, so the server gives the first question back instead of a second; new after a success or when
-  // the text changes.
+  // the text changes. The composer's key is kept with its draft, so a reload while the answer is out repeats it (KIN-580).
   const sending = useRef<{ text: string; key: string } | null>(null);
   // Set at once, before React shows the mutation as pending: a double click or a second Enter sends nothing more. After a
   // success it is lifted only once the history shows what was sent (the button that sent it is gone by then).
@@ -105,18 +108,19 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       return;
     }
     setFailed(undefined);
-    if (sending.current?.text !== text) sending.current = { text, key: newRequestKey() };
+    if (sending.current?.text !== text) sending.current = { text, key: fromComposer ? draft.requestKey(text) : newRequestKey() };
     busy.current = true;
-    ask.mutate({ text, requestKey: sending.current.key }, {
-      onSuccess: () => {
+    // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the question is out.
+    ask.mutateAsync({ text, requestKey: sending.current.key }).then(
+      () => {
         sending.current = null;
-        if (fromComposer) setDraft("");
+        if (fromComposer) setDraft((now) => (now.trim() === text ? "" : now)); // words typed meanwhile stay
       },
-      onError: (err) => {
+      (err: unknown) => {
         busy.current = false;
         fail(err);
       },
-    });
+    );
   };
   const sendAgain = (messageId: string) => {
     if (busy.current || retry.isPending) return;
@@ -180,8 +184,9 @@ function Conversation({ taskId, userId, canManage, chat }: { taskId: string; use
       {chat.canAsk ? (
         <>
           <FormAlert message={failed} />
+          <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
           <Composer ref={box} label={t("taskChat.composer")} placeholder={t("taskChat.placeholder")} hint={t("taskChat.hint")}
-            value={draft} onChange={setDraft} onSend={send}
+            value={written} onChange={setDraft} onSend={send}
             streaming={!!active || ask.isPending}
             onStop={mayStop && asking ? () => {
               setFailed(undefined);

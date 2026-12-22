@@ -139,6 +139,20 @@ export function setupBackButton(visible: boolean) {
   postEvent("web_app_setup_back_button", { is_visible: visible });
 }
 
+let unsent = 0;
+const closing = () => postEvent("web_app_setup_closing_behavior", { need_confirmation: unsent > 0 });
+
+/**
+ * KIN-580: while there are words not sent, Telegram asks before the Mini App closes (no-op outside it). Returns the release;
+ * counted, so one field emptied does not release another's.
+ */
+export function holdClosing(): () => void {
+  if (unsent++ === 0) closing();
+  return () => {
+    if (--unsent === 0) closing();
+  };
+}
+
 export type MainButtonState =
   | { is_visible: false }
   | { is_visible: true; is_active: boolean; is_progress_visible: boolean; text: string };

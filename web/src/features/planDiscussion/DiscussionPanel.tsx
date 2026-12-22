@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Approval, DiscussionMessage, DiscussionThread } from "../../api/types";
@@ -17,7 +17,8 @@ import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useMe } from "../identity/api";
-import { newRequestKey } from "../request/requestKey";
+import { DraftNotice } from "../request/DraftNotice";
+import { useDraft, type ChatDraft } from "../request/useDraft";
 import { AttemptThinking } from "../thinking/ThinkingBlock";
 import { AttemptToolCalls } from "../thinking/AttemptTools";
 import { revisionPath } from "../tasks/api";
@@ -134,7 +135,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
 }) {
   const { t } = useTranslation();
   const me = useMe(true);
-  const [draft, setDraft] = useState("");
+  const draft = usePlanDraft(taskId);
   const box = useRef<HTMLTextAreaElement>(null);
   const retryable = retryableId(th);
   const lastQuestion = [...th.messages].reverse().find((m) => m.role === "user");
@@ -146,7 +147,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
     if (edits) box.current?.focus();
   }, [edits]);
   const edit = (text: string) => {
-    setDraft(text);
+    draft.setText(text);
     setEdits((n) => n + 1);
   };
   const shown = th.messages.map((m) => chatMessage(t, m, {
@@ -181,7 +182,7 @@ function Thread({ level, taskId, th, currentRevision, canManage, approvals, plai
       ) : (
         <MessageList label={t("planDiscussion.messages")} messages={shown} />
       )}
-      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={{ value: draft, set: setDraft, ref: box }} thinking={false} />
+      <ThreadFooter taskId={taskId} th={th} canManage={canManage} draft={draft} box={box} thinking={false} />
     </div>
   );
 }
@@ -271,12 +272,13 @@ function MessageMeta({ author, m }: { author: string; m: DiscussionMessage }) {
  * What follows the messages: how many were used, whether the AI is answering, and the composer — or why the viewer
  * cannot write (read-only, closed). Also under the task page's timeline (KIN-159).
  */
-export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: {
+export function ThreadFooter({ taskId, th, canManage, draft, box, thinking = true }: {
   taskId: string;
   th: DiscussionThread;
   canManage?: boolean;
-  /** The text being written, when the screen puts a question back to edit (otherwise the composer keeps its own). */
-  draft?: Draft;
+  /** The text being written (usePlanDraft): the screen's, so that it can put a question back to edit. */
+  draft: ChatDraft;
+  box?: RefObject<HTMLTextAreaElement | null>;
   /** Show what the AI thinks here; off where the list shows it over the answer being written. */
   thinking?: boolean;
 }) {
@@ -291,7 +293,7 @@ export function ThreadFooter({ taskId, th, canManage, draft, thinking = true }: 
       )}
       {thinking && th.running && <AttemptThinking taskId={taskId} stepId={th.running.stepId} fence={th.running.fence} agent={th.running.agent} live />}
       {th.canWrite ? (
-        <PlanComposer taskId={taskId} th={th} draft={draft} canManage={canManage} />
+        <PlanComposer taskId={taskId} th={th} draft={draft} box={box} canManage={canManage} />
       ) : (
         <p className="muted discussion-readonly">
           {canManage === false ? t("planDiscussion.readOnly") : canManage ? t("planDiscussion.closed") : t("planDiscussion.cannotWrite")}
@@ -523,18 +525,17 @@ function LimitAlert({ hit }: { hit: LimitHit }) {
 
 const chars = (s: string) => [...s].length;
 
-/** The composer's text, kept by the screen. */
-interface Draft {
-  value: string;
-  set: Dispatch<SetStateAction<string>>;
-  ref: RefObject<HTMLTextAreaElement | null>;
+/** The words for the plan chat of a task not sent yet (KIN-580), by person. */
+export function usePlanDraft(taskId: string): ChatDraft {
+  const me = useMe(true).data?.id;
+  return useDraft(me ? `${me}/chat/plan/${taskId}` : "");
 }
 
 /**
  * The plan chat's composer: ui/Composer (Enter sends, Shift+Enter starts a line) with the files of the message, the
  * characters counted against the limit, and why a message could not go — the limit it hit, with when to continue.
  */
-function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: DiscussionThread; draft?: Draft; canManage?: boolean }) {
+function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; th: DiscussionThread; draft: ChatDraft; box?: RefObject<HTMLTextAreaElement | null>; canManage?: boolean }) {
   const { t, i18n } = useTranslation();
   const me = useMe(true);
   const cancel = useCancelMessage(taskId);
@@ -543,18 +544,12 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
   const mayStop = !!waiting && (waiting.author === me.data?.id || !!canManage);
   const notify = useNotify();
   const post = usePostMessage(taskId);
-  const [own, setOwn] = useState("");
-  const ownRef = useRef<HTMLTextAreaElement>(null);
-  const text = draft ? draft.value : own;
-  const setText = draft ? draft.set : setOwn;
-  const ref = draft ? draft.ref : ownRef;
+  const own = useRef<HTMLTextAreaElement>(null);
+  const ref = box ?? own;
+  const { text, setText } = draft;
   const [error, setError] = useState<LimitHit | string>();
   // Set at once, before React shows the request as pending: a second Enter or a double click sends nothing more.
   const busy = useRef(false);
-  // One request key per draft (KIN-397, as the task chat): kept while the same text and files are tried again after a
-  // lost answer or a server error, so the server gives the first message back instead of storing a second; new after a
-  // success or when the draft changes.
-  const draftKey = useRef<{ draft: string; key: string } | null>(null);
   const max = th.limits.maxMessageChars;
   const count = chars(text);
   const att = useDraftAttachments(taskId, th.attachmentLimits, th.drafts);
@@ -574,28 +569,29 @@ function PlanComposer({ taskId, th, draft, canManage }: { taskId: string; th: Di
       return;
     }
     const ids = att.ids;
-    const sent = JSON.stringify([value, ids]);
-    if (draftKey.current?.draft !== sent) draftKey.current = { draft: sent, key: newRequestKey() };
     busy.current = true;
-    post.mutate({ text: value, attachments: ids, requestKey: draftKey.current.key }, {
-      onSuccess: () => {
+    // One request key per draft (KIN-397, as the task chat), kept with it: the same while the same text and files are
+    // tried again, so the server gives the first message back instead of storing a second. The promise, not the
+    // callbacks of mutate(): those are dropped when the chat is taken down while the message is on its way.
+    post.mutateAsync({ text: value, attachments: ids, requestKey: draft.requestKey(JSON.stringify([value, ids])) }).then(
+      () => {
         busy.current = false;
-        draftKey.current = null;
         // Only the text that went is cleared: words typed while it was on its way stay.
         setText((now) => (now.trim() === value ? "" : now));
         att.sent(ids);
         notify(t("planDiscussion.sent"));
       },
-      onError: (err) => {
+      (err: unknown) => {
         busy.current = false;
         setError(limitHit(err) ?? errorMessage(t, err));
       },
-    });
+    );
   };
 
   return (
     <div className="stack">
       {typeof error === "object" ? <LimitAlert hit={error} /> : <FormAlert message={error} />}
+      <DraftNotice draft={draft} files={!!th.attachmentLimits} onDiscard={() => ref.current?.focus()} />
       <Composer
         ref={ref}
         label={t("planDiscussion.composerLabel")}

@@ -6,7 +6,8 @@ import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useMe } from "../identity/api";
 import { isBusy, useCreateRequest, useRequestLimits, type Created, type Target, type Values } from "./api";
-import { dropDraft, loadDraft, saveFiles, saveText } from "./drafts";
+import { holdClosing } from "../telegram/webapp";
+import { dropDraft, loadDraft, looksSecret, saveFiles, saveText, watchDraft } from "./drafts";
 import { session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { admit, canRetry, newItem, type FileItem } from "./files";
@@ -45,6 +46,11 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const [error, setError] = useState<string>();
   const { errors, show, clear, register } = useFieldErrors(FIELDS);
 
+  // KIN-580: another tab writing the same form is followed until something is typed here; then it is the person's choice.
+  const [elsewhere, setElsewhere] = useState<Partial<Values>>();
+  const touched = useRef(false);
+  const self = useRef<object>({});
+
   const [since] = useState(session);
   const created = useRef<Created>(undefined);
   const now = useRef({ values, items }); // as of now: two drops before a render must see each other
@@ -76,7 +82,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const { title, text, projectId, repository, requestKey } = now.current.values;
-    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository, requestKey }, since) : dropDraft(key));
+    if (key) void (title.trim() || text.trim() || now.current.items.length > 0 ? saveText(key, { title, text, projectId, repository, requestKey }, since, self.current) : dropDraft(key, self.current));
   }, [key, since]);
   useEffect(() => {
     let current = true;
@@ -110,6 +116,25 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     };
   }, [flush]);
 
+  const take = (from: Partial<Values> | undefined) => {
+    const { projectId } = now.current.values;
+    // The project chosen here stays; another one has other repositories.
+    now.current.values = { ...now.current.values, title: from?.title ?? "", text: from?.text ?? "",
+      repository: from?.projectId === projectId ? (from?.repository ?? "") : "", requestKey: from?.requestKey ?? newRequestKey() };
+    setValues(now.current.values);
+    setElsewhere(undefined);
+  };
+  useEffect(() => {
+    if (!key) return;
+    return watchDraft(key, self.current, (v) => {
+      if (created.current) return;
+      const { title, text } = now.current.values;
+      if (!touched.current) take(v);
+      else setElsewhere(v && (v.title !== title || v.text !== text) ? v : undefined);
+    });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `take` reads refs only
+  }, [key]);
+
   const commit = (next: FileItem[], save = true) => {
     const before = now.current.items;
     now.current.items = next;
@@ -121,6 +146,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const update = (k: string, f: (i: FileItem) => FileItem) => commit(now.current.items.map((i) => (i.key === k ? f(i) : i)));
 
   const set = (patch: Partial<Values>) => {
+    touched.current = true;
     // Something else is asked for now: a new submission, which a try sent before cannot stand for (KIN-397).
     const changed = (["projectId", "title", "text", "repository"] as const).some((f) => patch[f] !== undefined && patch[f] !== now.current.values[f]);
     now.current.values = { ...now.current.values, ...patch, ...(changed && { requestKey: newRequestKey() }) };
@@ -132,7 +158,9 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   const reset = () => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    if (key) void dropDraft(key);
+    if (key) void dropDraft(key, self.current);
+    touched.current = false;
+    setElsewhere(undefined);
     now.current = { values: { ...start(), projectId: now.current.values.projectId }, items: [] };
     setValues(now.current.values);
     setItems([]);
@@ -206,7 +234,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     // The key goes into the draft before the first try: a reload while the answer is out sends the same one.
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    if (key) void saveText(key, { title: now.current.values.title, text: now.current.values.text, projectId: v.projectId, repository: v.repository, requestKey: v.requestKey }, since);
+    if (key) void saveText(key, { title: now.current.values.title, text: now.current.values.text, projectId: v.projectId, repository: v.repository, requestKey: v.requestKey }, since, self.current);
     try {
       created.current = await create(v);
     } catch (err) {
@@ -221,16 +249,23 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
     }
     window.clearTimeout(timer.current);
     timer.current = undefined;
-    if (key) void dropDraft(key);
+    if (key) void dropDraft(key, self.current);
     sending.current = true;
     await uploadAll(created.current);
     sending.current = false;
   };
 
+  const dirty = !!values.title.trim() || !!values.text.trim() || items.length > 0;
+  useEffect(() => (dirty ? holdClosing() : undefined), [dirty]); // KIN-580
+
   return {
+    secret: looksSecret(`${values.title}\n${values.text}`),
+    /** Another tab has other words for this form; `takeOther` puts them here. */
+    other: elsewhere !== undefined,
+    takeOther: () => take(elsewhere),
     target, values, set, items, add, remove, reset, limits, errors, error, register, ready, restored, phase, submit,
     /** There is something a closed form keeps. */
-    dirty: !!values.title.trim() || !!values.text.trim() || items.length > 0,
+    dirty,
     created: created.current,
     retryable: items.some(canRetry),
   };

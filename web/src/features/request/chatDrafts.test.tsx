@@ -1,0 +1,146 @@
+// KIN-580: each chat keeps what was typed, for its person, place and kind, and lets it go only when it was sent.
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import type { ReactElement } from "react";
+import { I18nextProvider } from "react-i18next";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it } from "vitest";
+import type { DiscussionThread, TaskDetail } from "../../api/types";
+import { createQueryClient } from "../../app/queryClient";
+import { createI18n, loadFullCatalogue } from "../../i18n";
+import { apiError, json, owner, server } from "../../test/msw";
+import { fill } from "../../test/render";
+import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
+import { ProjectChat } from "../projectChat/ProjectChat";
+import { TaskChat } from "../taskChat/TaskChat";
+import { TaskTalk } from "../workbench/TaskTalk";
+
+const at = "2026-12-16T10:00:00Z";
+const thread: DiscussionThread = {
+  messages: [], limits: { maxMessageChars: 4000, maxMessagesPerPlan: 20, maxMessagesPerHour: 30, answerTimeoutSec: 600 },
+  canWrite: true, inFlight: false, used: 0, hasSession: true,
+};
+const running = {
+  task: { id: "t1", projectId: "p1", title: "Add billing", state: "RUNNING", planRevision: 1, createdAt: at, updatedAt: at },
+  revision: null, planning: null, execution: null, canManage: true, pullRequests: [],
+  time: { agentMs: 0, agentStatus: "running", calendarMs: 0, running: true, started: true },
+} as unknown as TaskDetail;
+
+async function mount(ui: ReactElement) {
+  const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const i18n = await createI18n({ lng: "en" });
+  await loadFullCatalogue(i18n);
+  return render(
+    <QueryClientProvider client={client}>
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+}
+
+/** A send that the test answers when it likes. */
+function held() {
+  const gate: { answer: (r: Response) => void; keys: string[] } = { answer: () => {}, keys: [] };
+  const handler = async ({ request }: { request: Request }) => {
+    gate.keys.push(((await request.json()) as { requestKey?: string }).requestKey ?? "");
+    return new Promise<Response>((resolve) => (gate.answer = resolve));
+  };
+  return { gate, handler };
+}
+
+const made = (text: string) => ({ id: "m9", role: "user", author: "u1", text, createdAt: at, status: "PENDING", cursor: 9 });
+
+const chats = [
+  { name: "task chat", label: "Your question to the agent", post: "/api/tasks/t1/chat/messages", ui: () => <TaskChat taskId="t1" canManage />,
+    ok: { message: made("x"), wait: null }, again: true },
+  { name: "plan chat", label: "Message to the AI", post: "/api/tasks/t1/discussion/messages", ui: () => <DiscussionPanel taskId="t1" currentRevision={1} />,
+    ok: made("x"), again: true },
+  { name: "project chat", label: "Message to the orchestrator", post: "/api/projects/p1/orchestrator/messages", ui: () => <ProjectChat projectId="p1" userId="u1" />,
+    ok: made("x"), again: false },
+  { name: "message to the working agent", label: "Message to the agent", post: "/api/tasks/t1/notes", ui: () => <TaskTalk taskId="t1" userId="u1" />,
+    ok: made("x"), again: true },
+];
+
+describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
+  const serve = () => {
+    const { gate, handler } = held();
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/tasks/t1", () => json(running)),
+      http.get("/api/tasks/t1/chat", () => json({ messages: [], active: null, wait: null, canAsk: true, maxMessageChars: 4000 })),
+      http.get("/api/tasks/t1/discussion", () => json(thread)),
+      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: true, maxMessageChars: 4000 })),
+      http.get("/api/projects/p1/orchestrator/messages", () => json({ messages: [], nextBefore: 0 })),
+      http.get("/api/projects/p1/orchestrator/actions", () => json({ actions: [], nextBefore: 0 })),
+      http.get("/api/projects/p1/orchestrator/live", () => json({ running: false })),
+      http.post(c.post, handler),
+    );
+    return gate;
+  };
+  const box = () => screen.findByRole("textbox", { name: c.label });
+  const open = async () => {
+    const view = await mount(c.ui());
+    await box();
+    return view;
+  };
+
+  it("is there when the chat is opened again", async () => {
+    serve();
+    const user = userEvent.setup();
+    const first = await open();
+    await fill(user, await box(), "not sent yet");
+    first.unmount();
+    await open();
+    expect(await box()).toHaveValue("not sent yet");
+    expect(screen.getByRole("button", { name: "Discard draft" })).toBeInTheDocument();
+  });
+
+  it("goes once sent, also when the chat was closed meanwhile", async () => {
+    const gate = serve();
+    const user = userEvent.setup();
+    const first = await open();
+    await fill(user, await box(), "send me");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(gate.keys).toHaveLength(1));
+    first.unmount();
+    await act(async () => {
+      gate.answer(json(c.ok, 201));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await open();
+    expect(await box()).toHaveValue("");
+  });
+
+  it("stays when the send failed, and is sent again under the same key", async () => {
+    const gate = serve();
+    const user = userEvent.setup();
+    const first = await open();
+    await fill(user, await box(), "try me");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(gate.keys).toHaveLength(1));
+    await act(async () => gate.answer(apiError(500, "internal")));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    first.unmount();
+    await open();
+    expect(await box()).toHaveValue("try me");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(gate.keys).toHaveLength(2));
+    expect(gate.keys[1]).toBe(c.again ? gate.keys[0] : ""); // the project chat has no request key
+  });
+
+  it("keeps the words typed while the earlier ones were on their way", async () => {
+    const gate = serve();
+    const user = userEvent.setup();
+    await open();
+    await fill(user, await box(), "first");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(gate.keys).toHaveLength(1));
+    await fill(user, await box(), " and more");
+    await act(async () => gate.answer(json(c.ok, 201)));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await box()).toHaveValue("first and more");
+  });
+});

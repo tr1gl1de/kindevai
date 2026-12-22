@@ -398,3 +398,36 @@ describe("what was asked, on the task's page", () => {
     expect(picker(asked)).toBeNull();
   });
 });
+
+// KIN-580: the form's draft and the second tab, the secrets and the Mini App.
+describe("the draft of a new task in two tabs", () => {
+  const otherTab = async (value: { title: string; text: string } | undefined) => {
+    const channel = new BroadcastChannel("kindevai.drafts");
+    await act(async () => {
+      channel.postMessage({ key: "u1/task", value });
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    channel.close();
+  };
+
+  it("follows the other tab while nothing was typed here, and asks once something was", async () => {
+    panel();
+    const { form, user } = await open();
+    const title = within(form).getByLabelText("Title");
+    await otherTab({ title: "From there", text: "" });
+    expect(title).toHaveValue("From there");
+    await fill(user, title, " and here");
+    await otherTab({ title: "Something else", text: "" });
+    expect(title).toHaveValue("From there and here");
+    await user.click(within(form).getByRole("button", { name: "Use them" }));
+    expect(title).toHaveValue("Something else");
+    expect(within(form).queryByText("Another tab has different words here.")).not.toBeInTheDocument();
+  });
+
+  it("says that a key among the words is not saved", async () => {
+    panel();
+    const { form, user } = await open();
+    await fill(user, within(form).getByLabelText("Title"), `use ghp_${"a".repeat(36)}`);
+    expect(within(form).getByText(/looks like a key or a token/)).toBeInTheDocument();
+  });
+});

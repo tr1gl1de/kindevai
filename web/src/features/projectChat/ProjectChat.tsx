@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ProjectChatMessage } from "../../api/types";
@@ -14,6 +14,8 @@ import { ActionCards, byMessage } from "./ActionCards";
 import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
 import { ProjectStream } from "./ProjectStream";
 import { usePaused } from "../thinking/paused";
+import { DraftNotice } from "../request/DraftNotice";
+import { useDraft } from "../request/useDraft";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
@@ -106,27 +108,13 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
   );
 }
 
-/**
- * KIN-579: the words not sent yet, by person and project, for as long as the application lives: the chat is taken down
- * when another project's stands in its place, the draft is not.
- */
-const drafts = new WeakMap<QueryClient, Map<string, string>>();
-function useDraft(key: string): [string, (next: string | ((now: string) => string)) => void] {
-  const client = useQueryClient();
-  const [kept] = useState(() => drafts.get(client) ?? drafts.set(client, new Map()).get(client)!);
-  const [text, setText] = useState(() => kept.get(key) ?? "");
-  return [text, (next) => {
-    const value = typeof next === "function" ? next(kept.get(key) ?? "") : next;
-    kept.set(key, value);
-    setText(value);
-  }];
-}
-
 function Sender({ projectId, userId }: { projectId: string; userId: string }) {
   const { t } = useTranslation();
   const post = usePostProjectMessage(projectId);
   const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
-  const [text, setText] = useDraft(`${userId}/${projectId}`);
+  // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
+  const draft = useDraft(`${userId}/chat/project/${projectId}`);
+  const { text, setText } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
@@ -159,6 +147,7 @@ function Sender({ projectId, userId }: { projectId: string; userId: string }) {
   return (
     <>
       <FormAlert message={failed} />
+      <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
       <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
         counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
         value={text} onChange={setText} onSend={send} sending={post.isPending} sendEmpty quiet />

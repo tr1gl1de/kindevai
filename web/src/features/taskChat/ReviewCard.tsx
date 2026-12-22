@@ -131,7 +131,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
           </li>
         ))}
       </ul>
-      <p className="review-card-reviewer">
+      <p className="row review-card-reviewer">
         {card.reviewer ? (
           <>
             <Badge tone={card.reviewer.verdict === "approve" ? "success" : "warning"}>{t(`reviewCard.verdict_${card.reviewer.verdict}`)}</Badge>{" "}

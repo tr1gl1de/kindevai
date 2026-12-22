@@ -105,8 +105,9 @@ const blocked = (over: Partial<Blocker> = {}): Blocker => ({
   who: { kind: "owner" }, action: "retry_merge", where: { href: "/tasks/t1#ci" }, detail: "Pull Request is not mergeable",
   impact: 1, actionable: true, mine: true, ...over,
 });
-const failedSteps = { id: "e1", state: "FAILED", steps: [{ id: "s1", key: "a", title: "A", state: "FAILED", reason: "exit status 2", dependsOn: [], attempts: [
-  { number: 1, state: "FAILED", startedAt: at }, { number: 2, state: "FAILED", startedAt: at }] }] } as unknown as TaskDetail["execution"];
+const agentTime = { ms: 0, status: "complete" };
+const failedSteps = { id: "e1", state: "FAILED", planRevision: 1, agentTime, steps: [{ id: "s1", key: "a", title: "A", state: "FAILED", reason: "exit status 2", dependsOn: [], repository: "acme/api", agentTime, attempts: [
+  { number: 1, fence: 1, runnerId: "r1", state: "FAILED", startedAt: at, workStatus: "none" }, { number: 2, fence: 2, runnerId: "r1", state: "FAILED", startedAt: at, workStatus: "none" }] }] } as unknown as TaskDetail["execution"];
 
 describe("why a task stands still (KIN-583)", () => {
   it("says what happened, what was tried and what to do, with the original text folded and one primary button", async () => {
@@ -167,6 +168,17 @@ async function writeRework(main: HTMLElement, text: string) {
   await userEvent.click(await within(main).findByRole("button", { name: "Rework" }));
   await userEvent.type(within(main).getByRole("textbox", { name: "What should change?" }), text);
 }
+
+describe("the link to the failed attempt (KIN-583)", () => {
+  it("opens that attempt on the steps tab", async () => {
+    restore = stubViewport(1440);
+    serve(task("FAILED", { execution: failedSteps }));
+    const { main } = await open();
+    await userEvent.click(await within(main).findByRole("link", { name: "Open the failed attempt" }));
+    await waitFor(() => expect(main.querySelector("#attempt-s1-2")).toHaveAttribute("open"), { timeout: 15_000 });
+    expect(main.querySelector("#attempt-s1-1")).not.toHaveAttribute("open");
+  });
+});
 
 describe("what outlives the review card (KIN-583)", () => {
   it("says a merge was decided elsewhere after the card is gone", async () => {

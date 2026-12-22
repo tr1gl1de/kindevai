@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import type { Step, TaskDetail } from "../../api/types";
 import { AttemptRow, UsageValue } from "./AttemptRow";
 import { ReviewSection } from "./ReviewSection";
@@ -27,6 +29,15 @@ export function stages(steps: Step[]): Step[][] {
 export function StepsSection({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   const { t } = useTranslation();
   const e = d.execution;
+  // KIN-583: a link to one attempt (#attempt-…) opens it and brings it into view.
+  const { hash } = useLocation();
+  useEffect(() => {
+    const el = hash.startsWith("#attempt-") ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+    if (!(el instanceof HTMLDetailsElement)) return;
+    el.open = true;
+    el.scrollIntoView?.({ block: "start" });
+    el.querySelector("summary")?.focus({ preventScroll: true });
+  }, [hash]);
   return (
     <section aria-labelledby="task-steps" className="section">
       <h2 id="task-steps">{t("tasks.stepsTitle")}</h2>

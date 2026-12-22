@@ -80,6 +80,23 @@ describe("work list (KIN-392)", () => {
     expect(within(p).getByRole("region", { name: /Next in the queue/ })).not.toHaveTextContent("Move invoices");
   });
 
+  it("a task whose agent asked a question is one row under Needs you, about the question, not a machine (KIN-568)", async () => {
+    restore = stubViewport(1440);
+    serve(queues({ queue: [item({ id: "q4", taskId: "t4", taskTitle: "Move invoices", status: "waiting", waitReason: "decision" })] }));
+    server.use(http.get("/api/blockers", () => json({ generatedAt: "2026-12-15T10:00:00Z", truncated: false,
+      summary: { total: 1, mine: 1, byKind: { decision: 1 }, byWho: { owner: 1 } },
+      blockers: [{ id: "decision/t4", kind: "decision", projectId: "p2", projectName: "Beta", title: "Move invoices", taskId: "t4",
+        since: "2026-12-15T10:00:00Z", who: { kind: "owner" }, action: "answer_decision", where: { href: "/tasks/t4" },
+        detail: "Which database?", impact: 1, actionable: true, mine: true }] })));
+    await renderApp("/");
+    const p = await panel();
+    const needs = await within(p).findByRole("region", { name: /Needs you/ });
+    const row = await within(needs).findByRole("link", { name: /Decision.*Move invoices.*Waits for your decision.*Beta/ });
+    expect(row).toHaveAttribute("href", "/tasks/t4");
+    expect(within(needs).getAllByRole("link", { name: /Move invoices/ })).toHaveLength(1);
+    expect(needs).not.toHaveTextContent(/Blocked|machine/);
+  });
+
   it("filters by project and remembers it", async () => {
     restore = stubViewport(1440);
     serve();

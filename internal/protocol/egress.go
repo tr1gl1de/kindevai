@@ -19,12 +19,13 @@ const (
 	GrantEgressStatus = "egress_status"
 )
 
-// NetworkConfig.IPCheck. Absent (an older Control Plane): the runner checks nothing, as before KIN-289. Any other
-// unknown value counts as undecided (fail closed).
+// NetworkConfig.IPCheck. The check is optional (KIN-513): unless the Owner turned it on, the Control Plane sends
+// IPCheckSkip. Absent (an older Control Plane): the runner checks nothing, as before KIN-289. Any other unknown value
+// counts as undecided (fail closed).
 const (
 	IPCheckOn        = "check"     // an AI CLI starts only from a required address
-	IPCheckSkip      = "skip"      // the Owner's explicit "skip the IPv4 check on this runner" (and runners from before it)
-	IPCheckUndecided = "undecided" // the Owner chose neither: no AI CLI starts
+	IPCheckSkip      = "skip"      // the check is off: the default, the Owner's explicit skip and runners from before it
+	IPCheckUndecided = "undecided" // the stored decision is unreadable (an unknown mode): no AI CLI starts
 )
 
 // Codes of a failed egress address check.

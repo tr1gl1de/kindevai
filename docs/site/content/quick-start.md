@@ -118,8 +118,6 @@ repository's default branch, and nothing else changes. You can also create it on
    installer printed. Both lines must be the same. `command not found`? Write `~/.local/bin/ai-runner` instead of
    `ai-runner`, here and in step 6.
 5. Click **Approve machine**. Your project is already ticked.
-6. In the card **Public IPv4 for AI** click **Confirm**. Until then the agents get no work.
-   [More about this check](network.md#ipv4).
 
 **You should see** "Machine ready".
 

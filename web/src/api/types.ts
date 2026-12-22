@@ -2999,6 +2999,8 @@ export interface CommentRequest {
 // --- Blockers (KIN-244, GET /api/blockers; RFC KB KIN-A-34 §4) ---
 
 export type BlockerKind =
+  /** The step's agent asked a question (KIN-568); the detail is its text, untrusted. */
+  | "decision"
   | "approval_plan"
   | "approval_scope"
   | "approval_merge"
@@ -3026,6 +3028,7 @@ export type BlockerKind =
 /** What to do about a blocker (translated by the UI); wait = nothing, it ends by itself. */
 export type BlockerAction =
   | "wait"
+  | "answer_decision"
   | "approve_plan"
   | "approve_scope"
   | "approve_merge"

@@ -9,28 +9,28 @@ By default every machine goes to the internet directly. You need this page only 
 - The agents must always appear with **one known IP address**, for example the one of your VPN or your office.
 - The agents must not reach anything except a few chosen addresses.
 
-**Does a VPN or a proxy already run on the machine itself?** Then you need no profile: [confirm the address](#ipv4) and the
-agents start only from it.
+**Does a VPN or a proxy already run on the machine itself?** Then you need no profile. If the agents must start only from that
+connection, [turn the address check on](#ipv4).
 
 ## The address check of a machine { #ipv4 }
 
-Agents on a machine start only while it goes to the internet from an address you confirmed.
+Optional and off by default: agents work without it. When you turn it on, agents on the machine start only while it goes to
+the internet from an address you confirmed.
 
-**Where it is:** menu **Machines** → the machine's name → **Access and details** → the card **Public IPv4 for AI**. Until you choose, it is
-on the machine's first tab. Only the
-Owner sees and changes it. The dialog **Add machine** shows the same card as soon as the new machine is online.
+**Where it is:** menu **Machines** → the machine's name → **Access and details** → the card **Public IPv4 for AI**. While the
+check is on and does not pass, the card is also on the machine's first tab. Only the Owner sees and changes it.
 
-![The card Public IPv4 for AI: 1 confirm the current address, 2 enter addresses by hand, 3 skip the check](shot:runner-ipv4)
+![The card Public IPv4 for AI: 1 turn the check on for the current address, 2 enter addresses by hand](shot:runner-ipv4)
 
 | | You want to | What to do |
 |---|---|---|
-| 1 | Allow the address the machine has now | Turn the VPN or proxy on, then click **Confirm** |
+| 1 | Allow the address the machine has now | Turn the VPN or proxy on, then click **Turn on for …** (**Confirm …** when the check is already on) |
 | 2 | Allow a changing address | **Enter addresses**: up to 8 addresses or ranges up to `/24`, for example `203.0.113.0/24` |
-| 3 | Not check at all | Tick **Skip the IPv4 check on this machine** and confirm that it is you |
+| — | Stop checking a machine where it is on | Tick **Skip the IPv4 check on this machine** and confirm that it is you |
 
 | The card says | What it means |
 |---|---|
-| **Choose** | A new machine. It gets no work for agents until you choose |
+| **Off** | The default. Agents start from any address |
 | **Confirmed** | Agents start |
 | **AI is paused** | The address is not the confirmed one or could not be measured. Turn the VPN or proxy on, or confirm the new address |
 | **Check skipped** | Agents start from any address |

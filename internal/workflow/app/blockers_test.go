@@ -3,8 +3,11 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -243,5 +246,48 @@ func TestReasonNeedsOwner(t *testing.T) {
 		if ok || r.Code != domain.WaitCLILimit || r.NeedsOwner() != owner {
 			t.Errorf("owner %t: %+v", owner, r)
 		}
+	}
+}
+
+// KIN-568: an agent's question is its own blocker, the Owner's to answer, whatever the machines are doing; its text is
+// untrusted, so it arrives bounded and without control characters.
+func TestTaskBlockersDecision(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	full := QueueRunner{ID: "r1", Availability: RunnerOnline, ProjectIDs: []string{"p1"}, MaxParallel: 1}
+	off := QueueRunner{ID: "r1", Availability: RunnerDisabled, ProjectIDs: []string{"p1"}, MaxParallel: 1}
+	long := "Which\x00 database?\n\n\x1b[31m" + strings.Repeat("я", 300)
+	for name, tc := range map[string]struct {
+		state  domain.TaskState
+		runner QueueRunner
+	}{
+		"full runners": {domain.TaskRunning, full}, "disabled runners": {domain.TaskRunning, off},
+		"blocked task, disabled runners": {domain.TaskBlocked, off},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			task := domain.Task{ID: "t1", ProjectID: "p1", State: tc.state, CreatedAt: now, UpdatedAt: now}
+			if tc.state == domain.TaskBlocked {
+				task.BlockReason, task.Reason = domain.WaitDecision, domain.Reason{Code: domain.WaitDecision}
+				task.BlockedFrom, task.BlockedAt = domain.TaskRunning, now
+			}
+			store := &blockerStore{state: BlockerState{Tasks: []domain.Task{task}, Questions: map[string]string{"s1": long},
+				Steps: []BlockedStep{{TaskID: "t1", Started: now, Step: domain.Step{ID: "s1", Key: "api",
+					State: domain.StepWaiting, WaitReason: domain.WaitDecision, PinnedRunner: "r1"}}}}}
+			b := &TaskBlockers{Service: &Service{Repo: loadRepo{held: map[string]int{"r1": 1}}, Now: func() time.Time { return now }},
+				Repo: store, Runners: fakeDirectory{tc.runner}, Approvals: pendingList(nil)}
+			got, err := b.Blockers(t.Context(), []string{"p1"})
+			if err != nil || len(got) != 1 {
+				t.Fatalf("%+v %v", got, err)
+			}
+			x := got[0]
+			if x.Kind != BlockerDecision || !x.NeedsOwner || x.MissingTools != nil || x.LackingRunners != nil {
+				t.Fatalf("blocker %+v", x)
+			}
+			if !strings.HasPrefix(x.Detail, "Which database? [31mяя") || utf8.RuneCountInString(x.Detail) != 200 ||
+				strings.ContainsFunc(x.Detail, unicode.IsControl) {
+				t.Fatalf("question %d %q", utf8.RuneCountInString(x.Detail), x.Detail)
+			}
+		})
 	}
 }

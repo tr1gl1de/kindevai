@@ -46,7 +46,7 @@ var ReviewChangeKinds = []string{
 	"user.enabled", "user.password_reset", "user.password_removed",
 	"auth.passkey_registered", "telegram.linked",
 	"project.member_set", "project.member_starts_on", "autonomy.updated", "runner.approved", "runner.enabled", "runner.projects_changed",
-	"risk_policy.updated", "routing.role_bound", "network.profile_created", "network.profile_updated",
+	"risk_policy.updated", "risk_policy.reset", "routing.role_bound", "network.profile_created", "network.profile_updated",
 	"network.profile_assigned", "integration.github_configured", "integration.youtrack_configured",
 	"integration.repository_added", "maintenance.disabled",
 }

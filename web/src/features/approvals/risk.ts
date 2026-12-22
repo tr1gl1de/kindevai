@@ -35,3 +35,35 @@ export const suspects = (rule: RiskRule, marked: RiskRule["suspect"] = rule.susp
 /** Whether no path of the rule surely works, so that a category that is switched on may not wait. */
 export const mayNotWait = (rule: RiskRule, marked?: RiskRule["suspect"]) =>
   matches(rule) && suspects(rule, marked).length === new Set(rule.patterns).size;
+
+/** What returning to the default rules does to one category (KIN-597). */
+export interface RuleChange {
+  category: RiskRule["category"];
+  removed: string[];
+  added: string[];
+  waited: boolean;
+  waits: boolean;
+  /** Both wait, and only one of the levels asks to confirm the identity for every approval (L3). */
+  confirmation?: "stricter" | "looser";
+}
+
+const ruleWaits = (rule: RiskRule) => matches(rule) && waits(rule.risk);
+
+/** The categories in which the defaults differ from the project's own rules in something the Owner would notice. */
+export function resetChanges(own: RiskRule[], defaults: RiskRule[]): RuleChange[] {
+  return own.flatMap((rule) => {
+    const next = defaults.find((d) => d.category === rule.category) ?? { category: rule.category, risk: "L0" as const, patterns: [] };
+    const c: RuleChange = {
+      category: rule.category,
+      removed: missingPaths(next.patterns, rule.patterns),
+      added: missingPaths(rule.patterns, next.patterns),
+      waited: ruleWaits(rule),
+      waits: ruleWaits(next),
+    };
+    if (c.waited && c.waits && (rule.risk === "L3") !== (next.risk === "L3")) c.confirmation = next.risk === "L3" ? "stricter" : "looser";
+    return c.removed.length || c.added.length || c.waited !== c.waits || c.confirmation ? [c] : [];
+  });
+}
+
+/** Whether something that waits for the Owner now may stop waiting. */
+export const mayStopWaiting = (changes: RuleChange[]) => changes.some((c) => c.waited && (!c.waits || c.removed.length > 0));

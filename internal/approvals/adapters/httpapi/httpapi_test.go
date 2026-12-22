@@ -515,3 +515,62 @@ func TestRevisionDiffAPI(t *testing.T) {
 		}
 	}
 }
+
+// KIN-597: POST reset answers custom:false behind the same step-up as PUT, and leaves an open request as it was.
+func TestRiskPolicyResetAPI(t *testing.T) {
+	t.Parallel()
+	s := newStack(t)
+	const path = "/api/projects/p1/risk-policy"
+	_, body := s.do(t, "owner", http.MethodGet, path, nil)
+	req := map[string]any{"version": body["version"], "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	_, body = s.do(t, "owner", http.MethodPut, path, req)
+	version := body["version"]
+
+	ctx := t.Context()
+	task, _ := s.wf.CreateTask(ctx, "p1", "Invoices", "", "u-bob")
+	_, _ = s.wf.StartAnalysis(ctx, task.ID)
+	if _, err := s.wf.SubmitPlan(ctx, task.ID, plan(wf.RiskL0, "s", "billing/invoice.go"), "planner"); err != nil {
+		t.Fatal(err)
+	}
+	const pending = "SELECT count(*) FROM approvals WHERE state = 'pending' AND risk = 'L3'"
+	open := count(t, s.d, pending)
+	if open == 0 {
+		t.Fatal("no open request to keep")
+	}
+
+	if body["defaultsVersion"] == "" || body["defaultsVersion"] == nil {
+		t.Fatalf("no defaultsVersion: %v", body)
+	}
+	in := map[string]any{"version": version, "defaultsVersion": body["defaultsVersion"]}
+	other := map[string]any{"version": version, "defaultsVersion": "older"}
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", other); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("other defaults = %d %v", w.Code, body)
+	}
+	if w, _ := s.do(t, "alice", http.MethodPost, path+"/reset", in); w.Code != http.StatusForbidden {
+		t.Fatalf("project admin reset = %d", w.Code)
+	}
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", map[string]any{"version": "old", "defaultsVersion": in["defaultsVersion"]}); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("stale reset = %d %v", w.Code, body)
+	}
+	s.refuse.Store(true)
+	if w, body := s.do(t, "owner", http.MethodPost, path+"/reset", in); w.Code != http.StatusForbidden || body["scope"] != "risk_policy:p1" {
+		t.Fatalf("reset without step-up = %d %v", w.Code, body)
+	}
+	s.refuse.Store(false)
+	w, body := s.do(t, "owner", http.MethodPost, path+"/reset", in)
+	if w.Code != http.StatusOK || body["custom"] != false || !reflect.DeepEqual(body["rules"], body["defaults"]) {
+		t.Fatalf("reset = %d %v", w.Code, body)
+	}
+	if _, body := s.do(t, "owner", http.MethodGet, path, nil); body["custom"] != false {
+		t.Fatalf("after reset = %v", body)
+	}
+	if n := count(t, s.d, "SELECT count(*) FROM risk_policies"); n != 0 {
+		t.Fatalf("stored policies = %d", n)
+	}
+	if n := count(t, s.d, pending); n != open {
+		t.Fatalf("open requests = %d, want %d", n, open)
+	}
+	if n := count(t, s.d, "SELECT count(*) FROM audit_events WHERE kind = 'risk_policy.reset'"); n != 1 {
+		t.Fatalf("reset audit events = %d", n)
+	}
+}

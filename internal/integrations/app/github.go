@@ -146,6 +146,8 @@ type GitHubService struct {
 	// IntegrationMoved takes a push to a registered repository's integration branch (KIN-389, in the inbox
 	// transaction): the workflow checks its open pull requests into that branch for conflicts.
 	IntegrationMoved func(ctx context.Context, repository, branch, headSHA, delivery string) error
+	// PullRequestMerged takes a pull request that was merged on GitHub (KIN-611, in the inbox transaction).
+	PullRequestMerged func(ctx context.Context, repository, branch string, number int, delivery string) error
 	// Manifests is the one-click way to create the App (KIN-280); the zero value leaves only the manual way.
 	Manifests ManifestConfig
 	// InstallationsRead runs in the transaction that stores a successful App test: the list of repositories the App
@@ -983,18 +985,21 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 	if err != nil {
 		return PullRequestCheck{}, err
 	}
+	if pr.Merged { // KIN-611: whatever its head is; MergedPullRequest tells who merged what
+		return PullRequestCheck{Merged: true}, nil
+	}
 	if pr.HeadSHA != in.HeadSHA {
 		return PullRequestCheck{}, fmt.Errorf("pull request #%d: %w", in.Number, domain.ErrHeadMoved)
 	}
 	out := PullRequestCheck{Clean: pr.MergeableState == "clean" || pr.MergeableState == "has_hooks",
 		NotGreen: pr.MergeableState == "unstable", Unknown: pr.MergeableState == "unknown" || pr.MergeableState == "",
-		Conflict: pr.MergeableState == "dirty", Merged: pr.Merged,
-		Blocked: pr.MergeableState == "blocked", Behind: pr.MergeableState == "behind", Draft: pr.MergeableState == "draft"}
+		Conflict: pr.MergeableState == "dirty",
+		Blocked:  pr.MergeableState == "blocked", Behind: pr.MergeableState == "behind", Draft: pr.MergeableState == "draft"}
 	base := r.IntegrationBranch
 	if base == "" {
 		base = domain.DefaultIntegrationBranch
 	}
-	out.Closed, out.BaseChanged = !pr.Merged && pr.State == "closed", pr.Base != "" && pr.Base != base
+	out.Closed, out.BaseChanged = pr.State == "closed", pr.Base != "" && pr.Base != base
 	_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, base)
 	if err != nil {
 		return PullRequestCheck{}, err
@@ -1006,6 +1011,62 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 		}
 	}
 	return out, nil
+}
+
+// MergedPullRequest reads whether the pull request is merged on GitHub, by whom, at which head and into which branch
+// (KIN-611). One call to GitHub.
+func (s *GitHubService) MergedPullRequest(ctx context.Context, in MergeInput) (domain.PullRequestMerge, error) {
+	r, err := s.projectRepository(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return domain.PullRequestMerge{}, err
+	}
+	tok, err := s.RepositoryToken(ctx, in.ProjectID, in.Repository)
+	if err != nil {
+		return domain.PullRequestMerge{}, err
+	}
+	pr, err := s.API.PullRequest(ctx, tok, r.Owner, r.Name, in.Number)
+	if err != nil {
+		return domain.PullRequestMerge{}, err
+	}
+	base := r.IntegrationBranch
+	if base == "" {
+		base = domain.DefaultIntegrationBranch
+	}
+	return s.mergeOf(ctx, pr, base)
+}
+
+// mergeOf is the merge of a pull request that was read; not merged without a merge commit.
+func (s *GitHubService) mergeOf(ctx context.Context, pr domain.PullRequestState, integration string) (domain.PullRequestMerge, error) {
+	m := domain.PullRequestMerge{HeadSHA: pr.HeadSHA, Base: pr.Base, URL: pr.URL, Integration: integration}
+	if !pr.Merged || pr.MergeCommitSHA == "" {
+		return m, nil
+	}
+	m.Merged, m.Commit, m.By = true, pr.MergeCommitSHA, pr.MergedBy
+	if !pr.MergedByBot {
+		return m, nil
+	}
+	a, err := s.Store.GitHubApp(ctx)
+	if err != nil {
+		return domain.PullRequestMerge{}, fmt.Errorf("loading github app: %w", err)
+	}
+	bot, _ := domain.AppBotIdentity(a.Slug)
+	m.ByPlatform = bot == "" || strings.EqualFold(bot, pr.MergedBy) // an unknown slug: the App is the bot we know of
+	return m, nil
+}
+
+// mergedAlready is the result of a merge asked for a pull request that is merged: its commit when the platform's App
+// merged it as asked (or GitHub does not say who did), else a *domain.MergedOnGitHub.
+func (s *GitHubService) mergedAlready(ctx context.Context, pr domain.PullRequestState, in MergeInput, base string) (string, error) {
+	m, err := s.mergeOf(ctx, pr, base)
+	switch {
+	case err != nil:
+		return "", err
+	case !m.Merged:
+		return "", fmt.Errorf("pull request #%d is merged, but GitHub does not name the merge commit yet", in.Number)
+	case m.HeadSHA == in.HeadSHA && m.Base == base && (m.ByPlatform || m.By == ""):
+		return m.Commit, nil
+	}
+	return "", &domain.MergedOnGitHub{Merge: m}
 }
 
 // lasting reports a failed read that asking again does not mend.
@@ -1025,9 +1086,9 @@ type MergeInput struct {
 // MergePullRequest merges a platform pull request into the repository's integration branch with a merge commit and
 // returns the merge commit. It reads the pull request first and merges only when it is open, its head is a
 // feature/ branch at HeadSHA (else domain.ErrHeadMoved) and its base is the integration branch, never main/master
-// (domain.ErrProtectedBranch; another base is domain.ErrNotMergeable). A pull request already merged at HeadSHA
+// (domain.ErrProtectedBranch; another base is domain.ErrNotMergeable). A pull request the App already merged at HeadSHA
 // returns its merge commit (an outbox redelivery), also when GitHub refused the merge because another one of the
-// same pull request was faster (KIN-301).
+// same pull request was faster (KIN-301); one that somebody else merged is a *domain.MergedOnGitHub (KIN-611).
 func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (string, error) {
 	r, err := s.projectRepository(ctx, in.ProjectID, in.Repository)
 	if err != nil {
@@ -1049,13 +1110,13 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 		return "", err
 	}
 	switch {
+	case pr.Merged:
+		return s.mergedAlready(ctx, pr, in, base)
 	case domain.IsProtectedBranch(pr.Base):
 		return "", fmt.Errorf("pull request #%d into %q: %w", in.Number, pr.Base, domain.ErrProtectedBranch)
-	case pr.Merged && pr.HeadSHA == in.HeadSHA:
-		return pr.MergeCommitSHA, nil
 	case pr.HeadSHA != in.HeadSHA:
 		return "", fmt.Errorf("pull request #%d is at %s, not %s: %w", in.Number, short(pr.HeadSHA), short(in.HeadSHA), domain.ErrHeadMoved)
-	case pr.State != "open" || pr.Merged:
+	case pr.State != "open":
 		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedClosed, Message: fmt.Sprintf("pull request #%d is %s", in.Number, pr.State)}
 	case pr.Base != base:
 		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedBaseChanged,
@@ -1072,8 +1133,8 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 			}
 			return "", rerr // not known to be refused: retried
 		}
-		if now.Merged && now.HeadSHA == in.HeadSHA && now.Base == base {
-			return now.MergeCommitSHA, nil
+		if now.Merged {
+			return s.mergedAlready(ctx, now, in, base)
 		}
 	}
 	return sha, err

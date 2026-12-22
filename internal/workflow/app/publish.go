@@ -47,6 +47,9 @@ type ChangeSets interface {
 	MergedArtifacts(ctx context.Context, repository string, commits []string) ([]domain.GitArtifact, error)
 	// VerifyingArtifacts lists at most limit open, unmerged artifacts of VERIFYING tasks and of tasks BLOCKED on CI.
 	VerifyingArtifacts(ctx context.Context, limit int) ([]domain.GitArtifact, error)
+	// WorkingArtifacts lists at most limit open, unmerged artifacts of RUNNING tasks and of tasks BLOCKED on anything
+	// but CI (KIN-611): somebody may merge them on GitHub while the task works.
+	WorkingArtifacts(ctx context.Context, limit int) ([]domain.GitArtifact, error)
 }
 
 // PullRequestRequest asks to open a pull request of Branch into the integration branch of the project's
@@ -190,6 +193,9 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 		a, aerr := s.ChangeSets.Artifact(ctx, p.ExecutionID, p.Repository, p.Branch)
 		if aerr != nil {
 			return aerr
+		}
+		if a.Merge == domain.MergeMerged {
+			return nil // a repeated delivery: it was merged on GitHub and recorded meanwhile (KIN-611)
 		}
 		now := s.now()
 		entry := auditapp.Entry{Actor: auditapp.System(), ProjectID: task.ProjectID, Subject: auditSubjectTaskPrefix + task.ID,

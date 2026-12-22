@@ -24,6 +24,7 @@ import {
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { FailureStatus } from "./FailureBlock";
 import { failureOf } from "./failure";
+import { mergeRefusalOf, retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
@@ -64,6 +65,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   const needsPerson = held.some((b) => b.who.kind !== "system") || !!task.blockReason;
   // KIN-583: a stopped task is explained in three parts instead of the note of what happens now.
   const failure = failureOf(d, blockers ?? []);
+  // KIN-528: a refused merge links to its pull request on GitHub, so the header needs no second way to it.
+  const refusedOnGitHub = !!mergeRefusalOf(d)?.pr.url;
   const why = !canWork(d) && (task.state === "CREATED" || task.state === "FAILED") && d.whyNot
     && <p className="muted small">{t(`taskPage.whyNot_${d.whyNot}`)}</p>;
   const bar = (canWork(d) || canStop(d)) && (
@@ -88,7 +91,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
             {failure ? <FailureStatus d={d} failure={failure} known={!!blockers} work={canWork(d)} />
               : held.length > 0 ? held.map((b) => <HeldBy key={b.id} b={b} />) : <StatusText d={d} plain={plain} />}
           </output>
-          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} plain={plain || !!failure} />)}
+          {held.map((b) => <HeldDetail key={b.id} b={b} taskId={task.id} covered={actions.primary === "approve"} linked={refusedOnGitHub && b.kind === "merge_failed"} plain={plain || !!failure} />)}
           {/* The original text of a stopped task: untrusted, folded. */}
           {failure?.detail && <TechnicalDetails>{failure.detail}</TechnicalDetails>}
         </div>
@@ -154,12 +157,12 @@ function HeldBy({ b }: { b: Blocker }) {
 }
 
 /** The technical reason, the next try and the place to act, where that is not this page or its main button. */
-function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string; covered: boolean; plain: boolean }) {
+function HeldDetail({ b, taskId, covered, linked, plain }: { b: Blocker; taskId: string; covered: boolean; linked: boolean; plain: boolean }) {
   const { t, i18n } = useTranslation();
   // KIN-569: the agent's question stands once, on its card with the answers; the header does not repeat it.
   const detail = plain || b.kind === "decision" ? undefined : blockerDetail(b);
   const to = b.where.href;
-  const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
+  const elsewhere = !linked && to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
   if (!detail && !b.retryAt && !elsewhere) return null;
   return (
     <>
@@ -262,7 +265,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
     replanAI: { busy: planAI.isPending, go: () => planAI.mutate(undefined, done(t("tasks.planAIDone"))) },
     resumeCI: { busy: resumeCI.isPending, go: () => resumeCI.mutate(undefined, done(t("tasks.resumeCIDone"))) },
     retry: { busy: retry.isPending, go: () => retry.mutate(undefined, done(t("tasks.retryDone"))) },
-    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(t("tasks.retryMergeDone"))) },
+    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(retryMergeWords(t, d).done)) },
     mergeWithoutCI: { busy: mergeWithoutCI.isPending, go: () => mergeWithoutCI.mutate(undefined, done(t("tasks.mergeWithoutCIDone"))) },
     cancel: { busy: cancel.isPending, go: () => cancel.mutate(t("tasks.cancelReason"), done(t("tasks.cancelDone"))) },
   };
@@ -280,7 +283,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAI");
       case "resumeCI": return t("tasks.resumeCI");
       case "retry": return t("tasks.retry");
-      case "retryMerge": return t("tasks.retryMerge");
+      case "retryMerge": return retryMergeWords(t, d).label;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCI");
       case "cancel": return t("tasks.cancel");
     }
@@ -293,7 +296,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");
-      case "retryMerge": return t("tasks.retryMergeHint");
+      case "retryMerge": return retryMergeWords(t, d).hint;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCIText");
       case "cancel": return t("tasks.cancelText");
     }
@@ -398,7 +401,8 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       )}
       {confirming && confirming !== "demo" && confirming !== "approve" && (
         <ConfirmDialog
-          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title }) : t(`taskPage.confirm_${confirming}`)}
+          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title })
+            : confirming === "retryMerge" ? retryMergeWords(t, d).title : t(`taskPage.confirm_${confirming}`)}
           text={hint(confirming) ?? ""}
           confirmLabel={label(confirming)}
           cancelLabel={confirming === "cancel" ? t("tasks.cancelKeep") : confirming === "mergeWithoutCI" ? t("tasks.mergeWithoutCIKeep") : t("taskPage.keep")}

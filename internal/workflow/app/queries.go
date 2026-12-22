@@ -132,7 +132,9 @@ type TaskDetail struct {
 	StartedBy string
 	// CanMergeWithoutCI: p may approve a merge without CI checks (KIN-113: the platform Owner only).
 	CanMergeWithoutCI bool
-	Time              TaskTime // over all the task's executions
+	// AgentOnRetry: the steps whose refused conflict a retry hands to the agent at once (KIN-528).
+	AgentOnRetry map[string]bool
+	Time         TaskTime // over all the task's executions
 	// ChangeSet is the task's published branches and their pull requests (KIN-36), oldest first.
 	ChangeSet []domain.GitArtifact
 	// Publication is the task's YouTrack write-back (KIN-38; nil without an issue or a write-back), Docs the
@@ -215,6 +217,9 @@ func (s *Service) TaskDetail(ctx context.Context, p auth.Principal, id string) (
 	}
 	d.Time = times[t.ID]
 	if d.ChangeSet, err = s.TaskChangeSet(ctx, t.ID); err != nil {
+		return TaskDetail{}, err
+	}
+	if d.AgentOnRetry, err = s.agentOnRetry(ctx, t, d.Execution, d.ChangeSet); err != nil {
 		return TaskDetail{}, err
 	}
 	if s.IssueSync != nil && t.Issue().Provider == domain.IssueProviderYouTrack {
@@ -377,4 +382,24 @@ func (s *Service) RetryTask(ctx context.Context, p auth.Principal, taskID string
 		return domain.Task{}, err
 	}
 	return s.Repo.Task(ctx, taskID)
+}
+
+func (s *Service) agentOnRetry(ctx context.Context, t domain.Task, e *domain.Execution, arts []domain.GitArtifact) (map[string]bool, error) {
+	out := map[string]bool{}
+	if e == nil || t.State != domain.TaskBlocked || t.BlockReason != domain.WaitCI {
+		return out, nil
+	}
+	for _, a := range arts {
+		if a.ExecutionID != e.ID || a.State != domain.ArtifactOpen || !conflictRefused(e, a) {
+			continue
+		}
+		may, err := s.agentMayStart(ctx, t.ID, e, a)
+		if err != nil {
+			return nil, err
+		}
+		if may {
+			out[a.StepID] = true
+		}
+	}
+	return out, nil
 }

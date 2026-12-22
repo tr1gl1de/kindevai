@@ -41,6 +41,24 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
 
+/** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
+function ownPolicy(recovery: { cpuBelowPercent?: number } = {}): Screen["answer"] {
+  return {
+    path: /^\/api\/runners\/[^/]+\/resource-policy$/,
+    json: async (get, path) => {
+      const view = (await get(path)) as { policy: Record<"suspend" | "critical" | "recovery" | "disk", Record<string, unknown>> };
+      const p = view.policy;
+      return {
+        ...view,
+        policy: {
+          ...p, suspend: { ...p.suspend, cpuAbovePercent: 70 }, critical: { ...p.critical, forceStop: true },
+          recovery: { ...p.recovery, ...recovery }, disk: { minFreeBytes: 20 * 2 ** 30 },
+        },
+      };
+    },
+  };
+}
+
 /** KIN-569: a choice the planner offers in the plan discussion (the demo's planner asks nothing). */
 const plannerAsks: Screen["answer"] = {
   path: /^\/api\/tasks\/[^/]+\/decisions$/,
@@ -81,6 +99,35 @@ const failedTask: Screen["answer"] = {
       blockers: [
         { id: `failed/${task.id}`, kind: "failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "FAILED",
           who: { kind: "role", id: "project_admin" }, action: "retry_task", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z", impact: 0, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
+/** KIN-528: the merge was refused: a conflict the agent stopped on, its files named. */
+const refusedMerge: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    const why = "the merge of acme/billing (feature/payouts) failed: merge conflict with dev: the conflict is too large";
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string } };
+      if (d.task?.id !== task.id) return d;
+      const pr = { repository: "acme/billing", branch: "feature/payouts", headSha: "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0", state: "open",
+        number: 41, url: "https://github.com/acme/billing/pull/41", base: "dev", ci: "passed", current: true, merge: "failed", mergeError: why,
+        mergeCause: "conflict", mergeConflicts: ["internal/payouts/fx.go", "internal/payouts/settle.go", "internal/payouts/testdata/rates.json"],
+        mergeConflictsTotal: 11, agentOnRetry: true, updatedAt: "2026-12-01T08:30:00Z" };
+      return { ...d, pullRequests: [pr], task: { ...d.task, state: "BLOCKED", blockReason: "ci", reason: why } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `merge/${task.id}`, kind: "merge_failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_merge", where: { href: `/tasks/${task.id}#ci` }, detail: why,
+          since: "2026-12-01T08:30:00Z", impact: 1, actionable: true, mine: true },
         ...list.blockers.filter((b) => b.taskId !== task.id),
       ],
     };
@@ -683,6 +730,8 @@ export const screens: Screen[] = [
   // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
   { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
+  { name: "task-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}`, answer: refusedMerge },
+  { name: "task-chat-refused", path: (ids) => `/tasks/${ids.blockedTask}/chat`, tabBar: true, answer: refusedMerge },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {
@@ -888,14 +937,36 @@ export const screens: Screen[] = [
   // KIN-220: the deploy wizard's first step on build-01 (size, load, allocation, budget) and its policy editor.
   { name: "github-runners-deploy", path: (ids) => `/github-runners/new?server=${ids.runner}` },
   { name: "server-policy", path: (ids) => `/machines/${ids.runner}/policy` },
-  // KIN-276: the thresholds are open and one of them is changed: the save bar is there.
+  // KIN-587: thresholds someone set before (the demo has the standard ones): "Advanced" open, then what it asks before
+  // returning the standard ones, and a save that a stored value holds back.
   {
-    name: "server-policy-tuning",
+    name: "server-policy-advanced",
     path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
     open: async (page) => {
-      await page.locator(".gh-tuning > summary").click();
-      await page.locator(".gh-tuning input").first().fill("80");
-      await page.locator(".form-footer.sticky").waitFor();
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy ul").waitFor();
+    },
+  },
+  {
+    name: "server-policy-restore",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy(),
+    open: async (page) => {
+      await page.locator(".gh-advanced-policy > summary").click();
+      await page.locator(".gh-advanced-policy button").click();
+      await page.locator("dialog[open]").waitFor();
+    },
+  },
+  {
+    name: "server-policy-refused",
+    path: (ids) => `/machines/${ids.runner}/policy`,
+    answer: ownPolicy({ cpuBelowPercent: 90 }),
+    open: async (page) => {
+      await page.locator(".gh-policy input[type=number]").first().fill("6");
+      await page.keyboard.press("Tab");
+      await page.locator(".form-footer button[type=submit]").click();
+      await page.locator(".gh-policy .form-alert").waitFor();
     },
   },
   // KIN-280: the GitHub App in one click — nothing connected, created but not installed, installed with a permission that

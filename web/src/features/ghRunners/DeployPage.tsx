@@ -41,6 +41,7 @@ import { numberFormat } from "../../ui/intl";
 import { StepPanel, Steps } from "../../ui/Wizard";
 import { Disclosure } from "../../ui/Disclosure";
 import { NotApplied } from "../../ui/NotApplied";
+import { pauses, triggers } from "./policy";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4): the deploy wizard. The spec's eleven steps are grouped into five screens: 1 server (pick
@@ -206,20 +207,18 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
   const chosen = list.find((r) => r.id === form.nodeId);
   return (
     <>
-      <div className="row gh-row">
-        <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
-          <option value="">{t("ghDeploy.chooseServer")}</option>
-          {list.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.hostname}
-              {r.availability === "online" ? "" : ` — ${t("ghDeploy.notOnline")}`}
-            </option>
-          ))}
-        </SelectField>
-        <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
-        </p>
-      </div>
+      <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
+        <option value="">{t("ghDeploy.chooseServer")}</option>
+        {list.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.hostname}
+            {r.availability === "online" ? "" : ` — ${t("ghDeploy.notOnline")}`}
+          </option>
+        ))}
+      </SelectField>
+      <p className="gh-or">
+        {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
+      </p>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
     </>
   );
@@ -470,7 +469,7 @@ function RunnersStep({
       <div className="gh-auto">
         <h3>{t("ghDeploy.autoTitle")}</h3>
         <p className="muted">
-          {!p ? t("ghDeploy.autoUnknown") : p.enabled ? t(p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume") : t("ghDeploy.autoOff")}{" "}
+          {t(!p ? "ghDeploy.autoUnknown" : !pauses(p) ? "ghDeploy.autoOff" : !triggers(p) ? "ghDeploy.autoNoTrigger" : p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume")}{" "}
           <Link to={`/machines/${encodeURIComponent(form.nodeId)}/policy`}>{t("ghDeploy.autoEdit")}</Link>
         </p>
       </div>

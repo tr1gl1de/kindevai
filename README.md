@@ -462,9 +462,10 @@ available CI budget, pick a private repository the GitHub App reaches (the App n
 "Administration: Read and write"), then the number of runners and the CPU (fractions allowed) and memory of each;
 labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
 server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
-step follows each runner until it runs on the server and is registered on GitHub. A server's thresholds, CI budget,
+step follows each runner until it runs on the server and is registered on GitHub. A server's CI budget, its pause under load,
 schedule and `onBoot` are edited at Machines → the machine → Limits and policy → **Edit policy, budget and schedule**; a runner's own
-limits, priority and schedule on its page. A minimal workflow that runs on the managed runners picks them by their
+limits, priority and schedule on its page. The governor's thresholds have no fields: the page lists the ones that differ from
+the standard values and can restore them. A minimal workflow that runs on the managed runners picks them by their
 labels (the defaults are `self-hosted` and `kindevai`):
 
 ```yaml
@@ -1762,7 +1763,7 @@ service; the polkit rule can stay or be deleted.
 2. **Machines → Add machine → Connect over SSH**: address, compare and trust the host key, sign in (root, or a
    user with sudo; password or key), review the checks and the plan, confirm with a step-up. Then compare the new
    runner's fingerprint on the Machines page and approve it.
-3. Optionally Machines → the machine → Limits and policy: CI budget, thresholds, schedule.
+3. Optionally Machines → the machine → Limits and policy: CI budget, pause under load, schedule.
 4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
    `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
 5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.

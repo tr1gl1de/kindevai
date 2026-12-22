@@ -504,12 +504,21 @@ type PullRequestView struct {
 	CINoChecksMergeMinutes int `json:"ciNoChecksMergeMinutes"`
 	// CIWaived: this head is merged without CI (the Owner's, KIN-113, or the project's setting, KIN-436); it holds while
 	// the head has no check run. CIWaivedReason "no_ci_checks": by the setting, as no CI checks are configured.
-	CIWaived       bool      `json:"ciWaived,omitempty"`
-	CIWaivedReason string    `json:"ciWaivedReason,omitempty"`
-	Merge          string    `json:"merge,omitempty"`
-	MergeSHA       string    `json:"mergeSha,omitempty"`
-	MergeError     string    `json:"mergeError,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	CIWaived       bool   `json:"ciWaived,omitempty"`
+	CIWaivedReason string `json:"ciWaivedReason,omitempty"`
+	Merge          string `json:"merge,omitempty"`
+	MergeSHA       string `json:"mergeSha,omitempty"`
+	MergeError     string `json:"mergeError,omitempty"`
+	// MergeCause says why a refused merge was refused (KIN-528); for a conflict the agent stopped on, MergeConflicts are
+	// the first of the MergeConflictsTotal conflicting files (the runner's paths: untrusted).
+	MergeCause     string   `json:"mergeCause,omitempty"`
+	MergeConflicts []string `json:"mergeConflicts,omitempty"`
+	// AgentOnRetry: retrying this refused conflict hands it to the agent at once; the button may say so.
+	AgentOnRetry        bool `json:"agentOnRetry,omitempty"`
+	MergeConflictsTotal int  `json:"mergeConflictsTotal,omitempty"`
+	// MergeConflictsAtLeast: the kept list was full, so the total is a lower bound.
+	MergeConflictsAtLeast bool      `json:"mergeConflictsAtLeast,omitempty"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -528,7 +537,10 @@ func inMergeOrder(arts []domain.GitArtifact, e *domain.Execution) []domain.GitAr
 	return append(earlier, domain.MergeOrder(*e, current)...)
 }
 
-func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequestView {
+// maxViewConflicts bounds the conflicting files a pull request names.
+const maxViewConflicts = 8
+
+func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution, agent map[string]bool) []PullRequestView {
 	out := make([]PullRequestView, 0, len(arts))
 	for _, a := range inMergeOrder(arts, e) {
 		v := PullRequestView{Repository: a.Repository, Branch: a.Branch, HeadSHA: a.HeadSHA, State: string(a.State),
@@ -546,9 +558,18 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 		} else if since := a.NoChecksSince; !since.IsZero() && a.CI == domain.CIPending {
 			v.CINoChecksSince = &since
 		}
+		if a.Merge == domain.MergeFailed {
+			v.MergeCause = string(a.MergeCause)
+		}
 		if e != nil && e.ID == a.ExecutionID {
 			if s := e.Step(a.StepID); s != nil {
 				v.CIRound = s.CIRound
+				v.AgentOnRetry = a.Merge == domain.MergeFailed && agent[a.StepID]
+				// A round that never started for want of rounds left only the previous one's files: not this refusal's.
+				if v.MergeCause == string(domain.CauseConflict) && s.ConflictStop != "" && s.ConflictStop != domain.ConflictStopRounds {
+					v.MergeConflicts, v.MergeConflictsTotal = s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)], len(s.Conflicts)
+					v.MergeConflictsAtLeast = len(s.Conflicts) == domain.MaxConflictPaths
+				}
 			}
 		}
 		if strings.HasPrefix(a.PRURL, "https://") {
@@ -836,7 +857,7 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request, p auth.Principa
 	}
 	v := DetailView{Task: taskView(d.Task), CanManage: d.CanManage, CanWork: d.CanWork, CanStop: d.CanStop, WhyNot: string(d.WhyNot),
 		StartedBy: d.StartedBy, CanMergeWithoutCI: d.CanMergeWithoutCI, Time: timeView(d.Time),
-		PullRequests: pullRequestViews(d.ChangeSet, d.Execution), Publication: publicationView(d.Publication),
+		PullRequests: pullRequestViews(d.ChangeSet, d.Execution, d.AgentOnRetry), Publication: publicationView(d.Publication),
 		Docs: docsView(d.Docs), Artifacts: artifactViews(d.Artifacts), Description: d.Description,
 		Files: attachmentViews(d.Files, h.now()), CanAddFiles: d.CanAddFiles}
 	if d.Revision != nil {

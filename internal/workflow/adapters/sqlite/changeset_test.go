@@ -53,6 +53,14 @@ func TestPublishPhaseAndChangeSetAreStored(t *testing.T) {
 		!one.UpdatedAt.Equal(t0.Add(time.Minute)) || one.TaskID != e.TaskID {
 		t.Fatalf("artifact %+v %v", one, err)
 	}
+	// KIN-528: the cause of a refused merge is kept with its text.
+	one.MergeFailed(domain.CauseBehind, "behind dev", t0)
+	if err := repo.SaveArtifact(ctx, one); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := repo.Artifact(ctx, e.ID, "api", "feature/t--s"); err != nil || got.MergeCause != domain.CauseBehind {
+		t.Fatalf("cause %+v %v", got, err)
+	}
 	all, err := repo.TaskArtifacts(ctx, e.TaskID)
 	if err != nil || len(all) != 2 || all[0].Repository != "api" || all[1].Repository != "web" {
 		t.Fatalf("task artifacts %+v %v", all, err)

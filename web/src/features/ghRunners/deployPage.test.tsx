@@ -405,4 +405,20 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     await user.type(search, "x");
     expect(screen.getByText(/could not be applied/)).toBeInTheDocument();
   });
+
+  it.each([
+    ["the pause is off", { autoSuspend: false }, /^Off: runners are never suspended/],
+    ["the return is by hand", { autoResume: false }, /^On, but resuming is manual/],
+    ["the pause is on", {}, /^On: under load/],
+  ])("tells the truth about the protection when %s (KIN-587 review)", async (_, change, text) => {
+    serve();
+    server.use(http.get("/api/runners/:id/resource-policy", () => json({ ...policy, policy: { ...defaultPolicy(), ...change } })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.click(await screen.findByRole("radio", { name: /acme\/payments/ }));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
 });

@@ -1653,8 +1653,23 @@ export interface PullRequest {
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
   mergeError?: string;
+  /** Why a refused merge was refused (KIN-528); absent for one stored before causes were. */
+  mergeCause?: MergeCause;
+  /** For a conflict the agent stopped on: the first of the conflicting files (untrusted paths) and how many there are. */
+  /** Retrying this refused conflict hands it to the agent at once. */
+  agentOnRetry?: boolean;
+  mergeConflicts?: string[];
+  mergeConflictsTotal?: number;
+  /** The kept list was full: the total is a lower bound. */
+  mergeConflictsAtLeast?: boolean;
   updatedAt: string;
 }
+
+export type MergeCause =
+  | "conflict" | "head_moved" | "base_changed" | "base_modified" | "behind" | "check_required" | "review_required"
+  | "changes_requested"
+  | "blocked" | "protected_branch" | "not_green" | "draft" | "closed" | "merge_commits_disabled" | "merge_queue"
+  | "permission" | "unknown";
 
 /** One recorded runner event of an attempt; data is process output (plain text, never markup). */
 export interface AttemptEvent {

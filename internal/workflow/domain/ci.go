@@ -151,7 +151,7 @@ func (a *GitArtifact) RetryMerge(now time.Time) bool {
 	if a.Merge != MergeFailed {
 		return false
 	}
-	a.Merge, a.MergeError, a.UpdatedAt = "", "", now
+	a.Merge, a.MergeError, a.MergeCause, a.UpdatedAt = "", "", "", now
 	return true
 }
 
@@ -236,18 +236,18 @@ func (a *GitArtifact) MergeHeld(why string, now time.Time) bool {
 	if a.Merge == MergeWaiting && a.MergeError == why {
 		return false
 	}
-	a.Merge, a.MergeError, a.UpdatedAt = MergeWaiting, why, now
+	a.Merge, a.MergeError, a.MergeCause, a.UpdatedAt = MergeWaiting, why, "", now
 	return true
 }
 
 // Merged records the merge commit sha.
 func (a *GitArtifact) Merged(sha string, now time.Time) {
-	a.Merge, a.MergeSHA, a.MergeError, a.UpdatedAt = MergeMerged, cutUTF8(sha, 64), "", now
+	a.Merge, a.MergeSHA, a.MergeError, a.MergeCause, a.UpdatedAt = MergeMerged, cutUTF8(sha, 64), "", "", now
 }
 
-// MergeFailed records why the merge was refused.
-func (a *GitArtifact) MergeFailed(reason string, now time.Time) {
-	a.Merge, a.MergeError, a.UpdatedAt = MergeFailed, reasonText(reason), now
+// MergeFailed records why the merge was refused: its typed cause and the text behind it.
+func (a *GitArtifact) MergeFailed(cause MergeCause, reason string, now time.Time) {
+	a.Merge, a.MergeCause, a.MergeError, a.UpdatedAt = MergeFailed, cause, reasonText(reason), now
 }
 
 // HeldFor is how long the gate has held the merge for exactly this reason.

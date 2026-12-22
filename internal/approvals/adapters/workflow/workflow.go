@@ -176,6 +176,11 @@ func (h Hooks) AuthorizeMerge(ctx context.Context, taskID string) (wfapp.MergeGr
 	return out, err
 }
 
+// AutonomyPaused reports the pause of the task's project.
+func (h Hooks) AutonomyPaused(ctx context.Context, taskID string) (bool, error) {
+	return h.Svc.AutonomyPaused(ctx, taskID)
+}
+
 // MayMergeWithoutCI returns the setting that allows merging into a repository without CI.
 func (h Hooks) MayMergeWithoutCI(ctx context.Context, taskID, repository string) (*wfapp.Allowance, error) {
 	s, ok, err := h.Svc.MayMergeWithoutCI(ctx, taskID, repository)

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { NodeBudget, NodeMetrics, NodePolicy, Runner } from "../../api/types";
+import { pauses } from "../ghRunners/policy";
 import { Badge } from "../../ui/Badge";
 import { buttonClass } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -363,6 +364,8 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   const pct = (n: number) => percentText(n, lng);
   const dur = (s: number) => formatDuration(s * 1000, lng);
   const onOff = (b: boolean) => (b ? t("servers.on") : t("servers.off"));
+  // Thresholds do nothing while the automatic suspension is off (governor/domain): none is shown as in force.
+  const paused = pauses(p);
   const suspend = [
     p.suspend.cpuAbovePercent > 0 && t("servers.cpuAbove", { value: pct(p.suspend.cpuAbovePercent) }),
     p.suspend.memoryAvailableBelowPercent > 0 && t("servers.memBelow", { value: pct(p.suspend.memoryAvailableBelowPercent) }),
@@ -377,7 +380,7 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
   return (
     <>
       <p className="server-badges">
-        <Badge tone={p.enabled ? "success" : "neutral"}>{p.enabled ? t("servers.policyOn") : t("servers.policyOff")}</Badge>
+        <Badge tone={paused ? "success" : "neutral"}>{paused ? t("servers.policyOn") : t("servers.policyOff")}</Badge>
         <Badge>{v.default ? t("servers.policyDefault") : t("servers.policyCustom")}</Badge>
       </p>
       <DescriptionList
@@ -386,15 +389,15 @@ function PolicyBody({ id, v }: { id: string; v: NodePolicy }) {
           {
             key: "suspend",
             label: t("servers.suspendWhen"),
-            value: suspend.length ? <Conditions lead={t("servers.anyFor", { time: dur(p.suspend.sustainedSec) })} items={suspend} /> : "—",
+            value: !paused ? t("servers.pauseNever") : suspend.length ? <Conditions lead={t("servers.anyFor", { time: dur(p.suspend.sustainedSec) })} items={suspend} /> : "—",
           },
           {
             key: "critical",
             label: t("servers.criticalWhen"),
             value:
-              p.critical.memoryAvailableBelowPercent > 0
+              paused && p.critical.memoryAvailableBelowPercent > 0
                 ? t("servers.memBelow", { value: pct(p.critical.memoryAvailableBelowPercent) }) +
-                  (p.critical.forceStop ? ` · ${t("servers.forceStop")}` : "")
+                  (paused && p.critical.forceStop ? ` · ${t("servers.forceStop")}` : "")
                 : "—",
           },
           {

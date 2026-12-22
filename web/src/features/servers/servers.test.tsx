@@ -258,6 +258,17 @@ describe("machine page: hardware and load", () => {
     expect(within(reasons).getByText("Suspend")).toBeInTheDocument();
   });
 
+  it("says that nothing pauses the runners while the automatic suspension is off (KIN-587)", async () => {
+    serveNode();
+    server.use(http.get("/api/runners/r1/resource-policy", () => json({ ...policy, policy: { ...policy.policy, autoSuspend: false, critical: { ...policy.policy.critical, forceStop: true } } })));
+    await renderApp("/machines/r1?tab=limits");
+    const pol = await screen.findByRole("region", { name: "Resource policy" });
+    expect(await within(pol).findByText("No pause under load")).toBeInTheDocument();
+    expect(within(pol).getByText("Never: the pause under load is off")).toBeInTheDocument();
+    expect(within(pol).queryByText(/^Any of these/)).not.toBeInTheDocument();
+    expect(within(pol).queryByText(/force stop/i)).not.toBeInTheDocument();
+  });
+
   it("speaks Russian", async () => {
     serveNode();
     await renderApp("/machines/r1?tab=work", "ru");

@@ -35,7 +35,7 @@ const valid = (n: number, min: number, max: number, step: number) => Number.isFi
  * Sources: APG slider pattern (https://www.w3.org/WAI/ARIA/apg/patterns/slider/), WCAG 4.1.3 for the status, GOV.UK
  * text input (label above, hint under), HIG 44 pt targets.
  */
-export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 1, value: rawValue, defaultValue, onChange, onCommit, valueText, marker, presets, hint, error, pending, disabled: rawDisabled }: {
+export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 1, value: rawValue, defaultValue, onChange, onCommit, valueText, zero, marker, presets, hint, error, pending, disabled: rawDisabled }: {
   label: string;
   /** Short unit after the figure, from `ui.units.*` (callers translate it); a function of the figure for plural forms. */
   unit?: Unit;
@@ -51,6 +51,11 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
   onCommit?: (value: number) => void;
   /** How a value reads, unit included (aria-valuetext, the preview, the marker, reset); default: the number and the unit. */
   valueText?: (value: number) => string;
+  /**
+   * The words for 0 where it means "none" (no limit): the number field stands empty with them as its placeholder, and
+   * clearing it is the same as typing 0. They stand there alone, not beside the label or under the scale too.
+   */
+  zero?: string;
   /** The current use, drawn as a tick on the track and said in words under it. */
   marker?: { value: number; label: string };
   presets?: readonly { value: number; label: string }[];
@@ -64,6 +69,8 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
   const { t, i18n } = useTranslation();
   const id = useId();
   const rangeRef = useRef<HTMLInputElement>(null);
+  // A number field with half a number ("1e") reads as empty: that is not a cleared field.
+  const bad = useRef(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const frame = useRef(0);
@@ -77,7 +84,9 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
   const fmt = (n: number) => numberFormat(i18n.language).format(n);
   /** A figure as the number field takes it, with the unit. */
   const raw = (n: number) => (unit ? `${fmt(n)} ${unitText(unit, n)}` : fmt(n));
-  const text = valueText ?? raw;
+  const phrase = valueText ?? raw;
+  const text = (n: number) => (zero !== undefined && n === 0 ? zero : phrase(n));
+  const none = (n: number) => zero !== undefined && n === 0;
   const shown = snap(Number.isFinite(rawValue) ? rawValue : min, min, max, step);
   const reset = defaultValue === undefined || !Number.isFinite(defaultValue) ? undefined : snap(defaultValue, min, max, step);
   // The last value sent and the last one committed; a change from outside resets both.
@@ -128,23 +137,25 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
     e.preventDefault();
     slide(move(latest.current));
   };
-  const typed = (entry: string) => {
+  const entered = (entry: string) => (entry.trim() === "" ? (zero !== undefined && !bad.current ? 0 : Number.NaN) : Number(entry));
+  const typed = (entry: string, badInput: boolean) => {
+    bad.current = badInput;
     setDraft(entry);
     quiet();
-    const n = entry.trim() === "" ? Number.NaN : Number(entry);
+    const n = entered(entry);
     if (valid(n, min, max, step)) send(n);
   };
   /** Leaving the number field or Enter: an empty field gets the value back, an invalid one the nearest allowed value. */
   const settle = () => {
     if (draft !== null) {
       setDraft(null);
-      const n = draft.trim() === "" ? Number.NaN : Number(draft);
+      const n = entered(draft);
       if (!Number.isFinite(n)) announce(t("ui.slider.kept", { name: label, value: text(latest.current) }));
       else if (!valid(n, min, max, step)) {
         const near = snap(n, min, max, step);
         send(near);
         announce(t("ui.slider.clamped", { name: label, value: text(near) }));
-      }
+      } else if (none(n)) announce(t("ui.slider.marker", { label, value: text(n) }));
     }
     commitNow();
   };
@@ -169,7 +180,7 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
         </label>
         <span className="slider-value" aria-hidden="true">
           {pending && <Spinner size="sm" />}
-          {text(shown)}
+          {!none(shown) && text(shown)}
         </span>
       </div>
       <div className="slider-row">
@@ -198,12 +209,13 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
             <span className="slider-marker" style={{ left: `calc(${share(marker.value)} * (100% - var(--slider-thumb)) + var(--slider-thumb) / 2)` }} aria-hidden="true" />
           )}
           <div className="slider-ends" aria-hidden="true">
-            <span>{text(min)}</span>
+            <span>{none(min) ? fmt(min) : text(min)}</span>
             <span>{text(max)}</span>
           </div>
         </div>
         <Input
-          className="slider-number"
+          className={zero === undefined ? "slider-number" : "slider-number slider-number-words"}
+          placeholder={zero}
           type="number"
           inputMode="decimal"
           min={min}
@@ -213,13 +225,13 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
           invalid={!!error}
           aria-label={t("ui.slider.exact", { name: label })}
           aria-describedby={described(error && `${id}-error`, `${id}-scale`)}
-          value={draft ?? String(shown)}
-          onChange={(e) => typed(e.target.value)}
+          value={draft ?? (none(shown) ? "" : String(shown))}
+          onChange={(e) => typed(e.target.value, e.target.validity.badInput)}
           onBlur={settle}
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
             // A form is submitted by Enter only with a value that was sent; one to be moved or restored first stays here.
-            const pendingDraft = draft !== null && !valid(draft.trim() === "" ? Number.NaN : Number(draft), min, max, step);
+            const pendingDraft = draft !== null && !valid(entered(draft), min, max, step);
             if (pendingDraft) e.preventDefault();
             settle();
           }}
@@ -262,8 +274,8 @@ export function Slider({ label, unit, min: rawMin, max: rawMax, step: rawStep = 
       )}
       {changed && !disabled && (
         <div>
-          <Button size="sm" variant="ghost" icon={<Icon of={undoIcon} />} aria-label={t("ui.slider.resetNamed", { name: label, value: text(reset) })} onClick={toDefault}>
-            {t("ui.slider.reset", { value: text(reset) })}
+          <Button size="sm" variant="ghost" icon={<Icon of={undoIcon} />} aria-label={none(reset) ? t("ui.slider.unlimitNamed", { name: label }) : t("ui.slider.resetNamed", { name: label, value: text(reset) })} onClick={toDefault}>
+            {none(reset) ? t("ui.slider.unlimit") : t("ui.slider.reset", { value: text(reset) })}
           </Button>
         </div>
       )}

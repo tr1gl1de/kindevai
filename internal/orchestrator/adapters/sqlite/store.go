@@ -107,7 +107,7 @@ func (s *Store) ForgetRequestKey(ctx context.Context, messageID string) error {
 // Messages returns the project's messages newest first.
 func (s *Store) Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error) {
 	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
-		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to, code, params FROM orchestrator_messages
+		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to, code, params, COALESCE(request_key, '') FROM orchestrator_messages
 		 WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, projectID, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator messages: %w", err)
@@ -117,7 +117,7 @@ func (s *Store) Messages(ctx context.Context, projectID string, before int64, li
 	for rows.Next() {
 		var m domain.Message
 		var role, created, code, params string
-		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo, &code, &params); err != nil {
+		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo, &code, &params, &m.RequestKey); err != nil {
 			return nil, fmt.Errorf("reading orchestrator message: %w", err)
 		}
 		m.Role, m.Notice = domain.Role(role), domain.DecodeNotice(code, params)

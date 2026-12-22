@@ -9,6 +9,8 @@ export interface AgentNote {
   /** Untrusted: render as text. */
   text: string;
   createdAt: string;
+  /** One's own notes only: the draft's key (KIN-620). */
+  requestKey?: string;
   read: { stepId: string; stepTitle: string; attempt: number; at: string } | null;
 }
 
@@ -21,8 +23,7 @@ export interface AgentNotes {
 const key = (taskId: string) => ["tasks", taskId, "notes"] as const;
 const path = (taskId: string) => `/api/tasks/${encodeURIComponent(taskId)}/notes`;
 
-/** The notes as last read, and read now. */
-export const notesKey = key;
+/** The notes, read now. */
 export const readNotes = (taskId: string) => api<AgentNotes>("GET", path(taskId));
 
 /** The notes; asked again every 15 s while the task works (`live`), so "read" follows the agent. */

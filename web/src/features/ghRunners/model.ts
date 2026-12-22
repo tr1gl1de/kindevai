@@ -80,7 +80,7 @@ export function filterRunners(rs: GHRunner[], f: Filters): GHRunner[] {
 }
 
 /** States in which the runner's container runs (a stop has something to stop). */
-const RUNNING: readonly GHRunnerActual[] = ["provisioning", "starting", "idle", "busy", "draining", "updating"];
+export const RUNNING: readonly GHRunnerActual[] = ["provisioning", "starting", "idle", "busy", "draining", "updating"];
 
 /**
  * Whether the Owner may ask for op now. The server has the last word (409 invalid_state / operation_in_progress);

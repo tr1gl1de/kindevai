@@ -63,7 +63,7 @@ func currentLimits() limitsGolden {
 	r.MemoryBytesMin, r.MemoryBytesMax = protocol.MinRunnerMemoryBytes, protocol.MaxResourceBytes
 	r.SwapBytesMin, r.SwapBytesMax = 0, protocol.MaxResourceBytes
 	r.PriorityMin, r.PriorityMax = 0, 100
-	r.DrainSecMin, r.DrainSecMax = 0, protocol.MaxDrainTimeoutSec
+	r.DrainSecMin, r.DrainSecMax = domain.MinDrainTimeoutSec, protocol.MaxDrainTimeoutSec
 	r.DeployCountMin, r.DeployCountMax = 1, domain.MaxDeployCount
 	r.DefaultCPU, r.DefaultMemory, r.DefaultPriority = DefaultCPUMillis, DefaultMemoryBytes, DefaultPriority
 	g.DefaultPolicy = DefaultPolicy()

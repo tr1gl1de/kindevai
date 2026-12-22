@@ -21,7 +21,7 @@ import { ToolCallList } from "../../ui/ToolCalls";
 import { DraftNotice } from "../request/DraftNotice";
 import { useDraft, type ChatDraft } from "../request/useDraft";
 import { useUnsent } from "../request/useUnsent";
-import { notesKey, readNotes, useAgentNotes, usePostAgentNote, type AgentNotes } from "./notesApi";
+import { readNotes, useAgentNotes, usePostAgentNote } from "./notesApi";
 
 const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
 
@@ -196,7 +196,7 @@ function History({ d, userId, shownBefore }: { d: TaskDetail; userId: string; sh
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}
       {plan.status}
-      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} userId={userId} max={notes.data.maxMessageChars} draft={draft} unsent={unsent} box={box} />}
+      {notes.data?.canWrite && <NoteComposer taskId={d.task.id} max={notes.data.maxMessageChars} draft={draft} unsent={unsent} box={box} />}
     </div>
   );
 }
@@ -207,9 +207,8 @@ const runOf = (d: TaskDetail | undefined) =>
     (d.execution?.steps ?? []).flatMap((s) => (s.attempts.at(-1)?.state === "RUNNING" ? [s.id, s.attempts.at(-1)!.fence] : []))]);
 
 /** The field to write to the agent while it works: it reads the message at the start of its next attempt (KIN-398). */
-function NoteComposer({ taskId, userId, max, draft, unsent, box }: {
+function NoteComposer({ taskId, max, draft, unsent, box }: {
   taskId: string;
-  userId: string;
   max: number;
   draft: ChatDraft;
   unsent: ReturnType<typeof useUnsent>;
@@ -233,11 +232,10 @@ function NoteComposer({ taskId, userId, max, draft, unsent, box }: {
       // The next attempt reads it: if another one works by now, the words may be about something that is over.
       mark: () => {
         const run = runOf(qc.getQueryData<TaskDetail>(taskKeys.one(taskId)));
-        const seen = new Set(qc.getQueryData<AgentNotes>(notesKey(taskId))?.notes.map((n) => n.id));
-        return async (tried) => {
+        return async (tried, requestKey) => {
           if (runOf(await api<TaskDetail>("GET", taskPath(taskId))) === run) return true;
           // Arrived already: sending it again gives that one back.
-          return tried && (await readNotes(taskId)).notes.some((n) => !seen.has(n.id) && n.author === userId && n.text === value);
+          return tried && !!requestKey && (await readNotes(taskId)).notes.some((n) => n.requestKey === requestKey);
         };
       },
     }).catch((err: unknown) => setFailed(unsent.say(err)));

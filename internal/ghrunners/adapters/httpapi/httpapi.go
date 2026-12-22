@@ -4,6 +4,7 @@ package httpapi
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -226,7 +227,7 @@ func view(x domain.Runner, now time.Time) RunnerView {
 	v := RunnerView{ID: x.ID, NodeID: x.NodeID, Name: x.Name, RepositoryID: x.Repo.ID, Repository: x.Repo.FullName,
 		RepositoryGone: x.Repo.Gone, Labels: x.Spec.Labels, Image: x.Spec.Image, DockerMode: app.Wire(x).EffectiveDockerMode(),
 		TrustedHostSocket: x.Spec.TrustedHostSocket, ResourceGuarantee: app.Wire(x).EffectiveDockerMode() != protocol.DockerModeHostSocket,
-		Resources: ResourcesView(x.Spec.Resources), Priority: x.Spec.Priority, DrainTimeoutSec: x.Spec.DrainTimeoutSec,
+		Resources: ResourcesView(x.Spec.Resources), Priority: x.Spec.Priority, DrainTimeoutSec: cmp.Or(x.Spec.DrainTimeoutSec, int64(protocol.DefaultDrainTimeoutSec)),
 		Desired: x.Desired, ManualOff: x.ManualOff, Registration: x.Registration, GitHubRunnerID: x.GitHubRunnerID,
 		Actual: x.Status.Actual, Reason: x.Status.Reason, ReasonDetail: x.Status.ReasonDetail, ReportedAt: x.Status.ReportedAt,
 		CreatedAt: x.CreatedAt, UpdatedAt: x.UpdatedAt}
@@ -300,7 +301,7 @@ type DeployRequest struct {
 	SwapBytes               int64    `json:"swapBytes"`
 	CPUWeight               int      `json:"cpuWeight"`
 	Priority                *int     `json:"priority"`
-	DrainTimeoutSec         int64    `json:"drainTimeoutSec"`
+	DrainTimeoutSec         *int64   `json:"drainTimeoutSec"`
 	ConfirmOversubscription bool     `json:"confirmOversubscription"`
 	// ConfirmCriticalApps: host-socket on a node hosting other applications (409 critical_apps otherwise).
 	ConfirmCriticalApps bool `json:"confirmCriticalApps"`

@@ -60,7 +60,7 @@ type ChatMessage struct {
 // NewChatQuestion validates a question about t: trimmed, not empty, at most lim.MaxMessageChars characters (a
 // LimitError otherwise). Every task state takes one.
 func NewChatQuestion(id string, t Task, author, text, requestKey string, lim DiscussionLimits, now time.Time) (ChatMessage, error) {
-	text = strings.TrimSpace(text)
+	text = seenText(text) // KIN-620: what was pasted and cannot be seen is not sent
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return ChatMessage{}, invalid("text", "text_required")
 	}

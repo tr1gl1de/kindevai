@@ -42,6 +42,9 @@ type MessageView struct {
 	Artifacts []ArtifactView `json:"artifacts,omitempty"`
 	// Tools are the tool calls of the turn that wrote an answer (KIN-497; the newest answers only).
 	Tools *ToolCallsView `json:"tools,omitempty"`
+	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
+	// arrived, though the stored text is cleaned. Never another person's.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // LimitsView is the discussion limits.
@@ -161,6 +164,9 @@ func (h *Handler) thread(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, m := range th.Messages {
 		v := messageView(m)
+		if m.Role == domain.RoleUser && m.Author == p.UserID {
+			v.RequestKey = m.RequestKey
+		}
 		if list := th.Attachments[m.ID]; len(list) > 0 {
 			v.Attachments = attachmentViews(list, h.now())
 		}

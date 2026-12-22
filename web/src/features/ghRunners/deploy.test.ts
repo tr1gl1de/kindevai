@@ -47,6 +47,13 @@ describe("deploy form", () => {
     expect(deployIssues({ ...ready, cpu: "x", memory: "0.1" })).toEqual({ cpu: "invalid", memory: "invalid" });
   });
 
+  it("takes no wait on stop below a minute: the agent would read 0 as an hour (KIN-624)", () => {
+    const f = { ...initialDeploy(), nodeId: "n1", repositoryId: 7 };
+    expect(deployIssues({ ...f, drainMinutes: "0" })).toEqual({ drain: "range" });
+    expect(deployIssues({ ...f, drainMinutes: "1" })).toEqual({});
+    expect(toDeployRequest({ ...f, drainMinutes: "1" }).drainTimeoutSec).toBe(60);
+  });
+
   it("asks for the trusted opt-in with host-socket and sends it", () => {
     const f = { ...initialDeploy(), nodeId: "n1", repositoryId: 7, dockerMode: "host-socket" as const };
     expect(deployIssues(f)).toEqual({ trusted: "required" });

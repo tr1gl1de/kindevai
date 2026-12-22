@@ -163,6 +163,16 @@ const MaxTitleLen = 200
 
 var youtrackIssueRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,9}$`)
 
+// titleText is seenText of a one-line title: a line or paragraph separator is a space there (KIN-620).
+func titleText(s string) string {
+	return seenText(strings.Map(func(r rune) rune {
+		if r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, s))
+}
+
 // Task is the aggregate for one unit of work in a project, optionally linked to a YouTrack issue.
 type Task struct {
 	ID            string
@@ -224,7 +234,7 @@ func TaskDescription(s string) (string, error) {
 
 // NewTask validates the input and returns a CREATED task.
 func NewTask(id, projectID, title, youtrackIssue, createdBy string, now time.Time) (Task, error) {
-	title = seenText(title)
+	title = titleText(title)
 	switch {
 	case projectID == "":
 		return Task{}, invalid("projectId", "project_required")
@@ -240,7 +250,7 @@ func NewTask(id, projectID, title, youtrackIssue, createdBy string, now time.Tim
 // Retitle replaces the title (e.g. the linked YouTrack issue's summary changed) and reports whether it changed. A
 // finished task keeps its title.
 func (t *Task) Retitle(title string, now time.Time) (bool, error) {
-	title = seenText(title)
+	title = titleText(title)
 	if title == "" || strings.ContainsAny(title, "\n\t") || !printable(title, MaxTitleLen) {
 		return false, invalid("title", "title_format")
 	}

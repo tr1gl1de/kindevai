@@ -159,10 +159,25 @@
 
 /* Runner page */
 .gh-summary {
-  margin-top: 0;
+  /* On a phone the head's actions stand right above this line. */
+  margin-top: var(--space-8);
 }
 .gh-reason-label {
   margin-top: 0;
+}
+/* KIN-623: the second reason, under the first one's way back. */
+.gh-notice-also {
+  margin-top: var(--space-16);
+  padding-top: var(--space-12);
+  border-top: 1px solid var(--border-strong);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+}
+.gh-notice-also p {
+  margin: var(--space-4) 0 0;
+}
+.gh-notice-label {
+  font-weight: var(--weight-label);
 }
 .gh-resume-title {
   margin: var(--space-16) 0 var(--space-4);
@@ -178,16 +193,26 @@
 .gh-op p {
   margin: 0;
 }
-.gh-hints {
-  margin: var(--space-8) 0 0;
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+/* KIN-623: the settings lines; on the right, the value in use and, muted, where it comes from. */
+.gh-line .disclosure-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--hairline) var(--space-12);
 }
-.gh-grid {
+.gh-line-value {
+  color: var(--text);
+}
+.gh-line-dirty {
+  color: var(--text);
+  font-weight: var(--weight-label);
+}
+.gh-columns {
   display: grid;
-  gap: var(--space-16);
+  gap: var(--gap-section) var(--space-32);
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  margin-top: var(--space-16);
+  align-items: start;
+  margin-block: var(--gap-section);
 }
 .gh-log {
   max-height: 24rem;

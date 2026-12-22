@@ -67,26 +67,28 @@ func ActionCommandID(actionID string) string { return "workloads.action/" + acti
 // payload below MaxMessageBytes (pinned by TestWorkloadsMaximumsFitTheChannel); Validate also checks the encoded
 // size, so a payload that escapes badly is refused rather than cut by the transport.
 const (
-	MaxWorkloadRunners   = 16  // runners per node
-	MaxWorkloadIDLen     = 32  // WorkloadRunner.ID: [a-z0-9] (it names the systemd slice kindevai-ghr-<id>.slice)
-	MaxRunnerNameLen     = 64  // the GitHub runner name
-	MaxRunnerLabels      = 10  // custom labels (registration uses --no-default-labels)
-	MaxRunnerLabelLen    = 48  //
-	MaxImageRefLen       = 255 // registry/repo[:tag]@sha256:<64 hex>
-	MaxScheduleWindows   = 7   //
-	MaxTimezoneLen       = 64  // IANA name; the agent embeds time/tzdata
-	MaxPolicySeconds     = 86400
-	MaxDrainTimeoutSec   = 86400
-	MaxCPUMillis         = 1024 * 1000 // 1024 CPUs
-	MinRunnerMemoryBytes = 512 << 20
-	MaxResourceBytes     = 1 << 50
-	MaxReasonDetailLen   = 128 // the status bounds hold even when every byte escapes to 6 in JSON
-	MaxCodeLen           = 64
-	MaxStatusDecisions   = 16
-	MaxStatusActions     = 8
-	MaxLogsTailLines     = 1000
-	MaxLogsBytes         = 8 << 10 // escapes to at most 6× in JSON, like MaxOutputChunk
-	MaxTokenLen          = 256
+	MaxWorkloadRunners = 16  // runners per node
+	MaxWorkloadIDLen   = 32  // WorkloadRunner.ID: [a-z0-9] (it names the systemd slice kindevai-ghr-<id>.slice)
+	MaxRunnerNameLen   = 64  // the GitHub runner name
+	MaxRunnerLabels    = 10  // custom labels (registration uses --no-default-labels)
+	MaxRunnerLabelLen  = 48  //
+	MaxImageRefLen     = 255 // registry/repo[:tag]@sha256:<64 hex>
+	MaxScheduleWindows = 7   //
+	MaxTimezoneLen     = 64  // IANA name; the agent embeds time/tzdata
+	MaxPolicySeconds   = 86400
+	MaxDrainTimeoutSec = 86400
+	// DefaultDrainTimeoutSec is what an agent waits for a running job when a runner's DrainTimeoutSec is 0.
+	DefaultDrainTimeoutSec = 3600
+	MaxCPUMillis           = 1024 * 1000 // 1024 CPUs
+	MinRunnerMemoryBytes   = 512 << 20
+	MaxResourceBytes       = 1 << 50
+	MaxReasonDetailLen     = 128 // the status bounds hold even when every byte escapes to 6 in JSON
+	MaxCodeLen             = 64
+	MaxStatusDecisions     = 16
+	MaxStatusActions       = 8
+	MaxLogsTailLines       = 1000
+	MaxLogsBytes           = 8 << 10 // escapes to at most 6× in JSON, like MaxOutputChunk
+	MaxTokenLen            = 256
 	// MaxWorkloadsPayload bounds an encoded fire-and-forget payload (the envelope adds the type).
 	MaxWorkloadsPayload = MaxMessageBytes - 1<<10
 )

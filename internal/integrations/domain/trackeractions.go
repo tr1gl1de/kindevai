@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // Tracker actions (KIN-477): the agent has no YouTrack token. It hands the Control Plane a structured list of what it
@@ -151,7 +153,7 @@ func parseTrackerAction(raw json.RawMessage, shortName string) TrackerAction {
 		return TrackerAction{Rejected: "malformed"}
 	}
 	a := TrackerAction{Kind: TrackerActionKind(it.Kind), Issue: clipRunes(OneLine(it.Issue), 64),
-		Stage: it.Stage, Commit: strings.ToLower(strings.TrimSpace(it.Commit)), Text: strings.TrimSpace(it.Text)}
+		Stage: it.Stage, Commit: strings.ToLower(strings.TrimSpace(it.Commit)), Text: strings.TrimSpace(plaintext.Clean(it.Text))}
 	a.Rejected = a.check(shortName)
 	if a.Rejected != "" { // keep what is stored of a refused action short and printable
 		a.Stage, a.Text = clipRunes(OneLine(a.Stage), MaxBoardName), clipRunes(a.Text, 200)
@@ -257,7 +259,7 @@ func columnIndex(s BoardSchema, state string) int {
 
 // TrackerNote is the comment an applied action posts on its issue: a fixed header written by the platform (who asked,
 // what was done, the evidence; every value checked or the Control Plane's own) and the agent's words as literal text in
-// a code block. The agent's text is untrusted: control and format characters (bidi overrides included) are dropped,
+// a code block. The agent's text is untrusted: control characters and all that a person cannot see (plaintext) are dropped,
 // backticks become ˋ so the block cannot be closed, and @ becomes ＠ so nobody is mentioned; inside the block no
 // image, link, HTML or heading takes effect.
 func TrackerNote(a TrackerAction, taskID, branch, target string) string {
@@ -293,11 +295,11 @@ func literalText(s string) string {
 			return 'ˋ'
 		case r == '@':
 			return '＠'
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError:
+		case unicode.IsControl(r) || r == utf8.RuneError:
 			return -1
 		}
 		return r
-	}, s)
+	}, plaintext.Clean(s))
 	return strings.Trim(s, "\n")
 }
 

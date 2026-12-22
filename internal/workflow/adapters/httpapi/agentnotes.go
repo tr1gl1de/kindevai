@@ -31,6 +31,9 @@ type AgentNoteView struct {
 	Text      string        `json:"text"` // untrusted: render as text
 	CreatedAt time.Time     `json:"createdAt"`
 	Read      *NoteReadView `json:"read"`
+	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
+	// arrived, though the stored text is cleaned. Never another person's.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // NoteReadView names the work attempt whose prompt first carried a note; attempt 0 while the runner has not started it.
@@ -73,6 +76,9 @@ func (h *Handler) agentNotes(w http.ResponseWriter, r *http.Request) {
 	out := AgentNotesView{Notes: make([]AgentNoteView, 0, len(got.Notes)), CanWrite: got.CanWrite, MaxMessageChars: got.Limits.MaxMessageChars}
 	for _, n := range got.Notes {
 		v := AgentNoteView{ID: n.Note.ID, Author: n.Note.Author, Text: n.Note.Text, CreatedAt: n.Note.CreatedAt}
+		if n.Note.Author == p.UserID {
+			v.RequestKey = n.Note.RequestKey
+		}
 		if n.Read != nil {
 			v.Read = &NoteReadView{StepID: n.Read.StepID, StepTitle: n.Read.StepTitle, Attempt: n.Read.Attempt, At: n.Read.At}
 		}

@@ -38,6 +38,9 @@ type MessageView struct {
 	// Params.Untrusted is other people's or the agent's text: render as text.
 	Code   string               `json:"code,omitempty"`
 	Params *domain.NoticeParams `json:"params,omitempty"`
+	// RequestKey is the asker's own draft key (KIN-620): with it a client tells that a message whose answer was lost
+	// arrived, though the stored text is cleaned. Never another person's.
+	RequestKey string `json:"requestKey,omitempty"`
 }
 
 // MessagesView is a page of messages, newest first; NextBefore (0: none) is the `before` of the next page.
@@ -158,7 +161,11 @@ func (h *Handler) messages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := MessagesView{Messages: make([]MessageView, 0, len(list)), NextBefore: next}
 	for _, m := range list {
-		out.Messages = append(out.Messages, messageView(m))
+		v := messageView(m)
+		if m.Role == domain.RoleUser && m.AuthorID == p.UserID {
+			v.RequestKey = m.RequestKey
+		}
+		out.Messages = append(out.Messages, v)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }

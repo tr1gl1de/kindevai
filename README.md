@@ -516,7 +516,7 @@ manual Start or Stop always wins over the governor and the schedule.
 **Limits of graceful shutdown.** GitHub's runner has no "finish the job, then exit" mode: SIGTERM cancels a running
 job. So Stop, Drain, a governor suspension, a schedule window closing and Update first remove the runner's labels on
 GitHub (new and queued jobs then wait for another runner), wait until no job process is left in the container, and only
-then stop it; after the drain timeout (the runner's `drainTimeoutSec`, default 1 h) the job is killed and the runner
+then stop it; after the drain timeout (the runner's `drainTimeoutSec`, default 1 h, at least 1 min; **Force stop** ends a job at once) the job is killed and the runner
 shows `job_force_terminated`. A residual race remains: a job GitHub assigned just before the labels were removed, or
 between the last check and the stop, is cancelled and must be re-run. Without the Control Plane the labels cannot be
 removed, so the window is larger. On a host shutdown or reboot the agent stops its runners within 60 s (25 s with a

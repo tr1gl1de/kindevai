@@ -10,6 +10,7 @@ import (
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/platform/redact"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -367,7 +368,7 @@ func (s *Service) chatSteps(ctx context.Context, t domain.Task, in *domain.ChatI
 			a := st.Attempts[n-1]
 			r.Result, r.HeadSHA, r.FilesTotal = redact.Lines(a.Report.Result), a.HeadSHA, a.FilesTotal
 			for _, f := range a.Files[:min(len(a.Files), maxChatFileList)] {
-				r.Files = append(r.Files, redact.Text(f))
+				r.Files = append(r.Files, redact.Text(plaintext.ShownPath(f)))
 			}
 			if r.Reason == "" && a.Error != "" {
 				r.Reason = redact.Lines(a.Error)

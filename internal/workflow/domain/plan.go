@@ -157,7 +157,7 @@ func (p Plan) Cleaned() Plan {
 	}
 	p.Steps = slices.Clone(p.Steps)
 	for i := range p.Steps {
-		p.Steps[i].Title = clean(p.Steps[i].Title)
+		p.Steps[i].Title = titleText(p.Steps[i].Title)
 	}
 	return p
 }
@@ -191,7 +191,7 @@ func (p Plan) HasHiddenPaths() bool {
 	return slices.ContainsFunc(names, plaintext.HiddenInPath)
 }
 
-func hasHidden(s string) bool { return plaintext.Clean(s) != s }
+func hasHidden(s string) bool { return plaintext.Hidden(s) }
 
 func normSet(xs []string) []string {
 	out := make([]string, 0, len(xs))

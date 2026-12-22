@@ -9,7 +9,9 @@ Repository: app (the working directory is its checkout, on the step's work branc
 Validate the e-mail
 </untrusted>
 Approved scope (changes elsewhere stop the step and ask the Owner):
+<untrusted source="plan" id="scope">
 - web/login/**
+</untrusted>
 
 ## Approved plan (untrusted text)
 <untrusted source="plan" id="summary">

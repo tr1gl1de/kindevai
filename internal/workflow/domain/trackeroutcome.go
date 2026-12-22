@@ -8,6 +8,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // TrackerOutcome is what became of one tracker action the agent asked for (KIN-477, kept by the integrations context),
@@ -90,18 +92,18 @@ func trackerOutcomeEntry(o TrackerOutcome) string {
 		fmt.Sprintf("Platform: %s, reason code %s.\n", status, reason)
 }
 
-// CleanAgentText drops what hides or reorders text in the agent's words: control characters (a newline and a tab stay)
-// and format characters (bidi overrides, zero-width), and invalid UTF-8.
+// CleanAgentText drops what hides or reorders text in the agent's words: all that a person cannot see (plaintext),
+// control characters (a newline and a tab stay) and invalid UTF-8.
 func CleanAgentText(s string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == utf8.RuneError:
+		case unicode.IsControl(r) || r == utf8.RuneError:
 			return -1
 		}
 		return r
-	}, s)
+	}, plaintext.Clean(s))
 }
 
 func clipOneLine(s string, n int) string {

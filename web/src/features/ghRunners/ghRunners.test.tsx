@@ -222,6 +222,15 @@ describe("GitHub runners list", () => {
   });
 });
 
+/** KIN-623: the rare and destructive actions of a runner are in the "…" menu. */
+async function menuAction(user: ReturnType<typeof userEvent.setup>, runner: string, item: string) {
+  await user.click(await screen.findByRole("button", { name: `More actions for ${runner}` }));
+  await user.click(screen.getByRole("menuitem", { name: item }));
+}
+/** The question an action asks, answered with yes. */
+const agree = (user: ReturnType<typeof userEvent.setup>, title: string, action: string) =>
+  user.click(within(screen.getByRole("alertdialog", { name: title })).getByRole("button", { name: action }));
+
 describe("GitHub runner page", () => {
   it("explains why a suspended runner stopped and the recovery conditions, with the governor's decisions", async () => {
     serve();
@@ -247,12 +256,12 @@ describe("GitHub runner page", () => {
     await expectAccessible(container);
   });
 
-  it("disables the actions while an operation runs and says which one", async () => {
+  it("offers no action while an operation runs and says which one", async () => {
     serve([ghRunner({ id: "g1", operation: { id: "op1", op: "restart", since: "2026-12-01T08:58:00Z" } })]);
     await renderApp("/github-runners/g1");
     expect(await screen.findByText("Operation running: Restarting")).toBeInTheDocument();
-    const actions = screen.getByRole("group", { name: "Actions on kdv-build01-g1" });
-    for (const b of within(actions).getAllByRole("button")) expect(b).toBeDisabled();
+    expect(screen.getByText(/Other actions are offered again when it finishes/)).toBeInTheDocument();
+    for (const name of ["Start", "Stop", "More actions for kdv-build01-g1"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 
   it("runs an operation, and shows the conflict when another one is already running", async () => {
@@ -266,10 +275,11 @@ describe("GitHub runner page", () => {
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
-    await user.click(await screen.findByRole("button", { name: "Restart" }));
+    await menuAction(user, "kdv-build01-a", "Restart");
+    await agree(user, "Restart kdv-build01-a?", "Restart");
     await expectStatus("Restart: sent to kdv-build01-a.");
     expect(await screen.findByText("Operation running: Restarting")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Restart" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "More actions for kdv-build01-a" })).not.toBeInTheDocument();
   });
 
   it("maps 409 operation_in_progress to a message", async () => {
@@ -277,7 +287,8 @@ describe("GitHub runner page", () => {
     server.use(http.post("/api/ghrunners/g1/update", () => apiError(409, "operation_in_progress")));
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
-    await user.click(await screen.findByRole("button", { name: "Update image" }));
+    await menuAction(user, "kdv-build01-a", "Update image");
+    await agree(user, "Update the image of kdv-build01-a?", "Update image");
     expect(await screen.findByText("Another operation on this runner is still running. Wait for it to finish.")).toBeInTheDocument();
   });
 
@@ -294,7 +305,7 @@ describe("GitHub runner page", () => {
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/g2");
-    await user.click(await screen.findByRole("button", { name: "Force stop" }));
+    await menuAction(user, "kdv-build01-b", "Force stop");
     const dialog = screen.getByRole("alertdialog", { name: "Force stop kdv-build01-b?" });
     await user.click(within(dialog).getByRole("button", { name: "Force stop" }));
     const step = await screen.findByRole("alertdialog", { name: "Confirm it’s you" });
@@ -318,7 +329,7 @@ describe("GitHub runner page", () => {
     );
     const user = userEvent.setup();
     await renderApp("/github-runners/g1");
-    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await menuAction(user, "kdv-build01-a", "Remove");
     const dialog = screen.getByRole("alertdialog", { name: "Remove kdv-build01-a?" });
     expect(dialog).toHaveTextContent(/This cannot be undone/);
     expect(posts).toBe(0);
@@ -374,10 +385,14 @@ describe("GitHub runner page", () => {
     expect(reason).not.toHaveTextContent("—");
   });
 
-  it("describes the actions for keyboard and touch users, not only on hover", async () => {
+  it("asks before a stop and says what it does", async () => {
     serve([busy]);
+    const user = userEvent.setup();
     await renderApp("/github-runners/g2");
-    expect(await screen.findByRole("button", { name: "Force stop" })).toHaveAccessibleDescription(/Force stop: Stops now and kills the running job\./);
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("alertdialog", { name: "Stop kdv-build01-b?" })).toHaveAccessibleDescription(
+      "Gives the running job up to 60 min to finish, then ends it and stops the runner.",
+    );
   });
 
   it("shows the memory limit and usage in GiB (KIN-415)", async () => {
@@ -492,7 +507,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
         { cpuMillis: 3000, confirmOversubscription: true },
       ]),
     );
-    await expectStatus("Limits of kdv-build01-a saved.");
+    await expectStatus("Settings of kdv-build01-a saved.");
   });
 
   it("shows the limits as sliders with the server's ranges, what fits on the machine and its CI capacity (KIN-409 AC 1-3)", async () => {
@@ -517,6 +532,9 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     expect(cpu).toHaveAttribute("aria-valuetext", "2 CPU");
     expect(within(settings).getByRole("slider", { name: "Priority" })).toHaveAttribute("max", "100");
     expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("max", "1440");
+    // KIN-624: no 0 to enter; stopping at once is its own action, and the line says so.
+    expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("min", "1");
+    expect(within(settings).getByText("How long a stop waits for a running job. To end it at once, use Force stop.")).toBeInTheDocument();
     expect(within(settings).getByRole("slider", { name: "Swap" })).toHaveAttribute("aria-valuetext", "No swap");
     // The other runners have 4 of 8 CPU: this one fits up to 4 CPU.
     expect(await within(settings).findByText("Fits without exceeding the CI capacity: 4 CPU")).toBeInTheDocument();
@@ -560,7 +578,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(priority);
     await fill(user, priority, "60");
     await user.tab();
-    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await user.click(within(settings).getByRole("button", { name: "Save priority" }));
     await waitFor(() => expect(bodies).toEqual([{ priority: 60, confirmOversubscription: false }]));
   });
 
@@ -586,17 +604,21 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(exact("Priority"));
     await fill(user, exact("Priority"), "70");
     await user.tab();
-    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await user.click(within(settings).getByRole("button", { name: "Save priority" }));
+    // The other line saves on its own while the first is on its way, and nothing is dropped.
+    await user.clear(exact("Priority"));
+    await fill(user, exact("Priority"), "75");
+    await user.tab();
     await user.clear(exact("Drain timeout"));
-    // The save button shows the save under way, so no second save starts; the change made meanwhile stays unsaved.
     await fill(user, exact("Drain timeout"), "30");
-    await user.keyboard("{Enter}");
+    await user.click(within(settings).getByRole("button", { name: "Save wait" }));
+    await waitFor(() => expect(bodies).toContainEqual({ drainTimeoutSec: 1800, confirmOversubscription: false }));
     answer();
-    await expectStatus("Limits of kdv-build01-a saved.");
-    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
-    expect(within(settings).getByText("Unsaved changes")).toBeInTheDocument();
-    expect(exact("Priority")).toHaveValue(70);
-    expect(exact("Drain timeout")).toHaveValue(30);
+    await waitFor(() => expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }, { drainTimeoutSec: 1800, confirmOversubscription: false }]));
+    // The priority moved meanwhile is still unsaved.
+    expect(exact("Priority").closest("details")!.querySelector("summary")).toHaveTextContent("Unsaved changes");
+    expect(exact("Priority")).toHaveValue(75);
+    expect(exact("Drain timeout").closest("details")!.querySelector("summary")).not.toHaveTextContent("Unsaved changes");
   });
 
   it("shows a server refusal of the limits on the form (KIN-409 AC 2)", async () => {
@@ -609,7 +631,7 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(priority);
     await fill(user, priority, "70");
     await user.tab();
-    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
+    await user.click(within(settings).getByRole("button", { name: "Save priority" }));
     expect(await within(settings).findByRole("alert")).toBeInTheDocument();
   });
 
@@ -646,8 +668,8 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     await user.clear(priority);
     await fill(user, priority, "70");
     await user.tab();
-    await user.click(within(settings).getByRole("button", { name: "Save limits" }));
-    await expectStatus("Limits of kdv-build01-a saved.");
+    await user.click(within(settings).getByRole("button", { name: "Save priority" }));
+    await expectStatus("Settings of kdv-build01-a saved.");
     expect(within(screen.getByRole("form", { name: "Schedule" })).getByRole("radio", { name: "On its own schedule" })).toBeChecked();
   });
 });
@@ -743,7 +765,7 @@ describe("GitHub App suspended by the repository's account (KIN-619)", () => {
     serve([idle, cut]);
     const user = userEvent.setup();
     await renderApp("/github-runners/g4");
-    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    await menuAction(user, "kdv-build01-d", "Remove");
     const one = screen.getByRole("alertdialog", { name: "Remove kdv-build01-d?" });
     expect(one).toHaveTextContent("stays on GitHub until someone removes it there");
     expect(one).not.toHaveTextContent("GitHub registration are deleted");
@@ -760,5 +782,233 @@ describe("GitHub App suspended by the repository's account (KIN-619)", () => {
     await user.click(screen.getByRole("checkbox", { name: "Select kdv-build01-d" }));
     await user.click(screen.getByRole("button", { name: "Remove selected" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("stay on GitHub until someone removes them there");
+  });
+});
+
+describe("GitHub runner page: one notice, actions that make sense, settings in lines (KIN-623)", () => {
+  const head = () => within(document.querySelector<HTMLElement>(".page-head-actions")!);
+  const menuItems = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByRole("button", { name: `More actions for ${name}` }));
+    return screen.getAllByRole("menuitem").map((i) => i.textContent);
+  };
+
+  it("shows one notice for two reasons: the one to act on first, the other below it in short", async () => {
+    serve([ghRunner({ ...suspended, repository: "acme/web", installationSuspended: true })]);
+    await renderApp("/github-runners/g3");
+    const notice = await screen.findByRole("region", { name: "GitHub App suspended" });
+    expect(screen.queryByRole("region", { name: "Why it is not running" })).not.toBeInTheDocument();
+    expect(notice).toHaveTextContent(/acme has suspended.*Low memory/);
+    expect(await within(notice).findByText(/It resumes by itself when CPU stays below 50%/)).toBeInTheDocument();
+    expect(notice).toHaveTextContent(/stayed below 15% for 2 min/);
+    expect(notice).toHaveTextContent("Machine detail: MemAvailable 9%");
+  });
+
+  it("offers Stop for a running runner and keeps the rare and destructive actions in the menu", async () => {
+    serve([idle]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await screen.findByRole("heading", { level: 1, name: "kdv-build01-a" });
+    expect(head().getByRole("button", { name: "Stop" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(await menuItems(user, "kdv-build01-a")).toEqual(["Drain", "Restart", "Update image", "Re-register", "Force stop", "Remove"]);
+  });
+
+  it("explains an action where it is confirmed, not in a list on the page", async () => {
+    serve([idle]);
+    let posts = 0;
+    server.use(http.post("/api/ghrunners/g1/drain", () => (posts++, json(idle, 202))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await screen.findByRole("heading", { level: 1, name: "kdv-build01-a" });
+    expect(screen.queryByText(/Takes no new jobs/)).not.toBeInTheDocument();
+    await menuItems(user, "kdv-build01-a");
+    await user.click(screen.getByRole("menuitem", { name: "Drain" }));
+    const dialog = screen.getByRole("alertdialog", { name: "Drain kdv-build01-a?" });
+    expect(dialog).toHaveAccessibleDescription(/Takes no new jobs/);
+    expect(posts).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Drain" }));
+    await waitFor(() => expect(posts).toBe(1));
+  });
+
+  it("puts what brings the runner back first, and does not offer what a suspended App refuses", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "offline", registration: "lost", reason: "registration_lost" })]);
+    await renderApp("/github-runners/g1");
+    await screen.findByRole("heading", { level: 1, name: "kdv-build01-a" });
+    expect(head().getByRole("button", { name: "Re-register" })).toBeEnabled();
+  });
+
+  it("does not offer to re-register while the App is suspended", async () => {
+    serve([ghRunner({ id: "g1", name: "kdv-build01-a", actual: "offline", registration: "lost", installationSuspended: true })]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await screen.findByRole("heading", { level: 1, name: "kdv-build01-a" });
+    expect(screen.queryByRole("button", { name: "Re-register" })).not.toBeInTheDocument();
+    expect(await menuItems(user, "kdv-build01-a")).not.toContain("Re-register");
+  });
+
+  it("shows each setting on one line with the value in use and where it comes from", async () => {
+    serve([ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", priority: 30 })]);
+    server.use(
+      http.get("/api/runners/:id/schedule", () =>
+        json({ schedule: { timezone: "UTC", windows: [{ days: ["mon", "tue", "wed", "thu", "fri"], start: "08:00", stop: "20:00" }] }, onBoot: "respect_policy" }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { container } = await renderApp("/github-runners/g1");
+    const settings = await screen.findByRole("region", { name: "Settings of this runner" });
+    const line = (title: string) => within(settings).getByRole("heading", { level: 3, name: title }).closest("details")!;
+    expect(line("Limits")).toHaveTextContent("2 CPU · 4 GiB · No swapStandard");
+    expect(line("Priority")).toHaveTextContent("30Set for this runner");
+    expect(line("Wait on stop")).toHaveTextContent("60 minStandard");
+    await waitFor(() => expect(line("Schedule")).toHaveTextContent("Mon–Fri 08:00–20:00 (UTC)Machine's schedule"));
+    for (const name of ["Limits", "Priority", "Wait on stop", "Schedule"]) expect(line(name)).not.toHaveAttribute("open");
+
+    // Typed values stay when the line is closed, and the closed line says they are not saved.
+    await user.click(within(settings).getByRole("heading", { name: "Priority" }));
+    const exact = within(line("Priority")).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(exact);
+    await fill(user, exact, "80");
+    await user.tab();
+    await user.click(within(settings).getByRole("heading", { name: "Priority" }));
+    expect(line("Priority")).not.toHaveAttribute("open");
+    expect(line("Priority").querySelector("summary")).toHaveTextContent("Unsaved changes");
+    expect(exact).toHaveValue(80);
+    await expectAccessible(container);
+  });
+});
+
+describe("GitHub runner page: what the review found (KIN-623)", () => {
+  const ready = (name = "kdv-build01-a") => screen.findByRole("heading", { level: 1, name });
+  const settings = () => screen.getByRole("region", { name: "Settings of this runner" });
+  const line = (title: string) => within(settings()).getByRole("heading", { level: 3, name: title }).closest("details")!;
+  const stopped = ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", manualOff: true, actual: "failed" });
+
+  it("starts, and never restarts, a runner the Owner stopped; an update says when the container is new", async () => {
+    serve([stopped]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "More actions for kdv-build01-a" }));
+    expect(screen.queryByRole("menuitem", { name: "Restart" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Update image" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription("Pulls the image again; the container is recreated at the next start.");
+  });
+
+  it("names the runner's own wait in the stop and restart questions", async () => {
+    serve([ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", drainTimeoutSec: 900 })]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(/up to 15 min/);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "More actions for kdv-build01-a" }));
+    await user.click(screen.getByRole("menuitem", { name: "Restart" }));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleDescription(
+      "Gives the running job up to 15 min to finish, then ends it and starts the runner again.",
+    );
+  });
+
+  it.each(["directly", "after accepting a public repository's risk"])("puts the focus on the page's heading after a start, %s", async (how) => {
+    const runners = [ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", manualOff: true, actual: "disabled" })];
+    serve(runners);
+    let posts = 0;
+    server.use(
+      http.post("/api/ghrunners/g1/start", () => {
+        if (how !== "directly" && ++posts === 1) return apiError(409, "public_repository_dind");
+        runners[0] = { ...runners[0]!, manualOff: false, operation: { id: "o", op: "start", since: "2026-12-01T09:00:00Z" } };
+        return json(runners[0], 202);
+      }),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    const heading = await ready();
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    if (how !== "directly") await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Start anyway" }));
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("says what is wanted only when the state shows otherwise, in one phrase", async () => {
+    serve([idle]);
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.queryByText(/Should be running|Wanted:/)).not.toBeInTheDocument();
+    serve([ghRunner({ id: "g9", nodeId: "n1", name: "kdv-build01-h", actual: "failed" })]);
+    await renderApp("/github-runners/g9");
+    expect(await screen.findByText(/Should be running/)).toBeInTheDocument();
+  });
+
+  it("keeps the machine's link easy to touch", async () => {
+    serve([idle]);
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(screen.getByRole("link", { name: "build-01" })).toHaveClass("tap-link");
+  });
+
+  it("shows a limit between the slider's steps the same in both places, and saving nothing sends nothing", async () => {
+    const r = ghRunner({ id: "g1", nodeId: "n1", name: "kdv-build01-a", resources: { cpuMillis: 2000, memoryBytes: 8_000_000_000, swapBytes: 1_000_000_000, cpuWeight: 100 } });
+    serve([r]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json(r))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    expect(line("Limits").querySelector("summary")).toHaveTextContent("7.45 GiB · swap 0.93 GiB");
+    await user.click(within(settings()).getByRole("heading", { name: "Limits" }));
+    const exact = within(line("Limits")).getByRole("spinbutton", { name: "Memory limit: exact value" });
+    expect(exact).toHaveValue(7.45);
+    expect(within(line("Limits")).getByRole("spinbutton", { name: "Swap: exact value" })).toHaveValue(0.93);
+    await user.click(exact);
+    await user.tab();
+    await user.clear(exact);
+    await fill(user, exact, "7.45");
+    await user.tab();
+    await user.click(within(line("Limits")).getByRole("button", { name: "Save limits" }));
+    expect(line("Limits").querySelector("summary")).not.toHaveTextContent("Unsaved changes");
+    expect(bodies).toEqual([]);
+  });
+
+  it("saves only the fields of the line saved, though another line has changes", async () => {
+    serve([idle]);
+    const bodies: unknown[] = [];
+    server.use(http.patch("/api/ghrunners/g1", async ({ request }) => (bodies.push(await request.json()), json({ ...idle, priority: 70 }))));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    for (const [name, value] of [["Priority", "70"], ["Drain timeout", "30"]] as const) {
+      const field = within(settings()).getByRole("spinbutton", { name: `${name}: exact value` });
+      await user.clear(field);
+      await fill(user, field, value);
+      await user.tab();
+    }
+    await user.click(within(settings()).getByRole("button", { name: "Save priority" }));
+    await expectStatus("Settings of kdv-build01-a saved.");
+    expect(bodies).toEqual([{ priority: 70, confirmOversubscription: false }]);
+  });
+
+  it("closes a line without saving: Cancel brings the stored values back and focuses the line", async () => {
+    serve([idle]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g1");
+    await ready();
+    await user.click(within(settings()).getByRole("heading", { name: "Priority" }));
+    const field = within(line("Priority")).getByRole("spinbutton", { name: "Priority: exact value" });
+    await user.clear(field);
+    await fill(user, field, "70");
+    await user.tab();
+    await user.click(within(line("Priority")).getByRole("button", { name: "Cancel" }));
+    expect(line("Priority")).not.toHaveAttribute("open");
+    expect(field).toHaveValue(50);
+    expect(line("Priority").querySelector("summary")).not.toHaveTextContent("Unsaved changes");
+    expect(line("Priority").querySelector("summary")).toHaveFocus();
+
+    await user.click(within(settings()).getByRole("heading", { name: "Schedule" }));
+    const schedule = () => within(line("Schedule"));
+    await user.click(schedule().getByRole("radio", { name: "On its own schedule" }));
+    await user.click(schedule().getByRole("button", { name: "Cancel" }));
+    expect(line("Schedule")).not.toHaveAttribute("open");
+    expect(schedule().getByRole("radio", { name: "As the machine's schedule" })).toBeChecked();
+    expect(line("Schedule").querySelector("summary")).toHaveFocus();
   });
 });

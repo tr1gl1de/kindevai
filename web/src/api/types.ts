@@ -1904,6 +1904,8 @@ export interface DiscussionMessage {
   notice?: DiscussionNotice;
   /** revision_created: the revision the answer created. */
   revision?: number;
+  /** One's own messages only: the draft's key (KIN-620). */
+  requestKey?: string;
   /** conflict_resolved / conflict_stopped (KIN-389), merged_* (KIN-611): what the UI words in the reader's language. */
   details?: Record<string, string>;
   replyTo?: string;
@@ -3568,6 +3570,8 @@ export interface ProjectChatMessage {
   /** A platform message as data (KIN-572); without it `text` is shown. An unknown code is possible: a newer server. */
   code?: string;
   params?: OrchestratorNoticeParams;
+  /** One's own messages only: the draft's key (KIN-620). */
+  requestKey?: string;
 }
 
 /** Parameters of a platform message. What is under `untrusted` is other people's or the agent's text: text only. */

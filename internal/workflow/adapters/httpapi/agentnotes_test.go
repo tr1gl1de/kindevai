@@ -55,7 +55,17 @@ func TestAgentNotesAPI(t *testing.T) {
 	if code := call(t, srv, "owner", http.MethodPost, path, `{"text":"x","requestKey":"bad key"}`, nil); code != http.StatusUnprocessableEntity {
 		t.Fatalf("malformed key: %d", code)
 	}
+	// KIN-620: the author reads their key back, to tell that a message whose answer was lost arrived; nobody else does.
+	var mine AgentNotesView
+	if call(t, srv, "owner", http.MethodGet, path, "", &mine); len(mine.Notes) != 2 || mine.Notes[1].RequestKey != "note-0001" {
+		t.Fatalf("the author's key: %+v", mine.Notes)
+	}
 	var seen AgentNotesView
+	defer func() {
+		if len(seen.Notes) != 2 || seen.Notes[1].RequestKey != "" {
+			t.Errorf("a reader sees the key: %+v", seen.Notes)
+		}
+	}()
 	if code := call(t, srv, "viewer", http.MethodGet, path, "", &seen); code != http.StatusOK || len(seen.Notes) != 2 || seen.CanWrite || seen.Notes[0].Read != nil ||
 		seen.MaxMessageChars != domain.MaxAgentNoteChars {
 		t.Fatalf("viewer reads: %d %+v", code, seen)

@@ -5,6 +5,7 @@ import type { GHRunner, GHRunnerActual, ResourcePolicy } from "../../api/types";
 import { Badge, type Tone } from "../../ui/Badge";
 import { errorMessage } from "../../ui/errors";
 import { formatDuration } from "../../ui/format";
+import { numberFormat } from "../../ui/intl";
 import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { cores, reasonCode } from "./model";
@@ -132,6 +133,11 @@ export function reasonTexts(
 export const suspendedAccount = (r: GHRunner) => r.repository.split("/")[0]!;
 export const shownReason = (r: GHRunner) =>
   r.installationSuspended && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
+
+/** How long a stop waits for the running job, in the words of the slider (minutes). */
+export function waitText(t: TFunction, lng: string, sec: number): string {
+  return sec % 60 ? formatDuration(sec * 1000, lng) : `${numberFormat(lng).format(sec / 60)} ${t("ui.units.minutes")}`;
+}
 
 /** The message for a failed operation: the runner's own 409 codes first, then the shared ones. */
 export function opErrorMessage(t: TFunction, e: unknown): string {

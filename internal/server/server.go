@@ -96,6 +96,11 @@ func spa(assets fs.FS) http.Handler {
 		case err == nil && !st.IsDir() && name != "index.html":
 			if strings.HasPrefix(name, "assets/") { // Vite emits content-hashed names here
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else { // fixed names (the manifest, the icons): ask again, so a new build is seen
+				w.Header().Set("Cache-Control", "no-cache")
+			}
+			if path.Ext(name) == ".webmanifest" { // not in every system's MIME table (KIN-578)
+				w.Header().Set("Content-Type", "application/manifest+json")
 			}
 			http.ServeFileFS(w, r, assets, name) //nolint:gosec // G703: name is path.Clean'ed and served from an fs.FS, which rejects ".."
 			return

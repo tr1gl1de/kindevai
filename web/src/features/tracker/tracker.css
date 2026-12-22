@@ -32,7 +32,7 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(240px, 1fr); /* KIN-278: four at 1440 px, and the edge of the fifth says there are more */
-  gap: var(--space-12);
+  gap: var(--space-16);
   align-items: start;
   max-width: 100%;
   overflow-x: auto;
@@ -51,51 +51,39 @@
   gap: var(--space-12);
 }
 
+/* KIN-586: a column is a section (KIN-486): its heading over a line, no box around it. */
 .board-column {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
   min-width: 0;
-  padding: var(--space-12);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   scroll-snap-align: start;
-  transition: border-color var(--motion-fast) var(--ease-move);
 }
-.board-column[data-over] {
-  border-color: var(--accent);
-}
-/* Over the WIP limit: a strong outline plus the written warning (never colour alone). */
-.board-column[data-wip="over"] {
-  border: 2px solid var(--warn-border);
-}
-.board-column-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
-}
-.board-column-head h2 {
+.board-column.page-section {
   margin: 0;
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
-  font-weight: var(--weight-strong);
+}
+.page-section > .board-column-head {
+  justify-content: flex-start;
+  margin: 0;
+}
+/* A card dragged over, or a column over its WIP limit (also said in words): the heading's line grows. */
+.page-section[data-wip="over"] > .board-column-head {
+  border-bottom: 2px solid var(--warn-border);
+}
+.page-section[data-over] > .board-column-head {
+  border-bottom: 2px solid var(--accent);
 }
 .board-column-count {
-  min-width: 28px;
-  padding: 0 var(--space-8);
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border-strong);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
-  font-weight: var(--weight-strong);
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
   font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--text);
 }
 .board-column-count[data-wip="over"] {
-  border-color: var(--warn-border);
+  padding: 0 var(--space-8);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-full);
+  font-weight: var(--weight-strong);
 }
 .board-wip-warning {
   margin: 0;
@@ -128,21 +116,44 @@
   min-height: 8px; /* an empty column still takes a drop */
 }
 
-/* ---- cards */
+/* ---- cards: calm at rest. Each part has a line of its own, the quiet facts share one. */
 .board-card {
   position: relative;
   display: flex;
-  flex-direction: column;
+  flex-flow: row wrap;
+  align-items: center;
   gap: var(--space-8);
-  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-12);
-  background: var(--bg);
+  padding: var(--space-8) var(--space-12) var(--space-12);
+  background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
   touch-action: manipulation;
   -webkit-touch-callout: none; /* a long press drags the card: no preview of its link */
   cursor: grab;
+}
+.board-card > * {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.board-card > .board-card-labels,
+.board-card > .board-card-fact {
+  flex: 0 1 auto;
+}
+/* A person with no agent task needs no line of their own: they close the quiet one. */
+.board-card > .board-card-meta:not(:has(.board-card-task)) {
+  order: 1;
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}
+/* KIN-586: only a card that waits for a person stands out: the ground, and in words with an icon below the title. */
+.board-card[data-waits] {
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+  --text: var(--warn-text);
+  --muted: var(--warn-muted);
+  --link: var(--warn-link);
 }
 /* KIN-278: changed by someone else. From the highlight to the card's own colour. */
 .board-card[data-fresh="true"] {
@@ -150,15 +161,8 @@
 }
 @keyframes fresh-card {
   from {
-    background-color: color-mix(in srgb, var(--primary) 30%, var(--bg));
+    background-color: color-mix(in srgb, var(--primary) 30%, var(--surface));
   }
-}
-/* Priority as a stripe on the left edge; the card also says it in words. */
-.board-card[data-priority="critical"] {
-  box-shadow: inset 4px 0 0 var(--danger), 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
-}
-.board-card[data-priority="high"] {
-  box-shadow: inset 4px 0 0 var(--primary), 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
 }
 .board-card[data-picked] {
   outline: 3px dashed var(--focus);
@@ -169,7 +173,7 @@
 }
 .board-card-overlay {
   cursor: grabbing;
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--text) 22%, transparent);
+  box-shadow: var(--shadow-float);
 }
 .board-card-top {
   display: flex;
@@ -263,16 +267,18 @@
   align-items: flex-start;
   gap: var(--space-8);
   margin: 0;
-  padding: var(--space-4) var(--space-8);
-  border-radius: var(--radius-sm);
-  background: var(--warn-bg);
-  color: var(--warn-text);
-  --text: var(--warn-text);
-  --muted: var(--warn-muted);
-  --link: var(--warn-link);
+  color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
   overflow-wrap: anywhere;
+}
+.board-card-blocked svg {
+  flex: none;
+  margin-top: var(--hairline);
+}
+.board-card[data-waits] .board-card-blocked {
+  color: var(--warn-text);
+  font-weight: var(--weight-label);
 }
 /* KIN-278: the server refused the card's last move. */
 .board-card-refused {
@@ -286,19 +292,21 @@
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
 }
-.board-card-blocks {
+.board-card-fact {
   margin: 0;
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-}
-.board-card-blocked svg {
-  flex: none;
-  margin-top: var(--hairline);
+  overflow-wrap: anywhere;
 }
 .board-card-labels li {
   display: flex; /* no line of text around the tag, so the row is as tall as the tag */
   min-width: 0;
+}
+.board-card .board-card-labels .tag {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
 }
 .board-card-meta {
   display: flex;
@@ -313,9 +321,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4) var(--space-8);
-}
-.board-card-estimate {
-  color: var(--muted);
 }
 .board-assignee {
   margin-inline-start: auto;
@@ -345,11 +350,6 @@
   color: var(--muted);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .board-column {
-    transition: none;
-  }
-}
 /* ---- KIN-246: the card page. The side column is placed by the page's own width (the context panel takes some). */
 .issue-page {
   container: issue / inline-size;

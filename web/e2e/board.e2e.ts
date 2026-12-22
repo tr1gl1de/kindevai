@@ -57,9 +57,9 @@ test("a finger scrolls the board from a card, and drags the card only after a lo
 
   // A long press picks the card up, and the page stands still under it (far from the edges, where dragging scrolls it).
   await expect(async () => {
-    await page.evaluate(() => window.scrollTo(0, 200)); // again while the swipe's momentum lasts
+    await page.evaluate(() => window.scrollTo(0, 150)); // again while the swipe's momentum lasts
     await page.waitForTimeout(100);
-    expect(await page.evaluate(() => window.scrollY)).toBe(200);
+    expect(await page.evaluate(() => window.scrollY)).toBe(150);
   }).toPass({ timeout: 10_000 });
   const py = y - (from - (await top()));
   await touch(cdp, "touchStart", x, py);
@@ -138,4 +138,40 @@ test("the whole columns that fit show with the edge of the next one, and a wide 
   await expect(page.locator("#wb-toggle-left"), "Alt+0 folds the left panel").toHaveAttribute("aria-pressed", "false");
   await page.setViewportSize({ width: 1920, height: 1000 });
   await expect.poll(async () => (await measure()).whole).toBe(narrow.total);
+});
+
+// KIN-586: nothing on a card appears only under a pointer: a finger sees every action at rest and can tap it.
+test("every action of a card is there for a finger, without a hover", async ({ page }, info) => {
+  only(info.project.name, ["mobile-light-en", "miniapp-dark-en"]);
+  const { moves, answer } = await open(page, info.project.metadata as Variant, "reduce");
+  await page.getByRole("radio", { name: /To do/ }).check({ force: true });
+  const card = page.locator(".board-card").first();
+  const key = (await card.locator(".board-card-key").textContent())!;
+  const handle = card.getByRole("button", { name: `Move ${key}`, exact: true });
+  const menu = card.getByRole("button", { name: `Actions for ${key}`, exact: true });
+  const add = page.getByRole("button", { name: "Add card to To do" });
+  for (const action of [handle, menu, card.locator(".board-card-open"), add]) {
+    await expect(action).toBeVisible();
+    // Seen, not merely in the page: no ancestor fades it out until a pointer comes.
+    expect(await action.evaluate((el) => {
+      for (let e: Element | null = el; e; e = e.parentElement) if (getComputedStyle(e).opacity !== "1") return false;
+      return true;
+    })).toBe(true);
+    const box = (await action.boundingBox())!;
+    expect(Math.min(box.width, box.height), "a 44 px target").toBeGreaterThanOrEqual(44);
+  }
+
+  await menu.tap();
+  await page.getByRole("menuitem", { name: "Move to In progress" }).tap();
+  await expect.poll(() => moves.length).toBe(1);
+  answer();
+  await expect(page.locator(".board-card-refused")).toBeVisible();
+
+  await add.tap();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  await card.locator(".board-card-open").tap();
+  await expect(page).toHaveURL(new RegExp(`/issues/${key}$`));
 });

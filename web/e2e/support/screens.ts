@@ -35,6 +35,36 @@ export interface Screen {
   answer?: { path: RegExp; json: (get: (path: string) => Promise<unknown>, path: string) => Promise<unknown> };
 }
 
+/** KIN-586: the demo board with its cards rearranged, for states the demo does not have. */
+const board = (change: (b: DemoBoard) => DemoBoard): Screen["answer"] => ({
+  path: /^\/api\/projects\/[^/]+\/board$/,
+  json: async (get, path) => change((await get(path)) as DemoBoard),
+});
+interface DemoBoard {
+  columns: { id: string; category: string; count: number; wipLimit?: number }[];
+  issues: ({ id: string; key: string; columnId: string; title: string } & Record<string, unknown>)[];
+}
+const emptyBoard = board((b) => ({ ...b, columns: b.columns.map((c) => ({ ...c, count: 0 })), issues: [] }));
+/** Sixty cards in the second column: past the fifty it shows at once. */
+const longBoard = board((b) => {
+  const to = b.columns[1]!;
+  const extra = Array.from({ length: 60 }, (_, i) => ({ ...b.issues[i % b.issues.length]!, id: `long-${i}`, key: `PAY-${200 + i}`, columnId: to.id }));
+  return { ...b, columns: b.columns.map((c) => ({ ...c, count: c.id === to.id ? extra.length : 0 })), issues: extra };
+});
+/** Every way a card can be held: by a person (a plan, a question, a failure), by nothing but time, or just at work. */
+const waitsBoard = board((b) => {
+  const at = "2026-12-01T08:00:00Z";
+  const held = (kind: string, who: string, action: string) => [{ kind, since: at, who: { kind: who }, action }];
+  const states: Record<string, unknown>[] = [
+    { task: { id: "w1", state: "AWAITING_APPROVAL" }, blockers: held("approval_plan", "owner", "approve_plan") },
+    { task: { id: "w2", state: "RUNNING" }, blockers: undefined },
+    { task: { id: "w3", state: "BLOCKED", blockReason: "decision" }, blockers: held("decision", "task_worker", "answer_decision") },
+    { task: { id: "w4", state: "BLOCKED", blockReason: "cli_limit" }, blockers: held("cli_limit", "system", "wait") },
+    { task: { id: "w5", state: "FAILED" }, blockers: held("failed", "role", "retry_task") },
+  ];
+  return { ...b, issues: b.issues.map((c, i) => ({ ...c, ...states[i % states.length] })) };
+});
+
 /** The deploy form with a repository chosen and `count` runners (KIN-588). */
 async function deployForm(page: Page, count: number) {
   await page.locator(".gh-deploy [role=combobox][aria-expanded]").click();
@@ -625,6 +655,17 @@ export const screens: Screen[] = [
   { name: "orchestrator-chat-waiting", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("waiting"), busy: ".project-chat .message" },
   { name: "orchestrator-chat-offline", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat(), open: sendOffline },
   { name: "board", path: (ids) => `/projects/${ids.project}/board` },
+  { name: "board-empty", path: (ids) => `/projects/${ids.project}/board`, answer: emptyBoard },
+  { name: "board-long", path: (ids) => `/projects/${ids.project}/board`, answer: longBoard },
+  { name: "board-waits", path: (ids) => `/projects/${ids.project}/board`, answer: waitsBoard },
+  {
+    name: "board-menu",
+    path: (ids) => `/projects/${ids.project}/board`,
+    open: async (page) => {
+      await page.locator(".board-card .menu-wrap button").filter({ visible: true }).first().click();
+      await page.getByRole("menu").waitFor();
+    },
+  },
   // KIN-246: the card page — a card with a story (previous run, comments, a file) and one blocked by an open card
   { name: "issue", path: () => "/issues/PAY-5" },
   { name: "issue-blocked", path: () => "/issues/PAY-4" },

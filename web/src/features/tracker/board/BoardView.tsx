@@ -32,7 +32,7 @@ import { BoardCardBody, columnTitle } from "./BoardCard";
 import { useCardMotion, useChangedCards } from "./motion";
 import { AddCard } from "./AddCard";
 import { RequestDialog } from "../../request/RequestDialog";
-import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
+import { boardPath, columnCards, keyboardStep, moveRequest, moveTo, needsPerson, spotOf, wipState, type BoardFilters, type MoveKey, type Spot } from "./model";
 import { Icon } from "../../../ui/Icon";
 import { dragIcon } from "../../../ui/icons";
 
@@ -494,7 +494,7 @@ export function BoardView({
         </div>
         <DragOverlay dropAnimation={reducedMotion() ? null : DROP}>
           {dragged ? (
-            <div className="board-card board-card-overlay">
+            <div className="board-card board-card-overlay" data-waits={needsPerson(dragged) || undefined}>
               <BoardCardBody card={dragged} boardLabels={board.labels} work={dragged.task && work.get(dragged.task.id)} />
             </div>
           ) : null}
@@ -583,8 +583,8 @@ function BoardColumnView({
     list.current?.children[from]?.querySelector<HTMLElement>(".board-card-open")?.focus({ preventScroll: true });
   }, [cards.length]);
   return (
-    <section className="board-column" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || undefined}>
-      <header className="board-column-head">
+    <section className="board-column page-section" aria-labelledby={headingId} data-column={column.id} data-wip={wip} data-over={isOver || undefined}>
+      <header className="section-head board-column-head">
         <h2 id={headingId}>{title}</h2>
         {column.wipLimit ? (
           <span className={wip === "over" ? "board-column-count warn-surface" : "board-column-count"} data-wip={wip}>
@@ -691,6 +691,7 @@ const SortableCard = memo(function SortableCard(props: CardProps) {
       className="board-card"
       data-card={card.id}
       data-priority={card.priority}
+      data-waits={needsPerson(card) || undefined}
       data-picked={picked || undefined}
       data-dragging={dragging || undefined}
       {...(editable ? listeners : {})}

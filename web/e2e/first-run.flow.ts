@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { translate } from "./docs/guide";
-import { EmptyPanel, FakeGitHub, MACHINE_IP, Machine } from "./support/firstRun";
+import { EmptyPanel, FakeGitHub, Machine } from "./support/firstRun";
 import { confirmStepUps } from "./support/stepUp";
 import { notice } from "./support/flow";
 
@@ -117,7 +117,7 @@ for (const lang of ["en", "ru"] as const) {
     }
     await next("project");
 
-    // 4. The machine: the command, the token, the fingerprint, the address its AI traffic leaves from.
+    // 4. The machine: the command, the token, the fingerprint. The IPv4 check is off (KIN-571), so the step is done with it.
     await button("setupGuide.showCommand").click();
     await expect(main.getByText(new RegExp(`runner --server '?${panel.url}`))).toBeVisible();
     await button("runners.copyToken").click();
@@ -127,13 +127,6 @@ for (const lang of ["en", "ru"] as const) {
     await expect(main.locator(".fingerprint")).toHaveText(fingerprint, { timeout: 20_000 });
     await expect(main.getByRole("checkbox", { name: "Online shop" })).toBeChecked();
     await button("runners.approve").click();
-    await expect(main.getByRole("heading", { name: t("egressCheck.title") })).toBeVisible({ timeout: 60_000 });
-    if (lang === "en") {
-      await main.getByRole("button", { name: t("egressCheck.confirm", { ip: MACHINE_IP }) }).click({ timeout: 60_000 });
-    } else {
-      await main.getByRole("checkbox", { name: t("egressCheck.skip") }).click();
-      await page.getByRole("alertdialog").getByRole("button", { name: t("egressCheck.skipConfirm") }).click();
-    }
     await next("machine");
 
     // 5. Claude Code is there but not signed in.

@@ -13,7 +13,7 @@ import { machineDocsUrl } from "../runners/install";
 import { ProjectsForm } from "../runners/ProjectsForm";
 import type { MachineTab } from "./MachinePage";
 import { show } from "./show";
-import { stepsOf, type Step, type StepState } from "./readiness";
+import { stepsOf, waitsForAddress, type Step, type StepState } from "./readiness";
 
 /**
  * What keeps the machine from working, as a list of all it takes: what is done and what is not, each with its action.
@@ -24,7 +24,18 @@ export function Setup({ runner: r, check, onOpen }: { runner: Runner; check: Run
   const id = useId();
   const steps = stepsOf(r, check);
   const left = steps.filter((s) => s.state === "todo").length;
+  const waits = waitsForAddress(r, check);
   if (left === 0) {
+    if (waits) {
+      return (
+        <p className="muted">
+          {t("machines.ipv4Waiting")}{" "}
+          <Button size="sm" onClick={() => onOpen("access")}>
+            {t("machines.ipv4WaitingAction")}
+          </Button>
+        </p>
+      );
+    }
     return check?.mode === "legacy" ? (
       <p className="warning machine-legacy">
         {t("machines.legacyNotice")}{" "}
@@ -47,6 +58,7 @@ export function Setup({ runner: r, check, onOpen }: { runner: Runner; check: Run
               <p>
                 <strong>{t(`machines.step_${s.step}`)}</strong> <span className="muted small">{t(`machines.state_${s.state}`)}</span>
               </p>
+              {s.step === "ipv4" && waits && <p className="small">{t("machines.ipv4Waiting")}</p>}
               {s.state === "todo" && <Todo step={s} runner={r} check={check} onOpen={onOpen} />}
             </div>
           </li>
@@ -85,8 +97,8 @@ function Todo({ step: { step }, runner: r, check, onOpen }: {
 function text(step: Step, r: Runner, check: RunnerCheck | undefined) {
   if (step === "online" && r.status === "disabled") return "machines.text_online_disabled" as const;
   if (step === "online" && r.availability === "unreachable") return "machines.text_online_lost" as const;
-  if (step === "ipv4" && check?.mode === "check" && !check.supported) return "machines.text_ipv4_outdated" as const;
-  if (step === "ipv4" && check?.mode === "check") return "machines.text_ipv4_failed" as const;
+  // Only a check that is on can be left to do.
+  if (step === "ipv4") return check?.mode === "check" && !check.supported ? "machines.text_ipv4_outdated" as const : "machines.text_ipv4_failed" as const;
   return `machines.text_${step}` as const;
 }
 

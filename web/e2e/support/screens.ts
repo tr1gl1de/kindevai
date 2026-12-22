@@ -224,6 +224,17 @@ const connectedSystems = {
   },
 };
 
+/** What a machine that can check its address reports about it. */
+const measured = {
+  decidedAt: "2026-12-01T08:00:00Z", supported: true, strict: false, expectedIpv6: "", checkedAt: "2026-12-01T08:59:00Z",
+  routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }],
+};
+/** The demo's machines with this IPv4 check instead of their own. */
+const ipv4Check = (check: object): Screen["answer"] => ({
+  path: /^\/api\/network\/runner-checks$/,
+  json: async (get, path) => ((await get(path)) as object[]).map((c) => ({ ...c, ...measured, ...check })),
+});
+
 // KIN-282: a panel on its way to the first task, step by step: the demo's own setup is finished and its guide hidden.
 const firstRun = (upTo: "github" | "project" | "machine" | "cli" | "task", guide: object = {}): Record<string, unknown> => {
   const done = (step: string) => ["github", "project", "machine", "cli", "task"].indexOf(step) < ["github", "project", "machine", "cli", "task"].indexOf(upTo);
@@ -320,6 +331,17 @@ export const screens: Screen[] = [
       await page.locator(".setup-panel .button.primary").click();
       await page.locator(".add-runner-token").waitFor();
     },
+  },
+  // KIN-571: the address card comes only while a check that is on does not pass.
+  {
+    name: "setup-machine-ipv4",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }] },
+  },
+  {
+    name: "setup-machine-ipv4-waiting",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }] },
   },
   { name: "setup-cli", path: () => "/setup", answers: firstRun("cli") },
   { name: "setup-task", path: () => "/setup", answers: firstRun("task") },
@@ -557,7 +579,7 @@ export const screens: Screen[] = [
     },
   },
   { name: "machine", path: (ids) => `/machines/${ids.runner}` },
-  // Online and approved, but nothing decided about its IPv4 and no CLI signed in: the steps that are left.
+  // Online and approved, the IPv4 check off and no CLI signed in: only the CLI step is left.
   {
     name: "machine-setup",
     path: (ids) => `/machines/${ids.runner}`,
@@ -573,6 +595,22 @@ export const screens: Screen[] = [
           ...c, mode: "undecided", decidedAt: null, supported: true, strict: false, expectedIpv4: "", expectedIpv6: "", state: "unknown", code: "",
           routes: [{ clis: ["claude", "codex"], ipv4: "203.0.113.10", ipv6: "", ipv6Open: false, confirmIpv6: "", code: "", verdict: "" }], checkedAt: "2026-12-01T08:59:00Z",
         }));
+      },
+    },
+  },
+  // KIN-571: the check is optional. Off: what it is for and a button; on and failing: the step and the card on the first tab.
+  { name: "machine-ipv4-off", path: (ids) => `/machines/${ids.runner}?tab=access`, answer: ipv4Check({ mode: "undecided", expectedIpv4: "", state: "unknown", code: "" }) },
+  { name: "machine-ipv4-failed", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }) },
+  { name: "machine-ipv4-waiting", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }) },
+  // Waits for approval: the server sends no IPv4 check for it, and the list has no such step.
+  {
+    name: "machine-pending",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        return Array.isArray(now) ? [] : { ...(now as object), status: "pending", availability: "never_connected", approvedAt: null, projects: [] };
       },
     },
   },

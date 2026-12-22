@@ -111,7 +111,7 @@ describe("the list of machines", () => {
     expect(r.querySelectorAll("td .badge, th .badge")).toHaveLength(1);
     expect(within(r).getByText("Online")).toBeInTheDocument();
     expect(within(r).queryByRole("link", { name: /Set up/ })).not.toBeInTheDocument();
-    expect(await within(await row("fresh")).findByText("Public IPv4, AI CLI")).toBeInTheDocument();
+    expect(await within(await row("fresh")).findByText("AI CLI")).toBeInTheDocument();
     expect(within(await row("fresh")).getByRole("link", { name: "Set up fresh" })).toHaveAttribute("href", "/machines/r2");
     expect(within(await row("waits")).getByText("Waiting for approval")).toBeInTheDocument();
     expect(within(await row("waits")).getByText("Approval")).toBeInTheDocument(); // first things first
@@ -190,8 +190,31 @@ describe("what a machine still needs, on its first tab", () => {
     await expectAccessible(container);
   });
 
-  it("puts the IPv4 decision on the first tab until it is made, then goes on", async () => {
-    const now = serve([ready], [undecided]);
+  it("asks nothing about the IPv4 while the check is off (KIN-571)", async () => {
+    serve([ready], [undecided]);
+    await renderApp("/machines/r1");
+    await screen.findByRole("region", { name: "AI CLIs" });
+    expect(screen.queryByRole("region", { name: /gets no AI work yet/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    await userEvent.setup().click(await tab("Access and details"));
+    expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["en", "The IPv4 check is on. Waiting for this machine to report its address.", "Open the check", "Access and details"],
+    ["ru", "Проверка IPv4 включена. Ждём, когда машина сообщит свой адрес.", "Открыть проверку", "Доступ и сведения"],
+  ] as const)("says that it waits for the address while a check that is on has no result (%s)", async (lng, text, open, access) => {
+    serve([ready], [{ ...passed, state: "unknown", routes: [], checkedAt: null }]);
+    const { container } = await renderApp("/machines/r1", lng);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/paused|на паузе|gets no AI work yet|не получает работу/)).not.toBeInTheDocument();
+    await expectAccessible(container);
+    await userEvent.setup().click(screen.getByRole("button", { name: open }));
+    expect(await tab(access)).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("puts a failed IPv4 check on the first tab until it passes, then goes on", async () => {
+    const now = serve([ready], [{ ...passed, state: "failed", code: "egress_ip_mismatch", expectedIpv4: "198.51.100.1", decidedAt: "2026-12-11T10:00:00Z" }]);
     server.use(http.put("/api/network/runner-checks/r1", () => {
       now.checks = [passed];
       return json(passed);
@@ -201,7 +224,6 @@ describe("what a machine still needs, on its first tab", () => {
     expect(todo).toHaveAccessibleName("This machine gets no AI work yet: 1 step left");
     expect(within(todo).getAllByRole("listitem").map((li) => li.dataset.state)).toEqual(["done", "done", "todo", "done"]);
     const card = screen.getByRole("region", { name: "Public IPv4 for AI" });
-    expect(within(card).getByRole("checkbox", { name: "Skip the IPv4 check on this machine" })).not.toBeChecked();
     await expectAccessible(container);
     const user = userEvent.setup();
     await user.click(within(todo).getByRole("button", { name: "Confirm or skip" }));
@@ -255,10 +277,11 @@ describe("what a machine still needs, on its first tab", () => {
   }, 30_000);
 
   it("shows a pending machine its approval and the steps after it, in Russian", async () => {
-    serve([{ ...ready, status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] }], [undecided]);
+    serve([{ ...ready, status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] }], []); // no check before the approval
     const { container } = await renderApp("/machines/r1", "ru");
-    const todo = await screen.findByRole("region", { name: "Машина пока не получает работу для ИИ: осталось 3 шага" });
+    const todo = await screen.findByRole("region", { name: "Машина пока не получает работу для ИИ: осталось 2 шага" });
     expect(within(todo).getByRole("button", { name: "Сравнить и одобрить" })).toBeInTheDocument();
+    expect(within(todo).queryByText("Внешний IPv4")).not.toBeInTheDocument();
     expect(within(todo).queryByRole("button", { name: "Подтвердить или пропустить" })).not.toBeInTheDocument(); // its card comes with the approval
     expect(screen.getByRole("region", { name: "Сверьте отпечаток" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Одобрить машину" })).toBeInTheDocument();

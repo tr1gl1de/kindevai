@@ -467,7 +467,7 @@ func TestNotifyTaskReachesItsAudienceOnce(t *testing.T) {
 		t.Fatalf("sent = %+v", sent)
 	}
 	ru := chats[300]
-	if ru.StartParam != "task_T1" || ru.Button != "Открыть задачу" || !strings.Contains(ru.Text, "ошибкой") ||
+	if ru.StartParam != "work_T1" || ru.Button != "Открыть задачу" || !strings.Contains(ru.Text, "ошибкой") ||
 		!strings.Contains(ru.Text, "Shop") || !strings.Contains(ru.Text, "Fix login") {
 		t.Fatalf("member message = %+v", ru)
 	}

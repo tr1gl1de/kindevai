@@ -238,12 +238,24 @@ func (s *Service) taskAudience(ctx context.Context, projectID string) (audience,
 
 // Mini App start parameters and web paths of the task notifications.
 const (
-	startTaskPrefix = "task_"
+	startTaskPrefix = "task_" // the task page at its plan chat
+	startWorkPrefix = "work_" // the task page (KIN-575)
 	startTaskList   = "tasks_all"
 	startCardPrefix = "issue_" // KIN-249
 	// taskChatFragment opens the task page at its plan chat, like the Mini App link (KIN-145).
 	taskChatFragment = "#chat"
 )
+
+// noticeTarget is where a task's message leads (KIN-575), as the Mini App start parameter and the web path: an answer
+// in the plan chat opens the chat, anything else the task page. The last event of a group decides, but a decision
+// that waits comes first.
+func noticeTarget(taskID string, events []domain.TaskEvent) (param, path string) {
+	decision := slices.ContainsFunc(events, func(e domain.TaskEvent) bool { return e.Kind == domain.TaskEventDecision })
+	if !decision && events[len(events)-1].Kind == domain.TaskEventPlanAnswer {
+		return startTaskPrefix + taskID, "/tasks/" + taskID + taskChatFragment
+	}
+	return startWorkPrefix + taskID, "/tasks/" + taskID
+}
 
 // webURL is path on the public URL when it is HTTPS (Telegram opens only https links), else "".
 func (s *Service) webURL(path string) string {
@@ -442,8 +454,9 @@ func (f *flush) user(ctx context.Context, u string, due []domain.NoticeGroup, fo
 		key := fmt.Sprintf("tasknotice/%s/%d", u, g.Notices[0].ID)
 		typ, _ := last.Event.Kind.Type()
 		p := SendPayload{ChatID: chat, Text: domain.RenderTaskEvents(prefs.Language, last.Title, proj.name, g.Events()),
-			Button: domain.ButtonLabel(prefs.Language, typ), StartParam: startTaskPrefix + g.TaskID}
-		page := "/tasks/" + g.TaskID + taskChatFragment
+			Button: domain.ButtonLabel(prefs.Language, typ)}
+		var page string
+		p.StartParam, page = noticeTarget(g.TaskID, g.Events())
 		if last.Event.Kind.Card() {
 			card := last.Event.CardKey()
 			p.Button, p.StartParam, page = domain.CardButtonLabel(prefs.Language, card), startCardPrefix+card, "/issues/"+card

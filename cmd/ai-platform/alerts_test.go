@@ -282,7 +282,7 @@ func TestTaskFinishedReachesTheAudienceInTelegram(t *testing.T) {
 	if len(bodies) != 3 || strings.Contains(all, `"chat_id":103`) {
 		t.Fatalf("telegram calls = %d: %s", len(bodies), all)
 	}
-	for _, want := range []string{`"chat_id":100`, `"chat_id":101`, `"chat_id":102`, "startapp=task_T1", "Fix login", "Alpha",
+	for _, want := range []string{`"chat_id":100`, `"chat_id":101`, `"chat_id":102`, "startapp=work_T1", "Fix login", "Alpha",
 		"#7", "Task failed", "https://ai.example.com/tasks/T1"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in %s", want, all)

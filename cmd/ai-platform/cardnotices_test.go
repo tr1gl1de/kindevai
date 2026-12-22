@@ -86,7 +86,7 @@ func TestCardBlockerReachesThePersonInTelegram(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if n := e.flush(t); n != 3 || !strings.Contains(strings.Join(e.sent()[1:], "\n"), "startapp=task_T1") {
+	if n := e.flush(t); n != 3 || !strings.Contains(strings.Join(e.sent()[1:], "\n"), "startapp=work_T1") {
 		t.Fatalf("finished task: %d messages, %v", n, e.sent())
 	}
 }

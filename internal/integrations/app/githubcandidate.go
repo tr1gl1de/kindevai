@@ -55,7 +55,7 @@ type appUse struct {
 	project string
 }
 
-// appUses lists the repositories the App in use reaches, by name.
+// appUses lists the repositories the App in use reaches, or may reach as far as is known, by name.
 func (s *GitHubService) appUses(ctx context.Context) ([]appUse, error) {
 	repos, err := s.Store.AllRepositories(ctx)
 	if err != nil {
@@ -63,7 +63,7 @@ func (s *GitHubService) appUses(ctx context.Context) ([]appUse, error) {
 	}
 	byName := map[string]*appUse{}
 	for _, r := range repos {
-		if r.GitHub.InstallationID == 0 {
+		if r.OutOfReach() {
 			continue
 		}
 		p, err := s.Projects.Lookup(ctx, r.ProjectID)
@@ -80,6 +80,9 @@ func (s *GitHubService) appUses(ctx context.Context) ([]appUse, error) {
 		for _, u := range served {
 			if known := byName[strings.ToLower(u.FullName)]; known != nil {
 				known.Runners = true
+				if known.InstallationID == 0 {
+					known.InstallationID = u.InstallationID
+				}
 				continue
 			}
 			byName[strings.ToLower(u.FullName)] = &appUse{AppUse: domain.AppUse{FullName: u.FullName, InstallationID: u.InstallationID, Runners: true}}

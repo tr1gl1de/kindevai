@@ -357,6 +357,13 @@ func (r *Repository) FinishSync(id string, res SyncResult, now time.Time) bool {
 	return true
 }
 
+// OutOfReach reports that the last read found the App without access. Before a first answer, or when the read failed
+// for another reason, nobody knows.
+func (r Repository) OutOfReach() bool {
+	k := r.GitHub.Sync
+	return r.GitHub.InstallationID == 0 && k.Status == CheckFailed && (k.Code == "not_installed" || k.Code == "replaced")
+}
+
 // Webhook events the platform subscribes to (the App's minimal event set) and "ping", sent when a hook is created.
 const (
 	EventPing        = "ping"

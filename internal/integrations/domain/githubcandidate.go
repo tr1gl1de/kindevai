@@ -36,7 +36,7 @@ const (
 	LossSuspended    AccessLoss = "suspended"
 	LossPermission   AccessLoss = "permission_missing" // see Missing
 	LossRunners      AccessLoss = "runners"            // only its GitHub Actions runners: no Administration
-	LossUnchecked    AccessLoss = "unchecked"          // GitHub did not say, or it was added after the test
+	LossUnchecked    AccessLoss = "unchecked"          // GitHub did not say, for this App or the one in use, or it was added after the test
 )
 
 // RepositoryAccess is what the test of a candidate found out about one repository ("owner/name").
@@ -199,14 +199,23 @@ func (c GitHubCandidate) InstallationOn(fullName string) int64 {
 // AppUse is a repository the App in use works in: agents push and merge there, or GitHub Actions runners serve it.
 type AppUse struct {
 	FullName       string
-	InstallationID int64
+	InstallationID int64 // 0: not known whether the App in use reaches it
 	Agents         bool
 	Runners        bool
 }
 
 // Loss says what a repository the App in use reaches loses with the candidate, and which permissions are missing. What the
-// App in use lacks as well is not lost. The same App with another key loses nothing.
+// App in use lacks as well is not lost; while it is not known what that App reaches, a loss is LossUnchecked. The same App
+// with another key loses nothing.
 func (c GitHubCandidate) Loss(current GitHubApp, u AppUse) (AccessLoss, []string) {
+	why, missing := c.loss(current, u)
+	if why != LossNone && u.InstallationID == 0 {
+		return LossUnchecked, nil
+	}
+	return why, missing
+}
+
+func (c GitHubCandidate) loss(current GitHubApp, u AppUse) (AccessLoss, []string) {
 	if c.App.AppID == current.AppID {
 		return LossNone, nil
 	}

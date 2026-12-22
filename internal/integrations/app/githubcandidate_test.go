@@ -257,6 +257,64 @@ func TestAnAppThatLosesRepositoriesWaitsForTheOwner(t *testing.T) {
 	}
 }
 
+// A repository whose first read has no answer yet may be one the App in use reaches: the new App does not take over
+// silently, and agreeing to "not confirmed" is no consent to a loss that is found later.
+func TestARepositoryThatWasNeverReadIsNotLostSilently(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		read     *domain.SyncResult // nil: still pending
+		reaches  bool               // the new App is installed there
+		switches bool
+	}{
+		"pending":                  {},
+		"failed":                   {read: &domain.SyncResult{CheckResult: domain.CheckResult{Code: "unreachable"}}},
+		"not installed":            {read: &domain.SyncResult{CheckResult: domain.CheckResult{Code: "not_installed"}}, switches: true},
+		"pending, nothing to lose": {reaches: true, switches: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := workingApp(t)
+			e.addRepo(t, "p2", "acme", "web")
+			if tc.read != nil {
+				e.api.read = *tc.read
+				e.deliver(t, app.TopicRepositorySync)
+			}
+			e.enter(t, "43", newHookSecret)
+			e.api.installations = []domain.Installation{{ID: 70, Account: "acme", Permissions: full}}
+			e.api.reaches = map[string]int64{"acme/api": 70}
+			if tc.reaches {
+				e.api.reaches["acme/web"] = 70
+			}
+			e.accept(t)
+			if tc.switches {
+				e.appInUse(t, 43, newHookSecret)
+				return
+			}
+			e.appInUse(t, 42, hookSecret)
+			c := e.view(t).Candidate
+			if c == nil || len(c.Losing) != 1 || c.Losing[0].FullName != "acme/web" || c.Losing[0].Reason != domain.LossUnchecked {
+				t.Fatalf("%+v", c)
+			}
+			if _, err := e.gh.UseGitHubCandidate(t.Context(), owner, 43, nil); !errors.Is(err, domain.ErrCandidateChanged) {
+				t.Fatalf("without consent to it: %v", err)
+			}
+			// Agreed while it was not confirmed; then the read answers that the App in use does reach it.
+			e.use(t, domain.AcceptedLoss{FullName: "acme/web", Reason: domain.LossUnchecked})
+			for id, r := range e.store.repos {
+				if r.Name == "web" {
+					r.GitHub.InstallationID, r.GitHub.Sync.Status = 7, domain.CheckOK
+					e.store.repos[id] = r
+				}
+			}
+			e.accept(t)
+			e.appInUse(t, 42, hookSecret)
+			if c := e.view(t).Candidate; c == nil || !c.Outdated() || len(c.Losing) != 1 || c.Losing[0].Reason != domain.LossNotInstalled {
+				t.Fatalf("after the read: %+v", c)
+			}
+		})
+	}
+}
+
 // Repositories that only GitHub Actions runners serve count too; what the App in use lacks itself is not a loss.
 func TestLossesAreMeasuredAgainstTheAppInUse(t *testing.T) {
 	t.Parallel()

@@ -103,6 +103,8 @@ export const HELPERS = [
   "labels",
   "theme",
   "useFirstLoad",
+  "useCappedWait",
+  "pageFocus",
   "useHighlightNew",
   "useMediaQuery",
   "useSaveQueue",

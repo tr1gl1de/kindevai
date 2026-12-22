@@ -330,6 +330,13 @@ const suspectPaths: Screen["answer"] = {
   ], defaults: [], version: "v1", maxPatterns: 32 }),
 };
 
+async function openProjectSide(page: Page) {
+  if (page.viewportSize()!.width < 1024) return;
+  await page.locator(".wb-talk-head label").first().click();
+  await page.locator(".project-chat textarea").waitFor();
+  await page.mouse.move(0, 0);
+}
+
 export const screens: Screen[] = [
   { name: "login", path: () => "/", signedOut: true, noMiniApp: true },
   { name: "setup-wizard", path: () => "/", signedOut: true, setupRequired: true, noMiniApp: true },
@@ -587,6 +594,10 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
+  // the planner's question open it is counted on "This task".
+  { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },
+  { name: "task-project-chat-decision", path: (ids) => `/tasks/${ids.chatTask}`, answer: plannerAsks, open: openProjectSide },
   // KIN-567: the left panel's second view, with the open task selected in the tree (a phone has no left panel).
   {
     name: "workbench-projects", path: (ids) => `/tasks/${ids.chatTask}`,

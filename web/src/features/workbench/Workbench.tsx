@@ -23,10 +23,11 @@ import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
-import { useProject } from "../projects/api";
-import { ChatInPanelContext, canChat } from "../projectChat/panel";
+import { ChatInPanelContext } from "../projectChat/panel";
+import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
+import { TalkHiddenContext, TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
 import { Splitter } from "./Splitter";
 import { StatusBar } from "./StatusBar";
 import { isBoolean, isWidthIn, useKept } from "./useKept";
@@ -77,9 +78,11 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const [view, setView] = useKept<"list" | "projects">("leftView", me.id, "list", isView);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const task = useTask(taskId ?? "", taskId !== null);
-  const project = useProject(projectId ?? "", projectId !== null && taskId === null);
-  const projectChat = taskId === null && projectId !== null && !!project.data && canChat(project.data);
   const showRight = rightOn && !narrow;
+  const talk = useRightTalk({ userId: me.id, taskId, task: task.data, taskPending: taskId !== null && task.isPending, projectId, shown: showRight });
+  const projectSide = useRef<HTMLDivElement>(null);
+  const taskSide = useRef<HTMLDivElement>(null);
+  const keepPlace = useKeptPlaces(talk.side, talk.side === "task" ? taskId : talk.chatProject, projectSide, taskSide);
   const wantChat = !!chatAddress && !narrow;
   useEffect(() => {
     if (wantChat) setRightOnProject(true); // arriving by the chat's address opens the panel
@@ -174,11 +177,13 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <main ref={main} id="main" className="wb-main" tabIndex={-1}>
           <MaintenanceBanner owner={owner} />
           <ContextPanelSlotContext.Provider value={narrow ? "page" : showRight ? slot : null}>
-            <ChatInPanelContext.Provider value={projectChat && showRight}>
+            <ChatInPanelContext.Provider value={talk.onProjectPage && showRight}>
+            <TalkHiddenContext.Provider value={talk.taskTalkHidden}>
               <PlaceContext.Provider value={placeIcon(pathname)}>
                 {/* KIN-542: the chat's own address leads to the project, whose right panel holds the chat (as the talk's does). */}
                 {chatAddress && !narrow ? <Navigate to={`/projects/${encodeURIComponent(chatAddress.params.id ?? "")}`} replace /> : children}
               </PlaceContext.Provider>
+            </TalkHiddenContext.Provider>
             </ChatInPanelContext.Provider>
           </ContextPanelSlotContext.Provider>
         </main>
@@ -187,24 +192,35 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-right" className="wb-right wb-float" style={{ width: right }} aria-label={t("workbench.right")}>
           <Splitter label={t("workbench.rightWidth")} controls="wb-right" side="right" size={right} {...RIGHT}
             onSize={setRight} onClose={() => openRight(false)} />
-          <div className="wb-panel-body">
-            {/* On a task the panel is the conversation; the machine is in the task's details. */}
-            {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} />}
-            <div ref={setSlot} className="context-slot" />
-            {projectChat && projectId && (
-              <ChunkErrorBoundary>
-                <Suspense fallback={<Skeleton variant="card" />}>
-                  <ProjectChat key={projectId} projectId={projectId} userId={me.id} />
-                </Suspense>
-              </ChunkErrorBoundary>
-            )}
-            {!taskId && !projectChat && !(projectId !== null && project.isPending) && (
-              <ChunkErrorBoundary>
-                <Suspense fallback={<Skeleton variant="card" />}>
-                  <RunnerStatusCard taskId={null} isOwner={owner} />
-                </Suspense>
-              </ChunkErrorBoundary>
-            )}
+          {/* Both conversations stay mounted beside a task (KIN-579): the one not chosen is only hidden. */}
+          <div className="wb-panel-body" data-switch={talk.switchable || undefined} onScrollCapture={keepPlace}>
+            {talk.switchable && <TalkSwitch side={talk.side} onPick={talk.pick} projectName={talk.projectName} task={task.data} />}
+            <div ref={taskSide} className="wb-side" hidden={talk.side === "project" || talk.undecided}>
+              {/* On a task the panel is the conversation; the machine is in the task's details. */}
+              <PausedContext.Provider value={talk.side === "project" || talk.undecided}>
+                {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} heading={!talk.switchable} />}
+              </PausedContext.Provider>
+              <div ref={setSlot} className="context-slot" />
+              {!taskId && !talk.onProjectPage && !talk.projectPending && (
+                <ChunkErrorBoundary>
+                  <Suspense fallback={<Skeleton variant="card" />}>
+                    <RunnerStatusCard taskId={null} isOwner={owner} />
+                  </Suspense>
+                </ChunkErrorBoundary>
+              )}
+            </div>
+            {talk.undecided && <Skeleton variant="card" />}
+            <div ref={projectSide} className="wb-side" hidden={talk.side !== "project"}>
+              {talk.chatProject && (
+                <PausedContext.Provider value={talk.side !== "project"}>
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <ProjectChat key={talk.chatProject} projectId={talk.chatProject} userId={me.id} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                </PausedContext.Provider>
+              )}
+            </div>
           </div>
         </aside>
       )}

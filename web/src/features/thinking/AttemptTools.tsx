@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ToolCalls } from "../../api/types";
 import { ToolCallList } from "../../ui/ToolCalls";
+import { usePaused } from "./paused";
 
 /** Pause between reads of a running attempt's tool calls, and the longest one after failed reads. */
 export const TOOLS_POLL_MS = 2000;
@@ -24,8 +25,9 @@ export function toolsDelay(failures: number, retryAfterSec = 0): number {
  */
 export function AttemptToolCalls({ taskId, stepId, fence, live }: { taskId: string; stepId: string; fence: number; live: boolean }) {
   const [tools, setTools] = useState<ToolCalls | undefined>();
+  const paused = usePaused(); // each read gives the newest calls whole: nothing to carry over a pause
   useEffect(() => {
-    if (!live) return;
+    if (!live || paused) return;
     const ctl = new AbortController();
     const url = `/api/tasks/${encodeURIComponent(taskId)}/steps/${encodeURIComponent(stepId)}/attempts/${fence}/tools`;
     let timer = 0;
@@ -56,6 +58,6 @@ export function AttemptToolCalls({ taskId, stepId, fence, live }: { taskId: stri
       ctl.abort();
       if (timer) window.clearTimeout(timer);
     };
-  }, [taskId, stepId, fence, live]);
+  }, [taskId, stepId, fence, live, paused]);
   return <ToolCallList tools={tools} />;
 }

@@ -56,10 +56,15 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 	if m.Key != "" {
 		key = m.Key
 	}
+	code, params, err := m.Notice.Encode()
+	if err != nil {
+		return domain.Message{}, err
+	}
 	res, err := db.Conn(ctx, s.db).ExecContext(ctx,
-		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to) VALUES (?,?,?,?,?,?,?,?,?)
+		`INSERT INTO orchestrator_messages(id, session_id, project_id, role, author_id, text, idem_key, created_at, answers_up_to, code, params)
+		 VALUES (?,?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT DO NOTHING`,
-		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo)
+		m.ID, m.SessionID, m.ProjectID, string(m.Role), m.AuthorID, m.Text, key, m.CreatedAt.UTC().Format(tsFormat), m.AnswersUpTo, code, params)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("adding orchestrator message: %w", err)
 	}
@@ -73,7 +78,7 @@ func (s *Store) AddMessage(ctx context.Context, m domain.Message) (domain.Messag
 // Messages returns the project's messages newest first.
 func (s *Store) Messages(ctx context.Context, projectID string, before int64, limit int) ([]domain.Message, error) {
 	rows, err := db.Conn(ctx, s.db).QueryContext(ctx,
-		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to FROM orchestrator_messages
+		`SELECT seq, id, session_id, project_id, role, author_id, text, created_at, answers_up_to, code, params FROM orchestrator_messages
 		 WHERE project_id = ? AND (? = 0 OR seq < ?) ORDER BY seq DESC LIMIT ?`, projectID, before, before, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing orchestrator messages: %w", err)
@@ -82,11 +87,11 @@ func (s *Store) Messages(ctx context.Context, projectID string, before int64, li
 	var out []domain.Message
 	for rows.Next() {
 		var m domain.Message
-		var role, created string
-		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo); err != nil {
+		var role, created, code, params string
+		if err := rows.Scan(&m.Seq, &m.ID, &m.SessionID, &m.ProjectID, &role, &m.AuthorID, &m.Text, &created, &m.AnswersUpTo, &code, &params); err != nil {
 			return nil, fmt.Errorf("reading orchestrator message: %w", err)
 		}
-		m.Role = domain.Role(role)
+		m.Role, m.Notice = domain.Role(role), domain.DecodeNotice(code, params)
 		m.CreatedAt, _ = time.Parse(tsFormat, created)
 		out = append(out, m)
 	}
@@ -108,9 +113,9 @@ func (s *Store) AddAction(ctx context.Context, a domain.ActionRecord) (domain.Ac
 }
 
 // SetActionOutcome records the outcome of running an accepted action.
-func (s *Store) SetActionOutcome(ctx context.Context, id string, st domain.Status, reason, result string) error {
-	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ? WHERE id = ?`,
-		string(st), reason, result, id)
+func (s *Store) SetActionOutcome(ctx context.Context, id string, st domain.Status, reason string, o domain.Outcome) error {
+	res, err := db.Conn(ctx, s.db).ExecContext(ctx, `UPDATE orchestrator_actions SET status = ?, reason = ?, result = ?, task_id = ? WHERE id = ?`,
+		string(st), reason, o.Text, o.TaskID, id)
 	if err != nil {
 		return fmt.Errorf("updating orchestrator action: %w", err)
 	}
@@ -130,13 +135,13 @@ func (s *Store) ClaimAction(ctx context.Context, id string, from, to domain.Stat
 	return n > 0, nil
 }
 
-const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result`
+const actionCols = `seq, id, session_id, project_id, message_id, type, status, reason, payload_hash, payload, actor_id, created_at, result, task_id`
 
 func scanAction(sc interface{ Scan(...any) error }) (domain.ActionRecord, error) {
 	var a domain.ActionRecord
 	var st, created string
 	if err := sc.Scan(&a.Seq, &a.ID, &a.SessionID, &a.ProjectID, &a.MessageID, &a.Type, &st, &a.Reason, &a.PayloadHash, &a.Payload,
-		&a.ActorID, &created, &a.Result); err != nil {
+		&a.ActorID, &created, &a.Result, &a.TaskID); err != nil {
 		return domain.ActionRecord{}, err
 	}
 	a.Status = domain.Status(st)

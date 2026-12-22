@@ -52,6 +52,14 @@ export function createQueryClient(config: QueryClientConfig = {}) {
     if (event.type === "updated" && event.action.type === "fetch") event.query.setState({ status: "error", error });
     else if (event.type === "removed" && !queryCache.findAll({ predicate: (x) => scopeOf(x) === scope }).length) refusals.delete(scope);
   });
-  const qc: QueryClient = new QueryClient({ ...config, queryCache, mutationCache: new MutationCache({ onError }) });
+  // KIN-581: nothing is held back by react-query while there is no network. A read fails and is told as any other failure
+  // (ui/stale), and is made again once requests get through. A change fails at once: approving, merging, stopping or
+  // deploying is never done later by itself. What may wait, a chat message, waits in sight (features/request/unsent.ts).
+  const defaultOptions = {
+    ...config.defaultOptions,
+    queries: { networkMode: "always", refetchOnReconnect: true, ...config.defaultOptions?.queries },
+    mutations: { networkMode: "always", ...config.defaultOptions?.mutations },
+  } as const;
+  const qc: QueryClient = new QueryClient({ ...config, defaultOptions, queryCache, mutationCache: new MutationCache({ onError }) });
   return qc;
 }

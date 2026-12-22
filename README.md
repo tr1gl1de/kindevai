@@ -230,8 +230,10 @@ cross-origin. Set `--trusted-proxies` so rate limits see the real client address
 ### On the phone's home screen
 
 The Dashboard can be added to the home screen of an iPhone (Safari: Share, then **Add to Home Screen**) or an Android
-phone (Chrome: menu, then **Install app** or **Add to Home screen**); it opens in its own window. This needs HTTPS. There is no
-offline mode: the app needs the Control Plane. Each browser tab is named after what is on screen.
+phone (Chrome: menu, then **Install app** or **Add to Home screen**); it opens in its own window. This needs HTTPS. The app
+needs the Control Plane. When the network goes while it is open, it says so and keeps what was loaded; a chat message waits
+in its chat and goes when the network is back, unless you cancel it or things have changed there meanwhile. Decisions
+(approve, merge, stop, deploy) never wait: repeat them yourself. Each browser tab is named after what is on screen.
 
 ### Projects and access
 

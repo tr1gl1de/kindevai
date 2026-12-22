@@ -21,6 +21,8 @@ export interface ChatMessage {
   meta?: ReactNode;
   /** Under the words: the files the message carries, what became of it (read by the agent). */
   under?: ReactNode;
+  /** The person's message that has not gone yet. */
+  pending?: boolean;
   /** The answer is still being written: its text grows. */
   streaming?: boolean;
   /** Folded thinking and steps over the answer (ui/ActivityFold). */
@@ -90,7 +92,8 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
     if (following.current) end(log.current);
   }, [messages]);
 
-  // A streamed answer, a code block or a fold that opens grows the list without a new message.
+  // A streamed answer, a code block or a fold that opens grows the list without a new message; a tab bar or a keyboard
+  // that comes takes room from its box.
   useEffect(() => {
     const el = content.current;
     if (!el) return;
@@ -98,6 +101,7 @@ export function MessageList({ label, messages }: { label: string; messages: Chat
       if (following.current) end(log.current);
     });
     observer.observe(el);
+    if (log.current) observer.observe(log.current);
     return () => observer.disconnect();
   }, []);
 
@@ -191,7 +195,7 @@ function Message({ message: m, authorId }: { message: ChatMessage; authorId: str
   const user = m.author === "user";
   const name = m.authorName ?? (user ? t("chat.you") : m.author === "notice" ? t("chat.notice") : t("chat.agent"));
   return (
-    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined}>
+    <article className={`message message-${m.author}`} aria-labelledby={authorId} aria-busy={m.streaming || undefined} data-pending={m.pending || undefined}>
       <span id={authorId} className="visually-hidden">{name}</span>
       {m.meta && <div className="message-meta muted small">{m.meta}</div>}
       {m.activity}

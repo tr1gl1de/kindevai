@@ -1,6 +1,6 @@
 import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -50,6 +50,20 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 **Checking the rounding**
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
+
+const noNetwork = (route: Route) => route.abort("internetdisconnected");
+
+/** KIN-581: nothing gets through any more, and then the person sends a message in the chat on screen. */
+async function sendOffline(page: Page) {
+  await page.route("**/api/**", noNetwork);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator(".notice").waitFor();
+  const composer = page.locator(".composer").filter({ visible: true }).first();
+  await composer.locator("textarea").fill("Сначала проверьте округление сумм в иенах, потом меняйте расчёт выплаты.");
+  await composer.locator(".composer-send").click();
+  await page.locator(".unsent").waitFor();
+  await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
+}
 
 /** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
 function ownPolicy(recovery: { cpuBelowPercent?: number } = {}): Screen["answer"] {
@@ -109,6 +123,35 @@ const failedTask: Screen["answer"] = {
       blockers: [
         { id: `failed/${task.id}`, kind: "failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "FAILED",
           who: { kind: "role", id: "project_admin" }, action: "retry_task", where: { href: `/tasks/${task.id}` }, since: "2026-12-01T08:30:00Z", impact: 0, actionable: true, mine: true },
+        ...list.blockers.filter((b) => b.taskId !== task.id),
+      ],
+    };
+  },
+};
+
+/** KIN-528: the merge was refused: a conflict the agent stopped on, its files named. */
+const refusedMerge: Screen["answer"] = {
+  path: /^\/api\/(blockers|tasks\/[^/]+)$/,
+  json: async (get, path) => {
+    const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
+    const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
+    const why = "the merge of acme/billing (feature/payouts) failed: merge conflict with dev: the conflict is too large";
+    if (path !== "/api/blockers") {
+      const d = (await get(path)) as { task?: { id: string } };
+      if (d.task?.id !== task.id) return d;
+      const pr = { repository: "acme/billing", branch: "feature/payouts", headSha: "3f9a1c07d2b84e6a5c0d91b7e4a28f6153cde7b0", state: "open",
+        number: 41, url: "https://github.com/acme/billing/pull/41", base: "dev", ci: "passed", current: true, merge: "failed", mergeError: why,
+        mergeCause: "conflict", mergeConflicts: ["internal/payouts/fx.go", "internal/payouts/settle.go", "internal/payouts/testdata/rates.json"],
+        mergeConflictsTotal: 11, agentOnRetry: true, updatedAt: "2026-12-01T08:30:00Z" };
+      return { ...d, pullRequests: [pr], task: { ...d.task, state: "BLOCKED", blockReason: "ci", reason: why } };
+    }
+    const list = (await get(path)) as { blockers: { taskId?: string }[] };
+    return {
+      ...list,
+      blockers: [
+        { id: `merge/${task.id}`, kind: "merge_failed", projectName: "Acme Payments", title: task.title, taskId: task.id, taskState: "BLOCKED",
+          who: { kind: "role", id: "project_admin" }, action: "retry_merge", where: { href: `/tasks/${task.id}#ci` }, detail: why,
+          since: "2026-12-01T08:30:00Z", impact: 1, actionable: true, mine: true },
         ...list.blockers.filter((b) => b.taskId !== task.id),
       ],
     };
@@ -662,6 +705,24 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-581: no network: the notice, a message that waits in the talk and in the task chat, and one that did not go by
+  // itself because the talk went on meanwhile.
+  { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },
+  { name: "task-chat-offline", path: (ids) => `/tasks/${ids.chatTask}/chat`, tabBar: true, open: sendOffline },
+  {
+    name: "talk-unsent", path: (ids) => `/tasks/${ids.chatTask}/talk`,
+    open: async (page) => {
+      await sendOffline(page);
+      await page.unroute("**/api/**", noNetwork);
+      await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+        const res = await route.fetch();
+        const th = (await res.json()) as { messages: { id: string }[] };
+        await route.fulfill({ response: res, json: { ...th, messages: [...th.messages, { ...th.messages.at(-1), id: "later" }] } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".unsent .button").nth(1).waitFor();
+    },
+  },
   // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
   // the planner's question open it is counted on "This task".
   { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },
@@ -683,6 +744,8 @@ export const screens: Screen[] = [
   // KIN-583: the merge that waits, decided on the task page; and a task the agent could not finish.
   { name: "task-merge", path: (ids) => `/tasks/${ids.mergeTask}` },
   { name: "task-failed", path: (ids) => `/tasks/${ids.blockedTask}`, answer: failedTask },
+  { name: "task-merge-refused", path: (ids) => `/tasks/${ids.blockedTask}`, answer: refusedMerge },
+  { name: "task-chat-refused", path: (ids) => `/tasks/${ids.blockedTask}/chat`, tabBar: true, answer: refusedMerge },
   // KIN-277: a task that stopped on CI, its steps with an attempt opened, and the request to run a plan.
   { name: "task-blocked", path: (ids) => `/tasks/${ids.blockedTask}` },
   {

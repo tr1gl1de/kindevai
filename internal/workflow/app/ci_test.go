@@ -118,6 +118,12 @@ func (g *fakeGate) AuthorizeMerge(context.Context, string) (MergeGrant, error) {
 	return MergeGrant{}, nil
 }
 
+func (g *fakeGate) AutonomyPaused(context.Context, string) (bool, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.paused, nil
+}
+
 func (g *fakeGate) MayMergeWithoutCI(context.Context, string, string) (*Allowance, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

@@ -20,7 +20,9 @@ import { limitHit } from "../planDiscussion/api";
 import { DraftNotice } from "../request/DraftNotice";
 import { newRequestKey } from "../request/requestKey";
 import { useDraft } from "../request/useDraft";
+import { useUnsent } from "../request/useUnsent";
 import { MergeReview } from "./MergeReview";
+import { RefusedMerge } from "./RefusedMerge";
 import { ReviewLeftover } from "./ReviewLeftover";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
 import "./taskChat.css";
@@ -49,7 +51,7 @@ export function TaskChat({ taskId, canManage, screen = false, decides = true, le
   return (
     <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
-        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} />
+        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} screen={screen} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
@@ -69,7 +71,9 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   useLayoutEffect(() => {
     const node = el.current;
     if (!on || !node) return;
-    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(node.getBoundingClientRect().top))}px - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
+    // Without the line under the header (ui/notify): it comes and goes, and its height is a variable.
+    const top = () => node.getBoundingClientRect().top - (parseFloat(document.documentElement.style.getPropertyValue("--notice-line")) || 0);
+    const measure = () => node.style.blockSize = `max(18rem, calc(100dvh - ${Math.max(0, Math.round(top()))}px - var(--notice-line) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-16)))`;
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
@@ -77,13 +81,14 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   return el;
 }
 
-function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean }) {
+function Conversation({ taskId, userId, canManage, chat, decides, leftover, screen }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean; screen: boolean }) {
   const { t } = useTranslation();
-  const draft = useDraft(userId ? `${userId}/chat/task/${taskId}` : "");
-  const { text: written, setText: setDraft, delivered } = draft;
+  const place = userId ? `${userId}/chat/task/${taskId}` : "";
+  const draft = useDraft(place);
+  const { text: written, setText: setDraft } = draft;
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
-  const ask = useAskTaskChat(taskId);
+  const ask = useAskTaskChat();
   const retry = useRetryTaskChat(taskId);
   const cancel = useCancelTaskChat(taskId);
   const active = chat.active;
@@ -91,16 +96,19 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
   const asking = chat.messages.find((m) => m.role === "user" && active && m.turn?.id === active.id);
   const mayStop = !!asking && (asking.author === userId || canManage);
 
-  const fail = (err: unknown) => {
+  const say = (err: unknown) => {
     const limit = limitHit(err);
-    setFailed(limit
+    return limit
       ? t(`taskChat.limits.${limit.code}`, { limit: limit.limit, minutes: Math.max(1, Math.ceil(limit.retryAfterSec / 60)) })
-      : errorMessage(t, err));
+      : errorMessage(t, err);
   };
+  const unsent = useUnsent(place, draft, box, say);
+  const fail = (err: unknown) => setFailed(unsent.say(err));
   // One request key per question being sent (KIN-397): kept while the same text is tried again after a lost answer
   // or a server error, so the server gives the first question back instead of a second; new after a success or when
-  // the text changes. The composer's key is kept with its draft, so a reload while the answer is out repeats it (KIN-580).
-  const sending = useRef<{ text: string; key: string } | null>(null);
+  // the text changes. The composer's is kept with its draft, so a reload while the answer is out repeats it (KIN-580); this
+  // one is of "Ask again".
+  const again = useRef<{ text: string; key: string } | null>(null);
   // Set at once, before React shows the mutation as pending: a double click or a second Enter sends nothing more. After a
   // success it is lifted only once the history shows what was sent (the button that sent it is gone by then).
   const busy = useRef(false);
@@ -110,20 +118,23 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
   }, [chat]);
   /** `fromComposer`: the draft is cleared once the question is taken; "Ask again" leaves a draft alone. */
   const send = (text: string, fromComposer = true) => {
-    if (busy.current || ask.isPending) return;
+    if (busy.current || ask.isPending || unsent.sending) return;
     if ([...text].length > chat.maxMessageChars) { // characters, as the server counts
       setFailed(t("taskChat.limits.message_too_long", { limit: chat.maxMessageChars }));
       box.current?.focus();
       return;
     }
     setFailed(undefined);
-    if (sending.current?.text !== text) sending.current = { text, key: fromComposer ? draft.requestKey(text) : newRequestKey() };
     busy.current = true;
     // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the question is out.
-    ask.mutateAsync({ text, requestKey: sending.current.key }).then(
-      () => {
-        sending.current = null;
-        if (fromComposer) delivered(text); // words typed meanwhile stay
+    const out = fromComposer
+      // A question reads and changes nothing: one that waited for the network goes whatever happened meanwhile.
+      ? unsent.send(text, { post: (requestKey, signal) => ask.mutateAsync({ taskId, text, requestKey, signal }) })
+      : ask.mutateAsync({ taskId, text, requestKey: (again.current = again.current?.text === text ? again.current : { text, key: newRequestKey() }).key });
+    out.then(
+      (done) => {
+        if (!fromComposer) again.current = null;
+        if (done === false) busy.current = false; // it waits; the history does not change
       },
       (err: unknown) => {
         busy.current = false;
@@ -143,7 +154,7 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
 
   const lastQuestion = [...chat.messages].reverse().find((m) => m.role === "user");
   const lastAnswer = chat.messages.at(-1)?.role === "assistant" ? chat.messages.at(-1) : undefined;
-  const idle = !active && !ask.isPending && !retry.isPending;
+  const idle = !active && !ask.isPending && !retry.isPending && !unsent.sending;
   const shown: ChatMessage[] = chat.messages.map((m) => {
     if (m.role === "assistant") {
       const question = chat.messages.find((x) => x.id === m.replyTo);
@@ -177,9 +188,11 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
   });
   if (active?.state === "RUNNING") shown.push(streaming(active, live.data, t("taskChat.thinking")));
 
+  if (unsent.line) shown.push(unsent.line);
+
   return (
     <>
-      {chat.messages.length === 0 && (
+      {chat.messages.length === 0 && !unsent.line && (
         <ChatWelcome title={chat.canAsk ? t("taskChat.welcome") : undefined} text={t("taskChat.intro")}
           suggestionsLabel={t("taskChat.suggestions")} suggestions={suggestions(t)}
           onPick={chat.canAsk ? (text) => {
@@ -190,14 +203,17 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
       <MessageList label={t("taskChat.history")} messages={shown} />
       {decides && chat.review && <MergeReview taskId={taskId} card={chat.review} />}
       {leftover && !chat.review && <ReviewLeftover taskId={taskId} />}
+      {/* KIN-528: elsewhere the task's header stands above the chat and says it. */}
+      {screen && !chat.review && <RefusedMerge taskId={taskId} />}
       <Waiting chat={chat} />
       {chat.canAsk ? (
         <>
           <FormAlert message={failed} />
+          {unsent.status}
           <DraftNotice draft={draft} onDiscard={() => box.current?.focus()} />
           <Composer ref={box} label={t("taskChat.composer")} placeholder={t("taskChat.placeholder")} hint={t("taskChat.hint")}
             value={written} onChange={setDraft} onSend={send}
-            streaming={!!active || ask.isPending}
+            streaming={!!active || ask.isPending || unsent.sending}
             onStop={mayStop && asking ? () => {
               setFailed(undefined);
               cancel.mutate(asking.id, { onError: fail });

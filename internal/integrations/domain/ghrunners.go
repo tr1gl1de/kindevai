@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -35,6 +36,8 @@ var (
 	// ErrGitHubAnswerTooLarge: GitHub answered, but with more than Kindevai reads of one answer (KIN-347). Asking again
 	// does not help.
 	ErrGitHubAnswerTooLarge = errors.New("github: answer too large for Kindevai")
+	// ErrGitHubSuspended: the App's installation is suspended by its account; only a person lifts it (KIN-528).
+	ErrGitHubSuspended = fmt.Errorf("installation suspended: %w", ErrGitHubForbidden)
 )
 
 // RunnerPermissionHint is the actionable message for ErrGitHubPermissionMissing on runner calls.

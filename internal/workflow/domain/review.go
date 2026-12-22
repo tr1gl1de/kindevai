@@ -152,7 +152,7 @@ func (e *Execution) RecordChanges(stepID, runnerID string, fence int64, c WorkCh
 	a.BaseSHA, a.HeadSHA = cutUTF8(c.BaseSHA, 64), cutUTF8(c.HeadSHA, 64)
 	a.Files, a.FilesTotal = slices.Clone(c.Files), max(c.Total, len(c.Files))
 	a.MergedInto, a.Unresolved = cutUTF8(c.MergedInto, 64), nil
-	for _, p := range c.Unresolved[:min(len(c.Unresolved), maxConflictPaths)] {
+	for _, p := range c.Unresolved[:min(len(c.Unresolved), MaxConflictPaths)] {
 		a.Unresolved = append(a.Unresolved, cutUTF8(p, 300))
 	}
 	return true

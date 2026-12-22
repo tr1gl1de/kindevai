@@ -144,6 +144,9 @@
   /* KIN-120: Brand System v1.0 layout (components.md): 248 px sidebar and 64 px header from 1024 px. */
   --sidebar: 248px;
   --header: 64px;
+  /* KIN-581: the line under the header that says there is no network (ui/notify NoticeLine sets it while it is there). */
+  --notice-line: 0px;
+  --page-top: calc(var(--header) + var(--notice-line));
   /* KIN-421: the workbench centre's visible height inside its padding, measured by Workbench.tsx; this until then. */
   --wb-main-block: calc(100dvh - 2 * var(--header));
   /* KIN-136: the context panel's column from 1440 px and its drawer width from 1024 px. */

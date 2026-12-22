@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/domain"
@@ -123,6 +124,8 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 				ref.Message = mf.message
 			}
 			return "", ref
+		case (code == http.StatusForbidden || code == http.StatusNotFound) && !errors.Is(err, domain.ErrGitHubRateLimited):
+			return "", lastingRefusal(err)
 		case err != nil:
 			return "", err
 		case !out.Merged:
@@ -130,6 +133,27 @@ func (c *Client) MergePullRequest(ctx context.Context, tok domain.Secret, owner,
 		}
 		return out.SHA, nil
 	}
+}
+
+// lastingRefusal is a 403 or 404 of the merge call that asking again does not lift: the permission where the answer
+// names one (a missing right, a suspended installation), else forbidden, whose cause is not known.
+func lastingRefusal(err error) *domain.MergeRefusal {
+	ref := &domain.MergeRefusal{Reason: domain.MergeRefusedForbidden}
+	var f *failure
+	if errors.As(err, &f) {
+		ref.Message = f.detail
+		if f.code == "permission_missing" || f.code == "suspended" || f.code == "not_installed" {
+			ref.Reason = domain.MergeRefusedPermission
+		}
+	}
+	var mf *messagedFailure
+	if errors.As(err, &mf) && mf.message != "" {
+		ref.Message = mf.message
+		if strings.Contains(mf.message, "`workflows` permission") {
+			ref.Reason = domain.MergeRefusedPermission
+		}
+	}
+	return ref
 }
 
 const (

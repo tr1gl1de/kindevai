@@ -992,7 +992,10 @@ GitHub repositories (`owner/name`, integration branch `dev` by default; `main` a
 never be an integration branch). Credentials are encrypted one by one with the installation key (AES-256-GCM, the
 credential's name bound as associated data) and are write-only: the API only says whether a token is set and when it
 changed, and leaving the token field empty keeps the stored one. **Test connection** queues the check in the outbox;
-the page shows the result when the background delivery finishes. Every change is audited without the secret. Owner
+the page shows the result when the background delivery finishes. A new address or token does not replace a working
+one unseen: it is stored apart, tested the same way and taken into use only when YouTrack accepts it; a refused or
+unanswered one is deleted and the page says why. Writes still queued for the old address are delivered to the new one. Every change is audited without the secret. A project's YouTrack
+(the link, the trigger tag, the states, the import) is set on one tab, **Project → Tracker**. Owner
 API: `GET /api/integrations`, `PUT|DELETE /api/integrations/youtrack`, `POST /api/integrations/youtrack/check`,
 `GET /api/projects/{id}/integrations`, `PUT /api/projects/{id}/integrations/youtrack`,
 `POST /api/projects/{id}/repositories`, `PUT|DELETE /api/projects/{id}/repositories/{repoId}`.
@@ -1524,7 +1527,7 @@ The short way: Dashboard → **Settings → Integrations → Connect GitHub**, c
    and Knowledge Base articles, comment, apply commands (state changes), and update articles if you want KB
    write-back.
 2. **Settings → Integrations** → **YouTrack** → **Set up**: enter the base URL and the token, then **Test connection**.
-3. Per project: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
+3. Per project, on its **Tracker** tab: link the YouTrack project by short name and choose the trigger tag (`kindevai`). Map platform users
    to their YouTrack logins: only the account of whoever applied the tag can start a task. Optionally map task
    states to YouTrack states (`PUT /api/projects/{id}/integrations/youtrack/states`) and set up the webhook. Polling
    works without it.

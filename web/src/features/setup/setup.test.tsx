@@ -444,9 +444,8 @@ describe("the guide to the first task (KIN-282)", () => {
     panel({ ...connected, youtrack: { baseUrl: "https://acme.youtrack.cloud", token: { set: true, updatedAt: at }, updatedAt: at, check: { status: "ok", requestedAt: null, checkedAt: at } } });
     await renderApp("/setup");
     const later = await screen.findByRole("region", { name: "Not needed right now" });
-    await userEvent.click(await within(later).findByRole("button", { name: /^Link .* to a YouTrack project$/ }));
+    expect(await within(later).findByRole("link", { name: /^Link .* to a YouTrack project$/ })).toHaveAttribute("href", expect.stringMatching(/^\/projects\/[^/]+\/tracker#youtrack$/));
     expect(within(later).getByText(/Run the sample task first/)).toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Link to YouTrack" })).toBeInTheDocument();
     expect(screen.getByText("3 of 6 steps done")).toBeInTheDocument();
   });
 

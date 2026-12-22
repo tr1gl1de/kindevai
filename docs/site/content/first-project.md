@@ -24,7 +24,7 @@ Is [a machine](runners.md) connected already? Then open **Machines** → its nam
 
 ## 2. Add repositories { #repository }
 
-First [connect GitHub](github.md). Then, on the project's page, open the tab **Repositories & YouTrack** and
+First [connect GitHub](github.md). Then, on the project's page, open the tab **Repositories** and
 click **Add repositories**.
 
 ![The form that adds repositories: 1 the App's list, 2 the integration branch, 3 the Add button](shot:repository-add)

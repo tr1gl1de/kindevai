@@ -151,6 +151,15 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     await waitFor(() => expect(bodies).toEqual([DEFAULT_BODY]));
   });
 
+  it("says beside the form that the App may not register runners (KIN-589)", async () => {
+    serve();
+    server.use(http.get("/api/integrations", () => json({ youtrack: null, github: { appId: 42, check: { status: "ok" }, installations: [{ account: "acme", suspended: false, missing: [], runners: false }] } })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    expect(await screen.findByRole("region", { name: "GitHub does not let Kindevai register runners" })).toHaveTextContent(/in: acme/);
+    await chooseRepo(user); // the choice stays
+  });
+
   it("says in plain words what will happen on the machine and on GitHub before the start", async () => {
     serve();
     const user = userEvent.setup();

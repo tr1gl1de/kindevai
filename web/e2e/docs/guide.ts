@@ -321,12 +321,12 @@ export const shots: Shot[] = [
   },
   {
     key: "youtrack-project",
-    screen: { path: (ids) => `/projects/${ids.project}/repositories`, answers: {
+    screen: { ...visual("project-youtrack-link"), answers: {
       "/api/integrations": { youtrack, github: null },
       "/api/integrations/youtrack/projects": youtrackProjects,
     }, write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects } },
     act: async (page, t) => {
-      await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
+      await page.getByRole("button", { name: t("integrations.youtrackOfferChoose") }).click();
       await page.getByRole("radio", { name: "SHOP" }).check();
     },
     crop: dialog,

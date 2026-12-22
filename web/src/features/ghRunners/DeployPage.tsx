@@ -11,6 +11,8 @@ import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { useFieldErrors } from "../../ui/form";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
+import { useIntegrations } from "../integrations/queries";
+import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget } from "../servers/api";
 import { useDockerModes, useRepositories } from "./api";
@@ -51,6 +53,7 @@ function fieldError(t: TFunction, f: DeployField, code: DeployIssue): string {
 export function DeployPage() {
   const { t } = useTranslation();
   const [deployed, setDeployed] = useState<Deployed>();
+  useIntegrations(); // read early: the notice about the App's permission must not push the form down later
   const nodes = useRunners();
   const failed = useLoadFailed(nodes);
   // The servers a runner can be deployed on: approved and not revoked.
@@ -63,6 +66,7 @@ export function DeployPage() {
       ) : (
         <>
           <p className="muted">{t("ghDeploy.intro")}</p>
+          <MissingRunnerRight />
           {nodes.isPending ? (
             <Skeleton lines={4} />
           ) : failed || !machines ? (

@@ -18,6 +18,9 @@ import { PageHeader } from "../../ui/PageHeader";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Toolbar } from "../../ui/Toolbar";
 import { useUrlParams } from "../../ui/useUrlParams";
+import { useFirstLoad } from "../../ui/useFirstLoad";
+import { useIntegrations } from "../integrations/queries";
+import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
@@ -52,7 +55,10 @@ export function GHRunnersPage() {
   const repo = params.get("repo") ?? "";
   const state = params.get("state") ?? "";
   const filters: Filters = { node, repo, state };
-  const all = useShownData(runners);
+  // The notice about the App's permission stands over the list: both show together.
+  const waiting = useFirstLoad(runners, useIntegrations());
+  const read = useShownData(runners);
+  const all = waiting ? undefined : read;
   const failed = !all && runners.isError;
   const shown = useMemo(() => (all ? filterRunners(all, { node, repo, state }) : undefined), [all, node, repo, state]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -148,7 +154,9 @@ export function GHRunnersPage() {
         }
       />
       <Intro text={t("ghRunners.intro")} more={t("ghRunners.introMore")} />
-      <div className="gh-list">
+      {!waiting && <MissingRunnerRight />}
+      {/* A new list, not the moved skeleton: the notice above it came with it. */}
+      <div key={waiting ? "loading" : "list"} className="gh-list">
         {all && all.length > 0 && (
           <>
             <FilterBar

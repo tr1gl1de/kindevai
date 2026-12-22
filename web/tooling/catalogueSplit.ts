@@ -45,6 +45,12 @@ export function uncoveredKeys(code: string, namespaces: readonly string[], coreP
 /** Ways to name a key that the guard cannot read: namespaces and key prefixes. */
 export const usesUncheckedKeys = (code: string) => /\bkeyPrefix\b|useTranslation\(\s*["'`[]|\bns\s*:/.test(code);
 
+/**
+ * A half of a catalogue as a module. An object literal (KIN-598): the earlier `JSON.parse` of a string escaped every
+ * quote, which cost the first visit bytes.
+ */
+export const catalogueModule = (half: Tree) => `export default ${JSON.stringify(half)};`;
+
 const PART = /\/src\/i18n\/locales\/(\w+)\.ts\?(core|rest)$/;
 
 /** Evaluates a catalogue module (plain TypeScript data, type-only imports) and returns its exported object. */
@@ -71,7 +77,7 @@ export function catalogueSplit({ core, gatedBy, ungated }: { core: readonly stri
       const file = id.slice(0, id.indexOf("?"));
       this.addWatchFile(file);
       const half = splitCatalogue(await evaluate(file), core)[m[2] as "core" | "rest"];
-      return `export default JSON.parse(${JSON.stringify(JSON.stringify(half))});`;
+      return catalogueModule(half);
     },
     async generateBundle() {
       const ids = [...this.getModuleIds()];

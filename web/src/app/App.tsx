@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
+import { useShownData } from "../ui/stale";
 import { NotifyProvider } from "../ui/notify";
 import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
@@ -12,6 +13,7 @@ import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { StepUpHost } from "./StepUpHost";
+import { StaleNotices } from "./StaleNotice";
 import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { rememberSignedOut, SignedOut } from "../features/identity/signedOutGate";
@@ -109,15 +111,17 @@ const Waiting = () => (
 export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
-      <NotifyProvider>
-        <StepUpHost />
-        {!telegram && <DocumentTitle />}
-        <ChunkErrorBoundary>
-          <Suspense fallback={<Waiting />}>
-            <Gate />
-          </Suspense>
-        </ChunkErrorBoundary>
-      </NotifyProvider>
+      <StaleNotices>
+        <NotifyProvider>
+          <StepUpHost />
+          {!telegram && <DocumentTitle />}
+          <ChunkErrorBoundary>
+            <Suspense fallback={<Waiting />}>
+              <Gate />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </NotifyProvider>
+      </StaleNotices>
     </TelegramContext.Provider>
   );
 }
@@ -126,6 +130,9 @@ function Gate() {
   const { t } = useTranslation();
   const setup = useSetupStatus();
   const me = useMe(setup.data?.setupRequired === false);
+  // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
+  useShownData(setup); // old answers are marked as such
+  useShownData(me);
   const who = me.data?.id;
   useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
   useEffect(() => rememberSignedOut(me.data), [me.data]); // KIN-605
@@ -153,7 +160,7 @@ function Gate() {
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
     return <Waiting />;
   }
-  const failed = setup.isError ? setup : me.isError ? me : null;
+  const failed = setup.isError && !setup.data ? setup : me.isError && me.data === undefined ? me : null;
   if (failed) {
     return (
       <main id="main" className="center">

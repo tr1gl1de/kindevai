@@ -1,17 +1,29 @@
 import { Component, createContext, lazy, Suspense, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useTranslation } from "react-i18next";
+
+import { BareButton } from "./Button";
 import { MAX, type Notice, type NoticeAction } from "./noticeRules";
+import { retryStale } from "./stale";
 
-const NoticeToasts = lazy(() => import("./NoticeToasts"));
+const loadToasts = () => lazy(() => import("./NoticeToasts"));
+let NoticeToasts = loadToasts();
 
-/** A chunk that fails to load (offline, a redeploy) costs the notices only, never the app around them. */
-class NoticesBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+/**
+ * A chunk that fails to load (offline, a redeploy) costs the notices only, never the app around them; the pinned one stands
+ * by itself. After a failure the next change of the stack asks for the chunk again (the boundary's key), three times at most.
+ */
+let failures = 0;
+class NoticesBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed?: boolean }> {
+  state: { failed?: boolean } = {};
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch() {
+    if (failures++ < 3) NoticeToasts = loadToasts();
+  }
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? this.props.fallback : this.props.children;
   }
 }
 
@@ -65,19 +77,36 @@ export function useNotify() {
   return useContext(NotifyContext);
 }
 
+/** KIN-574: whether the app has something on the screen that may be out of date (app/StaleNotice.tsx). */
+export const PinnedNotice = createContext(false);
+
 /** Where the notices show: the page's, or a dialog's own (the page is inert while one is open). */
 export function NoticeRegion({ page = false }: { page?: boolean }) {
   const id = useId();
   const { notices, region, mount, remove } = useContext(NoticesContext);
   const [announcer, setAnnouncer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => mount(id, page), [mount, id, page]);
-  const shown = region === id ? notices : [];
+  const top = region === id;
+  const shown = top ? notices : [];
+  const pinned = useContext(PinnedNotice) && top;
+  const { t } = useTranslation();
+  // Until the chunk is there, or without it: the words and the action, from the first load.
+  const alone = pinned && (
+    <ol className="notices">
+      <li className="notice">
+        <output className="notice-text">{t("app.stale")}</output>
+        <BareButton className="notice-action" onMouseDown={(e) => e.preventDefault()} onClick={retryStale}>
+          {t("app.refresh")}
+        </BareButton>
+      </li>
+    </ol>
+  );
   return (
     <span ref={setAnnouncer} className="notices-host">
-      {announcer && shown.length > 0 && (
-        <NoticesBoundary>
-          <Suspense fallback={null}>
-            <NoticeToasts shown={shown} announcer={announcer} remove={remove} />
+      {announcer && (shown.length > 0 || pinned) && (
+        <NoticesBoundary key={failures} fallback={alone}>
+          <Suspense fallback={alone}>
+            <NoticeToasts shown={shown} pinned={pinned} announcer={announcer} remove={remove} />
           </Suspense>
         </NoticesBoundary>
       )}

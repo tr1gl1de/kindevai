@@ -2,6 +2,7 @@ import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
+import { dismissStale, retryStale } from "./stale";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
 function closeTopDialog() {
@@ -16,12 +17,17 @@ function closeTopDialog() {
  * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
  * a modal <dialog> is open, so the announcer container is the region itself (KIN-447).
  */
-export default function NoticeToasts({ shown, announcer, remove }: { shown: Notice[]; announcer: HTMLElement; remove: (id: number) => void }) {
+export default function NoticeToasts({ shown, pinned, announcer, remove }: {
+  shown: Notice[];
+  pinned?: boolean;
+  announcer: HTMLElement;
+  remove: (id: number) => void;
+}) {
   const { t } = useTranslation();
   const ref = useRef<HTMLOListElement>(null);
   const cameFrom = useRef<Element | null>(null);
   const [hovered, setHovered] = useState(false);
-  const count = shown.length;
+  const count = shown.length + (pinned ? 1 : 0);
   // Placed before they are painted, and again when the focus or the page moves under them.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -71,8 +77,57 @@ export default function NoticeToasts({ shown, announcer, remove }: { shown: Noti
       {shown.map((n) => (
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
-      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")} />
+      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")}>
+        {pinned && <PinnedItem />}
+      </Toast.Viewport>
     </Toast.Provider>
+  );
+}
+
+/** Whether the notice of this episode has been said: each dialog shows it again, none says it again. */
+let told = false;
+
+/** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
+function PinnedItem() {
+  const { t } = useTranslation();
+  const message = t("app.stale");
+  const item = useRef<HTMLLIElement>(null);
+  // Written into the status region once it is on the page: a region that arrives with its text is not always read.
+  const said = useRef<HTMLOutputElement>(null);
+  const [again] = useState(() => told);
+  useEffect(() => {
+    told = true;
+    said.current!.textContent = message;
+  }, [message]);
+  useLayoutEffect(() => {
+    const el = item.current!;
+    const dialog = el.closest("dialog");
+    // Radix takes Tab between its own toasts and would pass over these buttons: here the browser's order holds.
+    const tab = (e: KeyboardEvent) => e.key === "Tab" && e.stopPropagation();
+    el.addEventListener("keydown", tab);
+    return () => {
+      el.removeEventListener("keydown", tab);
+      // Gone with the focus on its button: to the dialog it was in (the page behind is inert), else the page's heading.
+      if (el.contains(document.activeElement)) {
+        if (dialog) dialog.tabIndex = -1;
+        (dialog ?? document.querySelector<HTMLElement>(".page-heading"))?.focus();
+      }
+      // The episode is over when no dialog or page shows it a moment later.
+      setTimeout(() => (told = !!document.querySelector(".notice-close")));
+    };
+  }, []);
+  // A click leaves the focus where the person was typing.
+  const keep = (e: { preventDefault: () => void }) => e.preventDefault();
+  return (
+    <li ref={item} className="notice">
+      <output ref={said} className="notice-text" aria-live={again ? "off" : undefined} />
+      <button type="button" className="notice-action" onMouseDown={keep} onClick={retryStale}>
+        {t("app.refresh")}
+      </button>
+      <button type="button" className="notice-action notice-close" aria-label={t("app.dismiss")} onMouseDown={keep} onClick={dismissStale}>
+        ×
+      </button>
+    </li>
   );
 }
 

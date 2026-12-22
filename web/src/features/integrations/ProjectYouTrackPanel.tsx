@@ -9,7 +9,7 @@ import { Checkbox } from "../../ui/Choice";
 import { TextField } from "../../ui/Field";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useFieldErrors } from "../../ui/form";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
@@ -44,6 +44,11 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
   const { t, i18n } = useTranslation();
   const data = useProjectYouTrack(project.id);
   const link = useProjectIntegrations(project.id, isOwner);
+  // KIN-574: a refused read leaves nothing of itself, its dialogs included.
+  const read = useShownData(data);
+  const linked = useShownData(link);
+  const failed = data.isError && !read;
+  const linkFailed = link.isError && !linked;
   const [open, setOpen] = useState<Form>();
   const close = () => setOpen(undefined);
   const manages = isOwner || project.myRole === "owner" || project.myRole === "project_admin";
@@ -52,35 +57,37 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
       {text}
     </Button>
   );
-  const binding = data.data?.connected ? data.data.binding : null;
+  const binding = read?.connected ? read.binding : null;
+  // A dialog whose ground is refused closes for good.
+  if (open && !(open === "project" ? linked : binding)) setOpen(undefined);
   return (
     <Section title={t("intake.projectTitle")}>
       {(data.isPending || (isOwner && link.isPending)) && <Loading />}
-      {data.isError && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
-      {isOwner && link.isError && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
-      {data.isSuccess && !data.data.connected && <p className="muted">{t("intake.notConnected")}</p>}
-      {data.isSuccess && data.data.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
+      {failed && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
+      {isOwner && linkFailed && <ErrorState message={errorMessage(t, link.error)} onRetry={() => void link.refetch()} />}
+      {read && !read.connected && <p className="muted">{t("intake.notConnected")}</p>}
+      {read?.connected && !binding && <p className="muted">{t("intake.notBound")}</p>}
       {binding && <LocalTrackerNote project={project} />}
-      {binding && <WaitingNote waiting={data.data?.waiting} binding={binding} />}
+      {binding && <WaitingNote waiting={read?.waiting} binding={binding} />}
       <div className="system-rows">
-        {isOwner && link.isSuccess && (
+        {isOwner && linked && (
           <Row title={t("integrations.youtrackProject")} action={change("project", t("integrations.changeYoutrackProject"))}>
-            {link.data.youtrackProject || t("integrations.noYoutrackProject")}
-            {link.data.youtrackProject && link.data.boardAccess && <span className="muted"> · {t("integrations.boardAccess")}: {t(`integrations.boardAccess_${link.data.boardAccess}`)}</span>}
-            {link.data.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: link.data.youtrackProject })}</span>}
+            {linked.youtrackProject || t("integrations.noYoutrackProject")}
+            {linked.youtrackProject && linked.boardAccess && <span className="muted"> · {t("integrations.boardAccess")}: {t(`integrations.boardAccess_${linked.boardAccess}`)}</span>}
+            {linked.youtrackLink === "missing" && <span className="warning"> {t("integrations.youtrackUnknown", { shortName: linked.youtrackProject })}</span>}
           </Row>
         )}
-        {data.isSuccess && binding && (
+        {read && binding && (
           <>
             <Row title={t("intake.triggerTag")} action={isOwner && change("tag", t("intake.changeTag"))}>
               {t("intake.boundTo", { shortName: binding.shortName, tag: binding.triggerTag })}
             </Row>
             <div className="system-row">
               <p aria-live="polite">
-                {t("intake.statusTitle")}: {data.data.waiting && data.data.status === "ok" ? t(`intake.state_${data.data.waiting}`) : <StateText state={data.data.status} />}{" "}
+                {t("intake.statusTitle")}: {read.waiting && read.status === "ok" ? t(`intake.state_${read.waiting}`) : <StateText state={read.status} />}{" "}
                 <span className="muted">
-                  {data.data.lastPolledAt
-                    ? t("intake.lastPolled", { date: formatDateTime(data.data.lastPolledAt, i18n.language) })
+                  {read.lastPolledAt
+                    ? t("intake.lastPolled", { date: formatDateTime(read.lastPolledAt, i18n.language) })
                     : t("intake.neverPolled")}
                 </span>
               </p>
@@ -98,8 +105,8 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
           </>
         )}
       </div>
-      {data.isSuccess && binding && <Recent data={data.data} />}
-      {open === "project" && link.isSuccess && <YouTrackBinding project={project} current={link.data.youtrackProject} access={link.data.youtrackProject ? link.data.boardAccess || "owner" : undefined} onDone={close} />}
+      {read && binding && <Recent data={read} />}
+      {open === "project" && linked && <YouTrackBinding project={project} current={linked.youtrackProject} access={linked.youtrackProject ? linked.boardAccess || "owner" : undefined} onDone={close} />}
       {binding && open === "tag" && <TriggerTag project={project} current={binding.triggerTag} onDone={close} />}
       {binding && open === "states" && <StateMap project={project} states={binding.states ?? {}} onDone={close} />}
       {binding && open === "run" && <RunIssue project={project} shortName={binding.shortName} onDone={close} />}

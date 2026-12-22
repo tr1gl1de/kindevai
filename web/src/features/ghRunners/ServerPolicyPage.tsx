@@ -8,7 +8,7 @@ import { Card } from "../../ui/Card";
 import { Checkbox, Radio, RadioGroup } from "../../ui/Choice";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { SelectField } from "../../ui/Field";
 import { FormFooter } from "../../ui/FormFooter";
 import { useFieldErrors } from "../../ui/form";
@@ -40,19 +40,20 @@ export function ServerPolicyPage() {
   const { id = "" } = useParams();
   const runner = useRunner(id);
   const policy = useNodePolicy(id);
+  const runnerFailed = useLoadFailed(runner);
+  const policyFailed = useLoadFailed(policy);
   const schedule = useNodeSchedule(id);
   const back = { to: `/machines/${encodeURIComponent(id)}?tab=limits`, label: t("machines.tab_limits") };
   // Cards of unknown height stand one under another: they show together.
   const loading = useFirstLoad(runner, policy, schedule, useNodeBudget(id), useNodeMetrics(id));
   if (loading || runner.isPending || policy.isPending) return <PageSkeleton back={back} title={t("ghPolicy.title")} />;
   if (isApiError(runner.error, "not_found")) return <PageError title={t("ghPolicy.title")} back={back} message={t("machines.notFoundText")} />;
-  const failed = runner.error ?? policy.error;
-  if (failed || !runner.data || !policy.data) {
+  if (runnerFailed || policyFailed || !runner.data || !policy.data) {
     return (
       <PageError
         title={t("ghPolicy.title")}
         back={back}
-        message={errorMessage(t, failed)}
+        message={errorMessage(t, runner.error ?? policy.error)}
         onRetry={() => {
           void runner.refetch();
           void policy.refetch();

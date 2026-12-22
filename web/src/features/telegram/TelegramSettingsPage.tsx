@@ -6,7 +6,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { FormFooter } from "../../ui/FormFooter";
@@ -28,7 +28,8 @@ export function TelegramSettingsPage() {
   const settings = useTelegramSettings();
   const guide = useSetupGuide();
   const loading = useFirstLoad(settings, guide);
-  const s = settings.data;
+  const s = useShownData(settings);
+  const failed = settings.isError && !s;
   return (
     <div className="narrow-form">
       <PageHeader
@@ -36,7 +37,7 @@ export function TelegramSettingsPage() {
         status={s && !loading && <Badge tone={s.configured ? "neutral" : "warning"}>{t(`overview.integration_${s.configured ? "configured" : "missing"}`)}</Badge>}
       />
       <p className="muted">{t("telegram.settingsIntro")}</p>
-      {settings.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, settings.error)} onRetry={() => void settings.refetch()} />
       ) : !s || loading ? (
         <Loading />

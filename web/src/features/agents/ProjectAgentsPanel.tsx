@@ -6,7 +6,7 @@ import { Badge } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useProjectAgents, useSetAgentSwitch } from "./api";
 import { BindingsEditor } from "./BindingsEditor";
@@ -16,6 +16,7 @@ import "./agents.css";
 export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const settings = useProjectAgents(projectId);
+  const failed = useLoadFailed(settings);
   const toggle = useSetAgentSwitch({ projectId });
   const notify = useNotify();
   const [error, setError] = useState<string>();
@@ -70,7 +71,7 @@ export function ProjectAgentsPanel({ projectId }: { projectId: string }) {
       <p className="muted">{t("agents.projectIntro")}</p>
       {settings.isPending ? (
         <Loading />
-      ) : settings.isError ? (
+      ) : failed || !settings.data ? (
         <ErrorState
           message={errorMessage(t, settings.error)}
           onRetry={() => void settings.refetch()}

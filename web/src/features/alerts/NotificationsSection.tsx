@@ -6,7 +6,7 @@ import { Checkbox } from "../../ui/Choice";
 import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { FormFooter } from "../../ui/FormFooter";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { useNotify } from "../../ui/notify";
 import { useProjects } from "../projects/api";
@@ -21,11 +21,12 @@ const allTypes: NotificationType[] = ["approval_requested", "alert_raised", "tas
 export function NotificationsSection() {
   const { t } = useTranslation();
   const prefs = useNotificationPreferences();
+  const failed = useLoadFailed(prefs);
   return (
     <>
       {prefs.isPending ? (
         <Loading />
-      ) : prefs.isError ? (
+      ) : failed || !prefs.data ? (
         <ErrorState message={errorMessage(t, prefs.error)} onRetry={() => void prefs.refetch()} />
       ) : (
         <PreferencesForm initial={prefs.data} />

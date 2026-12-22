@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,7 +25,8 @@ import (
 // every action goes through Service.Submit — the allowlist, the project check and the audit — under the principal who
 // wrote the message (their rights, checked again at that moment), never under anything the model wrote. Messages that
 // arrive while a run is active wait and are answered by the next run, which resumes the CLI's session. Run state is in
-// memory: a lost run leaves its messages unanswered and the next message starts again.
+// memory: a lost run leaves its messages unanswered and the next message starts again. Messages whose tries all failed step
+// aside for other people's (KIN-607) until their author writes again.
 
 // Timing of the loop.
 const (
@@ -120,7 +123,8 @@ type Runs struct {
 type projectState struct {
 	run *domain.Run
 	// The run answers the messages of ONE author: its actions run under that author's principal and rights, and the
-	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text.
+	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text once they are settled,
+	// and not in the prompt before.
 	author    auth.Principal
 	ownerText string              // the author's messages the run answers (untrusted-for-intent checks read this)
 	keys      map[string][]string // task id -> the keys the UI shows for it (issue key, local-board key), for "the owner named it"
@@ -130,9 +134,14 @@ type projectState struct {
 	// needsStart: Tick starts a run once none is active. Set when starting one failed (the database did) and when a message
 	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
-	failures   int // runs in a row that ended without an answer
-	since      time.Time
-	deadline   time.Time
+	failures   int // runs in a row that ended without an answer, all for author
+	// seqs are the messages the run answers. gaveUp holds, by author, the ones no run answered in MaxAttempts, and the ones
+	// passed over because their author may not ask: only a newer message of that author takes them up again, even if a reply
+	// to someone else has moved the answered position past them. The map is replaced, never changed in place: drafts share it.
+	seqs     []int64
+	gaveUp   map[string][]int64
+	since    time.Time
+	deadline time.Time
 	// last is the run shown by the live view after it ended.
 	last *domain.Run
 	// autoAt is when actions ran on their own in the last hour. Replaced, never changed in place: drafts share it.
@@ -311,23 +320,90 @@ func (r *Runs) remember(p auth.Principal) {
 	r.actors[p.UserID] = p
 }
 
-func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, bool) {
+// actor returns the principal of a message's author; domain.ErrNotFound: there is no such account (any more).
+func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, error) {
 	r.actorsMu.Lock()
 	p, ok := r.actors[userID]
 	r.actorsMu.Unlock()
 	if ok {
-		return p, true
+		return p, nil
 	}
-	if r.Actors != nil {
-		if p, err := r.Actors.Principal(ctx, userID); err == nil {
-			return p, true
-		}
+	if r.Actors == nil {
+		return auth.Principal{}, domain.ErrNotFound
 	}
-	return auth.Principal{}, false
+	return r.Actors.Principal(ctx, userID)
 }
 
-// start builds the prompt from the oldest unanswered messages of one author and places the run. st is the
-// caller's: under r.mu or a draft.
+// mayAsk returns the principal of the author when a run may answer them now. false: they may not use the project's
+// orchestrator or their account is gone, so their lines are no request. An error: that is not known now.
+func (r *Runs) mayAsk(ctx context.Context, projectID, author string) (auth.Principal, bool, error) {
+	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil || !can {
+		return auth.Principal{}, false, err
+	}
+	p, err := r.actor(ctx, author)
+	if errors.Is(err, domain.ErrNotFound) {
+		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
+		return auth.Principal{}, false, nil
+	}
+	if err != nil {
+		return auth.Principal{}, false, fmt.Errorf("reading the author's account: %w", err)
+	}
+	return p, true, nil
+}
+
+// pending returns the messages (msgs is oldest first) the next run answers, all of one author: the oldest unanswered ones
+// up to another person's, whose words wait for a run of their own. Messages in gaveUp
+// start no run; they join the one a newer message of their author starts. Authors in skip are passed over.
+func pending(msgs []domain.Message, answered int64, gaveUp map[string][]int64, skip map[string]bool) []domain.Message {
+	var old, group []domain.Message // old: given up, of any author
+	for _, m := range msgs {
+		if m.Role != domain.RoleUser || skip[m.AuthorID] {
+			continue
+		}
+		if slices.Contains(gaveUp[m.AuthorID], m.Seq) {
+			old = append(old, m)
+			continue
+		}
+		if m.Seq <= answered {
+			continue
+		}
+		if len(group) > 0 && m.AuthorID != group[0].AuthorID {
+			break
+		}
+		group = append(group, m)
+	}
+	if len(group) == 0 {
+		return nil
+	}
+	first := group[0]
+	old = slices.DeleteFunc(old, func(m domain.Message) bool { return m.AuthorID != first.AuthorID })
+	return append(old, group...)
+}
+
+// dropGaveUp forgets the given-up messages before the oldest loaded one: no run can take them up any more.
+func (st *projectState) dropGaveUp(oldest int64) {
+	for author, seqs := range st.gaveUp { // setGaveUp replaces the map, this one stays as it is
+		if kept := slices.DeleteFunc(slices.Clone(seqs), func(n int64) bool { return n < oldest }); len(kept) != len(seqs) {
+			st.setGaveUp(author, kept)
+		}
+	}
+}
+
+// setGaveUp replaces the author's given-up messages; none: they are answered.
+func (st *projectState) setGaveUp(author string, seqs []int64) {
+	next := maps.Clone(st.gaveUp)
+	if next == nil {
+		next = map[string][]int64{}
+	}
+	if len(seqs) == 0 {
+		delete(next, author)
+	} else {
+		next[author] = seqs
+	}
+	st.gaveUp = next
+}
+
+// start builds the prompt from the messages pending names and places the run. st is the caller's: under r.mu or a draft.
 func (r *Runs) start(ctx context.Context, projectID string, st *projectState) error {
 	st.needsStart = false // whoever sees it fail sets it again
 	msgs, err := r.Svc.Repo.Messages(ctx, projectID, 0, domain.MaxHistory+50)
@@ -341,39 +417,43 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if err != nil {
 		return err
 	}
+	if len(msgs) > 0 {
+		st.dropGaveUp(msgs[0].Seq)
+	}
 	var group []domain.Message
-	author := ""
+	var actor auth.Principal
+	author, skip := "", map[string]bool{}
+	for {
+		if group = pending(msgs, answered, st.gaveUp, skip); len(group) == 0 {
+			return nil
+		}
+		author = group[0].AuthorID
+		var ok bool
+		if actor, ok, err = r.mayAsk(ctx, projectID, author); err != nil {
+			return err
+		}
+		if ok {
+			break
+		}
+		skip[author] = true // holds up nobody
+	}
 	inGroup := map[int64]bool{}
-	for _, m := range msgs {
-		if m.Role != domain.RoleUser || m.Seq <= answered {
-			continue
-		}
-		if author == "" {
-			author = m.AuthorID
-		}
-		if m.AuthorID != author {
-			break // another person's words wait for the next run: they are context here, never intent
-		}
-		group = append(group, m)
+	seqs := make([]int64, 0, len(group))
+	for _, m := range group {
 		inGroup[m.Seq] = true
-	}
-	if len(group) == 0 {
-		return nil
-	}
-	actor, ok := r.actor(ctx, author)
-	if !ok {
-		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
-		return nil
-	}
-	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil {
-		return err
-	} else if !can {
-		return nil // a line of someone who may not use the orchestrator is never a request
+		seqs = append(seqs, m.Seq)
 	}
 	var history []domain.Message
 	var own strings.Builder
+	open := map[string][]int64{} // by author, the messages no run answered
 	for _, m := range msgs {
 		if inGroup[m.Seq] {
+			continue
+		}
+		// An open message is asked in a run of its own, with its author's rights. Here the model could act on it with the
+		// rights of this run's author, and again later (KIN-607).
+		if m.Role == domain.RoleUser && (m.Seq > answered || slices.Contains(st.gaveUp[m.AuthorID], m.Seq)) {
+			open[m.AuthorID] = append(open[m.AuthorID], m.Seq)
 			continue
 		}
 		m.Text = redact.Lines(m.Text)
@@ -395,7 +475,13 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	last := group[len(group)-1]
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
-	st.run, st.since = run, r.Svc.Now()
+	if author != st.author.UserID {
+		st.failures = 0 // the tries before were another person's
+	}
+	for a := range skip { // this run's answer moves the answered position past them, and they stay open
+		st.setGaveUp(a, open[a])
+	}
+	st.run, st.since, st.seqs = run, r.Svc.Now(), seqs
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
 	st.prompt = domain.Prompt(domain.PromptInput{Tasks: tasks, History: history, Pending: group, Resumed: st.session.ID != ""})
 	return r.place(ctx, st)
@@ -464,8 +550,8 @@ func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) err
 }
 
 // finish ends the run as failed, tells the chat and, within MaxAttempts, runs the unanswered messages again by itself:
-// the owner is never asked to send them twice. detail is the runner's own (untrusted) words, for FailAgent only. st as
-// in start.
+// the owner is never asked to send them twice. After the last try they step aside and what else waits is run. detail is the
+// runner's own (untrusted) words, for FailAgent only. st as in start.
 func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, why domain.RunFailure, detail string) {
 	run := st.run
 	run.State = domain.RunFailed
@@ -480,11 +566,13 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	if _, err := r.Svc.addAssistant(ctx, projectID, text, 0, domain.RunFailedNotice(why, detail, retry)); err != nil {
 		r.log().Warn("orchestrator failure not posted", "project", projectID, "err", err)
 	}
-	if retry {
-		if err := r.start(ctx, projectID, st); err != nil {
-			st.needsStart = st.run == nil
-			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
-		}
+	if !retry {
+		st.setGaveUp(st.author.UserID, st.seqs)
+		st.failures = 0 // what waits has its own tries
+	}
+	if err := r.start(ctx, projectID, st); err != nil {
+		st.needsStart = st.run == nil
+		r.log().Warn("orchestrator run not started after a failure", "project", projectID, "err", err)
 	}
 }
 
@@ -551,6 +639,7 @@ func (r *Runs) stop(ctx context.Context, p auth.Principal, projectID, runID stri
 	}
 	st.run.State = domain.RunStopped
 	st.run, st.last, st.failures = nil, st.run, 0
+	st.setGaveUp(st.author.UserID, nil)
 	return m, nil
 }
 
@@ -631,6 +720,7 @@ func (r *Runs) answer(ctx context.Context, pid string, st *projectState, output,
 	run := st.run
 	run.State = domain.RunAnswered
 	st.run, st.last, st.failures = nil, run, 0
+	st.setGaveUp(st.author.UserID, nil)
 	if session != "" {
 		st.session = SessionRef{ID: session, RunnerID: run.RunnerID, Agent: run.Agent}
 	}

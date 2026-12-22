@@ -33,10 +33,15 @@ export function stepsOf(r: Runner, check: RunnerCheck | undefined): StepState[] 
     { step: "online", state: is(r.availability === "online") },
     // Chosen with the approval; a step of its own only when none is left.
     ...(r.status !== "pending" && r.projects.length === 0 ? [{ step: "projects", state: "todo" } as const] : []),
-    ...(checkOff(check) ? [] : [{ step: "ipv4", state: ipv4State(check) } as const]),
+    // The server sends no check for a machine that waits for approval: a new one starts with the check off.
+    ...(checkOff(check) || (r.status === "pending" && !check) ? [] : [{ step: "ipv4", state: ipv4State(check) } as const]),
     { step: "cli", state: needsCli(r) ? "todo" : r.clis?.some((c) => c.installed) ? "done" : "unknown" },
   ];
 }
+
+/** The check is on and nothing is known yet of where the machine goes out from: neither ready nor missing. */
+export const waitsForAddress = (r: Runner, check: RunnerCheck | undefined) =>
+  check?.mode === "check" && stepsOf(r, check).some((s) => s.step === "ipv4" && s.state === "unknown");
 
 /** The steps that keep the machine from working. */
 export const missing = (r: Runner, check: RunnerCheck | undefined): Step[] =>

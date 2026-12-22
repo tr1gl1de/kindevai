@@ -357,6 +357,21 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByRole("region", { name: "Public IPv4 for AI" })).toBeInTheDocument();
   });
 
+  it("says that it waits for the address, not that AI is paused, while a check that is on has no result", async () => {
+    panel({ ...connected, runners: [runner()], checks: [check("check")] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("The IPv4 check is on. Waiting for this machine to report its address.")).toBeInTheDocument();
+    expect(screen.queryByText(/does not pass yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows no address card for a machine just approved, whose check is not loaded yet", async () => {
+    panel({ ...connected, runners: [runner()], checks: [] });
+    await renderApp("/setup?step=machine");
+    expect(await screen.findByText("Checking the machine…")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Public IPv4 for AI" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/IPv4/)).not.toBeInTheDocument();
+  });
+
   it("keeps the one-time token on screen when a background poll fails", async () => {
     panel(connected);
     let polls = 0;

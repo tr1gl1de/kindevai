@@ -16,7 +16,8 @@ describe("what a machine still needs before it gets work", () => {
 
   it("is everything for a machine that just enrolled, the approval first", () => {
     const r = machine({ status: "pending", availability: "never_connected", projects: [], clis: [cli("claude", { installed: null, login: "unknown" })] });
-    expect(states(r, check({ mode: "undecided" }))).toEqual({ approve: "todo", online: "todo", cli: "unknown" });
+    // The server sends no check for a pending machine: it has no IPv4 step, not an unknown one.
+    expect(states(r)).toEqual({ approve: "todo", online: "todo", cli: "unknown" });
   });
 
   // The check is optional (KIN-513, KIN-571): the server sends the runner "skip" while the Owner has not turned it on.
@@ -28,7 +29,9 @@ describe("what a machine still needs before it gets work", () => {
 
   it("is the IPv4 while the check that is on does not pass", () => {
     expect(missing(machine(), check({ state: "failed" }))).toEqual(["ipv4"]);
-    expect(states(machine(), check({ state: "unknown" })).ipv4).toBe("unknown"); // not reported yet: neither ready nor missing
+    // Not reported yet: neither ready nor missing. The machine's page says it waits for the address.
+    expect(states(machine(), check({ state: "unknown" })).ipv4).toBe("unknown");
+    expect(missing(machine(), check({ state: "unknown" }))).toEqual([]);
     expect(missing(machine(), check({ mode: "legacy", state: "failed" }))).toEqual([]); // works without the check
   });
 

@@ -323,6 +323,11 @@ export const screens: Screen[] = [
     path: () => "/setup?step=machine",
     answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }] },
   },
+  {
+    name: "setup-machine-ipv4-waiting",
+    path: () => "/setup?step=machine",
+    answers: { ...firstRun("cli"), "/api/network/runner-checks": [{ runnerId: "box", ...measured, mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }] },
+  },
   { name: "setup-cli", path: () => "/setup", answers: firstRun("cli") },
   { name: "setup-task", path: () => "/setup", answers: firstRun("task") },
   { name: "setup-done", path: () => "/setup", answers: firstRun("task", { hasPullRequest: true }) },
@@ -547,6 +552,19 @@ export const screens: Screen[] = [
   // KIN-571: the check is optional. Off: what it is for and a button; on and failing: the step and the card on the first tab.
   { name: "machine-ipv4-off", path: (ids) => `/machines/${ids.runner}?tab=access`, answer: ipv4Check({ mode: "undecided", expectedIpv4: "", state: "unknown", code: "" }) },
   { name: "machine-ipv4-failed", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "198.51.100.1", state: "failed", code: "egress_ip_mismatch" }) },
+  { name: "machine-ipv4-waiting", path: (ids) => `/machines/${ids.runner}`, answer: ipv4Check({ mode: "check", expectedIpv4: "203.0.113.10", state: "unknown", code: "", routes: [], checkedAt: null }) },
+  // Waits for approval: the server sends no IPv4 check for it, and the list has no such step.
+  {
+    name: "machine-pending",
+    path: (ids) => `/machines/${ids.runner}`,
+    answer: {
+      path: /^\/api\/(network\/runner-checks|runners\/[^/]+)$/,
+      json: async (get, path) => {
+        const now = await get(path);
+        return Array.isArray(now) ? [] : { ...(now as object), status: "pending", availability: "never_connected", approvedAt: null, projects: [] };
+      },
+    },
+  },
   { name: "machine-work", path: (ids) => `/machines/${ids.runner}?tab=work` },
   { name: "machine-github", path: (ids) => `/machines/${ids.runner}?tab=github` },
   { name: "machine-limits", path: (ids) => `/machines/${ids.runner}?tab=limits` },

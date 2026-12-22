@@ -1100,7 +1100,7 @@ machine itself: `ai-runner test-network` (it also says whether strict egress is 
 **Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
-- **Optional, per runner**: off by default, so a new runner gets AI steps without it. On the machine's page the Owner turns it on by confirming the current IPv4 (or typing addresses), or ticks "Skip the IPv4 check on this machine". Only the Owner can set or clear the skip,
+- **Optional, per runner**: off by default, so a new runner gets AI steps without it. On the machine's page the Owner turns it on by confirming the current IPv4 (or typing addresses). Where the check is on (and on machines from before it, or already skipped) the Owner can tick "Skip the IPv4 check on this machine". Only the Owner can set or clear the skip,
   after confirming their identity, and the change is audited.
 - **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
   to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces

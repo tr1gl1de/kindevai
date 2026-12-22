@@ -1,5 +1,5 @@
 // Package httpapi exposes the project orchestrator's chat and action log (KIN-531) to the Owner and the project's
-// admin: GET|POST /api/projects/{id}/orchestrator/messages and GET /api/projects/{id}/orchestrator/actions. Actions are
+// admin: GET|POST /api/projects/{id}/orchestrator/messages, GET .../actions and .../live, POST .../stop. Actions are
 // never posted over HTTP: they come from the model's output and are decided by the app service.
 package httpapi
 
@@ -87,6 +87,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/projects/{id}/orchestrator/messages", h.post)
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/actions", h.actions)
 	mux.HandleFunc("GET /api/projects/{id}/orchestrator/live", h.live)
+	mux.HandleFunc("POST /api/projects/{id}/orchestrator/stop", h.stop)
 	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/confirm", h.confirm)
 	mux.HandleFunc("POST /api/projects/{id}/orchestrator/actions/{action}/dismiss", h.dismiss)
 }
@@ -164,7 +165,8 @@ func (h *Handler) post(w http.ResponseWriter, r *http.Request) {
 }
 
 // LiveView is GET .../orchestrator/live?toolsAfter= (KIN-539, KIN-540): the project's current (or latest) run and its tool
-// calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed.
+// calls after the cursor. State is "" when the project has no run in memory, else waiting | running | answered | failed | stopped.
+// Wait (waiting only) is why: no_runner | runners_busy | no_agent, absent when not known.
 // RunID names the stream (stable per run); ToolsNext is what to send as toolsAfter next (a log place, not a count);
 // ToolsCapped: more waits, ask at once. Calls may come again with their result: merge by id. The calls are the CLI's
 // untrusted text: render as text.
@@ -172,6 +174,7 @@ type LiveView struct {
 	RunID       string `json:"runId,omitempty"`
 	State       string `json:"state,omitempty"`
 	Running     bool   `json:"running"`
+	Wait        string `json:"wait,omitempty"`
 	Tools       any    `json:"tools,omitempty"`
 	ToolsNext   int64  `json:"toolsNext"`
 	ToolsCapped bool   `json:"toolsCapped,omitempty"`
@@ -201,8 +204,36 @@ func (h *Handler) live(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusOK, LiveView{RunID: l.RunID, State: string(l.State), Running: l.Running, Tools: l.Tools.Calls,
+	httpx.WriteJSON(w, http.StatusOK, LiveView{RunID: l.RunID, State: string(l.State), Running: l.Running, Wait: string(l.Wait), Tools: l.Tools.Calls,
 		ToolsNext: l.Tools.Next, ToolsCapped: l.Tools.Capped})
+}
+
+// StopRequest is the body of POST .../orchestrator/stop: the run the caller saw in live.
+type StopRequest struct {
+	RunID string `json:"runId"`
+}
+
+// stop is POST .../orchestrator/stop (KIN-576): it ends the current answer and returns the chat's message about it (code
+// stopped). 404: no such project for the caller; 409 not_running: runId is not the current run (over already, or another).
+func (h *Handler) stop(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req StopRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	if h.Runs == nil { // messages are only stored: there is never a run
+		h.fail(w, domain.ErrRunOver)
+		return
+	}
+	m, err := h.Runs.Stop(r.Context(), p, r.PathValue("id"), req.RunID)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, messageView(m))
 }
 
 func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +312,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
 	case errors.Is(err, domain.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action expired or was already decided")
+	case errors.Is(err, domain.ErrRunOver):
+		httpx.WriteError(w, http.StatusConflict, "not_running", "this answer is already over")
 	case errors.Is(err, domain.ErrInvalidMessage):
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_message", "the message is empty or too long")
 	default:

@@ -3053,7 +3053,7 @@ export type BlockerAction =
 
 /** owner = the platform Owner; role = id "project_admin" (or the Owner); user = id, label their login; agent = the AI
  * agent works on the blocking card; issue = id the key of an unassigned blocking card; system = nobody has to act. */
-export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system";
+export type BlockerWhoKind = "owner" | "role" | "user" | "agent" | "issue" | "system" | "task_worker";
 
 export interface BlockerWho {
   kind: BlockerWhoKind;

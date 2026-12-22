@@ -18,11 +18,12 @@ const (
 	NoticeTaskFailed    NoticeCode = "task_failed"
 	NoticePROpened      NoticeCode = "pr_opened"
 	NoticeRunFailed     NoticeCode = "run_failed"
+	NoticeStopped       NoticeCode = "stopped" // a person stopped the answer (KIN-576); no parameters
 )
 
 func (c NoticeCode) known() bool {
 	switch c {
-	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed:
+	case NoticeTaskMerged, NoticeTaskCompleted, NoticeTaskFailed, NoticePROpened, NoticeRunFailed, NoticeStopped:
 		return true
 	}
 	return false

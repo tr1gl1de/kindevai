@@ -129,6 +129,26 @@ describe("talk with the agent (KIN-394)", () => {
     expect(within(panel).getByRole("alert")).toHaveTextContent("5");
   });
 
+  it("is one placeholder until what was said is read, then everything at once (KIN-604)", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"), { canWrite: true, maxMessageChars: 1000, notes: [note({})] });
+    let answer: () => void = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    server.use(http.get("/api/tasks/t1/notes", async () => {
+      await held;
+      return json({ canWrite: true, maxMessageChars: 1000, notes: [note({})] });
+    }));
+    await renderApp("/tasks/t1");
+    const panel = await talk();
+    // workbench.css hides what stands under the talk while this is its direct child.
+    await waitFor(() => expect(panel.querySelector(":scope > .skeleton")).not.toBeNull());
+    expect(within(panel).queryByRole("article")).toBeNull();
+    answer();
+    expect(await within(panel).findByText("Name it bills.")).toBeInTheDocument();
+    expect(within(panel).getByText("The agent works on “Billing API”")).toBeInTheDocument();
+    expect(panel.querySelector(":scope > .skeleton")).toBeNull();
+  });
+
   it("before the work: the plan chat; after it: the messages only to read", async () => {
     restore = stubViewport(1440);
     const thread: DiscussionThread = { messages: [

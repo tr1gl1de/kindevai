@@ -2,7 +2,7 @@
 // Data that arrives late mounts the heading again (skeleton, then the page): that is not a page change.
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { renderWithI18n } from "../test/render";
 import { PageHeading } from "./feedback";
@@ -83,5 +83,33 @@ describe("PageHeading focus", () => {
     await userEvent.click(screen.getByRole("link", { name: "Tasks" }));
     arrive();
     expect(heading()).toHaveFocus();
+  });
+
+  it("leaves a typing person alone when a late part hides the page and shows it again (KIN-606)", async () => {
+    let done: () => void = () => {};
+    const Late = lazy(() => new Promise<{ default: () => null }>((r) => (done = () => r({ default: () => null }))));
+    let more: () => void = () => {};
+    function Page() {
+      const [late, setLate] = useState(false);
+      more = () => setLate(true);
+      return (
+        <Suspense fallback={<p>Loading</p>}>
+          <PageHeading>Task</PageHeading>
+          <label>
+            Note <textarea />
+          </label>
+          {late && <Late />}
+        </Suspense>
+      );
+    }
+    await renderWithI18n(<Page />);
+    const note = screen.getByRole("textbox", { name: "Note" });
+    await userEvent.type(note, "half a ");
+    act(() => more()); // the whole page gives way to the fallback
+    expect(screen.getByText("Loading")).toBeInTheDocument();
+    await act(async () => done());
+    expect(screen.queryByText("Loading")).toBeNull();
+    expect(note).toHaveFocus();
+    expect(note).toHaveValue("half a ");
   });
 });

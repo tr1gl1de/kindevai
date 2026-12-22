@@ -7,6 +7,7 @@ import { errorMessage } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
+import { useFirstLoad } from "../../ui/useFirstLoad";
 import { DiscussionPanel } from "../planDiscussion/DiscussionPanel";
 import { limitHit, useDiscussion } from "../planDiscussion/api";
 import { plainText } from "../planDiscussion/plainText";
@@ -115,6 +116,8 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
   // Every line without code (owner, 15.12.2026), in time order; a line without a time goes first, ties keep their order.
   // KIN-481: the agent's decision requests stand among them by time, each a card to answer or what became of it.
   const decisions = useDecisionLines(d, userId);
+  // KIN-604: one placeholder until both are read, so nothing is put above or below what is already on screen.
+  const loading = useFirstLoad(chat, notes);
   const shown: ChatMessage[] = said
     .map((x, i) => ({ ...x, text: plainText(x.text, hidden), i, ms: Date.parse(x.at) || 0 }))
     .filter((x) => x.text !== "")
@@ -152,13 +155,11 @@ function History({ d, userId }: { d: TaskDetail; userId: string }) {
       ),
     });
   }
-  const loading = (!!d.revision && chat.isPending) || notes.isPending;
+  if (loading) return <Skeleton variant="card" />;
   const failed = [chat, notes].find((q) => q.isError && !q.data);
   return (
     <div className="chat-column wb-talk-chat">
-      {loading && nothingSaid ? (
-        <Skeleton />
-      ) : nothingSaid && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
+      {nothingSaid && <ChatWelcome title={working ? t("workbench.talkWelcome") : undefined} text={t(working ? "workbench.talkEmptyWorking" : "workbench.talkEmptyDone")} />}
       {shown.length > 0 && <MessageList label={t("workbench.talkHistory")} messages={shown} />}
       {failed && <ErrorState message={errorMessage(t, failed.error)} onRetry={() => void failed.refetch()} />}
       {decisions.around}

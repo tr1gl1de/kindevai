@@ -573,7 +573,7 @@ function PlanComposer({ taskId, th, draft, box, canManage }: { taskId: string; t
     // One request key per draft (KIN-397, as the task chat), kept with it: the same while the same text and files are
     // tried again, so the server gives the first message back instead of storing a second. The promise, not the
     // callbacks of mutate(): those are dropped when the chat is taken down while the message is on its way.
-    post.mutateAsync({ text: value, attachments: ids, requestKey: draft.requestKey(JSON.stringify([value, ids])) }).then(
+    post.mutateAsync({ text: value, attachments: ids, requestKey: draft.requestKey(`${ids.join()}\n${value}`) }).then(
       () => {
         busy.current = false;
         // Only the text that went is cleared: words typed while it was on its way stay.

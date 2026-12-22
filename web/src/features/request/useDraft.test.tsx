@@ -221,6 +221,72 @@ describe("a draft (KIN-580)", () => {
     expect(result.current.requestKey("asked")).toBe("k".repeat(32));
   });
 
+  it("does not bring taken over words back after they were edited and sent", () => {
+    otherTab("abc", { ago: 1_000 });
+    const source = localStorage.getItem(at(PLACE, "other"))!;
+    const first = renderHook(() => useDraft(PLACE));
+    // The source stays as it was, only marked.
+    expect(JSON.parse(localStorage.getItem(at(PLACE, "other"))!)).toEqual({ ...JSON.parse(source), taken: true });
+    act(() => first.result.current.setText("abc def"));
+    act(() => first.result.current.delivered("abc def"));
+    first.unmount();
+    expect(renderHook(() => useDraft(PLACE)).result.current.text).toBe("");
+  });
+
+  it("leaves the source alone while its copy is not on the device, and its own tab still reads it", () => {
+    otherTab("abc");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    renderHook(() => useDraft(PLACE));
+    full.mockRestore();
+    expect(JSON.parse(localStorage.getItem(at(PLACE, "other"))!)).not.toHaveProperty("taken");
+    kept.clear();
+    localStorage.setItem(at(PLACE, tab), JSON.stringify({ at: Date.now(), taken: true, value: { text: "mine" } }));
+    expect(renderHook(() => useDraft(PLACE)).result.current.text).toBe("mine");
+  });
+
+  it("sends the same words under the same key after another tab has confirmed them, but not the next time", () => {
+    otherTab("ping", { requestKey: "k".repeat(32), sent: "ping" });
+    const { result } = renderHook(() => useDraft(PLACE));
+    localStorage.clear(); // the other tab was answered, and took every copy of the words with it
+    expect(result.current.requestKey("ping")).toBe("k".repeat(32));
+    act(() => result.current.delivered("ping"));
+    act(() => result.current.setText("ping"));
+    let next = "";
+    act(() => void (next = result.current.requestKey("ping")));
+    expect(next).not.toBe("k".repeat(32));
+    act(() => result.current.discard());
+    act(() => result.current.setText("ping"));
+    expect(result.current.requestKey("ping")).not.toBe(next);
+  });
+
+  it("takes a confirmed key away from other entries that carry it", () => {
+    const { result } = renderHook(() => useDraft(PLACE));
+    act(() => result.current.setText("abc"));
+    let key = "";
+    act(() => void (key = result.current.requestKey("abc")));
+    otherTab("abc def", { requestKey: key, sent: "abc" });
+    act(() => result.current.delivered("abc"));
+    expect(read(at(PLACE, "other"))).toEqual({ text: "abc def" });
+  });
+
+  it("learns of a sign-out that happened while the page was away", () => {
+    tidyDrafts("u1");
+    const { result } = renderHook(() => useDraft(PLACE));
+    const back = () => act(() => void window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })));
+    localStorage.setItem("kindevai.owner", "u2"); // no event reaches a page in the back-forward cache
+    back();
+    act(() => result.current.setText("after"));
+    expect(words()).toEqual([]);
+    tidyDrafts("u1");
+    const fresh = renderHook(() => useDraft("u1/chat/task/t2"));
+    localStorage.setItem(SIGNED_OUT, "1");
+    back();
+    act(() => fresh.result.current.setText("after"));
+    expect(words()).toEqual([]);
+  });
+
   it("takes sent or discarded words from every tab, and only exactly them", () => {
     otherTab("send me", { id: "a" });
     otherTab("send me too", { id: "b" });

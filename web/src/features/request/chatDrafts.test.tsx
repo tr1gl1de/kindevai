@@ -1,6 +1,6 @@
 // KIN-580: each chat keeps what was typed, for its person, place and kind, and lets it go only when it was sent.
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import type { ReactElement } from "react";
@@ -143,5 +143,28 @@ describe.each(chats)("the draft of the $name (KIN-580)", (c) => {
     await act(async () => gate.answer(json(c.ok, 201)));
     await new Promise((r) => setTimeout(r, 50));
     expect(await box()).toHaveValue("first and more");
+  });
+});
+
+describe("a key pasted on a line of its own into the plan chat (KIN-580)", () => {
+  it("does not reach the device with what the request key was made for", async () => {
+    const { gate, handler } = held();
+    server.use(
+      http.get("/api/auth/me", () => json(owner)),
+      http.get("/api/tasks/t1", () => json(running)),
+      http.get("/api/tasks/t1/discussion", () => json(thread)),
+      http.post("/api/tasks/t1/discussion/messages", handler),
+    );
+    const user = userEvent.setup();
+    await mount(<DiscussionPanel taskId="t1" currentRevision={1} />);
+    const token = `ghp_${"a".repeat(36)}`;
+    await fill(user, await screen.findByRole("textbox", { name: "Message to the AI" }), `look:\n${token}`);
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(gate.keys).toHaveLength(1));
+    await act(async () => gate.answer(apiError(500, "internal")));
+    // The key is taken out of the words; what the request key was made for still has it, and they are written again.
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to the AI" }), { target: { value: "look" } });
+    expect(JSON.stringify(localStorage)).toContain("look");
+    expect(JSON.stringify(localStorage)).not.toContain(token);
   });
 });

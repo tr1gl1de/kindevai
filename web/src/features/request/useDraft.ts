@@ -5,7 +5,7 @@ import { holdClosing } from "../telegram/webapp";
 import { live, session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { looksSecret } from "./secret";
-import { forgetText, MAX_CHARS, readOwn, readText, watchText, writeText } from "./textDrafts";
+import { forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText } from "./textDrafts";
 
 type State = { place: string; text: string; restored: boolean };
 
@@ -34,6 +34,9 @@ export function useDraft(place: string) {
   // The session the field was opened in: after a sign-out, here or in another tab, it writes nothing more.
   const [since] = useState(session);
   const self = useRef<object>({});
+  // The key of these words, held by the field too: another tab that was answered removes the device's copies, and sending
+  // them from here must still give that one message back.
+  const used = useRef<{ requestKey: string; sent: string }>(undefined);
 
   /** The new words, on screen. */
   const show = (patch: (s: State) => Partial<State>) => {
@@ -44,6 +47,7 @@ export function useDraft(place: string) {
   const setText = (next: string) => {
     const was = latest.current.place === place ? latest.current.text : "";
     show((s) => ({ text: next, restored: s.restored && next !== "" }));
+    if (next === "") used.current = undefined;
     if (!place || !live(since)) return;
     if (next === "") forgetText(place, was, self.current);
     else writeText(place, { ...readOwn(place), text: next }, self.current);
@@ -52,16 +56,21 @@ export function useDraft(place: string) {
   /** `words` were taken by the server: they leave the field and the device; what was typed meanwhile stays. */
   const delivered = (words: string) => {
     show((s) => (s.text.trim() === words ? { text: "", restored: false } : {}));
-    if (place && live(since)) forgetText(place, words, self.current);
+    const confirmed = used.current?.requestKey ?? (place ? readOwn(place)?.requestKey : undefined);
+    used.current = undefined;
+    if (place && live(since)) forgetText(place, words, self.current, confirmed);
   };
 
   useEffect(() => {
     if (!place) return;
     const from = self.current;
-    if (latest.current.text && live(since) && !readOwn(place)) writeText(place, { ...readText(place), text: latest.current.text }, from);
+    const { requestKey, sent } = readText(place) ?? {};
+    if (requestKey && sent !== undefined) used.current ??= { requestKey, sent };
+    if (latest.current.text && live(since)) takeOver(place, latest.current.text, from);
     return watchText(place, from, (text, gone) =>
       setState((s) => {
         if (s.place !== place || (text === undefined && s.text.trim() !== gone)) return s;
+        if (!text) used.current = undefined; // sent or discarded in another field of this tab
         return { ...s, text: text ?? "", restored: false };
       }),
     );
@@ -86,9 +95,11 @@ export function useDraft(place: string) {
      * gives the first one back instead of a second.
      */
     requestKey: (sending: string): string => {
+      if (used.current?.sent === sending) return used.current.requestKey;
       const value = place ? readText(place) : undefined;
-      if (value?.requestKey && value.sent === sending) return value.requestKey;
-      const requestKey = newRequestKey();
+      const requestKey = value?.requestKey && value.sent === sending ? value.requestKey : newRequestKey();
+      used.current = { requestKey, sent: sending };
+      if (value?.requestKey === requestKey) return requestKey;
       if (place && live(since)) writeText(place, { text: latest.current.text, requestKey, sent: sending }, self.current);
       return requestKey;
     },

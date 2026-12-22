@@ -11,7 +11,8 @@ export const MAX_CHARS = 20_000;
 
 /** `requestKey` was made for `sent` (KIN-397): sending that again gives the first one back instead of a second. */
 export type TextDraft = { text: string; requestKey?: string; sent?: string };
-type Entry = { at: number; value: TextDraft };
+/** `taken`: a copy of it is on the device under another tab, so an empty field does not come up with it again. */
+type Entry = { at: number; value: TextDraft; taken?: boolean };
 
 const storage = <T>(f: (s: Storage) => T): T | undefined => {
   try {
@@ -57,9 +58,24 @@ function ownEntry(place: string): Entry | undefined {
 
 export const readOwn = (place: string): TextDraft | undefined => ownEntry(place)?.value;
 
+const newest = (place: string) => stored(place).filter((x) => !x.entry.taken).sort((a, b) => b.entry.at - a.entry.at)[0];
+
 /** For a field that comes up empty: this tab's words, else the newest of the place (of a tab that was closed, say). */
-export const readText = (place: string): TextDraft | undefined =>
-  readOwn(place) ?? stored(place).sort((a, b) => b.entry.at - a.entry.at)[0]?.entry.value;
+export const readText = (place: string): TextDraft | undefined => readOwn(place) ?? newest(place)?.entry.value;
+
+/**
+ * A field came up with `text` and this tab has no entry: its copy is written, with the request key. Once that is on the device
+ * the entry it came from is marked, not removed: its tab may still be open.
+ */
+export function takeOver(place: string, text: string, from: object) {
+  if (readOwn(place)) return;
+  const source = newest(place);
+  writeText(place, { ...source?.entry.value, text }, from);
+  if (source?.entry.value.text !== text) return;
+  storage((s) => {
+    if (s.getItem(ownKey(place)) !== null) s.setItem(source.key, JSON.stringify({ ...source.entry, taken: true }));
+  });
+}
 
 // Other fields of the same place in this tab (one that was opened again while a send was out): they show the same words.
 type Hear = (text: string | undefined, gone: string) => void;
@@ -113,7 +129,7 @@ export function writeText(place: string, value: TextDraft, from?: object) {
  * `words` were sent or discarded in this field: this tab's entry goes if it holds them (other words stay, without the used
  * key), and so does every other tab's entry with exactly the same words, so that they do not come back.
  */
-export function forgetText(place: string, words: string, from?: object) {
+export function forgetText(place: string, words: string, from?: object, confirmed?: string) {
   const gone = words.trim();
   const own = readOwn(place);
   if (own && own.text.trim() !== gone) writeText(place, { text: own.text }, from);
@@ -121,8 +137,11 @@ export function forgetText(place: string, words: string, from?: object) {
     kept.delete(place);
     storage((s) => s.removeItem(ownKey(place)));
   }
-  if (gone) {
-    for (const { key, entry } of stored(place)) if (entry.value.text.trim() === gone) storage((s) => s.removeItem(key));
+  for (const { key, entry } of stored(place)) {
+    if (gone && entry.value.text.trim() === gone) storage((s) => s.removeItem(key));
+    // A used key must not stand for other words later.
+    else if (confirmed && entry.value.requestKey === confirmed)
+      storage((s) => s.setItem(key, JSON.stringify({ ...entry, value: { text: entry.value.text } })));
   }
   tell(place, undefined, gone, from);
 }

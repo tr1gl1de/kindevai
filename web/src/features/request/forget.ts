@@ -5,8 +5,6 @@ export interface Draft {
   text: string;
   projectId?: string;
   repository?: string;
-  /** KIN-580: what `requestKey` was made for, in a chat. */
-  sent?: string;
   /** The key of this submission (KIN-397): kept until the thing exists, so a retry after a reload is the same one. */
   requestKey?: string;
   files: File[];
@@ -69,6 +67,16 @@ globalThis.addEventListener?.("storage", (e) => {
   else if (e.key === OWNER && myself && e.newValue) signedOutElsewhere = e.newValue !== myself;
   else return;
   if (!signedOutElsewhere) return;
+  sessions++;
+  kept.clear();
+});
+
+// A page back from the back-forward cache heard nothing while it was away.
+globalThis.addEventListener?.("pageshow", (e) => {
+  if (!(e as PageTransitionEvent).persisted) return;
+  const owner = storage((s) => s.getItem(OWNER));
+  if (!storage((s) => s.getItem(SIGNED_OUT)) && !(myself && owner && owner !== myself)) return;
+  signedOutElsewhere = true;
   sessions++;
   kept.clear();
 });

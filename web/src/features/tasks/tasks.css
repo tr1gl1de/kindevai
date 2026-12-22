@@ -356,6 +356,21 @@ td.ws-path {
   max-width: 75ch;
 }
 
+/* A folded list among the facts: its row's text stands level with its label, and the 44 px target reaches past it. */
+.done-facts .disclosure > summary {
+  margin-block-start: calc((var(--leading-ui) - var(--control-h)) / 2);
+}
+.done-facts .disclosure:not([open]) > summary {
+  margin-block-end: calc((var(--leading-ui) - var(--control-h)) / 2);
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+  .done-facts .disclosure > summary {
+    margin-block-start: calc((var(--leading-ui) - var(--tap)) / 2);
+  }
+  .done-facts .disclosure:not([open]) > summary {
+    margin-block-end: calc((var(--leading-ui) - var(--tap)) / 2);
+  }
+}
 .done-steps > li + li {
   margin-top: var(--space-4);
 }

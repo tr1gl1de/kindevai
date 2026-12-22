@@ -8,8 +8,7 @@
   gap: var(--space-8) var(--space-16);
 }
 .card-header h2,
-.card-header h3,
-.disclosure-title > :where(h2, h3) {
+.card-header h3 {
   margin: 0;
   font-size: var(--size-h3);
   line-height: var(--leading-h3);
@@ -69,11 +68,4 @@
 /* KIN-279: a page that is one form and what explains it. */
 .narrow-form {
   max-width: var(--width-form);
-}
-/* The chats' raw disclosure (features/taskChat), until it is on ui/Disclosure too. */
-.fold > summary {
-  width: fit-content;
-  padding-block: var(--space-12);
-  color: var(--link);
-  cursor: pointer;
 }

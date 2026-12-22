@@ -279,8 +279,9 @@ textarea {
 }
 .disclosure > summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: 0 var(--space-8);
   /* the row's tint reaches past the text, which stays in line with what is around it */
   margin-inline: calc(-1 * var(--space-8));
   padding: var(--space-4) var(--space-8);
@@ -307,18 +308,17 @@ textarea {
 .disclosure[open] > summary > .disclosure-chevron {
   transform: rotate(90deg);
 }
-.disclosure-head {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--space-16);
-}
+/* The title takes the row; the summary goes to the next line, still on the right, when there is no room beside it. */
 .disclosure-title {
+  flex: 1 1 10rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+/* A heading keeps the row's own type: what it adds is for heading navigation. */
+.disclosure > summary > .disclosure-title {
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
 }
 .disclosure-meta {
   min-width: 0;

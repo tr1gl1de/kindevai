@@ -90,4 +90,11 @@ describe("Disclosure", () => {
     render(<Disclosure title="Plan" titleId="t1" meta="4 steps">Body</Disclosure>);
     expect(document.getElementById("t1")).toHaveTextContent(/^Plan$/);
   });
+
+  it("can be a section of the page: a heading of the asked level that holds the title alone", () => {
+    render(<Disclosure title="Plan" meta="4 steps" headingLevel={2}>Body</Disclosure>);
+    const heading = screen.getByRole("heading", { level: 2, name: "Plan" });
+    // HTML allows a heading in a summary as its child, not inside a span.
+    expect(heading.parentElement?.tagName).toBe("SUMMARY");
+  });
 });

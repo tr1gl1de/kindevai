@@ -44,7 +44,7 @@ export function TelegramSettingsPage() {
         <Loading />
       ) : (
         <>
-          <Steps open={!s.configured} publicUrl={guide.data?.publicUrl} />
+          <Steps configured={s.configured} publicUrl={guide.data?.publicUrl} />
           <SettingsForm loaded={s} />
         </>
       )}
@@ -53,8 +53,15 @@ export function TelegramSettingsPage() {
 }
 
 /** Where BotFather gives each value, with the address it asks for; folded once the bot is set. */
-function Steps({ open, publicUrl }: { open: boolean; publicUrl?: string }) {
+function Steps({ configured, publicUrl }: { configured: boolean; publicUrl?: string }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(!configured);
+  const [byPerson, setByPerson] = useState(false);
+  const [was, setWas] = useState(configured);
+  if (was !== configured) {
+    setWas(configured);
+    if (configured && !byPerson) setOpen(false);
+  }
   const address = publicUrl === undefined ? null : miniAppAddress(publicUrl);
   return (
     <>
@@ -63,7 +70,11 @@ function Steps({ open, publicUrl }: { open: boolean; publicUrl?: string }) {
           {t("setupGuide.telegramHttps")}
         </p>
       )}
-      <Disclosure title={t("telegram.stepsTitle")} defaultOpen={open}>
+      <Disclosure title={t("telegram.stepsTitle")} open={open}
+        onOpenChange={(now) => {
+          setOpen(now);
+          setByPerson(now);
+        }}>
         <ol className="steps">
           <li>{t("telegram.stepBot")}</li>
           <li>

@@ -21,7 +21,6 @@ import { FilePicker, FileRow } from "../ui/FilePicker";
 import { Breadcrumb, EmptyState, ErrorState, FormAlert, Loading } from "../ui/feedback";
 import { Disclosure } from "../ui/Disclosure";
 import { Intro } from "../ui/Intro";
-import { NotApplied } from "../ui/NotApplied";
 import { ItemAbout } from "../ui/ItemAbout";
 import { LimitGauge } from "../ui/LimitGauge";
 import { Markdown } from "../ui/Markdown";
@@ -435,13 +434,6 @@ export function Molecules({ s }: { s: Strings }) {
               <Disclosure variant="section" title={s.details} meta={<Badge tone="info">{s.states.info}</Badge>} defaultOpen>
                 <p>{s.body}</p>
               </Disclosure>
-            </div>
-          </Specimen>
-        </Part>
-        <Part name="NotApplied">
-          <Specimen wide label={s.rest}>
-            <div>
-              <NotApplied q={{ notApplied: true, error: undefined, refetch: nothing }} />
             </div>
           </Specimen>
         </Part>

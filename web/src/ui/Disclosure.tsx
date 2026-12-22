@@ -13,7 +13,7 @@ import { closedIcon } from "./icons";
  * It keeps itself open through new data. `reveal` opens it when something inside must be seen (an error in a field, a
  * link to it) and never shuts it; `open` with `onOpenChange` leaves the choice to the screen.
  */
-export function Disclosure({ title, meta, variant = "inline", open, defaultOpen = false, reveal = false, onOpenChange, id, titleId, className, children }: {
+export function Disclosure({ title, meta, variant = "inline", open, defaultOpen = false, reveal = false, onOpenChange, id, titleId, headingLevel, className, children }: {
   title: ReactNode;
   /** A count, a name or a badge: what one learns without opening. */
   meta?: ReactNode;
@@ -24,6 +24,8 @@ export function Disclosure({ title, meta, variant = "inline", open, defaultOpen 
   onOpenChange?: (open: boolean) => void;
   id?: string;
   titleId?: string;
+  /** For a part of the page: its title is a heading of this level, so heading navigation finds it. */
+  headingLevel?: 2 | 3;
   className?: string;
   children: ReactNode;
 }) {
@@ -34,6 +36,8 @@ export function Disclosure({ title, meta, variant = "inline", open, defaultOpen 
     if (reveal) setOwn(true);
   }
   const shown = open ?? own;
+  // A heading may stand in a summary as its child, never inside a span.
+  const Title = headingLevel ? (`h${headingLevel}` as const) : "span";
   return (
     <details id={id} className={["disclosure", `disclosure-${variant}`, className].filter(Boolean).join(" ")} open={shown}
       onToggle={(e) => {
@@ -46,10 +50,8 @@ export function Disclosure({ title, meta, variant = "inline", open, defaultOpen 
       }}>
       <summary>
         <Icon of={closedIcon} size={16} className="disclosure-chevron" />
-        <span className="disclosure-head">
-          <span className="disclosure-title" id={titleId}>{title}</span>
-          {meta !== undefined && meta !== null && meta !== false && <span className="disclosure-meta">{meta}</span>}
-        </span>
+        <Title className="disclosure-title" id={titleId}>{title}</Title>
+        {meta !== undefined && meta !== null && meta !== false && <span className="disclosure-meta">{meta}</span>}
       </summary>
       <div className="disclosure-body">{children}</div>
     </details>

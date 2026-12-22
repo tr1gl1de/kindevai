@@ -445,6 +445,11 @@
   align-items: start;
 }
 /* KIN-276: the thresholds, closed until someone needs them. */
+/* The thresholds' row is titled like the cards beside it. */
+.gh-tuning > summary > .disclosure-title {
+  font-size: var(--size-h3);
+  line-height: var(--leading-h3);
+}
 .gh-group {
   padding: var(--space-16) 0;
   border-top: 1px solid var(--border);

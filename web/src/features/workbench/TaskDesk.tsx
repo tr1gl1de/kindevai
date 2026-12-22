@@ -1,4 +1,5 @@
 import { Suspense, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
@@ -148,7 +149,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
         <Folded title={t("workbench.deskPlan")} meta={d.revision && stepCount(d.revision.steps.length)}>
           <Plan d={d} />
         </Folded>
-        <Folded title={t("workbench.deskChecks")} meta={checked.length > 0 && stepCount(checked.length)}>
+        <Folded title={t("workbench.deskChecks")} meta={checksResult(t, checked)}>
           <Checks d={d} />
         </Folded>
         <Folded title={t("tasks.details")} meta={projectName}>
@@ -318,7 +319,7 @@ function Folded({ title, meta, children, open, id: anchor }: { title: string; me
   const id = useId();
   return (
     <section aria-labelledby={id} id={anchor}>
-      <Disclosure variant="section" title={title} titleId={id} meta={meta} reveal={open}>
+      <Disclosure variant="section" title={title} titleId={id} headingLevel={2} meta={meta} reveal={open}>
         {children}
       </Disclosure>
     </section>
@@ -350,6 +351,14 @@ function Plan({ d }: { d: TaskDetail }) {
 /** What was checked, as results only: tests and the second agent's verdict with a count (the pull requests stand above). */
 /** The steps that have test results or the second agent's verdict. */
 const checkedSteps = (d: TaskDetail) => (d.execution?.steps ?? []).filter((s) => s.review?.handoff || s.review?.verdict);
+
+/** The checks in one phrase: how many steps failed, or that all passed; nothing while some step's result is unknown. */
+function checksResult(t: TFunction, steps: ReturnType<typeof checkedSteps>) {
+  const failed = steps.filter((s) => s.review?.handoff?.testStatus === "failed" || s.review?.verdict?.verdict === "changes_requested").length;
+  if (failed > 0) return t("workbench.deskChecksFailed", { count: failed, total: steps.length });
+  const passed = steps.length > 0 && steps.every((s) => s.review?.handoff?.testStatus === "passed");
+  return passed ? t("workbench.deskChecksPassed") : undefined;
+}
 
 function Checks({ d }: { d: TaskDetail }) {
   const { t } = useTranslation();

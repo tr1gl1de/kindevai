@@ -361,7 +361,7 @@ function PolicyForm({ runner, current, schedule }: { runner: Runner; current: No
         </div>
       </Card>
       <Disclosure variant="section" className="card gh-tuning" open={tuning} onOpenChange={setTuning}
-        title={<h2>{t("ghPolicy.tuningTitle")}</h2>} meta={t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}>
+        title={t("ghPolicy.tuningTitle")} headingLevel={2} meta={t(standard ? "ghPolicy.tuningDefault" : "ghPolicy.tuningChanged")}>
         <p className="muted">{t("ghPolicy.tuningIntro")}</p>
         <Group title={t("ghPolicy.suspendTitle")}>
           <p className="muted">{t("ghPolicy.suspendIntro")}</p>

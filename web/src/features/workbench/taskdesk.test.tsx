@@ -80,6 +80,17 @@ describe("task desk (KIN-393)", () => {
     await expectAccessible(container);
   });
 
+  it("KIN-608: shows the decision that comes up while the page is open", async () => {
+    restore = stubViewport(1440);
+    serve(task("ANALYZING"));
+    await renderApp("/tasks/t1", "en", null, { retry: false, staleTime: 30_000 }); // as main.tsx
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    await screen.findByRole("region", { name: "What was done" });
+    expect(screen.queryByRole("region", { name: "Run plan revision 2" })).toBeNull();
+    serve(task("AWAITING_APPROVAL"), [approval]);
+    expect(await screen.findByRole("region", { name: "Run plan revision 2" }, { timeout: 10_000 })).toBeInTheDocument();
+  });
+
   it("shows no code: no diff, log, test output, handoff or review text; results, counts and the pull request instead", async () => {
     restore = stubViewport(1440);
     serve(task("VERIFYING"));

@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { bundleBudget, preloadOnlyNew } from "./tooling/bundleBudget.ts";
 import { catalogueSplit } from "./tooling/catalogueSplit.ts";
-import { chunkFileNames, FIRST_LOAD_GROUPS, groupTest } from "./tooling/firstLoadChunks.ts";
+import { chunkFileNames } from "./tooling/chunkNames.ts";
 import { CORE_KEYS } from "./src/i18n/core.ts";
 
 const preload = preloadOnlyNew();
@@ -42,10 +42,10 @@ export default defineConfig({
     // KIN-564: +202 B (measured 488852 B): the shell flag keeps two sources (the tab's link choice, the menu's persisted one); the steps are a lazy chunk.
     // KIN-575: +179 B (measured 489076 B) for the Overview heading's way into the project chat; the entry itself, its
     // strings and the menu are lazy. Limit = measured + ~100 B.
-    // KIN-598: -6.5 kB (measured 482579 B, was 489076 B): the small first-visit modules in two chunks ("shell", "home"),
-    // shared chunks named by hash only and the core catalogue as an object literal; 34 requests became 8. Limit =
-    // measured + ~270 B.
-    bundleBudget({ limit: 482_850, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // KIN-598: -3.4 kB (measured 485641 B, was 489007 B): shared chunks are named by hash only and the core catalogue is
+    // an object literal. Merging the small first-visit modules saved 3 kB more and was dropped: see
+    // tooling/chunks.test.ts. Limit = measured + ~250 B.
+    bundleBudget({ limit: 485_900, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",
@@ -80,8 +80,6 @@ export default defineConfig({
               name: "places",
               test: /\/lucide\/dist\/esm\/icons\/(flag|plug|send|users|globe|database|wrench|clipboard-list|hourglass|stamp|construction|book-bookmark|ticket|sliders-horizontal|scale|activity|gauge|key-round|map|list-tree)\.mjs$/,
             },
-            // KIN-598: 26 more small files of the first visit in two (tooling/firstLoadChunks.ts).
-            ...FIRST_LOAD_GROUPS.map((g) => ({ name: g.name, test: groupTest(g.modules) })),
           ],
         },
       },

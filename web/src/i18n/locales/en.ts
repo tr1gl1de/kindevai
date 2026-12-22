@@ -6272,6 +6272,7 @@ export const en = {
     send: "Send",
     sending: "Sending…",
     sendingAnnounce: "Sending your answer.",
+    unsent: "Your text, not sent",
     ownWords: "Your own words",
   },
   decisions: {
@@ -6299,6 +6300,7 @@ export const en = {
     announceCancelled: "The agent’s question was cancelled.",
     waitsForYou: "Waits for your decision",
     waitsPlanner: "Waits for your answer until {{time}}. Without one the plan stays as it is.",
+    cancelledPlanner: "Cancelled: the plan discussion no longer waits for this answer.",
     expiredPlanner: "Nobody answered in time. The plan stays as it is.",
   },
 } as const;

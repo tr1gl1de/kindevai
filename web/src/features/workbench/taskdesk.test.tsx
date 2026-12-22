@@ -5,6 +5,7 @@ import { http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentDecision, AgentDecisions, Approval, ApprovalDetail, PlanRevision, Step, TaskDetail } from "../../api/types";
 import { DECISIONS_POLL_MS } from "../decisions/api";
+import { FIRST_READ_WAIT_MS } from "../decisions/AgentDecisions";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, renderApp } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
@@ -348,21 +349,188 @@ describe("open decisions on the task page (KIN-569)", () => {
       return apiError(500, "internal");
     }));
     await renderApp("/tasks/t1");
-    const main = await opened();
-    await within(main).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    await opened();
+    await screen.findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
     await waitFor(() => expect(reads).toBe(3), { timeout: DECISIONS_POLL_MS * 5 });
     await new Promise((r) => setTimeout(r, 100));
-    expect(within(main).getByText("Could not load the agent’s questions.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load the agent’s questions.")).toBeInTheDocument();
   }, 60_000);
 
-  it("a failed load of the decisions says so and leaves the rest of the page", async () => {
+  it("a failed load is one alert with one Retry while the panel is open, and leaves the rest of the page", async () => {
     restore = stubViewport(1440);
+    serve(task("VERIFYING"));
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => apiError(500, "internal")),
+      // The page's other parts answer: the only Retry on the screen is the decisions'.
+      http.get("/api/tasks/t1/tracker-actions", () => json({ actions: [] })),
+      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
+    );
+    await renderApp("/tasks/t1");
+    const main = await opened();
+    await screen.findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 });
+    expect(await within(main).findByRole("region", { name: "What was done" })).toBeInTheDocument();
+    expect(screen.getAllByText("Could not load the agent’s questions.")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(within(main).getByRole("tablist")).toBeInTheDocument();
+    // With the panel closed the page says it itself.
+    await userEvent.click(screen.getByRole("button", { name: /Right panel/ }));
+    expect(await within(main).findByText("Could not load the agent’s questions.")).toBeInTheDocument();
+  }, 40_000);
+
+  it("without a right panel a failed load is on the page", async () => {
+    restore = stubViewport(390);
     serve(task("VERIFYING"));
     server.use(http.get("/api/tasks/t1/decisions", () => apiError(500, "internal")));
     await renderApp("/tasks/t1");
-    const main = await opened();
-    expect(await within(main).findByText("Could not load the agent’s questions.")).toBeInTheDocument();
-    expect(within(main).getByRole("region", { name: "What was done" })).toBeInTheDocument();
-    expect(within(main).getByRole("tablist")).toBeInTheDocument();
+    expect(await within(await opened()).findByText("Could not load the agent’s questions.", undefined, { timeout: 15_000 })).toBeInTheDocument();
+  }, 40_000);
+});
+
+// KIN-569 review: what a card keeps when the request closes under the reader, and what the two places share.
+describe("decision cards kept and shared (KIN-569)", () => {
+  let restore = () => {};
+  afterEach(() => {
+    restore();
+    localStorage.clear();
+  });
+  const card = { name: /The agent asks you to choose|The agent asked you to choose/ };
+  const main = async () => {
+    await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 });
+    return screen.getByRole("main");
+  };
+  const words = (c: HTMLElement) => within(c).getByRole("textbox", { name: "Or answer in your own words" });
+  const list = (over: Partial<AgentDecision> = {}): AgentDecisions => ({ canAnswer: true, decisions: [asked(over)] });
+
+  it("a card that expires while it is on the screen stays, with the text typed in it", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(http.get("/api/tasks/t1/decisions", () => json(now)));
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    await userEvent.type(words(c), "Keep both");
+    now.decisions = [asked({ state: "expired", closedAt: "2026-12-18T10:05:00Z" })];
+    await waitFor(() => expect(within(c).getByText("Expired")).toBeInTheDocument(), { timeout: DECISIONS_POLL_MS * 3 });
+    expect(c).toBeInTheDocument();
+    expect(within(c).getByText("Your text, not sent")).toBeInTheDocument();
+    expect(within(c).getByText("Keep both")).toBeInTheDocument();
+  }, 40_000);
+
+  it("a cancelled question of the planner says the plan discussion moved on, not that a step waited", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(http.get("/api/tasks/t1/decisions", () => json(now)));
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    now.decisions = [asked({ state: "cancelled", reason: "replaced", closedAt: "2026-12-15T10:06:00Z" })];
+    await waitFor(() => expect(within(c).getByText(/Cancelled: the plan discussion no longer waits for this answer\./)).toBeInTheDocument(),
+      { timeout: DECISIONS_POLL_MS * 3 });
+    expect(c).not.toHaveTextContent("step no longer waits");
+  }, 40_000);
+
+  it("closed elsewhere while answering: the card stays and says why", async () => {
+    restore = stubViewport(390);
+    serve(task("READY"));
+    const now = list();
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(now)),
+      http.post("/api/tasks/t1/decisions/d1/answer", () => {
+        now.decisions = [asked({ state: "answered", answer: "files", answeredBy: "u9", closedAt: "2026-12-15T10:06:00Z" })];
+        return json({ error: "decision_closed", message: "closed" }, 409);
+      }),
+    );
+    await renderApp("/tasks/t1");
+    const c = await within(await main()).findByRole("region", card);
+    await userEvent.type(words(c), "Neither");
+    await userEvent.click(within(c).getByRole("button", { name: "Files" }));
+    expect(await within(c).findByRole("alert")).toHaveTextContent(/already closed/);
+    await waitFor(() => expect(within(c).getByText(/A colleague answered/)).toBeInTheDocument());
+    expect(within(c).getByText("Neither")).toBeInTheDocument();
+  });
+
+  it("the page and the panel share the draft, the answer on its way and its error", async () => {
+    restore = stubViewport(1440);
+    serve(task("RUNNING"));
+    server.use(
+      http.get("/api/tasks/t1/notes", () => json({ notes: [], canWrite: false, maxMessageChars: 1000 })),
+      http.get("/api/tasks/t1/decisions", () => json(list())),
+    );
+    let posts = 0;
+    let fail = () => {};
+    const held = new Promise<void>((r) => (fail = r));
+    server.use(http.post("/api/tasks/t1/decisions/d1/answer", async () => {
+      posts++;
+      await held;
+      return apiError(500, "internal");
+    }));
+    await renderApp("/tasks/t1");
+    const page = await within(await main()).findByRole("region", card);
+    const panel = await within(await screen.findByRole("region", { name: "Talk with the agent" })).findByRole("region", card);
+    await userEvent.type(words(page), "Both");
+    expect(words(panel)).toHaveValue("Both");
+    const user = userEvent.setup();
+    await user.click(within(page).getByRole("button", { name: "Files" }));
+    const other = within(panel).getByRole("button", { name: "Files" });
+    await waitFor(() => expect(other).toHaveAttribute("aria-disabled", "true"));
+    await user.click(other);
+    expect(posts).toBe(1);
+    fail();
+    await waitFor(() => expect(other).not.toHaveAttribute("aria-disabled"));
+    expect(page.querySelector(".form-alert")?.textContent).toBe(panel.querySelector(".form-alert")?.textContent);
+    expect(page.querySelector(".form-alert")).not.toBeNull();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(words(page)).toHaveValue("Both");
+  });
+
+  it("a task that does not work does not wait for the decisions", async () => {
+    restore = stubViewport(390);
+    serve(task("COMPLETED"));
+    server.use(http.get("/api/tasks/t1/decisions", () => new Promise<never>(() => {})));
+    await renderApp("/tasks/t1");
+    expect(await within(await main()).findByRole("region", { name: "What was done" }, { timeout: 1000 })).toBeInTheDocument();
+  });
+
+  it("a slow read holds a working task's page only shortly, and late cards do not move what is in use", async () => {
+    restore = stubViewport(390);
+    serve(task("RUNNING"));
+    let arrive = () => {};
+    const slow = new Promise<void>((r) => (arrive = r));
+    server.use(http.get("/api/tasks/t1/decisions", async () => {
+      await slow;
+      return json(list());
+    }));
+    await renderApp("/tasks/t1");
+    const m = await main();
+    await within(m).findByRole("region", { name: "What was done" }, { timeout: FIRST_READ_WAIT_MS * 3 });
+    expect(within(m).queryByRole("region", card)).toBeNull();
+    const used = within(m).getByRole("link", { name: /acme\/api #7/ });
+    used.focus();
+    // jsdom has no layout: the link stands 300 px lower once a card is above it.
+    used.getBoundingClientRect = () => ({ top: m.querySelector(".decision-card") ? 400 : 100 }) as DOMRect;
+    let scrolled = 0;
+    Object.defineProperty(document.documentElement, "scrollTop", { configurable: true, get: () => scrolled, set: (v: number) => { scrolled = v; } });
+    arrive();
+    await within(m).findByRole("region", card);
+    expect(scrolled).toBe(300);
+    Reflect.deleteProperty(document.documentElement, "scrollTop");
+  }, 30_000);
+
+  it.each(["desk", "classic"])("with the decision blocker the question stands once on the %s page, its options first", async (shell) => {
+    restore = stubViewport(390);
+    serve(task("BLOCKED"));
+    sessionStorage.setItem("kindevai.shell", shell === "desk" ? "ide" : "classic");
+    server.use(
+      http.get("/api/tasks/t1/decisions", () => json(list())),
+      http.get("/api/blockers", () => json({ blockers: [{ id: "decision/t1", kind: "decision", projectId: "p1", projectName: "Alpha",
+        title: "Add billing", taskId: "t1", taskState: "BLOCKED", who: { kind: "owner" }, action: "answer_decision",
+        where: { href: "/tasks/t1" }, since: "2026-12-15T10:05:00Z", actionable: true, mine: true, detail: "Which store?" }] })),
+    );
+    await renderApp("/tasks/t1");
+    const m = await main();
+    const c = await within(m).findByRole("region", card);
+    const status = await within(m).findByText("The agent asked a question");
+    expect(within(m).getAllByText("Which store?")).toHaveLength(1);
+    expect(Boolean(c.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(shell === "desk");
   });
 });

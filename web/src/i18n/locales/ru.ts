@@ -6268,6 +6268,7 @@ export const ru: Messages = {
     send: "Отправить",
     sending: "Отправляем…",
     sendingAnnounce: "Отправляем ваш ответ.",
+    unsent: "Ваш текст, не отправлен",
     ownWords: "Ваши слова",
   },
   decisions: {
@@ -6294,6 +6295,7 @@ export const ru: Messages = {
     announceExpired: "Вопрос агента остался без ответа: истёк срок.",
     announceCancelled: "Вопрос агента отменён.",
     waitsPlanner: "Ждёт вашего ответа до {{time}}. Без ответа план останется как есть.",
+    cancelledPlanner: "Отменён: обсуждение плана больше не ждёт этого ответа.",
     expiredPlanner: "Вовремя никто не ответил. План остаётся как есть.",
     waitsForYou: "Ждёт вашего решения",
   },

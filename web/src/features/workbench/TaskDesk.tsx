@@ -24,7 +24,7 @@ import { Tabs } from "../../ui/Tabs";
 import { chatIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { subject } from "../approvals/ApprovalDecision";
 import { useApproval } from "../approvals/api";
-import { OpenDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
+import { OpenDecisions, talkHasDecisions, useFirstDecisionsRead } from "../decisions/AgentDecisions";
 import { RiskBadge } from "../approvals/badges";
 import { useTaskBlockers } from "../blockers/api";
 import { useProjects } from "../projects/queries";
@@ -84,7 +84,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const [params] = useSearchParams();
   const navigate = useNavigate();
   // KIN-569: with the right panel open the talk in it says what happens to a request; the page stays silent then.
-  const talkShown = useContext(ContextPanelSlotContext) instanceof HTMLElement;
+  const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && talkHasDecisions(d);
   const readingDecisions = useFirstDecisionsRead(d);
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
   if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions) return <PageSkeleton title={task.title} />;
@@ -160,6 +160,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
+        first={<OpenDecisions d={d} quiet={talkSays} />}
         decision={decision && <Decision a={decision} />}
         summary={
           <>
@@ -173,7 +174,6 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
                 <Link to={`/tasks/${encodeURIComponent(task.id)}/chat`} className={buttonClass("secondary")}>{t("workbench.chatOpen")}</Link>
               </p>
             )}
-            <OpenDecisions d={d} quiet={talkShown} />
             <WhatWasDone d={d} pullRequests={false} />
             <PullRequests prs={(d.pullRequests ?? []).filter((p) => p.current !== false)} />
           </>

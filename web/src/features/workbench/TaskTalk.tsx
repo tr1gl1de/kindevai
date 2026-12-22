@@ -49,9 +49,11 @@ function Talk({ d, userId }: { d: TaskDetail; userId: string }) {
   const { t } = useTranslation();
   // While the plan may change the talk is the plan chat, with its own history and field.
   const planOpen = d.task.state === "READY" || d.task.state === "AWAITING_APPROVAL";
+  // KIN-569: the cards and the chat under them come in together, so neither pushes the other down.
   const readingDecisions = useFirstDecisionsRead(d);
+  const planChat = useDiscussion(d.task.id, planOpen && !!d.revision);
   if (planOpen && d.revision) {
-    if (readingDecisions) return <Skeleton variant="card" />;
+    if (readingDecisions || planChat.isPending) return <Skeleton variant="card" />;
     return (
       <>
         {/* KIN-569: the planner's options are cards to answer, above the chat they were asked in. */}

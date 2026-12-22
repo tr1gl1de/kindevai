@@ -94,13 +94,24 @@
 .gh-name-id {
   flex: none;
 }
-/* The repository shows whole or almost whole, or it takes a line of its own: never a sliver of it after a long reason. */
+/* The repository shows whole or almost whole, or it is left to the details: never a sliver of it after a long reason. */
 .gh-list .data-list-line {
   flex-wrap: wrap;
+  height: var(--list-line);
+  overflow: hidden;
 }
-/* KIN-619: states wrap under each other; the repository's name may be cut, a state never. */
-.gh-list .data-list-status {
+/* KIN-619: two states take two lines rather than one of them being cut; what follows them is left to the details. */
+.gh-list .data-list-row:has(.data-list-status > .badge ~ .badge) {
+  padding-block: var(--space-8);
+}
+.gh-list .data-list-line:has(.badge ~ .badge) {
+  height: auto;
+  max-height: calc(2 * var(--list-line));
+  margin-top: 0;
+}
+.gh-list .data-list-status:has(> .badge ~ .badge) {
   flex-wrap: wrap;
+  row-gap: var(--space-4);
   min-width: 0;
 }
 .gh-list .data-list-facts {

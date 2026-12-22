@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/tr1gl1de/kindevai/internal/protocol"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
@@ -19,6 +21,7 @@ type BlockerKind string
 
 const (
 	BlockerApprovalPlan         BlockerKind = "approval_plan"          // the plan revision waits for the Owner's approval
+	BlockerDecision             BlockerKind = "decision"               // a step's agent asked the Owner a question (KIN-480)
 	BlockerApprovalScope        BlockerKind = "approval_scope"         // a step changed files beyond its approved scope
 	BlockerApprovalMerge        BlockerKind = "approval_merge"         // the merge into the integration branch waits for the Owner
 	BlockerCIFailing            BlockerKind = "ci_failing"             // CI still fails after the last CI fix round
@@ -46,7 +49,7 @@ var AllBlockerKinds = []BlockerKind{BlockerApprovalPlan, BlockerApprovalScope, B
 	BlockerCINoChecks, BlockerMergeFailed, BlockerPRFailed, BlockerRunnerOffline, BlockerRunnerDisabled,
 	BlockerPinnedRunnerOffline, BlockerPinnedRunnerDisabled, BlockerRunnerLost, BlockerNoRunner, BlockerRunnersAtLimit,
 	BlockerCLILimit, BlockerAgentUnavailable, BlockerNetwork, BlockerPlanningQueued, BlockerPlanNeeded,
-	BlockerReviewFindings, BlockerFailed}
+	BlockerReviewFindings, BlockerFailed, BlockerDecision}
 
 // TaskBlocker is one thing that holds a task.
 type TaskBlocker struct {
@@ -99,6 +102,8 @@ type BlockerState struct {
 	Planning []domain.PlanningRun
 	// Artifacts are the unmerged pull requests of the current run of VERIFYING tasks and tasks BLOCKED on CI.
 	Artifacts []domain.GitArtifact
+	// Questions are the open decision requests' questions by step id (KIN-568): the agent's text, untrusted.
+	Questions map[string]string
 }
 
 // BlockerRepository reads BlockerState in a fixed number of queries (none per task).
@@ -156,7 +161,7 @@ func (b *TaskBlockers) Blockers(ctx context.Context, projectIDs []string) ([]Tas
 		return nil, fmt.Errorf("blockers: runner load: %w", err)
 	}
 	s := blockerScan{now: now, held: held, steps: map[string][]BlockedStep{}, planning: map[string]domain.PlanningRun{},
-		artifacts: map[string][]domain.GitArtifact{}, approvals: map[string][]PendingApproval{},
+		artifacts: map[string][]domain.GitArtifact{}, approvals: map[string][]PendingApproval{}, questions: st.Questions,
 		queues: replay{s: b.Service, now: now, runners: runners, byID: map[string]QueueRunner{}}}
 	for _, r := range runners {
 		s.queues.byID[r.ID] = r
@@ -203,6 +208,7 @@ type blockerScan struct {
 	planning  map[string]domain.PlanningRun
 	artifacts map[string][]domain.GitArtifact
 	approvals map[string][]PendingApproval
+	questions map[string]string // by step id
 }
 
 func (s *blockerScan) task(t domain.Task) []TaskBlocker {
@@ -345,6 +351,8 @@ func (s *blockerScan) step(t domain.Task, b BlockedStep) TaskBlocker {
 	x := s.wait(t, reason, st.PinnedRunner)
 	x.StepKey, x.StepTitle, x.Since = st.Key, st.Title, since
 	switch x.Kind {
+	case BlockerDecision:
+		x.Detail = questionLine(s.questions[st.ID])
 	case BlockerApprovalScope:
 		if a, ok := s.approval(t, func(a PendingApproval) bool { return a.StepID == st.ID }); ok {
 			x.ApprovalID, x.Since = a.ID, a.RequestedAt
@@ -374,6 +382,8 @@ func (s *blockerScan) wait(t domain.Task, reason domain.Reason, pinned string) T
 		x.Kind = BlockerApprovalScope
 	case WaitForCI:
 		x.Kind = BlockerCIFailing
+	case WaitForDecision:
+		x.Kind, x.NeedsOwner = BlockerDecision, true
 	case WaitRunnersBusy, WaitPinnedRunnerBusy:
 		x.Kind = BlockerRunnersAtLimit
 	case WaitRunnerOffline:
@@ -404,6 +414,27 @@ func (s *blockerScan) wait(t domain.Task, reason domain.Reason, pinned string) T
 		}
 	}
 	return x
+}
+
+// maxQuestionLine bounds the question a blocker carries, in characters.
+const maxQuestionLine = 200
+
+// questionLine is the agent's question as one bounded line without control and format (bidi) characters.
+func questionLine(q string) string {
+	q = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.In(r, unicode.Cc, unicode.Cf):
+			return -1
+		}
+		return r
+	}, q)
+	q = strings.Join(strings.Fields(q), " ")
+	if r := []rune(q); len(r) > maxQuestionLine {
+		return string(r[:maxQuestionLine-1]) + "…"
+	}
+	return q
 }
 
 // lacking lists the project's online runners without some of tools, in the directory's order.

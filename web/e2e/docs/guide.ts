@@ -203,10 +203,10 @@ export const shots: Shot[] = [
   },
 
   {
-    // A new machine behind a VPN: online, its address measured, nothing chosen yet.
+    // A new machine behind a VPN: online, its address measured, the check still off.
     key: "runner-ipv4",
     screen: {
-      path: (ids) => `/machines/${ids.runner}`,
+      path: (ids) => `/machines/${ids.runner}?tab=access`,
       answer: {
         path: /^\/api\/network\/runner-checks$/,
         json: async (get, path) => ((await get(path)) as { runnerId: string }[]).map((c) => ({
@@ -216,7 +216,7 @@ export const shots: Shot[] = [
       },
     },
     crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("heading", { name: t("egressCheck.title") }) }).last(),
-    marks: [button("egressCheck.confirm"), at("egressCheck.manual", (s, t) => s.getByText(t("egressCheck.manual"), { exact: true })), choice("egressCheck.skip")],
+    marks: [button("egressCheck.turnOn"), at("egressCheck.manual", (s, t) => s.getByText(t("egressCheck.manual"), { exact: true }))],
   },
   {
     // A machine without Claude Code, with Codex ready.

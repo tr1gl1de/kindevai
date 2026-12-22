@@ -21,6 +21,7 @@ import { DraftNotice } from "../request/DraftNotice";
 import { newRequestKey } from "../request/requestKey";
 import { useDraft } from "../request/useDraft";
 import { MergeReview } from "./MergeReview";
+import { RefusedMerge } from "./RefusedMerge";
 import { ReviewLeftover } from "./ReviewLeftover";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
 import "./taskChat.css";
@@ -49,7 +50,7 @@ export function TaskChat({ taskId, canManage, screen = false, decides = true, le
   return (
     <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
-        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} />
+        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} screen={screen} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
@@ -77,7 +78,7 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   return el;
 }
 
-function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean }) {
+function Conversation({ taskId, userId, canManage, chat, decides, leftover, screen }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean; screen: boolean }) {
   const { t } = useTranslation();
   const draft = useDraft(userId ? `${userId}/chat/task/${taskId}` : "");
   const { text: written, setText: setDraft, delivered } = draft;
@@ -190,6 +191,8 @@ function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { 
       <MessageList label={t("taskChat.history")} messages={shown} />
       {decides && chat.review && <MergeReview taskId={taskId} card={chat.review} />}
       {leftover && !chat.review && <ReviewLeftover taskId={taskId} />}
+      {/* KIN-528: elsewhere the task's header stands above the chat and says it. */}
+      {screen && !chat.review && <RefusedMerge taskId={taskId} />}
       <Waiting chat={chat} />
       {chat.canAsk ? (
         <>

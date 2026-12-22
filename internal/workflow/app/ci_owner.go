@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
@@ -48,10 +49,28 @@ func (s *Service) RetryMergeAs(ctx context.Context, p auth.Principal, taskID str
 			return nil, fmt.Errorf("task %s has no refused merge: retry merge: %w", t.ID, domain.ErrInvalidTransition)
 		}
 		// KIN-389: on a conflict the agent stopped on, retrying is the person's leave to resolve it anyway.
-		if err := s.allowConflictRounds(ctx, arts); err != nil {
+		conflicts, err := s.allowConflictRounds(ctx, t.ID, arts)
+		if err != nil {
 			return nil, err
 		}
-		return nil, s.checkCINow(ctx, t, arts, now)
+		if len(conflicts) == 0 {
+			return nil, s.checkCINow(ctx, t, arts, now)
+		}
+		// KIN-528: the conflict is checked before any CI check of this retry, which could otherwise hold the merge or
+		// take the leave away (a red head) before the agent starts.
+		blocked, err := s.Repo.Task(ctx, t.ID)
+		if err != nil {
+			return nil, err
+		}
+		ordering := "retry/" + t.ID
+		for _, a := range conflicts {
+			key := hashKey("conflict-check/", "owner", strconv.FormatInt(now.UnixNano(), 10), a.ExecutionID, a.Repository, a.Branch)
+			p := conflictCheckPayload{artifactRef{a.ExecutionID, a.Repository, a.Branch}, a.MergeError, blocked.Reason.Detail}
+			if err := s.enqueue(ctx, TopicConflictCheck, key, ordering, p); err != nil {
+				return nil, err
+			}
+		}
+		return nil, s.checkCINow(ctx, t, arts, now, ordering)
 	})
 }
 
@@ -126,10 +145,11 @@ func (s *Service) mayApproveMerge(ctx context.Context, p auth.Principal, t domai
 }
 
 // checkCINow queues a CI check of each artifact (HandleCICheck: red blocks again, green goes to the merge gate).
-func (s *Service) checkCINow(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time) error {
+func (s *Service) checkCINow(ctx context.Context, t domain.Task, arts []domain.GitArtifact, now time.Time, ordering ...string) error {
 	for _, a := range arts {
 		key := hashKey("ci-check/", "owner", t.ID, strconv.FormatInt(now.UnixNano(), 10), a.ExecutionID, a.Repository, a.Branch)
-		if err := s.enqueueCICheck(ctx, key, a); err != nil {
+		ref := artifactRef{a.ExecutionID, a.Repository, a.Branch}
+		if err := s.enqueue(ctx, TopicCICheck, key, strings.Join(ordering, ""), ref); err != nil {
 			return err
 		}
 	}

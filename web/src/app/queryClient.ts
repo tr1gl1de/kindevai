@@ -1,12 +1,10 @@
 import { MutationCache, QueryCache, QueryClient, type QueryClientConfig } from "@tanstack/react-query";
 import { isApiError } from "../api/client";
 import { keys } from "../features/identity/api";
-import { forgetCards } from "../features/decisions/cardState";
 
 /** Removes everything a signed-in user could see, keeping only the gate's own state. */
 export function resetUserData(qc: QueryClient) {
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== keys.me[0] && q.queryKey[0] !== keys.setup[0] });
-  forgetCards(qc);
 }
 
 /**

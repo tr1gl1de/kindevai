@@ -27,11 +27,6 @@ function createStore() {
       version++;
       for (const l of listeners) l();
     },
-    clear: () => {
-      cards.clear();
-      version++;
-      for (const l of listeners) l();
-    },
     version: () => version,
     subscribe: (l: () => void) => {
       listeners.add(l);
@@ -40,17 +35,15 @@ function createStore() {
   };
 }
 
-// One store per query client: it lives as long as the data the cards are drawn from.
-const stores = new WeakMap<QueryClient, ReturnType<typeof createStore>>();
+// The store is an entry of the query cache, so it lives as long as the data the cards are drawn from, and signing out
+// (app/queryClient resetUserData drops the cache) forgets what was typed: no code of its own in the first load.
+const KEY = ["decision-cards"];
+type CardStore = ReturnType<typeof createStore>;
 
-export function cardStoreOf(client: QueryClient) {
-  const store = stores.get(client) ?? createStore();
-  stores.set(client, store);
-  return store;
+export function cardStoreOf(client: QueryClient): CardStore {
+  client.setQueryDefaults(KEY, { gcTime: Number.POSITIVE_INFINITY });
+  return client.getQueryData<CardStore>(KEY) ?? client.setQueryData<CardStore>(KEY, createStore())!;
 }
-
-/** Signing out (app/queryClient resetUserData): nothing typed stays in memory. */
-export const forgetCards = (client: QueryClient) => stores.get(client)?.clear();
 
 export function useCardStore() {
   const client = useQueryClient();

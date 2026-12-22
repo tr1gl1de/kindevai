@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { RunnerCheck, RunnerCheckRequest } from "../../api/types";
 
-const key = ["network", "runner-checks"] as const;
+export const runnerChecksKey = ["network", "runner-checks"] as const;
+const key = runnerChecksKey;
 const path = (id: string) => `/api/network/runner-checks/${encodeURIComponent(id)}`;
 
 /** The runners' public IPv4 checks (KIN-289, Owner), live while shown. */

@@ -1,18 +1,19 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { RiskLevel, RiskPolicy, RiskRule } from "../../api/types";
+import type { RiskPolicy, RiskRule } from "../../api/types";
 import { Button } from "../../ui/Button";
 import { Section } from "../../ui/Card";
-import { SelectField } from "../../ui/Field";
+import { Badge } from "../../ui/Badge";
+import { Checkbox } from "../../ui/Choice";
+import { FieldGroup } from "../../ui/FieldGroup";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { useRiskPolicy, useSaveRiskPolicy } from "./api";
+import { matches, nextRisk, waits } from "./risk";
 import "./approvals.css";
 import { Intro } from "../../ui/Intro";
-
-const levels: RiskLevel[] = ["L0", "L1", "L2", "L3"];
 
 /** The project's deterministic risk policy: everyone here reads it, the Owner changes it in a dialog (KIN-315). */
 export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
@@ -43,12 +44,20 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
 
 function Rules({ policy }: { policy: RiskPolicy }) {
   const { t } = useTranslation();
+  const id = useId();
   return (
     <>
-      <ul className="policy-rules">
+      <p id={id}>
+        <strong>{t("riskPolicy.listTitle")}</strong>
+      </p>
+      <ul className="policy-rules" aria-labelledby={id}>
         {policy.rules.map((r) => (
           <li key={r.category} className="card">
-            {t(`riskPolicy.rule_${r.risk}`, { category: t(`approvals.category_${r.category}`) })}
+            <p>
+              <strong>{t(`approvals.category_${r.category}`)}</strong>
+            </p>
+            <Badge tone={matches(r) && waits(r.risk) ? "info" : "neutral"}>{t(matches(r) && waits(r.risk) ? "riskPolicy.waits" : "riskPolicy.passes")}</Badge>
+            {!matches(r) && <p className="muted small">{t("riskPolicy.noPaths")}</p>}
           </li>
         ))}
       </ul>
@@ -57,15 +66,17 @@ function Rules({ policy }: { policy: RiskPolicy }) {
   );
 }
 
-// Only the risk is editable: the paths behind each category stay as stored (KIN-512).
-const withRisk = (rules: RiskRule[], i: number, risk: RiskLevel): RiskRule[] => rules.map((r, j) => (j === i ? { ...r, risk } : r));
-
+// Only whether a category waits is editable: the paths behind it stay as stored (KIN-512).
 function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: RiskPolicy; onDone: () => void }) {
   const { t } = useTranslation();
   const notify = useNotify();
   const save = useSaveRiskPolicy(projectId);
-  const [rules, setRules] = useState<RiskRule[]>(policy.rules);
+  // The policy as the dialog opened: a switch put back returns its level, whatever a refetch brings meanwhile.
+  const [stored] = useState<RiskRule[]>(policy.rules);
+  const [rules, setRules] = useState(stored);
   const [error, setError] = useState<string>();
+  const set = (i: number, on: boolean) =>
+    setRules((rs) => rs.map((r, j) => (j === i ? { ...r, risk: nextRisk(stored[j]!.risk, r.category, on) } : r)));
 
   async function submit() {
     setError(undefined);
@@ -83,33 +94,26 @@ function PolicyForm({ projectId, policy, onDone }: { projectId: string; policy: 
       title={t("riskPolicy.title")}
       saveLabel={t("riskPolicy.save")}
       size="lg"
-      dirty={JSON.stringify(rules) !== JSON.stringify(policy.rules)}
+      dirty={JSON.stringify(rules) !== JSON.stringify(stored)}
       saving={save.isPending}
       error={error}
       onSubmit={() => void submit()}
       onClose={onDone}
     >
-      <p className="muted">{t("riskPolicy.riskHint")}</p>
-      <div className="policy-rules">
-        {rules.map((r, i) => {
-          const name = t(`approvals.category_${r.category}`);
-          return (
+      <p className="muted">{t("riskPolicy.withReview")}</p>
+      <FieldGroup legend={t("riskPolicy.listTitle")}>
+        <div className="stack">
+          {rules.map((r, i) => (
             <div key={r.category} className="card">
-              <SelectField
-                label={t("riskPolicy.riskLabel", { category: name })}
-                value={r.risk}
-                onChange={(e) => setRules((rs) => withRisk(rs, i, e.target.value as RiskLevel))}
-              >
-                {levels.map((l) => (
-                  <option key={l} value={l}>
-                    {t(`riskPolicy.level_${l}`)}
-                  </option>
-                ))}
-              </SelectField>
+              {/* The paths are not edited here, so a switch without any could only look protective. */}
+              <Checkbox checked={matches(r) && waits(r.risk)} disabled={!matches(r)} note={t(matches(r) ? "riskPolicy.switchNote" : "riskPolicy.noPaths")}
+                onCheckedChange={(on) => set(i, on)}>
+                <strong>{t(`approvals.category_${r.category}`)}</strong>
+              </Checkbox>
             </div>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </FieldGroup>
     </FormDialog>
   );
 }

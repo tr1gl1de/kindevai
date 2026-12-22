@@ -6,6 +6,7 @@ import type { Approval, ApprovalDetail, DiscussionThread, Me, PlanRevision, Proj
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
 import { lookAtThePage } from "../../test/time";
+import { nextRisk } from "./risk";
 
 const H1 = "1".repeat(64);
 const H2 = "2".repeat(64);
@@ -620,58 +621,172 @@ describe("project risk policy", () => {
     http.get("/api/integrations/youtrack", () => json({ configured: false })),
   ];
 
-  it("says in plain words what each category needs, with the with-review note", async () => {
+  const mixed: RiskPolicy = {
+    custom: true,
+    rules: [
+      { category: "paths", risk: "L0", patterns: ["web/**"] },
+      { category: "migrations", risk: "L1", patterns: ["**/migrations/**"] },
+      { category: "security", risk: "L3", patterns: ["**/auth/**"] },
+      { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
+    ],
+  };
+  const names = ["Paths", "Migrations", "Sign-in and security", "Database schema"];
+  // The merge question matters in Full only; the level also feeds the agent's own choices and the step-up in every mode.
+  const withReview = /With review, every merge waits for you, so these switches change merging only in Full\. In every mode, a switched-off category also does not raise a plan's risk:.*take its own advised option.*no extra identity check\./;
+
+  /** Serves the policy and collects what is saved. */
+  function stored(p: RiskPolicy) {
+    const puts: RiskPolicy["rules"][] = [];
     server.use(
       http.get("/api/auth/me", () => json(owner)),
       ...projectHandlers,
-      http.get("/api/projects/p1/risk-policy", () => json(policy)),
+      http.get("/api/projects/p1/risk-policy", () => json(p)),
+      http.put("/api/projects/p1/risk-policy", async ({ request }) => {
+        const body = (await request.json()) as { rules: RiskPolicy["rules"] };
+        puts.push(body.rules);
+        return json({ custom: true, rules: body.rules });
+      }),
     );
+    return puts;
+  }
+
+  async function openForm(user: ReturnType<typeof userEvent.setup>) {
     await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText("Only the highest-risk changes (L3, security-sensitive) in “Sign-in and security” need your extra approval.")).toBeInTheDocument();
-    expect(within(section).getByText("Changes in “Paths” need your extra approval at risk L2 (important) or higher.")).toBeInTheDocument();
-    expect(within(section).getByText(/With review: every merge into dev waits for you/)).toBeInTheDocument();
+    await user.click(await within(section).findByRole("button", { name: "Change the rules" }));
+    return screen.getByRole("dialog", { name: "Risk policy" });
+  }
+
+  it("says which categories wait for the Owner, without the risk levels, and when the switches act (KIN-570)", async () => {
+    stored(mixed);
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    const list = await within(section).findByRole("list", { name: "Before a merge into dev" });
+    expect(within(list).getAllByRole("listitem").map((x) => x.textContent)).toEqual([
+      "PathsDoes not wait", "MigrationsDoes not wait", "Sign-in and securityWaits for you", "Database schemaWaits for you",
+    ]);
+    expect(within(section).getByText(withReview)).toBeInTheDocument();
+    expect(section.textContent).not.toMatch(/\bL[0-3]\b/);
     expect(within(section).queryByText("**/auth/**")).not.toBeInTheDocument();
   });
 
-  it("words the lowest and the middle level plainly", async () => {
-    server.use(
-      http.get("/api/auth/me", () => json(owner)),
-      ...projectHandlers,
-      http.get("/api/projects/p1/risk-policy", () => json({ custom: true, rules: [{ category: "paths", risk: "L0", patterns: [] }, { category: "security", risk: "L1", patterns: [] }] })),
-    );
-    await renderApp("/projects/p1/risk-policy");
-    const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText("Every change in “Paths” needs your extra approval.")).toBeInTheDocument();
-    expect(within(section).getByText("Changes in “Sign-in and security” need your extra approval at risk L1 (low) or higher.")).toBeInTheDocument();
+  it("has one switch per category, on for a stored L2 or L3 and off for L0 or L1 (KIN-570)", async () => {
+    stored(mixed);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    const boxes = within(dialog).getAllByRole("checkbox");
+    expect(boxes).toHaveLength(4);
+    expect(boxes.map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false", "true", "true"]);
+    names.forEach((name, i) => {
+      expect(boxes[i]).toHaveAccessibleName(name);
+      expect(boxes[i]).toHaveAccessibleDescription("Ask me before merging if it is touched");
+    });
+    expect(within(dialog).getByText(withReview)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // the paths are not edited here
+    expect(dialog.textContent).not.toMatch(/\bL[0-3]\b/);
   });
 
-  it("lets the Owner change only the risk; the stored patterns go back unchanged", async () => {
-    let body: unknown;
-    server.use(
-      http.get("/api/auth/me", () => json(owner)),
-      ...projectHandlers,
-      http.get("/api/projects/p1/risk-policy", () => json(policy)),
-      http.put("/api/projects/p1/risk-policy", async ({ request }) => {
-        body = await request.json();
-        return json({ custom: true, rules: (body as { rules: RiskPolicy["rules"] }).rules });
-      }),
-    );
-    await renderApp("/projects/p1/risk-policy");
+  it("saves an untouched policy with every level and path as stored (KIN-570)", async () => {
+    const puts = stored(mixed);
     const user = userEvent.setup();
-    const section = await screen.findByRole("region", { name: "Risk policy" });
-    await user.click(await within(section).findByRole("button", { name: "Change the rules" }));
-    const dialog = screen.getByRole("dialog", { name: "Risk policy" });
-    expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument(); // no free-form rule editor
-    const select = within(dialog).getByLabelText("Paths: minimum risk");
-    select.focus();
-    await user.keyboard("{ArrowDown}");
-    await user.selectOptions(select, "L3");
+    const dialog = await openForm(user);
     await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
     await expectStatus("Risk policy saved.");
-    const rules = (body as { rules: RiskPolicy["rules"] }).rules;
-    expect(rules[0]).toEqual({ category: "paths", risk: "L3", patterns: [".github/workflows/**"] });
-    expect(rules.slice(1)).toEqual(policy.rules.slice(1));
+    expect(puts).toEqual([mixed.rules]);
+  });
+
+  it("turns a category on as L2 (L3 for security), off as L0, and back to the stored level (KIN-570)", async () => {
+    const puts = stored(mixed);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    const box = (name: string) => within(dialog).getByRole("checkbox", { name });
+    await user.click(box("Paths")); // L0 -> L2
+    await user.click(box("Migrations")); // on and off again: L1 as before
+    await user.click(box("Migrations"));
+    await user.click(box("Sign-in and security")); // off and on again: L3 as before
+    await user.click(box("Sign-in and security"));
+    await user.click(box("Database schema")); // L2 -> L0
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    await expectStatus("Risk policy saved.");
+    expect(puts.at(-1)).toEqual([
+      { ...mixed.rules[0], risk: "L2" }, mixed.rules[1], mixed.rules[2], { ...mixed.rules[3], risk: "L0" },
+    ]);
+  });
+
+  it.each([
+    ["security", "L3"],
+    ["paths", "L2"],
+  ] as const)("switches %s on as %s", (category, risk) => {
+    expect(nextRisk("L0", category, true)).toBe(risk);
+    expect(nextRisk("L1", category, true)).toBe(risk);
+    expect(nextRisk("L1", category, false)).toBe("L1");
+    expect(nextRisk("L3", category, true)).toBe("L3");
+    expect(nextRisk("L2", category, false)).toBe("L0");
+  });
+
+  it("reads in Russian (KIN-570)", async () => {
+    stored(mixed);
+    await renderApp("/projects/p1/risk-policy", "ru");
+    const section = await screen.findByRole("region", { name: "Политика риска" });
+    expect(await within(section).findAllByText("Ждёт вас")).toHaveLength(2);
+    expect(within(section).getAllByText("Не ждёт")).toHaveLength(2);
+    expect(within(section).getByText(/С ревью вас ждёт каждое слияние, поэтому на слияние переключатели влияют только в «Полной»\. В любом режиме выключенная категория ещё и не повышает риск плана/)).toBeInTheDocument();
+  });
+
+  it("says that a step which leaves the plan's files runs on and the merge waits (KIN-570)", async () => {
+    stored(mixed);
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    await within(section).findByRole("list", { name: "Before a merge into dev" });
+    expect(section.textContent).toMatch(/A step that changes a file the plan did not list is not stopped: it runs on.*the merge into dev waits for you/);
+    expect(section.textContent).not.toMatch(/stops until you answer/);
+  });
+
+  // Policy.match skips a rule without paths, so nothing of such a category ever waits, whatever level is stored.
+  const unset: RiskPolicy = {
+    custom: true,
+    rules: [
+      { category: "security", risk: "L0", patterns: [] },
+      { category: "paths", risk: "L2", patterns: [] },
+    ],
+  };
+
+  it("never says that a category without paths waits (KIN-570)", async () => {
+    stored(unset);
+    await renderApp("/projects/p1/risk-policy");
+    const section = await screen.findByRole("region", { name: "Risk policy" });
+    const list = await within(section).findByRole("list", { name: "Before a merge into dev" });
+    for (const item of within(list).getAllByRole("listitem")) {
+      expect(item).toHaveTextContent("Does not wait");
+      expect(item).toHaveTextContent("No paths set, so this never matches");
+    }
+    expect(within(list).queryByText("Waits for you")).not.toBeInTheDocument();
+  });
+
+  it("cannot switch on a category without paths, and saves it as stored (KIN-570)", async () => {
+    const puts = stored(unset);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    for (const box of within(dialog).getAllByRole("checkbox")) {
+      expect(box).not.toBeChecked();
+      expect(box).toBeDisabled();
+      expect(box).toHaveAccessibleDescription("No paths set, so this never matches");
+    }
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([unset.rules]);
+  });
+
+  it("sends a category without paths back at its stored level while another one is switched (KIN-570)", async () => {
+    const some: RiskPolicy = { custom: true, rules: [{ category: "paths", risk: "L2", patterns: [] }, { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] }] };
+    const puts = stored(some);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    await user.click(within(dialog).getByRole("checkbox", { name: "Migrations" }));
+    await user.click(within(dialog).getByRole("button", { name: "Save risk policy" }));
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([[some.rules[0], { ...some.rules[1], risk: "L2" }]]);
   });
 
   it("is read-only for a project admin", async () => {
@@ -683,7 +798,7 @@ describe("project risk policy", () => {
     );
     const { container } = await renderApp("/projects/p1/risk-policy");
     const section = await screen.findByRole("region", { name: "Risk policy" });
-    expect(await within(section).findByText(/Changes in “Paths”/)).toBeInTheDocument();
+    expect(await within(section).findByRole("list", { name: "Before a merge into dev" })).toBeInTheDocument();
     expect(within(section).getByText("Only the Owner can change the policy.")).toBeInTheDocument();
     expect(within(section).queryByRole("button", { name: "Change the rules" })).not.toBeInTheDocument();
     await expectAccessible(container);

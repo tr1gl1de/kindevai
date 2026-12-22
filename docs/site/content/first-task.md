@@ -9,7 +9,7 @@ text, a button, a fix with a clear result.
 ## Before you start
 
 - [ ] The project has [a repository with a test command](first-project.md).
-- [ ] [A machine](runners.md) is **Online**, approved for this project, its [IP address is confirmed](network.md#ipv4) and
+- [ ] [A machine](runners.md) is **Online**, approved for this project and
       the agent is [signed in](cli-login.md).
 - [ ] The repository has automatic checks on pull requests.
 
@@ -59,8 +59,8 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 | Level | What it usually is | What happens |
 |---|---|---|
-| **L0, L1** | Text, a small fix, tests | Work starts by itself |
-| **L2, L3** | Database, sign-in and security, automatic checks | It waits for the Owner |
+| **L0, L1** | Text, a small fix, tests | Work starts by itself; with **Full**, it also merges by itself |
+| **L2, L3** | Database, sign-in and security, automatic checks | Work starts by itself; the merge into `dev` waits for the Owner |
 
 ## 4. Approve { #approve }
 

@@ -34,6 +34,8 @@ export function MembersCard({ projectId, a }: { projectId: string; a: ProjectAut
         state={t(m.enabled ? "memberStarts.on" : m.decided ? "memberStarts.off" : "memberStarts.undecided")}
         by={m.setAt && t("autonomy.setBy", { by: m.setBy, at: formatDateTime(m.setAt, i18n.language) })}
         name="start"
+        // Members' tasks that already follow the setting (the choice outlives a stop) are not approved one by one.
+        textOn={a.memberTasks ? "memberStarts.start_text_onFollow" : "memberStarts.start_text_on"}
         canEdit={m.canEdit}
         busy={start.isPending}
         save={(on) => start.mutateAsync(on)}
@@ -59,11 +61,13 @@ export function MembersCard({ projectId, a }: { projectId: string; a: ProjectAut
   );
 }
 
-function Choice({ on, state, by, name, canEdit, busy, save, children }: {
+function Choice({ on, state, by, name, textOn, canEdit, busy, save, children }: {
   on: boolean;
   state: string;
   by?: string | null | false;
   name: "start" | "follow";
+  /** What allowing it means, where that depends on another choice. */
+  textOn?: "memberStarts.start_text_on" | "memberStarts.start_text_onFollow";
   canEdit: boolean;
   busy: boolean;
   save: (on: boolean) => Promise<unknown>;
@@ -95,7 +99,7 @@ function Choice({ on, state, by, name, canEdit, busy, save, children }: {
       {asking && (
         <ConfirmDialog
           title={t(`memberStarts.${name}_title_${to}`)}
-          text={t(`memberStarts.${name}_text_${to}`)}
+          text={t(!on && textOn ? textOn : `memberStarts.${name}_text_${to}`)}
           confirmLabel={t(`memberStarts.${name}_${to}`)}
           cancelLabel={t("autonomy.cancel")}
           tone="primary"

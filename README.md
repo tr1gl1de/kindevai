@@ -113,7 +113,7 @@ run again, including after a restart.
 
 Right after the Owner is created, the **setup guide** (`/setup`, Owner only) leads to the first finished task in six
 steps: the Owner, the GitHub App (one click, or by hand), a repository from the App's list with a project named after it,
-a machine (the `install.sh runner` command, approval, its public IPv4), the sign-in of Claude Code or Codex there, and a
+a machine (the `install.sh runner` command and approval), the sign-in of Claude Code or Codex there, and a
 sample task. Each step is done when the real state says so, and "Not working?" lists the usual causes. The guide checks
 that the integration branch exists on GitHub. If it does not, the Owner creates it with one button
 (`POST /api/projects/{id}/repositories/{repo}/branch`, KIN-308) or by hand: the platform makes it through the outbox from
@@ -738,7 +738,7 @@ ai-runner fingerprint                                    # compare with the runn
   Knowledge Base articles (read through the outbox, bounded, fenced as untrusted text that cannot change the rules,
   scope or permissions) and the plan JSON Schema (`internal/workflow/domain/plan.schema.json`, v1: steps DAG, repos,
   scope, risk, contracts, migrations, tests, docs). The answer is parsed strictly; a valid plan becomes the next plan
-  revision through the risk policy (L0/L1 READY, L2/L3 approval), an invalid one gets one repeat told why, then the
+  revision through the risk policy (READY; the plan waits only for "Ask me" or a member's task), an invalid one gets one repeat told why, then the
   task FAILS with the reason. The planner's native session is kept: a repeat or replan on the same runner and the plan
   chat continue it. `KINDEV_REAL_CLI_SMOKE=1 go test -run TestRealCLIPlannerSmoke ./cmd/ai-platform/` asks the
   installed Claude CLI for a real plan.
@@ -791,7 +791,7 @@ ai-runner fingerprint                                    # compare with the runn
   (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
-- Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
+- No permission prompts for the AI CLI (KIN-479): the **Autonomy** dialog has a separate box under **Additional**, "No
   permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
   implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — with or without
   the strict network sandbox (KIN-513: the sandbox is an optional extra; without one the CLI has the runner user's
@@ -1100,7 +1100,7 @@ machine itself: `ai-runner test-network` (it also says whether strict egress is 
 **Public IPv4 for AI** (KIN-289). For now you set up the VPN or proxy on the machine yourself, and Kindevai makes sure
 that AI CLIs leave from the right address. This works in every profile mode, not only `strict`.
 
-- **A choice per runner** (the machine's page or the "Add machine" dialog): confirm the current IPv4, or tick "Skip the IPv4 check on this machine". A new runner gets no AI steps until you choose. Only the Owner can set or clear the skip,
+- **Optional, per runner**: off by default, so a new runner gets AI steps without it. On the machine's page the Owner turns it on by confirming the current IPv4 (or typing addresses). Where the check is on (and on machines from before it, or already skipped) the Owner can tick "Skip the IPv4 check on this machine". Only the Owner can set or clear the skip,
   after confirming their identity, and the change is audited.
 - **Where the address lives.** The confirmed address is the `expected IPv4` of the runner's network profile. It takes up
   to 8 addresses or ranges up to `/24` (IPv6: `/48`), for example for a dynamic address. The runner's profile replaces
@@ -1314,11 +1314,13 @@ User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.m
 
 Every plan revision gets its effective risk from a deterministic **Policy Evaluator**: the project's rules (paths,
 migrations, auth/security, database schema — globs, `**` matches any folders) can only raise the level the AI proposed,
-never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait under
-**Waiting for you → Decisions** for the Owner, plus a separate *merge into dev* request decided after verification. A decision
+never lower it. The agent starts work on its own. L0/L1 changes are merged into dev by policy where the project's
+autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for the Owner to approve the *merge into dev* after
+verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
+security), off is L0, and a level left untouched is saved as stored. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
-returns 409. A running step that changes files outside its approved scope (or above the approved risk) is stopped
-until the Owner approves the extra files. Only the Owner decides and edits the policy; Project Admins see their
+returns 409. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step,
+and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),
 `GET/PUT /api/projects/{id}/risk-policy`.
@@ -1566,8 +1568,7 @@ sudo sysctl --system
    `deploy/runner/kindevai-runner.service` (systemd, its own user), `kindevai-runner-user.service` (WSL2 or your own
    user) or `io.kindevai.runner.plist` (macOS). The token is read from a hidden prompt or a 0600 file, never from
    the command line.
-3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. Once it is online, confirm its
-   public IPv4 there or skip the check: until then it gets no AI steps.
+3. Compare `ai-runner fingerprint` with the runner's card, then approve it for its projects. To let it start AI CLIs only from a confirmed public IPv4, turn that check on there (optional).
 4. Log the CLIs in where the runner runs, as the runner's user. The credentials stay on that host:
    ```bash
    claude setup-token                               # on any machine with a browser

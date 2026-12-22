@@ -101,7 +101,7 @@ there? Then check from top to bottom:
 
 1. Is it **Online**?
 2. Is your project ticked on the tab **Access and details**, under **Projects this machine may work on**?
-3. Does the card **Public IPv4 for AI** say **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
+3. Does the card **Public IPv4 for AI** say **Off**, **Confirmed** or **Check skipped**? "AI is paused" means that the VPN or proxy is
    off or the address has changed: turn it on, or [confirm the new address](network.md#ipv4).
 4. Does **Capabilities** on the same tab show a version next to `claude` or `codex`? If not: [The program is not found](#cli-missing).
 5. Is a limit used up on the tab **Limits and policy**, under **CLI limits**? The work starts again after the reset.
@@ -243,7 +243,7 @@ Exact wording for administrators and for searching on this page.
 |---|---|
 | "main/master not protected" | Add the [ruleset](installation.md#protect-main) and press **Refresh**. |
 | "GitHub does not offer branch rules for private repositories on your plan" | The repository works. GitHub Free has [no such rules for private repositories](installation.md#protect-main): a paid plan, a public repository, or accept the risk. |
-| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes (a repository without CI is never merged). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
+| Task `BLOCKED` (`ci`) | Red CI after 3 fix rounds, or no check runs for 30 minutes where CI is expected (a repository without any CI is merged after a short wait, unless **Require CI** is on). Fix CI, then **Resume**; after a refused merge, **Retry merge**. |
 | "No CI checks" | CI must report **check runs** (GitHub Actions does); legacy commit statuses are not read. |
 | Merge refused | The head moved or the base is protected — the task blocks with the reason instead of forcing. |
 | "Merge conflict with dev: the agent stopped" | The conflict was too large, touched protected or generated files, or the agent could not resolve it. **Retry merge** lets the agent resolve it anyway (its merge then waits for the Owner's approval); or merge `dev` into the branch yourself, merge the pull request on GitHub and cancel the task. |

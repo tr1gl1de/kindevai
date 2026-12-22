@@ -6,7 +6,6 @@ import { Badge, type Tone } from "../../ui/Badge";
 import { errorMessage } from "../../ui/errors";
 import { formatDuration } from "../../ui/format";
 import { numberFormat } from "../../ui/intl";
-import { DEFAULT_DRAIN_MINUTES } from "./deploy";
 import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
 import { cores, reasonCode } from "./model";
@@ -135,10 +134,9 @@ export const suspendedAccount = (r: GHRunner) => r.repository.split("/")[0]!;
 export const shownReason = (r: GHRunner) =>
   r.installationSuspended && (r.reason === "repo_unavailable" || r.reason === "registration_lost") ? undefined : r.reason;
 
-/** How long a stop waits for the running job, in the words of the slider (minutes). 0 is the agent's default, 1 h. */
+/** How long a stop waits for the running job, in the words of the slider (minutes). */
 export function waitText(t: TFunction, lng: string, sec: number): string {
-  const wait = sec || DEFAULT_DRAIN_MINUTES * 60;
-  return wait % 60 ? formatDuration(wait * 1000, lng) : `${numberFormat(lng).format(wait / 60)} ${t("ui.units.minutes")}`;
+  return sec % 60 ? formatDuration(sec * 1000, lng) : `${numberFormat(lng).format(sec / 60)} ${t("ui.units.minutes")}`;
 }
 
 /** The message for a failed operation: the runner's own 409 codes first, then the shared ones. */

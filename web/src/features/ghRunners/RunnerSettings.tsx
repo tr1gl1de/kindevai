@@ -370,7 +370,7 @@ function LimitsForms({ r }: { r: GHRunner }) {
             key={group}
             title={t(`ghRunners.line_${group}`)}
             value={value[group]}
-            source={t(fields.every((f) => initial[f] === STANDARD[f] || (f === "drain" && !initial[f])) ? "ghRunners.sourceStandard" : "ghRunners.sourceRunner")}
+            source={t(fields.every((f) => initial[f] === STANDARD[f]) ? "ghRunners.sourceStandard" : "ghRunners.sourceRunner")}
             dirty={dirty}
             open={!!open[group]}
             onOpenChange={(o) => setOpen((now) => ({ ...now, [group]: o }))}

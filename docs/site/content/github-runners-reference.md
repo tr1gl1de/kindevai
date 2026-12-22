@@ -97,7 +97,7 @@ lists the stored ones that differ from the standard values and can restore them;
 
 !!! note "Graceful stop has limits"
     GitHub's runner has no "finish the job, then exit" mode. Stop, Drain, governor suspensions and schedule windows
-    first remove the runner's labels on GitHub and wait for the job; after the drain timeout (default 1 h) the job is
+    first remove the runner's labels on GitHub and wait for the job; after the drain timeout (default 1 h, at least 1 min; **Force stop** ends a job at once) the job is
     killed (`job_force_terminated`). On a host shutdown running jobs are cancelled within 60 s.
 
 Runner images are pinned as `repo:tag@sha256:…` (`latest` is refused) and GitHub's self-update is off. To move to a

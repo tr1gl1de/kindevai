@@ -127,12 +127,18 @@ textarea:disabled {
   line-height: var(--leading-compact);
 }
 .field-error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
   margin: 0;
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-label);
+  overflow-wrap: anywhere;
 }
-.field-error::before {
-  content: "⚠ ";
+/* The icon sits on the first line of the words, however many there are. */
+.field-error > svg {
+  flex: none;
+  margin-block-start: var(--space-4);
 }
 .form-alert {
   margin: 0;

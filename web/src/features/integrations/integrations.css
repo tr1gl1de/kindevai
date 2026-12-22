@@ -20,7 +20,7 @@ textarea.code-value {
 }
 /* KIN-28: the GitHub status of a registered repository. */
 .repo-github {
-  font-weight: normal;
+  font-weight: var(--weight-text);
   display: grid;
   gap: var(--space-4);
   justify-items: start;
@@ -39,7 +39,7 @@ textarea.code-value {
 .github-way > summary {
   padding-block: var(--space-12);
   cursor: pointer;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .github-connect p {
   margin: 0;
@@ -143,7 +143,7 @@ p.system-state {
 .repo-about {
   display: -webkit-box;
   overflow: hidden;
-  font-weight: normal;
+  font-weight: var(--weight-text);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }

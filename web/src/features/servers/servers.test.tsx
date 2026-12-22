@@ -135,7 +135,9 @@ describe("machines list: load, agent and additions", () => {
     expect(within(row).getByRole("progressbar", { name: "Memory" })).toHaveAttribute("aria-valuetext", expect.stringMatching(/^38%/));
     expect(within(row).getByText("v0.9.0")).toBeInTheDocument();
     const other = within(main).getByRole("link", { name: "anna-macbook" }).closest("tr")!;
-    expect(await within(other).findByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "—");
+    // No data: the dash and its words, no gauge (KIN-573).
+    expect(await within(other).findByText("CPU: —")).toHaveClass("visually-hidden");
+    expect(within(other).queryByRole("progressbar")).not.toBeInTheDocument();
     await expectAccessible(container);
   });
 
@@ -224,7 +226,8 @@ describe("machine page: hardware and load", () => {
     await renderApp("/machines/r1?tab=work");
     const usage = await screen.findByRole("region", { name: "Actual usage" });
     expect(await within(usage).findByText(/has not sent metrics yet/)).toBeInTheDocument();
-    expect(within(usage).getByRole("progressbar", { name: "CPU" })).toHaveAttribute("aria-valuetext", "—");
+    expect(within(usage).getByText("CPU").closest(".meter")).toHaveTextContent("CPU—");
+    expect(within(usage).queryByRole("progressbar", { name: "CPU" })).not.toBeInTheDocument();
   });
 
   it("lists the managed workloads and why they were limited", async () => {

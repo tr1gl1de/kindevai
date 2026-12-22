@@ -3,7 +3,7 @@
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { Dialog } from "./Dialog";
@@ -251,5 +251,58 @@ describe("a confirmation over a dialog", () => {
     await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
     await waitFor(() => expect(document.querySelector("ol.notices")).toHaveTextContent("Copied."));
+  });
+});
+
+// KIN-573: the body scrolls between the title and the buttons; the dialog says when more is below, and the stylesheet draws
+// the foot's edge above the content (jsdom has no layout: the sizes are set here, the look is checked in a browser).
+describe("a dialog that scrolls", () => {
+  const sizes = (el: Element, scrollHeight: number, clientHeight: number) =>
+    Object.defineProperties(el, { scrollHeight: { value: scrollHeight, configurable: true }, clientHeight: { value: clientHeight, configurable: true } });
+
+  it("is marked while more is below, not at the end, and lets go of its observers", async () => {
+    const disconnected = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const resized = vi.spyOn(window.ResizeObserver.prototype, "disconnect");
+    onTestFinished(() => void vi.restoreAllMocks());
+    const { unmount } = await renderWithI18n(
+      <Dialog title="New task" onClose={() => {}} footer={<button type="button">Create</button>}>
+        <p>text</p>
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog");
+    const body = dialog.querySelector(".dialog-body")!;
+    expect(dialog).not.toHaveAttribute("data-more");
+
+    sizes(body, 500, 200);
+    fireEvent.scroll(body);
+    expect(dialog).toHaveAttribute("data-more");
+
+    body.scrollTop = 300;
+    fireEvent.scroll(body);
+    expect(dialog).not.toHaveAttribute("data-more");
+
+    disconnected.mockClear();
+    resized.mockClear();
+    unmount();
+    expect(disconnected).toHaveBeenCalled();
+    expect(resized).toHaveBeenCalled();
+  });
+
+  it("notices content that arrives after it opened", async () => {
+    const user = userEvent.setup();
+    function Loading() {
+      const [ready, setReady] = useState(false);
+      return (
+        <Dialog title="Preview" onClose={() => {}}>
+          <button type="button" onClick={() => setReady(true)}>Load</button>
+          {ready && <p>a long file</p>}
+        </Dialog>
+      );
+    }
+    await renderWithI18n(<Loading />);
+    const dialog = screen.getByRole("dialog");
+    sizes(dialog.querySelector(".dialog-body")!, 500, 200);
+    await user.click(screen.getByRole("button", { name: "Load" }));
+    await waitFor(() => expect(dialog).toHaveAttribute("data-more"));
   });
 });

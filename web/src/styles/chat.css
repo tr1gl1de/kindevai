@@ -202,7 +202,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .activity-fold-status {
   flex: none;
@@ -289,7 +289,7 @@
   white-space: nowrap;
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   color: var(--muted);
 }
 .md .code-block pre {
@@ -358,7 +358,7 @@
 .tok-function,
 .tok-bullet {
   color: var(--syntax-title);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .tok-deletion {
   color: var(--syntax-deleted);
@@ -367,7 +367,7 @@
   font-style: italic;
 }
 .tok-strong {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 
 /* The composer: one surface at the bottom of the chat column, which the screen gives the height of the view (the list
@@ -459,7 +459,7 @@
 /* Over the limit: colour, weight and a text for a screen reader (not colour alone). */
 .composer-counter.over {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   text-decoration: underline wavy;
   text-underline-offset: 0.2em;
 }

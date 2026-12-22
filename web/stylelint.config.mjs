@@ -9,6 +9,15 @@ export default {
     "no-descending-specificity": null,
     // KIN-269: spacing, radii, motion and layers are named by the tokens of src/styles/tokens.css, never by a number.
     // A value the scale cannot express needs a stylelint-disable comment that says why.
+    // KIN-573: a weight is one of the roles (--weight-*), by itself: an allow-list, so that no number, keyword, calc() or
+    // fallback gets past; the `font` shorthand, which carries a weight too, may only inherit.
+    "declaration-property-value-allowed-list": [
+      {
+        "font-weight": [/^var\(--weight-[a-z]+\)$/, /^(?:inherit|initial|unset|revert|revert-layer)$/],
+        font: ["inherit"],
+      },
+      { message: (property, value) => `"${property}: ${value}": a weight is a --weight-* role of src/styles/tokens.css` },
+    ],
     "declaration-property-value-disallowed-list": [
       {
         "/^(margin|padding|gap|row-gap|column-gap)(-|$)/": [/(?<![\w.-])-?(?:\d*\.)?\d+(?:px|r?em|r?ex|r?lh|ch|[sdl]?v[whib]|vmin|vmax|pt|cm|mm)\b/i],

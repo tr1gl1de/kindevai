@@ -33,14 +33,14 @@ export function Popover({
   /** The panel's id, for a trigger that names it in aria-controls itself (ui/Combobox). */
   id?: string;
 }) {
-  const [host, hostRef] = useOverlayHost();
+  const [host, hostRef, density] = useOverlayHost();
   return (
     <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
       <RadixPopover.Trigger asChild ref={hostRef}>
         {trigger}
       </RadixPopover.Trigger>
       <RadixPopover.Portal container={host}>
-        <RadixPopover.Content id={id} aria-label={label} className={className ? `popover ${className}` : "popover"} side={side} align={align} sideOffset={4} collisionPadding={8}>
+        <RadixPopover.Content id={id} data-density={density} aria-label={label} className={className ? `popover ${className}` : "popover"} side={side} align={align} sideOffset={4} collisionPadding={8}>
           {children}
         </RadixPopover.Content>
       </RadixPopover.Portal>

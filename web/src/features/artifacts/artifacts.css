@@ -34,7 +34,7 @@
   margin: 0;
   font-size: var(--size-body);
   line-height: var(--leading-body);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   overflow-wrap: anywhere;
 }
 .file-card-meta {
@@ -63,7 +63,7 @@
   color: var(--muted);
   font-size: var(--size-caption);
   line-height: var(--leading-caption);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .artifact-text {
   margin: 0;

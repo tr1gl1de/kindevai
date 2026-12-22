@@ -16,6 +16,7 @@ import { ShareLinks } from "./ShareLinks";
 import "./artifacts.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { numberFormat } from "../../ui/intl";
+import { FieldError } from "../../ui/FieldError";
 
 /**
  * The preview of one artifact (KIN-135) in a modal dialog: markdown rendered without HTML, CSV as a table of at most
@@ -126,7 +127,7 @@ function Loaded({ taskId, a, kind }: { taskId: string; a: Artifact; kind: "markd
       </p>
     );
   }
-  if (load.state === "error") return <p className="field-error" role="alert">{t("artifacts.previewFailed")}</p>;
+  if (load.state === "error") return <FieldError role="alert">{t("artifacts.previewFailed")}</FieldError>;
   if (load.state === "image") return <img src={load.url} alt={a.name} className="artifact-image" />;
   const cut = a.size > TEXT_PREVIEW_BYTES && <p className="muted small">{t("artifacts.truncated")}</p>;
   let view: ReactNode;

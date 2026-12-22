@@ -108,6 +108,8 @@
   overscroll-behavior: contain;
   min-width: 0;
   padding: var(--space-8) var(--space-24) var(--space-24);
+  /* A field that takes the focus is scrolled clear of the foot's shade. */
+  scroll-padding-bottom: var(--space-16);
 }
 .dialog-body:has(+ .dialog-actions) {
   padding-bottom: var(--space-8);
@@ -132,6 +134,14 @@
   gap: var(--space-8);
   padding: var(--space-12) var(--space-24) var(--space-24);
   background: var(--bg);
+  position: relative; /* painted after the body, so its shade lies over fields, cards and filled rows */
+}
+/* KIN-573: a line cut by the edge of a scrolling body read as hidden under the buttons. While there is more below
+   (ui/Dialog.tsx sets data-more), the foot has a border and a soft shade. It is the foot's own edge, outside the body: no
+   content hides it, and it takes no click and no focus ring of its own. */
+.dialog[data-more] .dialog-actions {
+  border-top: 1px solid var(--border);
+  box-shadow: 0 calc(-1 * var(--space-8)) var(--space-16) calc(-1 * var(--space-8)) color-mix(in srgb, var(--shadow-ink) 16%, transparent);
 }
 /* A phone: a sheet at the bottom edge, where the thumb is. */
 @media (max-width: 767.98px) {

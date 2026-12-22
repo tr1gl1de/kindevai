@@ -135,5 +135,5 @@
   margin: 0;
 }
 .error-state-title {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }

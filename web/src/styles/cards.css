@@ -74,7 +74,7 @@
 .stat-value {
   font-size: var(--size-h2);
   line-height: var(--leading-h2);
-  font-weight: 600;
+  font-weight: var(--weight-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -103,8 +103,14 @@
   line-height: var(--leading-compact);
   display: flex;
   gap: var(--space-4);
-  align-items: baseline;
+  align-items: center;
   color: var(--muted);
+}
+.delta-arrow {
+  flex: none;
+}
+.delta-down {
+  transform: scaleY(-1);
 }
 .delta-good .delta-arrow {
   color: var(--success);

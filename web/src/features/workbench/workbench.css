@@ -311,7 +311,7 @@ html:has(.workbench) body {
 
 /* KIN-393: the task in the centre. */
 .wb-fold-title {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .wb-plan-summary {
   white-space: pre-line;

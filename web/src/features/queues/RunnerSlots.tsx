@@ -12,6 +12,7 @@ import { useRunners } from "../runners/queries";
 import { QUEUES_KEY } from "./api";
 import { slotPips } from "./rowActions";
 import { RunnerLoad } from "./QueueItems";
+import { FieldError } from "../../ui/FieldError";
 
 /**
  * KIN-544: a runner's parallel slots at a glance (a pip per slot, filled while a step holds it) and, for the Owner, a
@@ -63,7 +64,7 @@ function SlotsStepper({ r, runner, name, ceiling }: { r: RunnerQueue; runner: Ru
       <output className="slots-value" aria-label={t("queues.slotsValue", { count: now })}>{now}</output>
       <Button size="sm" aria-label={t("queues.slotsMore")} disabled={action.isPending || now >= ceiling} onClick={() => set(now + 1)}>+</Button>
       {flag > 0 && flag < now && <p className="muted small">{t("queues.slotsRunnerCaps", { count: flag })}</p>}
-      {error && <p role="alert" className="field-error small">{error}</p>}
+      {error && <FieldError role="alert" className="small">{error}</FieldError>}
     </div>
   );
 }

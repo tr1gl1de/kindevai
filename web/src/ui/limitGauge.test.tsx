@@ -31,11 +31,12 @@ describe("LimitGauge", () => {
 
   it("shows an unknown use or limit as unknown, muted, never as zero", async () => {
     const { container, rerender } = await renderWithI18n(<LimitGauge label="Memory" value={null} limit={8} unit="GB" />);
-    const bar = screen.getByRole("progressbar", { name: "Memory" });
-    expect(bar).toHaveAttribute("aria-valuetext", "Use unknown, limit 8 GB");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText("Use unknown, limit 8 GB")).toBeInTheDocument();
     expect(container.querySelector(".meter")).toHaveClass("meter-muted");
     rerender(<LimitGauge label="Memory" value={3} limit={0} unit="GB" />);
-    expect(screen.getByRole("progressbar", { name: "Memory" })).toHaveAttribute("aria-valuetext", "3 GB, no limit");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText("3 GB, no limit")).toBeInTheDocument();
   });
 
   it("formats the figures with format and speaks Russian", async () => {
@@ -45,9 +46,8 @@ describe("LimitGauge", () => {
 
   it("says a limit it does not know in its own words, not \"of Unknown\"", async () => {
     await renderWithI18n(<LimitGauge label="Memory" value={3} limit={null} unit="GB" />);
-    const bar = screen.getByRole("progressbar", { name: "Memory" });
-    expect(bar).toHaveAttribute("aria-valuetext", "3 GB, limit unknown");
-    expect(bar).toHaveAttribute("value", "0");
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText("3 GB, limit unknown")).toBeInTheDocument();
   });
 
   it.each([
@@ -58,15 +58,15 @@ describe("LimitGauge", () => {
     ["nothing known", Number.NaN, Number.NaN, "Unknown"],
   ] as const)("treats %s as unknown, never as NaN or no limit", async (_, value, limit, text) => {
     const { container } = await renderWithI18n(<LimitGauge label="Memory" value={value} limit={limit} unit="GB" />);
-    const bar = screen.getByRole("progressbar", { name: "Memory" });
-    expect(bar).toHaveAttribute("aria-valuetext", text);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
     expect(container.querySelector(".meter")).toHaveClass("meter-muted");
     expect(container.innerHTML).not.toMatch(/NaN|Infinity|∞/);
   });
 
   it("says the same in Russian for unknown and at the limit", async () => {
     const { rerender } = await renderWithI18n(<LimitGauge label="Память" value={3} limit={null} unit="ГБ" />, "ru");
-    expect(screen.getByRole("progressbar", { name: "Память" })).toHaveAttribute("aria-valuetext", "3 ГБ, лимит неизвестен");
+    expect(screen.getByText("3 ГБ, лимит неизвестен")).toBeInTheDocument();
     rerender(<LimitGauge label="Память" value={8} limit={8} unit="ГБ" />);
     expect(screen.getByText("Лимит исчерпан")).toBeInTheDocument();
   });

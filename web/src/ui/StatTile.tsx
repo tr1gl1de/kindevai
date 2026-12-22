@@ -1,5 +1,8 @@
 import { useId, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Figure } from "./Figure";
+import { Icon } from "./Icon";
+import { trendFlatIcon, trendUpIcon } from "./icons";
 
 /** A short change ("+3", "No change") that fits one line of a tile, and the comparison it makes, in words. */
 export interface StatDelta {
@@ -30,6 +33,7 @@ export function StatTile({ label, value, amount, words, delta }: {
   delta?: StatDelta;
 }) {
   const id = useId();
+  const { t } = useTranslation();
   return (
     <li className="stat-tile">
       <article aria-labelledby={id}>
@@ -37,8 +41,10 @@ export function StatTile({ label, value, amount, words, delta }: {
         <p className={words ? "stat-value stat-words" : "stat-value"}>{amount !== undefined && (typeof value === "string" || typeof value === "number") ? <Figure value={amount}>{value}</Figure> : value}</p>
         {delta && (
           <p className={`stat-delta delta-${delta.tone}`}>
-            <span className="delta-arrow" aria-hidden="true">{delta.dir > 0 ? "▲" : delta.dir < 0 ? "▼" : "–"}</span>
+            {/* One shape for both ways: a fall is the rise upside down (cards.css). */}
+            <Icon of={delta.dir ? trendUpIcon : trendFlatIcon} className={delta.dir < 0 ? "delta-arrow delta-down" : "delta-arrow"} size={16} />
             <span>
+              {delta.dir !== 0 && <span className="visually-hidden">{t(delta.dir > 0 ? "ui.deltaUp" : "ui.deltaDown")} </span>}
               {delta.text}
               {/* KIN-185: the period is named once over the row; screen readers hear it with every delta. */}
               <span className="visually-hidden"> {delta.vs}</span>

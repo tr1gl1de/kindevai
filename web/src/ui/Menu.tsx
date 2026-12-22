@@ -29,7 +29,7 @@ export function Menu({ label, items, textIcon }: {
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [host, hostRef] = useOverlayHost();
+  const [host, hostRef, density] = useOverlayHost();
   const content = useRef<HTMLDivElement>(null);
 
   // Closes when the page scrolls or resizes, as the old menu did (KIN-156): Radix would keep it open, following a button
@@ -78,6 +78,7 @@ export function Menu({ label, items, textIcon }: {
           ref={content}
           aria-label={label}
           className="menu"
+          data-density={density}
           side="bottom"
           align="end"
           sideOffset={4}

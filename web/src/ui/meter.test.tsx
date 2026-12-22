@@ -13,11 +13,25 @@ describe("Meter", () => {
     expect(screen.getByText("68%")).toBeInTheDocument();
   });
 
-  it("leaves the value out when it is unknown and clamps the fill to 0..100", () => {
-    const { container, rerender } = render(<Meter label="Weekly" value={null} valueText="Unknown" tone="muted" />);
-    const bar = screen.getByRole("progressbar", { name: "Weekly" });
-    expect(bar).toHaveAttribute("value", "0"); // determinate: never announced as busy
-    expect(bar).toHaveAttribute("aria-valuetext", "Unknown");
+  it("draws no gauge without data: only the words, readable by a screen reader (KIN-573)", () => {
+    const { container, rerender } = render(<Meter label="Weekly" value={null} valueText="—" tone="muted" />);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByText("Weekly")).toBeInTheDocument();
+    expect(screen.getByText("—")).not.toHaveAttribute("aria-hidden");
+    rerender(<Meter label="Weekly" value={null} valueText="—" tone="muted" size="mini" />);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(container.querySelector(".meter-mini")).toBeNull(); // no 48 px left empty
+    expect(screen.getByText("Weekly: —")).toHaveClass("visually-hidden");
+  });
+
+  it("keeps the track of a real 0 %", () => {
+    render(<Meter label="Weekly" value={0} valueText="0%" tone="ok" />);
+    expect(screen.getByRole("progressbar", { name: "Weekly" })).toHaveAttribute("value", "0");
+  });
+
+  it("clamps the fill to 0..100", () => {
+    const { container, rerender } = render(<Meter label="Weekly" value={-3} valueText="0%" tone="ok" />);
+    expect(screen.getByRole("progressbar", { name: "Weekly" })).toHaveAttribute("value", "0");
     rerender(<Meter label="Weekly" value={140} valueText="100%" tone="danger" />);
     expect(screen.getByRole("progressbar", { name: "Weekly" })).toHaveAttribute("value", "100");
     expect(container.querySelector(".meter")).toHaveClass("meter-danger");

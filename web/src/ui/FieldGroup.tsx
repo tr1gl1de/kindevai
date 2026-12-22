@@ -1,4 +1,5 @@
 import { useId, type ReactNode, type Ref } from "react";
+import { FieldError } from "./FieldError";
 
 /**
  * Controls that answer one question together (KIN-339): the question as a legend, what explains it, what is wrong with the
@@ -28,9 +29,9 @@ export function FieldGroup({ legend, hideLegend, hint, error, layout, className,
     >
       <legend className={hideLegend ? "visually-hidden" : undefined}>{legend}</legend>
       {error && (
-        <p id={`${id}-error`} className="field-error" role="alert">
+        <FieldError id={`${id}-error`} role="alert">
           {error}
-        </p>
+        </FieldError>
       )}
       {hint && (
         <p id={`${id}-hint`} className="field-hint">

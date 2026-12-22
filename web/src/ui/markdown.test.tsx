@@ -7,6 +7,7 @@ import { Markdown, safeUrl } from "./Markdown";
 import { MemoryRouter } from "react-router";
 import { boundMarkdown, holdUnfinished } from "./markdownLimits";
 import { MAX_ISSUE_LINKS } from "./markdownRefs";
+import { cpuCost } from "../test/cpuCost";
 
 describe("Markdown", () => {
   it("renders headings, lists, emphasis, inline code, code blocks, tables and links", async () => {
@@ -150,32 +151,19 @@ describe("Markdown security (moved from the retired MarkdownView, KIN-410)", () 
   it("renders a megabyte of pathological lines quickly and keeps snake_case words intact", async () => {
     const evil = [`# a${" ".repeat(200_000)}x`, `${"- ".repeat(50_000)}y`, `---${" -".repeat(100_000)}z`,
       `#${" ".repeat(9_000)}x`, `${"[".repeat(1_999)}`, `${"_a".repeat(4_000)}`, `${" ".repeat(9_000)}-x`].join("\n");
-    const start = performance.now();
-    await renderWithI18n(<Markdown text={`${evil}\n\nuse my_var_name here`} />);
-    expect(performance.now() - start).toBeLessThan(5000);
+    // Rendered once: a second copy in the document would make the text ambiguous below. 60 units is about 5 s.
+    const cost = await cpuCost(() => renderWithI18n(<Markdown text={`${evil}\n\nuse my_var_name here`} />), 60, 1);
+    expect(cost).toBeLessThan(60);
     expect(screen.getByText(/my_var_name/)).toBeInTheDocument();
   });
 });
 
-const timed = async (text: string, props: { inline?: boolean } = {}) => {
-  const start = performance.now();
-  const r = await renderWithI18n(<Markdown text={text} {...props} />);
-  return { ms: performance.now() - start, container: r.container };
-};
-
 /**
- * KIN-493: the fastest of a few renders, so one pause of a shared CI runner (GC, a neighbour's job) does not count as
- * the parser's time. Each render is unmounted, so the runs do not pile up in the document.
+ * What a render costs, in units of CPU time (test/cpuCost, KIN-625): the load of the machine does not count. Each render
+ * is unmounted, so the runs do not pile up in the document.
  */
-const fastest = async (text: string, runs: number) => {
-  let best = Infinity;
-  for (let i = 0; i < runs; i++) {
-    const r = await timed(text);
-    best = Math.min(best, r.ms);
-    r.container.remove();
-  }
-  return best;
-};
+const renderCost = (text: string, limit: number, runs?: number) =>
+  cpuCost(async () => (await renderWithI18n(<Markdown text={text} />)).container.remove(), limit, runs);
 
 describe("boundMarkdown", () => {
   it("leaves ordinary nested lists, quotes and fenced code alone", () => {
@@ -190,18 +178,20 @@ describe("boundMarkdown", () => {
 
   it("counts a quote marker without a following space and tab-separated markers", async () => {
     for (const text of [">".repeat(5000) + "x", ">".repeat(50_000) + "x", "-\t>".repeat(20_000) + "x", "1. ".repeat(50_000) + "y"]) {
-      const { ms, container } = await timed(text);
-      expect(ms).toBeLessThan(3000);
+      expect(await renderCost(text, 35)).toBeLessThan(35); // about 3 s
+      const { container } = await renderWithI18n(<Markdown text={text} />);
       expect(container).toHaveTextContent(/[xy]/);
+      container.remove();
     }
   });
 
-  it("scans markers in linear time (no overlapping whitespace backtracking)", () => {
-    const start = performance.now();
-    boundMarkdown(Array(8).fill("-" + " ".repeat(30)).join("") + "x");
-    boundMarkdown(Array(8).fill("-" + " ".repeat(40)).join("") + "\u0001");
-    // Microseconds when linear; backtracking over this input took seconds. 500 ms leaves room for a paused runner (KIN-493).
-    expect(performance.now() - start).toBeLessThan(500);
+  it("scans markers in linear time (no overlapping whitespace backtracking)", async () => {
+    const scan = () => {
+      boundMarkdown(Array(8).fill("-" + " ".repeat(30)).join("") + "x");
+      boundMarkdown(Array(8).fill("-" + " ".repeat(40)).join("") + "\u0001");
+    };
+    // Microseconds when linear; backtracking over this input took seconds. 6 units is about 500 ms.
+    expect(await cpuCost(scan, 6)).toBeLessThan(6);
   });
 
   it("keeps fenced code as written, and copies the original", async () => {
@@ -214,7 +204,7 @@ describe("boundMarkdown", () => {
 describe("Markdown budgets", () => {
   it("shows a very long line as plain text and keeps the rest formatted", async () => {
     const line = "*a".repeat(5000);
-    const { container } = await timed(`**bold**\n\n${line}`);
+    const { container } = await renderWithI18n(<Markdown text={`**bold**\n\n${line}`} />);
     expect(container.querySelector("strong")?.textContent).toBe("bold");
     expect(container.textContent).toContain(line);
     expect(container.querySelectorAll("em").length).toBe(0);
@@ -222,7 +212,7 @@ describe("Markdown budgets", () => {
 
   it("shows a text over the size budget as plain text in a block", async () => {
     const big = `# Title\n\n${"word ".repeat(30_000)}`;
-    const { container } = await timed(big);
+    const { container } = await renderWithI18n(<Markdown text={big} />);
     expect(container.querySelector("h3")).toBeNull();
     expect(container.querySelector("pre.md-plain")?.textContent).toBe(big);
   });
@@ -234,15 +224,13 @@ describe("Markdown budgets", () => {
       stars: (n) => "*a".repeat(n),
       backticks: (n) => Array.from({ length: n }, (_, i) => "`".repeat(i % 40 + 1)).join(" "),
     };
-    // KIN-493: a wall-clock bound of 1 s failed once on a loaded runner (1044 ms). The guard is the growth: the input
-    // grows 25 times, so quadratic parsing would take ~625 times longer (minutes, as before KIN-410), linear at most ~25.
-    // Both sides are the fastest of several runs; the floor only covers the start-up cost of a tiny render, and the
-    // absolute ceiling stays far below what a quadratic parse takes.
+    // The guard is the growth: the input grows 25 times, so quadratic parsing would take ~625 times longer (minutes, as
+    // before KIN-410), linear at most ~25. Both sides are the best of several runs of CPU time; the floor (30 units, about
+    // 2.5 s) only covers the start-up cost of a tiny render, and the ceiling (95 units) stays far below a quadratic parse.
     for (const make of Object.values(cases)) {
-      const small = await fastest(make(2000), 3);
-      const large = await fastest(make(50_000), 2);
-      expect(large).toBeLessThan(8000);
-      expect(large).toBeLessThan(Math.max(2500, small * 40));
+      const small = await renderCost(make(2000), 0, 3);
+      const limit = Math.min(95, Math.max(30, small * 40));
+      expect(await renderCost(make(50_000), limit, 3)).toBeLessThan(limit);
     }
   });
 });

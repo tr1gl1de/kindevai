@@ -18,6 +18,7 @@ import type {
   YouTrackProjects,
   YouTrackRequest,
 } from "../../api/types";
+import { useLastShown } from "../../ui/lastShown";
 
 export { CHECK_POLL_MS, useIntegrations } from "./queries";
 
@@ -172,12 +173,14 @@ const youtrackProjectsPath = "/api/integrations/youtrack/projects";
 
 /** The YouTrack projects to choose from (KIN-322); polls while they are being read. */
 export function useYouTrackProjects(query: string) {
-  return useQuery({
+  const q = useQuery({
+    meta: { scope: "youtrack projects" },
     queryKey: [...youtrackProjectsKey, query],
     queryFn: ({ signal }) => api<YouTrackProjects>("GET", `${youtrackProjectsPath}?query=${encodeURIComponent(query)}`, undefined, signal),
     placeholderData: keepPreviousData, // the list does not blink while the search changes
-    refetchInterval: (q) => (q.state.data?.check.status === "pending" ? CHECK_POLL_MS : false),
+    refetchInterval: (read) => (read.state.data?.check.status === "pending" ? CHECK_POLL_MS : false),
   });
+  return useLastShown(q, "", query, true);
 }
 
 /** Has the server read the projects from YouTrack again. */

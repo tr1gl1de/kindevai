@@ -8,7 +8,8 @@ import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField } from "../../ui/Field";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { FormDialog } from "../../ui/FormDialog";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useListMotion } from "../../ui/motion/useListMotion";
@@ -43,17 +44,22 @@ export function Rules({ profiles }: { profiles: NetworkProfile[] }) {
   const [editing, setEditing] = useState<Place | "new">();
   const [removing, setRemoving] = useState<Place>();
   const [error, setError] = useState<string>();
+  const data = useShownData(assignments);
+  closeWhenRefused(assignments, editing !== undefined, () => setEditing(undefined));
+  closeWhenRefused(assignments, removing !== undefined, () => setRemoving(undefined));
+  const machines = useShownData(runners);
+  const known = useShownData(projects);
 
   const runner = (id: string, name: string): Place => ({ level: "runner", target: id, label: t("network.runnerNamed", { name }) });
   const project = (id: string, name: string): Place => ({ level: "project", target: id, label: t("network.projectNamed", { name }) });
   const role = (name: string): Place => ({ level: "role", target: name, label: t("network.roleNamed", { name }) });
   const places: Place[] = [
-    ...(runners.data ?? []).filter((r) => r.status === "approved" || r.status === "disabled").map((r) => runner(r.id, r.hostname || r.id)),
-    ...(projects.data ?? []).map((p) => project(p.id, p.name)),
+    ...(machines ?? []).filter((r) => r.status === "approved" || r.status === "disabled").map((r) => runner(r.id, r.hostname || r.id)),
+    ...(known ?? []).map((p) => project(p.id, p.name)),
     ...cliRoles.map(role),
   ];
 
-  const rules = (assignments.data ?? []).filter((a) => a.profileId);
+  const rules = (data ?? []).filter((a) => a.profileId);
   const profileOf = (p: { level: string; target: string }) => rules.find((a) => keyOf(a) === keyOf(p))?.profileId ?? "";
   const taken = new Set(rules.map(keyOf));
   const system: Place = { ...SYSTEM, label: t("network.level_system") };
@@ -120,7 +126,7 @@ export function Rules({ profiles }: { profiles: NetworkProfile[] }) {
       title={t("network.assignments")}
       description={t("network.assignmentsIntro")}
       actions={
-        assignments.isSuccess &&
+        data &&
         profiles.length > 0 &&
         free.length > 0 && (
           <Button size="sm" onClick={() => setEditing("new")}>
@@ -132,7 +138,7 @@ export function Rules({ profiles }: { profiles: NetworkProfile[] }) {
       <FormAlert message={error} />
       {assignments.isPending ? (
         <Loading />
-      ) : assignments.isError ? (
+      ) : !data ? (
         <ErrorState message={errorMessage(t, assignments.error)} onRetry={() => void assignments.refetch()} />
       ) : (
         <>

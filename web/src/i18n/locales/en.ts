@@ -84,6 +84,7 @@ export const en = {
     unreachable: "Cannot reach the Kindevai server. Check that it is running and try again.",
     retry: "Try again",
     stale: "This may be out of date",
+    notApplied: "Your new choice could not be applied, so what you see is from before: {{error}}",
     refresh: "Refresh",
     dismiss: "Dismiss",
     errorTitle: "This could not be loaded",

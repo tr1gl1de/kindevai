@@ -8,7 +8,8 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { formatDateTime } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useNotify } from "../../ui/notify";
@@ -44,6 +45,8 @@ export function SessionsSection() {
   const [error, setError] = useState<string>();
   const listRef = useRef<HTMLUListElement>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
+  const data = useShownData(list);
+  closeWhenRefused(list, dialog !== null, closeDialog);
 
   async function run(d: Dialog) {
     setError(undefined);
@@ -73,9 +76,9 @@ export function SessionsSection() {
   let body;
   let others: AccountSession[] = [];
   if (list.isPending) body = <Loading />;
-  else if (list.isError) body = <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
+  else if (!data) body = <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
   else {
-    const sessions = list.data.sessions;
+    const sessions = data.sessions;
     others = sessions.filter((s) => !s.current);
     body = (
       <>

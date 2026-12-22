@@ -6,7 +6,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Meter } from "../../ui/Meter";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { useNotify } from "../../ui/notify";
 import { Skeleton } from "../../ui/Skeleton";
 import { useRefreshUsage, useRunnerUsage } from "./api";
@@ -21,6 +21,7 @@ import "./runners.css";
 export function CliUsageSection({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const usage = useRunnerUsage(runner.id);
+  const data = useShownData(usage);
   const refresh = useRefreshUsage(runner.id);
   const notify = useNotify();
   const [now, tick] = useClock(15_000);
@@ -68,15 +69,15 @@ export function CliUsageSection({ runner }: { runner: Runner }) {
       <FormAlert message={error} />
       {usage.isPending ? (
         <Skeleton variant="text" lines={3} />
-      ) : usage.isError ? (
+      ) : !data ? (
         <ErrorState message={errorMessage(t, usage.error)} onRetry={() => void usage.refetch()} />
-      ) : usage.data.snapshots.length === 0 ? (
+      ) : data.snapshots.length === 0 ? (
         <EmptyState title={t("cliUsage.empty")} level={3}>
           <p className="muted">{t("cliUsage.emptyHint")}</p>
         </EmptyState>
       ) : (
         <div className="usage-clis">
-          {usage.data.snapshots.map((s) => (
+          {data.snapshots.map((s) => (
             <CliBlock key={s.cli} snapshot={s} now={now} />
           ))}
         </div>

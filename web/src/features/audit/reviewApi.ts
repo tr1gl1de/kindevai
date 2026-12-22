@@ -7,6 +7,7 @@ const reviewKey = ["audit", "review"] as const;
 /** KIN-199: what was created since `since` (RFC 3339; undefined: the server's default of 7 days). Owner only. */
 export function useSecurityReview(since: string | undefined) {
   return useQuery({
+    meta: { scope: "security review" },
     queryKey: [...reviewKey, since ?? ""],
     queryFn: ({ signal }) =>
       api<SecurityReview>("GET", `/api/audit/review${since ? `?since=${encodeURIComponent(since)}` : ""}`, undefined, signal),

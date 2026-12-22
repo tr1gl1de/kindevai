@@ -36,6 +36,7 @@ const policy: RiskPolicy = {
     { category: "paths", risk: "L2", patterns: ["**/auth/**"] },
     { category: "migrations", risk: "L2", patterns: [] },
   ],
+  defaults: [],
 };
 
 function setup(me: Me = owner, project: Project = web) {
@@ -56,7 +57,7 @@ function setup(me: Me = owner, project: Project = web) {
       ] }),
     ),
     http.get("/api/projects/p1/risk-policy", () => json(policy)),
-    http.put("/api/projects/p1/risk-policy", async ({ request }) => json({ custom: true, ...((await request.json()) as object) })),
+    http.put("/api/projects/p1/risk-policy", async ({ request }) => json({ ...policy, custom: true, ...((await request.json()) as object) })),
     http.get("/api/projects/p1/tracker", () =>
       json({ projectId: "p1", provider: "local", key: "WEB", keyLocked: false, version: 1, stateMap: {}, defaultStateMap: {},
         columns: [{ id: "c1", name: "To do", category: "unstarted", wipLimit: 0, cards: 0 }] }),

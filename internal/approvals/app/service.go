@@ -4,6 +4,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -930,7 +931,6 @@ func (s *Service) Policy(ctx context.Context, p auth.Principal, projectID string
 	return PolicyView{Policy: pol, Custom: custom}, nil
 }
 
-// SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
 // CheckSetPolicy refuses a risk policy change before a step-up (KIN-441) for the same reasons SetPolicy would: not
 // the Owner, an unknown project, invalid rules.
 func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) error {
@@ -948,18 +948,26 @@ func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID s
 	return domain.NewPolicy(rules)
 }
 
+// SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
 func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
 	pol, err := s.checkPolicy(ctx, p, projectID, rules)
 	if err != nil {
 		return PolicyView{}, err
 	}
 	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
+		prev, _, err := s.policy(ctx, projectID)
+		if err != nil {
+			return err
+		}
 		if err := s.Repo.SavePolicy(ctx, projectID, pol, p.UserID, s.now()); err != nil {
 			return fmt.Errorf("saving risk policy: %w", err)
 		}
 		d := map[string]string{}
 		for _, r := range pol.Rules {
 			d[string(r.Category)] = fmt.Sprintf("%s:%d", r.Risk, len(r.Patterns))
+			if !slices.Equal(r.Patterns, prev.Rule(r.Category).Patterns) { // KIN-593: which files count from now on
+				d[string(r.Category)+"_patterns"] = cmp.Or(pathSummary(r.Patterns), "none")
+			}
 		}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyUpdated,
 			ProjectID: projectID, Subject: "project:" + projectID, Details: d})

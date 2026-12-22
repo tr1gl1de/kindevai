@@ -52,9 +52,9 @@ func TestNewPolicyValidates(t *testing.T) {
 		{"unknown category", []Rule{{Category: "misc", Risk: RiskL2}}, "rules[0].category"},
 		{"duplicate category", []Rule{{Category: CategoryPaths, Risk: RiskL1}, {Category: CategoryPaths, Risk: RiskL2}}, "rules[1].category"},
 		{"bad risk", []Rule{{Category: CategoryPaths, Risk: "L9"}}, "rules[0].risk"},
-		{"absolute pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"/etc/**"}}}, "rules[0].patterns"},
-		{"parent pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"../x"}}}, "rules[0].patterns"},
-		{"bad glob", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/[b"}}}, "rules[0].patterns"},
+		{"absolute pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/**", "/etc/**"}}}, "rules[0].patterns[1]"},
+		{"parent pattern", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"../x"}}}, "rules[0].patterns[0]"},
+		{"bad glob", []Rule{{Category: CategoryPaths, Risk: RiskL2, Patterns: []string{"a/[b"}}}, "rules[0].patterns[0]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

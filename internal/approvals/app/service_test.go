@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -146,6 +147,23 @@ func TestOnlyTheOwnerChangesThePolicy(t *testing.T) {
 	}
 	if !slices.Contains(e.audit.kinds(), KindPolicyUpdated) {
 		t.Fatalf("audit = %v", e.audit.kinds())
+	}
+}
+
+// KIN-593: swapping a category's paths for as many others weakens the gate as much as a lower level: the log names them.
+func TestPolicyAuditNamesTheChangedPaths(t *testing.T) {
+	t.Parallel()
+	e := newEnv()
+	rules := domain.DefaultPolicy().Rules
+	rules[1].Patterns = []string{"db/**", "sql/**", "x/**"}
+	rules[2].Patterns = nil
+	if _, err := e.svc.SetPolicy(t.Context(), owner, "p1", rules); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"paths": "L2:4", "migrations": "L2:3", "security": "L3:0", "db_schema": "L2:3",
+		"migrations_patterns": "db/**, sql/**, x/**", "security_patterns": "none"}
+	if got := e.audit.entries[len(e.audit.entries)-1].Details; !maps.Equal(got, want) {
+		t.Fatalf("details = %v, want %v", got, want)
 	}
 }
 

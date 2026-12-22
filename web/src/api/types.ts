@@ -1000,10 +1000,12 @@ export interface RiskRule {
   patterns: string[];
 }
 
-/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. */
+/** GET/PUT /api/projects/{id}/risk-policy; custom is false while the default policy applies. A PUT sends the rules only. */
 export interface RiskPolicy {
   custom: boolean;
   rules: RiskRule[];
+  /** The recommended rules, whatever the project has of its own (KIN-593). */
+  defaults: RiskRule[];
 }
 
 // Agent autonomy (KIN-291).

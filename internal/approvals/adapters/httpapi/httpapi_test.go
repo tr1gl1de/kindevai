@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -309,6 +310,10 @@ func TestRiskPolicyAPI(t *testing.T) {
 	if w.Code != http.StatusOK || body["custom"] != false || len(body["rules"].([]any)) != 4 {
 		t.Fatalf("default policy = %d %v", w.Code, body)
 	}
+	recommended := body["defaults"] // KIN-593: the recommended rules come from the server, with or without own ones
+	if !reflect.DeepEqual(recommended, body["rules"]) || len(recommended.([]any)) != 4 {
+		t.Fatalf("defaults = %v", recommended)
+	}
 	if w, _ := s.do(t, "bob", http.MethodGet, "/api/projects/p1/risk-policy", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("member read = %d", w.Code)
 	}
@@ -317,11 +322,15 @@ func TestRiskPolicyAPI(t *testing.T) {
 		t.Fatalf("project admin write = %d", w.Code)
 	}
 	w, body = s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", req)
-	if w.Code != http.StatusOK || body["custom"] != true {
+	if w.Code != http.StatusOK || body["custom"] != true || !reflect.DeepEqual(body["defaults"], recommended) {
 		t.Fatalf("owner write = %d %v", w.Code, body)
 	}
+	if _, body := s.do(t, "alice", http.MethodGet, "/api/projects/p1/risk-policy", nil); !reflect.DeepEqual(body["defaults"], recommended) ||
+		reflect.DeepEqual(body["rules"], recommended) {
+		t.Fatalf("own rules = %v", body)
+	}
 	bad := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
-	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity || body["field"] != "rules[0].patterns" {
+	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity || body["field"] != "rules[0].patterns[0]" {
 		t.Fatalf("bad pattern = %d %v", w.Code, body)
 	}
 	if w, _ := s.do(t, "owner", http.MethodGet, "/api/projects/p9/risk-policy", nil); w.Code != http.StatusNotFound {

@@ -169,10 +169,12 @@ type RuleView struct {
 	Patterns []string `json:"patterns"`
 }
 
-// PolicyView is GET/PUT /api/projects/{id}/risk-policy.
+// PolicyView is GET/PUT /api/projects/{id}/risk-policy. Defaults are the recommended rules (domain.DefaultPolicy), which
+// the panel offers per category (KIN-593).
 type PolicyView struct {
-	Custom bool       `json:"custom"`
-	Rules  []RuleView `json:"rules"`
+	Custom   bool       `json:"custom"`
+	Rules    []RuleView `json:"rules"`
+	Defaults []RuleView `json:"defaults"`
 }
 
 // PolicyRequest is the body of PUT /api/projects/{id}/risk-policy.
@@ -430,9 +432,13 @@ func approvalScope(a domain.Approval) string {
 }
 
 func policyView(v app.PolicyView) PolicyView {
-	out := PolicyView{Custom: v.Custom, Rules: make([]RuleView, 0, len(v.Policy.Rules))}
-	for _, r := range v.Policy.Rules {
-		out.Rules = append(out.Rules, RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)})
+	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy())}
+}
+
+func ruleViews(p domain.Policy) []RuleView {
+	out := make([]RuleView, 0, len(p.Rules))
+	for _, r := range p.Rules {
+		out = append(out, RuleView{Category: string(r.Category), Risk: string(r.Risk), Patterns: orEmpty(r.Patterns)})
 	}
 	return out
 }

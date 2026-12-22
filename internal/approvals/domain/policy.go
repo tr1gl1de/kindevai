@@ -153,10 +153,10 @@ func NewPolicy(rules []Rule) (Policy, error) {
 			return Policy{}, invalid(f("risk"), "risk_level")
 		}
 		pats := make([]string, 0, len(r.Patterns))
-		for _, p := range r.Patterns {
+		for j, p := range r.Patterns {
 			p = strings.TrimSpace(p)
 			if !ValidPattern(p) {
-				return Policy{}, invalid(f("patterns"), "pattern_format")
+				return Policy{}, invalid(f(fmt.Sprintf("patterns[%d]", j)), "pattern_format")
 			}
 			pats = append(pats, p)
 		}

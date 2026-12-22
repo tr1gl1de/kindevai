@@ -1317,13 +1317,15 @@ migrations, auth/security, database schema — globs, `**` matches any folders) 
 never lower it. The agent starts work on its own. L0/L1 changes are merged into dev by policy where the project's
 autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for the Owner to approve the *merge into dev* after
 verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
-security), off is L0, and a level left untouched is saved as stored. A decision
+security), off is L0, and a level left untouched is saved as stored. **Use the recommended paths** gives a category the
+server's default paths; its own ones (globs, up to 32) are folded under **Which files belong here**. A category without paths
+matches nothing, so it never holds a merge, and the panel says so. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step,
 and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),
-`GET/PUT /api/projects/{id}/risk-policy`.
+`GET/PUT /api/projects/{id}/risk-policy` (answers `rules` and the recommended `defaults`).
 Any plan revision of a task, with what changed since the previous one (steps added, removed or changed; scope,
 risk, tests, migrations), is at `/tasks/{id}/plan/revisions/{n}` for everyone who sees the task
 (`GET /api/tasks/{id}/revisions/{n}?base=m` compares with revision `m` instead).

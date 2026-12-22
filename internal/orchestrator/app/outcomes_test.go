@@ -128,7 +128,6 @@ func TestCancelledRequestStillStoresTheOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.Tx = ctxTx{}
 	if rec, err := svc.Confirm(ctx, owner, "p1", held.ID); err != nil || rec.Status != domain.StatusApplied {
 		t.Fatalf("claimed, then cancelled: %+v %v", rec, err)
 	}
@@ -142,16 +141,6 @@ type claimRepo struct {
 func (r *claimRepo) ConfirmAction(ctx context.Context, id, userID string, at time.Time) (bool, error) {
 	defer r.onClaim()
 	return r.fakeRepo.ConfirmAction(ctx, id, userID, at)
-}
-
-// ctxTx refuses a cancelled context, as the database does.
-type ctxTx struct{}
-
-func (ctxTx) InTx(ctx context.Context, fn func(context.Context) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return fn(ctx)
 }
 
 func refIDs(refs []domain.TaskRef) string {

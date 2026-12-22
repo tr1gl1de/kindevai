@@ -715,7 +715,8 @@ func TestFailedRunRestartsByItselfWithinTheBound(t *testing.T) {
 	}
 }
 
-// The lock is not held while actions run: an executor that waits for another message (Kick) does not deadlock.
+// The lock is not held while actions run: another runner's event is checked meanwhile, and a message (Kick) that waits for
+// the answer's transaction is served after it.
 func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
@@ -723,11 +724,12 @@ func TestActionsRunWithoutHoldingTheLoopLock(t *testing.T) {
 	kicked := make(chan error, 1)
 	f.ex.hook = func() {
 		go func() { kicked <- f.runs.Kick(context.Background(), owner, "p1") }()
+		checked := make(chan error, 1)
+		go func() { checked <- f.runs.Check("orch-other", "r2", 1) }()
 		select {
-		case err := <-kicked:
-			kicked <- err
+		case <-checked:
 		case <-time.After(2 * time.Second):
-			t.Error("Kick blocked while an action ran")
+			t.Error("the lock is held while an action runs")
 		}
 	}
 	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)

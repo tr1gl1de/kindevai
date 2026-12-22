@@ -3,6 +3,9 @@ package app_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,37 +13,32 @@ import (
 	"github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 )
 
-// commitTx is a transaction whose commit fails while fail is set: what the messages and the placer got is taken back. A
-// nested call joins the outer one, as in the database.
+// commitTx is a transaction whose commit fails while fail is set: what the messages, the actions and the placer got is
+// taken back.
 type commitTx struct {
-	f    *fixture
+	tx
 	fail bool
-}
-
-type commitKey struct{}
-
-func (c *commitTx) InTx(ctx context.Context, fn func(context.Context) error) error {
-	if ctx.Value(commitKey{}) != nil {
-		return fn(ctx)
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	msgs, placed, cancels := len(c.f.repo.msgs), len(c.f.pl.reqs), len(c.f.pl.cancels)
-	err := fn(context.WithValue(ctx, commitKey{}, true))
-	if err == nil && c.fail {
-		err = errors.New("commit failed")
-	}
-	if err != nil {
-		c.f.repo.msgs, c.f.pl.reqs, c.f.pl.cancels = c.f.repo.msgs[:msgs], c.f.pl.reqs[:placed], c.f.pl.cancels[:cancels]
-	}
-	return err
 }
 
 func newCommitRuns(t *testing.T) (*fixture, *commitTx) {
 	t.Helper()
 	f := newRuns(t)
-	c := &commitTx{f: f}
+	c := &commitTx{}
+	var msgs []domain.Message
+	var acts []domain.ActionRecord
+	var placed, cancels int
+	c.begin = func() {
+		msgs, acts, placed, cancels = slices.Clone(f.repo.msgs), slices.Clone(f.repo.acts), len(f.pl.reqs), len(f.pl.cancels)
+	}
+	c.commit = func() error {
+		if c.fail {
+			return errors.New("commit failed")
+		}
+		return nil
+	}
+	c.undo = func() {
+		f.repo.msgs, f.repo.acts, f.pl.reqs, f.pl.cancels = msgs, acts, f.pl.reqs[:placed], f.pl.cancels[:cancels]
+	}
 	f.runs.Svc.Tx = c
 	return f, c
 }
@@ -221,4 +219,58 @@ func (b *failingBrief) Tasks(ctx context.Context, p string) ([]domain.TaskLine, 
 		return nil, b.err
 	}
 	return b.brief.Tasks(ctx, p)
+}
+
+// KIN-596: an answer whose commit was lost costs nothing of the hourly limit of actions that run on their own.
+func TestLostAnswersDoNotUseUpTheHourlyLimit(t *testing.T) {
+	t.Parallel()
+	f, tx := newCommitRuns(t)
+	f.say(t, "x")
+	r := f.pl.reqs[0]
+	complete := func() error {
+		return f.runs.Complete(t.Context(), r.StepID, "r1", r.Fence, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`, "")
+	}
+	tx.fail = true
+	for range app.MaxAutoPerHour + 1 {
+		if err := complete(); err == nil {
+			t.Fatal("the failure is not reported")
+		}
+	}
+	tx.fail = false
+	if err := complete(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.statuses(); fmt.Sprint(got) != fmt.Sprint(map[domain.Status]int{domain.StatusApplied: 1}) {
+		t.Fatalf("%v", got)
+	}
+}
+
+// KIN-596: a failure whose commit was lost does not count as one of the tries.
+func TestLostFailuresDoNotUseUpTheRetries(t *testing.T) {
+	t.Parallel()
+	f, tx := newCommitRuns(t)
+	f.say(t, "x")
+	r := f.pl.reqs[0]
+	tx.fail = true
+	for range app.MaxAttempts + 1 {
+		if err := f.runs.Fail(t.Context(), r.StepID, "r1", r.Fence, "boom"); err == nil {
+			t.Fatal("the failure is not reported")
+		}
+	}
+	tx.fail = false
+	if err := f.runs.Fail(t.Context(), r.StepID, "r1", r.Fence, "boom"); err != nil || len(f.pl.reqs) != 2 || f.notices(domain.NoticeRunFailed) != 1 {
+		t.Fatalf("%v, placed %d, notices %d", err, len(f.pl.reqs), f.notices(domain.NoticeRunFailed))
+	}
+}
+
+// KIN-596: a reply at the length limit is stored with the note about dropped actions: refused, it would be sent for ever.
+func TestLongestReplyWithDroppedActionsIsStored(t *testing.T) {
+	t.Parallel()
+	f := newRuns(t)
+	f.say(t, "x")
+	acts := strings.TrimSuffix(strings.Repeat(act("answer", "t1")+",", domain.MaxActionsPerRun+1), ",")
+	f.answer(t, `{"reply":"`+strings.Repeat("a", domain.MaxReplyLen)+`","actions":[`+acts+`]}`)
+	if got := lastRole(f, domain.RoleAssistant); len(got) != domain.MaxTextLen || !strings.HasSuffix(got, "per answer.)") {
+		t.Fatalf("%d bytes, ...%q", len(got), got[max(len(got)-40, 0):])
+	}
 }

@@ -33,8 +33,8 @@ type WaitReason string
 // Reasons of a waiting run.
 const (
 	WaitNoRunner    WaitReason = "no_runner"    // no online runner of the project can answer the chat
-	WaitRunnersBusy WaitReason = "runners_busy" // every runner that could is at its parallel limit
-	WaitNoAgent     WaitReason = "no_agent"     // no AI CLI can answer now: none is enabled, or all are at a limit or logged out
+	WaitRunnersBusy WaitReason = "runners_busy" // every runner with a CLI that can answer is at its parallel limit
+	WaitNoAgent     WaitReason = "no_agent"     // no AI CLI can answer now: none is enabled, or each one is at its usage limit or logged out
 )
 
 // Limits of a run's output and prompt.

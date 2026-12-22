@@ -129,9 +129,11 @@ type projectState struct {
 	prompt    string              // of the waiting run
 	session   SessionRef
 	again     bool // messages arrived while the run was active
-	failures  int  // runs in a row that ended without an answer
-	since     time.Time
-	deadline  time.Time
+	// needsStart: starting a run failed (the database did); Tick tries again.
+	needsStart bool
+	failures   int // runs in a row that ended without an answer
+	since      time.Time
+	deadline   time.Time
 	// last is the run shown by the live view after it ended.
 	last *domain.Run
 }
@@ -146,14 +148,62 @@ func (r *Runs) locked(ctx context.Context, fn func(ctx context.Context) error) e
 	})
 }
 
-// next starts the run of the project's unanswered messages when none is active.
+// change is locked for fn that places or ends runs: r.mu is held until the commit, and when that or fn fails the project's
+// state is as if nothing had been sent. A run that was there is what it was; one that fn prepared stays, waiting: preparing
+// it wrote nothing, and Tick places it. (Inside a runner's report the commit is the channel's and comes later.)
+func (r *Runs) change(ctx context.Context, projectID string, fn func(ctx context.Context, st *projectState) error) error {
+	var st *projectState
+	var before projectState
+	var run domain.Run
+	defer func() {
+		if st != nil {
+			r.mu.Unlock()
+		}
+	}()
+	err := r.Svc.Tx.InTx(ctx, func(ctx context.Context) error {
+		r.mu.Lock() // after the transaction began, see locked
+		st = r.state(projectID)
+		if before = *st; st.run != nil {
+			run = *st.run
+		}
+		return fn(ctx, st)
+	})
+	if err == nil || st == nil {
+		return err
+	}
+	if before.run != nil {
+		*before.run = run
+		*st = before
+	} else if st.run != nil {
+		st.run.State, st.run.RunnerID, st.run.Agent = domain.RunWaiting, "", ""
+	}
+	if st.run != nil {
+		st.run.Wait = "" // not known
+	}
+	return err
+}
+
+// next starts the run of the project's unanswered messages when none is active; when it cannot, Tick tries again.
 func (r *Runs) next(ctx context.Context, projectID string) error {
-	return r.locked(ctx, func(ctx context.Context) error {
-		if st := r.state(projectID); st.run == nil {
+	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
+		if st.run == nil {
 			return r.start(ctx, projectID, st)
 		}
 		return nil
 	})
+	if err != nil {
+		r.startLater(projectID)
+	}
+	return err
+}
+
+// startLater has Tick start the project's run. start checks the author's rights itself.
+func (r *Runs) startLater(projectID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if st := r.state(projectID); st.run == nil {
+		st.needsStart = true
+	}
 }
 
 func (r *Runs) state(projectID string) *projectState {
@@ -179,18 +229,20 @@ func (r *Runs) log() *slog.Logger {
 // p comes from the authenticated request; its rights on the project are checked here and again at every action. The
 // run's actor is never replaced while it is active: a later message waits for the next run.
 func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) error {
-	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
-		return err
-	}
 	// The message is stored: its run starts even if the client is gone (a cancelled request would roll the assignment back).
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
-	return r.locked(ctx, func(ctx context.Context) error {
+	if err := r.Svc.authorize(ctx, p, projectID); err != nil {
+		if !errors.Is(err, domain.ErrNotFound) { // not refused, only not known now
+			r.startLater(projectID)
+		}
+		return err
+	}
+	err := r.change(ctx, projectID, func(ctx context.Context, st *projectState) error {
 		if r.actors == nil {
 			r.actors = map[string]auth.Principal{}
 		}
 		r.actors[p.UserID] = p
-		st := r.state(projectID)
 		if st.run != nil {
 			st.again = true
 			return nil
@@ -198,6 +250,10 @@ func (r *Runs) Kick(ctx context.Context, p auth.Principal, projectID string) err
 		st.failures = 0
 		return r.start(ctx, projectID, st)
 	})
+	if err != nil {
+		r.startLater(projectID)
+	}
+	return err
 }
 
 // Recover starts the runs of the projects whose chat holds messages no reply answered (after a restart or a crash).
@@ -229,6 +285,7 @@ func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, bool) 
 
 // start builds the prompt from the oldest unanswered messages of one author and places the run. The caller holds r.mu.
 func (r *Runs) start(ctx context.Context, projectID string, st *projectState) error {
+	st.needsStart = false // whoever sees it fail sets it again
 	msgs, err := r.Svc.Repo.Messages(ctx, projectID, 0, domain.MaxHistory+50)
 	if err != nil {
 		return err
@@ -312,11 +369,11 @@ func (r *Runs) place(ctx context.Context, st *projectState) error {
 	run := st.run
 	pl, ok, err := r.Placer.Place(ctx, PlaceRequest{ProjectID: run.ProjectID, StepID: run.StepID(), Fence: run.Fence,
 		Prompt: st.prompt, Session: st.session})
-	run.Wait = pl.Wait
 	if err != nil {
 		run.Wait = "" // not known
 		return fmt.Errorf("placing the orchestrator run: %w", err)
 	}
+	run.Wait = pl.Wait
 	if !ok {
 		return nil // stays waiting; Tick tries again
 	}
@@ -325,19 +382,21 @@ func (r *Runs) place(ctx context.Context, st *projectState) error {
 	return nil
 }
 
-// Tick places waiting runs, ends the ones past their time and is called every few seconds.
+// Tick places waiting runs, starts the ones that could not be started, ends the ones past their time and is called every
+// few seconds.
 func (r *Runs) Tick(ctx context.Context) {
 	r.mu.Lock()
 	var due []string // the database is asked only for these
 	for pid, st := range r.projects {
-		if run := st.run; run != nil && (run.State == domain.RunWaiting || r.Svc.Now().After(st.deadline)) {
+		if run := st.run; run == nil && st.needsStart || run != nil && (run.State == domain.RunWaiting || r.Svc.Now().After(st.deadline)) {
 			due = append(due, pid)
 		}
 	}
 	r.mu.Unlock()
 	for _, pid := range due {
-		if err := r.locked(ctx, func(ctx context.Context) error { return r.tick(ctx, pid, r.state(pid)) }); err != nil {
+		if err := r.change(ctx, pid, func(ctx context.Context, st *projectState) error { return r.tick(ctx, pid, st) }); err != nil {
 			r.log().Warn("orchestrator run not placed", "project", pid, "err", err)
+			r.startLater(pid) // only if there is still no run
 		}
 	}
 }
@@ -346,6 +405,8 @@ func (r *Runs) Tick(ctx context.Context) {
 func (r *Runs) tick(ctx context.Context, projectID string, st *projectState) error {
 	run, now := st.run, r.Svc.Now()
 	switch {
+	case run == nil && st.needsStart:
+		return r.start(ctx, projectID, st)
 	case run == nil: // answered or stopped meanwhile
 	case run.State == domain.RunWaiting && now.Sub(st.since) > WaitLimit:
 		r.finish(ctx, projectID, st, domain.FailNoRunner, "")
@@ -377,6 +438,7 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	}
 	if retry {
 		if err := r.start(ctx, projectID, st); err != nil {
+			st.needsStart = st.run == nil
 			r.log().Warn("orchestrator run not restarted", "project", projectID, "err", err)
 		}
 	}

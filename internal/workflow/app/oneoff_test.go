@@ -70,6 +70,19 @@ func TestPlaceOneOffSaysWhyItWaits(t *testing.T) {
 	e.pool.set("p1", chatRunner("r2"))
 	e.router.set(func(r *fakeRouter) { r.cooling = map[string]time.Time{"r2/claude": t0.Add(time.Hour)} })
 	want(domain.ChatWaitCLILimit)
+	// One CLI is held, another could answer but its runner is full: that is waiting for the runner, not for the CLI.
+	e.pool.set("p1", chatRunner("r2"), busy)
+	want(domain.ChatWaitBusy)
+	e.router.set(func(r *fakeRouter) {
+		r.chains[RoleTaskChat] = []domain.AgentChoice{{Agent: "codex"}, {Agent: "claude"}}
+		r.cooling = map[string]time.Time{"r1/codex": t0.Add(time.Hour)}
+	})
+	both := cliRunner("r1", "codex", "claude")
+	both.MaxParallel = 1
+	e.pool.set("p1", both)
+	want(domain.ChatWaitBusy)
+	e.router.set(func(r *fakeRouter) { r.cooling["r1/claude"] = t0.Add(time.Hour) }) // full, but no CLI of it could answer
+	want(domain.ChatWaitCLILimit)
 	e.svc.Agents = nil
 	want(domain.ChatWaitNoAgent)
 }

@@ -53,8 +53,7 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 		cand, choice, why, ok, err := s.routeChat(ctx, t, sess)
 		if err != nil || !ok {
 			if err == nil {
-				// Routing answered: its reason alone tells no runner, a busy one, a held CLI and no CLI apart.
-				out.Waiting = domain.ChatWaitFor(1, true, why)
+				out.Waiting, err = s.oneOffWait(ctx, r.ProjectID, why)
 			}
 			return err
 		}
@@ -85,6 +84,38 @@ func (s *Service) PlaceOneOff(ctx context.Context, r OneOffRun) (OneOffPlacement
 		return nil
 	})
 	return out, placed, err
+}
+
+// oneOffWait words routing's reason for a run nothing could take. Routing names a held CLI before a full runner; here a
+// runner that could answer once a slot is free counts first (KIN-576), as the run then waits for that, not for the CLI.
+func (s *Service) oneOffWait(ctx context.Context, projectID string, why domain.Reason) (domain.ChatWait, error) {
+	if why.Code != domain.WaitCLILimit {
+		return domain.ChatWaitFor(1, true, why), nil
+	}
+	route, err := s.Agents.Route(ctx, projectID, RoleTaskChat, "")
+	if err != nil {
+		return "", fmt.Errorf("routing the task chat: %w", err)
+	}
+	all, err := s.Runners.Candidates(ctx, projectID)
+	if err != nil {
+		return "", fmt.Errorf("runners of project %s: %w", projectID, err)
+	}
+	held, err := s.chatHeld(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range chatCandidates(all) {
+		for _, choice := range route.Chain {
+			cooling := false
+			if route.Cooling != nil {
+				_, cooling = route.Cooling(c.ID, choice.Agent)
+			}
+			if !cooling && c.EligibleForCLI(choice.Agent, nil) && c.Full(held[c.ID]) {
+				return domain.ChatWaitBusy, nil
+			}
+		}
+	}
+	return domain.ChatWaitCLILimit, nil
 }
 
 // CancelOneOff asks the runner to stop the run's CLI.

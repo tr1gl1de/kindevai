@@ -213,7 +213,10 @@ describe("task desk (KIN-393)", () => {
     server.use(http.get("/api/approvals", () => apiError(500, "internal")));
     await renderApp("/tasks/t1");
     await screen.findByRole("heading", { level: 1, name: "Add billing" }, { timeout: 15_000 }); // two lazy chunks on a loaded machine
-    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    // The list and the talk beside the desk report their own reads, each with its own retry: the desk's is meant here.
+    const main = screen.getByRole("main");
+    await within(main).findByText("What this task waits for could not be loaded");
+    expect(within(main).getByRole("button", { name: "Try again" })).toBeInTheDocument();
     // KIN-583: the original text is there for who looks into it, folded.
     expect((await screen.findByText(/main\.go:12/)).closest("details")).not.toHaveAttribute("open");
   });

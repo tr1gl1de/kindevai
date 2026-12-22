@@ -26,8 +26,11 @@ export const live = (since: number) => !signedOutElsewhere && since === sessions
 
 // Whether there is anything to tidy in the database, so that the first load need not open it for nothing.
 const MARK = "kindevai.drafts";
-/** KIN-580: there is while the browser is signed out: other tabs hear of the sign-out and of the next sign-in by it. */
-export const SIGNED_OUT = "kindevai.signed-out";
+/**
+ * KIN-580: there is while the browser is signed out: other tabs hear of the sign-out and of the next sign-in by it. Not the
+ * note of the sign-in gate (identity/signedOutGate.tsx), which the session probe writes and removes.
+ */
+export const SIGNED_OUT = "kindevai.drafts-closed";
 /** Storage can be closed to a page (a private window): then there is nothing kept to look after either. */
 const storage = <T>(f: (s: Storage) => T): T | undefined => {
   try {

@@ -59,8 +59,8 @@ The agent reads the card and the repository and writes a plan. This takes a few 
 
 | Level | What it usually is | What happens |
 |---|---|---|
-| **L0, L1** | Text, a small fix, tests | Work starts by itself |
-| **L2, L3** | Database, sign-in and security, automatic checks | It waits for the Owner |
+| **L0, L1** | Text, a small fix, tests | Work starts by itself; with **Full**, it also merges by itself |
+| **L2, L3** | Database, sign-in and security, automatic checks | Work starts by itself; the merge into `dev` waits for the Owner |
 
 ## 4. Approve { #approve }
 

@@ -116,4 +116,7 @@ func TestPostMessageRequestKey(t *testing.T) {
 	if err := json.Unmarshal(do(mux, "owner", "GET", msgs, "").Body.Bytes(), &list); err != nil || len(list.Messages) != 1 {
 		t.Fatalf("messages %+v %v", list, err)
 	}
+	if list.Messages[0].RequestKey != "abcdef0123456789" { // KIN-620: the author reads the key back
+		t.Fatalf("key %+v", list.Messages[0])
+	}
 }

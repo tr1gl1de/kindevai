@@ -621,7 +621,7 @@ function PlanComposer({ taskId, th, draft, unsent, box, canManage }: { taskId: s
       // Written about the plan and the answers on screen: not for others that came meanwhile.
       mark: () => {
         const seen = new Set((qc.getQueryData<DiscussionThread>(threadKey(taskId)) ?? th).messages.map((m) => m.id));
-        return async (tried) => noNews(seen, (await readThread(taskId)).messages.map((m) => ({ id: m.id, text: m.text, mine: m.role === "user" && m.author === me.data?.id })), value, tried);
+        return async (tried, requestKey) => noNews(seen, (await readThread(taskId)).messages, requestKey, tried);
       },
     }, { sent: `${ids.join()}\n${value}`, files }).then(
       (done) => {

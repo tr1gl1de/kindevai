@@ -325,7 +325,7 @@ func text(b []byte, complete bool) bool {
 // the text may be empty.
 func NewUserMessageWithAttachments(id, taskID, author string, revision int, text string, files int, lim DiscussionLimits,
 	now time.Time) (DiscussionMessage, error) {
-	if files > 0 && strings.TrimSpace(text) == "" {
+	if files > 0 && seenText(text) == "" {
 		return DiscussionMessage{ID: id, TaskID: taskID, Role: RoleUser, Author: author, PlanRevision: revision,
 			Status: MessagePending, SentAt: now, CreatedAt: now, UpdatedAt: now}, nil
 	}

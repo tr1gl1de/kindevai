@@ -30,7 +30,7 @@ const task = (fence: number, id: string) => ({
 
 /** The server of all four chats; `net.up` false: nothing gets through. */
 function world() {
-  const net = { up: true, fence: 1, me: owner as typeof owner | null, news: [] as ReturnType<typeof message>[], posts: [] as { text: string; requestKey: string; attachments?: string[] }[],
+  const net = { up: true, fence: 1, me: owner as typeof owner | null, news: [] as (ReturnType<typeof message> & { requestKey?: string })[], posts: [] as { text: string; requestKey: string; attachments?: string[] }[],
     /** Where they went, and the files waiting in the plan chat. */
     urls: [] as string[], files: [] as object[],
     /** The next post arrives, and its answer is lost. */
@@ -44,7 +44,10 @@ function world() {
       net.urls.push(new URL(request.url).pathname);
       if (net.refuse) return net.refuse();
       net.files = net.files.filter((f) => !m.attachments?.includes((f as { id: string }).id));
-      if (!net.news.some((x) => x.id === m.requestKey)) net.news.push(message(m.requestKey, m.text));
+      // The server stores what a person can see (KIN-620) and gives the author their request key back.
+      if (!net.news.some((x) => x.id === m.requestKey)) {
+        net.news.push({ ...message(m.requestKey, m.text.replaceAll("\u200b", "").replaceAll("\u2003", " ")), requestKey: m.requestKey });
+      }
       if (net.loseAnswer) {
         net.loseAnswer = false;
         net.up = false;
@@ -167,6 +170,21 @@ describe.each(chats)("the $name without a network (KIN-581)", (c) => {
     await waitFor(() => expect(net.posts).toHaveLength(2));
     expect(net.posts[1]!.requestKey).toBe(net.posts[0]!.requestKey);
     await waitFor(() => expect(lines()).toHaveLength(1));
+  });
+
+  // KIN-620: the stored text is not the typed one; only the key tells that it is the same message.
+  it("knows a message that arrived although the server cleaned its text", async () => {
+    const net = world();
+    await mount(c.ui());
+    await box();
+    net.loseAnswer = true;
+    await send("zero\u200bwidth and\u2003em");
+    await waitFor(() => expect(waits()).toBeInTheDocument());
+    net.fence = 2;
+    await restore(net);
+    await waitFor(() => expect(net.posts).toHaveLength(2));
+    await waitFor(() => expect(waits()).not.toBeInTheDocument());
+    expect(lines()).toHaveLength(1);
   });
 
   it("is a draft after a reload, with its key, and does not go by itself", async () => {

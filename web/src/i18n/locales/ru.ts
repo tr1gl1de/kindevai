@@ -815,6 +815,7 @@ export const ru: Messages = {
     wholeRepository: "Весь репозиторий",
     openTask: "Открыть задачу",
     planHash: "Хэш плана",
+    patternHidden: "скрытые символы в пути",
     patterns: "Сработавшие правила риска",
     recorded: "Ваше решение записано.",
     taskState: "Состояние задачи",

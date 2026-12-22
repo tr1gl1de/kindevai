@@ -15,6 +15,7 @@ import (
 
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/httpx"
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 	"github.com/tr1gl1de/kindevai/internal/platform/ratelimit"
 	"github.com/tr1gl1de/kindevai/internal/platform/stepupscope"
 	"github.com/tr1gl1de/kindevai/internal/workflow/app"
@@ -218,7 +219,7 @@ func reviewLoopView(s domain.Step) *ReviewLoopView {
 	if a, ok := s.LastImplementation(); ok {
 		h := domain.ParseHandoff(a.Report.Result)
 		v.Handoff = &HandoffView{Attempt: a.Number, Agent: a.Agent, Summary: h.Summary, Docs: orEmpty(h.Docs),
-			OpenQuestions: orEmpty(h.OpenQuestions), BaseSHA: a.BaseSHA, HeadSHA: a.HeadSHA, Files: orEmpty(a.Files),
+			OpenQuestions: orEmpty(h.OpenQuestions), BaseSHA: a.BaseSHA, HeadSHA: a.HeadSHA, Files: plaintext.ShownPaths(a.Files),
 			FilesTotal: a.FilesTotal, TestStatus: a.TestStatus()}
 		if t := a.Tests; t != nil {
 			v.Handoff.Tests = &TestRunView{Command: t.Command, ExitCode: t.ExitCode, TimedOut: t.TimedOut,
@@ -569,7 +570,7 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution, agent map[
 				v.AgentOnRetry = a.Merge == domain.MergeFailed && agent[a.StepID]
 				// A round that never started for want of rounds left only the previous one's files: not this refusal's.
 				if v.MergeCause == string(domain.CauseConflict) && s.ConflictStop != "" && s.ConflictStop != domain.ConflictStopRounds {
-					v.MergeConflicts, v.MergeConflictsTotal = s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)], len(s.Conflicts)
+					v.MergeConflicts, v.MergeConflictsTotal = plaintext.ShownPaths(s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)]), len(s.Conflicts)
 					v.MergeConflictsAtLeast = len(s.Conflicts) == domain.MaxConflictPaths
 				}
 			}
@@ -1159,10 +1160,14 @@ func workspaceView(ws app.AttemptWorkspace) WorkspaceView {
 			Files: make([]ChangedFileView, 0, len(c.Files)), FilesTotal: c.FilesTotal, Truncated: c.Truncated,
 			InstructionsChanged: make([]InstructionChangeView, 0, len(c.InstructionsChanged))}
 		for _, f := range c.Files {
-			v.Files = append(v.Files, ChangedFileView(f))
+			cf := ChangedFileView(f)
+			cf.Path = plaintext.ShownPath(cf.Path)
+			v.Files = append(v.Files, cf)
 		}
 		for _, f := range c.InstructionsChanged {
-			v.InstructionsChanged = append(v.InstructionsChanged, InstructionChangeView(f))
+			ic := InstructionChangeView(f)
+			ic.Path = plaintext.ShownPath(ic.Path)
+			v.InstructionsChanged = append(v.InstructionsChanged, ic)
 		}
 		out.Changes = v
 	}

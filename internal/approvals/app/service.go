@@ -377,6 +377,9 @@ func (s *Service) planRequest(ctx context.Context, ev PlanEvent, scope domain.Sc
 // changesNotChecked is the finding for files the policy could not be applied to: the real diff is unknown.
 const changesNotChecked = "(changed files not fully reported)"
 
+// maxHiddenFindings bounds the disguised paths a merge request names; one is enough to raise it to L3.
+const maxHiddenFindings = 20
+
 // mergeState is what the merge into dev is judged by.
 type mergeState struct {
 	Risk     domain.Risk
@@ -408,7 +411,7 @@ func fingerprint(changed []ChangedFiles) string {
 // mergeRisk is the risk the merge into dev is judged by: the plan's approved risk raised by the project's policy
 // applied to the files the agents really changed, in or out of the plan's scope (KIN-514: a file beyond the scope
 // no longer stops the step, so the merge is where it is looked at). Files that cannot be checked (a truncated
-// report, an invalid path) count as L2. The findings name the sensitive paths. Paths match case-insensitively.
+// report, an invalid path) count as L2, a path that could read as another one as L3 (KIN-620). The findings name the sensitive paths. Paths match case-insensitively.
 func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, error) {
 	changed, err := s.Workflow.ChangedFiles(ctx, ev.TaskID, ev.Revision)
 	if err != nil {
@@ -423,10 +426,15 @@ func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, erro
 		return mergeState{}, err
 	}
 	var targets []domain.Target
+	var hidden []domain.Finding
 	unchecked := false
 	for _, c := range changed {
 		unchecked = unchecked || c.Truncated
 		for _, f := range c.Files {
+			if domain.Disguised(f) {
+				hidden = append(hidden, domain.HiddenFinding(c.Repository, f))
+				continue
+			}
 			if !domain.ValidChangedPath(f) {
 				unchecked = true
 				continue
@@ -441,6 +449,13 @@ func (s *Service) mergeRisk(ctx context.Context, ev PlanEvent) (mergeState, erro
 			st.Risk = domain.RiskL2
 		}
 		st.Findings = append(st.Findings, domain.Finding{Category: domain.CategoryPaths, Risk: domain.RiskL2, Path: changesNotChecked})
+	}
+	if len(hidden) > 0 {
+		slices.SortFunc(hidden, func(a, b domain.Finding) int {
+			return strings.Compare(a.Repository+"\x00"+a.Path, b.Repository+"\x00"+b.Path)
+		})
+		hidden = slices.Compact(hidden)
+		st.Risk, st.Findings = domain.RiskL3, append(st.Findings, hidden[:min(len(hidden), maxHiddenFindings)]...)
 	}
 	return st, nil
 }

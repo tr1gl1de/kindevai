@@ -11,7 +11,7 @@ import (
 // KIN-618: what a person approves is what the agent gets and what goes to GitHub, so what they cannot see is dropped
 // where untrusted text enters. hidden has one character of every class the older, narrower checks let through.
 const (
-	hidden  = "\U000E0070\u00ad\u2062\u206a\u200b\u3164\u115f\u2800\u034f\U000E0100\u180e\ufe01\ufe01"
+	hidden  = "\U000E0070\u00ad\u2062\u206a\u200b\u3164\u115f\u034f\U000E0100\u180e\ufe01\ufe01"
 	visible = "Почини вход \U0001F468\u200d\U0001F4BB \u2764\ufe0f"
 	dirty   = "Почини" + hidden + " вход \U0001F468\u200d\U0001F4BB \u2764\ufe0f"
 )

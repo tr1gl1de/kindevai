@@ -13,6 +13,10 @@ export function startPath(target: { kind: StartKind; token: string }): string | 
       return "/alerts";
     case "task":
       return `/tasks/${target.token}${taskChatHash}`; // task page (KIN-25) with its plan chat in view (KIN-145)
+    case "work": // KIN-575: news of the task that is not an answer in its chat
+      return `/tasks/${target.token}`;
+    case "chat": // KIN-575: the project chat
+      return `/projects/${target.token}/chat`;
     case "tasks":
       return "/tasks"; // the digest of folded task updates (KIN-144)
     case "artifact": {

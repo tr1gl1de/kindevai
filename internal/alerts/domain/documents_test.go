@@ -94,7 +94,7 @@ func TestArtifactStartParam(t *testing.T) {
 		t.Fatalf("param = %q", p)
 	}
 	for _, tc := range [][2]string{{"t_1", "a"}, {"t", "a/b"}, {strings.Repeat("T", 40), art}, {"", "a"}} {
-		if p := ArtifactStartParam(tc[0], tc[1]); p != "task_"+tc[0] {
+		if p := ArtifactStartParam(tc[0], tc[1]); p != "work_"+tc[0] {
 			t.Fatalf("%q/%q: param = %q", tc[0], tc[1], p)
 		}
 	}

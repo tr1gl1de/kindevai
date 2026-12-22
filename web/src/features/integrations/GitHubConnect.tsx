@@ -168,8 +168,29 @@ export function CreateApp({ manifest, app }: { manifest: GitHubManifest; app: Gi
 /** At most one automatic check in this time; the button always checks. */
 const AUTO_CHECK_MS = 15_000;
 
+/** Looks again when the Owner comes back from GitHub (the tab becomes visible) while something is left to do there. */
+export function useRecheckOnReturn(todo: boolean, check: () => void) {
+  const lastAuto = useRef(0);
+  const recheck = useRef(() => {});
+  useEffect(() => {
+    recheck.current = () => {
+      // Switching tabs back and forth must not flood GitHub and the audit log.
+      if (!todo || Date.now() - lastAuto.current < AUTO_CHECK_MS) return;
+      lastAuto.current = Date.now();
+      check();
+    };
+  });
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") recheck.current();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
+}
+
 /** Where to install the App on GitHub; undefined while its name is unknown. */
-export const installURL = (app: GitHubApp) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
+export const installURL = (app: { slug?: string }) => (app.slug ? `https://github.com/apps/${encodeURIComponent(app.slug)}/installations/new` : undefined);
 
 /**
  * Where the App is installed and what it may do there: not installed yet, suspended, permissions waiting for approval,
@@ -181,23 +202,7 @@ export function AppInstallations({ app, fold }: { app: GitHubApp; fold?: boolean
   const list = app.installations;
   const todo = incomplete(app);
   const busy = check.isPending || app.check.status === "pending";
-  const lastAuto = useRef(0);
-  const recheck = useRef(() => {});
-  useEffect(() => {
-    recheck.current = () => {
-      // Switching tabs back and forth must not flood GitHub and the audit log.
-      if (!todo || busy || Date.now() - lastAuto.current < AUTO_CHECK_MS) return;
-      lastAuto.current = Date.now();
-      check.mutate();
-    };
-  });
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") recheck.current();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  useRecheckOnReturn(todo && !busy, () => check.mutate());
   const repos = useReachableRepositories({ enabled: !!list?.length, expected: !!list?.length });
 
   if (!list) return null;

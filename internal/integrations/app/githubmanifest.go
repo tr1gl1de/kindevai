@@ -144,7 +144,9 @@ func (s *GitHubService) newManifest(ctx context.Context, actor auth.Principal, i
 	}
 	o := in.ManifestOptions
 	o.Webhook = o.Webhook && s.Manifests.PublicOrigin != ""
-	return domain.NewGitHubManifest(s.NewID(), actor.UserID, in.SessionHash, o, origin, current, s.Now())
+	m, err := domain.NewGitHubManifest(s.NewID(), actor.UserID, in.SessionHash, o, origin, current, s.Now())
+	m.UserLogin = actor.Login
+	return m, err
 }
 
 // connectedAppID is the connected App's ID, 0 when there is none.
@@ -389,7 +391,8 @@ func (s *GitHubService) finishManifest(ctx context.Context, m domain.GitHubManif
 }
 
 // connectManifestApp stores the new App and its credentials, replacing only the App the Owner agreed to replace, then
-// tests it and re-reads every registered repository. An answer that arrives just after the deadline still counts: the App
+// tests it and re-reads every registered repository. While repositories work with the App in use, the new one, which is
+// installed nowhere yet, only waits (stageManifestApp). An answer that arrives just after the deadline still counts: the App
 // exists on GitHub and its key cannot be fetched again.
 func (s *GitHubService) connectManifestApp(ctx context.Context, id string, conv domain.AppConversion) error {
 	return s.inTx(ctx, func(ctx context.Context) error {
@@ -404,6 +407,9 @@ func (s *GitHubService) connectManifestApp(ctx context.Context, id string, conv 
 		if current != m.ReplacesAppID {
 			return s.finishManifest(ctx, m, domain.ManifestAppChanged)
 		}
+		if waits, err := s.stageManifestApp(ctx, m, conv); err != nil || waits {
+			return err
+		}
 		if err := s.Vault.Put(ctx, domain.SecretGitHubAppPrivateKey, conv.PrivateKey, m.UserID); err != nil {
 			return err
 		}
@@ -417,10 +423,18 @@ func (s *GitHubService) connectManifestApp(ctx context.Context, id string, conv 
 		}
 		a := domain.NewGitHubApp(conv.AppID, s.Now())
 		a.Slug = conv.Slug
+		if old, err := s.Store.GitHubApp(ctx); err == nil {
+			a.Replace(old)
+		} else if !errors.Is(err, domain.ErrNotConfigured) {
+			return fmt.Errorf("loading github app: %w", err)
+		}
 		if err := s.startCheck(ctx, &a); err != nil {
 			return err
 		}
-		if err := s.resyncRepositories(ctx); err != nil {
+		if err := s.dropCandidate(ctx); err != nil {
+			return err
+		}
+		if err := s.moveRepositories(ctx, unknownInstallation); err != nil {
 			return err
 		}
 		if err := s.record(ctx, auditapp.System(), KindGitHubConfigured, "", githubSubject, map[string]string{

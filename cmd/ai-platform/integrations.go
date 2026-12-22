@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	identitydb "github.com/tr1gl1de/kindevai/internal/identity/adapters/sqlite"
@@ -64,6 +65,7 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 		Outbox:   msg.Outbox,
 		Inbox:    msg.Inbox,
 		API:      &github.Client{BaseURL: githubAPI},
+		Health:   msg.Outbox.Health(),
 		Now:      time.Now,
 		NewID:    rand.Text,
 		Logger:   logger,
@@ -71,10 +73,21 @@ func newIntegrations(inst *bootstrap.Installation, msg *messagingModule, audit *
 	gh.Handlers = append(gh.Handlers, gh.CIAlerts) // KIN-60: CI outcomes become alerts
 	svc.RepositoryAdded = gh.RepositoryAdded
 	msg.Outbox.Handle(integrationsapp.TopicGitHubCheck, gh.HandleGitHubCheck)
+	msg.Outbox.Handle(integrationsapp.TopicGitHubCandidateCheck, gh.HandleGitHubCandidateCheck) // KIN-613
 	msg.Outbox.Handle(integrationsapp.TopicRepositorySync, gh.HandleRepositorySync)
 	msg.Outbox.Handle(integrationsapp.TopicBranchCreate, gh.HandleBranchCreate) // KIN-308
 	msg.Inbox.Handle(integrationsapp.TopicGitHubEvent, gh.HandleGitHubEvent)
 	return &integrationsModule{Service: svc, GitHub: gh, HTTP: &integrationshttp.Handler{Service: svc, GitHub: gh, Logger: logger}}
+}
+
+// start ends overdue tests of new YouTrack (KIN-589) and GitHub (KIN-613) settings until ctx ends; the returned func
+// stops it and waits.
+func (m *integrationsModule) start(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { m.Service.RunCandidateExpiry(ctx) })
+	wg.Go(func() { m.GitHub.RunCandidateExpiry(ctx) })
+	return func() { cancel(); wg.Wait() }
 }
 
 // workflowRepositories implements the workflow context's port Projects.Repositories (KIN-21 plan validation) with

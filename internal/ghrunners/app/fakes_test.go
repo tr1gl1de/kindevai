@@ -309,6 +309,8 @@ type fakeGitHub struct {
 	runners map[int64][]GitHubRunner
 	token   string
 	err     error
+	app     int64
+	appErr  error
 	labels  map[int64][]string
 	calls   []string
 }
@@ -319,6 +321,8 @@ func (f *fakeGitHub) call(name string) error {
 	f.calls = append(f.calls, name)
 	return f.err
 }
+
+func (f *fakeGitHub) App(context.Context) (int64, error) { return f.app, f.appErr }
 
 func (f *fakeGitHub) Repositories(context.Context) ([]domain.Repository, error) {
 	if err := f.call("repositories"); err != nil {

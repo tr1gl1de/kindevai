@@ -461,14 +461,19 @@ type checkPayload struct {
 	CheckID string `json:"checkId"`
 }
 
+// Prefixes of the outbox keys of connection tests.
+const (
+	youtrackCheckKey = "youtrack-check/"
+	githubCheckKey   = "github-check/"
+)
+
 // enqueueCheck puts the test id in the outbox, in the caller's transaction.
-func (s *Service) enqueueCheck(ctx context.Context, adapter, topic, id string) error {
+func enqueueCheck(ctx context.Context, out Outbox, adapter, topic, keyPrefix, id string) error {
 	payload, err := json.Marshal(checkPayload{CheckID: id})
 	if err != nil {
 		return fmt.Errorf("encoding check: %w", err)
 	}
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: adapter, Topic: topic,
-		Key: "youtrack-check/" + id, Payload: payload}); err != nil {
+	if err := out.Enqueue(ctx, messaging.Message{Adapter: adapter, Topic: topic, Key: keyPrefix + id, Payload: payload}); err != nil {
 		return fmt.Errorf("enqueueing connection test: %w", err)
 	}
 	return nil
@@ -503,7 +508,7 @@ func (s *Service) CheckYouTrack(ctx context.Context, actor auth.Principal) (YouT
 		if err := s.Store.SaveYouTrack(ctx, c); err != nil {
 			return fmt.Errorf("saving youtrack connection: %w", err)
 		}
-		if err := s.enqueueCheck(ctx, AdapterYouTrack, TopicYouTrackCheck, id); err != nil {
+		if err := enqueueCheck(ctx, s.Outbox, AdapterYouTrack, TopicYouTrackCheck, youtrackCheckKey, id); err != nil {
 			return err
 		}
 		if view, err = s.youtrackView(ctx); err != nil {

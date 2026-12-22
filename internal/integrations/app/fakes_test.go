@@ -31,6 +31,7 @@ type store struct {
 	bindings map[string]string // project -> short name
 	repos    map[string]domain.Repository
 	gh       *domain.GitHubApp
+	ghNew    *domain.GitHubCandidate
 	ytList   domain.YouTrackProjectList
 	ytProj   []domain.YouTrackProject
 	reads    map[string]domain.ReadAccess
@@ -297,6 +298,29 @@ func (s *store) DeleteGitHubApp(context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gh = nil
+	return nil
+}
+
+func (s *store) GitHubCandidate(context.Context) (domain.GitHubCandidate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ghNew == nil {
+		return domain.GitHubCandidate{}, domain.ErrNotConfigured
+	}
+	return *s.ghNew, nil
+}
+
+func (s *store) SaveGitHubCandidate(_ context.Context, c domain.GitHubCandidate) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ghNew = &c
+	return nil
+}
+
+func (s *store) DeleteGitHubCandidate(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ghNew = nil
 	return nil
 }
 

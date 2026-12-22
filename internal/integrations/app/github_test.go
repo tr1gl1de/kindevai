@@ -52,6 +52,11 @@ type githubAPI struct {
 	// KIN-280
 	installations []domain.Installation
 	installErr    error
+	reaches       map[string]int64 // KIN-613: "owner/name" → the installation of the App under test
+	reachErr      error
+	checked       []app.AppCredentials
+	checkTimeout  time.Duration // the time the last CheckApp had, by its context
+	tokenOf       []int64       // App ID and installation of the last token
 	forgotten     int
 	conv          domain.AppConversion
 	convErr       error
@@ -81,6 +86,18 @@ func (g *githubAPI) Installations(context.Context, app.AppCredentials) ([]domain
 	return g.installations, g.installErr
 }
 
+func (g *githubAPI) RepositoryInstallation(_ context.Context, _ app.AppCredentials, owner, name string) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.reachErr != nil {
+		return 0, g.reachErr
+	}
+	if id := g.reaches[owner+"/"+name]; id != 0 {
+		return id, nil
+	}
+	return 0, domain.ErrNotInstalled
+}
+
 func (g *githubAPI) ForgetRepositories() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -97,10 +114,14 @@ func (g *githubAPI) ConvertManifest(_ context.Context, code domain.Secret) (doma
 	return g.conv, g.convErr
 }
 
-func (g *githubAPI) CheckApp(_ context.Context, c app.AppCredentials) domain.CheckResult {
+func (g *githubAPI) CheckApp(ctx context.Context, c app.AppCredentials) domain.CheckResult {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, "check")
+	g.checked = append(g.checked, c)
+	if at, ok := ctx.Deadline(); ok {
+		g.checkTimeout = time.Until(at)
+	}
 	if c.PrivateKey.IsZero() {
 		return domain.CheckResult{Code: "no key"}
 	}
@@ -125,6 +146,7 @@ func (g *githubAPI) InstallationToken(_ context.Context, c app.AppCredentials, i
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.tokens++
+	g.tokenOf = []int64{c.AppID, inst}
 	g.calls = append(g.calls, "token "+repo)
 	return domain.NewSecret("ghs_token-for-" + repo)
 }

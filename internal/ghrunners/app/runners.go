@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -507,6 +508,50 @@ func (s *Service) Repositories(ctx context.Context, actor auth.Principal, query 
 		}
 	}
 	return out, nil
+}
+
+// ServedRepositories are the repositories that have runners, for trusted callers (KIN-613: another GitHub App may not
+// reach them).
+func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, error) {
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("listing runners: %w", err)
+	}
+	seen := map[int64]bool{}
+	var out []domain.Repository
+	for _, r := range runners {
+		if !seen[r.Repo.ID] && !r.Repo.Gone && !r.Removed() {
+			seen[r.Repo.ID] = true
+			out = append(out, r.Repo)
+		}
+	}
+	return out, nil
+}
+
+// AppReplaced gives every repository, and the runners in it, the installation of the GitHub App that takes over (0: not known
+// yet), in the caller's transaction (KIN-613): the replaced App's installation never meets the new key.
+func (s *Service) AppReplaced(ctx context.Context, installationOn func(fullName string) int64) error {
+	repos, err := s.Repo.Repositories(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range repos {
+		r.InstallationID = installationOn(r.FullName)
+		if err := s.Repo.SaveRepository(ctx, r); err != nil {
+			return err
+		}
+	}
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return fmt.Errorf("listing runners: %w", err)
+	}
+	for _, r := range runners {
+		r.Repo.InstallationID = installationOn(r.Repo.FullName)
+		if err := s.Repo.SaveRunner(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SyncRepositories queues a sync with GitHub in the caller's transaction: the App's installations were just read

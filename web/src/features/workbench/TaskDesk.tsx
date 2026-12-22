@@ -1,21 +1,18 @@
-import { Suspense, useContext, useEffect, useId, useRef } from "react";
+import { Suspense, useContext, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useTalkScreen } from "./useTalkScreen";
 import { TaskArtifactsPanel } from "../artifacts/ArtifactsPanel";
 import { TaskTrackerActionsPanel } from "../trackeractions/TrackerActionsPanel";
 import { TaskAutonomy } from "../autonomy/TaskAutonomy";
-import { MergeTogether } from "../tasks/MergeTogether";
-import { taskCIHash } from "../tasks/PullRequestsSection";
 import { taskChatHash } from "../telegram/webapp";
 import { isApiError } from "../../api/client";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
-import type { Approval, PullRequest, TaskDetail } from "../../api/types";
+import type { Approval, TaskDetail } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { plainText } from "../planDiscussion/plainText";
-import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
 import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -36,9 +33,8 @@ import { MergeReview } from "../taskChat/MergeReview";
 import { ReviewLeftover } from "../taskChat/ReviewLeftover";
 import { useTask, useTaskApprovals } from "../tasks/api";
 import { decidable } from "../tasks/taskActivity";
+import { DeskPullRequests } from "../tasks/DeskPullRequests";
 import { TaskHeader } from "../tasks/TaskHeader";
-import { mergeRefusalOf } from "../tasks/mergeRefusal";
-import { PrBadges } from "../tasks/workBadges";
 
 const RunnerStatusCard = page(() => import("../../app/RunnerStatusCard"), "RunnerStatusCard");
 // KIN-421: the task chat loads when its tab is first chosen.
@@ -166,7 +162,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
                 <Link to={`/tasks/${encodeURIComponent(task.id)}/chat`} className={buttonClass("secondary")}>{t("workbench.chatOpen")}</Link>
               </p>
             )}
-            <PullRequests d={d} prs={prs} carded={carded} />
+            <DeskPullRequests d={d} prs={prs} carded={carded} />
           </>
         } />
       {/* KIN-428: no right panel (a phone, the Mini App): the chat is a screen of its own, not a tab. */}
@@ -238,49 +234,6 @@ function About({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         </Suspense>
       </ChunkErrorBoundary>
     </div>
-  );
-}
-
-/**
- * The change on GitHub, in words (KIN-399): each pull request as a link with its CI and merge marks, whether all of them
- * merge together; no branches, commits or GitHub's own sentences. A CI blocker's link (#ci) lands here. A pull request
- * the merge card shows is not listed again unless it has something the card does not say (KIN-563).
- */
-function PullRequests({ d, prs, carded }: { d: TaskDetail; prs: PullRequest[]; carded: ReadonlySet<string> }) {
-  const { t } = useTranslation();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const toCI = useLocation().hash === taskCIHash && prs.length > 0;
-  const rows = prs.filter((p) => !carded.has(`${p.repository}#${p.number}`) || p.merge || p.mergeWaitsForOthers || toCI);
-  useEffect(() => {
-    if (!toCI) return;
-    heading.current?.scrollIntoView?.({ block: "start" });
-    heading.current?.focus({ preventScroll: true });
-  }, [toCI]);
-  // KIN-528: a refused merge is told above with its own link to GitHub: the row keeps only what that does not say.
-  const refused = mergeRefusalOf(d)?.pr;
-  // The status line already says which round of fixes runs (KIN-277).
-  const fixing = d.task.state === "RUNNING" || d.task.state === "VERIFYING" ? prs.find((p) => p.state === "open" && p.ci === "failed") : undefined;
-  if (rows.length === 0) return null;
-  return (
-    <section id={taskCIHash.slice(1)} aria-labelledby="desk-prs" className="desk-prs">
-      <h2 id="desk-prs" ref={heading} tabIndex={-1}>{t("tasks.prsTitle")}</h2>
-      <MergeTogether prs={prs} />
-      <ul className="plain-list">
-        {rows.map((p) => {
-          const told = !!refused?.url && refused.repository === p.repository && refused.branch === p.branch;
-          const name = t("tasks.prLink", { repository: p.repository, n: p.number ?? 0 });
-          return (
-            <li key={`${p.repository} ${p.branch}`} className="row">
-              {p.url && p.number && !told ? <ExternalLink href={p.url} className="touch-link">{name}</ExternalLink>
-                : <strong>{p.number ? name : p.repository}</strong>}
-              <PrBadges p={told ? { ...p, merge: undefined } : p} />
-              {p.state === "open" && (p.ciRound ?? 0) > 0 && p !== fixing && <span className="muted">{t("tasks.ciRound", { n: p.ciRound ?? 0, max: p.ciMaxRounds ?? 0 })}</span>}
-              {p.mergeWaitsForOthers && <span className="muted">{t("tasks.mergeWaitsForOthers")}</span>}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 

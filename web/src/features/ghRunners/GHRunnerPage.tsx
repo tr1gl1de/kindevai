@@ -23,7 +23,7 @@ import { Toolbar } from "../../ui/Toolbar";
 import { LOGS_WAIT_MS, logsAwaited, useGHRunner, useGHRunnerLogs, useGHRunnerOp, useGovernorDecisions, useRequestGHRunnerLogs, useResourcePolicy } from "./api";
 import { useServerNames } from "./GHRunnersPage";
 import { canRun, cores, reasonCode } from "./model";
-import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, StateBadge } from "./parts";
+import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, shownReason, StateBadge, suspendedAccount } from "./parts";
 import { DockerRisk, RunnerSettings } from "./RunnerSettings";
 import "./ghRunners.css";
 
@@ -84,7 +84,8 @@ function RunnerView({ r }: { r: GHRunner }) {
         <Name>{r.repository}</Name> · <Name>{server ?? t("ghRunners.unknownServer")}</Name> ·{" "}
         {t("ghRunners.desiredVsActual", { desired: desiredLabel(t, r) })}
       </p>
-      {reasonCode(r.reason) && <ReasonCard r={r} />}
+      {r.installationSuspended && <SuspendedCard account={suspendedAccount(r)} />}
+      {reasonCode(shownReason(r)) && <ReasonCard r={r} />}
       <Actions r={r} />
       <div className="gh-grid">
         <Card title={t("ghRunners.resourcesTitle")}>
@@ -124,6 +125,18 @@ function RunnerView({ r }: { r: GHRunner }) {
       <Logs r={r} />
       <Events r={r} />
     </>
+  );
+}
+
+/** KIN-619: the account suspended the GitHub App; only its owner lifts that, on GitHub. */
+function SuspendedCard({ account }: { account: string }) {
+  const { t } = useTranslation();
+  return (
+    <Card title={t("ghRunners.suspendedTitle")} tone="warn" className="page-section gh-reason-card">
+      <p>{t("ghRunners.suspendedWhy", { account })}</p>
+      <h3 className="heading-text gh-resume-title">{t("ghRunners.howToResume")}</h3>
+      <p>{t("ghRunners.suspendedResume", { account })}</p>
+    </Card>
   );
 }
 
@@ -222,7 +235,9 @@ function Actions({ r }: { r: GHRunner }) {
       {confirm && (
         <ConfirmDialog
           title={t(confirm === "remove" ? "ghRunners.confirmRemoveTitle" : "ghRunners.confirmForceStopTitle", { name: r.name })}
-          text={t(confirm === "remove" ? "ghRunners.confirmRemoveText" : "ghRunners.confirmForceStopText")}
+          text={t(
+            confirm !== "remove" ? "ghRunners.confirmForceStopText" : r.installationSuspended ? "ghRunners.confirmRemoveSuspendedText" : "ghRunners.confirmRemoveText",
+          )}
           confirmLabel={label(confirm)}
           cancelLabel={t("ghRunners.cancel")}
           busy={op.isPending}

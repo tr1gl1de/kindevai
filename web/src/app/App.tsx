@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
-import { useShownData } from "../ui/stale";
+import { useLoadFailed } from "../ui/stale";
 import { NotifyProvider } from "../ui/notify";
 import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
@@ -130,8 +130,8 @@ function Gate() {
   const setup = useSetupStatus();
   const me = useMe(setup.data?.setupRequired === false);
   // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
-  const setupData = useShownData(setup);
-  const meData = useShownData(me);
+  const setupFailed = useLoadFailed(setup);
+  const meFailed = useLoadFailed(me) && me.data !== null;
   const who = me.data?.id;
   useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
   const location = useLocation();
@@ -158,7 +158,7 @@ function Gate() {
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
     return <Waiting />;
   }
-  const failed = setup.isError && !setupData ? setup : me.isError && meData === undefined && me.data !== null ? me : null;
+  const failed = setupFailed ? setup : meFailed ? me : null;
   if (failed) {
     return (
       <main id="main" className="center">

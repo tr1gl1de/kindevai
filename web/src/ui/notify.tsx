@@ -8,19 +8,17 @@ let NoticeToasts = loadToasts();
 
 /**
  * A chunk that fails to load (offline, a redeploy) costs the notices only, never the app around them; the pinned one stands
- * by itself, and its coming asks for the chunk again.
+ * by itself. After a failure its next coming asks for the chunk again (the boundary's key).
  */
-class NoticesBoundary extends Component<{ children: ReactNode; pinned: boolean; fallback: ReactNode }, { failed: boolean; pinned: boolean }> {
-  state = { failed: false, pinned: false };
+let failures = 0;
+class NoticesBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  static getDerivedStateFromProps(props: { pinned: boolean }, state: { failed: boolean; pinned: boolean }) {
-    if (props.pinned === state.pinned) return null;
-    return { pinned: props.pinned, failed: props.pinned ? false : state.failed };
-  }
   componentDidCatch() {
     NoticeToasts = loadToasts();
+    failures++;
   }
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
@@ -103,7 +101,7 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   return (
     <span ref={setAnnouncer} className="notices-host">
       {announcer && (shown.length > 0 || pinned) && (
-        <NoticesBoundary pinned={!!pinned} fallback={alone}>
+        <NoticesBoundary key={(pinned && failures) || 0} fallback={alone}>
           <Suspense fallback={alone}>
             <NoticeToasts shown={shown} pinned={pinned} announcer={announcer} remove={remove} />
           </Suspense>

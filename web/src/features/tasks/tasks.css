@@ -242,15 +242,15 @@ td.ws-path {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
-  min-height: 32px;
-  padding: var(--space-4) var(--space-12);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+  min-height: var(--leading-ui);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+/* KIN-567: facts are a line of words, not a row of boxes; the room between them parts them. */
+.actions:has(> .task-chip) {
+  gap: var(--space-4) var(--space-24);
 }
 .task-chip-label {
   color: var(--muted);

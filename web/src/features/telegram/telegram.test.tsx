@@ -282,6 +282,8 @@ describe("Telegram settings (owner)", () => {
     expect(screen.getByText(/send \/newbot/)).toBeInTheDocument(); // KIN-279: where each value comes from
     expect(within(form).getByLabelText("Bot token")).toHaveAccessibleDescription(/\/mybots.*API Token/);
     await expectAccessible(container);
+    // KIN-567: the page has this one action, so it is the main one before anything is typed.
+    expect(within(form).getByRole("button", { name: "Save Telegram settings" })).toHaveClass("primary");
     await user.click(within(form).getByRole("button", { name: "Save Telegram settings" }));
     expect(within(form).getByLabelText("Bot username")).toHaveFocus();
     expect(within(form).getByText("Paste the bot token from BotFather.")).toBeInTheDocument();

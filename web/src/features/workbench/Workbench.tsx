@@ -12,11 +12,12 @@ import { Search } from "../../app/Search";
 import { SetupReminder } from "../../app/SetupReminder";
 import { UserMenu } from "../../app/UserMenu";
 import { BrandLogo } from "../../ui/BrandLogo";
-import { Button, IconButton } from "../../ui/Button";
+import { IconButton } from "../../ui/Button";
 import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { PlaceContext } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
 import { leftPanelIcon, sidePanelIcon } from "../../ui/icons";
+import { Segmented } from "../../ui/Segmented";
 import { Skeleton } from "../../ui/Skeleton";
 import { useMediaQuery } from "../../ui/useMediaQuery";
 import { DemoBadge } from "../demo/DemoBadge";
@@ -130,7 +131,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <DemoBadge />
         <div className="wb-top-end">
           <Search owner={owner} />
-          <div className="wb-toggles">
+          <div className="wb-toggles button-track">
             <IconButton id="wb-toggle-left" label={t("workbench.toggleLeft")} size="sm" aria-pressed={showLeft} aria-controls={showLeft ? "wb-left" : undefined}
               icon={<Icon of={leftPanelIcon} size={16} />} onClick={() => openLeft(!showLeft)} />
             <IconButton id="wb-toggle-right" label={t("workbench.toggleRight")} size="sm" aria-pressed={showRight} aria-controls={showRight ? "wb-right" : undefined}
@@ -156,14 +157,8 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
         <aside id="wb-left" className="wb-left wb-float" style={{ width: left }} aria-label={t("workbench.left")}>
           <div className="wb-panel-body">
             {owner && <SetupReminder />}
-            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- two toggle buttons named as a pair (APG button, aria-pressed); a fieldset would need a legend */}
-            <div className="wb-views" role="group" aria-label={t("workbench.view")}>
-              {(["list", "projects"] as const).map((v) => (
-                <Button key={v} size="sm" variant="ghost" aria-pressed={view === v} onClick={() => setView(v)}>
-                  {t(v === "list" ? "workbench.viewList" : "workbench.viewProjects")}
-                </Button>
-              ))}
-            </div>
+            <Segmented hideLegend label={t("workbench.view")} className="wb-views" value={view} onChange={setView}
+              options={[{ value: "list", label: t("workbench.viewList") }, { value: "projects", label: t("workbench.viewProjects") }]} />
             {view === "list" ? (
               <WorkList userId={me.id} />
             ) : (

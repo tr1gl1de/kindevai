@@ -46,7 +46,7 @@
   transition: background-color var(--motion-fast) var(--ease-enter);
 }
 .tree-row:hover {
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .tree-chevron {
   flex: none;
@@ -57,7 +57,7 @@
 .tree-project[aria-expanded="true"] > .tree-row .tree-chevron {
   transform: rotate(90deg);
 }
-.sidebar .tree-task {
+.project-tree .tree-task {
   padding-left: var(--space-32);
   font-size: var(--size-compact);
   line-height: var(--leading-compact);

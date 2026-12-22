@@ -46,6 +46,8 @@
   flex-direction: column;
   gap: var(--space-24); /* KIN-431 */
   padding: var(--space-16) var(--space-4);
+  font-size: var(--size-read);
+  line-height: var(--leading-read);
 }
 .message {
   display: flex;
@@ -101,9 +103,11 @@
   translate: -50% 0;
   z-index: var(--z-raised);
 }
+/* It floats over the messages: an opaque ground, the frame and the shadow of what floats. */
 .message-list-jump .icon-button {
-  border-radius: var(--radius-full);
   background: var(--surface);
+  border-color: var(--float-edge);
+  box-shadow: var(--shadow-float);
 }
 
 /* KIN-430: a quiet line over a message (who exactly, when, its state) and a notice of the chat (a new plan revision),
@@ -400,8 +404,8 @@
   border: 0;
   background: transparent;
   box-shadow: none; /* KIN-485: the composer is the frame; no well inside it */
-  font-size: var(--size-body); /* the chat's text keeps the body size in compact density (KIN-485) */
-  line-height: var(--leading-body);
+  font-size: var(--size-read); /* the chat's text keeps its size in compact density (KIN-485) */
+  line-height: var(--leading-read);
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
 }
 /* KIN-463: the placeholder is the visible cue: --muted (4.5:1 on --surface in both themes, contrast.test.ts), not the browser's grey. */
@@ -437,24 +441,14 @@
   text-decoration: underline wavy;
   text-underline-offset: 0.2em;
 }
-/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470), so it reads round at this
-   size; the main one is ink on the ground (14:1 in both themes), as in the owner's sample. A quiet composer (KIN-277:
-   the page's main button is elsewhere) keeps the secondary colours in the same shape. */
+/* Send: a square key at the row's end, its corner concentric with the composer's (KIN-470). It is Honey, as every main
+   button; a quiet composer (KIN-277: the page's main button is elsewhere) keeps the ordinary fill in the same shape. */
 .composer-send {
   flex: none;
   margin-left: auto;
   inline-size: var(--control-h);
   padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-8)); /* KIN-431: concentric inside the composer */
-}
-.button.primary.composer-send {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
-}
-.button.primary.composer-send:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text) 82%, var(--bg));
-  border-color: color-mix(in srgb, var(--text) 82%, var(--bg));
 }
 .composer-attach {
   cursor: pointer;

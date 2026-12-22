@@ -79,8 +79,8 @@ const PAIRS: [string, string[], number][] = [
   ["--danger", SURFACES, TEXT], // field errors, stderr lines, over-limit counter
   ["--bg", ["--text"], TEXT], // .notice toast
   // KIN-119: primary buttons and the skip link are filled with brand Honey (--primary). Their text identifies them, so
-  // the fill needs no 3:1 against the page (WCAG 1.4.11 exempts it); the text on it needs 4.5:1, hovered too. Text
-  // buttons only: an icon-only primary button would need a 3:1 boundary.
+  // the fill needs no 3:1 against the page (WCAG 1.4.11 exempts it); the text on it needs 4.5:1, hovered too. The one
+  // icon-only primary, Send in the composer, is identified by its arrow, which has the same 9:1 on the fill.
   ["--primary-text", ["--primary", "--primary-hover"], TEXT], // primary buttons, skip link
   ["--danger-text", ["--danger"], TEXT], // danger buttons, critical badges
   ["--focus", SURFACES, UI], // focus ring: drawn with a 2px offset, so it sits on the surface, never on the fill
@@ -88,7 +88,8 @@ const PAIRS: [string, string[], number][] = [
   ["--control", SURFACES, UI], // KIN-186: checked checkboxes, radios and range thumbs (accent-color)
   ["--danger", SURFACES, UI], // invalid inputs, failed-state badge borders, critical threshold
   ["--warn-border", SURFACES, UI], // warn badges/cards, warning threshold
-  ["--border-strong", SURFACES, UI], // input, button and segmented control boundaries, chart axes
+  ["--border-strong", SURFACES, UI], // chart axes, avatars, tags
+  ["--field-edge", SURFACES, UI], // KIN-567: the edge of a field and of a box, the fill of a chart and a meter
   ["--success", SURFACES, UI], // success badge icons and borders (KIN-120); the badge text names the state
   ["--info", SURFACES, UI], // info badge icons and borders (KIN-120)
   ["--warn-text", ["--warn-bg"], TEXT], // text on warning surfaces (KIN-114)
@@ -184,8 +185,81 @@ function declarations(body: string): [string, string][] {
 }
 const varsIn = (value: string) => [...value.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!);
 
+/**
+ * KIN-567: fills that are a mix over whatever lies under them (an ordinary button, what is chosen), with the text a rule may
+ * set on them. No single pair says whether they read, so each is computed below over every ground, under the hover veil too.
+ */
+const MIXES: Record<string, { of: string; text: string[] }> = {
+  "--action-fill": { of: "--text", text: ["--text", "--muted"] },
+  "--state-selected": { of: "--primary", text: ["--text", "--muted"] },
+  "--state-hover": { of: "--text", text: ["--text", "--muted"] },
+  "--state-press": { of: "--text", text: ["--text"] },
+};
+
 const declared = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!));
-const paired = (fg: string, bg: string) => PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg));
+// --warn-tint is --warn-bg in light and a mix over the surface in dark; its text is computed below.
+const WARN_TINT = ["--warn-text", "--warn-muted", "--warn-link"];
+const paired = (fg: string, bg: string) => (bg === "--warn-tint" && WARN_TINT.includes(fg)) || PAIRS.some(([f, bgs]) => f === fg && bgs.includes(bg)) || !!MIXES[bg]?.text.includes(fg);
+
+describe.each(Object.entries(themes))("%s theme, mixed fills (KIN-567)", (theme, t) => {
+  const share = (token: string) => {
+    const m = new RegExp(`${token}: color-mix\\(in srgb, var\\((--[\\w-]+)\\) (\\d+)%, transparent\\)`).exec(css);
+    if (!m) throw new Error(`${token} is not a color-mix over transparent`);
+    return { of: m[1]!, part: Number(m[2]) / 100 };
+  };
+  const over = (top: string, part: number, ground: string) =>
+    `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * part + parseInt(ground.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+  const cases = Object.entries(MIXES).flatMap(([fill, { of, text }]) => SURFACES.flatMap((ground) => text.map((fg) => [fg, fill, ground, of] as const)));
+
+  it.each(cases)("%s on %s over %s has at least 4.5:1, hovered too if it stays that colour", (fg, fill, ground, of) => {
+    const mix = share(fill);
+    expect(mix.of).toBe(of);
+    const filled = over(t[of]!, mix.part, t[ground]!);
+    const hovered = over(t["--text"]!, share("--state-hover").part, filled);
+    // Muted words on a track (a segment not chosen) turn to --text under the pointer, so only --text meets the veil.
+    for (const bg of fg === "--muted" ? [filled] : [filled, hovered]) expect(ratio(t[fg]!, bg)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it.each(SURFACES)("the ring of a toggle that is on has 3:1, with a margin, on its fill over %s", (ground) => {
+    expect(ratio(t["--muted"]!, over(t["--text"]!, share("--action-fill").part, t[ground]!))).toBeGreaterThanOrEqual(UI * 1.4);
+  });
+
+  it.each(WARN_TINT)("%s on a warning badge has 4.5:1", (fg) => {
+    const part = Number(/--warn-tint: color-mix\(in srgb, var\(--warn-border\) (\d+)%, var\(--surface\)\)/.exec(css)![1]) / 100;
+    const ground = theme === "light" ? t["--warn-bg"]! : over(t["--warn-border"]!, part, t["--surface"]!);
+    expect(ratio(t[fg]!, ground)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  // The end of a bar is where its fill meets its track, so the two are told apart by themselves.
+  it.each([["--chart", "--field-edge"], ["--warn-border", "--warn-border"], ["--danger", "--danger"]])("the fill of a bar in %s has 3:1 on its own track", (_name, fill) => {
+    const parts = [...css.matchAll(/--meter-track: color-mix\(in srgb, var\(--(?:fill|chart)\) (\d+)%, var\(--surface\)\)/g)].map((m) => Number(m[1]) / 100);
+    expect(parts.length).toBeGreaterThan(0);
+    for (const part of parts) expect(ratio(t[fill]!, over(t[fill]!, part, t["--surface"]!))).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("the ring of a switch that is on has 3:1 on its thumb and on the track around it", () => {
+    const raised = over(t["--text"]!, Number(/--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100, t["--surface"]!);
+    const track = over(t["--text"]!, share("--action-fill").part, t["--bg"]!);
+    for (const bg of [theme === "light" ? t["--surface"]! : raised, track]) expect(ratio(t["--muted"]!, bg)).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("the word on a raised thumb has 4.5:1", () => {
+    const m = /--thumb-raised: color-mix\(in srgb, var\(--text\) (\d+)%, var\(--surface\)\)/.exec(css)!;
+    for (const thumb of [t["--surface"]!, over(t["--text"]!, Number(m[1]) / 100, t["--surface"]!)]) expect(ratio(t["--text"]!, thumb)).toBeGreaterThanOrEqual(TEXT);
+  });
+
+  it.each(SURFACES)("the mark of what is chosen has 3:1 on the selected tint and on the track over %s", (ground) => {
+    const selected = over(t["--primary"]!, share("--state-selected").part, t[ground]!);
+    const track = over(t["--text"]!, share("--action-fill").part, t[ground]!);
+    for (const bg of [selected, track]) expect(ratio(t["--accent"]!, bg)).toBeGreaterThanOrEqual(UI);
+  });
+
+  it("selected and hovered are different fills", () => {
+    const selected = over(t["--primary"]!, share("--state-selected").part, t["--surface"]!);
+    const hovered = over(t["--text"]!, share("--state-hover").part, t["--surface"]!);
+    expect(selected).not.toBe(hovered);
+  });
+});
 
 describe.each(Object.keys(sheets))("%s", (file) => {
   const sheetRules = rules(sheets[file]!).filter(({ selector }) => !selector.startsWith(":root"));

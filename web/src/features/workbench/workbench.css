@@ -1,8 +1,7 @@
 /* KIN-391: the hybrid shell (RFC KIN-A-35 §36). Rail, left panel, centre with the open tasks, right panel, status line.
    The page scrolls inside the centre, each panel inside itself; the frame is one screen tall.
    The floating skeleton: the rail, the side panels and the centre are rounded panels lying on the page with a gap
-   between them, never divider lines; the top bar and the status line sit on the page itself. Its one main action is
-   a dark pill (the ink pair), unless the Telegram Mini App sets its own button colour. */
+   between them, never divider lines; the top bar and the status line sit on the page itself. */
 /* The window has nothing to scroll in this view: no rubber band on the page, and a pane scrolled to its end keeps the
    wheel to itself instead of handing it on to the window. */
 html:has(.workbench),
@@ -20,9 +19,6 @@ html:has(.workbench) body {
 .workbench {
   position: relative;
   overflow: hidden;
-  --primary: var(--tg-theme-button-color, var(--ink-fill));
-  --primary-text: var(--tg-theme-button-text-color, var(--ink-fill-text));
-  --primary-hover: var(--tg-theme-button-color, var(--ink-fill-hover));
   display: grid;
   grid-template-columns: 88px auto minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -57,11 +53,6 @@ html:has(.workbench) body {
   gap: var(--space-8);
   margin-left: auto;
 }
-.wb-toggles {
-  display: flex;
-  gap: var(--space-4);
-}
-
 .wb-rail {
   grid-area: rail;
   position: relative;
@@ -91,10 +82,8 @@ html:has(.workbench) body {
   text-align: center;
   text-decoration: none;
 }
-.wb-rail a:hover,
-.wb-rail a[aria-current] {
-  background: var(--bg);
-  color: var(--text);
+.wb-rail a:is(:hover, [aria-current]) {
+  color: var(--text); /* the ground and the mark: nav.css */
 }
 /* A name breaks between words only, never inside one ("Настройки" fits the rail). */
 .wb-rail-name {
@@ -103,9 +92,12 @@ html:has(.workbench) body {
   hyphens: none;
 }
 .wb-rail .nav-count {
+  /* On the icon's shoulder, not over it: the icon says which section this is. */
   position: absolute;
   top: var(--space-4);
-  right: var(--space-4);
+  left: calc(50% + var(--space-4));
+  margin: 0;
+  padding: 0 var(--space-4);
 }
 
 .wb-left,
@@ -169,11 +161,11 @@ html:has(.workbench) body {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-24) var(--space-32);
+  padding: var(--space-16) var(--space-32) var(--space-32);
 }
 
-/* The open tasks: a row of pills at the top of the centre panel; the current one is filled with the page colour and
-   keeps the accent mark under its name, so it does not lean on colour alone. */
+/* The open tasks at the top of the centre panel; the current one takes the ordinary fill and its name in strong.
+   The row in the list beside them has the Honey: one strong place on a screen (KIN-567). */
 .wb-tabs {
   display: flex;
   align-items: center;
@@ -191,6 +183,7 @@ html:has(.workbench) body {
   list-style: none;
 }
 .wb-tab {
+  position: relative;
   display: flex;
   align-items: center;
   max-width: 240px;
@@ -200,17 +193,26 @@ html:has(.workbench) body {
   background: var(--state-hover);
 }
 .wb-tab[data-current] {
-  background: var(--bg);
-  box-shadow: inset 0 -2px 0 var(--accent);
+  background: var(--action-fill);
+}
+.wb-tab[data-current] a {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+}
+@media (forced-colors: active) {
+  .wb-tab[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .wb-tab a {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   min-width: 0;
-  min-height: 40px;
+  min-height: var(--control-h); /* a tablet has this shell too: 44 px there */
   padding: 0 var(--space-12);
-  color: var(--text);
+  color: var(--muted);
   text-decoration: none;
 }
 .wb-tab-close {
@@ -224,7 +226,7 @@ html:has(.workbench) body {
   color: var(--muted);
 }
 .wb-tab-close:hover {
-  background: var(--bg);
+  background: var(--state-hover);
   color: var(--text);
 }
 
@@ -238,7 +240,10 @@ html:has(.workbench) body {
   line-height: var(--leading-caption);
 }
 .wb-status a {
-  color: var(--text);
+  color: inherit;
+}
+.wb-status a:not(:hover, :focus-visible) {
+  text-decoration: none;
 }
 /* KIN-401: the way back to the old view, apart from the status links. */
 .wb-status a.wb-status-back {
@@ -247,9 +252,19 @@ html:has(.workbench) body {
 
 /* KIN-392: the list of what goes on, variant B's groups. */
 .wb-views {
-  display: flex;
-  gap: var(--space-4);
-  margin-bottom: var(--space-12);
+  margin: 0 0 var(--space-16);
+}
+.wb-views:not(:first-child) {
+  margin-top: var(--space-16); /* under the setup reminder */
+}
+.wb-views .segments {
+  width: 100%; /* the panel's width: a head over the list */
+}
+/* The tree is the whole view here, not a part under the menu: no line over it. */
+.wb-panel-body .project-tree-wrap {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 .wb-worklist {
   gap: var(--space-16);
@@ -260,22 +275,18 @@ html:has(.workbench) body {
   align-items: center;
   gap: var(--space-8);
   margin: 0 0 var(--space-8);
-  font-size: var(--size-body);
-  line-height: var(--leading-body);
+  font-size: var(--size-ui);
+  line-height: var(--leading-ui);
 }
 .wb-rows a {
   display: flex;
   flex-direction: column;
   min-height: var(--tap);
   justify-content: center;
-  padding: var(--space-4) var(--space-12);
-  border-radius: var(--radius-lg);
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-field);
   color: var(--text);
   text-decoration: none;
-}
-.wb-rows a:hover,
-.wb-rows a[aria-current] {
-  background: var(--bg);
 }
 .wb-row-kind {
   display: inline-flex;
@@ -324,10 +335,11 @@ html:has(.workbench) body {
 
 /* The desk's parts stand at one even distance; their own page margins do not add up. */
 .wb-desk {
-  gap: var(--space-24);
+  gap: var(--gap-section);
   max-width: 960px; /* at 1920 px a form field or a line of the decision stays readable */
 }
-.wb-desk > * {
+.wb-desk > *,
+.wb-desk > .task-header {
   margin-block: 0;
 }
 .wb-desk > section > h2:first-child {
@@ -345,9 +357,9 @@ html:has(.workbench) body {
 }
 .wb-tab-mark {
   flex: none;
-  color: var(--accent);
 }
-.wb-decision {
+/* The card is as wide as the parts around it; its sentences keep the measure. */
+.wb-decision p {
   max-width: 75ch;
 }
 

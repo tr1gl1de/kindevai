@@ -4642,7 +4642,7 @@ export const ru: Messages = {
     uploading: "Загружаем файлы…",
     limits: "До {{files}} файлов, до {{file}} каждый, до {{total}} вместе. Агент их читает, в репозиторий они не попадают.",
     // KIN-409: the attachment limits as the use against them
-    gaugeFiles: "Приложено файлов",
+    gaugeFiles: "Приложено",
     gaugeTotal: "Размер вместе",
     filesUnit: "файлов",
     kept: "Удаляются через {{finished}} после завершения задачи или через {{failed}} после сбоя",

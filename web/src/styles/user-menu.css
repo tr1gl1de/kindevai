@@ -15,7 +15,7 @@
 }
 .user-menu-button:hover,
 .user-menu-button[aria-expanded="true"] {
-  background: var(--bg);
+  background: var(--state-hover);
 }
 .user-menu-login {
   max-width: 12rem;

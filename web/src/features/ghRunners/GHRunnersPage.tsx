@@ -23,6 +23,7 @@ import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
 import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, StateBadge } from "./parts";
 import { useShownData } from "../../ui/errors";
+import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import "./ghRunners.css";
 
 /** The server (ai-runner node) names by id, for runners that only carry the node id. */
@@ -57,6 +58,7 @@ export function GHRunnersPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Only runners still shown stay selected: a filter or a removal drops the rest.
   const picked = (shown ?? []).filter((r) => selected.has(r.id));
+  closeWhenRefused(runners, selected.size > 0, () => setSelected(new Set()));
 
   const setFilter = (key: keyof Filters, value: string) => {
     setSelected(new Set()); // a selection hidden by a filter would come back unseen when it is cleared
@@ -217,7 +219,7 @@ export function GHRunnersPage() {
             )
           }
         />
-        <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />
+        {!isRefused(runners) && <BulkBar picked={picked} onClear={() => setSelected(new Set())} onKeep={(ids) => setSelected(new Set(ids))} />}
       </div>
     </>
   );

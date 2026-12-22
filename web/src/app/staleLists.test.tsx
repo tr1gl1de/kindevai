@@ -135,6 +135,10 @@ const cases: Case[] = [
   {
     name: "GHRunnersPage", route: "/github-runners", failing: "/api/ghrunners", shown: "kdv-build01-g1",
     paths: { "/api/ghrunners": { runners: [ghRunner()] } },
+    open: async () => {
+      await userEvent.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-g1" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Stop selected" }));
+    },
   },
   {
     name: "StoragePage", route: "/infrastructure/storage", failing: "/api/storage/overview", shown: "storage-box",

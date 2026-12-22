@@ -89,10 +89,11 @@ function Now({ a }: { a: ProjectAutonomy }) {
 /** What the agent does without asking, when it asks, and what it never does. */
 function WhatHappens({ s }: { s: AutonomySwitches }) {
   const { t } = useTranslation();
-  const asks = [...(s.start ? [] : (["asks_start"] as const)), ...(s.merge ? [] : (["asks_merge"] as const))];
+  // The agent starts on its own whatever is set, and merges by itself only in Full, where the risk policy still holds.
+  const asks = [s.merge ? "asks_mergeRisky" : "asks_mergeAll"] as const;
   const alone = [
-    s.start ? "alone_start" : "alone_startLowRisk",
-    s.merge ? "alone_merge" : "alone_mergeLowRisk",
+    "alone_start",
+    ...(s.merge ? (["alone_merge"] as const) : []),
     ...(s.releasePr ? (["alone_releasePr"] as const) : []),
     ...(s.bypassPermissions ? (["alone_bypass"] as const) : []),
     ...(s.autoDecide ? (["alone_autoDecide"] as const) : []),
@@ -100,7 +101,7 @@ function WhatHappens({ s }: { s: AutonomySwitches }) {
   return (
     <div className="autonomy-steps">
       <Steps title={t("autonomy.alone")} steps={alone.map((k) => t(`autonomy.${k}`))} />
-      {asks.length > 0 && <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />}
+      <Steps title={t("autonomy.asks")} steps={asks.map((k) => t(`autonomy.${k}`))} />
       <Steps title={t("autonomy.never")} steps={[t("autonomy.never_main")]} />
       {/* True of every merge, the ones the Owner approves included (KIN-436). */}
       <p>{t(s.requireCi ? "autonomy.resultRequireCi" : "autonomy.resultWithoutCi")}</p>
@@ -304,9 +305,7 @@ function AutonomyForm({ projectId, a, repository, onDone }: {
           {(["review", "full"] as const).map((mode) => choice(mode, t(`autonomy.level_${mode}`), t(`autonomy.levelHint_${mode}`)))}
           {legacy && choice("custom", levelLabel(t, legacy), t("autonomy.levelHint_custom"))}
         </RadioGroup>
-        {d && <Switches d={d} onChange={setD} />}
-        {d && <DecideField d={d} onChange={setD} />}
-        {d && <BypassField d={d} onChange={setD} />}
+        {d && <Additional d={d} onChange={setD} />}
         {/* Polite and always in place, so a changed choice is read out with what it means. */}
         <section aria-live="polite" aria-labelledby={`${id}-result`} className="autonomy-preview">
           <h3 id={`${id}-result`}>{t("autonomy.resultTitle")}</h3>
@@ -347,6 +346,32 @@ function SetBy({ s }: { s: AutonomySetting }) {
   return <p className="muted small">{t("autonomy.setBy", { by: s.setBy, at: formatDateTime(s.setAt ?? "", i18n.language) })}</p>;
 }
 
+/**
+ * The questions few change, folded: "require CI", how the agent's questions are answered and how its CLI runs. The title
+ * names whatever differs from the default, so nothing is switched on out of sight (KIN-570).
+ */
+function Additional({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
+  const { t } = useTranslation();
+  const changed = [
+    ...(d.requireCi ? (["more_requireCi"] as const) : []),
+    ...(d.autoDecide ? (["more_autoDecide"] as const) : []),
+    ...(d.bypassPermissions ? (["more_bypass"] as const) : []),
+  ];
+  return (
+    <details className="fold">
+      <summary>
+        {t("autonomy.more")}
+        {changed.length > 0 && <span className="muted">{`: ${changed.map((k) => t(`autonomy.${k}`)).join(", ")}`}</span>}
+      </summary>
+      <div className="stack">
+        <Switches d={d} onChange={onChange} />
+        <DecideField d={d} onChange={onChange} />
+        <BypassField d={d} onChange={onChange} />
+      </div>
+    </details>
+  );
+}
+
 /** The separate "require CI" switch of every level (KIN-436). */
 function Switches({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();
@@ -379,8 +404,8 @@ function DecideField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }
 }
 
 /**
- * Full autonomy of the AI CLI (KIN-479): a question of its own, apart from which steps need you. Checked, it says at once
- * what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
+ * The AI CLI without its permission prompts (KIN-479): a question of its own, apart from which steps need you. Checked, it
+ * says at once what it means, in plain words, right under the box: where it works, what happens elsewhere, what still holds.
  */
 function BypassField({ d, onChange }: { d: Draft; onChange: (d: Draft) => void }) {
   const { t } = useTranslation();

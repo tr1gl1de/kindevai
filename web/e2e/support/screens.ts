@@ -360,9 +360,11 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
-      const box = page.getByRole("dialog").getByRole("checkbox", { name: /Full autonomy|Полная автономность/ });
+      await page.getByRole("dialog").locator("details.fold > summary").click();
+      const box = page.getByRole("dialog").getByRole("checkbox", { name: /No permission prompts|Без запросов разрешений/ });
       await box.click();
-      await box.scrollIntoViewIfNeeded();
+      // The end of what the mode means, so the warning above it is in view too.
+      await page.getByRole("dialog").locator(".autonomy-bypass-means li").last().scrollIntoViewIfNeeded();
     },
   },
   // KIN-482: when the agent asks to decide, the agent's recommended option is taken; what still waits is said under it.
@@ -371,12 +373,22 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/autonomy`,
     open: async (page) => {
       await page.locator(".autonomy > .section-head button").click();
+      await page.getByRole("dialog").locator("details.fold > summary").click();
       const take = page.getByRole("dialog").getByRole("radio", { name: /recommends|советует агент/ });
       await take.click();
       await take.scrollIntoViewIfNeeded();
     },
   },
   { name: "project-risk-policy", path: (ids) => `/projects/${ids.project}/risk-policy` },
+  // KIN-570: one switch per category.
+  {
+    name: "project-risk-policy-change",
+    path: (ids) => `/projects/${ids.project}/risk-policy`,
+    open: async (page) => {
+      await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();
+      await page.getByRole("dialog").getByRole("checkbox").first().waitFor();
+    },
+  },
   // KIN-248: the project's Tracker tab — the source of tasks, the columns editor, the state map.
   // KIN-284: lists with buttons in their rows.
   { name: "project-members", path: (ids) => `/projects/${ids.project}/members` },

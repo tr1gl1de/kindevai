@@ -41,7 +41,7 @@ export function TaskAutonomy({ taskId, state }: { taskId: string; state: TaskSta
   if (!a) return q.isError ? <ErrorState title={t("autonomy.taskUnknown")} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} /> : null;
   const open = !ended(state);
   const waits = a.pause && (state === "READY" || state === "VERIFYING");
-  const alone = !a.askMe && !a.memberHeld && (a.inForce.start || a.inForce.merge);
+  const alone = !a.askMe && !a.memberHeld; // the agent starts on its own whatever is set (KIN-570)
   if (a.actions.length === 0 && !waits && !open) return null;
   return (
     <div className="task-autonomy">

@@ -62,8 +62,9 @@ describe("agent autonomy of a project", () => {
     const { container } = await renderApp("/projects/p1/autonomy");
     const now = await screen.findByRole("region", { name: "With review" });
     const steps = (name: string, within_: HTMLElement = now) => within(within(within_).getByRole("list", { name })).getAllByRole("listitem").map((x) => x.textContent);
-    expect(steps("Without asking you the agent").join(" ")).toMatch(/starts work only if the plan's risk is low.*merges a low-risk task/);
-    expect(steps("It stops and asks you")).toEqual(["before it starts work on a plan with risk L2 or L3", "before it merges a task with risk L2 or L3 into dev"]);
+    // start=false, merge=false: the agent starts on its own and merges nothing by itself.
+    expect(steps("Without asking you the agent")).toEqual(["starts work as soon as a plan is ready"]);
+    expect(steps("It stops and asks you")).toEqual(["before every merge into dev: it merges nothing by itself"]);
     expect(steps("It never")).toEqual(["merges or pushes into main or master: that is yours alone"]);
     expect(screen.queryByRole("radio")).not.toBeInTheDocument(); // the form opens from its button
     expect(screen.queryByRole("heading", { name: "Repositories" })).not.toBeInTheDocument(); // one repository: one setting
@@ -74,11 +75,13 @@ describe("agent autonomy of a project", () => {
     expect(within(form).queryByRole("checkbox", { name: /no CI/ })).not.toBeInTheDocument();
     await user.click(within(form).getByRole("radio", { name: "Full" }));
     expect(steps("Without asking you the agent", form)[0]).toBe("starts work as soon as a plan is ready");
-    expect(within(form).queryByRole("list", { name: "It stops and asks you" })).not.toBeInTheDocument();
+    // Full: the switched-on categories of the risk policy, and a plan the agent rated risky, still wait.
+    expect(steps("It stops and asks you", form)).toEqual([expect.stringMatching(/category switched on in the risk policy, or a plan the agent itself rated as risky/)]);
+    expect(steps("Without asking you the agent", form).join(" ")).toMatch(/merges into dev once CI is green/);
     expect(steps("It never", form)).toHaveLength(1);
     expect(steps("Without asking you the agent", form).at(-1)).toMatch(/opens a pull request from dev into main, which waits for you/);
     await user.click(within(form).getByRole("radio", { name: "With review" }));
-    expect(steps("It stops and asks you", form)).toEqual(["before it merges a task with risk L2 or L3 into dev"]);
+    expect(steps("It stops and asks you", form)).toEqual(["before every merge into dev: it merges nothing by itself"]);
     await expectAccessible(container);
   });
 
@@ -245,6 +248,50 @@ describe("agent autonomy of a project", () => {
     await renderApp("/projects/p1/autonomy", "ru");
     expect(await screen.findByRole("region", { name: "С ревью" })).toHaveTextContent(/Остановится и спросит вас/);
     expect(screen.getByRole("heading", { name: "Самостоятельность агента" })).toBeInTheDocument();
+  });
+
+  it("says in Russian that the agent starts on its own and merges nothing with review (KIN-570)", async () => {
+    setup(base);
+    await renderApp("/projects/p1/autonomy", "ru");
+    const now = await screen.findByRole("region", { name: "С ревью" });
+    expect(within(now).getByRole("list", { name: "Не спрашивая вас, агент" })).toHaveTextContent("начинает работу, как только готов план");
+    expect(within(now).getByRole("list", { name: "Остановится и спросит вас" })).toHaveTextContent("перед каждым слиянием в dev: сам он ничего не сливает");
+    expect(document.body.textContent).not.toMatch(/Полная автономность|песочница и проверки сети действуют всегда/);
+  });
+
+  it("does not promise the optional sandbox or network checks (KIN-570)", async () => {
+    setup(base);
+    await renderApp("/projects/p1/autonomy");
+    await screen.findByRole("region", { name: "With review" });
+    expect(document.body.textContent).not.toMatch(/sandbox|network checks/i);
+    expect(document.body.textContent).toMatch(/independent review, the limits on fix rounds and the plan's list of files stay on/);
+  });
+
+  it("folds CI, the CLI mode and the agent's decisions under Additional, which tells what differs from the defaults (KIN-570)", async () => {
+    setup({ ...base, project: { ...ask, start: true, requireCi: true, autoDecide: true, bypassPermissions: true } });
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    const form = await change(user);
+    const summary = within(form).getByText("Additional").closest("summary")!;
+    const fold = summary.closest("details")!;
+    expect(fold).not.toHaveAttribute("open");
+    expect(fold).toContainElement(within(form).getByRole("checkbox", { name: "Require CI" }));
+    expect(fold).toContainElement(within(form).getByRole("checkbox", { name: "No permission prompts" }));
+    expect(fold).toContainElement(within(form).getByRole("radiogroup", { name: "When the agent asks you to decide" }));
+    expect(summary).toHaveTextContent("CI required");
+    expect(summary).toHaveTextContent("no permission prompts");
+    expect(summary).toHaveTextContent("takes the advised option");
+    await user.click(summary);
+    await user.click(within(form).getByRole("checkbox", { name: "Require CI" }));
+    expect(summary).not.toHaveTextContent("CI required");
+  });
+
+  it("says nothing extra in the fold's title while everything is at its default (KIN-570)", async () => {
+    setup(base);
+    const user = userEvent.setup();
+    await renderApp("/projects/p1/autonomy");
+    const form = await change(user);
+    expect(within(form).getByText("Additional").closest("summary")!.textContent).toBe("Additional");
   });
 
   it("keeps the choice and explains a failure", async () => {

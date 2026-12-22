@@ -791,7 +791,7 @@ ai-runner fingerprint                                    # compare with the runn
   (off by default; settings saved before without "merge without CI" were migrated to it) never merges such a repository. **Pause now** stops automatic starts and merges at once, "Ask me about this task" does it for one
   task. The task page and the Telegram message list what ran without approval. API:
   `GET|PUT /api/projects/{id}/autonomy`, `PUT …/autonomy/pause`, `GET|PUT /api/tasks/{id}/autonomy`.
-- Full autonomy of the AI CLI (KIN-479): the **Autonomy** dialog has a separate box, "Full autonomy: the AI CLI works without
+- No permission prompts for the AI CLI (KIN-479): the **Autonomy** dialog has a separate box under **Additional**, "No
   permission prompts" (`bypassPermissions`, off by default, project or repository, the strictest decides). On, an
   implementer's CLI runs with `--dangerously-skip-permissions` / `--dangerously-bypass-approvals-and-sandbox` — with or without
   the strict network sandbox (KIN-513: the sandbox is an optional extra; without one the CLI has the runner user's
@@ -1314,8 +1314,10 @@ User guide: [docs/site/content/orchestrator.md](docs/site/content/orchestrator.m
 
 Every plan revision gets its effective risk from a deterministic **Policy Evaluator**: the project's rules (paths,
 migrations, auth/security, database schema — globs, `**` matches any folders) can only raise the level the AI proposed,
-never lower it. L0/L1 plans go straight to READY and are merged into dev by policy; L2/L3 plans wait under
-**Waiting for you → Decisions** for the Owner, plus a separate *merge into dev* request decided after verification. A decision
+never lower it. The agent starts work on its own. L0/L1 changes are merged into dev by policy where the project's
+autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for the Owner to approve the *merge into dev* after
+verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
+security), off is L0, and a level left untouched is saved as stored. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. A running step that changes files outside its approved scope (or above the approved risk) is stopped
 until the Owner approves the extra files. Only the Owner decides and edits the policy; Project Admins see their

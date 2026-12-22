@@ -612,9 +612,10 @@ describe("project risk policy", () => {
     { category: "security", risk: "L3", patterns: ["**/auth/**", "**/vault/**"] },
     { category: "db_schema", risk: "L2", patterns: ["**/schema.*"] },
   ];
+  const served = { defaults, version: "v1", maxPatterns: 32 };
   const policy: RiskPolicy = {
     custom: false,
-    defaults,
+    ...served,
     rules: [
       { category: "paths", risk: "L2", patterns: [".github/workflows/**"] },
       { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
@@ -631,7 +632,7 @@ describe("project risk policy", () => {
 
   const mixed: RiskPolicy = {
     custom: true,
-    defaults,
+    ...served,
     rules: [
       { category: "paths", risk: "L0", patterns: ["web/**"] },
       { category: "migrations", risk: "L1", patterns: ["**/migrations/**"] },
@@ -642,7 +643,7 @@ describe("project risk policy", () => {
   // Policy.match skips a rule without paths, so nothing of such a category ever waits, whatever level is stored.
   const unset: RiskPolicy = {
     custom: true,
-    defaults,
+    ...served,
     rules: [
       { category: "security", risk: "L0", patterns: [] },
       { category: "paths", risk: "L2", patterns: [] },
@@ -660,9 +661,10 @@ describe("project risk policy", () => {
       ...projectHandlers,
       http.get("/api/projects/p1/risk-policy", () => json(p)),
       http.put("/api/projects/p1/risk-policy", async ({ request }) => {
-        const body = (await request.json()) as { rules: RiskPolicy["rules"] };
+        const body = (await request.json()) as Pick<RiskPolicy, "version" | "rules">;
+        if (body.version !== p.version) return apiError(409, "policy_changed");
         puts.push(body.rules);
-        return json({ custom: true, rules: body.rules, defaults });
+        return json({ custom: true, ...served, rules: body.rules, version: "v2" });
       }),
     );
     return puts;
@@ -798,30 +800,111 @@ describe("project risk policy", () => {
     const puts = stored(unset);
     const user = userEvent.setup();
     const dialog = await openForm(user);
-    await user.click(within(dialog).getByRole("button", { name: "Use the recommended paths: Sign-in and security" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add the recommended paths: Sign-in and security" }));
     const security = box(dialog, "Sign-in and security");
     expect(security).toBeChecked();
     await waitFor(() => expect(security).toHaveFocus());
     expect(security).toHaveAccessibleDescription("Ask me before merging if it is touched");
-    expect(within(dialog).queryByRole("button", { name: "Use the recommended paths: Sign-in and security" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Add the recommended paths: Sign-in and security" })).not.toBeInTheDocument();
     await saveIt(user, dialog);
     await expectStatus("Risk policy saved.");
     expect(puts).toEqual([[{ category: "security", risk: "L3", patterns: ["**/auth/**", "**/vault/**"] }, unset.rules[1]]]);
   });
 
-  it("puts the recommended paths back without touching the switch of a category that had its own (KIN-593)", async () => {
-    const puts = stored(mixed);
+  it("adds the recommended paths a category lacks, and keeps its own and its switch (KIN-593)", async () => {
+    // paths: only its own; security: one of the recommended two and one of its own; the others have all of them, and more.
+    const own: RiskPolicy = { ...mixed, rules: [
+      mixed.rules[0]!, { ...mixed.rules[1]!, patterns: ["**/migrations/**", "sql/**"] }, { ...mixed.rules[2]!, patterns: ["**/auth/**", "billing/**"] }, mixed.rules[3]!,
+    ] };
+    const puts = stored(own);
     const user = userEvent.setup();
     const dialog = await openForm(user);
-    // Only where the paths differ: the migrations and the schema have the recommended ones already.
-    expect(within(dialog).getAllByRole("button", { name: /^Use the recommended paths/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
-      "Use the recommended paths: Paths", "Use the recommended paths: Sign-in and security",
+    expect(within(dialog).getAllByRole("button", { name: /^Add the recommended paths/ }).map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Add the recommended paths: Paths", "Add the recommended paths: Sign-in and security",
     ]);
-    await user.click(within(dialog).getByRole("button", { name: "Use the recommended paths: Paths" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add the recommended paths: Paths" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add the recommended paths: Sign-in and security" }));
     expect(box(dialog, "Paths")).not.toBeChecked();
     await saveIt(user, dialog);
     await expectStatus("Risk policy saved.");
-    expect(puts).toEqual([[{ ...mixed.rules[0], patterns: ["infra/**", "ops/*.yml"] }, ...mixed.rules.slice(1)]]);
+    expect(puts).toEqual([[
+      { ...own.rules[0], patterns: ["web/**", "infra/**", "ops/*.yml"] }, own.rules[1],
+      { ...own.rules[2], patterns: ["**/auth/**", "billing/**", "**/vault/**"] }, own.rules[3],
+    ]]);
+  });
+
+  it("adds nothing when a category would have more paths than the server takes (KIN-593)", async () => {
+    const full = Array.from({ length: 31 }, (_, i) => `own-${i}/**`);
+    stored({ ...mixed, rules: [{ ...mixed.rules[0]!, patterns: full }, ...mixed.rules.slice(1)] });
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    await user.click(within(dialog).getByRole("button", { name: "Add the recommended paths: Paths" }));
+    expect(within(dialog).getByText(/^Not added: it would be 33 paths, and a category takes at most 32\./)).toBeInTheDocument();
+    const field = within(dialog).getByDisplayValue(/own-0/);
+    expect(field).toHaveValue(full.join("\n"));
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  it("does not overwrite rules changed meanwhile: keeps what was typed, and loads the current ones on request (KIN-593)", async () => {
+    const puts = stored(policy);
+    const user = userEvent.setup();
+    const dialog = await openForm(user);
+    await user.type(await paths(user, dialog, "Paths"), "{Enter}mine/**");
+    // Somebody else saves the first own rules of the project.
+    const theirs: RiskPolicy = { ...mixed, version: "v2" };
+    let fail = true;
+    server.use(
+      http.put("/api/projects/p1/risk-policy", async ({ request }) => {
+        const body = (await request.json()) as Pick<RiskPolicy, "version" | "rules">;
+        if (body.version !== "v2") return apiError(409, "policy_changed");
+        puts.push(body.rules);
+        return json({ ...theirs, rules: body.rules, version: "v3" });
+      }),
+      http.get("/api/projects/p1/risk-policy", () => (fail ? apiError(500, "internal") : json(theirs))),
+    );
+    await saveIt(user, dialog);
+    const notice = await within(dialog).findByRole("alert");
+    expect(notice).toHaveTextContent(/^Not saved: the rules were changed while you were editing\./);
+    await waitFor(() => expect(notice).toHaveFocus());
+    expect(within(dialog).queryByText(/^This project follows the default rules/)).not.toBeInTheDocument(); // no longer so
+    const field = within(dialog).getByDisplayValue(/mine/);
+    await expectAccessible(dialog);
+
+    // They cannot be read right now: the dialog and the draft stay.
+    await user.click(within(notice).getByRole("button", { name: "Load the current rules" }));
+    await waitFor(() => expect(within(dialog).getAllByRole("alert")).toHaveLength(2));
+    expect(field).toHaveDisplayValue(/mine/);
+    fail = false;
+    await user.click(within(dialog).getByRole("button", { name: "Load the current rules" }));
+    await waitFor(() => expect(field).toHaveValue("web/**"));
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("group", { name: "Before a merge into dev" })).toHaveFocus();
+    expect(puts).toEqual([]);
+    await user.type(field, "{Enter}mine/**");
+    await saveIt(user, dialog);
+    await expectStatus("Risk policy saved.");
+    expect(puts).toEqual([[{ ...mixed.rules[0], patterns: ["web/**", "mine/**"] }, ...mixed.rules.slice(1)]]);
+  });
+
+  it("keeps the open dialog and its draft when the rules cannot be read again (KIN-593)", async () => {
+    stored(mixed);
+    const user = userEvent.setup();
+    const { client } = await renderApp("/projects/p1/risk-policy");
+    await user.click(await screen.findByRole("button", { name: "Change the rules" }));
+    const dialog = screen.getByRole("dialog", { name: "Risk policy" });
+    const field = await paths(user, dialog, "Paths");
+    await user.type(field, "{Enter}mine/**");
+    server.use(http.get("/api/projects/p1/risk-policy", () => apiError(500, "internal")));
+    await act(() => client.refetchQueries({ queryKey: ["risk-policy", "p1"] }));
+    expect(client.getQueryState(["risk-policy", "p1"])?.status).toBe("error");
+    expect(dialog).toBeInTheDocument();
+    expect(field).toHaveValue("web/**\nmine/**");
+  });
+
+  it.each([["follows the default rules", policy, 1], ["has its own rules", mixed, 0]])("says before saving what it means for a project that %s (KIN-593)", async (_, p, times) => {
+    stored(p);
+    const dialog = await openForm(userEvent.setup());
+    expect(within(dialog).queryAllByText(/^This project follows the default rules\. Once you save a change, all four categories become its own/)).toHaveLength(times);
   });
 
   it("saves the Owner's own paths, one per line, blank lines left out (KIN-593)", async () => {
@@ -830,7 +913,7 @@ describe("project risk policy", () => {
     const dialog = await openForm(user);
     const field = await paths(user, dialog, "Database schema");
     expect(field).toHaveValue("**/schema.*");
-    expect(field).toHaveAccessibleDescription(/\*\* stands for any folders/);
+    expect(field).toHaveAccessibleDescription(/\*\*\/\*\.sql is every \.sql file in any folder, while \*\.sql is only those at the root/);
     await user.type(field, "{Enter}{Enter}  db/** {Enter}");
     await saveIt(user, dialog);
     await expectStatus("Risk policy saved.");
@@ -854,6 +937,7 @@ describe("project risk policy", () => {
 
   it.each([
     ["rules[3].patterns[1]", "pattern_format", /^“\/etc” cannot be used\. Write a path inside the repository/],
+    ["rules[3].patterns[1]", "pattern_braces", /^“\/etc” cannot be used\. Braces \{ \} do not work here/],
     ["rules[3].patterns", "too_many_patterns", /^Use at most 32 paths per category\.$/],
   ])("shows the server's refusal of %s in words at the paths it is about (KIN-593)", async (field, code, text) => {
     stored(mixed);
@@ -872,12 +956,18 @@ describe("project risk policy", () => {
     await waitFor(() => expect(input).toHaveFocus());
     expect(openOnFocus).toBe(true);
     expect(input).toBeInvalid();
+    // Closed by hand and refused again for the same reason: it opens again.
+    await user.click(within(dialog).getAllByText("Which files belong here")[3]!);
+    await waitFor(() => expect(fold.open).toBe(false));
+    await saveIt(user, dialog);
+    await waitFor(() => expect(fold.open).toBe(true));
+    await waitFor(() => expect(input).toHaveFocus());
     await user.type(input, "x");
     expect(input).toBeValid();
   });
 
   it("sends a category without paths back at its stored level while another one is switched (KIN-570)", async () => {
-    const some: RiskPolicy = { custom: true, defaults, rules: [{ category: "paths", risk: "L2", patterns: [] }, { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] }] };
+    const some: RiskPolicy = { custom: true, ...served, rules: [{ category: "paths", risk: "L2", patterns: [] }, { category: "migrations", risk: "L0", patterns: ["**/migrations/**"] }] };
     const puts = stored(some);
     const user = userEvent.setup();
     const dialog = await openForm(user);

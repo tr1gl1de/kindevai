@@ -19,8 +19,8 @@ export const matches = (rule: RiskRule) => rule.patterns.length > 0;
 /** The paths typed one per line; the server trims and sorts them too. */
 export const pathLines = (text: string) => text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
 
-/** Whether two lists name the same paths, in any order. */
-export const samePaths = (a: string[], b: string[]) => JSON.stringify([...new Set(a)].sort()) === JSON.stringify([...new Set(b)].sort());
+/** The recommended paths a category does not have yet. */
+export const missingPaths = (own: string[], recommended: string[]) => recommended.filter((p) => !own.includes(p));
 
 /** Which category, and which of its paths, the server refused: "rules[2].patterns[0]", or "rules[2].patterns" for the list. */
 export function wrongPath(field: string | undefined, sent: RiskRule[]): { category: RiskRule["category"]; path?: string } | undefined {

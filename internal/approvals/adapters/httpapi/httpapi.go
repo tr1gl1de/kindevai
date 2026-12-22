@@ -170,16 +170,20 @@ type RuleView struct {
 }
 
 // PolicyView is GET/PUT /api/projects/{id}/risk-policy. Defaults are the recommended rules (domain.DefaultPolicy), which
-// the panel offers per category (KIN-593).
+// the panel offers per category, MaxPatterns how many paths one may have (KIN-593).
 type PolicyView struct {
 	Custom   bool       `json:"custom"`
 	Rules    []RuleView `json:"rules"`
 	Defaults []RuleView `json:"defaults"`
+	// Version names these rules; a PUT sends it back and gets 409 policy_changed once they are no longer in force.
+	Version     string `json:"version"`
+	MaxPatterns int    `json:"maxPatterns"`
 }
 
 // PolicyRequest is the body of PUT /api/projects/{id}/risk-policy.
 type PolicyRequest struct {
-	Rules []RuleView `json:"rules"`
+	Version string     `json:"version"`
+	Rules   []RuleView `json:"rules"`
 }
 
 // Register mounts the routes.
@@ -226,6 +230,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, http.StatusConflict, "stale_revision", "the plan revision is no longer current")
 	case errors.Is(err, domain.ErrAlreadyDecided), errors.Is(err, app.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "already_decided", "the approval was already decided")
+	case errors.Is(err, domain.ErrPolicyChanged):
+		httpx.WriteError(w, http.StatusConflict, "policy_changed", "the risk policy was changed meanwhile; read it again")
 	case errors.Is(err, domain.ErrReworkExhausted):
 		httpx.WriteError(w, http.StatusConflict, "rework_exhausted", "no rework round is left; merge or reject")
 	case errors.Is(err, domain.ErrNotReady):
@@ -432,7 +438,8 @@ func approvalScope(a domain.Approval) string {
 }
 
 func policyView(v app.PolicyView) PolicyView {
-	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy())}
+	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy()),
+		Version: v.Version, MaxPatterns: domain.MaxPatterns}
 }
 
 func ruleViews(p domain.Policy) []RuleView {
@@ -470,12 +477,12 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 		rules = append(rules, domain.Rule{Category: domain.Category(x.Category), Risk: domain.Risk(x.Risk), Patterns: x.Patterns})
 	}
 	id := r.PathValue("id")
-	if err := h.Service.CheckSetPolicy(r.Context(), p, id, rules); err != nil { // before the step-up
+	if err := h.Service.CheckSetPolicy(r.Context(), p, id, req.Version, rules); err != nil { // before the step-up
 		h.fail(w, err)
 		return
 	}
 	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
-		v, err := h.Service.SetPolicy(r.Context(), p, id, rules)
+		v, err := h.Service.SetPolicy(r.Context(), p, id, req.Version, rules)
 		if err != nil {
 			h.fail(w, err)
 			return

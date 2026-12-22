@@ -4,7 +4,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -897,10 +896,15 @@ func (s *Service) apply(ctx context.Context, a domain.Approval, approve bool) er
 	}
 }
 
-// PolicyView is a project's risk policy; Custom is false while the default applies.
+// PolicyView is a project's risk policy; Custom is false while the default applies. SetPolicy takes the Version back.
 type PolicyView struct {
-	Policy domain.Policy
-	Custom bool
+	Policy  domain.Policy
+	Custom  bool
+	Version string
+}
+
+func policyView(p domain.Policy, custom bool) PolicyView {
+	return PolicyView{Policy: p, Custom: custom, Version: p.Version(custom)}
 }
 
 func (s *Service) project(ctx context.Context, p auth.Principal, projectID string) (ProjectRef, error) {
@@ -928,52 +932,78 @@ func (s *Service) Policy(ctx context.Context, p auth.Principal, projectID string
 	if err != nil {
 		return PolicyView{}, err
 	}
-	return PolicyView{Policy: pol, Custom: custom}, nil
+	return policyView(pol, custom), nil
 }
 
 // CheckSetPolicy refuses a risk policy change before a step-up (KIN-441) for the same reasons SetPolicy would: not
-// the Owner, an unknown project, invalid rules.
-func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) error {
-	_, err := s.checkPolicy(ctx, p, projectID, rules)
+// the Owner, an unknown project, a policy changed since version was read, invalid rules.
+func (s *Service) CheckSetPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) error {
+	_, _, err := s.checkPolicy(ctx, p, projectID, version, rules)
 	return err
 }
 
-func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (domain.Policy, error) {
+// checkPolicy returns the policy in force and the one that would replace it.
+func (s *Service) checkPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) (prev, next domain.Policy, err error) {
 	if !p.Owner {
-		return domain.Policy{}, domain.ErrForbidden
+		return prev, next, domain.ErrForbidden
 	}
 	if _, err := s.project(ctx, p, projectID); err != nil {
-		return domain.Policy{}, err
+		return prev, next, err
 	}
-	return domain.NewPolicy(rules)
+	if version == "" {
+		return prev, next, &domain.ValidationError{Field: "version", Code: "required"}
+	}
+	prev, custom, err := s.policy(ctx, projectID)
+	if err != nil {
+		return prev, next, err
+	}
+	if prev.Version(custom) != version {
+		return prev, next, domain.ErrPolicyChanged
+	}
+	next, err = prev.Revise(rules)
+	return prev, next, err
 }
 
-// SetPolicy replaces the project's risk policy (Owner only, KIN-A-21).
-func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID string, rules []domain.Rule) (PolicyView, error) {
-	pol, err := s.checkPolicy(ctx, p, projectID, rules)
-	if err != nil {
-		return PolicyView{}, err
-	}
-	err = s.Tx.InTx(ctx, func(ctx context.Context) error {
-		prev, _, err := s.policy(ctx, projectID)
-		if err != nil {
+// SetPolicy replaces the project's risk policy the caller read as version (Owner only, KIN-A-21). The version is compared
+// in the transaction that saves: of two dialogs opened on the same rules only the first one wins (KIN-593).
+func (s *Service) SetPolicy(ctx context.Context, p auth.Principal, projectID, version string, rules []domain.Rule) (PolicyView, error) {
+	var next domain.Policy
+	err := s.Tx.InTx(ctx, func(ctx context.Context) error {
+		var prev domain.Policy
+		var err error
+		if prev, next, err = s.checkPolicy(ctx, p, projectID, version, rules); err != nil {
 			return err
 		}
-		if err := s.Repo.SavePolicy(ctx, projectID, pol, p.UserID, s.now()); err != nil {
+		if err := s.Repo.SavePolicy(ctx, projectID, next, p.UserID, s.now()); err != nil {
 			return fmt.Errorf("saving risk policy: %w", err)
 		}
-		d := map[string]string{}
-		for _, r := range pol.Rules {
-			d[string(r.Category)] = fmt.Sprintf("%s:%d", r.Risk, len(r.Patterns))
-			if !slices.Equal(r.Patterns, prev.Rule(r.Category).Patterns) { // KIN-593: which files count from now on
-				d[string(r.Category)+"_patterns"] = cmp.Or(pathSummary(r.Patterns), "none")
-			}
-		}
 		return s.Audit.Record(ctx, auditapp.Entry{Actor: auditapp.UserActor(p), Kind: KindPolicyUpdated,
-			ProjectID: projectID, Subject: "project:" + projectID, Details: d})
+			ProjectID: projectID, Subject: "project:" + projectID, Details: policyChange(prev, next)})
 	})
 	if err != nil {
 		return PolicyView{}, err
 	}
-	return PolicyView{Policy: pol, Custom: true}, nil
+	return policyView(next, true), nil
+}
+
+// policyChange is what the audit log keeps of a saved policy: each category's level and number of paths, and which paths
+// went and came (KIN-593). "dropped" sorts before "new" on the audit page: what is no longer watched matters most.
+func policyChange(prev, next domain.Policy) map[string]string {
+	d := map[string]string{}
+	for _, r := range next.Rules {
+		c, old := string(r.Category), prev.Rule(r.Category).Patterns
+		d[c] = fmt.Sprintf("%s:%d", r.Risk, len(r.Patterns))
+		if gone := without(old, r.Patterns); len(gone) > 0 {
+			d[c+"_paths_dropped"] = auditapp.ListValue(gone)
+		}
+		if added := without(r.Patterns, old); len(added) > 0 {
+			d[c+"_paths_new"] = auditapp.ListValue(added)
+		}
+	}
+	return d
+}
+
+// without lists the items of a that are not in b.
+func without(a, b []string) []string {
+	return slices.DeleteFunc(slices.Clone(a), func(x string) bool { return slices.Contains(b, x) })
 }

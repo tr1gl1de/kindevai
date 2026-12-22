@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+
+	approvalsdomain "github.com/tr1gl1de/kindevai/internal/approvals/domain"
 )
 
 // AC (KIN-441), end to end through the served Control Plane: every newly guarded endpoint is wired to the real
@@ -56,7 +58,7 @@ func TestGuardedEndpointsAskForStepUpEndToEnd(t *testing.T) {
 		}
 	}
 	// Sensitive: the risk policy (autonomy family).
-	if r := s.owner.call("PUT", "/api/projects/"+project+"/risk-policy", map[string]any{"rules": []map[string]any{
+	if r := s.owner.call("PUT", "/api/projects/"+project+"/risk-policy", map[string]any{"version": approvalsdomain.DefaultPolicy().Version(false), "rules": []map[string]any{
 		{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}); r.code != 403 || r.body["scope"] != "risk_policy:"+project ||
 		r.body["tier"] != "sensitive" {
 		t.Errorf("risk policy without step-up = %d %s", r.code, r.raw)

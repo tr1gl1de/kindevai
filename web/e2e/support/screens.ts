@@ -443,7 +443,7 @@ export const screens: Screen[] = [
         { category: "migrations", risk: "L2", patterns: ["**/migrations/**"] },
         { category: "security", risk: "L3", patterns: ["**/auth/**"] },
         { category: "db_schema", risk: "L2", patterns: ["**/schema.*", "**/schema/**"] },
-      ] }),
+      ], version: "v1", maxPatterns: 32 }),
     },
     open: async (page) => {
       await page.getByRole("region").filter({ has: page.locator(".policy-rules") }).locator(".section-head button").click();

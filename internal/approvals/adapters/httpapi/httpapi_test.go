@@ -18,6 +18,7 @@ import (
 	approvalsdb "github.com/tr1gl1de/kindevai/internal/approvals/adapters/sqlite"
 	bridge "github.com/tr1gl1de/kindevai/internal/approvals/adapters/workflow"
 	"github.com/tr1gl1de/kindevai/internal/approvals/app"
+	"github.com/tr1gl1de/kindevai/internal/approvals/domain"
 	auditdb "github.com/tr1gl1de/kindevai/internal/audit/adapters/sqlite"
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
@@ -317,7 +318,11 @@ func TestRiskPolicyAPI(t *testing.T) {
 	if w, _ := s.do(t, "bob", http.MethodGet, "/api/projects/p1/risk-policy", nil); w.Code != http.StatusForbidden {
 		t.Fatalf("member read = %d", w.Code)
 	}
-	req := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
+	version := body["version"]
+	if body["maxPatterns"] != float64(domain.MaxPatterns) {
+		t.Fatalf("maxPatterns = %v", body["maxPatterns"])
+	}
+	req := map[string]any{"version": version, "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"billing/**"}}}}
 	if w, _ := s.do(t, "alice", http.MethodPut, "/api/projects/p1/risk-policy", req); w.Code != http.StatusForbidden {
 		t.Fatalf("project admin write = %d", w.Code)
 	}
@@ -329,7 +334,10 @@ func TestRiskPolicyAPI(t *testing.T) {
 		reflect.DeepEqual(body["rules"], recommended) {
 		t.Fatalf("own rules = %v", body)
 	}
-	bad := map[string]any{"rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
+	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", req); w.Code != http.StatusConflict || body["error"] != "policy_changed" {
+		t.Fatalf("stale write = %d %v", w.Code, body)
+	}
+	bad := map[string]any{"version": body["version"], "rules": []map[string]any{{"category": "paths", "risk": "L3", "patterns": []string{"../x"}}}}
 	if w, body := s.do(t, "owner", http.MethodPut, "/api/projects/p1/risk-policy", bad); w.Code != http.StatusUnprocessableEntity || body["field"] != "rules[0].patterns[0]" {
 		t.Fatalf("bad pattern = %d %v", w.Code, body)
 	}

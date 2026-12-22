@@ -4,6 +4,8 @@
 package domain
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -25,6 +27,8 @@ var (
 	// ErrNotReady: the task is not in a state where this approval can take effect (e.g. integrate_dev before
 	// verification, or the task was closed).
 	ErrNotReady = errors.New("task is not ready for this decision")
+	// ErrPolicyChanged: somebody saved the project's risk policy after the caller read it (KIN-593).
+	ErrPolicyChanged = errors.New("risk policy changed meanwhile")
 	// ErrReworkExhausted: the step has had its last rework round (KIN-516); the approval stays pending.
 	ErrReworkExhausted = errors.New("no rework round left")
 )
@@ -89,7 +93,7 @@ var AllCategories = []Category{CategoryPaths, CategoryMigrations, CategorySecuri
 // Limits of a project policy.
 const (
 	MaxPatterns      = 32
-	MaxPatternLen    = 256
+	MaxPatternLen    = 256 // characters
 	maxFindings      = 100
 	globMetaChars    = "*?["
 	recursiveSegment = "**"
@@ -120,25 +124,51 @@ func DefaultPolicy() Policy {
 	return p
 }
 
-// ValidPattern reports a repository-relative glob: no absolute path, no "..", valid path.Match syntax per segment.
-func ValidPattern(p string) bool {
-	if p == "" || len(p) > MaxPatternLen || !printable(p, MaxPatternLen) || strings.HasPrefix(p, "/") ||
-		strings.Contains(p, "\\") {
-		return false
+// patternProblem is the code of what is wrong with a stored or sent path: it must be a repository-relative glob (no
+// absolute path, no "..", valid path.Match syntax per segment) of at most MaxPatternLen characters. "" for a good one.
+func patternProblem(p string) string {
+	if utf8.RuneCountInString(p) > MaxPatternLen {
+		return "pattern_length"
+	}
+	if p == "" || !printable(p, MaxPatternLen) || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") {
+		return "pattern_format"
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == "" || seg == ".." || seg == "." {
-			return false
+			return "pattern_format"
 		}
 		if _, err := path.Match(seg, ""); err != nil {
-			return false
+			return "pattern_format"
 		}
 	}
-	return true
+	return ""
+}
+
+// deadPatternProblem is the code of what makes a path match nothing, or not what it says, although patternProblem lets it
+// pass (KIN-593): habits of other glob dialects, which would leave a category that only looks protective.
+func deadPatternProblem(p string) string {
+	switch {
+	case strings.ContainsAny(p, "{}"):
+		return "pattern_braces"
+	case strings.Contains(p, ","):
+		return "pattern_comma"
+	case strings.HasPrefix(p, "!"):
+		return "pattern_negated"
+	case len(p) > 1 && p[1] == ':' && (p[0]|0x20) >= 'a' && (p[0]|0x20) <= 'z':
+		return "pattern_drive"
+	case strings.ContainsAny(p, "\n\t"):
+		return "pattern_format"
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg != recursiveSegment && strings.Contains(seg, recursiveSegment) {
+			return "pattern_stars"
+		}
+	}
+	return ""
 }
 
 // NewPolicy validates and normalizes rules: trimmed, sorted, de-duplicated patterns; a category without a rule
-// gets an empty L0 rule.
+// gets an empty L0 rule. It reads stored rows too, so a check that came later belongs into Revise.
 func NewPolicy(rules []Rule) (Policy, error) {
 	byCat := make(map[Category]Rule, len(AllCategories))
 	for i, r := range rules {
@@ -155,8 +185,8 @@ func NewPolicy(rules []Rule) (Policy, error) {
 		pats := make([]string, 0, len(r.Patterns))
 		for j, p := range r.Patterns {
 			p = strings.TrimSpace(p)
-			if !ValidPattern(p) {
-				return Policy{}, invalid(f(fmt.Sprintf("patterns[%d]", j)), "pattern_format")
+			if code := patternProblem(p); code != "" {
+				return Policy{}, invalid(f(fmt.Sprintf("patterns[%d]", j)), code)
 			}
 			pats = append(pats, p)
 		}
@@ -176,6 +206,37 @@ func NewPolicy(rules []Rule) (Policy, error) {
 		out.Rules = append(out.Rules, r)
 	}
 	return out, nil
+}
+
+// Revise is the policy that replaces p when the Owner saves rules: NewPolicy, and no path that can never match in a
+// category whose list changed. An untouched list passes as it is, so an old path does not block another category.
+func (p Policy) Revise(rules []Rule) (Policy, error) {
+	next, err := NewPolicy(rules)
+	if err != nil {
+		return Policy{}, err
+	}
+	for i, r := range rules {
+		if slices.Equal(next.Rule(r.Category).Patterns, p.Rule(r.Category).Patterns) {
+			continue
+		}
+		for j, pat := range r.Patterns {
+			if code := deadPatternProblem(strings.TrimSpace(pat)); code != "" {
+				return Policy{}, invalid(fmt.Sprintf("rules[%d].patterns[%d]", i, j), code)
+			}
+		}
+	}
+	return next, nil
+}
+
+// Version names what a dialog was opened on (KIN-593): the rules, and whether they are the project's own (custom) or the
+// defaults it follows. Two equal versions are the same rules.
+func (p Policy) Version(custom bool) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%t", custom)
+	for _, r := range p.Rules {
+		fmt.Fprintf(h, "\n%q %q %q", r.Category, r.Risk, r.Patterns)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 // Rule returns the rule of category c (an empty L0 rule if absent).
@@ -296,7 +357,8 @@ const MaxPathSegments = 64
 
 // MatchPattern reports whether a repository path is covered by pattern, for the Policy Evaluator (it can only
 // raise risk, so it errs towards matching). The path may be a file or a directory from a plan's scope: it matches
-// when the whole pattern matches it, or when it is a directory on the pattern's literal prefix (so
+// when the whole pattern matches it, when it lies below a pattern that ends in a plain name ("internal/auth" covers the
+// folder, "Makefile" the file; KIN-593), or when it is a directory on the pattern's literal prefix (so
 // "internal/db/migrations" is covered by "**/migrations/*.sql" and "web" by "web/src/auth/**"). A directory reached
 // only through wildcards ("internal" for "**/auth/**") is not covered: the runtime scope check rates every changed
 // file again (CheckChanges).
@@ -313,7 +375,8 @@ func MatchPattern(pattern, p string) bool {
 }
 
 // matchGlob matches glob segments against path segments ("**" = any number of segments). With cover, a path that
-// ends after at least one literal (wildcard-free) pattern segment matched counts as a covering directory. Runs in
+// ends after at least one literal (wildcard-free) pattern segment matched counts as a covering directory, and a pattern
+// whose last segment is literal covers everything below it. Runs in
 // O(len(pat)·len(segs)) via memoisation, so untrusted globs with many "**" cannot blow up.
 func matchGlob(pat, segs []string, cover bool) bool {
 	pat = slices.CompactFunc(slices.Clone(pat), func(a, b string) bool { return a == recursiveSegment && b == recursiveSegment })
@@ -328,7 +391,7 @@ func matchGlob(pat, segs []string, cover bool) bool {
 		var ok bool
 		switch {
 		case i == len(pat):
-			ok = j == len(segs)
+			ok = j == len(segs) || (cover && !strings.ContainsAny(pat[i-1], globMetaChars))
 		case j == len(segs):
 			ok = (cover && lit) || !slices.ContainsFunc(pat[i:], func(s string) bool { return s != recursiveSegment })
 		case pat[i] == recursiveSegment:

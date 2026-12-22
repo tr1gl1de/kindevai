@@ -37,6 +37,8 @@ const policy: RiskPolicy = {
     { category: "migrations", risk: "L2", patterns: [] },
   ],
   defaults: [],
+  version: "v1",
+  maxPatterns: 32,
 };
 
 function setup(me: Me = owner, project: Project = web) {

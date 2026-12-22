@@ -45,7 +45,7 @@ export default defineConfig({
     // KIN-598: -3.4 kB (measured 485641 B, was 489007 B): shared chunks are named by hash only and the core catalogue is
     // an object literal. Merging the small first-visit modules saved 3 kB more and was dropped: see
     // tooling/chunks.test.ts.
-    // KIN-605: -6.1 kB (measured 480048 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
+    // KIN-605: -6.2 kB (measured 479821 B, was 486016 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
     // The Owner raised the ceiling of the first visit from 490 kB to 500 kB (22.12.2026). The limit is 2.5 kB under it and
     // holds a reserve for the UI tasks of epic KIN-566: lower it to the measured size when the epic ends (KIN-601).
     bundleBudget({ limit: 497_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),

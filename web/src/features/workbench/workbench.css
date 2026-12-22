@@ -366,6 +366,18 @@ html:has(.workbench) body {
   padding: var(--space-16);
 }
 
+/* KIN-582: the project's chat fills the panel: the history scrolls in itself and the field stands at the bottom, as in
+   a task's chat, the empty one too. */
+.wb-side:not([hidden]):has(> .project-chat) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.wb-side > .project-chat {
+  flex: 1;
+  min-height: 0;
+}
+
 /* A note of what holds the task is a note, not a banner across the centre. */
 .wb-desk .task-now {
   max-width: 75ch;

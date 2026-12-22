@@ -27,7 +27,12 @@ export function useRunWords() {
  * The orchestrator is busy: the reason it waits, or that it works, and the way to stop it (KIN-576). The composer below
  * stays usable the whole time: what is written meanwhile is answered next.
  */
-export function RunLine({ projectId, run, onStopped }: { projectId: string; run: RunStream; onStopped: () => void }) {
+export function RunLine({ projectId, run, onStopped }: {
+  projectId: string;
+  run: RunStream;
+  /** `over`: the answer had ended by itself before the tap arrived. */
+  onStopped: (over: boolean) => void;
+}) {
   const { t } = useTranslation();
   const words = useRunWords();
   const stop = useStopRun(projectId);
@@ -39,7 +44,7 @@ export function RunLine({ projectId, run, onStopped }: { projectId: string; run:
         <span>{words(run)}</span>
       </p>
       <Button variant="ghost" size="sm" icon={<Icon of={stopIcon} />} disabled={stop.isPending}
-        onClick={() => void stop.mutateAsync(run.runId!).then((m) => m && onStopped(), () => undefined /* said below */)}>
+        onClick={() => void stop.mutateAsync(run.runId!).then((m) => onStopped(!m), () => undefined /* said below */)}>
         {t("chat.stop")}
       </Button>
       {stop.isError && <p className="project-chat-text small run-line-error" role="alert">{errorMessage(t, stop.error)}</p>}

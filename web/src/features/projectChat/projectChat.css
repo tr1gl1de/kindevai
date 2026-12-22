@@ -12,7 +12,9 @@
   min-block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 8rem);
 }
 .project-chat-screen > .message-list-frame,
-.project-chat-screen > .skeleton {
+.project-chat-screen > .skeleton,
+.wb-side > .project-chat > .message-list-frame,
+.wb-side > .project-chat > .skeleton {
   flex: 1 1 0;
   max-block-size: none;
 }
@@ -41,17 +43,12 @@
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
-.action-tile-head,
-.action-card-head,
-.action-tile-foot {
+.action-card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4) var(--space-8);
-}
-.action-tile-foot {
-  align-items: center;
 }
 .action-card-type,
 .action-card-title,
@@ -62,6 +59,20 @@
 .action-line > p,
 .action-tasks {
   margin: 0;
+}
+/* An item's title as its link: the text's colour, underlined at the pointer and the focus (`.tap-link`). */
+.chat-task-link {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.action-quote {
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius);
+  background: var(--action-fill);
+}
+.action-removed > p {
+  margin: 0;
+  color: var(--danger);
 }
 .action-full {
   max-height: 16rem;

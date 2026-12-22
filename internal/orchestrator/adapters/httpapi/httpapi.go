@@ -70,6 +70,25 @@ type ActionView struct {
 	// Tasks are the project's tasks the action is about, as the server found them (for create_task: the created one). Only
 	// these may become links; an id in Payload may not.
 	Tasks []TaskRefView `json:"tasks"`
+	// Proposal (KIN-582) is what would be applied, decoded and cleaned by the server: the only part of the model's words a
+	// card shows. Absent when the payload could not run.
+	Proposal *ProposalView `json:"proposal,omitempty"`
+}
+
+// ProposalView is domain.Proposal on the wire.
+type ProposalView struct {
+	Title   string                `json:"title,omitempty"`
+	Text    string                `json:"text,omitempty"`
+	Steps   []domain.PlanStepView `json:"steps,omitempty"`
+	Removed []domain.Step         `json:"removed,omitempty"`
+	// PlanRevision is the revision the steps were compared with: send it back when confirming.
+	PlanRevision int `json:"planRevision,omitempty"`
+}
+
+// ConfirmRequest is the body of POST .../confirm: what the person was shown (KIN-582).
+type ConfirmRequest struct {
+	PayloadHash  string `json:"payloadHash"`
+	PlanRevision int    `json:"planRevision,omitempty"`
 }
 
 // TaskRefView is a task an action is about.
@@ -269,16 +288,26 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 func actionView(a domain.ActionRecord) ActionView {
 	tasks := make([]TaskRefView, 0, len(a.Tasks))
 	for _, t := range a.Tasks {
-		tasks = append(tasks, TaskRefView{ID: t.ID, Title: t.Title, State: t.State})
+		tasks = append(tasks, TaskRefView{ID: t.ID, Title: domain.Line(t.Title), State: t.State})
 	}
-	return ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
+	var proposal *ProposalView
+	if q := a.Proposal; q != nil {
+		proposal = &ProposalView{Title: q.Title, Text: q.Text, Steps: q.Steps, Removed: q.Removed, PlanRevision: q.PlanRevision}
+	}
+	return ActionView{Proposal: proposal, ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
 		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt, Tasks: tasks}
 }
 
 // confirm is POST .../orchestrator/actions/{action}/confirm: one tap runs a held action under the caller's own rights
 // (KIN-539). 404: no such action or project; 409: it is not waiting (decided already). Dismiss is the same route shape.
 func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
-	h.decide(w, r, h.Service.Confirm)
+	var req ConfirmRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	h.decide(w, r, func(ctx context.Context, p auth.Principal, project, action string) (domain.ActionRecord, error) {
+		return h.Service.ConfirmShown(ctx, p, project, action, app.Seen{PayloadHash: req.PayloadHash, PlanRevision: req.PlanRevision})
+	})
 }
 
 func (h *Handler) dismiss(w http.ResponseWriter, r *http.Request) {
@@ -318,6 +347,8 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "project not found")
+	case errors.Is(err, domain.ErrChanged):
+		httpx.WriteError(w, http.StatusConflict, "changed", "what was shown is no longer what would be applied")
 	case errors.Is(err, domain.ErrConflict):
 		httpx.WriteError(w, http.StatusConflict, "not_waiting", "the action expired or was already decided")
 	case errors.Is(err, domain.ErrRunOver):

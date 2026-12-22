@@ -52,7 +52,7 @@ export function Notice({ message: m }: { message: ProjectChatMessage }) {
           <span>{headline(m)}</span>
           {!!p.pullRequest && <span className="muted small">PR #{p.pullRequest}</span>}
         </p>
-        {u.title && <p className="project-chat-text">{clip(u.title, 200)}</p>}
+        {(p.taskId || u.title) && <p className="project-chat-text">{p.taskId ? <TaskLink id={p.taskId} title={u.title} /> : clip(u.title!, 200)}</p>}
         {!code && <p className="project-chat-text muted small">{m.text}</p>}
         {code === "run_failed" && (
           <p className="project-chat-text small">
@@ -64,7 +64,6 @@ export function Notice({ message: m }: { message: ProjectChatMessage }) {
         {u.summary && (!failed || u.summary.length > EXCERPT) && (
           <Disclosure title={t("projectChat.notice.summary")}><p className="project-chat-text small">{clip(u.summary, 2000)}</p></Disclosure>
         )}
-        {p.taskId && <span><TaskLink id={p.taskId} title={u.title} /></span>}
       </div>
     </div>
   );

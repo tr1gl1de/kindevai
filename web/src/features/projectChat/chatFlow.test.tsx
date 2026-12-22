@@ -13,6 +13,7 @@ import { createI18n, loadFullCatalogue, type Locale } from "../../i18n";
 import { json, server } from "../../test/msw";
 import { expectAccessible } from "../../test/render";
 import { stubViewport } from "../../test/viewport";
+import { actionsPace, BLOCKED_POLL_MS, IDLE_POLL_MS } from "./api";
 import { ProjectChat } from "./ProjectChat";
 
 const old = "2026-12-16T10:00:00Z";
@@ -52,53 +53,76 @@ describe("task cards (KIN-582)", () => {
   it("shows a created task with its title, state and a link to the server's id", async () => {
     restore = stubViewport(375);
     const { container } = await show({ actions: [act("a1", { type: "create_task", payload: '{"title":"model words"}', tasks: [task("t-9f", "Receipt <b>link</b>")] })] });
-    const link = await screen.findByRole("link", { name: "Open task: Receipt <b>link</b>" });
+    const link = await screen.findByRole("link", { name: "Receipt <b>link</b>" });
     expect(link).toHaveAttribute("href", "/tasks/t-9f");
-    expect(screen.getByText("Receipt <b>link</b>")).toBeInTheDocument();
+    expect(screen.queryByText("model words")).toBeNull(); // the server's title, not the model's
     expect(screen.getByText("Running")).toBeInTheDocument();
     await expectAccessible(container);
   });
 
-  it("never links an id the model wrote, even one shaped like KIN-12", async () => {
+  it("never links an id the model wrote, even one shaped like KIN-12, nor reads the raw payload", async () => {
     await show({ actions: [
       act("a1", { type: "cancel_task", payload: '{"taskId":"KIN-12"}' }),
-      act("a2", { type: "create_task", cursor: 2, status: "pending_confirmation", payload: '{"title":"See KIN-12","text":"/tasks/KIN-12"}' }),
+      act("a2", { type: "create_task", cursor: 2, status: "pending_confirmation", payload: '{"title":"raw words","Title":"other"}', proposal: { title: "See KIN-12", text: "/tasks/KIN-12" } }),
     ] });
     await screen.findByText("See KIN-12");
     expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/raw words|other/)).toBeNull();
   });
 
   it("says so when the task is gone, and offers no confirmation for it", async () => {
     await show({ actions: [act("a1", { status: "pending_confirmation", payload: '{"taskId":"KIN-12"}' })] });
     expect(await screen.findByText("The task is no longer available.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Cancel the task" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Do not do it" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Yes, cancel the task" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Leave it as it is" })).toBeInTheDocument();
   });
 
   it("names a new task and the subscription for create_task, another task for the rest", async () => {
     await show({ actions: [
-      act("a1", { type: "create_task", status: "pending_confirmation", payload: '{"title":"Fix login"}' }),
-      act("a2", { cursor: 2, status: "pending_confirmation", tasks: [task("t1", "Old export")] }),
+      act("a1", { type: "create_task", status: "pending_confirmation", proposal: { title: "Fix login" } }),
+      act("a2", { cursor: 2, status: "pending_confirmation", tasks: [task("t1", "Old export")], proposal: {} }),
     ] });
     const [create, cancel] = within(await screen.findByRole("list", { name: "Actions of the orchestrator" })).getAllByRole("listitem");
     expect(within(create!).getByText(/new task.*your subscription/i)).toBeInTheDocument();
     expect(within(create!).getByText("The orchestrator proposes: create a task")).toBeInTheDocument();
     expect(within(create!).getByRole("button", { name: "Create the task" })).toBeEnabled();
     expect(within(cancel!).getByText(/a task you did not name/i)).toBeInTheDocument();
-    expect(within(cancel!).getByRole("link", { name: "Open task: Old export" })).toBeInTheDocument();
-    expect(within(cancel!).getByRole("button", { name: "Cancel the task" })).toBeEnabled();
+    expect(within(cancel!).getByRole("link", { name: "Old export" })).toBeInTheDocument();
+    // A destructive step: no main button, and words that cannot be mixed up.
+    expect(within(cancel!).getByRole("button", { name: "Yes, cancel the task" })).toHaveClass("danger");
+    expect(within(cancel!).getByRole("button", { name: "Leave it as it is" })).toBeEnabled();
+    expect(within(create!).getByRole("button", { name: "Create the task" })).toHaveClass("primary");
   });
 
-  it("shows all of a long proposal before it is confirmed, and the steps of a new plan", async () => {
+  it("shows all of a long proposal before it is confirmed", async () => {
     const long = "word ".repeat(100).trim();
-    await show({ actions: [
-      act("a1", { type: "create_task", status: "pending_confirmation", payload: JSON.stringify({ title: "T", text: long }) }),
-      act("a2", { cursor: 2, type: "revise_plan", status: "pending_confirmation", tasks: [task("t1", "Plan me")], payload: JSON.stringify({ taskId: "t1", steps: [{ title: "Write the tests" }, { key: "ship" }] }) }),
-    ] });
+    await show({ actions: [act("a1", { type: "create_task", status: "pending_confirmation", proposal: { title: "T", text: long } })] });
     await userEvent.click(await screen.findByText("Show the whole text"));
     expect(screen.getByText(long)).toBeVisible();
-    expect(screen.getByText("Write the tests")).toBeInTheDocument();
-    expect(screen.getByText("ship")).toBeInTheDocument();
+  });
+
+  it("shows a new plan against the old one: a dropped step in view, every step with its files and order", async () => {
+    const { container } = await show({ actions: [act("a1", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t1", "Plan me")], proposal: {
+      planRevision: 2,
+      steps: [{ key: "tests", title: "Write the tests", repository: "acme/web", scope: ["src/**"], dependsOn: ["api"], change: "changed", changed: ["scope"] }, { key: "ship", change: "added" }],
+      removed: [{ key: "auth", title: "Check the auth" }],
+    } })] });
+    expect(await screen.findByText("1 step will be dropped")).toBeVisible();
+    expect(screen.getByText("Check the auth")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Yes, change the plan" })).toHaveClass("danger");
+    await userEvent.click(screen.getByText("New plan: 2 steps"));
+    expect(screen.getByText("added 1, changed 1")).toBeInTheDocument();
+    expect(screen.getByText("Repository: acme/web")).toBeVisible();
+    expect(screen.getByText("Files: src/**")).toBeVisible();
+    expect(screen.getByText("After: api")).toBeVisible();
+    expect(screen.getByText("Changed: files")).toBeVisible();
+    await expectAccessible(container);
+  });
+
+  it("offers no confirmation for what cannot be shown", async () => {
+    await show({ actions: [act("a1", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t1", "Plan me")], proposal: { steps: [{ key: "a" }] } })] });
+    expect(await screen.findByText("The task has no plan that can be changed now.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Yes/ })).toBeNull();
   });
 
   it("shows the first tasks of a long reorder and folds the rest", async () => {
@@ -107,14 +131,48 @@ describe("task cards (KIN-582)", () => {
     expect(screen.getByText("3 more")).toBeInTheDocument();
   });
 
-  it("asks the server on a tap only", async () => {
-    let posts = 0;
-    server.use(http.post(`${base}/actions/a1/confirm`, () => { posts++; return json(act("a1", {})); }));
-    await show({ actions: [act("a1", { status: "pending_confirmation", tasks: [task("t1", "Old")] })] });
-    const button = await screen.findByRole("button", { name: "Cancel the task" });
-    expect(posts).toBe(0);
+  it("asks the server on a tap only, with what was shown; the answer replaces the buttons, keeps the focus and is said once", async () => {
+    const bodies: unknown[] = [];
+    await show({ actions: [act("a1", { status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })] });
+    // The list still says "pending": only the tap's answer can take the buttons away.
+    server.use(http.post(`${base}/actions/a1/confirm`, async ({ request }) => { bodies.push(await request.json()); return json(act("a1", { tasks: [task("t1", "Old", "CANCELLED")] })); }));
+    const button = await screen.findByRole("button", { name: "Yes, cancel the task" });
+    expect(bodies).toEqual([]);
     await userEvent.click(button);
-    await waitFor(() => expect(posts).toBe(1));
+    await screen.findByText("Task cancelled");
+    expect(bodies).toEqual([{ payloadHash: "h" }]);
+    expect(screen.queryByRole("button", { name: /cancel the task/i })).toBeNull();
+    expect(screen.getByRole("list", { name: "Actions of the orchestrator" }).querySelector("li")).toHaveFocus();
+    expect(screen.getAllByText("Confirmed.")).toHaveLength(1);
+  });
+
+  it.each([
+    ["not_waiting", "This was already decided."],
+    ["changed", "The proposal changed meanwhile. Check it again."],
+  ])("says once why a tap did nothing (409 %s) and keeps the focus on the card", async (code, words) => {
+    server.use(http.post(`${base}/actions/a1/confirm`, () => json({ error: code, message: code }, 409)));
+    await show({ actions: [act("a1", { status: "pending_confirmation", tasks: [task("t1", "Old")], proposal: {} })] });
+    await userEvent.click(await screen.findByRole("button", { name: "Yes, cancel the task" }));
+    await waitFor(() => expect(screen.getByRole("list", { name: "Actions of the orchestrator" }).querySelector("li")).toHaveFocus());
+    expect(screen.getByText(words, { selector: "output > span" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("gives the main button to a card that is on screen", async () => {
+    await show({ actions: [
+      act("a0", { cursor: 0, type: "create_task", status: "pending_confirmation", messageId: "far-back", proposal: { title: "Hidden" } }),
+      act("a1", { type: "create_task", status: "pending_confirmation", proposal: { title: "Shown" } }),
+    ] });
+    expect(await screen.findByRole("button", { name: "Create the task" })).toHaveClass("primary");
+  });
+});
+
+describe("actions pace (KIN-582)", () => {
+  it("reads slowly while tasks are merely blocked, faster while something moves or waits for a tap", () => {
+    expect(actionsPace([act("a", { tasks: [task("t", "T", "COMPLETED")] })])).toBe(false);
+    expect(actionsPace([act("a", { tasks: [task("t", "T", "BLOCKED")] })])).toBe(BLOCKED_POLL_MS);
+    expect(actionsPace([act("a", { tasks: [task("t", "T", "RUNNING")] })])).toBe(IDLE_POLL_MS);
+    expect(actionsPace([act("a", { status: "pending_confirmation" })])).toBe(IDLE_POLL_MS);
   });
 });
 
@@ -131,8 +189,8 @@ describe("platform messages (KIN-582)", () => {
     expect(screen.getByText("Did not work out")).toBeInTheDocument();
     expect(screen.getByText("tests failed")).toBeInTheDocument();
     expect(screen.getByText("Done")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open task: Login" })).toHaveAttribute("href", "/tasks/t1");
-    expect(screen.getByRole("link", { name: "Open task: Sync" })).toHaveAttribute("href", "/tasks/t2");
+    expect(screen.getByRole("link", { name: "Login" })).toHaveAttribute("href", "/tasks/t1");
+    expect(screen.getByRole("link", { name: "Sync" })).toHaveAttribute("href", "/tasks/t2");
     expect(screen.queryByText("Login: merged (PR #5)")).toBeNull();
   });
 
@@ -146,6 +204,7 @@ describe("platform messages (KIN-582)", () => {
     expect(screen.getByText(/ответа не было слишком долго/i)).toBeInTheDocument();
     expect(screen.getByText("Остановлено")).toBeInTheDocument();
     expect(screen.getByText("Слито в dev")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Login" })).toBeInTheDocument();
   });
 
   it("keeps the text of a message without a code and words an unknown code neutrally", async () => {
@@ -200,7 +259,8 @@ describe("working line (KIN-582)", () => {
     server.use(http.post(`${base}/stop`, () => json({ error: { code: "not_running", message: "over" } }, 409)));
     await show({ messages: [question()], live: { runId: "r1", state: "running", running: true, toolsNext: 0 } });
     await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled());
+    expect(await screen.findByText("This answer had already ended.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message to the orchestrator" })).toHaveFocus();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -215,5 +275,14 @@ describe("empty chat (KIN-582)", () => {
     expect(box).toHaveValue("What is in progress now, and what waits for me?");
     expect(box).toHaveFocus();
     expect(posts).toBe(0);
+  });
+
+  it("never replaces words that are there: the suggestions go while the field has any", async () => {
+    await show({ messages: [] });
+    const box = await screen.findByRole("textbox", { name: "Message to the orchestrator" });
+    await userEvent.type(box, "mine");
+    expect(screen.queryByRole("button", { name: /What is in progress/ })).toBeNull();
+    await userEvent.clear(box);
+    expect(await screen.findByRole("button", { name: /What is in progress/ })).toBeInTheDocument();
   });
 });

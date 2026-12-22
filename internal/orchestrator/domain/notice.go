@@ -3,8 +3,6 @@ package domain
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
-	"unicode"
 )
 
 // NoticeCode says what a platform message reports (KIN-572), so a client can word it in its own language. The set is
@@ -127,21 +125,12 @@ func invisible(r rune) bool {
 	return false
 }
 
-// plain drops control characters except line breaks, and invisible ones, and cuts s to limit characters.
+// plain is clean text cut to limit characters.
 func plain(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case invisible(r):
-			return -1
-		case unicode.IsControl(r) && r != '\n':
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(s, ""))
-	r := []rune(strings.TrimSpace(s))
+	r := []rune(clean(s))
 	return string(r[:min(len(r), limit)])
 }
 
 func plainLine(s string, limit int) string {
-	return plain(strings.Join(strings.Fields(s), " "), limit)
+	return plain(line(s), limit)
 }

@@ -66,7 +66,7 @@ func (f *fakeFlow) PostAgentNoteKeyed(_ context.Context, p auth.Principal, id, t
 	f.log(p, "note %s %q key=%s", id, text, key)
 	return workflowdomain.AgentNote{}, false, f.err
 }
-func (f *fakeFlow) ReviseStepsAs(_ context.Context, p auth.Principal, id string, steps json.RawMessage, msg string) (workflowdomain.PlanRevision, error) {
+func (f *fakeFlow) ReviseStepsAs(_ context.Context, p auth.Principal, id string, steps json.RawMessage, msg string, _ int) (workflowdomain.PlanRevision, error) {
 	f.log(p, "revise %s %s msg=%s", id, steps, msg)
 	return workflowdomain.PlanRevision{}, f.err
 }

@@ -111,6 +111,15 @@ describe("task chat (KIN-421)", () => {
     expect(asked[0]!.text).toBe("What is left to do on this task?");
   });
 
+  it("KIN-582: a suggestion never replaces typed words: the cards go while the field has any", async () => {
+    server.use(http.get(base, () => json(chat())));
+    await show();
+    const user = userEvent.setup();
+    await screen.findByRole("list", { name: "Questions to start with" });
+    await user.type(screen.getByRole("textbox", { name: "Your question to the agent" }), "mine");
+    expect(screen.queryByRole("list", { name: "Questions to start with" })).toBeNull();
+  });
+
   it("greets in Russian; a reader who cannot ask gets no cards", async () => {
     server.use(http.get(base, () => json(chat({ canAsk: false }))));
     await show("ru");

@@ -13,6 +13,8 @@ var (
 	ErrForbidden = errors.New("forbidden")
 	// ErrDuplicate: a system post with that idempotency key exists already.
 	ErrDuplicate = errors.New("duplicate")
+	// ErrChanged: what the person was shown is not what would be applied now (KIN-582).
+	ErrChanged = errors.New("the proposal changed")
 	// ErrInvalidMessage: an empty or overlong chat message.
 	ErrInvalidMessage = errors.New("invalid message")
 )
@@ -118,6 +120,8 @@ type ActionRecord struct {
 	TaskID string
 	// Tasks are the project's tasks the action is about, looked up when it is read; not stored.
 	Tasks []TaskRef
+	// Proposal is what the payload asks to apply (KIN-582), made when the record is read; nil when it could not run.
+	Proposal *Proposal
 }
 
 // Authority is the person on whose rights an accepted action runs: who confirmed it, or its author when nobody had to. false:

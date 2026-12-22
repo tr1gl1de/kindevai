@@ -101,6 +101,12 @@ type Tasks interface {
 	InProject(ctx context.Context, projectID string, ids, requestKeys []string) ([]domain.TaskRef, error)
 }
 
+// Plans reads a running task's current plan, to show what a proposed one changes (KIN-582); revision 0 when it has none
+// that can be revised.
+type Plans interface {
+	CurrentSteps(ctx context.Context, taskID string) (revision int, steps []domain.Step, err error)
+}
+
 // Executor carries out an accepted action on the caller's behalf. Optional: without one an accepted action stays
 // accepted (a later task wires the executors).
 type Executor interface {
@@ -119,6 +125,7 @@ type Service struct {
 	Access   Access
 	Tasks    Tasks
 	Executor Executor     // optional
+	Plans    Plans        // optional: without it a proposed plan is shown without what it changes
 	Logger   *slog.Logger // optional
 	Now      func() time.Time
 	NewID    func() string
@@ -283,9 +290,41 @@ func (s *Service) Actions(ctx context.Context, p auth.Principal, projectID strin
 	return list, next, nil
 }
 
+// proposals reads what each record would apply, and for a held plan revision what it changes in the current plan.
+func (s *Service) proposals(ctx context.Context, recs []domain.ActionRecord) error {
+	for i := range recs {
+		p, ok := domain.ProposalOf(recs[i].Payload)
+		if !ok {
+			continue
+		}
+		if recs[i].Status == domain.StatusPending && recs[i].Type == string(domain.ActionRevisePlan) && s.Plans != nil {
+			act, err := domain.ParseAction([]byte(recs[i].Payload))
+			if err != nil {
+				return err
+			}
+			rev, cur, err := s.Plans.CurrentSteps(ctx, act.TaskID)
+			if errors.Is(err, domain.ErrNotFound) {
+				rev, err = 0, nil
+			}
+			if err != nil {
+				return fmt.Errorf("reading the plan of task %s: %w", act.TaskID, err)
+			}
+			if rev > 0 {
+				p.PlanRevision = rev
+				p.Steps, p.Removed = domain.DiffPlan(cur, act.Plan)
+			}
+		}
+		recs[i].Proposal = &p
+	}
+	return nil
+}
+
 // withTasks returns the records with their Tasks, read with one lookup for all of them: only what the server finds in the
 // project, so an id the model made up or took from another project is never listed.
 func (s *Service) withTasks(ctx context.Context, projectID string, recs ...domain.ActionRecord) ([]domain.ActionRecord, error) {
+	if err := s.proposals(ctx, recs); err != nil {
+		return nil, err
+	}
 	named := map[string][]string{} // by action id
 	var ids, keys []string
 	seen := map[string]bool{}
@@ -527,16 +566,45 @@ const MaxResult = 1 << 10
 // then the executor with p as the actor, never the model or the message's author. Domain.ErrNotFound for an unknown action
 // or a project p may not use; domain.ErrConflict when it is not waiting (decided already, by another device too).
 func (s *Service) Confirm(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
-	rec, err := s.confirm(ctx, p, projectID, actionID)
+	rec, err := s.confirm(ctx, p, projectID, actionID, nil)
 	return s.decided(ctx, rec, err)
 }
 
-func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, actionID string) (domain.ActionRecord, error) {
+// Seen is what the confirming person was shown (KIN-582): the payload and, for a plan revision, the revision it was
+// compared with.
+type Seen struct {
+	PayloadHash  string
+	PlanRevision int
+}
+
+// ConfirmShown is Confirm bound to what was shown: domain.ErrChanged, with nothing decided, when that is not what would be
+// applied now.
+func (s *Service) ConfirmShown(ctx context.Context, p auth.Principal, projectID, actionID string, seen Seen) (domain.ActionRecord, error) {
+	rec, err := s.confirm(ctx, p, projectID, actionID, &seen)
+	return s.decided(ctx, rec, err)
+}
+
+func (s *Service) confirm(ctx context.Context, p auth.Principal, projectID, actionID string, seen *Seen) (domain.ActionRecord, error) {
 	rec, err := s.heldAction(ctx, p, projectID, actionID)
 	if err != nil {
 		return domain.ActionRecord{}, err
 	}
 	act, perr := domain.ParseAction([]byte(rec.Payload))
+	if seen != nil {
+		if seen.PayloadHash != rec.PayloadHash {
+			return domain.ActionRecord{}, domain.ErrChanged
+		}
+		if perr == nil && act.Type == domain.ActionRevisePlan && s.Plans != nil {
+			rev, _, err := s.Plans.CurrentSteps(ctx, act.TaskID)
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return domain.ActionRecord{}, fmt.Errorf("reading the plan of task %s: %w", act.TaskID, err)
+			}
+			if rev != seen.PlanRevision {
+				return domain.ActionRecord{}, domain.ErrChanged
+			}
+			act.BaseRevision = rev // a revision made since is refused when it is applied
+		}
+	}
 	// Nothing claims the action a second time, so from here on the decision is carried through even if the client is gone.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()

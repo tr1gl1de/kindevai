@@ -473,8 +473,14 @@ function projectChat(run?: "running" | "waiting"): Screen["answer"] {
       if (path.endsWith("/actions")) return { nextBefore: 0, actions: [
         act("a1", 1, "m2", { tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")] }),
         act("a2", 2, "m2", { tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")] }),
-        act("a3", 3, "m4", { type: "note_task", tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")], payload: JSON.stringify({ taskId: "t-receipt", text: "Чек пусть открывается в новой вкладке" }) }),
-        act("a4", 4, "m4", { type: "cancel_task", status: "pending_confirmation", tasks: [task("t-csv", "Удалить старый экспорт CSV", "READY")] }),
+        act("a3", 3, "m4", { type: "note_task", tasks: [task("t-receipt", "Ссылка на чек после оплаты", "VERIFYING")], proposal: { text: "Чек пусть открывается в новой вкладке" } }),
+        act("a4", 4, "m4", { type: "cancel_task", status: "pending_confirmation", tasks: [task("t-csv", "Удалить старый экспорт CSV", "READY")], proposal: {} }),
+        act("a5", 5, "m4", { type: "revise_plan", status: "pending_confirmation", tasks: [task("t-retry", "Повтор списания при сбое сети", "RUNNING")], proposal: { planRevision: 2,
+          steps: [
+            { key: "retry", title: "Повторять списание с паузами", repository: "acme/payments-api", scope: ["internal/capture/**"], change: "changed", changed: ["scope"] },
+            { key: "tests", title: "Тесты на повтор", repository: "acme/payments-api", scope: ["internal/capture/*_test.go"], dependsOn: ["retry"], change: "added" },
+          ],
+          removed: [{ key: "alert", title: "Оповещение дежурному" }] } }),
       ] };
       return { nextBefore: 0, messages: [
         line("m1", 1, { role: "user", authorId: "someone", text: "Добавь ссылку на чек после оплаты. И почини повторное списание, если сеть моргнула" }),
@@ -579,6 +585,16 @@ export const screens: Screen[] = [
     path: (ids) => `/projects/${ids.project}/chat`,
     answer: projectChat(),
     open: async (page) => page.locator(".project-chat .action-line").evaluate((el) => el.scrollIntoView({ block: "start" })),
+  },
+  {
+    name: "orchestrator-chat-plan",
+    path: (ids) => `/projects/${ids.project}/chat`,
+    answer: projectChat(),
+    open: async (page) => {
+      const card = page.locator(".project-chat .action-card").last();
+      await card.locator("summary").first().click();
+      await card.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    },
   },
   { name: "orchestrator-chat-busy", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("running"), busy: ".project-chat .message" },
   { name: "orchestrator-chat-waiting", path: (ids) => `/projects/${ids.project}/chat`, answer: projectChat("waiting"), busy: ".project-chat .message" },

@@ -3588,6 +3588,32 @@ export interface OrchestratorAction {
   createdAt: string;
   /** The project's tasks the action is about, as the server found them (KIN-572). Only these may become links. */
   tasks: OrchestratorTaskRef[];
+  /** KIN-582: what would be applied, decoded and cleaned by the server: the only words of the model a card shows. */
+  proposal?: OrchestratorProposal;
+}
+
+/** One step of a proposed plan; `change` compares it with the current plan (held actions only). Text only. */
+export interface OrchestratorStep {
+  key?: string;
+  title?: string;
+  repository?: string;
+  role?: string;
+  scope?: string[];
+  dependsOn?: string[];
+  reads?: string[];
+  capabilities?: string[];
+  change?: "added" | "changed";
+  changed?: ("title" | "repository" | "role" | "scope" | "dependsOn" | "reads" | "capabilities")[];
+}
+
+export interface OrchestratorProposal {
+  title?: string;
+  text?: string;
+  steps?: OrchestratorStep[];
+  /** Steps of the current plan the new one drops. */
+  removed?: OrchestratorStep[];
+  /** The revision the steps were compared with; sent back with the confirmation. */
+  planRevision?: number;
 }
 
 /** A task an action is about. The title is untrusted text. */

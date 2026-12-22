@@ -3,6 +3,7 @@ import { api, isApiError } from "../../api/client";
 import type { Approval, ReviewCardData } from "../../api/types";
 import { refused } from "../../ui/stale";
 import { useDecide } from "../approvals/api";
+import { keys as taskKeys } from "../tasks/queries";
 import { useReviewKept } from "./reviewKept";
 
 /** What `rework` answers when an earlier try of the same send already went through. */
@@ -29,16 +30,19 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
           { planRevision: card.planRevision, planHash: card.planHash, comment, requestKey: crypto.randomUUID() });
       } catch (e) {
         // A retry after a lost answer finds nothing pending (409 not_ready), and so does a merge approved elsewhere.
-        if (isApiError(e, "not_ready") && read().lost === comment && (await sentBack())) return ALREADY_SENT;
-        if (!refused(e)) keep({ lost: comment });
+        const { lost } = read();
+        if (isApiError(e, "not_ready") && lost?.text === comment && lost.approvalId === card.approvalId && (await sentBack())) return ALREADY_SENT;
+        if (!refused(e)) keep({ lost: { text: comment, approvalId: card.approvalId } });
         throw e;
       }
     },
+    // Before the re-read below, which is awaited: a sent text never flashes as "not confirmed".
+    onSuccess: () => keep({ text: "", lost: undefined }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
       void qc.invalidateQueries({ queryKey: ["approvals"] });
       void qc.invalidateQueries({ queryKey: ["blockers"] });
-      return qc.invalidateQueries({ queryKey: ["task", taskId] });
+      return qc.invalidateQueries({ queryKey: taskKeys.one(taskId) });
     },
   });
   return {
@@ -52,15 +56,12 @@ export function useReviewActions(taskId: string, card: ReviewCardData) {
         })
         .finally(() => {
           void qc.invalidateQueries({ queryKey: ["task-chat", taskId] });
-          void qc.invalidateQueries({ queryKey: ["task", taskId] });
+          void qc.invalidateQueries({ queryKey: taskKeys.one(taskId) });
         });
     },
     rework: (comment: string) => {
       keep({ refusal: undefined });
-      return rework.mutateAsync(comment).then((r) => {
-        keep({ text: "", lost: undefined });
-        return r;
-      }, (e: unknown) => {
+      return rework.mutateAsync(comment).catch((e: unknown) => {
         refusal(e);
         throw e;
       });

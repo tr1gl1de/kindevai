@@ -188,3 +188,75 @@ func TestTaskChat_ReviewCardOfAHeadWithoutCI(t *testing.T) {
 		t.Fatalf("waived: %+v %v", th.Review, err)
 	}
 }
+
+// noChecks records a head without check runs on a and, when waive is set, waives CI for it.
+func (e cardEnv) noChecks(t *testing.T, a domain.GitArtifact, waive bool) {
+	t.Helper()
+	a.RecordNoChecks(a.HeadSHA, e.clock.Now())
+	if waive {
+		if err := a.WaiveCI(e.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.save(t, a)
+}
+
+func (e cardEnv) save(t *testing.T, a domain.GitArtifact) {
+	t.Helper()
+	if err := e.svc.ChangeSets.SaveArtifact(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e cardEnv) card(t *testing.T, taskID string) *ReviewCard {
+	t.Helper()
+	th, err := e.svc.TaskChat(t.Context(), chatOwner, taskID)
+	if err != nil || th.Review == nil {
+		t.Fatalf("no card: %v", err)
+	}
+	return th.Review
+}
+
+// KIN-583: a waived repository never hides another one that is red or still running.
+func TestTaskChat_ReviewCardWaivedBesideAnotherRepository(t *testing.T) {
+	t.Parallel()
+	for name, other := range map[string]domain.CIState{"red": domain.CIFailed, "running": domain.CIPending} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ci, task := togetherEnv(t)
+			pm := &PendingMerge{ApprovalID: "ap1", Revision: 1, PlanHash: strings.Repeat("a", 64), Risk: "L2"}
+			e := cardEnv{ciEnv: ci, pending: pm}
+			e.gate.approved = false
+			e.svc.Integrate = reviewGate{fakeGate: e.gate, pending: pm}
+			e.svc.Chats = &memChat{}
+			e.svc.Discussion = chatTurns{limitsOnly: limitsOnly{lim: domain.DiscussionLimits{MaxMessageChars: 100}}}
+
+			e.noChecks(t, e.art(t, task.ID, "api"), true)
+			web := e.art(t, task.ID, "web")
+			web.CI, web.CIHeadSHA = other, web.HeadSHA
+			e.save(t, web)
+
+			card := e.card(t, task.ID)
+			if card.CI != other || len(card.Pulls) != 2 || card.Pulls[0].CI != CIWaived || card.Pulls[1].CI != other {
+				t.Fatalf("card %s %+v", card.CI, card.Pulls)
+			}
+		})
+	}
+}
+
+// KIN-583: the waiver was for one head; a new one is not waived.
+func TestTaskChat_ReviewCardOfANewHeadAfterTheWaiver(t *testing.T) {
+	t.Parallel()
+	e := newCardEnv()
+	task, _ := e.opened(t)
+	e.noChecks(t, e.artifact(t, task.ID), true)
+	if card := e.card(t, task.ID); card.CI != CIWaived {
+		t.Fatalf("waived head: %s", card.CI)
+	}
+	a := e.artifact(t, task.ID)
+	a.HeadSHA = "h2"
+	e.noChecks(t, a, false)
+	if card := e.card(t, task.ID); card.CI != domain.CIPending || card.Pulls[0].CI != domain.CIPending {
+		t.Fatalf("new head: %s %+v", card.CI, card.Pulls)
+	}
+}

@@ -60,6 +60,24 @@ describe("failureOf", () => {
     expect(failureOf(detail({ state: "FAILED" }, { execution }), [])?.where).toEqual({ why, step: "API", stepId: "s1", attempt: 2 });
   });
 
+  it.each([
+    ["unanswered", "the agent's decision request was not answered by 2026-12-22T10:00:00Z"],
+    ["unknown", "the agent asked for a decision, but decision requests are not configured"],
+  ])("never calls a cancelled attempt an error and links none: %s", (why, reason) => {
+    const execution = { steps: [{ id: "s1", title: "API", state: "FAILED", reason, attempts: [{ number: 1, state: "CANCELLED", role: "implementer" }] }] } as unknown as TaskDetail["execution"];
+    expect(failureOf(detail({ state: "FAILED" }, { execution }), [])?.where).toEqual({ why, step: "API", stepId: "s1" });
+  });
+
+  it("shows a planning failure newer than the run, not the old run's step (KIN-583)", () => {
+    const execution = { createdAt: "2026-12-20T10:00:00Z", steps: [{ id: "s1", title: "API", state: "FAILED", reason: "old", attempts: [{ number: 1 }] }] } as unknown as TaskDetail["execution"];
+    const planning = (createdAt: string) => ({ used: 1, state: "FAILED", createdAt }) as TaskDetail["planning"];
+    const newer = failureOf(detail({ state: "FAILED" }, { execution, planning: planning("2026-12-21T10:00:00Z") }), []);
+    expect(newer?.where).toEqual({ why: "planning" });
+    expect(newer?.detail).toBeUndefined();
+    const older = failureOf(detail({ state: "FAILED" }, { execution, planning: planning("2026-12-19T10:00:00Z") }), []);
+    expect(older?.where?.step).toBe("API");
+  });
+
   it("names no place when the server names none, and none for a blocked task", () => {
     expect(failureOf(detail({ state: "FAILED" }), [])?.where).toBeUndefined();
     const execution = { steps: [{ id: "s1", title: "API", state: "FAILED", attempts: [] }] } as unknown as TaskDetail["execution"];

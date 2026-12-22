@@ -25,17 +25,30 @@ export interface Failure {
 }
 
 export interface FailedAt {
-  why: "tests" | "review" | "publish" | "error" | "planning";
+  why: "tests" | "review" | "publish" | "error" | "planning" | "unanswered" | "unknown";
   step?: string;
   stepId?: string;
   /** The number of the step's failed attempt. */
   attempt?: number;
 }
 
+/** How the platform begins a step's reason when its question expired (workflow app `expireDecision`): its own words, not the agent's. */
+const UNANSWERED = "the agent's decision request was not answered by ";
+
+/** A planning that failed after the run began (a replan): the run's failed step is history then. */
+function replanFailed(d: TaskDetail): boolean {
+  return d.planning?.state === "FAILED" && (!d.execution || Date.parse(d.planning.createdAt) > Date.parse(d.execution.createdAt));
+}
+
 function failedAt(d: TaskDetail): FailedAt | undefined {
+  if (replanFailed(d)) return { why: "planning" };
   const step = (d.execution?.steps ?? []).find((s) => s.state === "FAILED");
   if (!step) return d.planning?.state === "FAILED" ? { why: "planning" } : undefined;
   const last = step.attempts.at(-1);
+  // A cancelled attempt did not fail: the step did, while it waited. No attempt to link.
+  if (last?.state === "CANCELLED") {
+    return { why: step.reason?.startsWith(UNANSWERED) ? "unanswered" : "unknown", step: step.title, stepId: step.id };
+  }
   const why = last?.testStatus === "failed" ? "tests" : last?.role === "publisher" ? "publish" : last?.role === "reviewer" ? "review" : "error";
   return { why, step: step.title, stepId: step.id, attempt: last?.number };
 }
@@ -59,7 +72,7 @@ export function failureOf(d: TaskDetail, blockers: Blocker[]): Failure | undefin
   return {
     cause,
     others: held.filter((b) => b !== cause && Object.hasOwn(KNOWN, b.kind)),
-    detail: said || task.reason || steps.find((s) => s.state === "FAILED" && s.reason)?.reason,
+    detail: said || task.reason || (replanFailed(d) ? undefined : steps.find((s) => s.state === "FAILED" && s.reason)?.reason),
     where: task.state === "FAILED" ? failedAt(d) : undefined,
     attempts: steps.reduce((n, s) => n + s.attempts.length, d.planning?.used ?? 0),
     ciRounds: ci?.ciRound ?? 0,

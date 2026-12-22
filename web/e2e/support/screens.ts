@@ -65,11 +65,14 @@ const failedTask: Screen["answer"] = {
     const { tasks } = (await get("/api/tasks")) as { tasks: { id: string; title: string }[] };
     const task = tasks.find((t) => t.title === "Settle payouts in the merchant's currency")!;
     if (path !== "/api/blockers") {
-      const d = (await get(path)) as { task?: { id: string; state: string }; execution?: { steps: { state: string; attempts: object[] }[] } };
+      const d = (await get(path)) as { task?: { id: string; state: string }; execution?: { steps: { state: string; attempts: { number: number }[] }[] } };
       if (d.task?.id !== task.id) return d;
-      // Its first step failed on its last attempt's tests.
-      const steps = (d.execution?.steps ?? []).map((step, i) => (i > 0 ? step
-        : { ...step, state: "FAILED", attempts: step.attempts.map((x, n) => (n < step.attempts.length - 1 ? x : { ...x, state: "FAILED", role: "implementer", testStatus: "failed" })) }));
+      // A later attempt of its first step failed on the tests, after the one the handoff is about (as the server has it).
+      const steps = (d.execution?.steps ?? []).map((step, i) => {
+        if (i > 0) return step;
+        const last = step.attempts.at(-1)!;
+        return { ...step, state: "FAILED", attempts: [...step.attempts, { ...last, number: last.number + 1, state: "FAILED", role: "implementer", testStatus: "failed" }] };
+      });
       return { ...d, execution: { ...d.execution, steps }, task: { ...d.task, state: "FAILED", blockReason: undefined, reason: "exit status 1: the test command failed\nFAIL settle_test.go:41: rounding of JPY" } };
     }
     const list = (await get(path)) as { blockers: { taskId?: string }[] };

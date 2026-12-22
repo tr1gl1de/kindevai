@@ -24,6 +24,8 @@ import { DURATION } from "../../ui/motion/motion";
 import { useEnterMotion } from "../../ui/motion/useEnterMotion";
 import { Skeleton } from "../../ui/Skeleton";
 import { Slider } from "../../ui/Slider";
+import { useIntegrations } from "../integrations/queries";
+import { MissingRunnerRight } from "../integrations/RunnerRight";
 import { useRunners } from "../runners/queries";
 import { useNodeBudget, useNodeMetrics, useNodePolicy } from "../servers/api";
 import { AllocationCard, UsageCard } from "../servers/nodeCards";
@@ -106,6 +108,7 @@ export function DeployPage() {
   const panel = useRef<HTMLDivElement>(null);
   const at = (x: string | undefined) => STEPS.indexOf(x as Step);
   useEnterMotion(panel, step, (from) => ({ opacity: 0, transform: `translateX(${at(step) < at(from) ? -8 : 8}px)` }), DURATION.fast);
+  useIntegrations(); // read before the repository step, whose notice about the App's permission must not push it down
   const machines = useRunners();
   const noMachine = !!machines.data && usable(machines.data).length === 0; // its empty state has the one thing to do
   const back = () => go(STEPS[Math.max(0, STEPS.indexOf(step) - 1)]!);
@@ -327,6 +330,7 @@ function RepositoryStep({ form, set, error, register }: { form: DeployForm; set:
   );
   return (
     <>
+      <MissingRunnerRight />
       <TextField label={t("ghDeploy.searchRepo")} type="search" value={query} autoComplete="off" onChange={(e) => setQuery(e.target.value)} />
       {refreshed && <output className="muted small gh-block">{t("ghDeploy.syncQueued")}</output>}
       {refresh.isError && <FormAlert message={opErrorMessage(t, refresh.error)} />}

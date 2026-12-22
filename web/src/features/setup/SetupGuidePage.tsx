@@ -16,7 +16,7 @@ import { useMe } from "../identity/api";
 import { GitHubAppStatus, GitHubSettings } from "../integrations/GitHubSettings";
 import { useGitHubManifest, useProjectIntegrations, useReachableRepositories } from "../integrations/api";
 import { useIntegrations } from "../integrations/queries";
-import { YouTrackBinding } from "../integrations/YouTrackBinding";
+import { youtrackPlace } from "../integrations/youtrackPlace";
 import { useProjects } from "../projects/api";
 import { useEnrollment } from "../runners/AddRunner";
 import { useTask } from "../tasks/api";
@@ -281,11 +281,10 @@ function AllSet({ guide }: { guide: SetupGuide }) {
 /** What the first task does not need. */
 function Later({ guide, youtrack }: { guide: SetupGuide; youtrack: boolean }) {
   const { t } = useTranslation();
-  const [linking, setLinking] = useState(false);
   const projectId = guide.repository?.projectId ?? "";
   const link = useProjectIntegrations(projectId, youtrack && projectId !== "").data;
   const project = useProjects().data?.find((p) => p.id === projectId);
-  // Connected, but the project has no link yet: choose it right here (KIN-322).
+  // Connected, but the project has no link yet: the way to choose it (KIN-322).
   const canLink = youtrack && !!project && link?.youtrackProject === "";
   return (
     <section className="setup-later" aria-labelledby="setup-later">
@@ -296,16 +295,15 @@ function Later({ guide, youtrack }: { guide: SetupGuide; youtrack: boolean }) {
             <Link to={to}>{t(`setupGuide.${key}`)}</Link> <span className="muted">{t(`setupGuide.${key}Why`)}</span>
             {key === "laterYouTrack" && canLink && (
               <div className="setup-later-link">
-                <Button size="sm" onClick={() => setLinking(true)}>
+                <Link className={buttonClass("secondary", "sm")} to={youtrackPlace(project.id)}>
                   {t("setupGuide.laterYouTrackLink", { project: project.name })}
-                </Button>
+                </Link>
                 {!guide.hasPullRequest && <p className="muted small">{t("setupGuide.laterYouTrackSample")}</p>}
               </div>
             )}
           </li>
         ))}
       </ul>
-      {linking && project && <YouTrackBinding project={project} current="" onDone={() => setLinking(false)} />}
     </section>
   );
 }

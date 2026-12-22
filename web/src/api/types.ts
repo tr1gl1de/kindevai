@@ -686,6 +686,16 @@ export interface YouTrackConnection {
   token: SecretMeta;
   updatedAt: string;
   check: ConnectionCheck;
+  /** New settings that YouTrack has not accepted (yet): "pending" or "failed". The ones above stay in use until then (KIN-589). */
+  candidate?: { baseUrl: string; check: ConnectionCheck } | null;
+  /** The projects linked to a YouTrack project: a change of the connection touches them. */
+  projects?: YouTrackLinkedProject[];
+}
+
+export interface YouTrackLinkedProject {
+  id: string;
+  name: string;
+  shortName: string;
 }
 
 /** The installation's GitHub App (KIN-28); key and webhook secret are write-only. */

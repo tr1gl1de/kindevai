@@ -64,6 +64,23 @@ type YouTrack struct {
 	Token     SecretMeta `json:"token"`
 	UpdatedAt time.Time  `json:"updatedAt"`
 	Check     Check      `json:"check"`
+	// Candidate are new settings that YouTrack has not accepted (yet); the ones above stay in use until it does (KIN-589).
+	Candidate *YouTrackCandidate `json:"candidate"`
+	// Projects are linked to a YouTrack project, so a change of the connection touches them.
+	Projects []YouTrackLinkedProject `json:"projects"`
+}
+
+// YouTrackCandidate is a new address or token under test; Check.Status is pending or failed.
+type YouTrackCandidate struct {
+	BaseURL string `json:"baseUrl"`
+	Check   Check  `json:"check"`
+}
+
+// YouTrackLinkedProject is a project with the short name of its YouTrack project.
+type YouTrackLinkedProject struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	ShortName string `json:"shortName"`
 }
 
 // GitHub is the installation's GitHub App.
@@ -272,9 +289,14 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 
 func youtrackView(v app.YouTrackView) YouTrack {
 	c := v.Connection
-	out := YouTrack{BaseURL: c.BaseURL, UpdatedAt: c.UpdatedAt, Token: SecretMeta{Set: v.Token.Set},
-		Check: Check{Status: string(c.Check.Status), Code: c.Check.Code, Detail: c.Check.Detail,
-			RequestedAt: c.Check.RequestedAt, CheckedAt: c.Check.CheckedAt}}
+	out := YouTrack{BaseURL: c.BaseURL, UpdatedAt: c.UpdatedAt, Token: SecretMeta{Set: v.Token.Set}, Check: checkView(c.Check),
+		Projects: make([]YouTrackLinkedProject, 0, len(v.Projects))}
+	if v.Candidate != nil {
+		out.Candidate = &YouTrackCandidate{BaseURL: v.Candidate.BaseURL, Check: checkView(v.Candidate.Check)}
+	}
+	for _, p := range v.Projects {
+		out.Projects = append(out.Projects, YouTrackLinkedProject{ID: p.ID, Name: p.Name, ShortName: p.ShortName})
+	}
 	if v.Token.Set {
 		at := v.Token.UpdatedAt
 		out.Token.UpdatedAt = &at

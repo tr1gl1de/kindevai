@@ -155,20 +155,25 @@ func TestCIStatusAndMergeOfAPlatformPullRequest(t *testing.T) {
 	}
 	merges := 1
 	for name, tc := range map[string]struct {
-		pr   func(p *domain.PullRequestState)
-		want error
+		pr     func(p *domain.PullRequestState)
+		want   error
+		reason domain.MergeRefusalReason // KIN-528
 	}{
-		"head moved":    {func(p *domain.PullRequestState) { p.HeadSHA = "h2" }, domain.ErrHeadMoved},
-		"base main":     {func(p *domain.PullRequestState) { p.Base = "main" }, domain.ErrProtectedBranch},
-		"other base":    {func(p *domain.PullRequestState) { p.Base = "release" }, domain.ErrNotMergeable},
-		"closed":        {func(p *domain.PullRequestState) { p.State = "closed" }, domain.ErrNotMergeable},
-		"not a feature": {func(p *domain.PullRequestState) { p.HeadRef = "hotfix" }, domain.ErrNotMergeable},
+		"head moved":    {func(p *domain.PullRequestState) { p.HeadSHA = "h2" }, domain.ErrHeadMoved, ""},
+		"base main":     {func(p *domain.PullRequestState) { p.Base = "main" }, domain.ErrProtectedBranch, ""},
+		"other base":    {func(p *domain.PullRequestState) { p.Base = "release" }, domain.ErrNotMergeable, domain.MergeRefusedBaseChanged},
+		"closed":        {func(p *domain.PullRequestState) { p.State = "closed" }, domain.ErrNotMergeable, domain.MergeRefusedClosed},
+		"not a feature": {func(p *domain.PullRequestState) { p.HeadRef = "hotfix" }, domain.ErrNotMergeable, ""},
 	} {
 		p := open
 		tc.pr(&p)
 		e.api.pr = p
-		if _, err := e.gh.MergePullRequest(ctx, in); !errors.Is(err, tc.want) {
+		_, err := e.gh.MergePullRequest(ctx, in)
+		if !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v", name, err)
+		}
+		if ref, ok := domain.MergeRefusalOf(err); ok != (tc.reason != "") || ok && ref.Reason != tc.reason {
+			t.Errorf("%s: refusal %+v, want %q", name, ref, tc.reason)
 		}
 	}
 	e.api.pr = domain.PullRequestState{Number: 9, State: "closed", Merged: true, MergeCommitSHA: "m0", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
@@ -227,5 +232,36 @@ func TestCheckPullRequest(t *testing.T) {
 	in.ProjectID, in.HeadSHA = "p2", "h1"
 	if _, err := e.gh.CheckPullRequest(ctx, in); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("another project: %v", err)
+	}
+}
+
+// KIN-528 review: GitHub's view of a pull request says when it is closed or targets another branch now.
+func TestCheckPullRequestSaysClosedAndRetargeted(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	public := true
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7,
+		DefaultBranch: "dev", Public: &public}}
+	e.deliver(t, app.TopicRepositorySync)
+	in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
+	open := domain.PullRequestState{Number: 9, State: "open", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
+	for name, c := range map[string]struct {
+		change           func(*domain.PullRequestState)
+		closed, retarget bool
+	}{
+		"open":   {func(*domain.PullRequestState) {}, false, false},
+		"closed": {func(p *domain.PullRequestState) { p.State = "closed" }, true, false},
+		"merged": {func(p *domain.PullRequestState) { p.State, p.Merged = "closed", true }, false, false},
+		"main":   {func(p *domain.PullRequestState) { p.Base = "main" }, false, true},
+	} {
+		p := open
+		c.change(&p)
+		e.api.pr = p
+		got, err := e.gh.CheckPullRequest(t.Context(), in)
+		if err != nil || got.Closed != c.closed || got.BaseChanged != c.retarget {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
 	}
 }

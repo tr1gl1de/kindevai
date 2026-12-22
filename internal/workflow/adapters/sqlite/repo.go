@@ -959,8 +959,9 @@ func readRules(col string, r *domain.AgentReport) error {
 func (r *Repository) SaveArtifact(ctx context.Context, a domain.GitArtifact) error {
 	_, err := db.Conn(ctx, r.db).ExecContext(ctx, `INSERT INTO change_set_artifacts(execution_id, repository, branch,
 		task_id, step_id, base_sha, head_sha, state, pr_number, pr_url, pr_base, error, ci_state, ci_head_sha, ci_detail,
-		ci_no_checks_since, ci_waived_head, ci_waived_by_policy, merge_state, merge_sha, merge_error, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ci_no_checks_since, ci_waived_head, ci_waived_by_policy, merge_state, merge_sha, merge_error, merge_cause,
+		created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(execution_id, repository, branch) DO UPDATE SET step_id = excluded.step_id,
 		base_sha = excluded.base_sha, head_sha = excluded.head_sha, state = excluded.state, pr_number = excluded.pr_number,
 		pr_url = excluded.pr_url, pr_base = excluded.pr_base, error = excluded.error, ci_state = excluded.ci_state,
@@ -968,10 +969,11 @@ func (r *Repository) SaveArtifact(ctx context.Context, a domain.GitArtifact) err
 		ci_no_checks_since = excluded.ci_no_checks_since, ci_waived_head = excluded.ci_waived_head,
 		ci_waived_by_policy = excluded.ci_waived_by_policy,
 		merge_state = excluded.merge_state,
-		merge_sha = excluded.merge_sha, merge_error = excluded.merge_error, updated_at = excluded.updated_at`,
+		merge_sha = excluded.merge_sha, merge_error = excluded.merge_error, merge_cause = excluded.merge_cause,
+		updated_at = excluded.updated_at`,
 		a.ExecutionID, a.Repository, a.Branch, a.TaskID, a.StepID, a.BaseSHA, a.HeadSHA, a.State, max(a.PRNumber, 0),
 		a.PRURL, a.PRBase, a.Error, a.CI, a.CIHeadSHA, a.CIDetail, optTS(a.NoChecksSince), a.CIWaivedHead, a.CIWaivedByPolicy,
-		a.Merge, a.MergeSHA, a.MergeError, ts(a.CreatedAt),
+		a.Merge, a.MergeSHA, a.MergeError, a.MergeCause, ts(a.CreatedAt),
 		ts(a.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("saving the change set artifact: %w", err)
@@ -981,14 +983,14 @@ func (r *Repository) SaveArtifact(ctx context.Context, a domain.GitArtifact) err
 
 const artifactCols = `execution_id, repository, branch, task_id, step_id, base_sha, head_sha, state, pr_number, pr_url,
 	pr_base, error, ci_state, ci_head_sha, ci_detail, ci_no_checks_since, ci_waived_head, ci_waived_by_policy, merge_state,
-	merge_sha, merge_error, created_at, updated_at`
+	merge_sha, merge_error, merge_cause, created_at, updated_at`
 
 func scanArtifact(row scanner) (domain.GitArtifact, error) {
 	var a domain.GitArtifact
 	var created, updated, noChecks string
 	if err := row.Scan(&a.ExecutionID, &a.Repository, &a.Branch, &a.TaskID, &a.StepID, &a.BaseSHA, &a.HeadSHA, &a.State,
 		&a.PRNumber, &a.PRURL, &a.PRBase, &a.Error, &a.CI, &a.CIHeadSHA, &a.CIDetail, &noChecks, &a.CIWaivedHead,
-		&a.CIWaivedByPolicy, &a.Merge, &a.MergeSHA, &a.MergeError,
+		&a.CIWaivedByPolicy, &a.Merge, &a.MergeSHA, &a.MergeError, &a.MergeCause,
 		&created, &updated); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return a, domain.ErrNotFound

@@ -904,6 +904,8 @@ type PullRequestCheck struct {
 	// Conflict with the base; Blocked by a rule (a required review or check that has not passed); Behind its base where
 	// the repository wants it up to date, or a Draft (KIN-436); Merged by somebody.
 	Conflict, Blocked, Behind, Draft, Merged bool
+	// Closed without a merge, or targeting another branch than the integration branch now (KIN-528).
+	Closed, BaseChanged bool
 }
 
 // CheckPullRequest reads that view for the pull request while its head is HeadSHA (else domain.ErrHeadMoved).
@@ -931,6 +933,7 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 	if base == "" {
 		base = domain.DefaultIntegrationBranch
 	}
+	out.Closed, out.BaseChanged = !pr.Merged && pr.State == "closed", pr.Base != "" && pr.Base != base
 	_, total, err := s.API.CheckRuns(ctx, tok, r.Owner, r.Name, base)
 	if err != nil {
 		return PullRequestCheck{}, err
@@ -942,6 +945,12 @@ func (s *GitHubService) CheckPullRequest(ctx context.Context, in MergeInput) (Pu
 		}
 	}
 	return out, nil
+}
+
+// lasting reports a failed read that asking again does not mend.
+func lasting(err error) bool {
+	return errors.Is(err, domain.ErrGitHubPermissionMissing) || errors.Is(err, domain.ErrGitHubForbidden) ||
+		errors.Is(err, domain.ErrGitHubNotFound)
 }
 
 // MergeInput asks to merge pull request Number of the project's Repository while its head is HeadSHA (KIN-37).
@@ -986,9 +995,10 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 	case pr.HeadSHA != in.HeadSHA:
 		return "", fmt.Errorf("pull request #%d is at %s, not %s: %w", in.Number, short(pr.HeadSHA), short(in.HeadSHA), domain.ErrHeadMoved)
 	case pr.State != "open" || pr.Merged:
-		return "", fmt.Errorf("pull request #%d is %s: %w", in.Number, pr.State, domain.ErrNotMergeable)
+		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedClosed, Message: fmt.Sprintf("pull request #%d is %s", in.Number, pr.State)}
 	case pr.Base != base:
-		return "", fmt.Errorf("pull request #%d targets %q, not the integration branch %q: %w", in.Number, pr.Base, base, domain.ErrNotMergeable)
+		return "", &domain.MergeRefusal{Reason: domain.MergeRefusedBaseChanged,
+			Message: domain.BoundMergeMessage(fmt.Sprintf("pull request #%d targets %q, not the integration branch %q", in.Number, pr.Base, base))}
 	case !strings.HasPrefix(pr.HeadRef, "feature/"):
 		return "", fmt.Errorf("pull request #%d head %q is no feature branch: %w", in.Number, pr.HeadRef, domain.ErrNotMergeable)
 	}
@@ -996,6 +1006,9 @@ func (s *GitHubService) MergePullRequest(ctx context.Context, in MergeInput) (st
 	if errors.Is(err, domain.ErrNotMergeable) || errors.Is(err, domain.ErrHeadMoved) {
 		now, rerr := s.API.PullRequest(ctx, tok, r.Owner, r.Name, in.Number)
 		if rerr != nil {
+			if lasting(rerr) {
+				return "", err // nothing to read the pull request with any more: the refusal stands (KIN-528)
+			}
 			return "", rerr // not known to be refused: retried
 		}
 		if now.Merged && now.HeadSHA == in.HeadSHA && now.Base == base {

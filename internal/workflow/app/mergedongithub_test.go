@@ -1,12 +1,16 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -176,6 +180,12 @@ func TestAMergeOfAnotherCommitOrIntoAnotherBranchIsSaidAsItIs(t *testing.T) {
 		if n := e.notes.codes(); !slices.Equal(n, []string{domain.NoticeMergedUnchecked}) {
 			t.Fatalf("notices %v", n)
 		}
+		if x := e.artifact(t, task.ID); x.HeadSHA != "h1" || x.MergedHead != "h9" {
+			t.Fatalf("artifact %+v", x)
+		}
+		if ev := e.events.of(EventMerged); len(ev[0].Unchecked) != 1 || ev[0].Unchecked[0] != (UncheckedMerge{a.PRNumber, "h1", "h9"}) {
+			t.Fatalf("event %+v", ev)
+		}
 	})
 	t.Run("another branch", func(t *testing.T) {
 		t.Parallel()
@@ -195,15 +205,70 @@ func TestAMergeOfAnotherCommitOrIntoAnotherBranchIsSaidAsItIs(t *testing.T) {
 			slices.Contains(e.events.kinds(), EventMerged) {
 			t.Fatalf("artifact %+v audit %v events %v", x, e.audit.kinds(), e.events.kinds())
 		}
-		looks := e.ci.looks
+		looks, reads := e.ci.looks, 0
+		e.ci.onStatus = func() { reads++ }
 		for range mergedLookEvery {
 			e.reconcile(t)
 			e.clock.Add(ReconcileCIEvery)
 		}
-		if e.ci.looks != looks {
-			t.Fatal("nothing is left to look for")
+		e.webhook(t, a, a.PRNumber, "d3")
+		if _, err := e.svc.CIEvent(t.Context(), a.Repository, a.Branch, a.HeadSHA, "red"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.drain(t); err != nil {
+			t.Fatal(err)
+		}
+		if e.ci.looks != looks+1 || reads != 0 { // the webhook's look only
+			t.Fatalf("%d more looks, %d CI reads", e.ci.looks-looks, reads)
+		}
+		// Resume and retry ask GitHub once and leave the task waiting for the person, never VERIFYING without an end.
+		for _, act := range []func(context.Context, auth.Principal, string) (domain.Task, error){e.svc.ResumeCIAs, e.svc.RetryMergeAs} {
+			if _, err := act(t.Context(), owner, task.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.drain(t); err != nil {
+				t.Fatal(err)
+			}
+			if tk, _ := e.state(t, task.ID); tk.State != domain.TaskBlocked || !strings.Contains(tk.Reason.Detail, `"release"`) || reads != 0 {
+				t.Fatalf("task %s %q, %d CI reads", tk.State, tk.Reason.Detail, reads)
+			}
+			e.clock.Add(time.Second)
+		}
+		if count(e.audit.kinds(), KindMergedElsewhere) != 1 {
+			t.Fatalf("told again: %v", e.audit.kinds())
+		}
+		// The integration branch of the repository becomes that branch: the retry takes the merge.
+		m.Integration = "release"
+		e.onGitHub("api", m)
+		if _, err := e.svc.RetryMergeAs(t.Context(), owner, task.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.drain(t); err != nil {
+			t.Fatal(err)
+		}
+		e.finishedOnce(t, task.ID, KindMergedOnGitHub)
+		if x := e.artifact(t, task.ID); x.PRBase != "release" {
+			t.Fatalf("base %q", x.PRBase)
 		}
 	})
+}
+
+// Review of KIN-611: the integration branch was changed after the pull request was opened: a merge into the current one
+// counts, a merge into main or master never does, whatever the repository says.
+func TestAMergeIntoTheCurrentIntegrationBranchCounts(t *testing.T) {
+	t.Parallel()
+	for base, want := range map[string]domain.TaskState{"develop": domain.TaskCompleted, "main": domain.TaskBlocked, "master": domain.TaskBlocked} {
+		e := newConflictEnv()
+		task, a := e.opened(t)
+		m := byPerson("h1")
+		m.Base, m.Integration = base, base
+		e.onGitHub("api", m)
+		e.webhook(t, a, a.PRNumber, "d1")
+		tk, _ := e.state(t, task.ID)
+		if x := e.artifact(t, task.ID); tk.State != want || (x.PRBase == base) != (want == domain.TaskCompleted) {
+			t.Errorf("%s: task %s base %q", base, tk.State, x.PRBase)
+		}
+	}
 }
 
 // AC (KIN-611): with several repositories the task ends only when all are merged; the rest goes on through the gate.
@@ -439,5 +504,100 @@ func TestAMergeOnGitHubWithdrawsTheRoundsQuestion(t *testing.T) {
 	got, err := e.svc.Decisions.TaskDecisions(t.Context(), task.ID, 5)
 	if err != nil || len(got) != 1 || got[0].State != domain.DecisionCancelled {
 		t.Fatalf("decisions %+v %v", got, err)
+	}
+}
+
+// Review of KIN-611: "everything is merged" counts only when no other step can still publish. While web works, is held for
+// its changes report or has its pull request open, the merge of api closes the approvals of api alone; when web is merged
+// too, all are closed.
+func TestAMergeOnGitHubKeepsTheApprovalsOfTheOtherSteps(t *testing.T) {
+	t.Parallel()
+	for _, stage := range []string{"running", "held", "waits for its merge"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			e := newCIEnv()
+			e.gate.set(false)
+			e.svc.Access = fakeAccess{"owner": {"p1": RoleOwner}}
+			e.pool.set("p1", cliRunner("r1", "claude", "codex"))
+			task := e.task(t, apiThenWeb())
+			e.publishStep(t, task, "api", "h-api")
+			if err := e.drain(t); err != nil {
+				t.Fatal(err)
+			}
+			if stage == "waits for its merge" {
+				e.publishStep(t, task, "web", "h-web")
+				if err := e.drain(t); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				e.schedule(t)
+				as := e.disp.takeAssigned()
+				if len(as) != 1 || as[0].StepKey != "web" {
+					t.Fatalf("assigned %+v", as)
+				}
+				if err := e.svc.StartStep(t.Context(), as[0].StepID, "r1", as[0].Fence); err != nil {
+					t.Fatal(err)
+				}
+				if stage == "held" {
+					if err := e.svc.HoldStep(t.Context(), as[0].StepID, "r1", as[0].Fence, "no changes report"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			api := e.art(t, task.ID, "api")
+			before, exBefore := e.state(t, task.ID)
+			e.onGitHub("api", byPerson("h-api"))
+			e.webhook(t, api, api.PRNumber, "d1")
+			if !slices.Equal(e.gate.closed, []string{api.StepID + " false"}) {
+				t.Fatalf("approvals closed %v", e.gate.closed)
+			}
+			tk, ex := e.state(t, task.ID)
+			if tk.State != before.State || ex.StepByKey("web").State != exBefore.StepByKey("web").State {
+				t.Fatalf("task %s -> %s, web %s -> %s", before.State, tk.State, exBefore.StepByKey("web").State, ex.StepByKey("web").State)
+			}
+			if stage != "waits for its merge" {
+				return
+			}
+			web := e.art(t, task.ID, "web")
+			e.onGitHub("web", byPerson("h-web"))
+			e.webhook(t, web, web.PRNumber, "d2")
+			if tk, _ := e.state(t, task.ID); tk.State != domain.TaskCompleted || e.gate.closed[len(e.gate.closed)-1] != web.StepID+" true" {
+				t.Fatalf("task %s, approvals closed %v", tk.State, e.gate.closed)
+			}
+		})
+	}
+}
+
+// Review of KIN-611: a CI read that was on its way when the merge was recorded changes nothing: no fix round, no block, no
+// waiver on a merged pull request, also while another one keeps the task open.
+func TestACIReadInFlightDoesNotReopenAMergedPullRequest(t *testing.T) {
+	t.Parallel()
+	for name, st := range map[string]CIStatus{
+		"red":       {State: domain.CIFailed, Detail: "unit failed"},
+		"green":     {State: domain.CIPassed},
+		"no checks": {State: domain.CIPending, NoChecks: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, task := togetherEnv(t)
+			api := e.art(t, task.ID, "api")
+			e.ci.set("h-api", st)
+			var once sync.Once
+			e.ci.onStatus = func() { // called with the fake's lock held: the merge is recorded without asking it
+				once.Do(func() {
+					if err := e.svc.recordMergeOnGitHub(t.Context(), api, api.PRNumber, byPerson("h-api")); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			e.ciEvent(t, api, "d1")
+			tk, ex := e.state(t, task.ID)
+			if tk.State != domain.TaskVerifying || ex.State != domain.ExecutionSucceeded || ex.StepByKey("api").CIRound != 0 {
+				t.Fatalf("task %s execution %s round %d", tk.State, ex.State, ex.StepByKey("api").CIRound)
+			}
+			if a := e.art(t, task.ID, "api"); a.Merge != domain.MergeMerged || slices.Contains(e.audit.kinds(), KindCIFixStarted) {
+				t.Fatalf("artifact %+v audit %v", a, e.audit.kinds())
+			}
+		})
 	}
 }

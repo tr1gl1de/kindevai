@@ -874,6 +874,9 @@ ai-runner fingerprint                                    # compare with the runn
   it and that it was neither the platform nor an approval, and tells a merge at another commit than the checked one
   apart; pending approvals about it are closed. The task completes when all its pull requests are merged, the others go
   through the merge gate as before. A merge into another branch than the task's does not count: the task is BLOCKED.
+  Commits that Kindevai did not check are named in the notification, on the pull request's row and in the release pull
+  request. A merge that is reverted on GitHub later still counts as merged. After the update to this version, tasks whose
+  pull requests were merged by hand earlier finish within minutes, each with its own notification.
 - Plan discussion API (KIN-43; the chat UI is KIN-44): the Owner, project admins and the member who created the task write about the current plan
   revision of a task awaiting approval or ready (`POST /api/tasks/{id}/discussion/messages`, 202; members and viewers
   read `GET /api/tasks/{id}/discussion`). Each message is one turn run by the planner role's CLI like a planner

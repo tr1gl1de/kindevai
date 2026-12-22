@@ -183,9 +183,12 @@ func TestCIAndMergeStateAreStored(t *testing.T) {
 	if got, err := repo.Artifact(ctx, a.ExecutionID, a.Repository, a.Branch); err != nil || got.CIWaivedHead != "h1" || !got.CIWaivedOnHead() {
 		t.Fatalf("CI waiver %+v %v", got, err)
 	}
-	a.Merged("m1", t0)
+	a.MergedAt("m1", "h2", t0)
 	if err := repo.SaveArtifact(ctx, a); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := repo.Artifact(ctx, a.ExecutionID, a.Repository, a.Branch); err != nil || got.MergedHead != "h2" || got.HeadSHA != "h1" { // KIN-611
+		t.Fatalf("merged head %+v %v", got, err)
 	}
 	if v, err := repo.VerifyingArtifacts(ctx, 10); err != nil || len(v) != 0 {
 		t.Fatalf("a merged artifact listed: %+v %v", v, err)

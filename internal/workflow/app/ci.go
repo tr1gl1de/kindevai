@@ -212,7 +212,7 @@ func (s *Service) CIEvent(ctx context.Context, repository, branch, headSHA, deli
 		return false, err
 	}
 	for _, a := range arts {
-		if a.State != domain.ArtifactOpen || a.Merge == domain.MergeMerged {
+		if a.State != domain.ArtifactOpen || a.Merge == domain.MergeMerged || a.MergeCause == domain.CauseMergedElsewhere {
 			continue
 		}
 		key := hashKey("ci-check/", delivery, a.ExecutionID, a.Repository, a.Branch, headSHA)
@@ -238,6 +238,9 @@ func (s *Service) ReconcileCI(ctx context.Context) error {
 			return err
 		}
 		for _, a := range arts {
+			if a.MergeCause == domain.CauseMergedElsewhere {
+				continue // merged for good: neither CI nor another look changes that, a person decides
+			}
 			if looked, err := s.reconcileMerged(ctx, a, minute); err != nil {
 				return err
 			} else if looked && a.Merge == domain.MergeFailed {
@@ -294,6 +297,19 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 	if a.State != domain.ArtifactOpen || a.Merge == domain.MergeMerged || !ciRelevant(task) {
 		return nil
 	}
+	if a.MergeCause == domain.CauseMergedElsewhere { // KIN-611: its CI says nothing any more
+		if task.State != domain.TaskVerifying {
+			return nil
+		}
+		// A person resumed the task or retried the merge. The look takes the merge if its branch is the integration branch
+		// by now; after it the gate blocks the task again otherwise.
+		if err := s.lookForMerge(ctx, a, "ci-check", d.Key); err != nil {
+			return err
+		}
+		return s.Tx.InTx(ctx, func(ctx context.Context) error {
+			return s.enqueueMerge(ctx, hashKey("merge/", d.Key), a.ExecutionID)
+		})
+	}
 	st, err := s.CI.CIStatus(ctx, task.ProjectID, a.Repository, a.HeadSHA)
 	if err != nil {
 		return s.refusedRead(ctx, p.ExecutionID, a, err)
@@ -311,8 +327,9 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 		if err != nil {
 			return err
 		}
-		if cur.HeadSHA != a.HeadSHA || !ciRelevant(t) {
-			return nil // a fix round pushed a new head meanwhile, or the task moved on
+		if cur.HeadSHA != a.HeadSHA || cur.Merge == domain.MergeMerged || cur.MergeCause == domain.CauseMergedElsewhere ||
+			!ciRelevant(t) {
+			return nil // a fix round pushed a new head or it was merged meanwhile, or the task moved on
 		}
 		now := s.now()
 		var changed bool

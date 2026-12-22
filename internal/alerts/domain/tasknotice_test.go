@@ -291,3 +291,24 @@ func TestADecisionMessageShowsTheQuestionAsBoundedPlainText(t *testing.T) {
 		t.Fatalf("empty question: %q", none)
 	}
 }
+
+// KIN-611: the message about a merge made on GitHub at another commit names both commits, and only commits.
+func TestAMergeOfUncheckedCommitsIsToldInTheMessage(t *testing.T) {
+	t.Parallel()
+	ev := domain.TaskEvent{Kind: domain.TaskEventMerged, PullRequest: 12, Unchecked: []domain.UncheckedMerge{
+		{PullRequest: 12, Checked: strings.Repeat("a", 40), Merged: strings.Repeat("b", 40)},
+		{PullRequest: 13, Checked: strings.Repeat("a", 40), Merged: "https://evil.example"}}}
+	for l, want := range map[domain.Language]string{
+		domain.LangEN: "merged on GitHub at commit bbbbbbb. Kindevai checked aaaaaaa, not the commits after it.",
+		domain.LangRU: "смержен на GitHub на коммите bbbbbbb. Kindevai проверил aaaaaaa, коммиты после него не проверял.",
+	} {
+		got := domain.RenderTaskEvents(l, "Fix", "Shop", []domain.TaskEvent{ev})
+		if !strings.Contains(got, want) || !strings.Contains(got, "#13") || strings.Contains(got, "evil") {
+			t.Errorf("%s: %q", l, got)
+		}
+	}
+	ev.Unchecked = nil
+	if got := domain.RenderTaskEvents(domain.LangEN, "Fix", "Shop", []domain.TaskEvent{ev}); strings.Contains(got, "Kindevai checked") {
+		t.Errorf("a checked merge: %q", got)
+	}
+}

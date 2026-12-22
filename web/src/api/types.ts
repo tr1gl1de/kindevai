@@ -1642,6 +1642,8 @@ export interface PullRequest {
   ciWaivedReason?: "no_ci_checks";
   merge?: "waiting" | "merged" | "failed";
   mergeSha?: string;
+  /** The commit somebody merged on GitHub when it is not headSha, the one Kindevai checked (KIN-611). */
+  mergedHead?: string;
   mergeError?: string;
   /** Why a refused merge was refused (KIN-528); absent for one stored before causes were. */
   mergeCause?: MergeCause;

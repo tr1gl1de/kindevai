@@ -90,10 +90,12 @@ type TaskEvent struct {
 	Count       int           `json:"count,omitempty"`       // artifacts
 	Names       []string      `json:"names,omitempty"`       // artifacts: the file names
 	Auto        []string      `json:"auto,omitempty"`        // merged: what happened without asking (KIN-291)
-	Artifacts   []string      `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
-	Card        string        `json:"card,omitempty"`        // card events: the blocked card's key
-	BlockedBy   string        `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
-	BlockedByID string        `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
+	// Unchecked are the merged pull requests that somebody merged on GitHub at another commit than the checked one (KIN-611).
+	Unchecked   []UncheckedMerge `json:"unchecked,omitempty"`
+	Artifacts   []string         `json:"artifacts,omitempty"`   // artifacts: their ids (KIN-134: the bot sends the files)
+	Card        string           `json:"card,omitempty"`        // card events: the blocked card's key
+	BlockedBy   string           `json:"blockedBy,omitempty"`   // card_blocked_by: the blocking card's key
+	BlockedByID string           `json:"blockedById,omitempty"` // card_blocked_by: the blocking card's id
 	// Summary is what was done, in the agent's words for the person (KIN-390): completed and merged only. Untrusted
 	// model output: the message is plain text, links are removed and it is clipped to maxSummary.
 	Summary string `json:"summary,omitempty"`
@@ -104,6 +106,13 @@ type TaskEvent struct {
 	DecisionID string           `json:"decisionId,omitempty"`
 	Options    []DecisionOption `json:"options,omitempty"`
 	InChat     bool             `json:"inChat,omitempty"`
+}
+
+// UncheckedMerge names the commit the platform checked and the one that was merged (SHAs).
+type UncheckedMerge struct {
+	PullRequest int    `json:"pullRequest"`
+	Checked     string `json:"checked"`
+	Merged      string `json:"merged"`
 }
 
 // maxSummary and maxQuestion bound the summary and a decision's question in one message, in characters; maxMessage
@@ -273,9 +282,9 @@ func eventLine(l Language, e TaskEvent) string {
 	case TaskEventMerged:
 		if e.PullRequest > 0 { // KIN-541
 			return pick(fmt.Sprintf("Merged into dev (pull request #%d): the task is done.", e.PullRequest),
-				fmt.Sprintf("Смержено в dev (pull request #%d): задача выполнена.", e.PullRequest)) + autoLine(l, e.Auto)
+				fmt.Sprintf("Смержено в dev (pull request #%d): задача выполнена.", e.PullRequest)) + autoLine(l, e.Auto) + uncheckedLines(l, e.Unchecked)
 		}
-		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto)
+		return pick("Merged into dev: the task is done.", "Смержено в dev: задача выполнена.") + autoLine(l, e.Auto) + uncheckedLines(l, e.Unchecked)
 	case TaskEventReleasePR:
 		base := "main"
 		if e.Base == "master" {
@@ -369,6 +378,40 @@ func autoLine(l Language, auto []string) string {
 		return " Без вашего одобрения: " + strings.Join(done, ", ") + "."
 	}
 	return " Without your approval: " + strings.Join(done, ", ") + "."
+}
+
+// maxUnchecked bounds the unchecked merges a message names.
+const maxUnchecked = 5
+
+var commitRe = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
+
+// uncheckedLines says which commits of a merge made on GitHub were not checked by the platform. Commits only: anything else in
+// their place is left out.
+func uncheckedLines(l Language, ms []UncheckedMerge) string {
+	var b strings.Builder
+	for i, m := range ms {
+		if i == maxUnchecked {
+			b.WriteString("\n…")
+			break
+		}
+		if !commitRe.MatchString(m.Checked) || !commitRe.MatchString(m.Merged) {
+			if l == LangRU {
+				fmt.Fprintf(&b, "\nPull request #%d смержен на GitHub не на том коммите, который проверил Kindevai.", m.PullRequest)
+			} else {
+				fmt.Fprintf(&b, "\nPull request #%d was merged on GitHub at another commit than the one Kindevai checked.", m.PullRequest)
+			}
+			continue
+		}
+		checked, merged := m.Checked[:7], m.Merged[:7]
+		if l == LangRU {
+			fmt.Fprintf(&b, "\nPull request #%d смержен на GitHub на коммите %s. Kindevai проверил %s, коммиты после него не проверял.",
+				m.PullRequest, merged, checked)
+		} else {
+			fmt.Fprintf(&b, "\nPull request #%d was merged on GitHub at commit %s. Kindevai checked %s, not the commits after it.",
+				m.PullRequest, merged, checked)
+		}
+	}
+	return b.String()
 }
 
 // RenderTaskEvents is one message about a task's events (given oldest first, listed latest first).

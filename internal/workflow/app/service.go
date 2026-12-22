@@ -776,7 +776,12 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 			return err
 		}
 		if domain.AllMerged(arts) {
-			return s.completeMerged(ctx, t, arts[len(arts)-1].PRNumber)
+			if s.Integrate != nil { // what was asked for the whole task is moot now that no step can publish any more
+				if err := s.Integrate.MergedOnGitHub(ctx, t.ID, "", true); err != nil {
+					return err
+				}
+			}
+			return s.completeMerged(ctx, t, arts, arts[len(arts)-1].PRNumber)
 		}
 	}
 	from := t.State
@@ -801,20 +806,20 @@ func (s *Service) syncTask(ctx context.Context, e *domain.Execution, now time.Ti
 
 // finished tells the notifier when the saved task has just entered COMPLETED or FAILED.
 func (s *Service) finished(ctx context.Context, from domain.TaskState, t domain.Task) error {
-	return s.finishedAs(ctx, from, t, EventCompleted, 0)
+	return s.finishedAs(ctx, from, t, TaskEvent{Kind: EventCompleted})
 }
 
-// finishedAs is finished with the event of a completion (EventMerged when the completion is the merge into dev, pr
-// the merged pull request's number, 0 when none).
-func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, completed TaskEventKind, pr int) error {
+// finishedAs is finished with the event of a completion (EventMerged, with its pull request, when the completion is the
+// merge into dev).
+func (s *Service) finishedAs(ctx context.Context, from domain.TaskState, t domain.Task, ev TaskEvent) error {
 	if from == t.State || (t.State != domain.TaskCompleted && t.State != domain.TaskFailed) {
 		return nil
 	}
-	kind := completed
 	if t.State == domain.TaskFailed {
-		kind = EventFailed
+		ev = TaskEvent{Kind: EventFailed}
 	}
-	ev := TaskEvent{Kind: kind, Seq: versionSeq(t), PullRequest: pr}
+	kind := ev.Kind
+	ev.Seq = versionSeq(t)
 	if kind != EventFailed { // KIN-390: what was done, in the agent's words for the person
 		e, err := s.Repo.LatestExecution(ctx, t.ID)
 		switch {

@@ -110,14 +110,14 @@ describe("plan discussion on the task page", () => {
 
   // KIN-611: a merge made on GitHub is told in words: who, where, and that it was not the platform.
   it.each([
-    ["en", /#41 of acme\/api was merged into dev on GitHub by alice, not by Kindevai/, /another commit than the one Kindevai checked/, /by somebody into release, not into dev/],
-    ["ru", /#41 в acme\/api слит в dev на GitHub, а не через Kindevai. Кто слил: alice/, /не на том коммите, который проверил Kindevai/, /слит на GitHub в release, а не в dev/],
+    ["en", /#41 of acme\/api was merged into dev on GitHub by alice, not by Kindevai/, /at commit eeeeeeeeee. Kindevai checked dddddddddd; commits after it were not checked/, /by somebody into release, not into dev/],
+    ["ru", /#41 в acme\/api слит в dev на GitHub, а не через Kindevai. Кто слил: alice/, /на коммите eeeeeeeeee.*Kindevai проверил dddddddddd, коммиты после него не проверял/, /слит на GitHub в release, а не в dev/],
   ] as const)("tells a merge made on GitHub (%s)", async (lng, merged, unchecked, elsewhere) => {
     server.use(http.get("/api/auth/me", () => json(owner)));
     const details = { base: "dev", into: "dev", repository: "acme/api", pullRequest: "41", by: "alice" };
     const notice = (id: string, code: "merged_on_github" | "merged_unchecked" | "merged_elsewhere", more = {}) =>
       msg({ id, role: "system", author: "system", notice: code, text: `${code}: raw`, details: { ...details, ...more } });
-    taskPage(thread({ messages: [notice("g1", "merged_on_github"), notice("g2", "merged_unchecked"),
+    taskPage(thread({ messages: [notice("g1", "merged_on_github"), notice("g2", "merged_unchecked", { checked: "d".repeat(40), merged: "e".repeat(40) }),
       notice("g3", "merged_elsewhere", { into: "release", by: "" })] }));
     await renderApp("/tasks/t1", lng);
     const log = await screen.findByRole("log", { name: lng === "en" ? "Task activity" : /./ });

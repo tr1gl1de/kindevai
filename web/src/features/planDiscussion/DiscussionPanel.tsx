@@ -459,7 +459,8 @@ function noticeText(t: TFunction, m: DiscussionMessage): string {
     case "merged_elsewhere":
       return t(`planDiscussion.notices.${m.notice}`, {
         pr: m.details?.pullRequest ?? "", repository: m.details?.repository ?? "", base: m.details?.base || "dev",
-        into: m.details?.into ?? "", by: m.details?.by || t("planDiscussion.notices.merged_bySomebody"),
+        into: m.details?.into ?? "", checked: m.details?.checked?.slice(0, 10) ?? "",
+        merged: m.details?.merged?.slice(0, 10) ?? "", by: m.details?.by || t("planDiscussion.notices.merged_bySomebody"),
       });
     default:
       return m.text;

@@ -194,6 +194,9 @@ func (s *Service) HandleOpenPullRequest(ctx context.Context, d messaging.Deliver
 		if aerr != nil {
 			return aerr
 		}
+		if a.Merge == domain.MergeMerged {
+			return nil // a repeated delivery: it was merged on GitHub and recorded meanwhile (KIN-611)
+		}
 		now := s.now()
 		entry := auditapp.Entry{Actor: auditapp.System(), ProjectID: task.ProjectID, Subject: auditSubjectTaskPrefix + task.ID,
 			Details: map[string]string{"repository": a.Repository, "branch": a.Branch, "head": a.HeadSHA}}

@@ -439,6 +439,23 @@ func TestClosedTaskSupersedesPendingApprovals(t *testing.T) {
 // while pull requests are left.
 func TestAMergeOnGitHubClosesTheMootApprovals(t *testing.T) {
 	t.Parallel()
+	held := newEnv()
+	held.runningStep(t)
+	if _, err := held.svc.CheckChanges(t.Context(), StepChanges{StepID: "s1", RunnerID: "r1", Fence: 1, Missing: true}); err != nil {
+		t.Fatal(err)
+	}
+	asked := len(held.pending(t))
+	for _, c := range []struct {
+		step string
+		left int
+	}{{"s2", asked}, {"s1", asked - 1}} { // the held step's question belongs to it alone
+		if err := held.svc.MergedOnGitHub(t.Context(), "t1", c.step, false); err != nil {
+			t.Fatal(err)
+		}
+		if p := held.pending(t); asked == 0 || len(p) != c.left {
+			t.Fatalf("merge of %s: pending %+v, want %d", c.step, p, c.left)
+		}
+	}
 	e, a := verified(t)
 	if err := e.svc.MergedOnGitHub(t.Context(), "t1", "s1", false); err != nil {
 		t.Fatal(err)

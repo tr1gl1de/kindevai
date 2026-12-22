@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"slices"
 	"strconv"
 	"time"
 
@@ -198,6 +197,9 @@ func (s *Service) recordMergeOnGitHub(ctx context.Context, target domain.GitArti
 				return err
 			}
 		}
+		if m.Base == m.Integration && !domain.IsProtectedBranch(m.Base) {
+			a.PRBase = m.Base // the repository's integration branch was changed after the pull request was opened
+		}
 		if m.Base != a.PRBase {
 			return s.mergedElsewhere(ctx, e, t, arts, a, m)
 		}
@@ -208,7 +210,7 @@ func (s *Service) recordMergeOnGitHub(ctx context.Context, target domain.GitArti
 		case m.ByPlatform:
 			kind, notice = KindMerged, "" // the platform's own, whose gate could not record it
 		}
-		a.Merged(m.Commit, now)
+		a.MergedAt(m.Commit, m.HeadSHA, now)
 		if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
 			return err
 		}
@@ -237,15 +239,18 @@ func (s *Service) recordMergeOnGitHub(ctx context.Context, target domain.GitArti
 
 func (s *Service) mergeNotice(ctx context.Context, t domain.Task, a domain.GitArtifact, notice string, m PullRequestMerge) error {
 	return s.conflictNotice(ctx, t, notice, map[string]string{"pullRequest": strconv.Itoa(a.PRNumber),
-		"repository": a.Repository, "base": a.PRBase, "into": m.Base, "by": m.By})
+		"repository": a.Repository, "base": a.PRBase, "into": m.Base, "by": m.By, "checked": a.HeadSHA, "merged": m.HeadSHA})
 }
 
 // mergedElsewhere records that the pull request was merged into another branch: its work is not where the task has to
 // bring it, so the merge is refused for good and the task waits for a person.
 func (s *Service) mergedElsewhere(ctx context.Context, e domain.Execution, t domain.Task, arts []domain.GitArtifact,
 	a *domain.GitArtifact, m PullRequestMerge) error {
-	if a.MergeCause == domain.CauseMergedElsewhere && t.State != domain.TaskVerifying {
-		return nil // told already
+	if a.MergeCause == domain.CauseMergedElsewhere { // told already
+		if t.State != domain.TaskVerifying || !followsRun(e, t) {
+			return nil
+		}
+		return s.goOn(ctx, e, t, arts, *a, true) // a person resumed the task: it waits for them again
 	}
 	a.MergeFailed(domain.CauseMergedElsewhere, fmt.Sprintf("the pull request was merged on GitHub into %q, not into %s", m.Base, a.PRBase), s.now())
 	if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
@@ -265,15 +270,7 @@ func (s *Service) mergedElsewhere(ctx context.Context, e domain.Execution, t dom
 	if !followsRun(e, t) {
 		return nil
 	}
-	if s.Integrate != nil {
-		nothingLeft := !slices.ContainsFunc(arts, func(x domain.GitArtifact) bool {
-			return x.Merge != domain.MergeMerged && x.MergeCause != domain.CauseMergedElsewhere
-		})
-		if err := s.Integrate.MergedOnGitHub(ctx, t.ID, a.StepID, nothingLeft); err != nil {
-			return err
-		}
-	}
-	return s.goOn(ctx, e, t, arts, *a)
+	return s.goOn(ctx, e, t, arts, *a, true)
 }
 
 // followsRun reports that the execution is the open task's current run, so what happens to its pull requests moves it.
@@ -292,16 +289,14 @@ func (s *Service) afterMerge(ctx context.Context, e domain.Execution, t domain.T
 	if !followsRun(e, t) {
 		return nil
 	}
-	if onGitHub && s.Integrate != nil {
-		if err := s.Integrate.MergedOnGitHub(ctx, t.ID, a.StepID, domain.AllMerged(arts)); err != nil {
-			return err
-		}
-	}
-	return s.goOn(ctx, e, t, arts, a)
+	return s.goOn(ctx, e, t, arts, a, onGitHub)
 }
 
-// goOn ends the round of a's step, if one runs, and moves the task on: a's pull request is merged, here or elsewhere.
-func (s *Service) goOn(ctx context.Context, e domain.Execution, t domain.Task, arts []domain.GitArtifact, a domain.GitArtifact) error {
+// goOn ends the round of a's step, if one runs, and moves the task on: a's pull request is merged, here or elsewhere. A
+// merge on GitHub closes the approvals of a's step; those of the whole task only when nothing is left, that is when every
+// pull request is merged and no other step can publish one any more.
+func (s *Service) goOn(ctx context.Context, e domain.Execution, t domain.Task, arts []domain.GitArtifact, a domain.GitArtifact,
+	onGitHub bool) error {
 	now := s.now()
 	waiting := waitingDecisions(&e)
 	ended := e.EndRound(a.StepID, whyRoundEnded, now)
@@ -319,6 +314,12 @@ func (s *Service) goOn(ctx context.Context, e domain.Execution, t domain.Task, a
 			}
 		}
 	}
+	done := e.State == domain.ExecutionSucceeded && domain.AllMerged(arts)
+	if onGitHub && s.Integrate != nil {
+		if err := s.Integrate.MergedOnGitHub(ctx, t.ID, a.StepID, done); err != nil {
+			return err
+		}
+	}
 	if e.State != domain.ExecutionSucceeded { // other steps go on; what only this one waited for blocks them no more
 		if ended == nil || t.State != domain.TaskBlocked || ended.Waited != t.BlockReason || waitsFor(e, t.BlockReason) {
 			return nil
@@ -328,8 +329,8 @@ func (s *Service) goOn(ctx context.Context, e domain.Execution, t domain.Task, a
 		}
 		return s.saveTask(ctx, &t)
 	}
-	if domain.AllMerged(arts) {
-		return s.completeMerged(ctx, t, a.PRNumber)
+	if done {
+		return s.completeMerged(ctx, t, arts, a.PRNumber)
 	}
 	return s.verifyRest(ctx, e, t, arts, a, now)
 }
@@ -414,7 +415,7 @@ func restStops(e domain.Execution, arts []domain.GitArtifact, now time.Time) str
 
 // completeMerged ends the task whose pull requests are all merged, from whatever state it waits in, and announces it
 // once (KIN-144: "merged" replaces "completed"). It passes through the states a merge by the gate passes.
-func (s *Service) completeMerged(ctx context.Context, t domain.Task, pr int) error {
+func (s *Service) completeMerged(ctx context.Context, t domain.Task, arts []domain.GitArtifact, pr int) error {
 	from, now := t.State, s.now()
 	if t.State == domain.TaskBlocked {
 		if err := t.Resume(now); err != nil {
@@ -435,5 +436,11 @@ func (s *Service) completeMerged(ctx context.Context, t domain.Task, pr int) err
 	if err := s.saveTask(ctx, &t); err != nil {
 		return err
 	}
-	return s.finishedAs(ctx, from, t, EventMerged, pr)
+	ev := TaskEvent{Kind: EventMerged, PullRequest: pr}
+	for _, a := range arts {
+		if a.MergedHead != "" {
+			ev.Unchecked = append(ev.Unchecked, UncheckedMerge{PullRequest: a.PRNumber, Checked: a.HeadSHA, Merged: a.MergedHead})
+		}
+	}
+	return s.finishedAs(ctx, from, t, ev)
 }

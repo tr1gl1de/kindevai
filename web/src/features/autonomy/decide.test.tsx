@@ -47,7 +47,7 @@ describe("decisions the agent asks for (KIN-482)", () => {
     expect(within(group).getByRole("radio", { name: /Wait for my answer/ })).toBeChecked();
     const take = within(group).getByRole("radio", { name: /Take the option the agent recommends/ });
     expect(group).toHaveTextContent(/Telegram/);
-    expect(group).toHaveTextContent(/L2\/L3/);
+    expect(group).toHaveTextContent(/risky plan/);
     await user.click(take);
     expect(within(form).getByRole("list", { name: "Without asking you the agent" })).toHaveTextContent(/option it recommends/);
     await expectAccessible(container.ownerDocument.body);

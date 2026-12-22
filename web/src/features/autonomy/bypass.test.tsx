@@ -44,11 +44,11 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     expect(now).not.toHaveTextContent(/permission prompts/);
     await user.click(screen.getByRole("button", { name: "Change" }));
     const form = await screen.findByRole("dialog");
-    const box = within(form).getByRole("checkbox", { name: /Full autonomy/ });
+    const box = within(form).getByRole("checkbox", { name: /No permission prompts/ });
     expect(box).not.toBeChecked();
-    expect(within(form).queryByRole("list", { name: "What full autonomy means" })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("list", { name: "What running without permission prompts means" })).not.toBeInTheDocument();
     await user.click(box);
-    const means = within(form).getByRole("list", { name: "What full autonomy means" });
+    const means = within(form).getByRole("list", { name: "What running without permission prompts means" });
     expect(means).toHaveTextContent(/Without a sandbox/);
     expect(means).toHaveTextContent(/optional and off by default/);
     expect(means).toHaveTextContent(/Reviewers, planners and chats still only read/);
@@ -71,8 +71,8 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     await renderApp("/projects/p1/autonomy");
     await user.click(await screen.findByRole("button", { name: "Change" }));
     const form = await screen.findByRole("dialog");
-    await user.click(within(form).getByRole("checkbox", { name: /Full autonomy/ }));
-    expect(within(form).getByRole("list", { name: "What full autonomy means" })).toHaveTextContent(/Switching it off stops/);
+    await user.click(within(form).getByRole("checkbox", { name: /No permission prompts/ }));
+    expect(within(form).getByRole("list", { name: "What running without permission prompts means" })).toHaveTextContent(/Switching it off stops/);
     await user.click(within(form).getByRole("button", { name: "Save autonomy" }));
     const warning = await screen.findByRole("alertdialog");
     expect(warning).toHaveTextContent(/without permission prompts/);
@@ -91,7 +91,7 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     await renderApp("/projects/p1/autonomy");
     await user.click(await screen.findByRole("button", { name: "Change" }));
     const form = await screen.findByRole("dialog");
-    const box = within(form).getByRole("checkbox", { name: /Full autonomy/ });
+    const box = within(form).getByRole("checkbox", { name: /No permission prompts/ });
     expect(within(form).queryByText(/Warning:/)).not.toBeInTheDocument();
     expect(box).not.toHaveAccessibleDescription(/permission prompts on the runner machine/);
     await user.click(box);
@@ -110,7 +110,7 @@ describe("full autonomy of the AI CLI (KIN-479)", () => {
     await renderApp("/projects/p1/autonomy", "ru");
     await user.click(await screen.findByRole("button", { name: "Изменить" }));
     const form = await screen.findByRole("dialog");
-    await user.click(within(form).getByRole("checkbox", { name: /Полная автономность/ }));
+    await user.click(within(form).getByRole("checkbox", { name: /Без запросов разрешений/ }));
     expect(within(form).getByText(/Внимание:/).closest("p")).toHaveTextContent(/песочницу или прокси/);
   });
 

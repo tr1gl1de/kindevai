@@ -46,11 +46,27 @@ func (f *fakeBlockerRepo) BlockerCards(_ context.Context, projectIDs, ids []stri
 	return out, nil
 }
 
-type fakeWork []WorkBlocker
+// fakeWork is the workflow: its blockers, and the tasks whose question the caller may answer.
+type fakeWork struct {
+	list   []WorkBlocker
+	answer map[string]bool
+}
+
+// Answerable says answer; without one the Owner and the admin may answer everything.
+func (f fakeWork) Answerable(_ context.Context, a projects.Actor, questions []WorkBlocker) (map[string]bool, error) {
+	if f.answer != nil {
+		return f.answer, nil
+	}
+	out := map[string]bool{}
+	for _, q := range questions {
+		out[q.TaskID] = a.Owner || a == admin
+	}
+	return out, nil
+}
 
 func (f fakeWork) WorkBlockers(_ context.Context, projectIDs []string) ([]WorkBlocker, error) {
 	var out []WorkBlocker
-	for _, b := range f {
+	for _, b := range f.list {
 		if slices.Contains(projectIDs, b.ProjectID) {
 			out = append(out, b)
 		}
@@ -98,7 +114,7 @@ func newBlockers(repo *fakeBlockerRepo, work ...WorkBlocker) *Blockers {
 		repo.keys = map[string]domain.Settings{"p1": {ProjectID: "p1", Provider: domain.ProviderLocal, Key: "DEMO"},
 			"yt": {ProjectID: "yt", Provider: domain.ProviderYouTrack, Key: "LEG"}}
 	}
-	return &Blockers{Repo: repo, Work: fakeWork(work), People: loginNames{}, Now: func() time.Time { return blockersNow },
+	return &Blockers{Repo: repo, Work: fakeWork{list: work}, People: loginNames{}, Now: func() time.Time { return blockersNow },
 		Projects: blockerProjects{"admin": {"p1": true}, "alice": {"p1": false}, "eve": {"yt": false}}}
 }
 
@@ -127,7 +143,7 @@ func TestBlockerWhoActionWhere(t *testing.T) {
 		action          BlockerAction
 		href, adminHref string
 	}{
-		{"decision", nil, WhoOwner, ActionAnswerDecision, "/tasks/t1", "/tasks/t1"},
+		{"decision", nil, WhoTaskWorker, ActionAnswerDecision, "/tasks/t1", "/tasks/t1"},
 		{"approval_plan", nil, WhoOwner, ActionApprovePlan, "/approvals/a1", "/approvals/a1"},
 		{"approval_scope", nil, WhoOwner, ActionApproveScope, "/approvals/a1", "/approvals/a1"},
 		{"approval_merge", nil, WhoOwner, ActionApproveMerge, "/approvals/a1", "/approvals/a1"},
@@ -178,7 +194,7 @@ func TestBlockerWhoActionWhere(t *testing.T) {
 				if g := got[0]; g.Who.Kind != tc.who || g.Action != tc.action || g.Href != href || g.Impact != 1 || g.Title != "Task" {
 					t.Errorf("%s: who %+v action %s href %s", a.UserID, g.Who, g.Action, g.Href)
 				}
-				want := tc.who == WhoRole || tc.who == WhoOwner && a.Owner
+				want := tc.who == WhoRole || tc.who == WhoTaskWorker || tc.who == WhoOwner && a.Owner
 				if got[0].Actionable != want || got[0].Mine != want {
 					t.Errorf("%s: actionable %t mine %t, want %t", a.UserID, got[0].Actionable, got[0].Mine, want)
 				}
@@ -316,7 +332,7 @@ func TestBlockersAccessAndMine(t *testing.T) {
 		{"one project", blockersOwner, BlockerQuery{ProjectID: "yt"}, []string{"3"}},
 		{"member sees their project", alice, BlockerQuery{}, []string{"1", "2", "4", "5", "6"}},
 		{"member's own card", alice, BlockerQuery{Mine: true}, []string{"1"}},
-		{"admin retries", admin, BlockerQuery{Mine: true}, []string{"4"}},
+		{"admin retries and may answer the question", admin, BlockerQuery{Mine: true}, []string{"4", "6"}},
 		{"other project only", projects.Actor{UserID: "eve"}, BlockerQuery{}, []string{"3"}},
 		{"stranger", projects.Actor{UserID: "nobody"}, BlockerQuery{}, []string{}},
 		{"kinds", blockersOwner, BlockerQuery{Kinds: []BlockerKind{"failed", "approval_merge"}}, []string{"2", "4"}},
@@ -330,7 +346,7 @@ func TestBlockersAccessAndMine(t *testing.T) {
 		}
 	}
 	l := listBlockers(t, b, alice, BlockerQuery{Mine: true})
-	if l.Summary.Total != 5 || l.Summary.Mine != 1 || l.Summary.ByKind["failed"] != 1 || l.Summary.ByWho[WhoOwner] != 3 {
+	if l.Summary.Total != 5 || l.Summary.Mine != 1 || l.Summary.ByKind["failed"] != 1 || l.Summary.ByWho[WhoOwner] != 2 || l.Summary.ByWho[WhoTaskWorker] != 1 {
 		t.Errorf("summary %+v", l.Summary)
 	}
 	if _, err := b.List(t.Context(), alice, BlockerQuery{ProjectID: "yt"}); !errors.Is(err, domain.ErrNotFound) {
@@ -382,5 +398,34 @@ func TestInstallToolBlockerHidesRunnerNamesFromMembers(t *testing.T) {
 	got := listBlockers(t, b, admin, BlockerQuery{}).Blockers[0]
 	if got.LackingRunners[0].Name != "" || got.LackingRunners[0].ID != "r7" || !slices.Equal(got.LackingRunners[0].Missing, []string{"go"}) {
 		t.Fatalf("member: %+v", got.LackingRunners)
+	}
+}
+
+// KIN-591: an agent's question waits for whoever the workflow lets answer it, and for nobody else — the card's assignee
+// who may not answer sees it, but not as something to act on.
+func TestDecisionBlockerIsActionableForWhoMayAnswer(t *testing.T) {
+	t.Parallel()
+	repo := &fakeBlockerRepo{cards: []BlockerCard{blockerCard(1, domain.CategoryInProgress, domain.UserAssignee("alice"))}}
+	work := WorkBlocker{ID: "decision/t1", Kind: "decision", ProjectID: "p1", TaskID: "t1", CardID: "c1",
+		TaskCreatedBy: "alice", Since: blockersNow}
+	for name, tc := range map[string]struct {
+		actor projects.Actor
+		may   bool
+	}{
+		"owner": {blockersOwner, true}, "admin": {admin, true}, "the author": {alice, true}, "the author, starts off": {alice, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newBlockers(repo, work)
+			b.Work = fakeWork{list: []WorkBlocker{work}, answer: map[string]bool{"t1": tc.may}}
+			got := listBlockers(t, b, tc.actor, BlockerQuery{}).Blockers
+			if len(got) != 1 {
+				t.Fatalf("%+v", got)
+			}
+			x := got[0]
+			if x.Who.Kind != WhoTaskWorker || x.Actionable != tc.may {
+				t.Errorf("who %+v actionable %t, want %t", x.Who, x.Actionable, tc.may)
+			}
+		})
 	}
 }

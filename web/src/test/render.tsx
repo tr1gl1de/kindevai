@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type DefaultOptions } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import axe from "axe-core";
@@ -18,8 +18,9 @@ export async function renderWithI18n(ui: ReactElement, locale: Locale = "en") {
 }
 
 /** Renders the whole app at a route with fresh query cache and i18n. */
-export async function renderApp(route = "/", locale: Locale = "en", telegram: TelegramLaunch | null = null) {
-  const client = createQueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+export async function renderApp(route = "/", locale: Locale = "en", telegram: TelegramLaunch | null = null,
+  queries: DefaultOptions["queries"] = { retry: false }) {
+  const client = createQueryClient({ defaultOptions: { queries, mutations: { retry: false } } });
   const i18n = await createI18n({ lng: locale });
   const result = render(
     <QueryClientProvider client={client}>

@@ -5959,6 +5959,7 @@ export const en = {
     who_agent: "AI agent",
     who_issue: "Card without an assignee",
     who_system: "Nobody",
+    who_task_worker: "Who works on the task",
     cardLine: "{{what}} · Who acts: {{who}}",
     whoIs_you: "You",
     whoIs_owner: "The Owner",
@@ -5966,6 +5967,7 @@ export const en = {
     whoIs_agent: "The AI agent",
     whoIs_issue: "Nobody yet: {{key}} has no assignee",
     whoIs_system: "Nobody",
+    whoIs_task_worker: "The Owner, a project admin or the task's author if allowed to start agents",
     decide: "Review and decide",
     open_ci: "Open CI status",
     open_task: "Open task",
@@ -6055,7 +6057,7 @@ export const en = {
     wait_network: "The machine cannot reach the network",
     wait_approval: "Waits for an approval",
     wait_ci: "Waits for CI or the merge",
-    wait_decision: "Waits for the Owner's decision",
+    wait_decision: "Waits for a decision",
     wait_planning_context: "Collecting the task's description",
     wait_paused: "Maintenance mode is on",
     pinned: "Pinned",
@@ -6268,6 +6270,7 @@ export const en = {
     send: "Send",
     sending: "Sending…",
     sendingAnnounce: "Sending your answer.",
+    unsent: "Your text, not sent",
     ownWords: "Your own words",
   },
   decisions: {
@@ -6294,6 +6297,9 @@ export const en = {
     announceExpired: "The agent’s question expired unanswered.",
     announceCancelled: "The agent’s question was cancelled.",
     waitsForYou: "Waits for your decision",
+    waitsPlanner: "Waits for your answer until {{time}}. Without one the plan stays as it is.",
+    cancelledPlanner: "Cancelled: the plan discussion no longer waits for this answer.",
+    expiredPlanner: "Nobody answered in time. The plan stays as it is.",
   },
 } as const;
 

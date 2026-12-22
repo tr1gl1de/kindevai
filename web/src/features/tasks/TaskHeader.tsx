@@ -15,7 +15,7 @@ import { useNotify } from "../../ui/notify";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { blockerAction, blockerTodo } from "../blockers/BlockerItem";
-import { blockerDetail, destination, detailIsAnswer } from "../blockers/model";
+import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang } from "../blockers/model";
 import { whoIs } from "../blockers/who";
 import { useMockControls } from "../demo/api";
 import {
@@ -149,12 +149,12 @@ function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string;
   if (!detail && !b.retryAt && !elsewhere) return null;
   return (
     <>
-      {/* The platform and GitHub write the detail in English. Untrusted: text only. */}
+      {/* Untrusted: text only. */}
       {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
       {detail && detailIsAnswer(b) && (
         <p className="small">
-          <span className="muted">{t("blockers.detail")}: </span>
-          <span lang={i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></span>
+          <span className="muted">{t(detailLabel(b))}: </span>
+          <span lang={detailLang(b, i18n.language)}><CliText>{detail}</CliText></span>
         </p>
       )}
       {b.retryAt && <p className="small">{t("blockers.retryAt")}: <RelativeTime iso={b.retryAt} /></p>}

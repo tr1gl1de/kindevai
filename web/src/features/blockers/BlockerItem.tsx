@@ -13,7 +13,7 @@ import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import { ToneIcon } from "../../ui/Badge";
 import { TaskStateBadge } from "../tasks/badges";
 import { PriorityBadge } from "../queues/PriorityBadge";
-import { blockerDetail, destination, detailIsAnswer, platformOf, RUNNER_RESTART, toolInstallCommand, type InstallPlatform } from "./model";
+import { blockerDetail, destination, detailIsAnswer, detailLabel, detailLang, platformOf, RUNNER_RESTART, toolInstallCommand, type InstallPlatform } from "./model";
 import { whoIs } from "./who";
 
 function issueHref(key: string) {
@@ -93,9 +93,8 @@ export function BlockerItem({ b }: { b: Blocker }) {
         {detail && !detailIsAnswer(b) && <TechnicalDetails>{detail}</TechnicalDetails>}
         {detail && detailIsAnswer(b) && (
           <p className="blocker-detail small">
-            <span className="muted">{t(b.kind === "manual" ? "blockers.note" : "blockers.detail")}: </span>
-            {/* The platform and GitHub write it in English; a card's note is in whatever language its author used. */}
-            <span lang={b.kind === "manual" || i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></span>
+            <span className="muted">{t(detailLabel(b))}: </span>
+            <span lang={detailLang(b, i18n.language)}><CliText>{detail}</CliText></span>
           </p>
         )}
         <p className="blocker-action">

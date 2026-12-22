@@ -66,6 +66,21 @@ describe("blockers page", () => {
     lackingRunners: [{ id: "r7", name: "build-box", missing: ["node"], os: "linux", wsl: true }, { id: "r8", missing: ["node", "go"] }],
   });
 
+  it.each([
+    ["en", "The agent asked a question", "Answer the agent's question in the task.", "Question:"],
+    ["ru", "Агент задал вопрос", "Ответьте на вопрос агента в задаче.", "Вопрос:"],
+  ] as const)("shows an agent's question, who answers it and where, as text in %s (KIN-568)", async (lng, kind, action, label) => {
+    serve([blocker({ id: "q", kind: "decision", title: "Move invoices", taskId: "t4", taskState: "BLOCKED", who: { kind: "owner" },
+      action: "answer_decision", where: { href: "/tasks/t4" }, actionable: true, mine: true, detail: "<b>Какую</b> базу взять?" })]);
+    await renderApp("/blockers", lng);
+    const card = await item("Move invoices");
+    expect(within(card).getByText(kind)).toBeInTheDocument();
+    expect(within(card).getByText(action)).toBeInTheDocument();
+    expect(within(card).getByText(label, { exact: false })).toBeInTheDocument();
+    const question = within(card).getByText("<b>Какую</b> базу взять?");
+    expect(question.closest("[lang]:not(html)")).toBeNull(); // the agent writes in whatever language it was asked in
+  });
+
   it("says which tool to install, on which machines and how (KIN-405)", async () => {
     serve([tool]);
     const { container } = await renderApp("/blockers");

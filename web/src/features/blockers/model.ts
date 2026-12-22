@@ -4,6 +4,7 @@ import type { Blocker, BlockerAction, BlockerKind, BlockerWhoKind } from "../../
 // groups of the list. codes.test.ts compares the code lists with the Go sources.
 
 export const BLOCKER_KINDS = [
+  "decision",
   "approval_plan", "approval_scope", "approval_merge",
   "ci_failing", "ci_no_checks", "merge_failed", "pr_failed",
   "review_findings", "failed", "plan_needed", "planning_queued",
@@ -13,7 +14,7 @@ export const BLOCKER_KINDS = [
 ] as const satisfies readonly BlockerKind[];
 
 export const BLOCKER_ACTIONS = [
-  "wait", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
+  "wait", "answer_decision", "approve_plan", "approve_scope", "approve_merge", "resume_ci", "add_ci", "retry_merge", "fix_pull_request",
   "start_runner", "enable_runner", "add_runner", "install_tool", "restore_cli", "enable_agent", "check_network", "plan_task",
   "review_findings", "retry_task", "finish_issue", "unblock_issue",
 ] as const satisfies readonly BlockerAction[];
@@ -86,8 +87,16 @@ const WITHOUT_DETAIL: readonly BlockerKind[] = ["runner_offline", "runner_disabl
 export const blockerDetail = (b: Pick<Blocker, "kind" | "detail">) => (WITHOUT_DETAIL.includes(b.kind) ? undefined : b.detail);
 
 /** The detail is the answer the action speaks of ("fix what GitHub says", "read the findings"): it stays in view. Elsewhere it is for whoever looks deeper. */
-const ANSWER_IN_DETAIL: readonly BlockerKind[] = ["merge_failed", "pr_failed", "ci_failing", "review_findings", "failed", "manual"];
+const ANSWER_IN_DETAIL: readonly BlockerKind[] = ["decision", "merge_failed", "pr_failed", "ci_failing", "review_findings", "failed", "manual"];
 export const detailIsAnswer = (b: Pick<Blocker, "kind">) => ANSWER_IN_DETAIL.includes(b.kind);
+
+/** What the shown detail is: a card's note, the agent's question, or the platform's and GitHub's reason. */
+export const detailLabel = (b: Pick<Blocker, "kind">) =>
+  b.kind === "manual" ? "blockers.note" : b.kind === "decision" ? "blockers.question" : "blockers.detail";
+
+/** The platform and GitHub write in English; a note is in its author's language, a question in the agent's. */
+export const detailLang = (b: Pick<Blocker, "kind">, language: string) =>
+  b.kind === "manual" || b.kind === "decision" || language === "en" ? undefined : "en";
 
 /** What the action link opens, for its text; the API decides the address. */
 export type Destination = "ci" | "task" | "approval" | "issue" | "runner" | "runners" | "agents" | "network" | "page";

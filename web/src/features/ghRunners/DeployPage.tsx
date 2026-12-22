@@ -1,5 +1,4 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Link, useSearchParams } from "react-router";
@@ -18,41 +17,34 @@ import { useNodeBudget } from "../servers/api";
 import { useDockerModes, useRepositories } from "./api";
 import { deployIssues, initialDeploy, parseLabels, planFit, toDeployRequest, type DeployField, type DeployForm as Form, type DeployIssue, type LabelError } from "./deploy";
 import { DeployForm, usableRepositories, type Extra, type Setter } from "./DeployForm";
-import { DeployProgress, type Deployed } from "./DeployProgress";
+import { DeployProgress } from "./DeployProgress";
+import { useDeployStore, type Confirm, type DeployStore } from "./deployStore";
 import { ResourceSummary } from "./ResourceSummary";
 import { browserTimezone, newWindow, scheduleIssues } from "./schedule";
-import { useDeployStart, type Confirm, type Unsure } from "./useDeployStart";
+import { useDeployStart } from "./useDeployStart";
 import "./ghRunners.css";
 
 // KIN-220 (KIN-A-30 §14.4), one form since KIN-588: the decisions on the left, the review of what will happen beside
 // them (above the button on a phone), and after the start the progress of each runner on the same page.
 
-const FIELD_ORDER: DeployField[] = ["server", "repository", "count", "cpu", "memory", "labels", "trusted", "swap", "priority", "drain"];
+const FIELD_ORDER: DeployField[] = ["server", "repository", "count", "cpu", "memory", "labels", "mode", "trusted", "swap", "priority", "drain"];
 
 /** The fields folded under Advanced settings (the runner's own schedule is there too). */
-const ADVANCED_FIELDS: DeployField[] = ["labels", "trusted", "swap", "priority", "drain"];
-
-interface Draft {
-  form: Form;
-  extra: Extra;
-  advancedOpen: boolean;
-  unsure?: Unsure;
-  /** The ?server= the form was filled from: a link naming another machine wins over what is kept. */
-  server: string;
-}
-
-/** What was typed and not yet started: following a link away and coming back finds it (KIN-588). Memory only. */
-const drafts = new WeakMap<QueryClient, Draft>();
+const ADVANCED_FIELDS: DeployField[] = ["labels", "mode", "trusted", "swap", "priority", "drain"];
 
 /** The message of a field's error: labels say what is wrong, the others one text each. */
 function fieldError(t: TFunction, f: DeployField, code: DeployIssue): string {
   if (f === "labels") return t(`ghDeploy.err_labels_${code as LabelError}`);
-  return t(`ghDeploy.err_${f}`);
+  return t(`ghDeploy.err_${f as Exclude<DeployField, "mode" | "labels">}`);
 }
 
 export function DeployPage() {
   const { t } = useTranslation();
-  const [deployed, setDeployed] = useState<Deployed>();
+  const store = useDeployStore();
+  const { deployed } = useSyncExternalStore(store.subscribe, store.get);
+  useEffect(() => {
+    if (deployed) store.markSeen();
+  }, [store, deployed]);
   useIntegrations(); // read early: the notice about the App's permission must not push the form down later
   const nodes = useRunners();
   const failed = useLoadFailed(nodes);
@@ -79,7 +71,7 @@ export function DeployPage() {
               </Link>
             </EmptyState>
           ) : (
-            <Compose machines={machines} onDeployed={setDeployed} />
+            <Compose machines={machines} store={store} />
           )}
         </>
       )}
@@ -87,29 +79,31 @@ export function DeployPage() {
   );
 }
 
-function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d: Deployed) => void }) {
+function Compose({ machines, store }: { machines: Runner[]; store: DeployStore }) {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const qc = useQueryClient();
   const server = params.get("server") ?? "";
-  const kept = drafts.get(qc);
+  const kept = store.draft();
   const [form, setForm] = useState<Form>(() => {
     const was = kept?.form ?? initialDeploy();
-    return server && server !== kept?.server ? { ...was, nodeId: server } : was;
+    return server && server !== kept?.server ? { ...was, nodeId: server, trusted: false } : was;
   });
   const [extra, setExtra] = useState<Extra>(() => kept?.extra ?? { scheduleOn: false, schedule: { timezone: browserTimezone(), windows: [newWindow()] } });
   const [advancedOpen, setAdvancedOpen] = useState(kept?.advancedOpen ?? false);
-  const [unsure, setUnsure] = useState(kept?.unsure);
   const [schedTried, setSchedTried] = useState(false);
   const fe = useFieldErrors(FIELD_ORDER);
+  const { running, ask, refused, unsure } = useSyncExternalStore(store.subscribe, store.get);
 
   useEffect(() => {
-    drafts.set(qc, { form, extra, advancedOpen, unsure, server });
-  }, [qc, form, extra, advancedOpen, unsure, server]);
+    // Not after the start cleared it.
+    if (!store.get().deployed) store.keep({ form, extra, advancedOpen, server });
+  }, [store, form, extra, advancedOpen, server]);
 
   const set: Setter = (k, v) => {
-    setForm((f) => ({ ...f, [k]: v }));
-    if (fe.errors[k as DeployField]) fe.clear(k as DeployField);
+    // Trust is given to one repository on one machine (KIN-588).
+    setForm((f) => ({ ...f, [k]: v, ...((k === "nodeId" || k === "repositoryId") && f[k] !== v ? { trusted: false } : {}) }));
+    const field: Partial<Record<keyof Form, DeployField>> = { nodeId: "server", repositoryId: "repository", dockerMode: "mode", drainMinutes: "drain" };
+    fe.clear(field[k] ?? (k as DeployField));
     if (k === "dockerMode" || k === "trusted") fe.clear("trusted");
   };
 
@@ -119,20 +113,26 @@ function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d:
   const machine = machines.find((r) => r.id === form.nodeId);
   const repository = usableRepositories(repos.data).find((r) => r.id === form.repositoryId);
   const req = toDeployRequest(form);
-  const { run, check, ask, askFirst, closeAsk, error, busy } = useDeployStart({
-    unsure,
-    setUnsure,
-    onDeployed: (d) => {
-      drafts.delete(qc);
-      onDeployed(d);
-    },
-  });
-  const [confirmed, setConfirmed] = useState<Confirm>({ oversubscription: false, criticalApps: false });
+  const { run, check } = useDeployStart(store);
+  const busy = !!running;
+
+  // A refusal that belongs to a field is shown there, also one that arrived while the page was left.
+  const { show } = fe;
+  const [opened, setOpened] = useState<typeof refused>();
+  if (refused !== opened) {
+    setOpened(refused);
+    if (refused?.field && ADVANCED_FIELDS.includes(refused.field)) setAdvancedOpen(true);
+  }
+  useEffect(() => {
+    if (!refused) return;
+    store.markSeen();
+    if (refused.field) show({ [refused.field]: refused.message(t) });
+  }, [store, refused, show, t]);
 
   // KIN-221: a host-socket deploy is confirmed with a step-up, and the grant is used up by the request it confirms.
   // Confirmations the page can foresee are asked first, so a refusal for them does not cost a second step-up.
   function start(confirm: Confirm) {
-    setConfirmed(confirm);
+    const askFirst = (kind: "oversubscribed" | "critical_apps") => store.set({ ask: { kind, confirmed: confirm } });
     if (form.dockerMode === "host-socket") {
       if (modes.data?.protected && !confirm.criticalApps) return askFirst("critical_apps");
       if (budget.data && planFit(budget.data, req.count, req.cpuMillis, req.memoryBytes).over && !confirm.oversubscription) return askFirst("oversubscribed");
@@ -141,7 +141,8 @@ function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d:
   }
 
   function submit() {
-    const all = deployIssues(form);
+    // A repository that turned public or out of reach is no longer a choice.
+    const all = deployIssues({ ...form, repositoryId: repository?.id ?? null });
     const mine = Object.fromEntries(FIELD_ORDER.filter((f) => all[f]).map((f) => [f, fieldError(t, f, all[f]!)]));
     const schedBad = extra.scheduleOn && scheduleIssues(extra.schedule).some((i) => i.level === "error");
     if (Object.keys(mine).length || schedBad) {
@@ -177,6 +178,7 @@ function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d:
         memoryBytes: req.memoryBytes,
         labels: parseLabels(form.labels).labels,
         dockerMode: form.dockerMode,
+        schedule: extra.scheduleOn ? extra.schedule : undefined,
       }} />
       <div className="gh-deploy-actions">
         {unsure ? (
@@ -188,7 +190,7 @@ function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d:
           </>
         ) : (
           <>
-            <FormAlert message={error} />
+            <FormAlert message={refused && !refused.field ? refused.message(t) : undefined} />
             <Button type="submit" variant="primary" loading={busy} loadingText={t("ghDeploy.deploying")} disabled={checking}>
               {t("ghDeploy.deploy", { count: req.count })}
             </Button>
@@ -197,15 +199,15 @@ function Compose({ machines, onDeployed }: { machines: Runner[]; onDeployed: (d:
       </div>
       {ask && (
         <ConfirmDialog
-          title={t(`ghDeploy.confirm_${ask}_title`)}
-          text={t(`ghDeploy.confirm_${ask}_text`)}
-          confirmLabel={t(`ghDeploy.confirm_${ask}_action`)}
+          title={t(`ghDeploy.confirm_${ask.kind}_title`)}
+          text={t(`ghDeploy.confirm_${ask.kind}_text`)}
+          confirmLabel={t(`ghDeploy.confirm_${ask.kind}_action`)}
           cancelLabel={t("ghRunners.cancel")}
           busy={busy}
-          onCancel={closeAsk}
+          onCancel={() => store.set({})}
           onConfirm={() => {
-            const c = { ...confirmed, ...(ask === "oversubscribed" ? { oversubscription: true } : { criticalApps: true }) };
-            closeAsk();
+            const c = { ...ask.confirmed, ...(ask.kind === "oversubscribed" ? { oversubscription: true } : { criticalApps: true }) };
+            store.set({});
             start(c);
           }}
         />

@@ -227,7 +227,8 @@
 .gh-deploy-fields {
   grid-area: fields;
   display: grid;
-  gap: var(--gap-head);
+  /* A slider's Reset button stands clearly with its own slider, not against the next field. */
+  gap: var(--gap-section);
   min-width: 0;
 }
 .gh-deploy-fields .field,
@@ -243,7 +244,7 @@
 /* One under another: side by side their tracks are too short to aim at. */
 .gh-deploy-fields .gh-sliders {
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--gap-head);
+  gap: var(--gap-section);
 }
 .gh-advanced-summary {
   margin: var(--gap-text) 0 0;

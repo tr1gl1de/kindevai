@@ -1,17 +1,21 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { DockerMode, NodeBudget } from "../../api/types";
+import type { DockerMode, NodeBudget, Schedule } from "../../api/types";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { ErrorState } from "../../ui/feedback";
 import { numberFormat } from "../../ui/intl";
 import { LimitGauge } from "../../ui/LimitGauge";
 import { Skeleton } from "../../ui/Skeleton";
 import { useNodeBudget, useNodePolicy } from "../servers/api";
+import { useDockerModes, useNodeSchedule } from "./api";
 import { planFit, shortfall, type Shortfall } from "./deploy";
 import { formatGib, toCores, toGib } from "./limits";
 import { pauses, triggers } from "./policy";
 import { RunsOn } from "./RunsOn";
+import { scheduleIssues, scheduleOpen } from "./schedule";
 
+export const MODE_KEY = { dind: "mode_dind", isolated: "mode_isolated", "host-socket": "mode_host_socket" } as const;
 export const RISK = { dind: "dind_privileged", isolated: "isolated_no_docker", "host-socket": "host_socket_root" } as const;
 
 export interface Plan {
@@ -24,6 +28,8 @@ export interface Plan {
   memoryBytes: number;
   labels: string[];
   dockerMode: DockerMode;
+  /** The runners' own schedule; without one the machine's applies. */
+  schedule?: Schedule;
 }
 
 /**
@@ -124,12 +130,20 @@ function Effects({ plan }: { plan: Plan }) {
   const units = useUnits();
   const policy = useNodePolicy(plan.nodeId);
   const p = policy.data?.policy;
+  const [now] = useState(() => new Date());
+  const mode = useDockerModes(plan.nodeId).data?.modes.find((m) => m.mode === plan.dockerMode);
+  const machineSchedule = useNodeSchedule(plan.nodeId).data?.schedule;
+  const schedule = plan.schedule ?? machineSchedule;
+  // A schedule still being typed says nothing yet; no schedule is always open.
+  const closed = !!schedule && !scheduleIssues(schedule).some((i) => i.level === "error") && !scheduleOpen(schedule, now);
   const { count, machine, repository, labels } = plan;
   return (
     <>
       <h3>{t("ghDeploy.onMachine")}</h3>
-      <p>{t("ghDeploy.containers", { count, machine: machine ?? "", cpu: units.n(toCores(plan.cpuMillis)), memory: units.gib(plan.memoryBytes) })}</p>
+      <p>{t("ghDeploy.containers", { context: plan.dockerMode === "dind" ? "dind" : undefined, count, machine: machine ?? "", cpu: units.n(toCores(plan.cpuMillis)), memory: units.gib(plan.memoryBytes) })}</p>
       <p className={plan.dockerMode === "host-socket" ? "warning" : undefined}>{t(`ghRunners.risk_${RISK[plan.dockerMode]}`)}</p>
+      {mode && !mode.available && <p className="warning">{t("ghDeploy.modeRefused", { mode: t(`ghDeploy.${MODE_KEY[plan.dockerMode]}`) })}</p>}
+      {closed && <p className="warning">{t(schedule.windows.length ? "ghDeploy.scheduleClosed" : "ghDeploy.scheduleNever")}</p>}
       {!plan.online && <p className="warning">{t("ghDeploy.offlineStart")}</p>}
       <p className="muted">
         {t(!p ? "ghDeploy.autoUnknown" : !pauses(p) ? "ghDeploy.autoOff" : !triggers(p) ? "ghDeploy.autoNoTrigger" : p.autoResume ? "ghDeploy.autoOn" : "ghDeploy.autoOnManualResume")}{" "}

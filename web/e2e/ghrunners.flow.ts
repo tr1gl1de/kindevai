@@ -116,7 +116,7 @@ test("the deploy form deploys a runner on a server from one page", async ({ page
 
   // What will happen, then the start: the progress follows the new runner on the same page.
   const summary = page.getByRole("complementary", { name: "What will happen" });
-  await expect(summary).toContainText("Docker starts 1 container on build-01");
+  await expect(summary).toContainText("Docker starts 1 runner on build-01");
   await expect(summary).toContainText(REPO);
   await expect(page.getByText(/more than is free/)).toHaveCount(0);
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();

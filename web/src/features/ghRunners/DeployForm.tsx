@@ -17,7 +17,7 @@ import { useDockerModes, useRefreshRepositories, useRepositories } from "./api";
 import { MAX_COUNT, parseLabels, toDeployRequest, type DeployField, type DeployForm as Form } from "./deploy";
 import { formatGib, LIMITS, toCores, toGib } from "./limits";
 import { opErrorMessage } from "./parts";
-import { RISK } from "./ResourceSummary";
+import { MODE_KEY, RISK } from "./ResourceSummary";
 import { ResourceSliders, useNodeRoom, type Field } from "./RunnerSettings";
 import { scheduleIssues } from "./schedule";
 import { ScheduleEditor, ScheduleNotes } from "./ScheduleEditor";
@@ -33,7 +33,6 @@ type Register = (f: DeployField) => (el: HTMLElement | null) => void;
 type Errors = Partial<Record<DeployField, string>>;
 
 const MODES: DockerMode[] = ["dind", "isolated", "host-socket"];
-const MODE_KEY = { dind: "mode_dind", isolated: "mode_isolated", "host-socket": "mode_host_socket" } as const;
 const MAIN: Field[] = ["cpu", "memory"];
 const ADVANCED: Field[] = ["swap", "priority", "drain"];
 
@@ -124,7 +123,7 @@ export function DeployForm({ form, set, errors, register, machines, extra, setEx
               value={form.labels}
               onChange={(e) => set("labels", e.target.value)}
             />
-            <DockerModeChoice form={form} set={set} modes={modes.data} error={errors.trusted} register={register("trusted")} />
+            <DockerModeChoice form={form} set={set} modes={modes.data} modeError={errors.mode} error={errors.trusted} registerMode={register("mode")} register={register("trusted")} />
             <ResourceSliders fields={ADVANCED} {...sliders} />
             <p className="muted small">{t("ghDeploy.restartPolicy")}</p>
             <RadioGroup legend={t("ghDeploy.scheduleLegend")} name="own-schedule" value={extra.scheduleOn ? "own" : "machine"}
@@ -220,17 +219,19 @@ function Repository({ form, set, error, register }: { form: Form; set: Setter; e
 }
 
 /** KIN-217: the Docker modes with their risk; host-socket needs the trusted opt-in (and step-up on deploy). */
-function DockerModeChoice({ form, set, modes, error, register }: {
+function DockerModeChoice({ form, set, modes, modeError, error, registerMode, register }: {
   form: Form;
   set: Setter;
   modes?: DockerModes;
+  modeError?: string;
   error?: string;
+  registerMode: (el: HTMLElement | null) => void;
   register: (el: HTMLElement | null) => void;
 }) {
   const { t } = useTranslation();
   const profile = (m: DockerMode) => modes?.modes.find((x) => x.mode === m);
   return (
-    <RadioGroup legend={t("ghDeploy.dockerMode")} name="docker-mode" value={form.dockerMode} onValueChange={(m) => set("dockerMode", m)}>
+    <RadioGroup ref={registerMode} error={modeError} legend={t("ghDeploy.dockerMode")} name="docker-mode" value={form.dockerMode} onValueChange={(m) => set("dockerMode", m)}>
       {MODES.map((m) => {
         const p = profile(m);
         const unavailable = p ? !p.available : false;

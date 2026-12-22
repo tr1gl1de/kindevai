@@ -167,7 +167,7 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     await chooseBoth(user);
     await refill(user, "Number of runners", "2");
     const summary = screen.getByRole("complementary", { name: "What will happen" });
-    expect(within(summary).getByText("Docker starts 2 containers on build-01, each limited to 2 CPU and 4 GiB.")).toBeInTheDocument();
+    expect(within(summary).getByText("Docker starts 2 runners on build-01, each limited to 2 CPU and 4 GiB. Each is two containers: the runner and a Docker helper (dind) that share the limit.")).toBeInTheDocument();
     expect(within(summary).getByText(/limits cover every container of a job, but a malicious workflow can escape it/)).toBeInTheDocument();
     expect(within(summary).getByText("2 self-hosted runners appear in acme/payments with the labels self-hosted, kindevai. The repository's files are not changed.")).toBeInTheDocument();
     expect(within(summary).getByText("runs-on: [self-hosted, kindevai]")).toBeInTheDocument();
@@ -474,6 +474,168 @@ describe("GitHub runner deploy form (KIN-588)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Развернуть раннеры GitHub" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Добавить машину" })).toHaveAttribute("href", "/machines/add");
     await expectAccessible(container);
+  });
+
+  // Leaving the page does not stop the request: what it did is there on the way back, and it is not offered twice.
+  async function leaveDuringPost(user: User, answer: () => Response) {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const bodies = posts(async () => {
+      await gate;
+      return answer();
+    });
+    await chooseBoth(user);
+    await user.click(deployButton());
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    await user.click(screen.getByRole("link", { name: "Change the machine's policy" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 1, name: "Deploy GitHub runners" })).not.toBeInTheDocument());
+    return { bodies, release: () => release() };
+  }
+
+  it("shows the running start on the way back and then the deployment", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderWithBack("/github-runners/new");
+    const { bodies, release } = await leaveDuringPost(user, () => json({ runners: [ghRunner({ id: "r1" })] }, 201));
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    const button = await screen.findByRole("button", { name: /Deploying/ });
+    await user.click(button);
+    release();
+    expect(await screen.findByRole("heading", { level: 2, name: "Deployment" })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("shows a deployment that finished while the page was left, once", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderWithBack("/github-runners/new");
+    const { bodies, release } = await leaveDuringPost(user, () => json({ runners: [ghRunner({ id: "r1" })] }, 201));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Deployment" })).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    // Seen: the next visit is a new, empty form.
+    await user.click(within(screen.getByRole("main")).getAllByRole("link", { name: "GitHub runners" })[0]!);
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 2, name: "Deployment" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    expect(await screen.findByRole("spinbutton", { name: "Number of runners: exact value" })).toHaveValue(1);
+  });
+
+  it("shows a refusal that arrived while the page was left", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderWithBack("/github-runners/new");
+    const { release } = await leaveDuringPost(user, () => apiError(409, "node_full"));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    expect(await screen.findByText(/already runs the most runners/)).toBeInTheDocument();
+  });
+
+  it("asks to check a lost answer that could not be checked while the page was left", async () => {
+    let down = false;
+    serve();
+    server.use(http.get("/api/ghrunners", () => (down ? apiError(502, "internal") : json({ runners: [] }))));
+    const user = userEvent.setup();
+    await renderWithBack("/github-runners/new");
+    const { bodies, release } = await leaveDuringPost(user, () => apiError(502, "internal"));
+    down = true;
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    await user.click(screen.getByRole("button", { name: "browser back" }));
+    expect(await screen.findByRole("button", { name: "Check what was created" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deploy 1 runner" })).not.toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("does not send a chosen repository that turned public or out of reach", async () => {
+    let repos = [repo(7, "acme/payments"), repo(8, "acme/web")];
+    serve();
+    server.use(http.get("/api/github/repositories", () => json({ repositories: repos })));
+    const bodies = posts();
+    const user = userEvent.setup();
+    await renderWithBack("/github-runners/new");
+    await chooseBoth(user);
+    repos = [repo(7, "acme/payments", { private: false }), repo(8, "acme/web")];
+    await user.click(screen.getByRole("button", { name: "Sync with GitHub" }));
+    server.use(http.post("/api/github/repositories/refresh", () => json({ status: "queued" }, 202)));
+    await user.click(screen.getByRole("button", { name: "Sync with GitHub" }));
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Repository" })).not.toHaveTextContent("acme/payments"));
+    await user.click(deployButton());
+    expect(await screen.findByText("Choose a repository.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(0);
+  });
+
+  it.each([
+    ["public_repository_dind", /turned public/, "Repository"],
+    ["repo_unavailable", /not available to the GitHub App/, "Repository"],
+    ["workloads_unsupported", /does not run CI workloads/, null],
+  ])("puts the refusal %s where it can be fixed", async (code, message, field) => {
+    serve();
+    posts(() => apiError(409, code));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    await user.click(deployButton());
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    await waitFor(() => expect(field ? document.activeElement === screen.getByRole("combobox", { name: field }) : fold().open).toBe(true));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("never shows a raw field name of a refused value", async () => {
+    serve();
+    posts(() => json({ error: "validation", message: "resources", field: "spec" }, 422));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    await user.click(deployButton());
+    expect(await screen.findByText(/The server did not accept the settings/)).toBeInTheDocument();
+    expect(screen.queryByText(/\(spec\)/)).not.toBeInTheDocument();
+  });
+
+  it("forgets the trust in a repository when the repository or the machine changes", async () => {
+    serve();
+    server.use(http.get("/api/runners", () => json([node("n1", "build-01"), node("n2", "build-02")])));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    await openAdvanced(user);
+    await user.click(screen.getByRole("radio", { name: /Machine's Docker/ }));
+    const trust = () => screen.getByRole("checkbox", { name: /I trust every workflow/ });
+    await user.click(trust());
+    await chooseRepo(user, "acme/web");
+    expect(trust()).not.toBeChecked();
+    await user.click(trust());
+    await user.selectOptions(screen.getByRole("combobox", { name: "Machine" }), "n2");
+    expect(trust()).not.toBeChecked();
+  });
+
+  it("warns in the review of a closed schedule window and a mode the machine cannot run", async () => {
+    serve();
+    server.use(
+      http.get("/api/runners/:id/schedule", () => json({ schedule: { timezone: "UTC", windows: [] }, onBoot: "respect_policy" })),
+      http.get("/api/runners/:id/docker-modes", () => json({ ...modes, modes: modes.modes.map((m) => ({ ...m, available: m.mode !== "dind" })) })),
+    );
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    const summary = screen.getByRole("complementary", { name: "What will happen" });
+    expect(await within(summary).findByText(/schedule has no windows/)).toBeInTheDocument();
+    expect(within(summary).getByText(/Own Docker \(dind\) is not available on this machine/)).toBeInTheDocument();
+  });
+
+  it("reads the machine's free room again after the start", async () => {
+    serve();
+    let reads = 0;
+    server.use(http.get("/api/runners/:id/budget", () => (reads++, json(budget))));
+    posts(() => apiError(409, "node_full"));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await chooseBoth(user);
+    const before = reads;
+    await user.click(deployButton());
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
   });
 
   it.each([

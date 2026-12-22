@@ -415,7 +415,7 @@ strict egress sandbox; a host without Docker, manageable slices or the strict sa
   and escape the limits; use it for trusted private repositories only. **Persistent self-hosted runners are not safe
   for public repositories** (a pull request from a fork runs its workflow on your server): use `isolated` there, or
   keep the repository private. A `dind` deploy or start for a public repository answers `409 public_repository_dind`
-  unless the Owner confirms the risk (`confirmPublicDind: true`, with a step-up); the wizard offers private
+  unless the Owner confirms the risk (`confirmPublicDind: true`, with a step-up); the deploy form offers private
   repositories only. When a `dind` runner's repository turns public it keeps running, but the Owner gets a
   `public_repository_dind` alert and an audit entry. Rootless dind and sysbox were considered and not adopted: rootless
   dind still needs a privileged container, and sysbox means installing a runtime into the host's Docker daemon, which
@@ -466,7 +466,8 @@ and a line that says what is chosen there. Beside the form (above the button on 
 of the server's CI capacity and what is left, what to reduce when they do not fit, and what will happen on the server
 and on GitHub. A plan over the capacity asks for an explicit confirmation (`409 oversubscribed` →
 `confirmOversubscription`). After a lost answer the page reads the runners again before it offers another try, so
-they are not created twice. After the start the same page follows each runner until it runs on the server and is
+that what was created is shown instead of being started again (this is the browser's memory: after a reload or on
+another device, check the runner list first). After the start the same page follows each runner until it runs on the server and is
 registered on GitHub. A server's CI budget, its pause under load,
 schedule and `onBoot` are edited at Machines → the machine → Limits and policy → **Edit policy, budget and schedule**; a runner's own
 limits, priority and schedule on its page. The governor's thresholds have no fields: the page lists the ones that differ from
@@ -562,7 +563,7 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Machine refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
 | The SSH wizard fails with "its service starts without --ci-workloads" | The installer merges the flag into the runner's service file, but a drop-in in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without it. Add the flag there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
-| `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
+| `permission_missing` / no repositories in the deploy form | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
 | `host-socket` is "Not available on this machine", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
 | A `dind` runner fails with "dind sidecar image not allowed" | The sidecar image is not `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |

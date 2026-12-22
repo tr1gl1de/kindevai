@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossesMidnight, newWindow, scheduleIssues, validTimezone } from "./schedule";
+import { crossesMidnight, newWindow, scheduleIssues, scheduleOpen, validTimezone } from "./schedule";
 
 describe("schedule rules (KIN-216 contract)", () => {
   it("a window whose stop is before its start crosses midnight", () => {
@@ -38,5 +38,24 @@ describe("schedule rules (KIN-216 contract)", () => {
 
   it("starts a new window on working days, 08:00–20:00", () => {
     expect(newWindow()).toEqual({ days: ["mon", "tue", "wed", "thu", "fri"], start: "08:00", stop: "20:00" });
+  });
+});
+
+describe("scheduleOpen (mirrors the agent's Schedule.Allows)", () => {
+  const at = (iso: string) => new Date(iso); // 2026-12-01 is a Tuesday
+  const s = (windows: Parameters<typeof scheduleOpen>[0]["windows"], timezone = "UTC") => ({ timezone, windows });
+
+  it("is open inside a window of the zone's wall clock", () => {
+    const work = s([{ days: ["tue"], start: "08:00", stop: "20:00" }], "Europe/Moscow");
+    expect(scheduleOpen(work, at("2026-12-01T05:00:00Z"))).toBe(true);
+    expect(scheduleOpen(work, at("2026-12-01T04:59:00Z"))).toBe(false);
+    expect(scheduleOpen(work, at("2026-12-01T17:00:00Z"))).toBe(false);
+  });
+
+  it("carries a window past midnight into the next morning", () => {
+    const night = s([{ days: ["mon"], start: "22:00", stop: "02:00" }]);
+    expect(scheduleOpen(night, at("2026-12-01T01:00:00Z"))).toBe(true);
+    expect(scheduleOpen(night, at("2026-12-01T23:00:00Z"))).toBe(false);
+    expect(scheduleOpen(s([]), at("2026-12-01T12:00:00Z"))).toBe(false);
   });
 });

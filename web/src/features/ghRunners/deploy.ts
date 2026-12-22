@@ -87,7 +87,7 @@ export function parseLabels(s: string): { labels: string[]; error?: LabelError }
   return { labels };
 }
 
-export type DeployField = "server" | "repository" | "count" | "cpu" | "memory" | "labels" | "swap" | "priority" | "drain" | "trusted";
+export type DeployField = "server" | "repository" | "count" | "cpu" | "memory" | "labels" | "swap" | "priority" | "drain" | "trusted" | "mode";
 
 export type DeployIssue = "required" | "range" | "invalid" | LabelError;
 

@@ -96,7 +96,7 @@ export function OverviewPage() {
         {firstRun && (owner ? setup : <NoProjects />)}
         {(!firstRun || waiting.items.length > 0) && <WaitingCard waiting={waiting} owner={owner} alertText={alertText} since={since} />}
         {!firstRun && me && details.got && (
-          <details.got.SinceVisit userId={me.id} waiting={waiting} alertText={alertText} shown={ready} onSince={setSince} onSettled={onNews} />
+          <details.got.SinceVisit userId={me.id} waiting={waiting} shown={ready} onSince={setSince} onSettled={onNews} />
         )}
         {/* The checklist and the notices come after what waits for the user, on every screen. */}
         {!firstRun && owner && setup}

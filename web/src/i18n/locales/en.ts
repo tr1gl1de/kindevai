@@ -2002,8 +2002,6 @@ export const en = {
     title: "Since your last visit",
     long: "In the last 30 days",
     waiting: "New in “Waiting for you”: {{n}}",
-    marked: "Marked “New” above.",
-    further: "Marked “New” above: {{n}}. Further down the list:",
     failed: "Failed: {{n}}",
     done: "Finished: {{n}}",
     allFailed: "All failed tasks",

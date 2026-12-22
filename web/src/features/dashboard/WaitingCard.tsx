@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -16,8 +15,7 @@ import { LoadProblem } from "./LoadProblem";
 import { isOpenFor } from "../inbox/waiting";
 import type { useWaitingItems } from "./api";
 import { useOnDemand } from "./useOnDemand";
-import { newSince } from "./visitStore";
-import type { WaitingItem } from "./waiting";
+import { newSince, type WaitingItem } from "./waiting";
 
 export const SHOWN = 5;
 const SHOWN_PHONE = 3;
@@ -53,6 +51,9 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   const { t } = useTranslation();
   const { items, inbox, approvals, blockers, alerts, integrations } = waiting;
   const shown = items.slice(0, useShownWaiting());
+  // KIN-584: "New" on every row would say nothing, so rows are marked only while some are new and some are not.
+  const fresh = items.filter((i) => newSince(i, since));
+  const marked = fresh.length < items.length ? fresh : [];
   const list = useRef<HTMLUListElement>(null);
   useHighlightNew(list, items.map((i) => i.key)); // all of them: one that moves up into view is no news
   // The Owner's broken connections wait for them too; without that answer "nothing waits" would be a guess.
@@ -81,7 +82,7 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
       ) : (
         <ul className="plain-list overview-list arrivals" aria-label={t("nav.inbox")} ref={list}>
           {shown.map((i) => (
-            <Row key={i.key} i={i} alertText={alertText} isNew={newSince(i, since)} />
+            <Row key={i.key} i={i} alertText={alertText} isNew={marked.includes(i)} />
           ))}
         </ul>
       )}
@@ -92,17 +93,14 @@ export function WaitingCard({ waiting, owner, alertText, since }: {
   );
 }
 
-/** An alert is told by its own words; until they arrive, by what it is about. */
-export const waitingTitle = (i: WaitingItem, alertText: AlertText | null | undefined, t: TFunction) =>
-  i.title ?? (i.alert && (alertText ? alertText(i.alert) : t("overview.waitingAlert", { subject: i.alert.names?.[i.alert.subject] ?? i.alert.subject }))) ?? "";
-
 function Row({ i, alertText, isNew }: { i: WaitingItem; alertText: AlertText | null | undefined; isNew: boolean }) {
   const { t } = useTranslation();
+  const a = i.alert;
   const approval = i.what === "approval_plan" || i.what === "approval_merge" || i.what === "approval_scope" ? i.what : null;
-  const title = waitingTitle(i, alertText, t);
+  const title = i.title ?? (a && (alertText ? alertText(a) : t("overview.waitingAlert", { subject: a.names?.[a.subject] ?? a.subject })));
   return (
     <li className="waiting-row">
-      <p className="overview-list-title"><NameText>{title}</NameText></p>
+      <p className="overview-list-title"><NameText>{title ?? ""}</NameText></p>
       <Facts>
         {isNew && <strong className="waiting-new">{t("overview.sinceNew")}</strong>}
         {/* An approval's button says what is asked. */}

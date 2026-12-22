@@ -140,24 +140,27 @@ p.overview-facts {
 .since-done h3 svg {
   color: var(--success);
 }
-.since-waiting + .since-ended {
-  padding-top: var(--gap-text);
-  border-top: 1px solid var(--border);
+.since-ended > div {
+  display: grid;
+  gap: var(--gap-head);
+  align-content: start;
 }
-/* Each row is one line: the title takes what is left, the time keeps to the end. */
+.since-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-head);
+}
+/* The rows as in the lists around: a hairline over each and the same room above and below a title of any length. */
 .since-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap-text);
-}
-/* A long title takes two lines: a hairline tells the rows apart, as in the lists around. */
-.since-list li + li {
+  padding: var(--space-8) 0;
   border-top: 1px solid var(--border);
 }
-.since-card .card-body > div > p.muted {
-  font-size: var(--size-compact);
-  line-height: var(--leading-compact);
+.since-list li:last-child {
+  padding-bottom: 0;
 }
 .since-list a {
   display: flex;

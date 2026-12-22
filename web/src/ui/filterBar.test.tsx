@@ -134,3 +134,25 @@ describe("FilterBar (KIN-270)", () => {
     });
   });
 });
+
+// KIN-586: a narrow pane in a wide window: the line measures itself.
+describe("a line too short for its fields", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    [600, false],
+    [1000, true],
+  ])("of %d px keeps the fields in it: %s", async (width, inLine) => {
+    vi.spyOn(HTMLFormElement.prototype, "clientWidth", "get").mockReturnValue(width);
+    await renderWithI18n(
+      <FilterBar label="Filter" active={2} onClear={() => {}} collapseBelow={940}>
+        <SelectField label="State">
+          <option value="">Any</option>
+        </SelectField>
+      </FilterBar>,
+    );
+    expect(screen.queryByRole("combobox", { name: "State" }) !== null).toBe(inLine);
+    expect(screen.queryByRole("button", { name: "Filters: 2" }) !== null).toBe(!inLine);
+    expect(screen.queryByRole("button", { name: "Clear filters" }) !== null).toBe(inLine);
+  });
+});

@@ -135,9 +135,9 @@ type projectState struct {
 	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
 	failures   int // runs in a row that ended without an answer, all for author
-	// seqs are the messages the run answers. gaveUp holds, by author, the ones no run answered in MaxAttempts, and
-	// the ones passed over because their author may not ask: only a newer message of that author takes them up again, even if a reply to someone else has moved the answered position past them.
-	// The map is replaced, never changed in place: drafts share it.
+	// seqs are the messages the run answers. gaveUp holds, by author, the ones no run answered in MaxAttempts, and the ones
+	// passed over because their author may not ask: only a newer message of that author takes them up again, even if a reply
+	// to someone else has moved the answered position past them. The map is replaced, never changed in place: drafts share it.
 	seqs     []int64
 	gaveUp   map[string][]int64
 	since    time.Time

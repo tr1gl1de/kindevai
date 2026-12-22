@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 import { notice } from "./support/flow";
 
@@ -208,49 +208,38 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   expect(after.length).toBe(before + 1);
 });
 
-test("the policy editor flags invalid and conflicting thresholds, then saves the policy and a schedule", async ({ page }) => {
+test("the policy page keeps own thresholds, returns the standard ones on request, then saves a schedule", async ({ page }) => {
   await signIn(page);
   const id = await serverId(page);
+  type Policy = { suspend: Record<string, number>; disk: Record<string, number> } & Record<string, unknown>;
+  const read = async () => (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: Policy; budget: { cpuMillis: number; memoryBytes: number } };
+  const original = await read();
+  // Thresholds set before (stricter ones ask for no step-up): the page has no field for them.
+  const own = { ...original.policy, suspend: { ...original.policy.suspend, cpuAbovePercent: 70 } };
   await page.goto(`/machines/${id}/policy`);
-  const original = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown };
+  const put = await page.request.put(`/api/runners/${id}/resource-policy`, { data: { policy: own, budget: original.budget }, headers: { Origin: new URL(page.url()).origin } });
+  expect(put.ok()).toBe(true);
+  await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `Resource policy of ${SERVER}` })).toBeVisible();
   const form = page.getByRole("form", { name: "Resource policy" });
-  const critical = form.getByRole("region", { name: "Critical level" });
-  const suspend = form.getByRole("region", { name: "Suspend runners when" });
-  const recovery = form.getByRole("region", { name: "Resume runners when" });
+  await expect(form.getByText("Own thresholds saved: CPU above 70 %")).toBeVisible();
 
-  await form.getByRole("heading", { name: "Fine tuning" }).click();
-
-  // The thresholds are sliders (ui/Slider, KIN-409), found by their exact name; a value outside the server's range
-  // cannot be set, so conflicts are what is left to check.
-  const range = (where: Locator, name: string) => where.getByRole("slider", { name, exact: true });
-  // Conflicts are warned about as they are set; errors block the save and say what to fix.
-  await range(recovery, "CPU use below").fill("85");
-  await expect(page.getByText(/^The CPU recovery threshold equals the suspend threshold/)).toBeVisible();
-  await range(critical, "Available memory below").fill("30");
-  // An error in the closed part opens it and takes the focus.
-  await form.getByRole("heading", { name: "Fine tuning" }).click();
-  await expect(suspend).toBeHidden();
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(range(critical, "Available memory below")).toBeFocused();
-  await expect(page.getByRole("alert").filter({ hasText: /^Please fix/ })).toBeVisible();
-  await expect(page.getByText(/^The critical memory threshold must not be above the suspend threshold/)).toBeVisible();
-
-  // The budget's scale ends at the machine (16 CPU).
-  const budgetCpu = range(form.getByRole("region", { name: "CI budget" }), "CPU");
+  // Saving a limit keeps them. The budget's scale ends at the machine (16 CPU).
+  const budgetCpu = form.getByRole("region", { name: "CI budget" }).getByRole("slider", { name: "CPU", exact: true });
   await expect(budgetCpu).toHaveAttribute("max", "16");
   await budgetCpu.fill("12");
-
-  await range(suspend, "CPU use above").fill("90");
-  await range(critical, "Available memory below").fill("5");
-  await range(recovery, "CPU use below").fill("50");
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await confirmStepUp(page); // KIN-452: suspending later (85 % → 90 %) weakens the machine's protection
+  await form.getByRole("button", { name: "Save changes" }).click();
   await expect(notice(page, "Saved. The machine applies it within seconds.")).toBeVisible();
-  const saved = await page.request.get(`/api/runners/${id}/resource-policy`);
-  const view = (await saved.json()) as { policy: { suspend: { cpuAbovePercent: number } }; budget: { cpuMillis: number } };
-  expect(view.policy.suspend.cpuAbovePercent).toBe(90);
-  expect(view.budget.cpuMillis).toBe(12_000);
+  expect((await read()).policy.suspend.cpuAbovePercent).toBe(70);
+  expect((await read()).budget.cpuMillis).toBe(12_000);
+
+  // Back to the standard thresholds, after a confirmation.
+  await form.getByRole("heading", { name: "Advanced" }).click();
+  await form.getByRole("button", { name: "Restore standard values" }).click();
+  await page.getByRole("alertdialog", { name: "Restore the standard values?" }).getByRole("button", { name: "Restore" }).click();
+  await form.getByRole("button", { name: "Save changes" }).click();
+  await confirmStepUp(page); // KIN-452: suspending later (70 % → 85 %) weakens the machine's protection
+  await expect.poll(async () => (await read()).policy.suspend.cpuAbovePercent).toBe(85);
 
   // The schedule: a bad time zone and an empty schedule are refused; a valid window saves.
   const schedule = form.getByRole("region", { name: "Schedule" });
@@ -269,12 +258,11 @@ test("the policy editor flags invalid and conflicting thresholds, then saves the
     return [v.schedule?.timezone, v.schedule?.windows.length];
   }).toEqual(["Europe/Berlin", 1]);
 
-  // Back to the default thresholds and no budget, then always on, so the rest of the demo run is unchanged.
-  await page.getByRole("button", { name: "Reset thresholds to defaults" }).click();
-  await form.getByRole("region", { name: "CI budget" }).getByLabel("CPU", { exact: true }).fill("0");
+  // No budget again, then always on, so the rest of the demo run is unchanged.
+  await form.getByRole("region", { name: "CI budget" }).getByRole("slider", { name: "CPU", exact: true }).fill("0");
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(async () => {
-    const v = (await (await page.request.get(`/api/runners/${id}/resource-policy`)).json()) as { policy: unknown; budget: { cpuMillis: number } };
+    const v = await read();
     return JSON.stringify([v.policy, v.budget.cpuMillis]);
   }).toBe(JSON.stringify([original.policy, 0]));
   await schedule.getByRole("radio", { name: "Always" }).check();

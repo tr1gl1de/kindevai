@@ -203,20 +203,18 @@ function ServerStep({ form, set, error, register }: { form: DeployForm; set: Set
   const chosen = list.find((r) => r.id === form.nodeId);
   return (
     <>
-      <div className="row gh-row">
-        <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
-          <option value="">{t("ghDeploy.chooseServer")}</option>
-          {list.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.hostname}
-              {r.availability === "online" ? "" : ` — ${t("ghDeploy.notOnline")}`}
-            </option>
-          ))}
-        </SelectField>
-        <p className="gh-or">
-          {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
-        </p>
-      </div>
+      <SelectField label={t("ghDeploy.server")} hint={t("ghDeploy.serverHint")} error={error} ref={register} value={form.nodeId} onChange={(e) => set("nodeId", e.target.value)}>
+        <option value="">{t("ghDeploy.chooseServer")}</option>
+        {list.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.hostname}
+            {r.availability === "online" ? "" : ` — ${t("ghDeploy.notOnline")}`}
+          </option>
+        ))}
+      </SelectField>
+      <p className="gh-or">
+        {t("ghDeploy.orAdd")} <Link className="tap-link" to="/machines/add">{t("ghDeploy.addServer")}</Link>
+      </p>
       {chosen && <ServerFacts key={chosen.id} server={chosen} />}
     </>
   );

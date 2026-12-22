@@ -23,10 +23,6 @@ export const MAX_POLICY_SECONDS = LIMITS.policy.secondsMax;
 /** protocol.MaxResourceBytes and MaxCPUMillis: the largest sizes and CPU the server accepts. */
 export const MAX_RESOURCE_BYTES = LIMITS.policy.bytesMax;
 export const MAX_CPU_MILLIS = LIMITS.policy.budgetCpuMillisMax;
-const MAX_MEMORY_MARGIN = 512 * 2 ** 20;
-const MAX_DISK_MARGIN = 2 * 2 ** 30;
-const PSI_RECOVERY_FACTOR = 0.5;
-
 /** The editor's fields an issue points at (the form focuses the first one). */
 export type PolicyField =
   | "checkInterval"
@@ -40,15 +36,11 @@ export type PolicyField =
   | "cooldown"
   | "budgetCpu"
   | "budgetMemory"
-  | "enabled"
-  | "autoResume"
-  | "forceStop"
   | "disk";
 
 export type PolicyIssueCode =
   | "budgetRange" | "checkInterval" | "percentRange" | "secondsRange" | "criticalAboveSuspend" | "recoveryMemoryBelowSuspend"
-  | "bytesRange" | "recoveryMemoryNotAbove" | "recoveryCpuAboveSuspend" | "recoveryCpuNotBelow" | "criticalBytesAboveSuspend" | "disabled"
-  | "noAutoResume" | "forceStop";
+  | "bytesRange" | "recoveryMemoryNotAbove" | "recoveryCpuAboveSuspend" | "recoveryCpuNotBelow" | "criticalBytesAboveSuspend";
 
 export interface PolicyIssue {
   /** error: the server refuses it (saving is blocked); warning: allowed, but probably not what is meant. */
@@ -93,73 +85,71 @@ export function policyIssues(p: ResourcePolicy, budget: { cpuMillis: number; mem
     else if (r.cpuBelowPercent === s.cpuAbovePercent) warn("recoveryCpuNotBelow", "recoveryCpu");
   }
   if (s.minAvailableMemoryBytes > 0 && c.minAvailableMemoryBytes > s.minAvailableMemoryBytes) warn("criticalBytesAboveSuspend", "criticalMemoryBytes");
-  if (!p.enabled) warn("disabled", "enabled");
-  else if (!p.autoResume) warn("noAutoResume", "autoResume");
-  if (p.enabled && c.forceStop) warn("forceStop", "forceStop");
   return [...out.filter((i) => i.level === "error"), ...out.filter((i) => i.level === "warning")];
 }
 
 /** Whether saving must wait: the server would refuse the policy. */
 export const blocking = (issues: PolicyIssue[]) => issues.some((i) => i.level === "error");
 
-export interface RecoveryMargins {
-  /** With the server's memory size: available memory below suspendBytes suspends, above recoveryBytes resumes. */
-  memory: { suspendBytes: number; recoveryBytes: number; raised: boolean } | null;
-  /** CPU use below which the server has recovered (the suspend threshold when recovery is off); 0: not checked. */
-  cpu: number;
-  /** Free disk space needed before a start; 0: not checked. */
-  diskBytes: number;
-  /** Pressure stall averages must fall below these (half the suspend threshold); 0: not checked. */
-  psiMemory: number;
-  psiIo: number;
+/** What the person decides on the page about the governor's policy (KIN-587); everything else stays as stored. */
+export interface PolicyChange {
+  /** "Pause under load"; undefined: as stored. */
+  pause?: boolean;
+  /** The force stop can only be switched off here, never on. */
+  forceStopOff?: boolean;
+  /** Back to the standard values of everything ownSettings lists. */
+  standard?: boolean;
 }
 
-const percentOf = (total: number, p: number) => (p <= 0 || total <= 0 ? 0 : Math.floor((total * p) / 100));
+export const pauses = (p: ResourcePolicy) => p.enabled && p.autoSuspend;
 
-/** The thresholds the governor really uses to bring runners back, hysteresis included (KIN-215). */
-export function recoveryMargins(p: ResourcePolicy, memoryTotalBytes?: number): RecoveryMargins {
-  let memory: RecoveryMargins["memory"] = null;
-  if (memoryTotalBytes && memoryTotalBytes > 0) {
-    const suspendBytes = Math.max(percentOf(memoryTotalBytes, p.suspend.memoryAvailableBelowPercent), p.suspend.minAvailableMemoryBytes);
-    const floor = suspendBytes > 0 ? suspendBytes + Math.min(Math.floor(suspendBytes / 4), MAX_MEMORY_MARGIN) : 0;
-    const byPercent = percentOf(memoryTotalBytes, p.recovery.memoryAvailableAbovePercent);
-    memory = { suspendBytes, recoveryBytes: Math.max(byPercent, floor), raised: floor > byPercent };
+/** The stored policy with the person's changes on it; a value nobody changed is the stored one. */
+export function changedPolicy(stored: ResourcePolicy, change: PolicyChange): ResourcePolicy {
+  let p = stored;
+  if (change.standard) {
+    const d = defaultPolicy();
+    p = {
+      ...p, checkIntervalSec: d.checkIntervalSec, cooldownSec: d.cooldownSec, autoResume: d.autoResume,
+      suspend: d.suspend, critical: { ...d.critical, forceStop: p.critical.forceStop }, recovery: d.recovery, disk: d.disk,
+    };
   }
-  const disk = p.disk.minFreeBytes;
-  return {
-    memory,
-    cpu: p.recovery.cpuBelowPercent > 0 ? p.recovery.cpuBelowPercent : p.suspend.cpuAbovePercent,
-    diskBytes: disk > 0 ? disk + Math.min(Math.floor(disk / 4), MAX_DISK_MARGIN) : 0,
-    psiMemory: p.suspend.psiMemorySomeAvg60 * PSI_RECOVERY_FACTOR,
-    psiIo: p.suspend.psiIoFullAvg60 * PSI_RECOVERY_FACTOR,
-  };
+  // On: all that suspending needs. Off: only the automatic suspension; the rest keeps protecting as set.
+  if (change.pause !== undefined) p = change.pause ? { ...p, enabled: true, autoSuspend: true, autoResume: true } : { ...p, autoSuspend: false };
+  if (change.forceStopOff) p = { ...p, critical: { ...p.critical, forceStop: false } };
+  return p;
 }
 
-export type MemoryBands = { kind: "off" } | { kind: "percent" | "bytes"; critical: number; suspend: number; resume: number };
+export type SettingUnit = "percent" | "seconds" | "bytes" | "yesNo";
 
-/**
- * The available-memory edges as the governor uses them (KIN-215): the larger of percent and bytes for critical and
- * suspend, resume at the recovery threshold raised by the built-in margin. In percent of the machine's memory when its
- * size is known; otherwise in bytes, where only the bytes rules and the margin can be said. Off when nothing is set.
- */
-export function memoryBands(p: ResourcePolicy, totalMemory?: number): MemoryBands {
-  const s = p.suspend;
-  const c = p.critical;
-  if (s.memoryAvailableBelowPercent <= 0 && s.minAvailableMemoryBytes <= 0 && c.memoryAvailableBelowPercent <= 0 && c.minAvailableMemoryBytes <= 0) return { kind: "off" };
-  if (totalMemory && totalMemory > 0) {
-    const m = recoveryMargins(p, totalMemory).memory!;
-    const of = (b: number) => Math.min(100, (b / totalMemory) * 100);
-    const criticalBytes = Math.max(Math.floor((totalMemory * Math.max(0, c.memoryAvailableBelowPercent)) / 100), c.minAvailableMemoryBytes);
-    const suspend = of(m.suspendBytes);
-    const critical = Math.min(of(criticalBytes), suspend);
-    return { kind: "percent", critical, suspend, resume: Math.max(of(m.recoveryBytes), suspend) };
-  }
-  const suspend = s.minAvailableMemoryBytes;
-  const critical = Math.min(c.minAvailableMemoryBytes, suspend);
-  if (s.memoryAvailableBelowPercent > 0 || c.memoryAvailableBelowPercent > 0) {
-    // Without the machine's size the percent rules cannot be put in bytes: say them in percent.
-    const sp = s.memoryAvailableBelowPercent;
-    return { kind: "percent", critical: Math.min(c.memoryAvailableBelowPercent, sp), suspend: sp, resume: Math.max(p.recovery.memoryAvailableAbovePercent, sp) };
-  }
-  return { kind: "bytes", critical, suspend, resume: suspend > 0 ? suspend + Math.min(Math.floor(suspend / 4), MAX_MEMORY_MARGIN) : 0 };
+/** The values the page has no field for: each with how to read it off a policy, in the order it is listed. */
+const HIDDEN = [
+  ["suspendCpu", "percent", (p: ResourcePolicy) => p.suspend.cpuAbovePercent],
+  ["suspendMemory", "percent", (p: ResourcePolicy) => p.suspend.memoryAvailableBelowPercent],
+  ["suspendMemoryBytes", "bytes", (p: ResourcePolicy) => p.suspend.minAvailableMemoryBytes],
+  ["psiMemory", "percent", (p: ResourcePolicy) => p.suspend.psiMemorySomeAvg60],
+  ["psiIo", "percent", (p: ResourcePolicy) => p.suspend.psiIoFullAvg60],
+  ["suspendSustained", "seconds", (p: ResourcePolicy) => p.suspend.sustainedSec],
+  ["criticalMemory", "percent", (p: ResourcePolicy) => p.critical.memoryAvailableBelowPercent],
+  ["criticalMemoryBytes", "bytes", (p: ResourcePolicy) => p.critical.minAvailableMemoryBytes],
+  ["recoveryCpu", "percent", (p: ResourcePolicy) => p.recovery.cpuBelowPercent],
+  ["recoveryMemory", "percent", (p: ResourcePolicy) => p.recovery.memoryAvailableAbovePercent],
+  ["recoverySustained", "seconds", (p: ResourcePolicy) => p.recovery.sustainedSec],
+  ["startupInterval", "seconds", (p: ResourcePolicy) => p.recovery.startupIntervalSec],
+  ["disk", "bytes", (p: ResourcePolicy) => p.disk.minFreeBytes],
+  ["checkInterval", "seconds", (p: ResourcePolicy) => p.checkIntervalSec],
+  ["cooldown", "seconds", (p: ResourcePolicy) => p.cooldownSec],
+  ["autoResume", "yesNo", (p: ResourcePolicy) => Number(p.autoResume)],
+] as const satisfies readonly (readonly [string, SettingUnit, (p: ResourcePolicy) => number])[];
+
+export interface OwnSetting {
+  key: (typeof HIDDEN)[number][0];
+  unit: SettingUnit;
+  value: number;
+  standard: number;
+}
+
+/** The stored values that differ from the standard ones and have no field on the page. */
+export function ownSettings(p: ResourcePolicy): OwnSetting[] {
+  const d = defaultPolicy();
+  return HIDDEN.flatMap(([key, unit, of]) => (of(p) === of(d) ? [] : [{ key, unit, value: of(p), standard: of(d) }]));
 }

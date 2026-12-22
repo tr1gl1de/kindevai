@@ -403,23 +403,23 @@ describe("what was asked, on the task's page", () => {
 // KIN-580: the form's draft and the second tab, the secrets and the Mini App.
 describe("the draft of a new task in two tabs", () => {
   it("drops what is older than a day from the database when the app starts", async () => {
-    const yesterday = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 25 * 60 * 60 * 1000);
     await saveText("u1/card/p9", { title: "Old", text: "" }, session());
-    yesterday.mockRestore();
+    const tomorrow = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 365 * 24 * 60 * 60 * 1000); // past every clock an earlier test set
     await saveText("u1/task", { title: "New", text: "" }, session());
     const count = () => new Promise<number>((resolve) => {
-      const open = indexedDB.open("kindevai-drafts", 1);
-      open.onsuccess = () => {
-        const ask = open.result.transaction("drafts").objectStore("drafts").getAllKeys();
+      const opening = indexedDB.open("kindevai-drafts", 1);
+      opening.onsuccess = () => {
+        const ask = opening.result.transaction("drafts").objectStore("drafts").getAllKeys();
         ask.onsuccess = () => {
           resolve(ask.result.length);
-          open.result.close();
+          opening.result.close();
         };
       };
     });
     expect(await count()).toBe(2);
     tidyDrafts("u1");
     await waitFor(async () => expect(await count()).toBe(1));
+    tomorrow.mockRestore();
   });
 
   it("takes a copy left by a page that closed into the database, and removes the plain one", async () => {

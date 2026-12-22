@@ -74,7 +74,7 @@ describe("project chat (KIN-542)", () => {
     const box = await screen.findByRole("textbox", { name: "Message to the orchestrator" });
     await fill(user, box, "What is blocked?");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(sent).toEqual([{ text: "What is blocked?" }]));
+    await waitFor(() => expect(sent).toEqual([{ text: "What is blocked?", requestKey: expect.stringMatching(/^[0-9a-f]{32}$/) as unknown }]));
     expect(await screen.findByText("Waiting for the answer…")).toBeInTheDocument();
     await waitFor(() => expect(box).toHaveValue(""));
   });

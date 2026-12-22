@@ -5050,6 +5050,7 @@ export const en = {
       orchestrator_action_confirmed: "Orchestrator action confirmed",
       orchestrator_action_dismissed: "Orchestrator action dismissed",
       orchestrator_action_expired: "Orchestrator action expired unanswered",
+      orchestrator_run_stopped: "Orchestrator answer stopped",
       network_profile_created: "Network profile created",
       network_profile_updated: "Network profile changed",
       network_profile_deleted: "Network profile deleted",

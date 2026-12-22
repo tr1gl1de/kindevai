@@ -23,7 +23,7 @@ interface Last<T> {
  * while it is asked again it stays failed, so the notice stays put, and each new key that fails is a new failure. A
  * refusal forgets it.
  */
-export function useLastShown<R extends Read>(q: R, scope: string, key: string): R {
+export function useLastShown<R extends Read>(q: R, scope: string, key: string): R & { notApplied?: boolean } {
   const [last, setLast] = useState<Last<R["data"]>>();
   const real = q.data !== undefined && !q.isPlaceholderData;
   let next = last;
@@ -33,5 +33,5 @@ export function useLastShown<R extends Read>(q: R, scope: string, key: string): 
   if (next !== last) setLast(next);
   const failed = next?.scope === scope ? next.failed : undefined;
   if (real || failed?.key !== key) return q;
-  return { ...q, data: next!.data, error: failed.error, isError: true, isPending: false, isSuccess: false, isPlaceholderData: false, dataUpdatedAt: failed.at };
+  return { ...q, data: next!.data, error: failed.error, isError: true, isPending: false, isSuccess: false, isPlaceholderData: false, dataUpdatedAt: failed.at, notApplied: true };
 }

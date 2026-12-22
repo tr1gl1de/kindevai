@@ -22,6 +22,7 @@ import { useRunners } from "../runners/queries";
 import { useGHRunners, useGHRunnersBulk } from "./api";
 import { ACTUAL_STATES, filterRunners, ONLINE_STATES, type Filters } from "./model";
 import { desiredLabel, opErrorMessage, ReasonLabel, reasonTexts, ResourcesCell, StateBadge } from "./parts";
+import { useShownData } from "../../ui/errors";
 import "./ghRunners.css";
 
 /** The server (ai-runner node) names by id, for runners that only carry the node id. */
@@ -50,7 +51,8 @@ export function GHRunnersPage() {
   const repo = params.get("repo") ?? "";
   const state = params.get("state") ?? "";
   const filters: Filters = { node, repo, state };
-  const all = runners.data;
+  const all = useShownData(runners);
+  const failed = !all && runners.isError;
   const shown = useMemo(() => (all ? filterRunners(all, { node, repo, state }) : undefined), [all, node, repo, state]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // Only runners still shown stay selected: a filter or a removal drops the rest.
@@ -201,7 +203,7 @@ export function GHRunnersPage() {
           listBelow={LIST_BELOW}
           details={{ label: t("ui.details"), name: (r) => r.name, render: (r) => <RunnerDetails r={r} />, withDropped: true }}
           className="gh-table"
-          error={runners.isError && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
+          error={failed && <ErrorState message={t("ghRunners.loadFailed")} onRetry={() => void runners.refetch()} />}
           empty={
             filtered ? (
               <EmptyState title={t("ghRunners.noMatch")} mood="none" level={2} />

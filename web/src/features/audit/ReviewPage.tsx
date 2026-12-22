@@ -10,7 +10,10 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { SelectField, TextField } from "../../ui/Field";
 import { EmptyState, ErrorState, FormAlert, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { useLastShown } from "../../ui/lastShown";
+import { NotApplied } from "../../ui/NotApplied";
+import { closeWhenRefused } from "../../ui/refusal";
 import { formatDateTime } from "../../ui/format";
 import { useNotify } from "../../ui/notify";
 import { Skeleton } from "../../ui/Skeleton";
@@ -44,7 +47,8 @@ export function ReviewPage() {
   const [params, setParams] = useSearchParams();
   const since = params.get("since") ?? undefined;
   const range: Window = params.get("window") === "custom" ? "custom" : isPreset(params.get("window")) ? (params.get("window") as Preset) : "7d";
-  const review = useSecurityReview(since);
+  const review = useLastShown(useSecurityReview(since), "", since ?? "");
+  const data = useShownData(review);
   const projects = useProjects();
   const revoke = useReviewRevoke();
   const notify = useNotify();
@@ -52,9 +56,10 @@ export function ReviewPage() {
   const [error, setError] = useState<string>();
 
   const projectNames = useMemo(() => new Map((projects.data ?? []).map((p: Project) => [p.id, p.name])), [projects.data]);
-  const items = review.data?.items ?? [];
+  const items = data?.items ?? [];
   const active = items.filter((i) => i.state === "active");
   const lang = i18n.language;
+  closeWhenRefused(review, confirm !== undefined, () => setConfirm(undefined));
 
   async function run(refs: ReviewRef[]) {
     setError(undefined);
@@ -85,7 +90,7 @@ export function ReviewPage() {
   return (
     <>
       <PageHeading>
-        {review.data ? t("review.title", { date: formatDateTime(review.data.since, lang) }) : t("review.titlePlain")}
+        {data ? t("review.title", { date: formatDateTime(data.since, lang) }) : t("review.titlePlain")}
       </PageHeading>
       <p className="muted">{t("review.intro")}</p>
       <WindowForm
@@ -99,8 +104,9 @@ export function ReviewPage() {
       />
       <FormAlert message={error} />
       {review.isPending && <Skeleton variant="table" columns={5} rows={5} />}
-      {review.isError && <ErrorState message={errorMessage(t, review.error)} onRetry={() => void review.refetch()} />}
-      {review.isSuccess && (
+      {review.isError && !data && <ErrorState message={errorMessage(t, review.error)} onRetry={() => void review.refetch()} />}
+      <NotApplied q={review} />
+      {data && (
         <>
           <Card
             title={t("review.createdTitle")}
@@ -130,13 +136,13 @@ export function ReviewPage() {
             <p className="muted">
               {t("review.changesIntro")} <Link to="/audit">{t("review.openAudit")}</Link>
             </p>
-            {review.data.changes.length === 0 ? (
+            {data.changes.length === 0 ? (
               <p>{t("review.noChanges")}</p>
             ) : (
-              <DataTable caption={t("review.changesTitle")} columns={changeColumns} rows={review.data.changes} rowKey={(e) => String(e.id)} />
+              <DataTable caption={t("review.changesTitle")} columns={changeColumns} rows={data.changes} rowKey={(e) => String(e.id)} />
             )}
           </Card>
-          {review.data.truncated && <p className="muted small">{t("review.truncated")}</p>}
+          {data.truncated && <p className="muted small">{t("review.truncated")}</p>}
         </>
       )}
       {confirm && (

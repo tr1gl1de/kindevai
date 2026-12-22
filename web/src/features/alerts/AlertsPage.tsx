@@ -5,7 +5,9 @@ import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { useLastShown } from "../../ui/lastShown";
+import { NotApplied } from "../../ui/NotApplied";
 import { Skeleton } from "../../ui/Skeleton";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Intro } from "../../ui/Intro";
@@ -26,7 +28,8 @@ export function AlertsPage() {
   const { t } = useTranslation();
   const [params, change] = useUrlParams();
   const filter: AlertFilter = params.get("state") === "all" ? "all" : "active";
-  const list = useAlerts(filter);
+  const list = useLastShown(useAlerts(filter), "", filter);
+  const failed = useLoadFailed(list);
   return (
     <>
       <Intro text={t("alerts.intro")} more={t("alerts.introMore")} />
@@ -41,9 +44,10 @@ export function AlertsPage() {
           />
         }
       />
+      <NotApplied q={list} />
       {list.isPending ? (
         <Skeleton variant="table" columns={4} />
-      ) : list.isError ? (
+      ) : failed || !list.data ? (
         <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />
       ) : list.data.length === 0 ? (
         <EmptyState

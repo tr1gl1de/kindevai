@@ -11,7 +11,8 @@ import { TextAreaField } from "../../ui/Field";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { FormDialog } from "../../ui/FormDialog";
 import { ErrorState, Loading } from "../../ui/feedback";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, useShownData, validationMessage } from "../../ui/errors";
+import { closeWhenRefused } from "../../ui/refusal";
 import { useFieldErrors } from "../../ui/form";
 import { useNotify } from "../../ui/notify";
 import { useResetRiskPolicy, useRiskPolicy, useSaveRiskPolicy } from "./policyApi";
@@ -25,23 +26,25 @@ export function RiskPolicyPanel({ projectId, canEdit }: { projectId: string; can
   const { t } = useTranslation();
   const policy = useRiskPolicy(projectId);
   const [editing, setEditing] = useState(false);
+  const data = useShownData(policy);
+  closeWhenRefused(policy, editing, () => setEditing(false));
   return (
     <Section
       title={t("riskPolicy.title")}
-      actions={policy.data && canEdit && <Button onClick={() => setEditing(true)}>{t("riskPolicy.change")}</Button>}
+      actions={data && canEdit && <Button onClick={() => setEditing(true)}>{t("riskPolicy.change")}</Button>}
     >
       <Intro text={t("riskPolicy.intro")} more={t("riskPolicy.introMore")} />
       {policy.isPending ? (
         <Loading />
-      ) : !policy.data ? (
+      ) : !data ? (
         <ErrorState message={errorMessage(t, policy.error)} onRetry={() => void policy.refetch()} />
       ) : (
         // A refetch that failed leaves the rules read before, and the dialog with what was typed in it (KIN-593).
         <>
-          <p>{t(policy.data.custom ? "riskPolicy.custom" : "riskPolicy.default")}</p>
-          <Rules policy={policy.data} />
+          <p>{t(data.custom ? "riskPolicy.custom" : "riskPolicy.default")}</p>
+          <Rules policy={data} />
           {!canEdit && <p className="muted">{t("riskPolicy.readOnly")}</p>}
-          {editing && <PolicyForm projectId={projectId} policy={policy.data} reload={policy.refetch} onDone={() => setEditing(false)} />}
+          {editing && <PolicyForm projectId={projectId} policy={data} reload={policy.refetch} onDone={() => setEditing(false)} />}
         </>
       )}
     </Section>

@@ -6,7 +6,7 @@ import { Badge, LevelBadge } from "../../ui/Badge";
 import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState, ErrorState, Loading, PageHeading } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { Intro } from "../../ui/Intro";
 import { Segmented } from "../../ui/Segmented";
@@ -30,7 +30,8 @@ const worst = (m: StorageMachine): StorageVolume | undefined =>
 export function StoragePage() {
   const { t, i18n } = useTranslation();
   const q = useStorageOverview(true);
-  const machines = q.data?.machines ?? [];
+  const data = useShownData(q);
+  const machines = data?.machines ?? [];
   const nameOf = (m: StorageMachine) => (m.kind === "runner" ? m.name : t("storage.controlPlane"));
 
   const forecast = (v: StorageVolume) => {
@@ -95,10 +96,10 @@ export function StoragePage() {
     <>
       <PageHeading>{t("storagePage.title")}</PageHeading>
       <Intro text={t("storagePage.intro")} more={t("storagePage.introMore")} />
-      {q.isError ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-      ) : q.isPending ? (
+      {q.isPending ? (
         <Loading />
+      ) : !data ? (
+        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <>
           {machines.some((m) => m.volumes.length > 0) ? (
@@ -117,10 +118,10 @@ export function StoragePage() {
               <Link to="/machines">{t("storagePage.openRunners")}</Link>
             </EmptyState>
           )}
-          {(q.data.runnerOutput || q.data.agentArtifacts) && (
+          {(data.runnerOutput || data.agentArtifacts) && (
             <div className="server-storage">
-              {q.data.runnerOutput && <OutputStorageSection o={q.data.runnerOutput} machines={machines} />}
-              {q.data.agentArtifacts && <AgentArtifactsSection a={q.data.agentArtifacts} />}
+              {data.runnerOutput && <OutputStorageSection o={data.runnerOutput} machines={machines} />}
+              {data.agentArtifacts && <AgentArtifactsSection a={data.agentArtifacts} />}
             </div>
           )}
         </>

@@ -11,7 +11,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert, PageError, PageSkeleton } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
-import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { formatDateTime, formatDuration } from "../../ui/format";
 import { formatGib } from "./limits";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -297,6 +297,7 @@ function Logs({ r }: { r: GHRunner }) {
     return () => clearTimeout(h);
   }, [at]);
   const awaited = logsAwaited(logs.data);
+  const data = useShownData(logs);
   const pending = request.isPending || awaited;
   const noAnswer = !request.isPending && !!logs.data?.pending && !awaited;
   async function fetchLogs() {
@@ -318,24 +319,24 @@ function Logs({ r }: { r: GHRunner }) {
       }
     >
       <FormAlert message={error ?? (noAnswer ? t("ghRunners.logsNoAnswer") : undefined)} />
-      {logs.isError ? (
-        <ErrorState message={errorMessage(t, logs.error)} onRetry={() => void logs.refetch()} />
-      ) : logs.isPending ? (
+      {logs.isPending ? (
         <Skeleton lines={3} />
-      ) : logs.data.data ? (
+      ) : !data ? (
+        <ErrorState message={errorMessage(t, logs.error)} onRetry={() => void logs.refetch()} />
+      ) : data.data ? (
         <>
           <p className="muted">
-            {logs.data.at && (
+            {data.at && (
               <>
-                {t("ghRunners.logsAt")} <RelativeTime iso={logs.data.at} />
+                {t("ghRunners.logsAt")} <RelativeTime iso={data.at} />
               </>
             )}
-            {logs.data.truncated && <> · {t("ghRunners.logsTruncated")}</>}
+            {data.truncated && <> · {t("ghRunners.logsTruncated")}</>}
           </p>
           {/* The tail is untrusted text: rendered as text only, scrollable, never as markup. */}
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable log must be reachable by keyboard (WCAG 2.1.1) */}
           <pre className="gh-log" tabIndex={0} aria-label={t("ghRunners.logsTitle")}>
-            {logs.data.data}
+            {data.data}
           </pre>
         </>
       ) : (
@@ -349,11 +350,13 @@ function Logs({ r }: { r: GHRunner }) {
 function Events({ r }: { r: GHRunner }) {
   const { t } = useTranslation();
   const q = useGovernorDecisions(r.nodeId);
-  const mine = q.data?.filter((d) => !d.runnerId || d.runnerId === r.id);
+  const data = useShownData(q);
+  const failed = !data && q.isError;
+  const mine = data?.filter((d) => !d.runnerId || d.runnerId === r.id);
   return (
     <Card title={t("ghRunners.eventsTitle")} className="page-section">
       <p className="muted">{t("ghRunners.eventsIntro")}</p>
-      {q.isError ? (
+      {failed ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : !mine ? (
         <Skeleton lines={3} />

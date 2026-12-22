@@ -341,4 +341,17 @@ describe("GitHub runner deploy wizard (KIN-220)", () => {
     expect(await screen.findByRole("link", { name: "Добавить машину" })).toHaveAttribute("href", "/machines/add");
     await expectAccessible(container);
   });
+
+  it("keeps the repositories when a new search fails and says it was not applied (KIN-600)", async () => {
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByRole("radio", { name: /acme\/payments/ });
+    server.use(http.get("/api/github/repositories", () => apiError(500, "internal")));
+    await user.type(screen.getByRole("searchbox"), "zz");
+    expect(await screen.findByText(/could not be applied/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /acme\/payments/ })).toBeInTheDocument();
+  });
 });

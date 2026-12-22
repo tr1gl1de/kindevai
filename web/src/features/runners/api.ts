@@ -18,6 +18,7 @@ import type {
   TerminalSession,
   TerminalStatus,
 } from "../../api/types";
+import { useLastShown } from "../../ui/lastShown";
 
 export { useRunners, useStorageOverview } from "./queries";
 
@@ -181,7 +182,8 @@ export function useRunnerAction(id: string) {
 }
 
 /** Infrastructure → Storage: one machine with its history window (7 or 30 days) and space consumers (KIN-55). */
-export const useStorageMachine = (id: string, days: 7 | 30) => useQuery(storageMachine(id, days));
+export const useStorageMachine = (id: string, days: 7 | 30) =>
+  useLastShown(useQuery({ ...storageMachine(id, days), meta: { scope: `storage machine ${id}` } }), id, String(days));
 
 const storageMachine = (id: string, days: 7 | 30) => ({
   queryKey: ["storage-machine", id, days] as const,

@@ -94,6 +94,18 @@ describe("overview dashboard", () => {
     expect(periods).toEqual(["7d", "30d"]);
   });
 
+  it("keeps the figures when the new period fails and says it was not applied (KIN-600)", async () => {
+    signedIn();
+    serve();
+    const user = userEvent.setup();
+    await renderApp("/");
+    await screen.findByRole("article", { name: "Tasks completed" });
+    server.use(http.get("/api/overview", () => apiError(500, "internal")));
+    await user.click(screen.getByRole("radio", { name: "30 days" }));
+    expect(await screen.findByText(/could not be applied/)).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "Tasks completed" })).toBeInTheDocument();
+  });
+
   it("shows tasks by state, agent hours per day with a data table, and recent activity with links", async () => {
     signedIn();
     serve();

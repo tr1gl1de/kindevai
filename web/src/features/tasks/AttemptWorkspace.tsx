@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { InstructionChange, RepositoryRead, WorkspaceChanges, WorkspacePrepared } from "../../api/types";
 import { Badge, LevelBadge } from "../../ui/Badge";
 import { ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { formatBytes } from "../../ui/format";
 import { useAttemptWorkspace } from "./attemptApi";
 import { Skeleton } from "../../ui/Skeleton";
@@ -25,10 +25,11 @@ const statuses = ["A", "M", "D", "T"] as const;
 export function AttemptWorkspace({ taskId, stepId, fence, number, live }: Props) {
   const { t } = useTranslation();
   const q = useAttemptWorkspace(taskId, stepId, fence, live);
+  const data = useShownData(q);
   if (q.isPending)
     return <Skeleton label={t("tasks.wsLoading")} lines={2} />;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  const { prepared, changes } = q.data;
+  if (!data) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  const { prepared, changes } = data;
   if (!prepared && !changes) return <p className="muted">{t("tasks.wsNone")}</p>;
   const branch = changes?.branch || prepared?.branch;
   const baseSha = prepared?.baseSha || changes?.baseSha;

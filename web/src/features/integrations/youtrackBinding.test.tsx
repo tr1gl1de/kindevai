@@ -221,4 +221,19 @@ describe("the offer after creating a project (KIN-322)", () => {
     await create();
     expect(screen.queryByRole("region", { name: /to YouTrack\?/ })).not.toBeInTheDocument();
   });
+
+  it("keeps the found projects when a new search fails, says so, and drops them on a refusal (KIN-600)", async () => {
+    const many = Array.from({ length: 30 }, (_, i): YouTrackProject => ({ shortName: `P${i}`, name: `Project ${i}`, archived: false, linkedTo: null }));
+    panel(many);
+    const { user, dialog, client } = await openForm();
+    await within(dialog).findByRole("radio", { name: /Project 7/ });
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(500, "internal")));
+    await user.type(within(dialog).getByRole("searchbox"), "zz");
+    expect(await within(dialog).findByText(/could not be applied/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("radio", { name: /Project 7/ })).toBeInTheDocument();
+    expect(within(dialog).getByRole("searchbox")).toHaveValue("zz");
+    server.use(http.get("/api/integrations/youtrack/projects", () => apiError(403, "forbidden")));
+    await client.invalidateQueries();
+    await waitFor(() => expect(within(dialog).queryByRole("radio", { name: /Project 7/ })).not.toBeInTheDocument());
+  });
 });

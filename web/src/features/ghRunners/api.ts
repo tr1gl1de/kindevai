@@ -16,6 +16,7 @@ import type {
   Schedule,
 } from "../../api/types";
 import { ghRunnersKey } from "./queries";
+import { useLastShown } from "../../ui/lastShown";
 
 // KIN-219: the GitHub Actions runners of the Owner (KIN-214 API). Shared by the pages and the Overview tile.
 
@@ -107,13 +108,15 @@ export function useResourcePolicy(nodeId: string, enabled = true) {
 
 /** The repositories the GitHub App reaches, from the last sync (the server filters by name). */
 export function useRepositories(query: string) {
-  return useQuery<GHRepository[]>({
+  const q = useQuery<GHRepository[]>({
     queryKey: ["github", "repositories", query],
+    meta: { scope: "github repositories" },
     placeholderData: (prev) => prev,
     queryFn: async ({ signal }) =>
       (await api<{ repositories: GHRepository[] }>("GET", `/api/github/repositories?query=${encodeURIComponent(query)}`, undefined, signal))
         .repositories,
   });
+  return useLastShown(q, "", query);
 }
 
 /** Asks the Control Plane to sync the App's repositories with GitHub now (an outbox job). */

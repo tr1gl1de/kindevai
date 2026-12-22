@@ -63,6 +63,26 @@ describe("pinLiveValues", () => {
   });
 });
 
+// KIN-563: the demo's running attempts started before its pinned "now", so weeks later they sit at the day's cap.
+describe("pinLiveValues on a running period at its cap", () => {
+  const wall = Date.parse(DEMO_NOW) + 22 * 86_400_000;
+  const day = 86_400_000;
+
+  it("shows the same time for the task, its step and its attempt", () => {
+    const json = JSON.stringify({
+      time: { agentStatus: "running", agentMs: 300_000 + day, running: true, calendarMs: 22 * day },
+      step: { agentTime: { status: "running", ms: day } },
+      attempt: { workStatus: "running", workMs: day },
+      done: { agentTime: { status: "complete", ms: day } },
+    });
+    const out = JSON.parse(pinLiveValues(json, wall));
+    expect(out.step.agentTime.ms).toBe(14 * 60_000);
+    expect(out.attempt.workMs).toBe(14 * 60_000);
+    expect(out.time.agentMs).toBe(300_000 + 14 * 60_000);
+    expect(out.done.agentTime.ms).toBe(day);
+  });
+});
+
 describe("pinLiveValues on storage", () => {
   it("replaces the Control Plane's host disk, not the runners' seeded ones", () => {
     const vol = { role: "data", totalBytes: 7, availableBytes: 3, freeBytes: 3, usedPercent: 57, level: "ok", stale: false };

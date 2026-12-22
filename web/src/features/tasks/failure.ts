@@ -1,5 +1,6 @@
 import type { Blocker, BlockerKind, TaskDetail } from "../../api/types";
 import { blockerDetail } from "../blockers/model";
+import { mergeRefusalOf } from "./mergeRefusal";
 
 /** The codes there are words for (blockers.kind_*). A newer server's kind is not guessed at. */
 const KNOWN: Record<BlockerKind, true> = {
@@ -78,4 +79,12 @@ export function failureOf(d: TaskDetail, blockers: Blocker[]): Failure | undefin
     ciRounds: ci?.ciRound ?? 0,
     ciMax: ci?.ciMaxRounds ?? 0,
   };
+}
+
+/**
+ * The refused merge the header tells with its own link to GitHub (KIN-528): only when it is the cause that the header
+ * explains. Anywhere else the pull request's row has to say it itself.
+ */
+export function refusalSaid(d: TaskDetail, failure: Failure | undefined) {
+  return failure && (!failure.cause || failure.cause.kind === "merge_failed") ? mergeRefusalOf(d) : undefined;
 }

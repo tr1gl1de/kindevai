@@ -9,7 +9,6 @@ import { SelectField } from "../../ui/Field";
 import { ErrorState } from "../../ui/feedback";
 import { errorMessage, useShownData } from "../../ui/errors";
 import { closeWhenRefused } from "../../ui/refusal";
-import { Skeleton } from "../../ui/Skeleton";
 import { fileHash } from "../telegram/webapp";
 import { useArtifacts, useCanDelete, useCanLink } from "./api";
 import { ArtifactPreview } from "./ArtifactPreview";
@@ -47,16 +46,16 @@ export function MessageArtifacts({ taskId, files }: { taskId: string; files: Art
 }
 
 /** The artifacts panel of a task in the shell's context panel (KIN-136 slot; after the page on phones and in Telegram). */
-export function TaskArtifactsPanel({ taskId, stepTitles }: { taskId: string; stepTitles?: Record<string, string> }) {
+export function TaskArtifactsPanel({ taskId, stepTitles, flat }: { taskId: string; stepTitles?: Record<string, string>; flat?: boolean }) {
   return (
     <ContextPanelContent>
-      <ArtifactsPanel taskId={taskId} stepTitles={stepTitles} />
+      <ArtifactsPanel taskId={taskId} stepTitles={stepTitles} flat={flat} />
     </ContextPanelContent>
   );
 }
 
 /** All files of the task's attempts, newest attempt first, filterable by kind, each with preview and download. */
-export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; stepTitles?: Record<string, string> }) {
+export function ArtifactsPanel({ taskId, stepTitles = {}, flat }: { taskId: string; stepTitles?: Record<string, string>; flat?: boolean }) {
   const { t } = useTranslation();
   const q = useArtifacts(taskId);
   const [kind, setKind] = useState<ArtifactKind | "">("");
@@ -82,12 +81,15 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
     .map((g) => ({ ...g, artifacts: kind ? g.artifacts.filter((a) => a.kind === kind) : g.artifacts }))
     .filter((g) => g.artifacts.length > 0);
 
+  // Nothing is added here by hand: without a file there is no section. Once it had one it stays, so deleting the last
+  // one does not drop the focus on the page's body.
+  const [had, setHad] = useState(false);
+  if (groups.length > 0 && !had) setHad(true);
+  if (q.isPending || (data && groups.length === 0 && !had)) return null;
+
   let body;
-  if (q.isPending) body = <Skeleton variant="text" />;
-  else if (!data) body = <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  else if (groups.length === 0) {
-    body = <p className="muted small">{t("artifacts.emptyText")}</p>; // KIN-277: a line, not a picture
-  } else {
+  if (!data) body = <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  else {
     body = (
       <>
         {kinds.length > 1 && (
@@ -118,7 +120,7 @@ export function ArtifactsPanel({ taskId, stepTitles = {} }: { taskId: string; st
     );
   }
   return (
-    <Card title={t("artifacts.title")} className="artifacts-panel">
+    <Card title={t("artifacts.title")} flat={flat} className="artifacts-panel">
       {body}
       {p.open && <ArtifactPreview taskId={taskId} a={p.open.a} opener={p.open.opener} share={p.open.share} canDelete={canDelete} onClose={p.close} />}
     </Card>

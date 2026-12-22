@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -153,5 +154,91 @@ func TestAnsweredPositionAndHeldActionClaims(t *testing.T) {
 	}
 	if _, err := repo.Action(ctx, "nope"); err == nil {
 		t.Fatal("unknown action")
+	}
+}
+
+// KIN-592: who confirmed is stored with the claim, accepted rows are listed oldest first, and the first outcome stands.
+func TestConfirmedByAcceptedListAndFirstOutcome(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')"); err != nil {
+		t.Fatal(err)
+	}
+	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	svc, repo := service(d, "a"), sqlite.New(d)
+	create := []byte(`{"type":"create_task","title":"x"}`)
+	held, err := svc.SubmitWith(ctx, p, "p1", "", create, func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := svc.Submit(ctx, p, "p2", "", create)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := repo.AcceptedActions(ctx, 0, 10); err != nil || len(list) != 1 || list[0].ID != other.ID {
+		t.Fatalf("%+v %v", list, err)
+	}
+	at := time.Date(2026, 12, 22, 10, 0, 0, 5, time.UTC)
+	for i, want := range []bool{true, false} {
+		if ok, err := repo.ConfirmAction(ctx, held.ID, fmt.Sprintf("c%d", i), at); err != nil || ok != want {
+			t.Fatalf("confirm %d: %v %v", i, ok, err)
+		}
+	}
+	list, err := repo.AcceptedActions(ctx, 0, 10)
+	if err != nil || len(list) != 2 || list[0].ID != held.ID || list[0].ConfirmedBy != "c0" || !list[0].ConfirmedAt.Equal(at) || list[1].ConfirmedBy != "" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if who, known := list[0].Authority(); who != "c0" || !known {
+		t.Fatalf("authority %q %v", who, known)
+	}
+	if next, err := repo.AcceptedActions(ctx, list[0].Seq, 10); err != nil || len(next) != 1 || next[0].ID != other.ID {
+		t.Fatalf("%+v %v", next, err)
+	}
+	if err := repo.SetActionOutcome(ctx, held.ID, domain.StatusFailed, domain.ReasonInterrupted, domain.Outcome{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SetActionOutcome(ctx, held.ID, domain.StatusApplied, "", domain.Outcome{}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("a second outcome: %v", err)
+	}
+	if err := repo.SetActionOutcome(ctx, "nope", domain.StatusApplied, "", domain.Outcome{}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+	if a, err := repo.Action(ctx, held.ID); err != nil || a.Status != domain.StatusFailed || a.Reason != domain.ReasonInterrupted {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+type brokenAudit struct{}
+
+func (brokenAudit) Record(context.Context, auditapp.Entry) error { return errors.New("audit down") }
+
+type noExec struct{ t *testing.T }
+
+func (e noExec) Execute(context.Context, string, string, auth.Principal, domain.Action) (domain.Outcome, error) {
+	e.t.Error("executed without an audited confirmation")
+	return domain.Outcome{}, nil
+}
+
+// KIN-592: a confirmation and its audit entry are one: without the entry the action still waits.
+func TestConfirmationIsStoredWithItsAudit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	d := dbtest.Open(t)
+	if _, err := d.ExecContext(ctx, "INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x')"); err != nil {
+		t.Fatal(err)
+	}
+	p := auth.Principal{UserID: "u1", Login: "owner", Owner: true}
+	svc := service(d, "a")
+	held, err := svc.SubmitWith(ctx, p, "p1", "", []byte(`{"type":"create_task","title":"x"}`), func(*domain.Action) (app.Verdict, string) { return app.VerdictHold, "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Audit, svc.Executor = brokenAudit{}, noExec{t}
+	if _, err := svc.Confirm(ctx, p, "p1", held.ID); err == nil {
+		t.Fatal("the failure is not reported")
+	}
+	if a, err := sqlite.New(d).Action(ctx, held.ID); err != nil || a.Status != domain.StatusPending || a.ConfirmedBy != "" {
+		t.Fatalf("%+v %v", a, err)
 	}
 }

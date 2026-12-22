@@ -69,7 +69,6 @@ export function AppShell({ me, children }: { me: Me; children: ReactNode }) {
           <Search owner={owner} />
           <Button
             ref={panel.buttonRef}
-            variant="ghost"
             className="panel-toggle"
             aria-expanded={panel.shown}
             aria-controls="context-panel"

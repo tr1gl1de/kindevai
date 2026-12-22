@@ -17,13 +17,19 @@
   align-items: center;
   gap: var(--space-8);
 }
-/* Buttons of one thing. */
+/* Buttons of one thing; in a paragraph too, so that rows that wrap (a phone) keep the gap. */
+p:has(> .button + .button),
 .actions,
 .form-actions,
 .error-state-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
+}
+/* A list of facts ends without a margin; the buttons under it do not touch it. */
+.details + .actions,
+.details + .form-actions {
+  margin-block-start: var(--space-12);
 }
 /* Small things of one kind: labels, the buttons of a table row. */
 .tags,
@@ -37,6 +43,10 @@
   display: grid;
   gap: var(--space-8);
   min-width: 0;
+}
+/* The gap alone parts the things of a stack. */
+.stack > :where(*) {
+  margin-block: 0;
 }
 /* An item of a list of work (Waiting for you, Blockers, the queues): its lines bring no margins of their own. */
 .item {
@@ -57,8 +67,8 @@
   margin: 0;
 }
 .heading-text.heading-text {
-  font-size: var(--size-body); /* also in a card, whose headings are larger */
-  line-height: var(--leading-body);
+  font-size: var(--size-ui); /* also in a card, whose headings are larger */
+  line-height: var(--leading-ui);
 }
 .small {
   font-size: var(--size-compact);

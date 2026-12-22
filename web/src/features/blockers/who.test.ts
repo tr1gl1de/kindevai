@@ -36,4 +36,9 @@ describe("a board card's blocker line", () => {
     expect(cardBlockerLine(await tFor("ru"), [asked]))
       .toContain("Кто действует: Владелец, администратор проекта или автор задачи, если ему разрешено запускать агентов");
   });
+
+  it("does not call the question the Owner's decision in the queue's wait label (KIN-591)", async () => {
+    expect((await tFor("en"))("queues.wait_decision")).toBe("Waits for a decision");
+    expect((await tFor("ru"))("queues.wait_decision")).toBe("Ждёт решения");
+  });
 });

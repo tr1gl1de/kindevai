@@ -6053,7 +6053,7 @@ export const en = {
     wait_network: "The machine cannot reach the network",
     wait_approval: "Waits for an approval",
     wait_ci: "Waits for CI or the merge",
-    wait_decision: "Waits for the Owner's decision",
+    wait_decision: "Waits for a decision",
     wait_planning_context: "Collecting the task's description",
     wait_paused: "Maintenance mode is on",
     pinned: "Pinned",

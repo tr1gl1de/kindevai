@@ -6049,7 +6049,7 @@ export const ru: Messages = {
     wait_network: "У машины нет доступа к сети",
     wait_approval: "Ждёт одобрения",
     wait_ci: "Ждёт CI или слияния",
-    wait_decision: "Ждёт решения владельца",
+    wait_decision: "Ждёт решения",
     wait_planning_context: "Собираем описание задачи",
     wait_paused: "Включён режим обслуживания",
     pinned: "Закреплено",

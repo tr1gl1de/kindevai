@@ -58,7 +58,8 @@ export function WorkList({ userId }: { userId: string }) {
   const active = projects.data?.some((p) => p.id === project) ? project : "";
   const keep = (r: Row) => !active || !r.projectId || r.projectId === active;
   // KIN-481: a step whose agent waits for the person's answer needs them, not the queue: it stands under "Needs you".
-  const asks = (q: QueueItem) => q.waitReason === "decision";
+  // Only for who may answer it (KIN-591, the server's canWork): for others it is one more task that waits.
+  const asks = (q: QueueItem) => q.waitReason === "decision" && q.canWork;
   const waitingRows = waiting.items.map(needRow);
   const asked = taskRows((queues.data?.queue ?? []).filter(asks), () => t("decisions.waitsForYou"))
     .filter((r) => !waitingRows.some((w) => w.href === r.href))

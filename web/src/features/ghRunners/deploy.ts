@@ -75,6 +75,8 @@ const int = (s: string, min: number, max: number): number | null => {
   return v >= min && v <= max ? v : null;
 };
 
+const drainMinutes = (f: DeployForm) => int(f.drainMinutes, LIMITS.runner.drainTimeoutSecMin / 60, LIMITS.runner.drainTimeoutSecMax / 60);
+
 export type LabelError = "empty" | "invalid" | "duplicate" | "tooMany";
 
 /** Labels separated by commas or spaces; GitHub matches them case-insensitively. */
@@ -103,7 +105,7 @@ export function deployIssues(f: DeployForm): Partial<Record<DeployField, DeployI
   if (l.error) out.labels = l.error;
   if (parseGiBOrZero(f.swap) === null) out.swap = "invalid";
   if (int(f.priority, LIMITS.runner.priorityMin, LIMITS.runner.priorityMax) === null) out.priority = "range";
-  if (int(f.drainMinutes, 0, LIMITS.runner.drainTimeoutSecMax / 60) === null) out.drain = "range";
+  if (drainMinutes(f) === null) out.drain = "range";
   if (f.dockerMode === "host-socket" && !f.trusted) out.trusted = "required";
   return out;
 }
@@ -121,7 +123,7 @@ export function toDeployRequest(f: DeployForm, confirm: { oversubscription?: boo
     memoryBytes: parseGiB(f.memory) ?? 0,
     swapBytes: parseGiBOrZero(f.swap) ?? 0,
     priority: int(f.priority, 0, 100) ?? 50,
-    drainTimeoutSec: (int(f.drainMinutes, 0, LIMITS.runner.drainTimeoutSecMax / 60) ?? DEFAULT_DRAIN_MINUTES) * 60,
+    drainTimeoutSec: (drainMinutes(f) ?? DEFAULT_DRAIN_MINUTES) * 60,
     confirmOversubscription: !!confirm.oversubscription,
     confirmCriticalApps: !!confirm.criticalApps,
   };

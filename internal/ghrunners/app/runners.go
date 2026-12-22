@@ -39,13 +39,13 @@ type SpecInput struct {
 	SwapBytes         int64
 	CPUWeight         int
 	Priority          *int
-	DrainTimeoutSec   int64
+	DrainTimeoutSec   *int64
 }
 
 func (in SpecInput) spec() domain.Spec {
 	sp := domain.Spec{Labels: in.Labels, Image: in.Image, DockerMode: in.DockerMode, TrustedHostSocket: in.TrustedHostSocket,
 		Resources: domain.Resources{CPUMillis: in.CPUMillis, MemoryBytes: in.MemoryBytes, SwapBytes: in.SwapBytes,
-			CPUWeight: in.CPUWeight}, Priority: DefaultPriority, DrainTimeoutSec: in.DrainTimeoutSec}
+			CPUWeight: in.CPUWeight}, Priority: DefaultPriority, DrainTimeoutSec: protocol.DefaultDrainTimeoutSec}
 	if len(sp.Labels) == 0 {
 		sp.Labels = slices.Clone(DefaultLabels)
 	}
@@ -66,6 +66,9 @@ func (in SpecInput) spec() domain.Spec {
 	}
 	if in.Priority != nil {
 		sp.Priority = *in.Priority
+	}
+	if in.DrainTimeoutSec != nil {
+		sp.DrainTimeoutSec = *in.DrainTimeoutSec
 	}
 	return sp
 }
@@ -115,6 +118,11 @@ func (s *Service) Deploy(ctx context.Context, actor auth.Principal, in DeployInp
 	slices.Sort(nodes)
 	if len(nodes) == 0 || len(slices.Compact(nodes)) != len(in.NodeIDs) || len(nodes) > domain.MaxBulk {
 		return nil, &domain.ValidationError{Field: "nodeIds", Code: "invalid"}
+	}
+	if d := in.Spec.DrainTimeoutSec; d != nil {
+		if err := domain.CheckDrainTimeout(*d); err != nil {
+			return nil, err
+		}
 	}
 	sp := in.Spec.spec()
 	if sp.DockerMode == protocol.DockerModeHostSocket && !sp.TrustedHostSocket {
@@ -248,6 +256,11 @@ type UpdateInput struct {
 func (s *Service) Update(ctx context.Context, actor auth.Principal, id string, in UpdateInput) (domain.Runner, error) {
 	if err := ownerOnly(actor); err != nil {
 		return domain.Runner{}, err
+	}
+	if d := in.DrainTimeoutSec; d != nil {
+		if err := domain.CheckDrainTimeout(*d); err != nil {
+			return domain.Runner{}, err
+		}
 	}
 	var out domain.Runner
 	err := s.Tx.InTx(ctx, func(ctx context.Context) error {

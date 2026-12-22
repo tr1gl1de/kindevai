@@ -532,6 +532,9 @@ describe("GitHub runners: bulk remove, force stop and per-runner settings (KIN-2
     expect(cpu).toHaveAttribute("aria-valuetext", "2 CPU");
     expect(within(settings).getByRole("slider", { name: "Priority" })).toHaveAttribute("max", "100");
     expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("max", "1440");
+    // KIN-624: no 0 to enter; stopping at once is its own action, and the line says so.
+    expect(within(settings).getByRole("slider", { name: "Drain timeout" })).toHaveAttribute("min", "1");
+    expect(within(settings).getByText("How long a stop waits for a running job. To end it at once, use Force stop.")).toBeInTheDocument();
     expect(within(settings).getByRole("slider", { name: "Swap" })).toHaveAttribute("aria-valuetext", "No swap");
     // The other runners have 4 of 8 CPU: this one fits up to 4 CPU.
     expect(await within(settings).findByText("Fits without exceeding the CI capacity: 4 CPU")).toBeInTheDocument();

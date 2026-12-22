@@ -109,6 +109,10 @@ type Repository struct {
 	SyncedAt       time.Time
 }
 
+// MinDrainTimeoutSec is the shortest wait on stop the Owner may set (KIN-624): the agent reads 0 as its default, and
+// stopping at once is the force-stop operation.
+const MinDrainTimeoutSec = 60
+
 // Spec is the Owner-editable part of a runner.
 type Spec struct {
 	Labels            []string
@@ -198,6 +202,15 @@ func NewRunner(id, nodeID string, repo Repository, spec Spec, by string, now tim
 	return Runner{ID: id, NodeID: nodeID, Repo: repo, Name: RunnerName(nodeID, id), Spec: spec.normalized(),
 		Desired: DesiredEnabled, Registration: RegistrationPending, Status: Status{Actual: ActualPending},
 		CreatedBy: by, CreatedAt: now, UpdatedAt: now}, nil
+}
+
+// CheckDrainTimeout refuses a wait on stop the Owner may not set. It is not part of check: a runner stored with 0
+// before the minimum stays editable.
+func CheckDrainTimeout(sec int64) error {
+	if sec < MinDrainTimeoutSec {
+		return invalid("drainTimeoutSec", "out_of_range")
+	}
+	return nil
 }
 
 // check validates what the domain owns; the full wire contract (label and image formats, limits) is checked by the

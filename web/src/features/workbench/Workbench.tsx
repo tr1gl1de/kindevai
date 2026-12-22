@@ -24,6 +24,7 @@ import { DemoBadge } from "../demo/DemoBadge";
 import { MaintenanceBanner } from "../maintenance/MaintenanceBanner";
 import { useTask } from "../tasks/queries";
 import { ChatInPanelContext } from "../projectChat/panel";
+import { PausedContext } from "../thinking/paused";
 import { useShellKeys } from "./keys";
 import { OpenTabs } from "./OpenTabs";
 import { TalkHiddenContext, TalkSwitch, useKeptPlaces, useRightTalk } from "./RightTalk";
@@ -81,7 +82,7 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
   const talk = useRightTalk({ userId: me.id, taskId, task: task.data, taskPending: taskId !== null && task.isPending, projectId, shown: showRight });
   const projectSide = useRef<HTMLDivElement>(null);
   const taskSide = useRef<HTMLDivElement>(null);
-  const keepPlace = useKeptPlaces(talk.side, projectSide, taskSide);
+  const keepPlace = useKeptPlaces(talk.side, talk.side === "task" ? taskId : talk.chatProject, projectSide, taskSide);
   const wantChat = !!chatAddress && !narrow;
   useEffect(() => {
     if (wantChat) setRightOnProject(true); // arriving by the chat's address opens the panel
@@ -196,7 +197,9 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
             {talk.switchable && <TalkSwitch side={talk.side} onPick={talk.pick} projectName={talk.projectName} task={task.data} />}
             <div ref={taskSide} className="wb-side" hidden={talk.side === "project" || talk.undecided}>
               {/* On a task the panel is the conversation; the machine is in the task's details. */}
-              {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} heading={!talk.switchable} />}
+              <PausedContext.Provider value={talk.side === "project" || talk.undecided}>
+                {taskId && <TaskTalk key={taskId} taskId={taskId} userId={me.id} heading={!talk.switchable} />}
+              </PausedContext.Provider>
               <div ref={setSlot} className="context-slot" />
               {!taskId && !talk.onProjectPage && !talk.projectPending && (
                 <ChunkErrorBoundary>
@@ -209,11 +212,13 @@ export function Workbench({ me, children }: { me: Me; children: ReactNode }) {
             {talk.undecided && <Skeleton variant="card" />}
             <div ref={projectSide} className="wb-side" hidden={talk.side !== "project"}>
               {talk.chatProject && (
-                <ChunkErrorBoundary>
-                  <Suspense fallback={<Skeleton variant="card" />}>
-                    <ProjectChat key={talk.chatProject} projectId={talk.chatProject} userId={me.id} />
-                  </Suspense>
-                </ChunkErrorBoundary>
+                <PausedContext.Provider value={talk.side !== "project"}>
+                  <ChunkErrorBoundary>
+                    <Suspense fallback={<Skeleton variant="card" />}>
+                      <ProjectChat key={talk.chatProject} projectId={talk.chatProject} userId={me.id} />
+                    </Suspense>
+                  </ChunkErrorBoundary>
+                </PausedContext.Provider>
               )}
             </div>
           </div>

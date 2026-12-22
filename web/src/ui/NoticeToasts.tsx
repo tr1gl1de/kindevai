@@ -3,8 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "r
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
-import { Icon } from "./Icon";
-import { noNetworkIcon } from "./icons";
 import { dismissStale, retryStale, type OldBecause } from "./stale";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
@@ -144,7 +142,6 @@ function PinnedItem({ why, line = false }: { why: Exclude<OldBecause, false>; li
   const keep = (e: { preventDefault: () => void }) => e.preventDefault();
   const parts = (
     <>
-      {line && why === "offline" && <Icon of={noNetworkIcon} size={16} />}
       <output ref={said} className="notice-text" aria-live={again ? "off" : undefined} />
       {/* Offline there is nothing to press: the connection is watched, and the notice goes with its return. */}
       {why === "stale" && (

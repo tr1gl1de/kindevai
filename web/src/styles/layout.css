@@ -12,11 +12,10 @@
   margin: 0 auto;
   padding: var(--space-16);
 }
-/* KIN-581: room for the line under the header (toast.css); it opens and closes calmly. */
+/* KIN-581: room for the line under the header (toast.css). */
 @media (max-width: 1023.98px) {
   .content {
     border-top: var(--notice-line) solid transparent;
-    transition: border-top-width var(--motion-base) var(--ease-move);
   }
 }
 /* Long text stays readable on wide screens: at most 75 letters a line. */

@@ -109,11 +109,16 @@
   font-size: var(--size-compact);
   line-height: var(--leading-compact);
 
-  --notice-shift: -8px;
+  --notice-shift: calc(-1 * var(--tap));
 }
-.notice-line svg {
-  flex: none;
-  color: var(--muted);
+/* The page makes room at once and glides there with the line. */
+.shell:has(.notice-line > .notice) .content {
+  animation: make-room var(--motion-base) var(--ease-enter);
+}
+@keyframes make-room {
+  from {
+    transform: translateY(calc(-1 * var(--tap)));
+  }
 }
 .notice-line .notice-close {
   margin-inline: auto 0;

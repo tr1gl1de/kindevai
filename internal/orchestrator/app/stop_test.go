@@ -181,11 +181,12 @@ func TestStopThatIsNotStoredChangesNothing(t *testing.T) {
 	f := newRuns(t)
 	f.say(t, "x")
 	id := f.runID(t)
-	f.runs.Svc.Tx = failingTx{}
+	working := f.runs.Svc.Tx
+	f.runs.Svc.Tx = failingTx{working}
 	if _, err := f.runs.Stop(t.Context(), owner, "p1", id); err == nil || errors.Is(err, domain.ErrRunOver) {
 		t.Fatalf("err %v", err)
 	}
-	f.runs.Svc.Tx = tx{}
+	f.runs.Svc.Tx = working
 	if len(f.pl.cancels) != 0 {
 		t.Fatal("cancelled a run that goes on")
 	}
@@ -195,7 +196,7 @@ func TestStopThatIsNotStoredChangesNothing(t *testing.T) {
 	}
 }
 
-type failingTx struct{}
+type failingTx struct{ app.TxRunner }
 
 func (failingTx) InTx(context.Context, func(context.Context) error) error {
 	return errors.New("storage down")
@@ -205,7 +206,6 @@ func (failingTx) InTx(context.Context, func(context.Context) error) error {
 func TestStopOutlivesItsRequest(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
-	f.runs.Svc.Tx = ctxTx{}
 	f.say(t, "x")
 	id := f.runID(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -232,18 +232,20 @@ func TestStopNeedsTheRightToWrite(t *testing.T) {
 	}
 }
 
-// KIN-576: stopping while the answer's actions run is too late: the answer was accepted, its actions finish and no
-// task is touched.
+// KIN-576: stopping while the answer's actions run is too late: the stop waits for the answer's transaction, its actions
+// finish and no task is touched.
 func TestStopWhileActionsRunIsRefused(t *testing.T) {
 	t.Parallel()
 	f := newRuns(t)
 	f.say(t, "pause t1")
 	id := f.runID(t)
-	var stopErr error
-	f.ex.hook = func() { _, stopErr = f.runs.Stop(t.Context(), owner, "p1", id) }
+	stopped := make(chan error, 1)
+	f.ex.hook = func() {
+		go func() { _, err := f.runs.Stop(t.Context(), owner, "p1", id); stopped <- err }()
+	}
 	f.answer(t, `{"reply":"ok","actions":[`+act("pause_task", "t1")+`]}`)
-	if !errors.Is(stopErr, domain.ErrRunOver) {
-		t.Fatalf("stop: %v", stopErr)
+	if err := <-stopped; !errors.Is(err, domain.ErrRunOver) {
+		t.Fatalf("stop: %v", err)
 	}
 	if f.statuses()[domain.StatusApplied] != 1 || f.notices(domain.NoticeStopped) != 0 || len(f.pl.cancels) != 0 {
 		t.Fatalf("%v, cancels %v", f.statuses(), f.pl.cancels)

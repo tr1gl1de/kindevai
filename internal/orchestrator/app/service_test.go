@@ -182,9 +182,52 @@ func (a *fakeAudit) Record(_ context.Context, e auditapp.Entry) error {
 	return nil
 }
 
-type tx struct{}
+// tx stands in for the database's transactions: one at a time, a nested call joins the outer one, a cancelled context gets
+// none, and what waited for the commit is applied only after a good one.
+type tx struct {
+	one    sync.Mutex
+	begin  func()       // optional
+	commit func() error // optional: its error is a failed commit
+	undo   func()       // optional: called when the transaction did not commit
+}
 
-func (tx) InTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+type txUnit struct{ apply []func() }
+
+type txUnitKey struct{}
+
+func (x *tx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	if ctx.Value(txUnitKey{}) != nil {
+		return fn(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	x.one.Lock()
+	defer x.one.Unlock()
+	if x.begin != nil {
+		x.begin()
+	}
+	u := &txUnit{}
+	err := fn(context.WithValue(ctx, txUnitKey{}, u))
+	if err == nil && x.commit != nil {
+		err = x.commit()
+	}
+	if err != nil {
+		if x.undo != nil {
+			x.undo()
+		}
+		return err
+	}
+	for _, apply := range u.apply {
+		apply()
+	}
+	return nil
+}
+
+func (x *tx) AtCommit(ctx context.Context, mu sync.Locker, apply func()) {
+	u := ctx.Value(txUnitKey{}).(*txUnit)
+	u.apply = append(u.apply, func() { mu.Lock(); defer mu.Unlock(); apply() })
+}
 
 type access map[string]bool // "project/user"
 
@@ -241,7 +284,7 @@ var (
 func newSvc(repo *fakeRepo, au *fakeAudit, ex app.Executor) *app.Service {
 	n := 0
 	s := &app.Service{
-		Repo: repo, Audit: au, Tx: tx{},
+		Repo: repo, Audit: au, Tx: &tx{},
 		Access: access{"p1/u-owner": true, "p2/u-owner": true},
 		Tasks:  tasks{"t1": "p1", "t-other": "p2"},
 		Now:    func() time.Time { return time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC) },

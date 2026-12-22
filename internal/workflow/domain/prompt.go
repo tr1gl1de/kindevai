@@ -29,6 +29,8 @@ func StepPromptDecided(t Task, p Plan, s PlanStep, c PlanningContext, earlier []
 // get a share of their own after the answers.
 func StepPromptTracked(t Task, p Plan, s PlanStep, c PlanningContext, earlier []EarlierStep, reads bool, answers []Decision,
 	outcomes []TrackerOutcome, notes ...AgentNote) string {
+	seen(&t, &p, &c)
+	s.Title = seenText(s.Title)
 	var head, tail strings.Builder
 	head.WriteString("# Task\n" + fence("task", "title", t.Title))
 	if r := t.Issue(); !r.IsZero() {
@@ -51,6 +53,12 @@ func StepPromptTracked(t Task, p Plan, s PlanStep, c PlanningContext, earlier []
 	room := MaxPromptBytes - head.Len() - tail.Len() - len(decided)
 	coordination := coordinationBlock(p, earlier, reads, room/2)
 	return cutUTF8(head.String()+requestAndPlan(t, p, c, room-len(coordination))+coordination+decided+tail.String(), MaxPromptBytes)
+}
+
+// seen drops from what a prompt is built of what its approver could not see (KIN-618): rows stored before hold it.
+// The stored bytes and the plan's hash stay.
+func seen(t *Task, p *Plan, c *PlanningContext) {
+	t.Title, *p, *c = seenText(t.Title), p.Cleaned(), c.cleaned()
 }
 
 func cutUTF8(s string, n int) string {
@@ -167,6 +175,8 @@ func requestAndPlan(t Task, p Plan, c PlanningContext, room int) string {
 // ImplementerPrompt is the prompt of an implementer attempt of the review loop: the step from the approved plan,
 // what the runner verifies afterwards, the review findings of a fix round, the rules and the handoff format.
 func ImplementerPrompt(in ImplementerInput) string {
+	seen(&in.Task, &in.Plan, &in.Context)
+	in.Step.Title = seenText(in.Step.Title)
 	var facts strings.Builder
 	stepFacts(in.Task, in.Plan, in.Step, &facts)
 	var tail strings.Builder
@@ -225,6 +235,8 @@ type ReviewInput struct {
 // ReviewPrompt is the prompt of a reviewer attempt: the step, the work to review (base..head, the runner appends
 // the bounded diff), the objective test evidence, the implementer's fenced handoff, the rules and the verdict format.
 func ReviewPrompt(in ReviewInput) string {
+	seen(&in.Task, &in.Plan, &in.Context)
+	in.Step.Title = seenText(in.Step.Title)
 	var facts strings.Builder
 	stepFacts(in.Task, in.Plan, in.Step, &facts)
 	var work strings.Builder

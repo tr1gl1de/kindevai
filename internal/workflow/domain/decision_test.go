@@ -40,7 +40,7 @@ func TestParseDecisionRequest(t *testing.T) {
 		"no question":         `{"version":1,"kind":"confirm","question":"  "}`,
 		"long question":       `{"version":1,"kind":"confirm","question":"` + strings.Repeat("é", MaxDecisionQuestion+1) + `"}`,
 		"control char":        `{"version":1,"kind":"confirm","question":"a\u001b[31mred"}`,
-		"bidi override":       `{"version":1,"kind":"confirm","question":"a\u202eb"}`,
+		"only hidden":         `{"version":1,"kind":"confirm","question":"\u202e\u200b"}`,
 		"confirm options":     `{"version":1,"kind":"confirm","question":"q","options":[{"id":"a","label":"x"}]}`,
 		"confirm recommended": `{"version":1,"kind":"confirm","question":"q","recommended":"yes"}`,
 		"one option":          choice(opt("a", "x")),
@@ -360,8 +360,8 @@ func TestDecisionAnswerFreeText_OversizedRejected(t *testing.T) {
 	if _, err := d.AnswerText(strings.Repeat("я", MaxDecisionAnswer+1), "u1", t0); !errors.Is(err, ErrDecisionAnswer) {
 		t.Fatalf("oversized: %v", err)
 	}
-	if _, err := d.AnswerText("bad\u202etext", "u1", t0); !errors.Is(err, ErrDecisionAnswer) {
-		t.Fatalf("bidi: %v", err)
+	if _, err := d.AnswerText("bad\u0007text", "u1", t0); !errors.Is(err, ErrDecisionAnswer) {
+		t.Fatalf("control: %v", err)
 	}
 	if _, err := d.AnswerText(strings.Repeat("я", MaxDecisionAnswer), "u1", t0); err != nil {
 		t.Fatalf("at the bound: %v", err)

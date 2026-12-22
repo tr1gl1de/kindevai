@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/plaintext"
 )
 
 // What a person is shown before they confirm (KIN-582) comes from the same decode as what runs.
@@ -196,15 +198,13 @@ func parseSteps(raw []json.RawMessage) ([]Step, error) {
 func clean(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		switch {
-		case invisible(r):
-			return -1
 		case r == '\u2028', r == '\u2029':
 			return '\n'
 		case unicode.IsControl(r) && r != '\n':
 			return ' '
 		}
 		return r
-	}, strings.ToValidUTF8(s, "")))
+	}, plaintext.Clean(strings.ToValidUTF8(s, ""))))
 }
 
 // line is clean text on one line.

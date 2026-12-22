@@ -224,7 +224,7 @@ func TaskDescription(s string) (string, error) {
 
 // NewTask validates the input and returns a CREATED task.
 func NewTask(id, projectID, title, youtrackIssue, createdBy string, now time.Time) (Task, error) {
-	title = strings.TrimSpace(title)
+	title = seenText(title)
 	switch {
 	case projectID == "":
 		return Task{}, invalid("projectId", "project_required")
@@ -240,7 +240,7 @@ func NewTask(id, projectID, title, youtrackIssue, createdBy string, now time.Tim
 // Retitle replaces the title (e.g. the linked YouTrack issue's summary changed) and reports whether it changed. A
 // finished task keeps its title.
 func (t *Task) Retitle(title string, now time.Time) (bool, error) {
-	title = strings.TrimSpace(title)
+	title = seenText(title)
 	if title == "" || strings.ContainsAny(title, "\n\t") || !printable(title, MaxTitleLen) {
 		return false, invalid("title", "title_format")
 	}

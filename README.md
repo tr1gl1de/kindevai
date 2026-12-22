@@ -415,7 +415,7 @@ strict egress sandbox; a host without Docker, manageable slices or the strict sa
   and escape the limits; use it for trusted private repositories only. **Persistent self-hosted runners are not safe
   for public repositories** (a pull request from a fork runs its workflow on your server): use `isolated` there, or
   keep the repository private. A `dind` deploy or start for a public repository answers `409 public_repository_dind`
-  unless the Owner confirms the risk (`confirmPublicDind: true`, with a step-up); the wizard offers private
+  unless the Owner confirms the risk (`confirmPublicDind: true`, with a step-up); the deploy form offers private
   repositories only. When a `dind` runner's repository turns public it keeps running, but the Owner gets a
   `public_repository_dind` alert and an audit entry. Rootless dind and sysbox were considered and not adopted: rootless
   dind still needs a privileged container, and sysbox means installing a runtime into the host's Docker daemon, which
@@ -458,13 +458,17 @@ from disk, waits 120 s for the node to settle and starts the allowed runners one
 (until started by hand). A runner stopped by hand stays stopped. With `--ci-workloads` the service is
 `Restart=always` with `TimeoutStopSec=90s`; on a host shutdown the agent stops its runners within 60 s.
 
-**Deploying runners and using them in a workflow.** Infrastructure → GitHub runners → **Deploy runners** opens a
-wizard: pick a server (or add one), see its size, load, allocated limits against actual use and the protected and
-available CI budget, pick a private repository the GitHub App reaches (the App needs the Repository permission
-"Administration: Read and write"), then the number of runners and the CPU (fractions allowed) and memory of each;
-labels, Docker mode, swap, priority, drain timeout and an own schedule are under Advanced settings. A plan over the
-server's CI capacity asks for an explicit confirmation (`409 oversubscribed` → `confirmOversubscription`). The last
-step follows each runner until it runs on the server and is registered on GitHub. A server's CI budget, its pause under load,
+**Deploying runners and using them in a workflow.** Infrastructure → GitHub runners → **Deploy runners** opens one
+form: the server, a private repository the GitHub App reaches (the App needs the Repository permission
+"Administration: Read and write"), the number of runners and the CPU (fractions allowed) and memory of each; labels,
+Docker mode, swap, priority, drain timeout and an own schedule are folded under Advanced settings, with safe defaults
+and a line that says what is chosen there. Beside the form (above the button on a phone) it says what the runners take
+of the server's CI capacity and what is left, what to reduce when they do not fit, and what will happen on the server
+and on GitHub. A plan over the capacity asks for an explicit confirmation (`409 oversubscribed` →
+`confirmOversubscription`). After a lost answer the page reads the runners again before it offers another try, so
+that what was created is shown instead of being started again (this is the browser's memory: after a reload or on
+another device, check the runner list first). After the start the same page follows each runner until it runs on the server and is
+registered on GitHub. A server's CI budget, its pause under load,
 schedule and `onBoot` are edited at Machines → the machine → Limits and policy → **Edit policy, budget and schedule**; a runner's own
 limits, priority and schedule on its page. The governor's thresholds have no fields: the page lists the ones that differ from
 the standard values and can restore them. A minimal workflow that runs on the managed runners picks them by their
@@ -559,7 +563,7 @@ runner's own name. To stop using a server for CI, remove its runners, then drop 
 | Deploy answers `409 workloads_unsupported` | The server's runner does not run with `--ci-workloads`, or the chosen Docker mode is not available there. See the audit entry "Machine refused CI workloads" and the runner's journal (`journalctl -u kindevai-runner`): `docker_unavailable` (no Docker socket), `cgroup_unsupported` (no root and no polkit rule for the `kindevai-ghr*.slice` units, or cgroups it cannot manage), `strict_sandbox_required` (the strict egress sandbox does not work on this host — see [Add a runner](#7-add-a-runner)). The agent checks Docker and slices again every minute. |
 | The SSH wizard fails with "its service starts without --ci-workloads" | The installer merges the flag into the runner's service file, but a drop-in in `/etc/systemd/system/kindevai-runner.service.d/` sets its own `ExecStart` without it. Add the flag there (or remove the override) and run the wizard again. |
 | `host_key_mismatch` | The server's SSH key changed. Verify it on the server; after a reinstall forget the stored key and confirm the new one. |
-| `permission_missing` / no repositories in the wizard | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
+| `permission_missing` / no repositories in the deploy form | Add "Administration: Read and write" to the App and approve it on the installation; install the App on the repository. |
 | `409 oversubscribed` | The runners' limits exceed the server's CI budget or hardware; lower them or confirm the oversubscription. |
 | `host-socket` is "Not available on this machine", or a runner shows "host-socket runners are not allowed on this node" | The server's runner was not started with `--allow-host-socket`. Add the flag to `ExecStart` (next to `--ci-workloads`) and restart the service, or use `dind`. |
 | A `dind` runner fails with "dind sidecar image not allowed" | The sidecar image is not `docker:<version>-dind@sha256:…` from an allowed repository; list a mirror with `--dind-image-repos`. |
@@ -1759,7 +1763,7 @@ new tables stay empty and runners without `--ci-workloads` behave as before.
    its runners within 25 s on a shutdown. Requirements: Linux with Docker and the `docker` group, systemd, and a
    working strict egress sandbox — on such a server AI attempts run only in the strict sandbox (an attempt with a
    non-strict network profile is refused), because the runner's user can reach Docker.
-5. **Check**: Machines shows live metrics for the server, and the GitHub runners deploy wizard offers it.
+5. **Check**: Machines shows live metrics for the server, and the GitHub runners deploy form offers it.
 
 **Rollback.** An older `ai-platform` refuses a database migrated by a newer one (`database schema is newer`), so
 roll back by restoring the export taken in step 1 with the older image (managed runners created since then are lost
@@ -1776,7 +1780,7 @@ service; the polkit rule can stay or be deleted.
    runner's fingerprint on the Machines page and approve it.
 3. Optionally Machines → the machine → Limits and policy: CI budget, pause under load, schedule.
 4. Infrastructure → GitHub runners → **Deploy runners**: the server, the repository, count, CPU and memory (Docker mode
-   `dind` by default). Wait until the last step shows the runner registered on GitHub (Settings → Actions → Runners).
+   `dind` by default). Wait until the progress shows the runner registered on GitHub (Settings → Actions → Runners).
 5. Add the workflow from [Runners](#runners) with `runs-on: [self-hosted, kindevai]` and push.
 
 ### Checklist

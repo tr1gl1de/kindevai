@@ -9,7 +9,7 @@ import { Name } from "../../ui/CliText";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { formatBytes, formatDuration } from "../../ui/format";
 import { formatGib } from "../ghRunners/limits";
 import { Meter, meterTone } from "../../ui/Meter";
@@ -34,9 +34,10 @@ export type MetricsQuery = ReturnType<typeof useNodeMetrics>;
 /** Shared loading/error frame of the metrics-backed cards. */
 function MetricsGate({ q, children }: { q: MetricsQuery; children: (m: NodeMetrics) => ReactNode }) {
   const { t } = useTranslation();
+  const data = useShownData(q);
   if (q.isPending) return <Skeleton variant="card" lines={4} />;
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
-  return <>{children(q.data)}</>;
+  if (!data) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  return <>{children(data)}</>;
 }
 
 /** What the machine uses now, as measured on it (KIN-209); the deploy wizard shows it too (KIN-220). */
@@ -142,15 +143,16 @@ export function AllocationCard({ id, metrics, headingLevel }: { id: string; metr
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const q = useNodeBudget(id);
+  const data = useShownData(q);
   return (
     <Card title={t("servers.allocationTitle")} headingLevel={headingLevel} className="server-allocation">
       <p className="muted">{t("servers.allocationHint")}</p>
       {q.isPending ? (
         <Skeleton variant="card" lines={3} />
-      ) : q.isError ? (
+      ) : !data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <AllocationBody b={q.data} metrics={metrics} lng={lng} />
+        <AllocationBody b={data} metrics={metrics} lng={lng} />
       )}
     </Card>
   );
@@ -284,6 +286,8 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
   const { t, i18n } = useTranslation();
   const lng = i18n.language;
   const q = useManagedRunners(runner.id);
+  const data = useShownData(q);
+  const failed = !data && q.isError;
   const num = (v: number) => numberFormat(lng, { maximumFractionDigits: 2 }).format(v);
   const columns: Column<ManagedRunner>[] = [
     { key: "name", header: t("servers.wlName"), render: (w) => <Name>{w.name}</Name>, sortValue: (w) => w.name }, // linked: rowHref (KIN-219)
@@ -320,10 +324,10 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
       <DataTable
         caption={t("servers.workloadsTitle")}
         columns={columns}
-        rows={q.data}
+        rows={data}
         rowKey={(w) => w.id}
         rowHref={(w) => `/github-runners/${encodeURIComponent(w.id)}`}
-        error={q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
+        error={failed && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
         empty={
           <EmptyState title={t("servers.workloadsEmpty")} mood="none" level={3}>
             <p className="muted">{t("servers.workloadsEmptyHint")}</p>
@@ -337,14 +341,15 @@ export function WorkloadsCard({ runner }: { runner: Runner }) {
 export function PolicyCard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useNodePolicy(id);
+  const data = useShownData(q);
   return (
     <Card title={t("servers.policyTitle")} className="server-policy">
       {q.isPending ? (
         <Skeleton variant="card" lines={4} />
-      ) : q.isError ? (
+      ) : !data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
-        <PolicyBody id={id} v={q.data} />
+        <PolicyBody id={id} v={data} />
       )}
     </Card>
   );
@@ -415,7 +420,8 @@ function usePlanFacts(id: string, v: NodePolicy) {
   const { t, i18n } = useTranslation();
   const q = useNodeSchedule(id);
   const { cpuMillis, memoryBytes } = v.budget;
-  const plan = q.data?.schedule;
+  const data = useShownData(q);
+  const plan = data?.schedule;
   return [
     {
       key: "budget",
@@ -428,7 +434,7 @@ function usePlanFacts(id: string, v: NodePolicy) {
     {
       key: "schedule",
       label: t("ghPolicy.scheduleTitle"),
-      value: !q.data ? "—" : plan ? t("ghPolicy.scheduleSummary", { count: plan.windows.length, tz: plan.timezone }) : t("ghPolicy.alwaysOn"),
+      value: !data ? "—" : plan ? t("ghPolicy.scheduleSummary", { count: plan.windows.length, tz: plan.timezone }) : t("ghPolicy.alwaysOn"),
     },
   ];
 }
@@ -451,6 +457,8 @@ function Conditions({ lead, items }: { lead: string; items: string[] }) {
 export function DecisionsCard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useGovernorDecisions(id);
+  const data = useShownData(q);
+  const failed = !data && q.isError;
   const columns: Column<GovernorDecision>[] = [
     { key: "at", inList: "facts", header: t("servers.decisionAt"), render: (d) => <RelativeTime iso={d.at} />, className: "cell-nowrap" },
     { key: "action", inList: "title", header: t("servers.decisionAction"), render: (d) => t(`servers.action_${d.action}`, { defaultValue: d.action }) },
@@ -462,9 +470,9 @@ export function DecisionsCard({ id }: { id: string }) {
       <DataTable
         caption={t("servers.decisionsTitle")}
         columns={columns}
-        rows={q.data}
+        rows={data}
         rowKey={(d) => d.id}
-        error={q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
+        error={failed && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />}
         empty={<p className="muted">{t("servers.decisionsEmpty")}</p>}
       />
     </Card>

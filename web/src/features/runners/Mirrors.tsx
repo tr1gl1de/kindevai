@@ -5,7 +5,8 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
+import { closeWhenRefused, isRefused } from "../../ui/refusal";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { usePruneMirrors, useRunnerMirrors } from "./api";
 import { Name } from "../../ui/CliText";
@@ -104,7 +105,9 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string>();
   const online = runner.status === "approved" && runner.availability === "online";
-  const pending = q.data?.prune?.status === "pending";
+  const data = useShownData(q);
+  closeWhenRefused(q, confirm, () => setConfirm(false));
+  const pending = data?.prune?.status === "pending";
 
   async function run() {
     setError(undefined);
@@ -117,40 +120,40 @@ export function MirrorsSection({ runner }: { runner: Runner }) {
     }
   }
 
-  const total = q.data?.mirrors.reduce((n, m) => n + m.bytes, 0) ?? 0;
+  const total = data?.mirrors.reduce((n, m) => n + m.bytes, 0) ?? 0;
   return (
     <Card title={t("mirrors.title")} className="page-section">
       <p className="muted">{t("mirrors.hint")}</p>
       <FormAlert message={error} />
-      {q.isError ? (
-        <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
-      ) : !q.data ? null : !q.data.measuredAt ? (
+      {!data ? (
+        q.isError && <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
+      ) : !data.measuredAt ? (
         <p className="muted">
           {t("mirrors.notMeasured")} <code className="cli-flag">ai-runner run --measure-space</code>
         </p>
-      ) : q.data.mirrors.length === 0 ? (
-        <p className="muted">{t("mirrors.none", { date: formatDateTime(q.data.measuredAt, lng) })}</p>
+      ) : data.mirrors.length === 0 ? (
+        <p className="muted">{t("mirrors.none", { date: formatDateTime(data.measuredAt, lng) })}</p>
       ) : (
         <>
           <MirrorTable
-            mirrors={q.data.mirrors}
+            mirrors={data.mirrors}
             caption={
               <>
                 <span className="visually-hidden">{t("mirrors.title")}</span>
                 <span className="muted small">
-                  {t("mirrors.measured", { date: formatDateTime(q.data.measuredAt, lng), size: formatBytes(total, lng) })}
+                  {t("mirrors.measured", { date: formatDateTime(data.measuredAt, lng), size: formatBytes(total, lng) })}
                 </span>
               </>
             }
           />
-          {q.data.mirrors.some((m) => m.partial) && <p className="muted small">{t("storagePage.partialNote")}</p>}
+          {data.mirrors.some((m) => m.partial) && <p className="muted small">{t("storagePage.partialNote")}</p>}
         </>
       )}
-      {q.data?.prune && <PruneStatus p={q.data.prune} />}
+      {data?.prune && <PruneStatus p={data.prune} />}
       <div className="form-actions">
         <Button
           variant="danger"
-          disabled={!online || pending}
+          disabled={!online || pending || isRefused(q)}
           loading={prune.isPending}
           loadingText={t("form.submitting")}
           aria-describedby={hintId}

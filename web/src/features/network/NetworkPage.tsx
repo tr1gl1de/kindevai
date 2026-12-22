@@ -12,6 +12,7 @@ import { errorMessage, useShownData } from "../../ui/errors";
 import { useListMotion } from "../../ui/motion/useListMotion";
 import { useNotify } from "../../ui/notify";
 import { PageHeader } from "../../ui/PageHeader";
+import { closeWhenRefused } from "../../ui/refusal";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useProjects } from "../projects/api";
 import { useRunners } from "../runners/api";
@@ -31,6 +32,7 @@ export function NetworkPage() {
   const runners = useRunners();
   const loading = useFirstLoad(profiles, runners, useProjects(), useNetworkAssignments(), useNetworkTests());
   const [editing, setEditing] = useState<NetworkProfile | "new" | null>(null);
+  closeWhenRefused(profiles, editing !== null, () => setEditing(null));
   const create = (
     <Button variant="primary" onClick={() => setEditing("new")}>
       {t("network.newProfile")}

@@ -22,8 +22,11 @@ interface Last<T> {
  * was last shown of the same scope stays, to be marked as possibly out of date (useShownData), until that key answers:
  * while it is asked again it stays failed, so the notice stays put, and each new key that fails is a new failure. A
  * refusal forgets it.
+ *
+ * With `says`, the screen tells itself that the filter is not applied (`notApplied`, KIN-600), and keeps telling it
+ * while the next key loads.
  */
-export function useLastShown<R extends Read>(q: R, scope: string, key: string): R {
+export function useLastShown<R extends Read>(q: R, scope: string, key: string, says = false): R & { notApplied?: boolean } {
   const [last, setLast] = useState<Last<R["data"]>>();
   const real = q.data !== undefined && !q.isPlaceholderData;
   let next = last;
@@ -32,6 +35,7 @@ export function useLastShown<R extends Read>(q: R, scope: string, key: string): 
   else if (!real && q.isError && last?.scope === scope && last.failed?.key !== key) next = { ...last, failed: { key, error: q.error, at: q.errorUpdatedAt } };
   if (next !== last) setLast(next);
   const failed = next?.scope === scope ? next.failed : undefined;
-  if (real || failed?.key !== key) return q;
-  return { ...q, data: next!.data, error: failed.error, isError: true, isPending: false, isSuccess: false, isPlaceholderData: false, dataUpdatedAt: failed.at };
+  const nextLoads = says && !q.isError;
+  if (real || !failed || (failed.key !== key && !nextLoads)) return q;
+  return { ...q, data: next!.data, error: failed.error, isError: true, isPending: false, isSuccess: false, isPlaceholderData: false, dataUpdatedAt: failed.at, notApplied: says };
 }

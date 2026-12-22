@@ -10,6 +10,9 @@ import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage } from "../../ui/errors";
 import { RiskBadge } from "../approvals/badges";
 import { revisionPath, useRevisionDiff } from "./api";
+import { useShownData } from "../../ui/errors";
+import { useLastShown } from "../../ui/lastShown";
+import { NotApplied } from "../../ui/NotApplied";
 import "./tasks.css";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { authorLabel } from "../../ui/labels";
@@ -30,7 +33,8 @@ export function RevisionPage() {
   const n = Number.parseInt(nParam, 10);
   const base = Number.parseInt(params.get("base") ?? "", 10) || 0;
   const valid = Number.isInteger(n) && n > 0 && String(n) === nParam;
-  const q = useRevisionDiff(id, valid ? n : 0, base);
+  const q = useLastShown(useRevisionDiff(id, valid ? n : 0, base), `${id}/${n}`, String(base), true);
+  const data = useShownData(q);
 
   if (!valid || isApiError(q.error, "not_found")) {
     return (
@@ -43,14 +47,17 @@ export function RevisionPage() {
   }
   const back = { to: `/tasks/${encodeURIComponent(id)}`, label: t("planRevision.backToTask") };
   if (q.isPending) return <PageSkeleton back={back} />;
-  if (q.isError) {
+  if (!data) {
     return <PageError title={t("planRevision.title", { n })} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   }
   return (
-    <RevisionView
-      d={q.data}
-      onBase={(m) => setParams(m === n - 1 ? {} : { base: String(m) }, { replace: true })}
-    />
+    <>
+      <NotApplied q={q} />
+      <RevisionView
+        d={data}
+        onBase={(m) => setParams(m === n - 1 ? {} : { base: String(m) }, { replace: true })}
+      />
+    </>
   );
 }
 

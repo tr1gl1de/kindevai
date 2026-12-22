@@ -16,6 +16,8 @@ import { useBindYouTrackProject, useRefreshYouTrackProjects, useYouTrackProjects
 import { ChoiceList, type Choice } from "./ChoiceList";
 import { fieldError } from "./fieldError";
 import { youtrackCheckFailure } from "./youtrackCheck";
+import { useShownData } from "../../ui/errors";
+import { NotApplied } from "../../ui/NotApplied";
 
 /** The choice that unlinks the project. */
 const NONE = "";
@@ -49,10 +51,11 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
   useEffect(() => lookAgain(), []);
 
   const unconnected = isApiError(list.error, "not_configured");
-  const data = list.data;
+  const data = useShownData(list);
+  const failed = list.isError && !data;
   const reading = refresh.isPending || data?.check.status === "pending";
   // Nothing to choose from: YouTrack is not connected or has not answered yet.
-  const byHand = typing || (!!data && !data.readAt && !reading) || list.isError;
+  const byHand = typing || (!!data && !data.readAt && !reading) || failed;
 
   async function submit() {
     setFormError(undefined);
@@ -125,7 +128,8 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
           </Button>
         </div>
       )}
-      {!unconnected && <FormAlert message={!reading && data?.check.status === "failed" ? youtrackCheckFailure(t, data.check) : list.isError ? errorMessage(t, list.error) : undefined} />}
+      {!unconnected && <FormAlert message={!reading && data?.check.status === "failed" ? youtrackCheckFailure(t, data.check) : failed ? errorMessage(t, list.error) : undefined} />}
+      <NotApplied q={list} />
       {list.isPending && <Loading />}
       {byHand ? (
         <TextField
@@ -155,13 +159,13 @@ export function YouTrackBinding({ project, current, access = "members", onDone }
               error={errors.shortName}
               onChange={choose}
             />
-            {data.total === 0 && <p className="muted">{query ? t("integrations.youtrackNoMatch", { query }) : t("integrations.youtrackNone")}</p>}
+            {data.total === 0 && !list.notApplied && <p className="muted">{query ? t("integrations.youtrackNoMatch", { query }) : t("integrations.youtrackNone")}</p>}
             {data.total > data.projects.length && <p className="muted">{t("integrations.youtrackMore", { shown: data.projects.length, total: data.total })}</p>}
             {data.truncated && <p className="muted">{t("integrations.youtrackTruncated")}</p>}
           </>
         )
       )}
-      {!list.isError && data?.readAt && (
+      {!failed && data?.readAt && (
         <Button variant="ghost" size="sm" className="choice-other" onClick={() => {
             choose(shortName.trim().toUpperCase()); // as the list has it
             setTyping(!typing);

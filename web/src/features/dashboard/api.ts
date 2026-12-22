@@ -4,15 +4,18 @@ import { api } from "../../api/client";
 import type { KeptAttachments, Overview, OverviewPeriod } from "../../api/types";
 import { useWaiting } from "../inbox/useWaiting";
 import { waitingItems } from "./waiting";
+import { useLastShown } from "../../ui/lastShown";
 
 /** The Overview dashboard (KIN-158), refreshed every minute; the previous period stays on screen while switching. */
 export function useOverview(period: OverviewPeriod) {
-  return useQuery({
+  const q = useQuery({
+    meta: { scope: "overview" },
     queryKey: ["overview", period] as const,
     queryFn: ({ signal }) => api<Overview>("GET", `/api/overview?period=${period}`, undefined, signal),
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
   });
+  return useLastShown(q, "", period, true);
 }
 
 const MINUTE_MS = 60_000;

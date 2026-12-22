@@ -5,7 +5,9 @@ import { DataTable, type Column, DENSE_LIST_BELOW } from "../../ui/DataTable";
 import { FilterBar } from "../../ui/FilterBar";
 import { Segmented } from "../../ui/Segmented";
 import { EmptyState, ErrorState } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
+import { useLastShown } from "../../ui/lastShown";
+import { NotApplied } from "../../ui/NotApplied";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useUrlParams } from "../../ui/useUrlParams";
 import { Incomplete } from "../inbox/Incomplete";
@@ -53,9 +55,11 @@ function Pending() {
   const { approvals, blockers, owner } = useWaiting();
   const loading = useFirstLoad(approvals, blockers);
   const later = useId();
+  const data = useShownData(approvals);
+  const holds = useShownData(blockers);
   if (approvals.isPending || loading) return <Skeleton variant="card" lines={3} />;
-  if (!approvals.data) return <ErrorState message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />;
-  if (approvals.data.length === 0) {
+  if (!data) return <ErrorState message={errorMessage(t, approvals.error)} onRetry={() => void approvals.refetch()} />;
+  if (data.length === 0) {
     return owner ? (
       <EmptyState title={t("approvals.emptyPending")} mood="success">
         <p>{t("approvals.emptyPendingText")}</p>
@@ -66,7 +70,7 @@ function Pending() {
       </EmptyState>
     );
   }
-  const groups = groupApprovals(approvals.data, blockers.data?.blockers, owner);
+  const groups = groupApprovals(data, holds?.blockers, owner);
   return (
     <>
       {/* Without the blockers it is unknown which merges can be decided already. */}
@@ -86,11 +90,16 @@ function Pending() {
 
 function History({ filter }: { filter: ApprovalFilter }) {
   const { t } = useTranslation();
-  const list = useApprovals(filter);
+  const list = useLastShown(useApprovals(filter), "history", filter, true);
+  const failed = useLoadFailed(list);
   if (list.isPending) return <Skeleton variant="table" columns={4} />;
-  if (list.isError) return <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
-  if (list.data.length === 0) return <EmptyState title={t("approvals.emptyOther")} />;
-  return <ApprovalTable items={list.data} />;
+  if (failed || !list.data) return <ErrorState message={errorMessage(t, list.error)} onRetry={() => void list.refetch()} />;
+  return (
+    <>
+      <NotApplied q={list} />
+      {list.data.length > 0 ? <ApprovalTable items={list.data} /> : !list.notApplied && <EmptyState title={t("approvals.emptyOther")} />}
+    </>
+  );
 }
 
 function ApprovalTable({ items }: { items: Approval[] }) {

@@ -47,7 +47,7 @@ func TestBlockerState(t *testing.T) {
 	waiting, e := started("waiting")
 	st := e.StepByKey("backend")
 	later := t0.Add(time.Minute)
-	st.State, st.WaitReason = domain.StepWaiting, domain.WaitNetwork
+	st.State, st.WaitReason = domain.StepWaiting, domain.WaitDecision
 	st.Attempts = []domain.Attempt{{Number: 1, RunnerID: "r1", Fence: 1, State: domain.AttemptFailed, StartedAt: t0, FinishedAt: &t0},
 		{Number: 2, RunnerID: "r1", Fence: 2, State: domain.AttemptCancelled, StartedAt: t0, FinishedAt: &later}}
 	st.Fence = 2
@@ -103,6 +103,16 @@ func TestBlockerState(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// KIN-568: the open questions of the projects' steps; a closed one and another project's are left out.
+	for i, q := range [][3]string{{"p1", st.ID, "open"}, {"p1", "old-step", "cancelled"}, {"p2", "p2-step", "open"}} {
+		exec("PRAGMA foreign_keys = OFF")
+		exec(`INSERT INTO decision_requests(id, task_id, project_id, execution_id, step_id, step_key, fence, runner_id, agent,
+			session, kind, question, options, recommended, state, answer, answered_by, reason, created_at, expires_at)
+			VALUES (?, ?, ?, ?, ?, 'backend', ? + 1, 'r1', 'claude', '', 'choice', 'Which one?', '[]', '', ?, '', '', '', 'x', 'x')`,
+			i, waiting.ID, q[0], e.ID, q[1], i, q[2])
+		exec("PRAGMA foreign_keys = ON")
+	}
+
 	got, err := repo.BlockerState(ctx, []string{"p1"}, t0.Add(-domain.FailedBlockerAge))
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +146,9 @@ func TestBlockerState(t *testing.T) {
 		p.Agent != "claude" || p.WaitReason != domain.WaitRunner || p.WaitDetail != "no runner" || !p.CreatedAt.Equal(t0) ||
 		p.NotBefore == nil || !p.NotBefore.Equal(retry) || !reflect.DeepEqual(p.Context, domain.PlanningContext{}) || p.Result != "" {
 		t.Errorf("planning run %+v", p)
+	}
+	if !reflect.DeepEqual(got.Questions, map[string]string{st.ID: "Which one?"}) {
+		t.Errorf("questions %v", got.Questions)
 	}
 	if len(got.Artifacts) != 1 || got.Artifacts[0].Repository != "api" {
 		t.Errorf("artifacts %+v", got.Artifacts)

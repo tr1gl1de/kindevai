@@ -127,6 +127,7 @@ func TestBlockerWhoActionWhere(t *testing.T) {
 		action          BlockerAction
 		href, adminHref string
 	}{
+		{"decision", nil, WhoOwner, ActionAnswerDecision, "/tasks/t1", "/tasks/t1"},
 		{"approval_plan", nil, WhoOwner, ActionApprovePlan, "/approvals/a1", "/approvals/a1"},
 		{"approval_scope", nil, WhoOwner, ActionApproveScope, "/approvals/a1", "/approvals/a1"},
 		{"approval_merge", nil, WhoOwner, ActionApproveMerge, "/approvals/a1", "/approvals/a1"},
@@ -295,7 +296,7 @@ func TestBlockersAccessAndMine(t *testing.T) {
 			IssueProvider: "youtrack", IssueKey: "LEG-7", Since: blockersNow}
 	}
 	b := newBlockers(repo, work("1", "approval_plan", "p1", "c1"), work("2", "approval_merge", "p1", "c2"),
-		work("3", "approval_plan", "yt", ""), work("4", "failed", "p1", "c2"), work("5", "runners_at_limit", "p1", "c2"))
+		work("3", "approval_plan", "yt", ""), work("4", "failed", "p1", "c2"), work("5", "runners_at_limit", "p1", "c2"), work("6", "decision", "p1", "c2"))
 	ids := func(l BlockerList) []string {
 		out := []string{}
 		for _, x := range l.Blockers {
@@ -310,15 +311,16 @@ func TestBlockersAccessAndMine(t *testing.T) {
 		q     BlockerQuery
 		want  []string
 	}{
-		{"owner sees all", blockersOwner, BlockerQuery{}, []string{"1", "2", "3", "4", "5"}},
-		{"owner's are all approvals and failures", blockersOwner, BlockerQuery{Mine: true}, []string{"1", "2", "3", "4"}},
+		{"owner sees all", blockersOwner, BlockerQuery{}, []string{"1", "2", "3", "4", "5", "6"}},
+		{"owner's are all approvals and failures", blockersOwner, BlockerQuery{Mine: true}, []string{"1", "2", "3", "4", "6"}},
 		{"one project", blockersOwner, BlockerQuery{ProjectID: "yt"}, []string{"3"}},
-		{"member sees their project", alice, BlockerQuery{}, []string{"1", "2", "4", "5"}},
+		{"member sees their project", alice, BlockerQuery{}, []string{"1", "2", "4", "5", "6"}},
 		{"member's own card", alice, BlockerQuery{Mine: true}, []string{"1"}},
 		{"admin retries", admin, BlockerQuery{Mine: true}, []string{"4"}},
 		{"other project only", projects.Actor{UserID: "eve"}, BlockerQuery{}, []string{"3"}},
 		{"stranger", projects.Actor{UserID: "nobody"}, BlockerQuery{}, []string{}},
 		{"kinds", blockersOwner, BlockerQuery{Kinds: []BlockerKind{"failed", "approval_merge"}}, []string{"2", "4"}},
+		{"the agent's question (KIN-568)", blockersOwner, BlockerQuery{Kinds: []BlockerKind{"decision"}}, []string{"6"}},
 		{"who", blockersOwner, BlockerQuery{Who: WhoSystem}, []string{"5"}},
 		{"task", blockersOwner, BlockerQuery{TaskID: "t-4"}, []string{"4"}},
 		{"issue", blockersOwner, BlockerQuery{IssueKey: "leg-7"}, []string{"3"}},
@@ -328,7 +330,7 @@ func TestBlockersAccessAndMine(t *testing.T) {
 		}
 	}
 	l := listBlockers(t, b, alice, BlockerQuery{Mine: true})
-	if l.Summary.Total != 4 || l.Summary.Mine != 1 || l.Summary.ByKind["failed"] != 1 || l.Summary.ByWho[WhoOwner] != 2 {
+	if l.Summary.Total != 5 || l.Summary.Mine != 1 || l.Summary.ByKind["failed"] != 1 || l.Summary.ByWho[WhoOwner] != 3 {
 		t.Errorf("summary %+v", l.Summary)
 	}
 	if _, err := b.List(t.Context(), alice, BlockerQuery{ProjectID: "yt"}); !errors.Is(err, domain.ErrNotFound) {

@@ -14,7 +14,7 @@ import { formatDateTime } from "../../../ui/format";
 import { useNotify } from "../../../ui/notify";
 import { RelativeTime } from "../../../ui/RelativeTime";
 import { useIssueBlockers } from "../../blockers/api";
-import { blockerDetail, destination } from "../../blockers/model";
+import { blockerDetail, destination, detailLang } from "../../blockers/model";
 import { whoIs } from "../../blockers/who";
 import { blockerTodo } from "../../blockers/BlockerItem";
 import { TaskStateBadge } from "../../tasks/badges";
@@ -203,8 +203,7 @@ export function HeldBy({ b, issueKey }: { b: Blocker; issueKey: string }) {
     <li>
       <strong>{t(`blockers.kind_${b.kind}`)}</strong>
       {b.blockedBy && <> {b.blockedBy.key} {b.blockedBy.title}</>}
-      {/* The platform and GitHub write the detail in English; a card's note is in its author's language. */}
-      {detail && <p className="small" lang={b.kind === "manual" || i18n.language === "en" ? undefined : "en"}><CliText>{detail}</CliText></p>}
+      {detail && <p className="small" lang={detailLang(b, i18n.language)}><CliText>{detail}</CliText></p>}
       <WhoActs b={b} />
       {!here && (
         <Link to={b.where.href}>

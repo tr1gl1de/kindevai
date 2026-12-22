@@ -33,6 +33,10 @@ type MessageView struct {
 	AuthorID  string    `json:"authorId,omitempty"`
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Code and Params (platform messages, KIN-572) are Text as data; without a code the client shows Text. What is under
+	// Params.Untrusted is other people's or the agent's text: render as text.
+	Code   string               `json:"code,omitempty"`
+	Params *domain.NoticeParams `json:"params,omitempty"`
 }
 
 // MessagesView is a page of messages, newest first; NextBefore (0: none) is the `before` of the next page.
@@ -59,6 +63,16 @@ type ActionView struct {
 	Result    string    `json:"result,omitempty"`
 	MessageID string    `json:"messageId,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
+	// Tasks are the project's tasks the action is about, as the server found them (for create_task: the created one). Only
+	// these may become links; an id in Payload may not.
+	Tasks []TaskRefView `json:"tasks"`
+}
+
+// TaskRefView is a task an action is about.
+type TaskRefView struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	State string `json:"state"`
 }
 
 // ActionsView is a page of actions, newest first.
@@ -214,8 +228,12 @@ func (h *Handler) actions(w http.ResponseWriter, r *http.Request) {
 }
 
 func actionView(a domain.ActionRecord) ActionView {
+	tasks := make([]TaskRefView, 0, len(a.Tasks))
+	for _, t := range a.Tasks {
+		tasks = append(tasks, TaskRefView{ID: t.ID, Title: t.Title, State: t.State})
+	}
 	return ActionView{ID: a.ID, Cursor: a.Seq, Type: a.Type, Status: string(a.Status), Reason: a.Reason,
-		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt}
+		PayloadHash: a.PayloadHash, Payload: a.Payload, Result: a.Result, MessageID: a.MessageID, CreatedAt: a.CreatedAt, Tasks: tasks}
 }
 
 // confirm is POST .../orchestrator/actions/{action}/confirm: one tap runs a held action under the caller's own rights
@@ -242,7 +260,11 @@ func (h *Handler) decide(w http.ResponseWriter, r *http.Request, f func(context.
 }
 
 func messageView(m domain.Message) MessageView {
-	return MessageView{ID: m.ID, Cursor: m.Seq, Role: string(m.Role), AuthorID: m.AuthorID, Text: m.Text, CreatedAt: m.CreatedAt}
+	v := MessageView{ID: m.ID, Cursor: m.Seq, Role: string(m.Role), AuthorID: m.AuthorID, Text: m.Text, CreatedAt: m.CreatedAt}
+	if m.Notice.Code != "" {
+		v.Code, v.Params = string(m.Notice.Code), &m.Notice.Params
+	}
+	return v
 }
 
 func principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {

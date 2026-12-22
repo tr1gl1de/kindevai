@@ -712,3 +712,53 @@ describe("GitHub runners: dind on a public repository (KIN-223)", () => {
     expect(await screen.findByText(/kdv-build01-oss: public repository — start it from its page to confirm the risk/)).toBeInTheDocument();
   });
 });
+
+describe("GitHub App suspended by the repository's account (KIN-619)", () => {
+  const cut = ghRunner({
+    id: "g4", name: "kdv-build01-d", nodeId: "n1", repository: "acme/web", actual: "failed", reason: "repo_unavailable",
+    installationSuspended: true,
+  });
+
+  it("says so in the list, with what lifts it, and not that the repository is gone", async () => {
+    serve([idle, cut]);
+    await renderApp("/github-runners");
+    const row = (await screen.findByRole("link", { name: "kdv-build01-d" })).closest("tr")!;
+    expect(within(row).getByText("App suspended")).toBeInTheDocument();
+    expect(within(row).queryByText("Repository unavailable")).not.toBeInTheDocument();
+    const other = screen.getByRole("link", { name: "kdv-build01-a" }).closest("tr")!;
+    expect(within(other).queryByText("App suspended")).not.toBeInTheDocument();
+  });
+
+  it("explains it on the runner's page instead of the reasons it causes", async () => {
+    serve([cut]);
+    const { container } = await renderApp("/github-runners/g4");
+    const card = await screen.findByRole("region", { name: "GitHub App suspended" });
+    expect(card).toHaveTextContent("acme has suspended the GitHub App");
+    expect(card).toHaveTextContent("Settings → GitHub Apps");
+    expect(screen.queryByRole("region", { name: "Why it is not running" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+  });
+
+  it("says in the remove dialogs that the runner's entry stays on GitHub", async () => {
+    serve([idle, cut]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners/g4");
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const one = screen.getByRole("alertdialog", { name: "Remove kdv-build01-d?" });
+    expect(one).toHaveTextContent("stays on GitHub until someone removes it there");
+    expect(one).not.toHaveTextContent("GitHub registration are deleted");
+  });
+
+  it("says so for a bulk removal that includes such a runner, and only then", async () => {
+    serve([idle, cut]);
+    const user = userEvent.setup();
+    await renderApp("/github-runners");
+    await user.click(await screen.findByRole("checkbox", { name: "Select kdv-build01-a" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("stay on GitHub");
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select kdv-build01-d" }));
+    await user.click(screen.getByRole("button", { name: "Remove selected" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("stay on GitHub until someone removes them there");
+  });
+});

@@ -1648,6 +1648,8 @@ export interface PullRequest {
   /** For a conflict the agent stopped on: the first of the conflicting files (untrusted paths) and how many there are. */
   mergeConflicts?: string[];
   mergeConflictsTotal?: number;
+  /** The kept list was full: the total is a lower bound. */
+  mergeConflictsAtLeast?: boolean;
   updatedAt: string;
 }
 

@@ -111,3 +111,30 @@ func TestAMergeRefusalReachesTheWorkflowWithItsCause(t *testing.T) {
 		}
 	}
 }
+
+// KIN-528 review: the reads translate missing rights as the merge does; a lasting 403 or 404 of the merge call is a
+// refusal of unknown cause that is not asked about a conflict.
+func TestMissingRightsOfAReadReachTheWorkflow(t *testing.T) {
+	t.Parallel()
+	for _, gone := range []error{integrations.ErrGitHubPermissionMissing, integrations.ErrNotInstalled} {
+		c := workflowCI{gh: &fakeCIGitHub{err: gone}}
+		_, status := c.CIStatus(t.Context(), "p", "r", "h")
+		_, check := c.CheckPullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})
+		for _, err := range []error{status, check} {
+			var r *workflowapp.RefusedMerge
+			if !errors.As(err, &r) || r.Cause != workflow.CausePermission || !messaging.IsPermanent(err) {
+				t.Errorf("%v → %v", gone, err)
+			}
+		}
+	}
+	for reason, want := range map[integrations.MergeRefusalReason]workflow.MergeCause{
+		integrations.MergeRefusedPermission: workflow.CausePermission, integrations.MergeRefusedForbidden: workflow.CauseUnknown,
+	} {
+		_, err := workflowCI{gh: &fakeCIGitHub{err: &integrations.MergeRefusal{Reason: reason}}}.
+			MergePullRequest(t.Context(), workflowapp.MergeRequest{Base: "dev"})
+		var r *workflowapp.RefusedMerge
+		if !errors.As(err, &r) || r.Cause != want || !messaging.IsPermanent(err) || errors.Is(err, workflowapp.ErrNotMergeable) {
+			t.Errorf("%s → %v", reason, err)
+		}
+	}
+}

@@ -225,6 +225,14 @@ func TestPullRequestsViewShowsTheCauseOfARefusedMerge(t *testing.T) {
 	if p := byRepo["a/one"]; p.MergeCause != "conflict" || len(p.MergeConflicts) != maxViewConflicts || p.MergeConflictsTotal != 12 {
 		t.Fatalf("stopped on a conflict: %+v", p)
 	}
+	if byRepo["a/one"].MergeConflictsAtLeast {
+		t.Fatal("12 files are all there are")
+	}
+	capped := &domain.Execution{ID: "e1", Steps: []domain.Step{{ID: "s1", Conflicts: make([]string, domain.MaxConflictPaths),
+		ConflictStop: domain.ConflictStopTooLarge}}}
+	if v := pullRequestViews([]domain.GitArtifact{art("s1", "a/one", domain.MergeFailed)}, capped); !v[0].MergeConflictsAtLeast {
+		t.Fatalf("a full list may have been cut: %+v", v[0])
+	}
 	if p := byRepo["a/two"]; p.MergeCause != "conflict" || p.MergeConflicts != nil || p.MergeConflictsTotal != 0 {
 		t.Fatalf("out of rounds: %+v", p)
 	}

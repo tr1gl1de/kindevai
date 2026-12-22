@@ -66,7 +66,7 @@ var _ workflowapp.CIChecks = workflowCI{}
 func (c workflowCI) CIStatus(ctx context.Context, projectID, repository, sha string) (workflowapp.CIStatus, error) {
 	res, err := c.gh.CIStatus(ctx, projectID, repository, sha)
 	if err != nil {
-		return workflowapp.CIStatus{}, ciError(err)
+		return workflowapp.CIStatus{}, readError(err)
 	}
 	switch st, detail := res.State, res.Detail; st {
 	case integrations.CIStatePassed:
@@ -95,21 +95,31 @@ func (c workflowCI) CheckPullRequest(ctx context.Context, r workflowapp.MergeReq
 	res, err := c.gh.CheckPullRequest(ctx, integrationsapp.MergeInput{ProjectID: r.ProjectID, Repository: r.Repository,
 		Number: r.Number, HeadSHA: r.HeadSHA})
 	if err != nil {
-		return workflowapp.PullRequestCheck{}, ciError(err)
+		return workflowapp.PullRequestCheck{}, readError(err)
 	}
 	return workflowapp.PullRequestCheck{Clean: res.Clean, NotGreen: res.NotGreen, Unknown: res.Unknown, HasCI: res.HasCI,
-		Conflict: res.Conflict, Blocked: res.Blocked, Behind: res.Behind, Draft: res.Draft, Merged: res.Merged}, nil
+		Conflict: res.Conflict, Blocked: res.Blocked, Behind: res.Behind, Draft: res.Draft, Merged: res.Merged, Closed: res.Closed, BaseChanged: res.BaseChanged}, nil
 }
 
-// mergeError is ciError of a merge, with its cause where GitHub's answer gives one (KIN-528). Missing rights of the
-// App are permanent here: asking again changes nothing, and a person has to be told.
+// readError is ciError of a read the merge gate depends on. Missing rights of the App are permanent: asking again
+// changes nothing, and a person has to be told (KIN-528).
+func readError(err error) error {
+	if errors.Is(err, integrations.ErrGitHubPermissionMissing) || errors.Is(err, integrations.ErrNotInstalled) {
+		return &workflowapp.RefusedMerge{Cause: workflow.CausePermission, Err: messaging.Permanent(err)}
+	}
+	return ciError(err)
+}
+
+// mergeError is readError of a merge, with its cause where GitHub's answer gives one.
 func mergeError(err error) error {
-	var cause workflow.MergeCause
-	out := ciError(err)
-	if ref, ok := integrations.MergeRefusalOf(err); ok {
-		cause = mergeCauses[ref.Reason]
-	} else if errors.Is(err, integrations.ErrGitHubPermissionMissing) || errors.Is(err, integrations.ErrNotInstalled) {
-		cause, out = workflow.CausePermission, messaging.Permanent(err)
+	ref, ok := integrations.MergeRefusalOf(err)
+	if !ok {
+		return readError(err)
+	}
+	cause, out := mergeCauses[ref.Reason], ciError(err)
+	// A lasting refusal of the call itself says nothing about a conflict, and reading the pull request may fail too.
+	if ref.Reason == integrations.MergeRefusedPermission || ref.Reason == integrations.MergeRefusedForbidden {
+		out = messaging.Permanent(err)
 	}
 	if cause == "" {
 		return out
@@ -127,6 +137,8 @@ var mergeCauses = map[integrations.MergeRefusalReason]workflow.MergeCause{
 	integrations.MergeRefusedClosed:          workflow.CauseClosed,
 	integrations.MergeRefusedBaseChanged:     workflow.CauseBaseChanged,
 	integrations.MergeRefusedUnknown:         workflow.CauseUnknown,
+	integrations.MergeRefusedPermission:      workflow.CausePermission,
+	integrations.MergeRefusedForbidden:       workflow.CauseUnknown,
 }
 
 func ciError(err error) error {

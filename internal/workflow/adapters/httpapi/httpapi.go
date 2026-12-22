@@ -511,10 +511,12 @@ type PullRequestView struct {
 	MergeError     string `json:"mergeError,omitempty"`
 	// MergeCause says why a refused merge was refused (KIN-528); for a conflict the agent stopped on, MergeConflicts are
 	// the first of the MergeConflictsTotal conflicting files (the runner's paths: untrusted).
-	MergeCause          string    `json:"mergeCause,omitempty"`
-	MergeConflicts      []string  `json:"mergeConflicts,omitempty"`
-	MergeConflictsTotal int       `json:"mergeConflictsTotal,omitempty"`
-	UpdatedAt           time.Time `json:"updatedAt"`
+	MergeCause          string   `json:"mergeCause,omitempty"`
+	MergeConflicts      []string `json:"mergeConflicts,omitempty"`
+	MergeConflictsTotal int      `json:"mergeConflictsTotal,omitempty"`
+	// MergeConflictsAtLeast: the kept list was full, so the total is a lower bound.
+	MergeConflictsAtLeast bool      `json:"mergeConflictsAtLeast,omitempty"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 }
 
 // inMergeOrder puts the pull requests of the current run in the order they are merged, after those of earlier runs.
@@ -563,6 +565,7 @@ func pullRequestViews(arts []domain.GitArtifact, e *domain.Execution) []PullRequ
 				// A round that never started for want of rounds left only the previous one's files: not this refusal's.
 				if v.MergeCause == string(domain.CauseConflict) && s.ConflictStop != "" && s.ConflictStop != domain.ConflictStopRounds {
 					v.MergeConflicts, v.MergeConflictsTotal = s.Conflicts[:min(len(s.Conflicts), maxViewConflicts)], len(s.Conflicts)
+					v.MergeConflictsAtLeast = len(s.Conflicts) == domain.MaxConflictPaths
 				}
 			}
 		}

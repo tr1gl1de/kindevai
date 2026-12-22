@@ -24,7 +24,7 @@ import {
 import { AgentTimeValue, TaskStateBadge } from "./badges";
 import { FailureStatus } from "./FailureBlock";
 import { failureOf } from "./failure";
-import { mergeRefusalOf } from "./mergeRefusal";
+import { mergeRefusalOf, retryMergeWords } from "./mergeRefusal";
 import { useRepositoryChoices } from "./RepositoryField";
 import { canStop, canWork, decidable, taskActions, taskControls, type TaskActionId } from "./taskActivity";
 import { PrBadges, VerdictBadge } from "./workBadges";
@@ -265,7 +265,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
     replanAI: { busy: planAI.isPending, go: () => planAI.mutate(undefined, done(t("tasks.planAIDone"))) },
     resumeCI: { busy: resumeCI.isPending, go: () => resumeCI.mutate(undefined, done(t("tasks.resumeCIDone"))) },
     retry: { busy: retry.isPending, go: () => retry.mutate(undefined, done(t("tasks.retryDone"))) },
-    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(t("tasks.retryMergeDone"))) },
+    retryMerge: { busy: retryMerge.isPending, go: () => retryMerge.mutate(undefined, done(retryMergeWords(t, d).done)) },
     mergeWithoutCI: { busy: mergeWithoutCI.isPending, go: () => mergeWithoutCI.mutate(undefined, done(t("tasks.mergeWithoutCIDone"))) },
     cancel: { busy: cancel.isPending, go: () => cancel.mutate(t("tasks.cancelReason"), done(t("tasks.cancelDone"))) },
   };
@@ -283,7 +283,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAI");
       case "resumeCI": return t("tasks.resumeCI");
       case "retry": return t("tasks.retry");
-      case "retryMerge": return t("tasks.retryMerge");
+      case "retryMerge": return retryMergeWords(t, d).label;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCI");
       case "cancel": return t("tasks.cancel");
     }
@@ -296,7 +296,7 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       case "replanAI": return t("tasks.replanAIHint");
       case "resumeCI": return t("tasks.resumeCIHint");
       case "retry": return t("tasks.retryHint");
-      case "retryMerge": return t("tasks.retryMergeHint");
+      case "retryMerge": return retryMergeWords(t, d).hint;
       case "mergeWithoutCI": return t("tasks.mergeWithoutCIText");
       case "cancel": return t("tasks.cancelText");
     }
@@ -401,7 +401,8 @@ function ActionBar({ d, primary, more, approval, isOwner }: {
       )}
       {confirming && confirming !== "demo" && confirming !== "approve" && (
         <ConfirmDialog
-          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title }) : t(`taskPage.confirm_${confirming}`)}
+          title={confirming === "cancel" ? t("tasks.cancelTitle", { title: task.title })
+            : confirming === "retryMerge" ? retryMergeWords(t, d).title : t(`taskPage.confirm_${confirming}`)}
           text={hint(confirming) ?? ""}
           confirmLabel={label(confirming)}
           cancelLabel={confirming === "cancel" ? t("tasks.cancelKeep") : confirming === "mergeWithoutCI" ? t("tasks.mergeWithoutCIKeep") : t("taskPage.keep")}

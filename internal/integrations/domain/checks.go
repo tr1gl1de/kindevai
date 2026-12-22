@@ -156,6 +156,10 @@ const (
 	MergeRefusedMergeQueue      MergeRefusalReason = "merge_queue"
 	MergeRefusedBaseModified    MergeRefusalReason = "base_modified"
 	MergeRefusedProtectedBranch MergeRefusalReason = "protected_branch"
+	// Permission and Forbidden are lasting refusals of the merge call itself (403, 404): the text names a missing right,
+	// or it does not.
+	MergeRefusedPermission MergeRefusalReason = "permission"
+	MergeRefusedForbidden  MergeRefusalReason = "forbidden"
 	// Closed and BaseChanged are what the pull request itself says before the merge is asked for (KIN-528).
 	MergeRefusedClosed      MergeRefusalReason = "closed"
 	MergeRefusedBaseChanged MergeRefusalReason = "base_changed"
@@ -202,12 +206,12 @@ func ClassifyMergeRefusal(message string) MergeRefusalReason {
 		return MergeRefusedMergeQueue
 	case has("merge commits are not allowed", "merge commit is not allowed", "merge commits not allowed"):
 		return MergeRefusedCommitsDisabled
-	case has("approving review", "review is required", "reviews are required", "changes requested", "review required"):
+	case has("approving review", "review is required", "reviews are required", "changes requested", "changes have been requested", "review required"):
 		return MergeRefusedReviewRequired
 	case has("status check", "check is expected", "checks are expected", "checks have not", "required check"):
 		return MergeRefusedCheckRequired
-	// After the rules above: GitHub words those as "Protected branch update failed …: <the rule>" too.
-	case has("protected branch", "not authorized to push"):
+	// "Protected branch update failed for …" is only GitHub's prefix: the rule follows it, so it says nothing by itself.
+	case has("not authorized to push"):
 		return MergeRefusedProtectedBranch
 	}
 	return MergeRefusedUnknown

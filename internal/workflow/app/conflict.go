@@ -112,7 +112,7 @@ func (s *Service) HandleConflictCheck(ctx context.Context, d messaging.Delivery)
 		return nil
 	case err != nil:
 		return err
-	case c.Merged || !c.Conflict && !c.Unknown:
+	case c.Merged || c.Closed || c.BaseChanged || !c.Conflict && !c.Unknown:
 		return nil
 	case c.Unknown:
 		return messaging.NotReady(errStillComputing)

@@ -18,7 +18,7 @@ func TestMigrationMergeCauseKeepsRefusedMerges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range names {
-		if n < "0116" {
+		if n < "0117" {
 			b, err := fs.ReadFile(all, n)
 			if err != nil {
 				t.Fatal(err)

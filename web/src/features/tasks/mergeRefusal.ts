@@ -32,10 +32,21 @@ export function mergeRefusalWords(t: TFunction, { pr, cause, several }: MergeRef
   const base = pr.base || "dev";
   const sentence = t(`mergeRefusal.what_${cause}`, { base });
   const files = pr.mergeConflicts ?? [];
+  const more = Math.max(0, (pr.mergeConflictsTotal ?? files.length) - files.length);
   return {
     happened: several ? t("mergeRefusal.ofRepository", { repository: pr.repository, sentence }) : sentence,
     todo: t(`mergeRefusal.do_${cause}`, { base }),
     files,
-    more: Math.max(0, (pr.mergeConflictsTotal ?? files.length) - files.length),
+    moreText: more > 0 ? t(pr.mergeConflictsAtLeast ? "mergeRefusal.moreFilesAtLeast" : "mergeRefusal.moreFiles", { n: more }) : "",
   };
+}
+
+/**
+ * The words of "Retry merge": after a conflict it is the person's leave for the agent to resolve it (the server's
+ * allowConflictRounds), and the button says that.
+ */
+export function retryMergeWords(t: TFunction, d: TaskDetail) {
+  return mergeRefusalOf(d)?.cause === "conflict"
+    ? { label: t("mergeRefusal.resolve"), title: t("mergeRefusal.resolveTitle"), hint: t("mergeRefusal.resolveHint"), done: t("mergeRefusal.resolveDone") }
+    : { label: t("tasks.retryMerge"), title: t("taskPage.confirm_retryMerge"), hint: t("tasks.retryMergeHint"), done: t("tasks.retryMergeDone") };
 }

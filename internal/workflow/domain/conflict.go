@@ -33,8 +33,8 @@ const (
 	MaxConflictLines  = 400
 	// ConflictTimeout bounds the AI CLI of a conflict resolution attempt.
 	ConflictTimeout = 45 * time.Minute
-	// maxConflictPaths bounds the conflicted paths a step keeps.
-	maxConflictPaths = 200
+	// MaxConflictPaths bounds the conflicted paths a step keeps.
+	MaxConflictPaths = 200
 )
 
 // Why a conflict resolution round stopped and the person is asked (Step.ConflictStop).
@@ -109,7 +109,7 @@ func (e *Execution) RecordConflicts(stepID, runnerID string, fence int64, files 
 		return "", "", fmt.Errorf("step %s merges nothing: %w", s.Key, ErrInvalidTransition)
 	}
 	s.Conflicts = s.Conflicts[:0]
-	for _, f := range files[:min(len(files), maxConflictPaths)] {
+	for _, f := range files[:min(len(files), MaxConflictPaths)] {
 		s.Conflicts = append(s.Conflicts, cutUTF8(f.Path, 300))
 	}
 	if s.ConflictBeyond {

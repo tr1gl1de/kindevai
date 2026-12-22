@@ -64,7 +64,7 @@ describe("why a merge was refused (KIN-528)", () => {
     const i18n = await createI18n({ lng: "en" });
     await loadFullCatalogue(i18n);
     const w = mergeRefusalWords(i18n.t, mergeRefusalOf(detail([pr({ mergeCause: "solar_flare" as MergeCause })]))!);
-    expect(w.happened).toBe("The merge was refused, and GitHub did not say why.");
+    expect(w.happened).toBe("The merge was refused, and the reason was not recognised.");
   });
 
   it("is absent without a typed cause or for a pull request of an earlier run", () => {
@@ -82,7 +82,11 @@ describe("why a merge was refused (KIN-528)", () => {
     ]))!);
     expect(w.happened).toBe("acme/app: The branch conflicts with dev.");
     expect(w.files).toEqual(["src/a.go", "src/b.go"]);
-    expect(w.more).toBe(3);
+    expect(w.moreText).toBe("and 3 more");
+    const capped = mergeRefusalWords(i18n.t, mergeRefusalOf(detail([
+      pr({ mergeCause: "conflict", mergeConflicts: ["src/a.go"], mergeConflictsTotal: 200, mergeConflictsAtLeast: true }),
+    ]))!);
+    expect(capped.moreText).toBe("and at least 199 more");
   });
 
   it.each([
@@ -131,11 +135,31 @@ describe("why a merge was refused (KIN-528)", () => {
       return json(detail([]));
     }));
     expect(await screen.findByText("The repository does not allow merge commits.")).toBeInTheDocument();
+    // GitHub's own text: the same folded details as on the task page.
+    expect(screen.getByText(/onerror/).closest("details")).not.toHaveAttribute("open");
     await userEvent.click(screen.getByRole("button", { name: "Retry merge" }));
     expect(retried).toBe(0);
     await userEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Retry merge" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(retried).toBe(1);
+  });
+
+  // With a conflict the button lets the agent resolve it, and is named so.
+  it.each([
+    ["en", "Let the agent resolve the conflict"],
+    ["ru", "Поручить агенту разрешить конфликт"],
+  ] as const)("names the retry of a conflict after what it does (%s)", async (lng, name) => {
+    serve(detail([pr({ mergeCause: "conflict" })]));
+    await renderApp("/tasks/t1", lng);
+    const header = (await screen.findByRole("heading", { level: 1, name: "Add login" })).closest("header")!;
+    await userEvent.click(await within(header).findByRole("button", { name }));
+    expect(within(await screen.findByRole("alertdialog")).getByRole("button", { name })).toBeInTheDocument();
+  });
+
+  it("does the same in the chat screen", async () => {
+    await chatScreen(detail([pr({ mergeCause: "conflict" })]));
+    await userEvent.click(await screen.findByRole("button", { name: "Let the agent resolve the conflict" }));
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Let the agent resolve the conflict" })).toBeInTheDocument();
   });
 
   it("offers no retry in the chat to who may not work on the task", async () => {

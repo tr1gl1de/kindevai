@@ -234,3 +234,34 @@ func TestCheckPullRequest(t *testing.T) {
 		t.Errorf("another project: %v", err)
 	}
 }
+
+// KIN-528 review: GitHub's view of a pull request says when it is closed or targets another branch now.
+func TestCheckPullRequestSaysClosedAndRetargeted(t *testing.T) {
+	t.Parallel()
+	e := newGitHubEnv(t)
+	e.configure(t)
+	e.addRepo(t, "p1", "acme", "api")
+	public := true
+	e.api.read = domain.SyncResult{CheckResult: domain.CheckResult{OK: true}, State: domain.RepoState{InstallationID: 7,
+		DefaultBranch: "dev", Public: &public}}
+	e.deliver(t, app.TopicRepositorySync)
+	in := app.MergeInput{ProjectID: "p1", Repository: "acme/api", Number: 9, HeadSHA: "h1"}
+	open := domain.PullRequestState{Number: 9, State: "open", HeadRef: "feature/t1--s1", HeadSHA: "h1", Base: "dev"}
+	for name, c := range map[string]struct {
+		change           func(*domain.PullRequestState)
+		closed, retarget bool
+	}{
+		"open":   {func(*domain.PullRequestState) {}, false, false},
+		"closed": {func(p *domain.PullRequestState) { p.State = "closed" }, true, false},
+		"merged": {func(p *domain.PullRequestState) { p.State, p.Merged = "closed", true }, false, false},
+		"main":   {func(p *domain.PullRequestState) { p.Base = "main" }, false, true},
+	} {
+		p := open
+		c.change(&p)
+		e.api.pr = p
+		got, err := e.gh.CheckPullRequest(t.Context(), in)
+		if err != nil || got.Closed != c.closed || got.BaseChanged != c.retarget {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}

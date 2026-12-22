@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
 	"errors"
+
+	"github.com/tr1gl1de/kindevai/internal/platform/messaging"
 
 	"github.com/tr1gl1de/kindevai/internal/workflow/domain"
 )
@@ -55,4 +58,31 @@ func heldCause(code string) domain.MergeCause {
 		return domain.CauseNotGreen
 	}
 	return domain.CauseUnknown
+}
+
+// neverMergeable reports a refusal that no view of the pull request changes: it is closed or targets another branch.
+func neverMergeable(err error) bool {
+	var r *RefusedMerge
+	return errors.As(err, &r) && (r.Cause == domain.CauseClosed || r.Cause == domain.CauseBaseChanged)
+}
+
+// neverMergeable is the same as GitHub's view says it ("": it may be merged).
+func (c PullRequestCheck) neverMergeable() (domain.MergeCause, string) {
+	switch {
+	case c.Closed:
+		return domain.CauseClosed, "the pull request is closed on GitHub"
+	case c.BaseChanged:
+		return domain.CauseBaseChanged, "the pull request targets another branch on GitHub now"
+	}
+	return "", ""
+}
+
+// refusedRead takes the failure of a read the merge gate depends on (CI, GitHub's view of the pull request). One with
+// a lasting cause (missing rights) is recorded and blocks the VERIFYING task; any other is returned to the outbox.
+func (s *Service) refusedRead(ctx context.Context, executionID string, a domain.GitArtifact, err error) error {
+	var r *RefusedMerge
+	if !errors.As(err, &r) || !messaging.IsPermanent(err) {
+		return err
+	}
+	return s.refuseMerge(ctx, executionID, a, r.Cause, err.Error())
 }

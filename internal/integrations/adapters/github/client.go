@@ -371,8 +371,8 @@ func (c *Client) send(ctx context.Context, method, path, bearer string, scope [s
 		return code, -1, &failure{"not_installed", "the App has no access to the repository under this name (" + status + ")"}
 	case code == http.StatusForbidden && planLimit(msg.Message):
 		return code, -1, &failure{"plan_limit", status}
-	case code == http.StatusForbidden:
-		return code, -1, &failure{"forbidden", status}
+	case code == http.StatusForbidden: // the merge call reads why (KIN-528)
+		return code, -1, &messagedFailure{&failure{"forbidden", status}, domain.BoundMergeMessage(msg.Message)}
 	case code == http.StatusNotFound:
 		return code, -1, &failure{"not_found", status}
 	case code == http.StatusUnprocessableEntity:

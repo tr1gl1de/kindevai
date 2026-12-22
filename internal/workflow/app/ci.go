@@ -100,6 +100,8 @@ type PullRequestCheck struct {
 	Behind   bool // KIN-436: its branch is behind its base and the repository requires it to be up to date
 	Draft    bool // KIN-436: it is a draft
 	Merged   bool // somebody merged it on GitHub
+	// Closed without a merge, or targeting another branch now (KIN-528): never merged, whatever else it says.
+	Closed, BaseChanged bool
 }
 
 // Allowance is the autonomy setting that allowed an automatic action: who made it and when (KIN-291).
@@ -271,11 +273,11 @@ func (s *Service) HandleCICheck(ctx context.Context, d messaging.Delivery) error
 	}
 	st, err := s.CI.CIStatus(ctx, task.ProjectID, a.Repository, a.HeadSHA)
 	if err != nil {
-		return err
+		return s.refusedRead(ctx, p.ExecutionID, a, err)
 	}
 	waive, noWaiver, noWaiverCode, err := s.mayWaiveCI(ctx, task, a, st)
 	if err != nil {
-		return err
+		return s.refusedRead(ctx, p.ExecutionID, a, err)
 	}
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		cur, err := s.ChangeSets.Artifact(ctx, p.ExecutionID, p.Repository, p.Branch)
@@ -520,7 +522,7 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 		// is followed instead (a CI check records it: red → fix round, green → this gate again).
 		st, err := s.CI.CIStatus(ctx, req.ProjectID, req.Repository, req.HeadSHA)
 		if err != nil {
-			return err
+			return s.refusedRead(ctx, p.ExecutionID, target, err)
 		}
 		if !st.NoChecks || st.State != domain.CIPending {
 			key := hashKey("ci-check/", "waiver", d.Key, target.Repository, target.Branch, target.HeadSHA)
@@ -546,7 +548,8 @@ func (s *Service) HandleMerge(ctx context.Context, d messaging.Delivery) error {
 	}
 	sha, err := s.CI.MergePullRequest(ctx, req)
 	var view PullRequestCheck // GitHub's view of a pull request it refused to merge: what explains an unexplained 405
-	if errors.Is(err, ErrNotMergeable) {
+	// A closed or retargeted pull request is not asked about: a conflict with the wrong base is nobody's to resolve.
+	if errors.Is(err, ErrNotMergeable) && !neverMergeable(err) {
 		// KIN-389: a merge GitHub refuses may conflict with the base: the agent resolves it. GitHub may still be working
 		// the pull request out (or the base just moved, KIN-364): the outbox runs the gate again later, bounded.
 		c, cerr := s.CI.CheckPullRequest(ctx, req)
@@ -740,10 +743,13 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 		return true, nil // the merge itself refuses a moved head and records it
 	}
 	if err != nil {
-		return false, err
+		return false, s.refusedRead(ctx, executionID, target, err)
 	}
 	if c.Merged {
 		return true, nil // somebody merged it on GitHub: the merge finds that and records it
+	}
+	if cause, why := c.neverMergeable(); cause != "" {
+		return false, s.refuseMerge(ctx, executionID, target, cause, why)
 	}
 	if c.Conflict { // KIN-389
 		return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
@@ -755,7 +761,7 @@ func (s *Service) checkUnattended(ctx context.Context, executionID string, targe
 	case c.NotGreen:
 		why = "a status on the pull request is not green"
 	case c.Unknown:
-		why = "GitHub is still checking the pull request"
+		why, code = "GitHub is still checking the pull request", ReasonStillChecking
 	}
 	if withoutCI && why == "" {
 		why, code = c.withoutCIObjection()
@@ -820,14 +826,17 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 			if a.Repository == first.Repository && a.Branch == first.Branch {
 				continue // its own merge refuses it and records why
 			}
-			return false, s.refuseMerge(ctx, executionID, a, err.Error())
+			return false, s.refuseMerge(ctx, executionID, a, domain.CauseHeadMoved, err.Error())
 		}
 		if err != nil {
-			return false, err
+			return false, s.refusedRead(ctx, executionID, a, err)
 		}
 		why, code := "", ReasonStatusNotGreen
 		switch {
 		case c.Merged:
+		case c.Closed || c.BaseChanged:
+			cause, why := c.neverMergeable()
+			return false, s.refuseMerge(ctx, executionID, a, cause, why)
 		case c.Conflict: // KIN-389: the agent resolves it (one repository at a time, in merge order) before any merge
 			return false, s.Tx.InTx(ctx, func(ctx context.Context) error {
 				return s.startResolution(ctx, executionID, a, "it conflicts with "+a.PRBase)
@@ -839,7 +848,7 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 		case c.NotGreen:
 			why = "a status on the pull request is not green"
 		case c.Unknown:
-			why = "GitHub is still checking the pull request"
+			why, code = "GitHub is still checking the pull request", ReasonStillChecking
 		case a.CIWaivedByPolicy:
 			why, code = c.withoutCIObjection()
 		}
@@ -851,18 +860,19 @@ func (s *Service) othersReady(ctx context.Context, executionID string, first dom
 }
 
 // refuseMerge records that the pull request cannot be merged and blocks the task for the Owner.
-func (s *Service) refuseMerge(ctx context.Context, executionID string, target domain.GitArtifact, why string) error {
+func (s *Service) refuseMerge(ctx context.Context, executionID string, target domain.GitArtifact, cause domain.MergeCause, why string) error {
 	return s.Tx.InTx(ctx, func(ctx context.Context) error {
 		e, t, arts, err := s.mergeScope(ctx, executionID)
 		if err != nil {
 			return err
 		}
 		i := indexArtifact(arts, target)
-		if i < 0 || arts[i].HeadSHA != target.HeadSHA || arts[i].Merge == domain.MergeMerged || !currentRun(e, t) {
+		if i < 0 || arts[i].HeadSHA != target.HeadSHA || arts[i].Merge == domain.MergeMerged || !currentRun(e, t) ||
+			t.State != domain.TaskVerifying { // already stopped: a later read adds nothing
 			return nil
 		}
 		a := &arts[i]
-		a.MergeFailed(domain.CauseHeadMoved, why, s.now()) // its only caller: a moved head
+		a.MergeFailed(cause, why, s.now())
 		if err := s.ChangeSets.SaveArtifact(ctx, *a); err != nil {
 			return err
 		}
@@ -946,6 +956,7 @@ func mergeEntry(t domain.Task, a domain.GitArtifact, kind, why string) auditapp.
 const (
 	ReasonIntegrateDevNotApproved = "integrate_dev_not_approved"
 	ReasonHeadNotPublished        = "head_not_published"
+	ReasonStillChecking           = "still_checking" // GitHub has not worked the pull request out yet (KIN-528)
 	ReasonNoCI                    = "no_ci"
 	ReasonAutonomyPaused          = "autonomy_paused"  // KIN-291
 	ReasonStatusNotGreen          = "status_not_green" // KIN-291: GitHub shows a status that is not green

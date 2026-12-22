@@ -7,13 +7,13 @@ import "./mergeRefusal.css";
 /** KIN-528: the files in conflict, plain text. Spans only: it stands in the header's status line too. */
 export function ConflictFiles({ refusal }: { refusal: MergeRefusal }) {
   const { t } = useTranslation();
-  const { files, more } = mergeRefusalWords(t, refusal);
+  const { files, moreText } = mergeRefusalWords(t, refusal);
   if (files.length === 0) return null;
   return (
     <span className="failure-fact small merge-files">
       {t("mergeRefusal.files")}{" "}
       {files.map((f) => <code key={f}>{f}</code>)}
-      {more > 0 && <span className="muted">{t("mergeRefusal.moreFiles", { n: more })}</span>}
+      {moreText && <span className="muted">{moreText}</span>}
     </span>
   );
 }

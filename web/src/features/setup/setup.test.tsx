@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import type { Me, Project, Runner, RunnerCheck, SetupGuide, TaskState } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, renderApp } from "../../test/render";
@@ -473,6 +473,26 @@ describe("the guide to the first task (KIN-282)", () => {
     expect(await screen.findByText("The plan is ready and waits for your decision.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Read the plan" })).toHaveAttribute("href", "/approvals/a1");
     expect(screen.queryByRole("button", { name: "Start the example task" })).not.toBeInTheDocument();
+  });
+
+  // KIN-608: the task page read the empty list just before the plan was ready, and the guide kept that answer.
+  it.each([["en", "Read the plan"], ["ru", "Прочитать план"]] as const)("leads to the plan that was ready after the task page was read: %s", async (lang, name) => {
+    onTestFinished(stubViewport(1280));
+    panel({ ...ready, guide: { repository, sampleTaskId: "t9" } });
+    let state: TaskState = "ANALYZING";
+    let reads = 0;
+    server.use(
+      http.get("/api/tasks/t9", () => json(task(state))),
+      http.get("/api/approvals", ({ request }) => {
+        if (new URL(request.url).searchParams.get("taskId") === "t9") reads++;
+        return json(state === "ANALYZING" ? [] : [{ id: "a1", taskId: "t9", state: "pending", scope: "execute" }]);
+      }),
+    );
+    await renderApp("/tasks/t9", lang, null, { retry: false, staleTime: 30_000 }); // as main.tsx
+    await waitFor(() => expect(reads).toBeGreaterThan(0), { timeout: 15_000 });
+    await userEvent.setup().click(await screen.findByRole("link", { name: /^(Setup|Настройка): 5/ }));
+    state = "AWAITING_APPROVAL";
+    expect(await screen.findByRole("link", { name }, { timeout: 10_000 })).toHaveAttribute("href", "/approvals/a1");
   });
 
   it("offers another try after a failed one", async () => {

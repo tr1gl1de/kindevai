@@ -239,12 +239,13 @@ function TimeSection({ d }: { d: TaskDetail }) {
 function TaskApprovals({ taskId }: { taskId: string }) {
   const { t } = useTranslation();
   const q = useTaskApprovals(taskId, true);
+  const failed = useLoadFailed(q);
   return (
     <section aria-labelledby="task-approvals" className="section">
       <h2 id="task-approvals">{t("tasks.approvalsTitle")}</h2>
       {q.isPending ? (
         <Loading />
-      ) : q.isError ? (
+      ) : failed || !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : q.data.length === 0 ? (
         <p className="muted">{t("tasks.approvalsEmpty")}</p>

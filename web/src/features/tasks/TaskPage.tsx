@@ -7,7 +7,7 @@ import type { TaskDetail } from "../../api/types";
 import { Tabs } from "../../ui/Tabs";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { ErrorState, Loading, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { activityIcon, chatIcon, infoIcon, planIcon, stepsIcon } from "../../ui/icons";
 import { ChunkErrorBoundary } from "../../app/ChunkErrorBoundary";
 import { page } from "../../app/page";
@@ -41,6 +41,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const failed = useLoadFailed(q);
 
   const back = { to: "/tasks", label: t("tasks.back") };
   if (q.isPending) return <PageSkeleton back={back} title={t("tasks.detailTitle")} />;
@@ -61,7 +62,7 @@ export function TaskPage({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) {
+  if (failed || !q.data) {
     return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   }
   return <TaskCard d={q.data} isOwner={isOwner} />;
@@ -108,18 +109,21 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
   // The next step of a task without a plan depends on whether the project has a repository to plan in (KIN-351).
   const repositories = useRepositoryChoices(canWork(d) && !d.revision ? task.projectId : "");
   const headLoading = useFirstLoad(blockers, useTaskAutonomy(task.id, task.state), repositories);
+  // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
+  const requests = useShownData(approvals);
+  const holds = useShownData(blockers)?.blockers;
   if ((d.canManage && approvals.isPending) || projects.isPending || headLoading) {
     return <PageSkeleton back={{ to: tasksPath(task), label: t("tasks.back") }} title={t("tasks.detailTitle")} />;
   }
 
   // Without them the header would show neither the decision that waits nor the reason why the task stands still.
-  const unknown = [...(d.canManage ? [approvals] : []), blockers].filter((q) => q.isError && !q.data);
+  const unknown = [...(d.canManage && !requests ? [approvals] : []), ...(!holds ? [blockers] : [])].filter((q) => q.isError);
   return (
     <>
       <p className="breadcrumbs">
         <Link to={tasksPath(task)}>{t("tasks.back")}</Link>
       </p>
-      <TaskHeader d={d} projectName={projectName} approvals={approvals.data} blockers={blockers.data?.blockers} isOwner={isOwner} />
+      <TaskHeader d={d} projectName={projectName} approvals={requests} blockers={holds} isOwner={isOwner} />
       {unknown.length > 0 && (
         <ErrorState title={t("taskPage.waitUnknown")} message={errorMessage(t, unknown[0]!.error)} onRetry={() => unknown.forEach((q) => void q.refetch())} />
       )}
@@ -133,7 +137,7 @@ function TaskCard({ d, isOwner }: { d: TaskDetail; isOwner: boolean }) {
         selected={tab}
         onSelect={select}
         tabs={[
-          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={approvals.data ?? []} isOwner={isOwner} /> },
+          { id: "activity", label: t("taskPage.activity"), icon: activityIcon, content: <Timeline d={d} approvals={requests ?? []} isOwner={isOwner} /> },
           {
             id: "chat",
             label: t("taskPage.chat"),

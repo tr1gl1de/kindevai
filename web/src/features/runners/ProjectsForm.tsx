@@ -6,7 +6,7 @@ import type { Runner } from "../../api/types";
 import { Button, buttonClass } from "../../ui/Button";
 import { Checkbox } from "../../ui/Choice";
 import { FormFooter } from "../../ui/FormFooter";
-import { errorMessage, validationMessage } from "../../ui/errors";
+import { errorMessage, validationMessage, useLoadFailed } from "../../ui/errors";
 import { EmptyState, ErrorState, Loading } from "../../ui/feedback";
 import { FieldGroup } from "../../ui/FieldGroup";
 import { useProjects } from "../projects/api";
@@ -27,6 +27,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
   const Heading = headingLevel === 2 ? "h2" : "h3";
   const { t } = useTranslation();
   const projects = useProjects();
+  const failed = useLoadFailed(projects);
   const [chosen, setChosen] = useState<Set<string>>(() => new Set([...runner.projects.map((p) => p.id), ...(preselect ? [preselect] : [])]));
   const [error, setError] = useState<string>();
   const first = useRef<HTMLButtonElement>(null);
@@ -34,7 +35,7 @@ export function ProjectsForm({ runner, busy, onSubmit, headingLevel = 2, presele
   const dirty = chosen.size !== runner.projects.length || runner.projects.some((p) => !chosen.has(p.id));
 
   if (projects.isPending) return <Loading />;
-  if (projects.isError) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
+  if (failed || !projects.data) return <ErrorState message={errorMessage(t, projects.error)} onRetry={() => void projects.refetch()} />;
   if (projects.data.length === 0) {
     return (
       <EmptyState title={t("runners.noProjectsYet")}>

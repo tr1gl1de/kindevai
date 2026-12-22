@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TaskDetail, ToolCalls } from "../../api/types";
 import { Composer } from "../../ui/Composer";
 import { ErrorState, FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
 import { Skeleton } from "../../ui/Skeleton";
@@ -30,6 +30,7 @@ const WORKING = ["RUNNING", "VERIFYING", "BLOCKED"];
 export function TaskTalk({ taskId, userId, heading = true }: { taskId: string; userId: string; heading?: boolean }) {
   const { t } = useTranslation();
   const q = useTask(taskId);
+  const failed = useLoadFailed(q);
   const titleId = useId();
   // As a screen of its own the page's heading names it already: no second one.
   return (
@@ -37,7 +38,7 @@ export function TaskTalk({ taskId, userId, heading = true }: { taskId: string; u
       {heading && <h2 id={titleId}>{t("workbench.talkTitle")}</h2>}
       {q.isPending ? (
         <Skeleton variant="card" />
-      ) : q.isError ? (
+      ) : failed || !q.data ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
         <Talk d={q.data} userId={userId} />

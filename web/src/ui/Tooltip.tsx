@@ -8,7 +8,7 @@ const SKIP_MS = 300;
 /**
  * When a hint last closed, shared by every tooltip of the page. Radix keeps this in its provider, which would have to sit
  * at the app's root: that root is loaded on the first visit, and the provider brings all of the Radix tooltip into it
- * (+35 kB over the 490 kB budget). So each tooltip has its own provider without a delay, and the delay is kept here.
+ * (+35 kB, far over the first-visit budget). So each tooltip has its own provider without a delay, and the delay is kept here.
  */
 let lastClosed = Number.NEGATIVE_INFINITY;
 

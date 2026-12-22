@@ -44,9 +44,11 @@ export default defineConfig({
     // strings and the menu are lazy. Limit = measured + ~100 B.
     // KIN-598: -3.4 kB (measured 485641 B, was 489007 B): shared chunks are named by hash only and the core catalogue is
     // an object literal. Merging the small first-visit modules saved 3 kB more and was dropped: see
-    // tooling/chunks.test.ts. The limit holds a reserve (1.9 kB) for the UI tasks of epic KIN-566: lower it to the
-    // measured size again when the epic ends (KIN-601).
-    bundleBudget({ limit: 487_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
+    // tooling/chunks.test.ts.
+    // KIN-605: -6.2 kB (measured 479821 B, was 486016 B): the sign-in screens are a chunk of their own (features/identity/signedOutGate.tsx).
+    // The Owner raised the ceiling of the first visit from 490 kB to 500 kB (22.12.2026). The limit is 2.5 kB under it and
+    // holds a reserve for the UI tasks of epic KIN-566: lower it to the measured size when the epic ends (KIN-601).
+    bundleBudget({ limit: 497_500, startup: ["src/features/dashboard/OverviewPage.tsx", "src/i18n/locales/en.ts?core"] }),
   ],
   build: {
     outDir: "dist/app",
@@ -73,7 +75,7 @@ export default defineConfig({
               // glue between them (484.1 -> 479.4 kB). Add only what the sign-in page, the shell or the Overview uses.
               name: "ui",
               // KIN-375: with the menu, its icons and those of the states: 1.4 kB less than a file for each (482.5 -> 481.1 kB).
-              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
+              test: /(\/src\/ui\/(AuthHero|Avatar|Badge|BrandLogo|Button|Card|ContextPanelSlot|ExternalLink|Field|Icon|Input|Kibi|Meter|Progress|RelativeTime|Segmented|Skeleton|Spinner|StatTile|coreErrors|feedback|form|format|intl|labels|notify|useFirstLoad|useHighlightNew|useMediaQuery|stale|motion\/(PageMotion|motion|useEnterMotion))\.tsx?|\/src\/app\/(NavIcon|NavLinks|navigation)\.tsx?|\/lucide\/dist\/esm\/icons\/(layout-dashboard|inbox|square-kanban|list-checks|folder|server|workflow|bot|settings|bell|shield-check|ellipsis|search|log-out|chevron-down|chevron-right|panel-right|external-link|check|info|circle-check|triangle-exclamation-point|circle-x)\.mjs)$/,
             },
             {
               // KIN-375: the icons of the sections and tabs, 5 kB for the pages that name them: a file for each would cost the

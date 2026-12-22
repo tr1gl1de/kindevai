@@ -14,7 +14,7 @@ import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextAreaField, TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { formatBytes, formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { Intro } from "../../ui/Intro";
@@ -411,6 +411,7 @@ function AuthStep({ target, onBack, onStarted }: { target: Target; onBack: () =>
 function JobWizard({ id }: { id: string }) {
   const { t } = useTranslation();
   const q = useProvisioningJob(id);
+  const failed = useLoadFailed(q);
   if (q.isPending) {
     return (
       <>
@@ -419,7 +420,7 @@ function JobWizard({ id }: { id: string }) {
       </>
     );
   }
-  if (q.isError) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (failed || !q.data) return <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   const j = q.data;
   const review = j.status === "checking" || j.status === "awaiting_confirmation";
   return (

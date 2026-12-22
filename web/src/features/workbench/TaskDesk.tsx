@@ -17,7 +17,7 @@ import { ContextPanelSlotContext } from "../../ui/ContextPanelSlot";
 import { plainText } from "../planDiscussion/plainText";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { ErrorState, PageError, PageHeading, PageSkeleton } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../ui/errors";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { Tabs } from "../../ui/Tabs";
@@ -54,6 +54,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
   const { t } = useTranslation();
   const { id = "" } = useParams();
   const q = useTask(id);
+  const failed = useLoadFailed(q);
   const { hash, search } = useLocation();
   // No right panel (narrower than 1024 px, the Mini App): the talk is a screen of its own, one button away.
   const talkScreen = useTalkScreen();
@@ -72,7 +73,7 @@ export function TaskDesk({ isOwner }: { isOwner: boolean }) {
       </>
     );
   }
-  if (q.isError) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
+  if (failed || !q.data) return <PageError title={t("tasks.detailTitle")} back={back} message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />;
   return <Desk d={q.data} isOwner={isOwner} talkScreen={talkScreen} />;
 }
 
@@ -89,13 +90,16 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   const talkSays = useContext(ContextPanelSlotContext) instanceof HTMLElement && !talkHidden && talkHasDecisions(d);
   const readingDecisions = useFirstDecisionsRead(d);
   const blockers = useTaskBlockers(task.id, task.state !== "COMPLETED" && task.state !== "CANCELLED");
+  // KIN-574: they decide what the person does: refused ones offer nothing, old ones say so.
+  const requests = useShownData(approvals);
+  const holds = useShownData(blockers)?.blockers;
   if ((d.canManage && approvals.isPending) || projects.isPending || readingDecisions) return <PageSkeleton title={task.title} />;
   const projectName = projects.data?.find((p) => p.id === task.projectId)?.name ?? task.projectId;
-  const decision = decidable(d, approvals.data);
+  const decision = decidable(d, requests);
   // The decision stands below as the page's one primary action: the header offers no approval at all, so it cannot
   // point at another request than the one on the screen.
-  const others: Approval[] | undefined = decision ? approvals.data?.filter((a) => a.state !== "pending") : approvals.data;
-  const unknown = d.canManage && approvals.isError && !approvals.data;
+  const others: Approval[] | undefined = decision ? requests?.filter((a) => a.state !== "pending") : requests;
+  const unknown = d.canManage && approvals.isError && !requests;
   // KIN-421: the task and the chat with the agent about it, as two tabs; ?tab=chat opens the chat.
   // KIN-564: and the steps with their attempts, logs and thinking (the classic page's component), ?tab=steps.
   const asked = params.get("tab");
@@ -161,7 +165,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   // rest below.
   return (
     <div className="stack wb-desk">
-      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={blockers.data?.blockers} isOwner={isOwner} plain
+      <TaskHeader d={d} projectName={projectName} approvals={others} blockers={holds} isOwner={isOwner} plain
         first={<OpenDecisions d={d} quiet={talkSays} />}
         decision={decision && <Decision a={decision} />}
         summary={
@@ -257,12 +261,13 @@ function Decision({ a }: { a: Approval }) {
   const { t } = useTranslation();
   const id = useId();
   const q = useApproval(a.id);
+  const review = useShownData(q);
   const href = `/approvals/${encodeURIComponent(a.id)}`;
   return (
     <section className="card wb-decision" aria-labelledby={id}>
       <h2 id={id}>{t(`approvals.subject_${subject(a)}`, { number: a.planRevision })}</h2>
-      {q.data ? (
-        <p className="wb-plan-summary">{plainText(q.data.revision.plan.summary, t("planDiscussion.codeLeftOut"))}</p>
+      {review ? (
+        <p className="wb-plan-summary">{plainText(review.revision.plan.summary, t("planDiscussion.codeLeftOut"))}</p>
       ) : q.isPending ? (
         <Skeleton />
       ) : (

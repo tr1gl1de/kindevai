@@ -441,15 +441,11 @@ func (r *Repository) SaveGitHubApp(ctx context.Context, a domain.GitHubApp) erro
 	if status == "" {
 		status = domain.CheckNone
 	}
-	var installations sql.NullString
-	if a.Installations != nil {
-		b, err := json.Marshal(a.Installations)
-		if err != nil {
-			return fmt.Errorf("encoding installations: %w", err)
-		}
-		installations = sql.NullString{String: string(b), Valid: true}
+	installations, err := nullJSON(a.Installations)
+	if err != nil {
+		return fmt.Errorf("encoding installations: %w", err)
 	}
-	_, err := r.conn(ctx).ExecContext(ctx, `INSERT INTO github_app(id, app_id, updated_at, check_status, check_id, check_code,
+	_, err = r.conn(ctx).ExecContext(ctx, `INSERT INTO github_app(id, app_id, updated_at, check_status, check_id, check_code,
 		check_detail, check_requested_at, checked_at, last_delivery_at, last_event, slug, installations)
 		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET app_id = excluded.app_id, updated_at = excluded.updated_at,

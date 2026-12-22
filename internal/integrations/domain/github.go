@@ -195,6 +195,15 @@ func (c *Check) Finish(id string, r CheckResult, now time.Time) bool {
 	return true
 }
 
+// FinishInTime is Finish for settings that take over once accepted: an answer after CheckTimeout is a timeout, since the
+// Owner was told that nothing changed.
+func (c *Check) FinishInTime(id string, r CheckResult, now time.Time) bool {
+	if !c.Running(now) {
+		r = CheckResult{Code: "timeout"}
+	}
+	return c.Finish(id, r, now)
+}
+
 // ProtectionStatus summarises how main/master of a repository are protected on GitHub.
 type ProtectionStatus string
 

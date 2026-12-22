@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -504,6 +505,24 @@ func (s *Service) Repositories(ctx context.Context, actor auth.Principal, query 
 	for _, r := range all {
 		if !r.Gone && (q == "" || strings.Contains(strings.ToLower(r.FullName), q)) {
 			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// ServedRepositories are the repositories that have runners, for trusted callers (KIN-613: another GitHub App may not
+// reach them).
+func (s *Service) ServedRepositories(ctx context.Context) ([]domain.Repository, error) {
+	runners, err := s.Repo.Runners(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("listing runners: %w", err)
+	}
+	seen := map[int64]bool{}
+	var out []domain.Repository
+	for _, r := range runners {
+		if !seen[r.Repo.ID] && !r.Repo.Gone && !r.Removed() {
+			seen[r.Repo.ID] = true
+			out = append(out, r.Repo)
 		}
 	}
 	return out, nil

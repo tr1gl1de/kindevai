@@ -52,6 +52,9 @@ type githubAPI struct {
 	// KIN-280
 	installations []domain.Installation
 	installErr    error
+	reaches       map[string]int64 // KIN-613: "owner/name" → the installation of the App under test
+	reachErr      error
+	checked       []app.AppCredentials
 	forgotten     int
 	conv          domain.AppConversion
 	convErr       error
@@ -81,6 +84,18 @@ func (g *githubAPI) Installations(context.Context, app.AppCredentials) ([]domain
 	return g.installations, g.installErr
 }
 
+func (g *githubAPI) RepositoryInstallation(_ context.Context, _ app.AppCredentials, owner, name string) (int64, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.reachErr != nil {
+		return 0, g.reachErr
+	}
+	if id := g.reaches[owner+"/"+name]; id != 0 {
+		return id, nil
+	}
+	return 0, domain.ErrNotInstalled
+}
+
 func (g *githubAPI) ForgetRepositories() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -101,6 +116,7 @@ func (g *githubAPI) CheckApp(_ context.Context, c app.AppCredentials) domain.Che
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.calls = append(g.calls, "check")
+	g.checked = append(g.checked, c)
 	if c.PrivateKey.IsZero() {
 		return domain.CheckResult{Code: "no key"}
 	}

@@ -354,6 +354,7 @@ func serve(ctx context.Context, args []string, stderr io.Writer, ready chan<- ne
 	defer msg.start(ctx)() // deferred after inst.Close, so the dispatchers stop before the database closes
 	if demo == nil {
 		defer intake.start(ctx)() // the YouTrack poller stops first
+		defer integ.start(ctx)()
 	}
 	defer startTelemetry(ctx, tel, inst.Dir.Path())()
 	defer startCLIUsage(ctx, cliUsage)()                       // KIN-142 usage alerts resolved after the reset

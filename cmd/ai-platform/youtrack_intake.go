@@ -75,7 +75,6 @@ func (m *intakeModule) start(ctx context.Context) (stop func()) {
 	var wg sync.WaitGroup
 	wg.Go(func() { m.Intake.Run(ctx) })
 	wg.Go(func() { m.Board.Run(ctx) })
-	wg.Go(func() { m.Intake.Integrations.RunCandidateExpiry(ctx) }) // KIN-589
 	return func() { cancel(); wg.Wait() }
 }
 

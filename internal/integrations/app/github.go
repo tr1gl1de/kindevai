@@ -28,9 +28,12 @@ const (
 	KindGitHubDisconnected   = "integration.github_disconnected"
 	KindGitHubCheckRequested = "integration.github_check_requested"
 	KindGitHubChecked        = "integration.github_checked"
-	KindRepositorySynced     = "integration.repository_synced"
-	KindBranchRequested      = "integration.branch_requested" // KIN-308: the Owner asked to create the integration branch
-	KindBranchCreated        = "integration.branch_created"   // what came of it: result created, exists, failed, dropped or unconfirmed
+	// A new App or key is tested before it is used (KIN-613); the Owner may give one up that waits for them.
+	KindGitHubChangeRequested = "integration.github_change_requested"
+	KindGitHubChangeDiscarded = "integration.github_change_discarded"
+	KindRepositorySynced      = "integration.repository_synced"
+	KindBranchRequested       = "integration.branch_requested" // KIN-308: the Owner asked to create the integration branch
+	KindBranchCreated         = "integration.branch_created"   // what came of it: result created, exists, failed, dropped or unconfirmed
 )
 
 // Outbox and inbox topics of the GitHub App.
@@ -49,6 +52,7 @@ type GitHubStore interface {
 	GitHubApp(ctx context.Context) (domain.GitHubApp, error) // domain.ErrNotConfigured
 	SaveGitHubApp(ctx context.Context, a domain.GitHubApp) error
 	DeleteGitHubApp(ctx context.Context) error
+	GitHubCandidateStore
 
 	AllRepositories(ctx context.Context) ([]domain.Repository, error)
 	Repository(ctx context.Context, projectID, id string) (domain.Repository, error)      // domain.ErrNotFound
@@ -73,6 +77,8 @@ type GitHubAPI interface {
 	Installations(ctx context.Context, c AppCredentials) ([]domain.Installation, error)
 	ForgetRepositories()
 	ConvertManifest(ctx context.Context, code domain.Secret) (domain.AppConversion, error)
+	// RepositoryInstallation is the App's installation on the repository; domain.ErrNotInstalled when it has none.
+	RepositoryInstallation(ctx context.Context, c AppCredentials, owner, name string) (int64, error)
 	// ReadRepository reads the repository's state; branch is its integration branch.
 	ReadRepository(ctx context.Context, c AppCredentials, owner, name, branch string) domain.SyncResult
 	// CreateBranch creates branch at the head of the repository's default branch; a branch that exists is left as it is
@@ -145,6 +151,12 @@ type GitHubService struct {
 	// InstallationsRead runs in the transaction that stores a successful App test: the list of repositories the App
 	// reaches is refreshed (ghrunners). nil: nothing follows.
 	InstallationsRead func(ctx context.Context) error
+	// Health is what the outbox knows about GitHub; an App that takes over starts without the failures of the replaced
+	// one. nil: nothing is tracked.
+	Health AdapterHealth
+	// RunnerRepositories are the repositories that GitHub Actions runners of the platform serve (ghrunners): they lose
+	// their runners with an App that does not reach them (KIN-613). nil: there are none.
+	RunnerRepositories func(ctx context.Context) ([]domain.AppUse, error)
 }
 
 // GitHubView is the App as the Owner sees it: credentials only as metadata.
@@ -152,6 +164,9 @@ type GitHubView struct {
 	App           domain.GitHubApp
 	PrivateKey    domain.SecretMeta
 	WebhookSecret domain.SecretMeta
+	// Candidate is a new App or key that is being tested, waits for the Owner or was refused (KIN-613); nil when there is
+	// none. App is in use until then.
+	Candidate *GitHubCandidateView
 }
 
 // GitHubInput configures the App; an empty PrivateKey or WebhookSecret keeps the stored one.
@@ -214,6 +229,9 @@ func (s *GitHubService) view(ctx context.Context) (*GitHubView, error) {
 		return nil, fmt.Errorf("loading webhook secret metadata: %w", err)
 	}
 	v.App.Check = a.Check.At(s.Now())
+	if v.Candidate, err = s.candidateView(ctx, a); err != nil {
+		return nil, err
+	}
 	return v, nil
 }
 
@@ -225,8 +243,6 @@ func (s *GitHubService) GitHub(ctx context.Context, actor auth.Principal) (*GitH
 	return s.view(ctx)
 }
 
-// ConfigureGitHub sets the App ID and replaces the credentials that are given (Owner only). The first configuration
-// needs both; a new App ID needs its private key again. A new key re-reads every registered repository.
 // CheckConfigureGitHub refuses GitHub App credentials before a step-up (KIN-441): not the Owner, a bad app id, key
 // or webhook secret. Which of them a first configuration requires is checked by ConfigureGitHub.
 func (s *GitHubService) CheckConfigureGitHub(actor auth.Principal, in GitHubInput) error {
@@ -264,12 +280,18 @@ func (s *GitHubService) CheckDisconnectGitHub(ctx context.Context, actor auth.Pr
 	return err
 }
 
+// ConfigureGitHub sets the App ID and replaces the credentials that are given (Owner only). The first configuration
+// needs both; a new App ID needs its private key again. A new App or key for a connection that may work is only tested
+// (KIN-613): it takes over once GitHub accepts it (HandleGitHubCandidateCheck), with the webhook secret given beside it.
+// A webhook secret alone, which GitHub offers no test for, and settings for a connection known to be broken apply at once.
+// A key that takes effect re-reads every registered repository.
 func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principal, in GitHubInput) (GitHubView, error) {
 	appID, key, hook, err := parseGitHub(actor, in)
 	if err != nil {
 		return GitHubView{}, err
 	}
 	var view *GitHubView
+	staged, sameApp := false, true
 	err = s.inTx(ctx, func(ctx context.Context) error {
 		now := s.Now()
 		a, err := s.Store.GitHubApp(ctx)
@@ -288,10 +310,25 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 			if a.AppID != appID && key.IsZero() { // a key belongs to one App
 				return &domain.ValidationError{Field: "privateKey", Code: "key_required_for_app"}
 			}
-			if a.AppID != appID || !key.IsZero() {
+			if !key.IsZero() { // a new App ID comes with a key
+				if staged = a.MayWork(); staged {
+					if err := s.stageCandidate(ctx, domain.GitHubCandidate{App: domain.NewGitHubApp(appID, now)}, key, hook, actor.UserID); err != nil {
+						return err
+					}
+					if err := s.record(ctx, auditapp.UserActor(actor), KindGitHubChangeRequested, "", githubSubject, map[string]string{
+						"appId": strconv.FormatInt(appID, 10), "replacesAppId": strconv.FormatInt(a.AppID, 10),
+						"webhookSecretChanged": strconv.FormatBool(!hook.IsZero())}); err != nil {
+						return err
+					}
+					view, err = s.view(ctx)
+					return err
+				}
 				a.Check = domain.Check{Status: domain.CheckNone}
+				if err := s.dropCandidate(ctx); err != nil {
+					return err
+				}
 			}
-			if a.AppID != appID {
+			if sameApp = a.AppID == appID; !sameApp {
 				a.Slug, a.Installations = "", nil
 			}
 			a.AppID, a.UpdatedAt = appID, now
@@ -310,7 +347,7 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 			return fmt.Errorf("saving github app: %w", err)
 		}
 		if !key.IsZero() {
-			if err := s.resyncRepositories(ctx); err != nil {
+			if err := s.resyncRepositories(ctx, keepInstallations(sameApp)); err != nil {
 				return err
 			}
 		}
@@ -323,6 +360,13 @@ func (s *GitHubService) ConfigureGitHub(ctx context.Context, actor auth.Principa
 	})
 	if err != nil {
 		return GitHubView{}, err
+	}
+	if staged {
+		s.logger().Info("new github app settings are tested before use", "app_id", appID, "by", actor.UserID)
+		return *view, nil
+	}
+	if !key.IsZero() {
+		s.appReplaced()
 	}
 	s.logger().Info("github app configured", "app_id", appID, "private_key_changed", !key.IsZero(),
 		"webhook_secret_changed", !hook.IsZero(), "by", actor.UserID)
@@ -346,6 +390,9 @@ func (s *GitHubService) DisconnectGitHub(ctx context.Context, actor auth.Princip
 				return fmt.Errorf("deleting %s: %w", name, err)
 			}
 		}
+		if err := s.dropCandidate(ctx); err != nil {
+			return err
+		}
 		return s.record(ctx, auditapp.UserActor(actor), KindGitHubDisconnected, "", githubSubject, nil)
 	})
 }
@@ -361,7 +408,11 @@ func (s *GitHubService) CheckGitHub(ctx context.Context, actor auth.Principal) (
 		if err != nil {
 			return err
 		}
-		if !a.Check.Running(s.Now()) {
+		testing, err := s.settleCandidate(ctx) // the result of new settings comes first
+		if err != nil {
+			return err
+		}
+		if !testing && !a.Check.Running(s.Now()) {
 			if err := s.startCheck(ctx, &a); err != nil {
 				return err
 			}
@@ -381,28 +432,33 @@ func (s *GitHubService) CheckGitHub(ctx context.Context, actor auth.Principal) (
 // startCheck saves the App with a pending test and enqueues it, in the caller's transaction.
 func (s *GitHubService) startCheck(ctx context.Context, a *domain.GitHubApp) error {
 	id := s.NewID()
-	payload, err := json.Marshal(checkPayload{CheckID: id})
-	if err != nil {
-		return fmt.Errorf("encoding check: %w", err)
-	}
 	a.Check.Start(id, s.Now())
 	if err := s.Store.SaveGitHubApp(ctx, *a); err != nil {
 		return fmt.Errorf("saving github app: %w", err)
 	}
-	if err := s.Outbox.Enqueue(ctx, messaging.Message{Adapter: AdapterGitHub, Topic: TopicGitHubCheck,
-		Key: "github-check/" + id, Payload: payload}); err != nil {
-		return fmt.Errorf("enqueueing app test: %w", err)
-	}
-	return nil
+	return enqueueCheck(ctx, s.Outbox, AdapterGitHub, TopicGitHubCheck, githubCheckKey, id)
 }
 
-// resyncRepositories reads every registered repository from GitHub again, in the caller's transaction.
-func (s *GitHubService) resyncRepositories(ctx context.Context) error {
+// keepInstallations keeps what is known of the installations while the App stays the same; another App has others, which
+// the reads that follow find (domain.ErrInstallationUnknown until then).
+func keepInstallations(sameApp bool) func(domain.Repository) int64 {
+	return func(r domain.Repository) int64 {
+		if sameApp {
+			return r.GitHub.InstallationID
+		}
+		return 0
+	}
+}
+
+// resyncRepositories reads every registered repository from GitHub again, in the caller's transaction; installation is
+// the App's installation on it until then.
+func (s *GitHubService) resyncRepositories(ctx context.Context, installation func(domain.Repository) int64) error {
 	repos, err := s.Store.AllRepositories(ctx)
 	if err != nil {
 		return fmt.Errorf("listing repositories: %w", err)
 	}
 	for _, r := range repos {
+		r.GitHub.InstallationID = installation(r)
 		if err := s.startSync(ctx, &r); err != nil {
 			return err
 		}
@@ -410,17 +466,22 @@ func (s *GitHubService) resyncRepositories(ctx context.Context) error {
 	return nil
 }
 
-// credentials loads the App ID and private key for a call to GitHub.
+// credentials loads the App ID and private key for a call to GitHub, together: a key signs for its own App only.
 func (s *GitHubService) credentials(ctx context.Context) (AppCredentials, error) {
-	a, err := s.Store.GitHubApp(ctx)
+	var c AppCredentials
+	err := s.inTx(ctx, func(ctx context.Context) error {
+		a, err := s.Store.GitHubApp(ctx)
+		if err != nil {
+			return err
+		}
+		c.AppID = a.AppID
+		c.PrivateKey, err = s.Vault.Credential(ctx, domain.SecretGitHubAppPrivateKey)
+		return err
+	})
 	if err != nil {
 		return AppCredentials{}, err
 	}
-	key, err := s.Vault.Credential(ctx, domain.SecretGitHubAppPrivateKey)
-	if err != nil {
-		return AppCredentials{}, err
-	}
-	return AppCredentials{AppID: a.AppID, PrivateKey: key}, nil
+	return c, nil
 }
 
 // AppCredentials loads the App's credentials for a trusted adapter acting on its own (the ghrunners outbox workers,

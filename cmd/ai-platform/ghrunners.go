@@ -14,6 +14,7 @@ import (
 	ghrunnersapp "github.com/tr1gl1de/kindevai/internal/ghrunners/app"
 	ghrunners "github.com/tr1gl1de/kindevai/internal/ghrunners/domain"
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/github"
+	integrations "github.com/tr1gl1de/kindevai/internal/integrations/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/bootstrap"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	runnersgw "github.com/tr1gl1de/kindevai/internal/runners/adapters/gateway"
@@ -54,7 +55,15 @@ func wireGHRunners(inst *bootstrap.Installation, msg *messagingModule, audit *au
 	} else {
 		svc.GitHub = noGitHub{}
 	}
-	integ.GitHub.InstallationsRead = svc.SyncRepositories // KIN-280: a tested App refreshes the repository list
+	integ.GitHub.InstallationsRead = svc.SyncRepositories                                        // KIN-280: a tested App refreshes the repository list
+	integ.GitHub.RunnerRepositories = func(ctx context.Context) ([]integrations.AppUse, error) { // KIN-613
+		served, err := svc.ServedRepositories(ctx)
+		out := make([]integrations.AppUse, 0, len(served))
+		for _, r := range served {
+			out = append(out, integrations.AppUse{FullName: r.FullName, InstallationID: r.InstallationID, Runners: true})
+		}
+		return out, err
+	}
 	msg.Outbox.Handle(ghrunnersapp.TopicToken, svc.HandleToken)
 	msg.Outbox.Handle(ghrunnersapp.TopicLabels, svc.HandleLabels)
 	msg.Outbox.Handle(ghrunnersapp.TopicSync, svc.HandleSync)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -133,7 +134,7 @@ func (s *Service) testCandidate(ctx context.Context, actor auth.Principal, baseU
 	if err := s.Store.SaveYouTrackCandidate(ctx, c); err != nil {
 		return nil, err
 	}
-	if err := s.enqueueCheck(ctx, AdapterYouTrackCandidate, TopicYouTrackCandidateCheck, id); err != nil {
+	if err := enqueueCheck(ctx, s.Outbox, AdapterYouTrackCandidate, TopicYouTrackCandidateCheck, youtrackCheckKey, id); err != nil {
 		return nil, err
 	}
 	if err := s.record(ctx, auditapp.UserActor(actor), KindYouTrackChangeRequested, "", youtrackSubject,
@@ -185,13 +186,11 @@ func (s *Service) finishCandidate(ctx context.Context, checkID string, res domai
 		if err != nil || c == nil {
 			return err // disconnected meanwhile
 		}
-		if !c.CheckRunning(s.Now()) { // the answer came after the time limit
-			res = candidateTimeout
-		}
-		if !c.FinishCheck(checkID, res, s.Now()) {
+		if !c.Check.FinishInTime(checkID, res, s.Now()) {
 			return nil // superseded or finished meanwhile
 		}
 		applied = true
+		res.OK, res.Code = c.Check.Status == domain.CheckOK, c.Check.Code // an answer after the time limit is a timeout
 		if res.OK {
 			err = s.useCandidate(ctx, *c, tok)
 		} else {
@@ -222,13 +221,18 @@ func (s *Service) ExpireYouTrackCandidate(ctx context.Context) error {
 	return s.finishCandidate(ctx, c.Check.ID, candidateTimeout, domain.Secret{})
 }
 
-// RunCandidateExpiry calls ExpireYouTrackCandidate at start and every CandidateExpiryInterval until ctx ends.
+// RunCandidateExpiry ends overdue tests of new YouTrack settings until ctx ends.
 func (s *Service) RunCandidateExpiry(ctx context.Context) {
+	runCandidateExpiry(ctx, s.logger(), "youtrack", s.ExpireYouTrackCandidate)
+}
+
+// runCandidateExpiry calls expire at start and every CandidateExpiryInterval until ctx ends.
+func runCandidateExpiry(ctx context.Context, logger *slog.Logger, system string, expire func(context.Context) error) {
 	tick := time.NewTicker(CandidateExpiryInterval)
 	defer tick.Stop()
 	for {
-		if err := s.ExpireYouTrackCandidate(ctx); err != nil && ctx.Err() == nil {
-			s.logger().Error("ending the test of new youtrack settings", "err", err)
+		if err := expire(ctx); err != nil && ctx.Err() == nil {
+			logger.Error("ending the test of new settings", "system", system, "err", err)
 		}
 		select {
 		case <-ctx.Done():

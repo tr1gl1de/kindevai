@@ -2,6 +2,7 @@ package sqlite_test
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/tr1gl1de/kindevai/internal/integrations/adapters/sqlite"
@@ -32,6 +33,47 @@ func TestGitHubAppRoundTrip(t *testing.T) {
 	}
 	if _, err := r.GitHubApp(ctx); !errors.Is(err, domain.ErrNotConfigured) {
 		t.Fatalf("deleted app: %v", err)
+	}
+}
+
+// KIN-613: a new App waits beside the one in use; neither touches the other.
+func TestGitHubCandidateStandsApart(t *testing.T) {
+	t.Parallel()
+	r := sqlite.New(testDB(t))
+	ctx := t.Context()
+	if _, err := r.GitHubCandidate(ctx); !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("missing: %v", err)
+	}
+	if err := r.SaveGitHubApp(ctx, domain.NewGitHubApp(42, t0)); err != nil {
+		t.Fatal(err)
+	}
+	c := domain.GitHubCandidate{App: domain.NewGitHubApp(43, t0)}
+	c.App.Check.Start("c1", t0)
+	if err := r.SaveGitHubCandidate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.GitHubCandidate(ctx); err != nil || !reflect.DeepEqual(got, c) {
+		t.Fatalf("testing: %+v %v", got, err)
+	}
+	c.Finish("c1", domain.CheckResult{OK: true, Detail: "new-app"}, t0)
+	c.Wait(t0)
+	c.ClearWebhook, c.App.Slug = true, "new-app"
+	c.App.Installations = []domain.InstallationState{{ID: 70, Account: "acme", Missing: []string{"checks"}}}
+	c.Access = []domain.RepositoryAccess{{FullName: "acme/api", Installation: c.App.Installations[0]}, {FullName: "acme/web", Unknown: true}}
+	if err := r.SaveGitHubCandidate(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.GitHubCandidate(ctx); err != nil || !reflect.DeepEqual(got, c) {
+		t.Fatalf("waiting: %+v %v", got, err)
+	}
+	if err := r.DeleteGitHubCandidate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := r.GitHubApp(ctx); err != nil || a.AppID != 42 {
+		t.Fatalf("app: %+v %v", a, err)
+	}
+	if _, err := r.GitHubCandidate(ctx); !errors.Is(err, domain.ErrNotConfigured) {
+		t.Fatalf("after delete: %v", err)
 	}
 }
 

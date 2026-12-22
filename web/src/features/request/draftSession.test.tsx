@@ -52,7 +52,7 @@ describe("an expired session (KIN-580)", () => {
     const user = await expire();
     await signIn(user, "bob");
     expect(await box()).toHaveValue("");
-    await waitFor(() => expect(localStorage.getItem("kindevai.drafts")).toBeNull());
+    await waitFor(() => expect(Object.keys(localStorage).filter((k) => k.startsWith("kindevai.drafts/"))).toEqual([]));
     expect(screen.queryByRole("button", { name: "Delete draft" })).not.toBeInTheDocument();
   });
 });

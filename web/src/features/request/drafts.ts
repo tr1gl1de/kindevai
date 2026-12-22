@@ -1,4 +1,4 @@
-import { DRAFT_TTL_MS, draftsDatabase, kept, markDrafts, session, TAIL, type Draft } from "./forget";
+import { DRAFT_TTL_MS, draftsDatabase, kept, live, markDrafts, session, TAIL, type Draft } from "./forget";
 import { looksSecret } from "./secret";
 
 // KIN-369: what a person has written and attached for a new task or card, kept on this device until it is created, so that a
@@ -74,8 +74,8 @@ async function prune(adding: string) {
 }
 
 async function put(key: string, value: unknown, since: number): Promise<boolean> {
-  if (since !== session()) return false; // signed out meanwhile
-  markDrafts(key.split("/")[0]!); // "<person>/<place>"
+  if (!live(since)) return false; // signed out meanwhile
+  markDrafts();
   const part: Part = { at: stamp(), value };
   kept.set(key, part); // also what a browser without IndexedDB, or without room, falls back to
   const words = value as Partial<Draft>;
@@ -87,12 +87,12 @@ async function put(key: string, value: unknown, since: number): Promise<boolean>
   }
   await prune(key).catch(() => undefined);
   // Asked again once the database is open: a sign-out while this waited must not find the words written back.
-  const written = await run<unknown>("readwrite", (s) => (since === session() ? s.put(part, key) : s.count()) as IDBRequest<unknown>).then(
+  const written = await run<unknown>("readwrite", (s) => (live(since) ? s.put(part, key) : s.count()) as IDBRequest<unknown>).then(
     () => true,
     () => false,
   );
   if (written && (tail(key)?.at ?? Infinity) <= part.at) dropTail(key);
-  return since === session() && written;
+  return live(since) && written;
 }
 
 // Two tabs (KIN-580): each says what it saved, so that none writes over another's words without the person knowing.
@@ -105,7 +105,11 @@ const hearAll = (key: string, value: Said, from?: object) => {
 };
 channel?.addEventListener("message", (e: MessageEvent<{ key?: unknown; value?: Said }>) => {
   const { key, value } = e.data ?? {};
-  if (typeof key === "string") hearAll(key, value);
+  if (typeof key !== "string") return;
+  // What this page holds of it is stale now, the files too: a task made in the other tab must not come back from here.
+  kept.delete(key);
+  kept.delete(`${key}/files`);
+  hearAll(key, value);
 });
 const tell = (key: string, value: Said, from?: object) => {
   channel?.postMessage({ key, value });
@@ -134,10 +138,10 @@ const dropTail = (key: string) => local((s) => s.removeItem(TAIL + key));
 
 /** Writes the words at once, as the page is left (see TAIL). The database takes them when it is next written. */
 export function saveNow(key: string, value: Omit<Draft, "files">, since: number) {
-  if (since !== session()) return;
+  if (!live(since)) return;
   const all = `${value.title}\n${value.text}`;
   if (looksSecret(all) || all.length > MAX_CHARS) return void dropTail(key);
-  markDrafts(key.split("/")[0]!);
+  markDrafts();
   local((s) => s.setItem(TAIL + key, JSON.stringify({ at: stamp(), value })));
 }
 
@@ -163,7 +167,7 @@ async function get<T>(key: string): Promise<T | undefined> {
 export const saveText = (key: string, text: Omit<Draft, "files">, since: number, from?: object) =>
   inTurn(async () => {
     const written = await put(key, text, since);
-    if (since === session() && !looksSecret(`${text.title}\n${text.text}`)) tell(key, text, from);
+    if (live(since) && !looksSecret(`${text.title}\n${text.text}`)) tell(key, text, from);
     return written;
   });
 export const saveFiles = (key: string, files: File[], since: number) => inTurn(() => put(`${key}/files`, files, since));
@@ -179,10 +183,10 @@ export const dropDraft = (key: string, from?: object) => {
   dropTail(key); // at once: a reload right after a send must not bring the words back
   // In turn with the saves: told at once, an earlier save would be told after it and bring the words back in another tab.
   return inTurn(async () => {
-    tell(key, undefined, from);
     for (const k of [key, `${key}/files`]) {
       kept.delete(k);
       await run("readwrite", (s) => s.delete(k)).catch(() => undefined);
     }
+    tell(key, undefined, from); // after the deletes: a tab that saves its own words again must not lose them to these
   });
 };

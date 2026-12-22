@@ -6,16 +6,24 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TextArea } from "../../ui/Input";
 import { renderWithI18n } from "../../test/render";
 import { DraftNotice } from "./DraftNotice";
-import { forgetDrafts, kept, TAIL, tidyDrafts } from "./forget";
+import { forgetDrafts, kept, SIGNED_OUT, tab, TAIL, tidyDrafts } from "./forget";
 import { readText, writeText } from "./textDrafts";
 import { useDraft } from "./useDraft";
 
 const PLACE = "u1/chat/task/t1";
-const KEY = TAIL + PLACE;
 
 /** A reload: what the page held is gone, what is on the device stays. */
 const reload = () => kept.clear();
-const onDevice = (place = PLACE) => (JSON.parse(localStorage.getItem(TAIL + place) ?? "null") as { value: { text: string } } | null)?.value.text;
+const at = (place: string, tabId: string) => `${TAIL}${place}#${tabId}`;
+const read = (key: string) => (JSON.parse(localStorage.getItem(key) ?? "null") as { value: { text: string; requestKey?: string; sent?: string } } | null)?.value;
+/** This tab's words on the device. */
+const onDevice = (place = PLACE) => read(at(place, tab))?.text;
+/** What another tab of this browser has on the device. */
+const otherTab = (text: string, { place = PLACE, id = "other", ago = 0, ...rest }: { place?: string; id?: string; ago?: number; requestKey?: string; sent?: string } = {}) =>
+  localStorage.setItem(at(place, id), JSON.stringify({ at: Date.now() - ago, value: { text, ...rest } }));
+/** The browser tells a tab that another one changed an entry. */
+const heard = (key: string, newValue: string | null) => act(() => void window.dispatchEvent(new StorageEvent("storage", { key, newValue })));
+const words = () => Object.keys(localStorage).filter((k) => k.startsWith(TAIL)).map((k) => read(k)!.text).sort();
 function Field({ place = PLACE, name = "words" }: { place?: string; name?: string }) {
   const draft = useDraft(place);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -27,17 +35,10 @@ function Field({ place = PLACE, name = "words" }: { place?: string; name?: strin
   );
 }
 const field = () => screen.getByRole("textbox", { name: "words" });
-/** What another tab of this browser does to the entry, and how this one hears of it. */
-const otherTab = (text: string | undefined, place = PLACE) =>
-  act(() => {
-    const oldValue = localStorage.getItem(TAIL + place);
-    if (text === undefined) localStorage.removeItem(TAIL + place);
-    else localStorage.setItem(TAIL + place, JSON.stringify({ at: Date.now(), value: { text } }));
-    window.dispatchEvent(new StorageEvent("storage", { key: TAIL + place, oldValue, newValue: localStorage.getItem(TAIL + place) }));
-  });
 
 afterEach(() => {
   vi.useRealTimers();
+  heard(SIGNED_OUT, null);
   forgetDrafts();
 });
 
@@ -74,13 +75,13 @@ describe("a draft (KIN-580)", () => {
   it("belongs to its person and its place", async () => {
     const user = userEvent.setup();
     const view = await renderWithI18n(<Field />);
-    const at = (place?: string) => <I18nextProvider i18n={view.i18n}><Field place={place} /></I18nextProvider>;
+    const on = (place?: string) => <I18nextProvider i18n={view.i18n}><Field place={place} /></I18nextProvider>;
     await user.type(field(), "for task one");
-    view.rerender(at("u1/chat/task/t2"));
+    view.rerender(on("u1/chat/task/t2"));
     expect(field()).toHaveValue("");
-    view.rerender(at("u2/chat/task/t1"));
+    view.rerender(on("u2/chat/task/t1"));
     expect(field()).toHaveValue("");
-    view.rerender(at());
+    view.rerender(on());
     expect(field()).toHaveValue("for task one");
   });
 
@@ -162,11 +163,11 @@ describe("a draft (KIN-580)", () => {
   it("never dates newer words before older ones, also with the clock set back", () => {
     vi.useFakeTimers({ now: Date.now() });
     writeText(PLACE, { text: "a" });
-    const at = () => (JSON.parse(localStorage.getItem(KEY)!) as { at: number }).at;
-    const first = at();
+    const stamp = () => (JSON.parse(localStorage.getItem(at(PLACE, tab))!) as { at: number }).at;
+    const first = stamp();
     vi.setSystemTime(first - 60_000);
     writeText(PLACE, { text: "ab" });
-    expect(at()).toBeGreaterThanOrEqual(first);
+    expect(stamp()).toBeGreaterThanOrEqual(first);
   });
 
   it("lives as long as the page where the device keeps nothing", async () => {
@@ -182,56 +183,137 @@ describe("a draft (KIN-580)", () => {
     setItem.mockRestore();
   });
 
-  it("follows another tab while nothing was typed here, also when it sends", async () => {
-    await renderWithI18n(<Field />);
-    otherTab("from the other tab");
-    expect(field()).toHaveValue("from the other tab");
-    otherTab(undefined);
-    expect(field()).toHaveValue("");
-    expect(onDevice()).toBeUndefined();
-  });
-
-  it("is not replaced by another tab's words: the person is told and chooses", async () => {
+  it("shows the words of this tab: no other tab fills, clears or rewrites them", async () => {
     const user = userEvent.setup();
     await renderWithI18n(<Field />);
+    otherTab("theirs");
+    heard(at(PLACE, "other"), localStorage.getItem(at(PLACE, "other")));
+    expect(field()).toHaveValue(""); // not filled
     await user.type(field(), "mine");
-    otherTab("theirs");
-    expect(field()).toHaveValue("mine");
-    expect(screen.getByText("Another tab has different words here.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Use them" }));
-    expect(field()).toHaveValue("theirs");
-    expect(screen.queryByText("Another tab has different words here.")).not.toBeInTheDocument();
+    otherTab("theirs, changed");
+    heard(at(PLACE, "other"), localStorage.getItem(at(PLACE, "other")));
+    expect(field()).toHaveValue("mine"); // not rewritten
+    localStorage.clear(); // sent there, expired or pushed out
+    heard(at(PLACE, "other"), null);
+    heard(at(PLACE, tab), null);
+    expect(field()).toHaveValue("mine"); // not cleared
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("keeps its copy on the device when another tab sends its own words", async () => {
+  it("takes this tab's words first, else the newest of the place, and leaves the other tab's where they are", async () => {
+    otherTab("older", { id: "a", ago: 5_000 });
+    otherTab("newest", { id: "b" });
     const user = userEvent.setup();
+    const first = await renderWithI18n(<Field />);
+    expect(field()).toHaveValue("newest");
+    await user.type(field(), " and mine");
+    expect(words()).toEqual(["newest", "newest and mine", "older"]);
+    first.unmount();
+    otherTab("newer than mine", { id: "c", ago: -5_000 });
     await renderWithI18n(<Field />);
-    await user.type(field(), "mine, not sent");
-    otherTab("theirs");
-    otherTab(undefined); // the other tab sent "theirs"
-    expect(field()).toHaveValue("mine, not sent");
-    expect(onDevice()).toBe("mine, not sent");
+    expect(field()).toHaveValue("newest and mine");
   });
 
-  it("goes in this tab too when the other one sends the same words, or a longer version of them", async () => {
-    const user = userEvent.setup();
-    await renderWithI18n(<Field />);
-    await user.type(field(), "the plan");
-    otherTab("the plan, and more"); // followed: it continues these words
-    otherTab(undefined);
-    expect(field()).toHaveValue("");
-    expect(onDevice()).toBeUndefined();
-  });
-
-  it("sending or discarding leaves another tab's words on the device", async () => {
-    const user = userEvent.setup();
+  it("takes the used key over with the words, so that a retry is not a second message (KIN-397)", () => {
+    otherTab("asked", { requestKey: "k".repeat(32), sent: "asked" });
     const { result } = renderHook(() => useDraft(PLACE));
-    act(() => result.current.setText("first"));
-    otherTab("second, typed elsewhere");
-    act(() => result.current.delivered("first"));
-    expect(result.current.text).toBe("");
-    expect(onDevice()).toBe("second, typed elsewhere");
-    await user.tab();
+    expect(read(at(PLACE, tab))).toMatchObject({ text: "asked", requestKey: "k".repeat(32) });
+    expect(result.current.requestKey("asked")).toBe("k".repeat(32));
+  });
+
+  it("takes sent or discarded words from every tab, and only exactly them", () => {
+    otherTab("send me", { id: "a" });
+    otherTab("send me too", { id: "b" });
+    const { result } = renderHook(() => useDraft(PLACE));
+    act(() => result.current.setText("send me"));
+    act(() => result.current.delivered("send me"));
+    expect(words()).toEqual(["send me too"]);
+  });
+
+  it("keeps the own key and words of each of two tabs that send different words at once", () => {
+    const { result } = renderHook(() => useDraft(PLACE));
+    act(() => result.current.setText("from here"));
+    let key = "";
+    act(() => void (key = result.current.requestKey("from here")));
+    otherTab("from there", { requestKey: "k".repeat(32), sent: "from there" });
+    expect(read(at(PLACE, tab))).toMatchObject({ text: "from here", requestKey: key });
+    expect(read(at(PLACE, "other"))).toMatchObject({ text: "from there", requestKey: "k".repeat(32) });
+    act(() => result.current.delivered("from here"));
+    expect(words()).toEqual(["from there"]);
+  });
+
+  it("does not let what a key was made for carry a secret or too long a text to the device", () => {
+    const secret = `ghp_${"a".repeat(36)}`;
+    for (const sent of [JSON.stringify([secret, []]), "x".repeat(50_000)]) {
+      const { result, unmount } = renderHook(() => useDraft(PLACE));
+      act(() => result.current.setText("harmless"));
+      let key = "";
+      act(() => void (key = result.current.requestKey(sent)));
+      expect(JSON.stringify(localStorage)).not.toContain(sent.slice(2, 40));
+      expect(JSON.stringify(localStorage)).not.toContain(key);
+      expect(result.current.requestKey(sent)).toBe(key); // while the page lives
+      unmount();
+      forgetDrafts();
+    }
+  });
+
+  it("writes nothing after a sign-out in another tab, on any path, until somebody signs in again", async () => {
+    const view = renderHook(() => useDraft(PLACE));
+    act(() => view.result.current.setText("before"));
+    localStorage.clear(); // the other tab's sign-out
+    heard(SIGNED_OUT, "1");
+    act(() => view.result.current.setText("after"));
+    act(() => void view.result.current.requestKey("after"));
+    act(() => view.result.current.delivered("something"));
+    const opened = renderHook(() => useDraft("u1/chat/task/t2")); // still shown as signed in
+    act(() => opened.result.current.setText("after, elsewhere"));
+    expect(words()).toEqual([]);
+    heard(SIGNED_OUT, null);
+    act(() => view.result.current.setText("a field from before the sign-out stays silent"));
+    expect(words()).toEqual([]);
+    const fresh = renderHook(() => useDraft("u1/chat/task/t3"));
+    act(() => fresh.result.current.setText("signed in again"));
+    expect(words()).toEqual(["signed in again"]);
+  });
+
+  it("writes nothing after another person signed in, in another tab", () => {
+    tidyDrafts("u1");
+    const { result } = renderHook(() => useDraft(PLACE));
+    act(() => result.current.setText("mine"));
+    localStorage.clear(); // their tab removes what is not theirs
+    heard("kindevai.owner", "u2");
+    act(() => result.current.setText("mine, more"));
+    expect(words()).toEqual([]);
+    heard("kindevai.owner", "u1");
+  });
+
+  it("writes nothing from a field opened before a sign-out it was not yet typed in", () => {
+    const { result } = renderHook(() => useDraft(PLACE));
+    forgetDrafts();
+    act(() => result.current.setText("after"));
+    expect(words()).toEqual([]);
+  });
+
+  it("removes every entry of another person once the person is known", () => {
+    otherTab("mine");
+    otherTab("theirs", { place: "u2/chat/task/t1" });
+    kept.set("u2/chat/task/t9", { at: Date.now(), value: { text: "in memory" } });
+    tidyDrafts("u1");
+    expect(words()).toEqual(["mine"]);
+    expect(kept.has("u2/chat/task/t9")).toBe(false);
+  });
+
+  it("gives a duplicated tab its own name, and a reloaded one the same", async () => {
+    sessionStorage.removeItem("kindevai.tab");
+    vi.resetModules();
+    const original = await import("./forget");
+    vi.resetModules();
+    const duplicate = await import("./forget"); // copies sessionStorage while the original lives
+    expect(duplicate.tab).not.toBe(original.tab);
+    window.dispatchEvent(new Event("pagehide"));
+    vi.resetModules();
+    const reloaded = await import("./forget");
+    expect([original.tab, duplicate.tab]).toContain(reloaded.tab);
   });
 
   it("goes from a field that was opened again while its send was out", async () => {

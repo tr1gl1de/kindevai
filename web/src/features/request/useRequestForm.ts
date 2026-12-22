@@ -151,11 +151,17 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
       const mine = words(now.current.values);
       const theirs = heard.current;
       heard.current = v && words(v);
-      if (!touched.current) return take(v);
+      if (!touched.current) {
+        if (!v) commit([], false); // made or discarded there: its files too
+        return take(v);
+      }
       setElsewhere(v && words(v) !== mine ? v : undefined);
       // Sent or discarded there: other words typed here keep their copy on the device.
       const { title, text, projectId, repository, requestKey } = now.current.values;
-      if (!v && mine !== theirs && (title.trim() || text.trim())) void saveText(key, { title, text, projectId, repository, requestKey }, since, self.current);
+      const files = now.current.items.filter((i) => i.state !== "refused").map((i) => i.file);
+      if (v || mine === theirs || !(title.trim() || text.trim() || files.length > 0)) return;
+      void saveText(key, { title, text, projectId, repository, requestKey }, since, self.current);
+      if (files.length > 0) void saveFiles(key, files, since);
     });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `take` reads refs only
   }, [key]);
@@ -196,6 +202,7 @@ export function useRequestForm(target: Target, onDone: (created: Created) => voi
   };
 
   const add = (files: File[]) => {
+    if (limits.data?.files && files.length > 0) touched.current = true;
     if (limits.data?.files && files.length > 0 && !created.current) commit([...now.current.items, ...admit(files, now.current.items, limits.data)]);
   };
   const remove = (k: string) => commit(now.current.items.filter((i) => i.key !== k));

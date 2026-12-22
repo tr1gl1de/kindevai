@@ -5,8 +5,8 @@ import type { ChatDraft } from "./useDraft";
 import "./request.css";
 
 /**
- * What a person should know about the words in a chat field (KIN-580), one quiet line over it: they came back, another tab has
- * others, or they are not kept. `files`: the field takes files, which a draft does not promise. `onDiscard` gets the focus
+ * What a person should know about the words in a chat field (KIN-580), one quiet line over it: they came back, or they are
+ * not kept. `files`: the field takes files, which a draft does not promise. `onDiscard` gets the focus
  * back to the field, as the button goes away with the words.
  */
 export function DraftNotice({ draft, files, onDiscard }: { draft: ChatDraft; files?: boolean; onDiscard?: () => void }) {
@@ -35,7 +35,6 @@ export function DraftNotice({ draft, files, onDiscard }: { draft: ChatDraft; fil
           onDiscard?.();
         },
       })}
-      {draft.other !== undefined && line(t("request.draftOther"), { text: t("request.draftTake"), run: draft.takeOther })}
       {draft.secret && line(t("request.draftSecret"))}
       {!draft.secret && draft.tooLong && line(t("request.draftTooLong"))}
     </div>

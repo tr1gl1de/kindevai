@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Project, RequestLimits, TaskDetail } from "../../api/types";
 import { apiError, json, owner, server } from "../../test/msw";
 import { expectAccessible, expectStatus, fill, renderApp } from "../../test/render";
-import { dropDraft, loadDraft, saveFiles, saveNow, saveText } from "./drafts";
+import { dropDraft, loadDraft, saveFiles, saveNow, saveText, watchDraft } from "./drafts";
 import { pastedFiles } from "./files";
 import { forgetDrafts, session, tidyDrafts } from "./forget";
 
@@ -252,10 +252,10 @@ describe("drafts nobody comes back to", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       await keep();
-      vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+      vi.setSystemTime(Date.now() + 72 * 60 * 60 * 1000); // past every clock an earlier test set
       tidyDrafts();
-      vi.setSystemTime(Date.now() - 24 * 60 * 60 * 1000); // not only out of date: gone
-      expect(await loadDraft("a/card/p1")).toBeUndefined();
+      vi.setSystemTime(Date.now() - 72 * 60 * 60 * 1000); // not only out of date: gone
+      await waitFor(async () => expect(await loadDraft("a/card/p1")).toBeUndefined());
     } finally {
       vi.useRealTimers();
     }
@@ -459,6 +459,49 @@ describe("the draft of a new task in two tabs", () => {
     await fill(user, within(form).getByLabelText("Title"), ", changed here");
     await otherTab(undefined);
     await waitFor(async () => expect((await loadDraft("u1/task"))?.title).toBe("From there, changed here"));
+  });
+
+  it("forgets what it holds in memory, files too, when the other tab has created the task", async () => {
+    await saveText("u1/task", { title: "Created there", text: "" }, session());
+    await saveFiles("u1/task", [file("spec.md")], session());
+    // The other tab removes it from the database, then says so.
+    await new Promise<void>((resolve) => {
+      const opening = indexedDB.open("kindevai-drafts", 1);
+      opening.onsuccess = () => {
+        const tx = opening.result.transaction("drafts", "readwrite");
+        tx.objectStore("drafts").delete("u1/task");
+        tx.objectStore("drafts").delete("u1/task/files");
+        tx.oncomplete = () => {
+          opening.result.close();
+          resolve();
+        };
+      };
+    });
+    await otherTab(undefined);
+    expect(await loadDraft("u1/task")).toBeUndefined();
+  });
+
+  it("tells the others after the deletes, and a tab with its own words saves them and its files again", async () => {
+    panel();
+    const { form, user } = await open();
+    await user.upload(picker(form), file("spec.md"));
+    await fill(user, within(form).getByLabelText("Title"), "Mine");
+    const order: string[] = [];
+    const remove = IDBObjectStore.prototype.delete;
+    const spy = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore, key) {
+      order.push("delete");
+      return remove.call(this, key);
+    });
+    const stop = watchDraft("u1/task", {}, (v) => void (v === undefined && order.push("told")));
+    await act(() => dropDraft("u1/task", {}));
+    stop();
+    spy.mockRestore();
+    expect(order).toEqual(["delete", "delete", "told"]);
+    await waitFor(async () => {
+      const d = await loadDraft("u1/task");
+      expect(d?.title).toBe("Mine");
+      expect(d?.files.map((f) => f.name)).toEqual(["spec.md"]);
+    });
   });
 
   it("leaves no plain copy once the database has the words", async () => {

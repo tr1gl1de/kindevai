@@ -1,7 +1,7 @@
 /**
  * KIN-595: where the person put the focus since the page changed. A page's heading takes the focus to announce the page,
  * but data may bring the heading long after that, when the person is already somewhere else (the talk field).
- * The last press or key is kept with the address it happened on: the click or Enter that changes the page belongs to
+ * The last press, key or focus of a text field is kept with the address it happened on: the click or Enter that changes the page belongs to
  * the page before it, and the browser's Back and Forward forget it.
  */
 let used: { path: string; target: Node; tab: boolean } | undefined;
@@ -12,9 +12,15 @@ function note(e: Event) {
   }
 }
 
+/** Where one types: the focus that arrives here is meant, however it came (a screen reader and voice control send no key). */
+const TEXT_FIELD = "textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit]), [contenteditable=true]";
+
 // Capture, so that a handler that stops the event or changes the page is told after.
 document.addEventListener("pointerdown", note, true);
 document.addEventListener("keydown", note, true);
+document.addEventListener("focusin", (e) => {
+  if (e.target instanceof Element && e.target.matches(TEXT_FIELD)) note(e);
+}, true);
 window.addEventListener("popstate", () => {
   used = undefined;
 });

@@ -53,6 +53,14 @@ describe("PageHeading focus", () => {
     expect(field()).toHaveFocus();
   });
 
+  it("leaves a text field that got the focus with no press or key: a screen reader, voice control, a link that asks for it", async () => {
+    await renderWithI18n(<Frame to="/task" later />);
+    await userEvent.click(screen.getByRole("link", { name: "Tasks" }));
+    act(() => field().focus());
+    arrive();
+    expect(field()).toHaveFocus();
+  });
+
   it("leaves what the person reached with Tab", async () => {
     await renderWithI18n(<Frame to="/task" later />);
     await userEvent.click(screen.getByRole("link", { name: "Tasks" }));

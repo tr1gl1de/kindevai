@@ -35,7 +35,7 @@ import "./tasks.css"; // KIN-393: it stands outside the task page too (the workb
  * merge, the review, agent time. The mock planner is a secondary "Demo" action, only in demo mode or a developer build
  * (KIN-154).
  */
-export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, decision, summary }: {
+export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain = false, first, decision, summary }: {
   d: TaskDetail;
   projectName: string;
   approvals?: Approval[];
@@ -43,6 +43,8 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
   isOwner: boolean;
   /** KIN-393: only the platform's own words: no CLI, GitHub or log text, which may quote code (owner, 15.12.2026). */
   plain?: boolean;
+  /** KIN-569: what waits for the reader's answer, right under the title, so it is in view on a phone. */
+  first?: ReactNode;
   /**
    * KIN-399, the workbench's desk: the decision that waits, in place of the note of what happens now; the header's other
    * actions (cancel) then follow the facts, away from it.
@@ -65,6 +67,7 @@ export function TaskHeader({ d, projectName, approvals, blockers, isOwner, plain
         <TaskStateBadge state={task.state} />
         {task.paused && <Badge tone="warning">{t("tasks.paused")}</Badge>}
       </div>
+      {first}
       {decision ? (
         decision
       ) : (
@@ -143,7 +146,8 @@ function HeldBy({ b }: { b: Blocker }) {
 /** The technical reason, the next try and the place to act, where that is not this page or its main button. */
 function HeldDetail({ b, taskId, covered, plain }: { b: Blocker; taskId: string; covered: boolean; plain: boolean }) {
   const { t, i18n } = useTranslation();
-  const detail = plain ? undefined : blockerDetail(b);
+  // KIN-569: the agent's question stands once, on its card with the answers; the header does not repeat it.
+  const detail = plain || b.kind === "decision" ? undefined : blockerDetail(b);
   const to = b.where.href;
   const elsewhere = to !== `/tasks/${taskId}` && !(covered && destination(to) === "approval");
   if (!detail && !b.retryAt && !elsewhere) return null;

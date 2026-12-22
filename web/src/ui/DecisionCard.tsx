@@ -39,6 +39,11 @@ export interface DecisionCardProps {
   onAnswerText?: (text: string) => void;
   /** The reader's own words an answered request was closed with: shown as plain text. */
   answerText?: string;
+  /** The reader's unsent words, when they are kept outside the card (two places show one request). */
+  words?: string;
+  onWordsChange?: (text: string) => void;
+  /** Another card of the same request says what happens to it: this one is silent to screen readers. */
+  quiet?: boolean;
   /** The longest answer the server takes, in characters. */
   textLimit?: number;
   /** The last line: until when it waits, who answered and when, why it closed. */
@@ -64,10 +69,14 @@ const TONE: Record<DecisionCardState, Tone> = { open: "warning", answered: "succ
  * the chosen one marked in words. Every text of the agent is text, never markup.
  */
 export function DecisionCard({ heading, context, question, options, recommended, state, answer, canAnswer, sending, onAnswer,
-  onAnswerText, answerText, textLimit = 2000, status, error }: DecisionCardProps) {
+  onAnswerText, answerText, words: kept, onWordsChange, quiet, textLimit = 2000, status, error }: DecisionCardProps) {
   const { t } = useTranslation();
   const id = useId();
-  const [words, setWords] = useState("");
+  const [own, setOwn] = useState("");
+  const words = kept ?? own;
+  const setWords = onWordsChange ?? setOwn;
+  // Typed but never sent, and the request closed: still there to read and copy.
+  const unsent = state !== "open" && words.trim() !== "" && words.trim() !== answerText;
   const open = state === "open";
   const pickable = open && canAnswer && !!onAnswer;
   // The focus was in the card (a button pressed): when the buttons go away (answered, closed elsewhere) it would fall to
@@ -166,6 +175,12 @@ export function DecisionCard({ heading, context, question, options, recommended,
           <p className="decision-card-words-text">{answerText}</p>
         </div>
       )}
+      {unsent && (
+        <div className="decision-card-words">
+          <span className="decision-card-words-label">{t("decisionCard.unsent")}</span>
+          <p className="decision-card-words-text">{words}</p>
+        </div>
+      )}
       {pickable && onAnswerText && (
         <form className="decision-card-words-form" onSubmit={(e) => {
           e.preventDefault();
@@ -190,7 +205,7 @@ export function DecisionCard({ heading, context, question, options, recommended,
           </Button>
         </form>
       )}
-      <output className="visually-hidden">{sending ? t("decisionCard.sendingAnnounce") : ""}</output>
+      <output className="visually-hidden">{sending && !quiet ? t("decisionCard.sendingAnnounce") : ""}</output>
       {status && <div ref={statusRef} tabIndex={-1} className="decision-card-status">{status}</div>}
       {error}
     </section>

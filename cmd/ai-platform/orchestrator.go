@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -59,16 +60,57 @@ func (t orchestratorTasks) ProjectOf(ctx context.Context, taskID string) (string
 	return pid, nil
 }
 
+// InProject reads the project's tasks among ids in one query (the ids travel as one JSON parameter).
+func (t orchestratorTasks) InProject(ctx context.Context, projectID string, ids []string) ([]orchdomain.TaskRef, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, fmt.Errorf("encoding task ids: %w", err)
+	}
+	rows, err := db.Conn(ctx, t.d).QueryContext(ctx,
+		`SELECT id, title, state FROM tasks WHERE project_id = ? AND id IN (SELECT value FROM json_each(?))`, projectID, string(list))
+	if err != nil {
+		return nil, fmt.Errorf("reading the project's tasks: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // read-only
+	var out []orchdomain.TaskRef
+	for rows.Next() {
+		var r orchdomain.TaskRef
+		if err := rows.Scan(&r.ID, &r.Title, &r.State); err != nil {
+			return nil, fmt.Errorf("reading a task: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // orchestratorFinishPoster posts a task's finish summary into its project's chat (KIN-541 workflow.ChatPoster). It
 // writes on the transaction in ctx and is idempotent on task/<id>/<kind>/<seq>.
 type orchestratorFinishPoster struct{ svc *orchapp.Service }
 
 func (p orchestratorFinishPoster) PostFinish(ctx context.Context, t workflowdomain.Task, n workflowapp.FinishNote) error {
 	key := fmt.Sprintf("task/%s/%s/%s", t.ID, n.Kind, n.Seq)
-	return p.svc.PostSystem(ctx, t.ProjectID, key, finishText(t, n))
+	return p.svc.PostSystem(ctx, t.ProjectID, key, finishText(t, n), finishNotice(t, n))
 }
 
-// finishText is plain text: the agent's summary is untrusted, so control characters go and the length is bounded.
+// finishNotice is the summary as a code with parameters (KIN-572); an event without a code is its text only.
+func finishNotice(t workflowdomain.Task, n workflowapp.FinishNote) orchdomain.Notice {
+	var code orchdomain.NoticeCode
+	switch n.Kind {
+	case workflowapp.EventMerged:
+		code = orchdomain.NoticeTaskMerged
+	case workflowapp.EventCompleted:
+		code = orchdomain.NoticeTaskCompleted
+	case workflowapp.EventFailed:
+		code = orchdomain.NoticeTaskFailed
+	case workflowapp.EventPROpened:
+		code = orchdomain.NoticePROpened
+	default:
+		return orchdomain.Notice{}
+	}
+	return orchdomain.TaskNotice(code, t.ID, n.PullRequest, t.Title, n.Summary)
+}
+
+// finishText is the same in English, for clients that do not know the code. It is plain text: the agent's summary is untrusted, so control characters go and the length is bounded.
 func finishText(t workflowdomain.Task, n workflowapp.FinishNote) string {
 	clean := func(s string) string {
 		return strings.Map(func(r rune) rune {

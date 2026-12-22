@@ -25,6 +25,9 @@ func (allow) CanManage(context.Context, string, string) (bool, error) { return t
 type noTasks struct{}
 
 func (noTasks) ProjectOf(context.Context, string) (string, error) { return "", domain.ErrNotFound }
+func (noTasks) InProject(context.Context, string, []string) ([]domain.TaskRef, error) {
+	return nil, nil
+}
 
 // service builds a fresh Service (a "new session" of the process) on the same database.
 func service(d *sql.DB, prefix string) *app.Service {

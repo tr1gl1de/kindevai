@@ -61,12 +61,12 @@ func (r *fakeRepo) AddAction(_ context.Context, a domain.ActionRecord) (domain.A
 	r.acts = append(r.acts, a)
 	return a, nil
 }
-func (r *fakeRepo) SetActionOutcome(_ context.Context, id string, s domain.Status, reason, result string) error {
+func (r *fakeRepo) SetActionOutcome(_ context.Context, id string, s domain.Status, reason string, o domain.Outcome) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i := range r.acts {
 		if r.acts[i].ID == id {
-			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result = s, reason, result
+			r.acts[i].Status, r.acts[i].Reason, r.acts[i].Result, r.acts[i].TaskID = s, reason, o.Text, o.TaskID
 		}
 	}
 	return nil
@@ -169,17 +169,27 @@ func (t tasks) ProjectOf(_ context.Context, id string) (string, error) {
 	return "", domain.ErrNotFound
 }
 
+func (t tasks) InProject(_ context.Context, project string, ids []string) ([]domain.TaskRef, error) {
+	var out []domain.TaskRef
+	for _, id := range ids {
+		if t[id] == project {
+			out = append(out, domain.TaskRef{ID: id, Title: "Title " + id, State: "RUNNING"})
+		}
+	}
+	return out, nil
+}
+
 type exec struct {
 	hook   func()
 	mu     sync.Mutex
 	actors []string
-	result string
+	result domain.Outcome
 	ids    []string
 	got    []domain.Action
 	err    error
 }
 
-func (e *exec) Execute(_ context.Context, id, _ string, p auth.Principal, a domain.Action) (string, error) {
+func (e *exec) Execute(_ context.Context, id, _ string, p auth.Principal, a domain.Action) (domain.Outcome, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ids = append(e.ids, id)

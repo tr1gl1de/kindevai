@@ -12,6 +12,7 @@ import (
 	auditapp "github.com/tr1gl1de/kindevai/internal/audit/app"
 	orchdb "github.com/tr1gl1de/kindevai/internal/orchestrator/adapters/sqlite"
 	orchapp "github.com/tr1gl1de/kindevai/internal/orchestrator/app"
+	orchdomain "github.com/tr1gl1de/kindevai/internal/orchestrator/domain"
 	"github.com/tr1gl1de/kindevai/internal/platform/auth"
 	"github.com/tr1gl1de/kindevai/internal/platform/db"
 	"github.com/tr1gl1de/kindevai/internal/platform/db/dbtest"
@@ -58,10 +59,57 @@ func TestFinishPosterWritesOncePerKeyAsPlainText(t *testing.T) {
 			merged = m.Text
 		}
 	}
+	// KIN-572: the same notice as a code and parameters; the free text only under untrusted.
+	want := map[orchdomain.NoticeCode]int{orchdomain.NoticeTaskMerged: 7, orchdomain.NoticeTaskFailed: 0}
+	for _, m := range msgs {
+		n := m.Notice
+		pr, ok := want[n.Code]
+		if !ok || n.Params.TaskID != "t1" || n.Params.PullRequest != pr || n.Params.Untrusted == nil || n.Params.Untrusted.Title != "Add login" ||
+			strings.ContainsRune(n.Params.Untrusted.Summary, 0x1b) || len([]rune(n.Params.Untrusted.Summary)) > orchdomain.MaxNoticeSummary {
+			t.Fatalf("notice %+v", n)
+		}
+		delete(want, n.Code)
+	}
 	if merged == "" || strings.ContainsRune(merged, 0x1b) || len([]rune(merged)) > workflowdomain.MaxSummary+100 {
 		t.Fatalf("rendering %q", merged[:min(len(merged), 80)])
 	}
 	assertNoRows(t, d)
+}
+
+// KIN-572: tasks are looked up in one query that only answers for the project asked about.
+func TestOrchestratorTasksInProjectIgnoresForeignAndUnknownIDs(t *testing.T) {
+	t.Parallel()
+	d := dbtest.Open(t)
+	for _, q := range []string{
+		"INSERT INTO projects(id, slug, name, created_at) VALUES ('p1','a','A','x'), ('p2','b','B','x')",
+		`INSERT INTO tasks(id, project_id, title, state, created_at, updated_at, version) VALUES
+			('t1','p1','One','RUNNING','x','x',1), ('t2','p1','Two','CREATED','x','x',1), ('other','p2','Secret','RUNNING','x','x',1)`,
+	} {
+		if _, err := d.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := orchestratorTasks{d}.InProject(t.Context(), "p1", []string{"t2", "other", "KIN-12", "t1", `"]`})
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, r := range got {
+		if r != (orchdomain.TaskRef{ID: "t1", Title: "One", State: "RUNNING"}) && r != (orchdomain.TaskRef{ID: "t2", Title: "Two", State: "CREATED"}) {
+			t.Fatalf("%+v", r)
+		}
+	}
+}
+
+func TestFinishKindsHaveNoticeCodes(t *testing.T) {
+	t.Parallel()
+	for kind, want := range map[workflowapp.TaskEventKind]orchdomain.NoticeCode{
+		workflowapp.EventMerged: orchdomain.NoticeTaskMerged, workflowapp.EventCompleted: orchdomain.NoticeTaskCompleted,
+		workflowapp.EventFailed: orchdomain.NoticeTaskFailed, workflowapp.EventPROpened: orchdomain.NoticePROpened, "something new": "",
+	} {
+		if got := finishNotice(workflowdomain.Task{ID: "t1"}, workflowapp.FinishNote{Kind: kind}).Code; got != want {
+			t.Errorf("%s: %q, want %q", kind, got, want)
+		}
+	}
 }
 
 func assertNoRows(t *testing.T, d *sql.DB) {

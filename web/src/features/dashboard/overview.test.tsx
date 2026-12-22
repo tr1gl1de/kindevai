@@ -445,3 +445,47 @@ describe("files from before the retention rules", () => {
     expect(await tile("Tasks completed")).toBeVisible();
   });
 });
+
+// KIN-575: the project chat is one tap from the Overview for whoever manages a project, and only for them.
+describe("overview: the way into the project chat", () => {
+  const projects = (...roles: string[]) =>
+    server.use(http.get("/api/projects", () => json(roles.map((myRole, i) => ({ id: `p${i + 1}`, name: `Shop ${i + 1}`, myRole, canStartAgent: true, createdAt: "2026-12-01T00:00:00Z" })))));
+
+  it("links one managed project's chat directly, on a phone too", async () => {
+    signedIn();
+    serve();
+    projects("project_admin", "developer");
+    const restore = stubViewport(390);
+    const { container } = await renderApp("/");
+    const link = await screen.findByRole("link", { name: "Project chat" });
+    expect(link).toHaveAttribute("href", "/projects/p1/chat");
+    expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();
+    await expectAccessible(container);
+    restore();
+  });
+
+  it("offers several managed projects in a menu (RU)", async () => {
+    signedIn();
+    serve();
+    projects("owner", "developer", "owner");
+    server.use(http.get("/api/projects/p3", () => apiError(404, "not_found")));
+    const user = userEvent.setup();
+    await renderApp("/", "ru");
+    await user.click(await screen.findByRole("button", { name: "Чат проекта" }));
+    const menu = await screen.findByRole("menu", { name: "Чат проекта" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Shop 1", "Shop 3"]);
+    await user.click(within(menu).getByRole("menuitem", { name: "Shop 3" }));
+    // The choice lands on that project's chat address (here the server says the project is gone).
+    expect(await screen.findByRole("heading", { level: 1, name: "Проект не найден" })).toBeInTheDocument();
+  });
+
+  it("offers nothing to who manages no project", async () => {
+    signedIn({ ...owner, role: "user" });
+    serve();
+    projects("developer", "viewer");
+    await renderApp("/");
+    await screen.findByRole("region", { name: "Recent activity" });
+    expect(screen.queryByRole("link", { name: "Project chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Project chat" })).not.toBeInTheDocument();
+  });
+});

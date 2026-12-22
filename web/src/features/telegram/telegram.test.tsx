@@ -52,6 +52,19 @@ describe("Telegram launch data", () => {
     expect(open("board_p1/../x")).toBeNull();
   });
 
+  // KIN-575: a task message names the place its news is in; task_ links already sent keep opening the plan chat.
+  it("maps work_ to the task page and chat_ to the project chat, keeping task_ (KIN-575)", () => {
+    const open = (param: string) => {
+      const target = startTarget(param);
+      return target && startPath(target);
+    };
+    expect(open("task_T1")).toBe("/tasks/T1#chat");
+    expect(open("work_T1")).toBe("/tasks/T1");
+    expect(open("chat_p-1_a")).toBe("/projects/p-1_a/chat");
+    expect(open("work_")).toBeNull();
+    expect(open("chat_p1/../x")).toBeNull();
+  });
+
   it("applies only colour theme params as --tg-theme-* variables", () => {
     const el = document.createElement("div");
     applyThemeParams(JSON.stringify({ bg_color: "#112233", button_text_color: "#fff", evil: "red;}", "x-y": "#000" }), el);
@@ -93,6 +106,20 @@ describe("Mini App sign-in", () => {
     await renderApp("/", "en", launch());
     expect(await screen.findByRole("heading", { level: 1, name: "Overview" })).toBeInTheDocument();
     expect(sent).toEqual({ initData: INIT });
+  });
+
+  // KIN-575: a start link only navigates; a foreign or unknown id gets the page's own "not found".
+  it.each([
+    ["chat_nope", "/api/projects/nope", "Project not found"],
+    ["work_nope", "/api/tasks/nope", "Task not found"],
+  ])("opens %s as a plain not-found page", async (param, api, heading) => {
+    server.use(
+      http.get("/api/auth/me", () => json(alice)),
+      http.post("/api/telegram/login", () => json({ user: alice })),
+      http.get(api, () => apiError(404, "not_found")),
+    );
+    await renderApp("/", "en", launch(param));
+    expect(await screen.findByText(heading)).toBeInTheDocument();
   });
 
   it("explains an unlinked Telegram account and offers the password (RU)", async () => {

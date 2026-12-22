@@ -27,7 +27,8 @@ export const LIVE_REFRESH_MS = 3000;
 /** A closed task keeps refreshing briefly: the runner reports a cancelled process's end a few seconds later. */
 const SETTLE_MS = 60_000;
 
-function live(d: TaskDetail | undefined): boolean {
+/** The task still moves: what is shown of it keeps refreshing. */
+export function live(d: TaskDetail | undefined): boolean {
   if (!d) return false;
   if (!isTerminal(d.task.state) || d.time.agentStatus === "running") return true;
   return d.time.agentStatus === "incomplete" && Date.now() - Date.parse(d.task.updatedAt) < SETTLE_MS;

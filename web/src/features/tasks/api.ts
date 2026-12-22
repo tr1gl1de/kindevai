@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import type { Approval, MockScenario, RevisionDiff, TaskDetail, TaskState } from "../../api/types";
 
-import { keys, path } from "./queries";
+import { keys, live, LIVE_REFRESH_MS, path } from "./queries";
 
 export { isTerminal, LIVE_REFRESH_MS, path, useTask, useTasks, type TaskFilter } from "./queries";
 
@@ -23,11 +23,17 @@ export function useRevisionDiff(id: string, n: number, base: number) {
   });
 }
 
-/** The task's approvals (visible to the Owner and project admins only). */
+/**
+ * The task's approvals (visible to the Owner and project admins only). They come up while the agent works, so they are read
+ * as often as the task itself: a list read just before the plan was ready must not hide it (KIN-608).
+ */
 export function useTaskApprovals(id: string, enabled: boolean) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: keys.approvals(id),
     enabled,
+    staleTime: LIVE_REFRESH_MS,
+    refetchInterval: () => (live(qc.getQueryData<TaskDetail>(keys.one(id))) ? LIVE_REFRESH_MS : false),
     queryFn: ({ signal }) => api<Approval[]>("GET", `/api/approvals?taskId=${encodeURIComponent(id)}`, undefined, signal),
   });
 }

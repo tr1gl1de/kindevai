@@ -318,6 +318,17 @@ describe("task header (KIN-159)", () => {
     expect(await within(await header()).findByRole("link", { name: "Review and approve" })).toBeInTheDocument();
   });
 
+  it("keeps the approvals on the page when a refresh of them fails (KIN-608)", async () => {
+    page(awaiting(), { approvals: [approval] });
+    const { client } = await renderApp("/tasks/t1?tab=details");
+    const row = { name: /, revision \d/ };
+    const list = await screen.findByRole("region", { name: "Approvals" });
+    expect(await within(list).findByRole("link", row)).toBeInTheDocument();
+    server.use(http.get("/api/approvals", () => apiError(500, "internal")));
+    await waitFor(() => expect(client.getQueryState(["approvals", "task", "t1"])?.status).toBe("error"), { timeout: 10_000 });
+    expect(within(list).getByRole("link", row)).toBeInTheDocument();
+  });
+
   it("leads back to a list that has the task in it", async () => {
     page(base({ task: { ...base().task, state: "COMPLETED", planRevision: 1 }, revision }));
     const { container } = await renderApp("/tasks/t1");

@@ -123,7 +123,8 @@ type Runs struct {
 type projectState struct {
 	run *domain.Run
 	// The run answers the messages of ONE author: its actions run under that author's principal and rights, and the
-	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text.
+	// owner's words that name a task or ask for one are theirs alone. Others' lines are context text once they are settled,
+	// and not in the prompt before.
 	author    auth.Principal
 	ownerText string              // the author's messages the run answers (untrusted-for-intent checks read this)
 	keys      map[string][]string // task id -> the keys the UI shows for it (issue key, local-board key), for "the owner named it"
@@ -134,8 +135,8 @@ type projectState struct {
 	// arrives during a run; start clears it, as its run takes up every message of its author.
 	needsStart bool
 	failures   int // runs in a row that ended without an answer, all for author
-	// seqs are the messages the run answers. gaveUp holds, by author, the ones no run answered in MaxAttempts: only a newer
-	// message of that author takes them up again, even if a reply to someone else has moved the answered position past them.
+	// seqs are the messages the run answers. gaveUp holds, by author, the ones no run answered in MaxAttempts, and
+	// the ones passed over because their author may not ask: only a newer message of that author takes them up again, even if a reply to someone else has moved the answered position past them.
 	// The map is replaced, never changed in place: drafts share it.
 	seqs     []int64
 	gaveUp   map[string][]int64
@@ -319,23 +320,39 @@ func (r *Runs) remember(p auth.Principal) {
 	r.actors[p.UserID] = p
 }
 
-func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, bool) {
+// actor returns the principal of a message's author; domain.ErrNotFound: there is no such account (any more).
+func (r *Runs) actor(ctx context.Context, userID string) (auth.Principal, error) {
 	r.actorsMu.Lock()
 	p, ok := r.actors[userID]
 	r.actorsMu.Unlock()
 	if ok {
-		return p, true
+		return p, nil
 	}
-	if r.Actors != nil {
-		if p, err := r.Actors.Principal(ctx, userID); err == nil {
-			return p, true
-		}
+	if r.Actors == nil {
+		return auth.Principal{}, domain.ErrNotFound
 	}
-	return auth.Principal{}, false
+	return r.Actors.Principal(ctx, userID)
+}
+
+// mayAsk returns the principal of the author when a run may answer them now. false: they may not use the project's
+// orchestrator or their account is gone, so their lines are no request. An error: that is not known now.
+func (r *Runs) mayAsk(ctx context.Context, projectID, author string) (auth.Principal, bool, error) {
+	if can, err := r.Svc.Access.CanManage(ctx, projectID, author); err != nil || !can {
+		return auth.Principal{}, false, err
+	}
+	p, err := r.actor(ctx, author)
+	if errors.Is(err, domain.ErrNotFound) {
+		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
+		return auth.Principal{}, false, nil
+	}
+	if err != nil {
+		return auth.Principal{}, false, fmt.Errorf("reading the author's account: %w", err)
+	}
+	return p, true, nil
 }
 
 // pending returns the messages (msgs is oldest first) the next run answers, all of one author: the oldest unanswered ones
-// up to another person's, whose words wait for a run of their own (they are context here, never intent). Messages in gaveUp
+// up to another person's, whose words wait for a run of their own. Messages in gaveUp
 // start no run; they join the one a newer message of their author starts. Authors in skip are passed over.
 func pending(msgs []domain.Message, answered int64, gaveUp map[string][]int64, skip map[string]bool) []domain.Message {
 	var old, group []domain.Message // old: given up, of any author
@@ -361,6 +378,15 @@ func pending(msgs []domain.Message, answered int64, gaveUp map[string][]int64, s
 	first := group[0]
 	old = slices.DeleteFunc(old, func(m domain.Message) bool { return m.AuthorID != first.AuthorID })
 	return append(old, group...)
+}
+
+// dropGaveUp forgets the given-up messages before the oldest loaded one: no run can take them up any more.
+func (st *projectState) dropGaveUp(oldest int64) {
+	for author, seqs := range st.gaveUp { // setGaveUp replaces the map, this one stays as it is
+		if kept := slices.DeleteFunc(slices.Clone(seqs), func(n int64) bool { return n < oldest }); len(kept) != len(seqs) {
+			st.setGaveUp(author, kept)
+		}
+	}
 }
 
 // setGaveUp replaces the author's given-up messages; none: they are answered.
@@ -391,26 +417,25 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	if err != nil {
 		return err
 	}
+	if len(msgs) > 0 {
+		st.dropGaveUp(msgs[0].Seq)
+	}
 	var group []domain.Message
+	var actor auth.Principal
 	author, skip := "", map[string]bool{}
 	for {
 		if group = pending(msgs, answered, st.gaveUp, skip); len(group) == 0 {
 			return nil
 		}
 		author = group[0].AuthorID
-		can, err := r.Svc.Access.CanManage(ctx, projectID, author)
-		if err != nil {
+		var ok bool
+		if actor, ok, err = r.mayAsk(ctx, projectID, author); err != nil {
 			return err
 		}
-		if can {
+		if ok {
 			break
 		}
-		skip[author] = true // a line of someone who may not use the orchestrator is never a request, and holds up nobody
-	}
-	actor, ok := r.actor(ctx, author)
-	if !ok {
-		r.log().Warn("orchestrator: author unknown, messages stay unanswered", "project", projectID)
-		return nil
+		skip[author] = true // holds up nobody
 	}
 	inGroup := map[int64]bool{}
 	seqs := make([]int64, 0, len(group))
@@ -420,8 +445,15 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	}
 	var history []domain.Message
 	var own strings.Builder
+	open := map[string][]int64{} // by author, the messages no run answered
 	for _, m := range msgs {
 		if inGroup[m.Seq] {
+			continue
+		}
+		// An open message is asked in a run of its own, with its author's rights. Here the model could act on it with the
+		// rights of this run's author, and again later (KIN-607).
+		if m.Role == domain.RoleUser && (m.Seq > answered || slices.Contains(st.gaveUp[m.AuthorID], m.Seq)) {
+			open[m.AuthorID] = append(open[m.AuthorID], m.Seq)
 			continue
 		}
 		m.Text = redact.Lines(m.Text)
@@ -445,6 +477,9 @@ func (r *Runs) start(ctx context.Context, projectID string, st *projectState) er
 	run := &domain.Run{ID: r.Svc.NewID(), ProjectID: projectID, Fence: r.fence(), State: domain.RunWaiting, Covers: last.Seq}
 	if author != st.author.UserID {
 		st.failures = 0 // the tries before were another person's
+	}
+	for a := range skip { // this run's answer moves the answered position past them, and they stay open
+		st.setGaveUp(a, open[a])
 	}
 	st.run, st.since, st.seqs = run, r.Svc.Now(), seqs
 	st.author, st.ownerText, st.keys, st.messageID = actor, own.String(), keys, last.ID
@@ -533,6 +568,7 @@ func (r *Runs) finish(ctx context.Context, projectID string, st *projectState, w
 	}
 	if !retry {
 		st.setGaveUp(st.author.UserID, st.seqs)
+		st.failures = 0 // what waits has its own tries
 	}
 	if err := r.start(ctx, projectID, st); err != nil {
 		st.needsStart = st.run == nil

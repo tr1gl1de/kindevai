@@ -364,11 +364,13 @@ func TestMessageDuringARunIsNeitherLostNorRunTwice(t *testing.T) {
 				if !strings.Contains(f.pl.reqs[app.MaxAttempts].Prompt, "second") {
 					t.Fatal("the run is not about the new message")
 				}
-				fail(t, f) // it fails too: that was all
+				for range app.MaxAttempts { // it fails too, as often as any other (KIN-607): that was all
+					fail(t, f)
+				}
 				for range 3 {
 					f.runs.Tick(t.Context())
 				}
-				if len(f.pl.reqs) != c.runs {
+				if len(f.pl.reqs) != 2*app.MaxAttempts {
 					t.Fatalf("%d runs after the last failure", len(f.pl.reqs))
 				}
 			}

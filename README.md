@@ -1317,13 +1317,17 @@ migrations, auth/security, database schema — globs, `**` matches any folders) 
 never lower it. The agent starts work on its own. L0/L1 changes are merged into dev by policy where the project's
 autonomy allows it; L2/L3 ones wait under **Waiting for you → Decisions** for the Owner to approve the *merge into dev* after
 verification. On the **Risk policy** tab the Owner sets one switch per category ("ask me before merging"): on is L2 (L3 for
-security), off is L0, and a level left untouched is saved as stored. A decision
+security), off is L0, and a level left untouched is saved as stored. **Add the recommended paths** adds the
+server's default paths a category lacks; its own ones (up to 32) stay, folded under **Which files belong here**. `internal/auth`
+and `internal/auth/**` cover the whole folder, `Makefile` that file, `**/*.sql` such files in any folder, `*.sql` only those at the
+root. In a list that is changed, paths that do not work as written are refused with the reason: a comma, `{a,b}`, a leading `!`, `C:`,
+`**` inside a longer name; ones stored earlier stay in force and are marked. A category without paths matches nothing, so it never holds a merge, and the panel says so. A decision
 names the plan revision and its `planHash`; a newer revision supersedes pending approvals and approving an older one
 returns 409. Files changed outside the plan's list are shown to you when a merge waits for your review, but do not stop the step,
 and the merge gate rates every changed file against the policy, so a file of a switched-on category makes the merge wait. Only the Owner decides and edits the policy; Project Admins see their
 projects' approvals and policy. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — required to reject),
-`GET/PUT /api/projects/{id}/risk-policy`.
+`GET/PUT /api/projects/{id}/risk-policy` (answers `rules`, the recommended `defaults` and a `version`, which a PUT must send back: 409 `policy_changed` if the rules changed meanwhile).
 Any plan revision of a task, with what changed since the previous one (steps added, removed or changed; scope,
 risk, tests, migrations), is at `/tasks/{id}/plan/revisions/{n}` for everyone who sees the task
 (`GET /api/tasks/{id}/revisions/{n}?base=m` compares with revision `m` instead).

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -43,5 +44,16 @@ func TestRunStopsOnCancelMidBatch(t *testing.T) {
 	}
 	if st.calls != 1 {
 		t.Fatalf("batches after cancel: %d", st.calls)
+	}
+}
+
+// KIN-607: given-up messages older than the oldest one loaded are forgotten; the state a draft shares is not touched.
+func TestDropGaveUpForgetsOldMessages(t *testing.T) {
+	t.Parallel()
+	st := projectState{gaveUp: map[string][]int64{"a": {1, 2, 5}, "b": {3}}}
+	draft := st
+	draft.dropGaveUp(5)
+	if fmt.Sprint(draft.gaveUp) != "map[a:[5]]" || fmt.Sprint(st.gaveUp) != "map[a:[1 2 5] b:[3]]" {
+		t.Fatalf("%v, before %v", draft.gaveUp, st.gaveUp)
 	}
 }

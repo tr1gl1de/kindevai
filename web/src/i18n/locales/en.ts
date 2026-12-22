@@ -6248,6 +6248,13 @@ export const en = {
     err_rework_exhausted: "No rework rounds are left. Merge the pull request or ask the agent in the chat.",
     err_forbidden: "Only the Owner can decide this.",
     err_other: "{{error}} Read the card again before trying: it shows whether the decision is still waiting.",
+    ci_waived: "No CI: merge allowed",
+    stuck: "CI is red and no rework rounds are left ({{limit}} used), so neither button works. Fix the pull request on GitHub, or ask the agent in the chat.",
+    movedOn: "The task has moved on",
+    unsent: "Your rework text was not confirmed as sent. It is kept here:",
+    discard: "Discard the text",
+    dismiss: "Dismiss",
+    openRequest: "Open the request",
   },
   // KIN-583: why a task stands still (features/tasks/FailureBlock)
   failure: {
@@ -6260,6 +6267,13 @@ export const en = {
     ciFixes: "Fixes after CI: {{n}} of {{max}}",
     advise_failed: "Read the technical details, then retry the task or cancel it.",
     advise_blocked: "Read the technical details, then take the step below or cancel the task.",
+    at_tests: "Step “{{step}}”: the tests did not pass.",
+    at_review: "Step “{{step}}”: the second agent's review did not go through.",
+    at_publish: "Step “{{step}}”: the change could not be published.",
+    at_error: "Step “{{step}}”: the agent's attempt ended with an error.",
+    at_planning: "The plan could not be made.",
+    openAttempt: "Open the failed attempt",
+    advise_retry: "Retry the task or cancel it.",
   },
   // KIN-429: the shared chat parts (ui/Composer, ui/MessageList, ui/CodeBlock, ui/MessageActions, ui/ActivityFold)
   taskChat: {

@@ -14,6 +14,7 @@ export function MergeReview({ taskId, card, level }: { taskId: string; card: Rev
   const actions = useReviewActions(taskId, card);
   return (
     <ReviewCard card={card} level={level} busy={actions.busy} error={actions.error}
+      draft={actions.draft} onDraft={actions.setDraft}
       onMerge={() => actions.merge().then((r) => {
         notify(t("reviewCard.merged"));
         return r;

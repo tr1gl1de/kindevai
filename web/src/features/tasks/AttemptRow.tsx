@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { AgentUsage, Attempt, Verdict } from "../../api/types";
 import { Name } from "../../ui/CliText";
 import { RelativeTime } from "../../ui/RelativeTime";
@@ -30,11 +30,25 @@ export interface AttemptRef {
  * One attempt is one line that opens (KIN-277): the line says what ran and how it went, the facts, the log and the
  * workspace are inside. They load only when opened, so a long page does not poll every attempt.
  */
-export function AttemptDisclosure({ line, facts, of: { agent, ...of } }: { line: ReactNode; facts?: ReactNode; of: AttemptRef }) {
+export function AttemptDisclosure({ line, facts, of: { agent, ...of }, anchor }: {
+  line: ReactNode;
+  facts?: ReactNode;
+  of: AttemptRef;
+  /** A link to this address (#…) opens the attempt and brings it into view (KIN-583). */
+  anchor?: string;
+}) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const el = useRef<HTMLDetailsElement>(null);
+  const linked = useLocation().hash === `#${anchor}`;
+  useEffect(() => {
+    if (!linked || !el.current) return;
+    el.current.open = true;
+    el.current.scrollIntoView?.({ block: "start" });
+    el.current.querySelector("summary")?.focus({ preventScroll: true });
+  }, [linked]);
   return (
-    <details className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details ref={el} id={anchor} className="attempt-details" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <span className="attempt-line">{line}</span>
       </summary>
@@ -73,6 +87,7 @@ export function AttemptRow({ taskId, stepId, a, step, verdict, isOwner, inLog }:
   return (
     <>
       <AttemptDisclosure
+        anchor={`attempt-${stepId}-${a.number}`}
         of={{ taskId, stepId, fence: a.fence, number: a.number, live, agent: a.agent }}
         line={
           <>

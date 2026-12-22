@@ -18,6 +18,7 @@ import { useMe } from "../identity/api";
 import { limitHit } from "../planDiscussion/api";
 import { newRequestKey } from "../request/requestKey";
 import { MergeReview } from "./MergeReview";
+import { ReviewLeftover } from "./ReviewLeftover";
 import { useAskTaskChat, useCancelTaskChat, useLiveAnswer, useRetryTaskChat, useTaskChat, type LiveAnswer } from "./api";
 import "./taskChat.css";
 
@@ -29,12 +30,14 @@ import "./taskChat.css";
  * failed one can be sent again, a waiting or running one stopped, the last question edited and sent anew. Attachments
  * are off. Every text of the agent is untrusted: ui/Markdown keeps it safe.
  */
-export function TaskChat({ taskId, canManage, screen = false, decides = true }: {
+export function TaskChat({ taskId, canManage, screen = false, decides = true, leftover = true }: {
   taskId: string;
   canManage: boolean;
   screen?: boolean;
   /** False where the page around the chat already stands the review card (KIN-583): one card, not two. */
   decides?: boolean;
+  /** False where the page around the chat already shows what outlived the card. */
+  leftover?: boolean;
 }) {
   const { t } = useTranslation();
   const q = useTaskChat(taskId);
@@ -43,7 +46,7 @@ export function TaskChat({ taskId, canManage, screen = false, decides = true }: 
   return (
     <section ref={root} className={screen ? "task-chat task-chat-screen" : "task-chat"} aria-label={t("taskChat.title")}>
       {q.data ? (
-        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} />
+        <Conversation taskId={taskId} userId={userId} canManage={canManage} chat={q.data} decides={decides} leftover={leftover} />
       ) : q.isError ? (
         <ErrorState message={errorMessage(t, q.error)} onRetry={() => void q.refetch()} />
       ) : (
@@ -71,7 +74,7 @@ function useFillView<T extends HTMLElement>(on: boolean) {
   return el;
 }
 
-function Conversation({ taskId, userId, canManage, chat, decides }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean }) {
+function Conversation({ taskId, userId, canManage, chat, decides, leftover }: { taskId: string; userId: string; canManage: boolean; chat: Chat; decides: boolean; leftover: boolean }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   const [failed, setFailed] = useState<string | undefined>();
@@ -181,6 +184,7 @@ function Conversation({ taskId, userId, canManage, chat, decides }: { taskId: st
       )}
       <MessageList label={t("taskChat.history")} messages={shown} />
       {decides && chat.review && <MergeReview taskId={taskId} card={chat.review} />}
+      {leftover && !chat.review && <ReviewLeftover taskId={taskId} />}
       <Waiting chat={chat} />
       {chat.canAsk ? (
         <>

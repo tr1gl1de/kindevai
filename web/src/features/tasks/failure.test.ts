@@ -44,4 +44,26 @@ describe("failureOf", () => {
     const pullRequests = [{ current: true, ciRound: 2, ciMaxRounds: 3 }] as TaskDetail["pullRequests"];
     expect(failureOf(detail({}, { execution, pullRequests }), [])).toMatchObject({ attempts: 3, ciRounds: 2, ciMax: 3 });
   });
+
+  it("counts the planner's attempts too", () => {
+    const planning = { used: 3, state: "FAILED" } as TaskDetail["planning"];
+    expect(failureOf(detail({ state: "FAILED" }, { planning }), [])).toMatchObject({ attempts: 3, where: { why: "planning" } });
+  });
+
+  it.each([
+    ["tests", { testStatus: "failed", role: "implementer" }],
+    ["publish", { role: "publisher" }],
+    ["review", { role: "reviewer" }],
+    ["error", { role: "implementer" }],
+  ] as const)("says which step failed and how: %s", (why, last) => {
+    const execution = { steps: [{ id: "s1", title: "API", state: "FAILED", attempts: [{ number: 1 }, { number: 2, state: "FAILED", ...last }] }] } as unknown as TaskDetail["execution"];
+    expect(failureOf(detail({ state: "FAILED" }, { execution }), [])?.where).toEqual({ why, step: "API", stepId: "s1", attempt: 2 });
+  });
+
+  it("names no place when the server names none, and none for a blocked task", () => {
+    expect(failureOf(detail({ state: "FAILED" }), [])?.where).toBeUndefined();
+    const execution = { steps: [{ id: "s1", title: "API", state: "FAILED", attempts: [] }] } as unknown as TaskDetail["execution"];
+    expect(failureOf(detail({ state: "BLOCKED" }, { execution }), [])?.where).toBeUndefined();
+  });
+
 });

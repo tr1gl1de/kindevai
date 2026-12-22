@@ -1,21 +1,20 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { TFunction } from "i18next";
-import { isApiError } from "../../api/client";
 import { Badge, type Tone } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { ExternalLink } from "../../ui/ExternalLink";
 import { TextAreaField } from "../../ui/Field";
 import { FormAlert } from "../../ui/feedback";
-import { errorMessage } from "../../ui/errors";
 import { TechnicalDetails } from "../../ui/TechnicalDetails";
 import type { ReviewCardData } from "../../api/types";
 import { ALREADY_SENT } from "./reviewApi";
+import { reviewFailure } from "./reviewFailure";
 import "./reviewCard.css";
 
 const MAX_COMMENT = 4000;
 const MAX_CI_LINE = 160;
-const CI_TONE: Record<ReviewCardData["ci"], Tone> = { passed: "success", failed: "danger", pending: "warning" };
+// The tones of the pull request's own CI badge (tasks/workBadges): one state, one colour. No CI claims nothing.
+const CI_TONE: Record<ReviewCardData["ci"], Tone> = { passed: "success", failed: "danger", pending: "info", waived: "neutral" };
 
 export interface ReviewCardProps {
   card: ReviewCardData;
@@ -27,6 +26,9 @@ export interface ReviewCardProps {
   error?: unknown;
   /** The card's heading level: 3 in the chat, 2 where it stands under the page's title. */
   level?: 2 | 3;
+  /** The rework comment, when it is kept outside the card (KIN-583): the card may go away under the writer. */
+  draft?: string;
+  onDraft?: (text: string) => void;
 }
 
 /**
@@ -35,11 +37,15 @@ export interface ReviewCardProps {
  * page (KIN-583). One button is primary, following what the server takes now: while CI is red or running Merge is
  * `aria-disabled` with the reason beside it (it keeps the focus) and Rework still works; with red CI Rework leads.
  */
-export function ReviewCard({ card, onMerge, onRework, busy = null, error, level = 3 }: ReviewCardProps) {
+export function ReviewCard({ card, onMerge, onRework, busy = null, error, level = 3, draft, onDraft }: ReviewCardProps) {
   const { t } = useTranslation();
   const id = useId();
-  const [asking, setAsking] = useState(false);
-  const [comment, setComment] = useState("");
+  // A kept text comes back with its form open, without taking the focus: that is for a form the reader opens.
+  const [asking, setAsking] = useState(() => !!draft);
+  const [own, setOwn] = useState("");
+  const comment = draft ?? own;
+  const setComment = onDraft ?? setOwn;
+  const opened = useRef(false);
   const [said, setSaid] = useState("");
   // The merge that went through holds the buttons until the card is read again; the ref stops the second tap of a double
   // one before React shows the first as running.
@@ -50,13 +56,16 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
   const reworkBtn = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (asking) area.current?.focus();
+    if (asking && opened.current) area.current?.focus();
   }, [asking]);
-  const waiting = card.ci !== "passed";
+  const waiting = card.ci === "failed" || card.ci === "pending";
   const left = card.reworkLimit - card.reworkRound;
   const exhausted = left <= 0;
   const files = card.pulls.reduce((n, p) => n + Math.max(p.filesTotal, p.files.length), 0);
-  const reason = card.ci === "failed" ? t("reviewCard.wait_failed") : t("reviewCard.wait_pending");
+  // With red CI and no rounds left both buttons are closed: one sentence says what is left to do.
+  const stuck = card.ci === "failed" && exhausted;
+  const reason = stuck ? t("reviewCard.stuck", { limit: card.reworkLimit })
+    : card.ci === "failed" ? t("reviewCard.wait_failed") : t("reviewCard.wait_pending");
   const fail = error ? reviewFailure(t, error) : undefined;
   const held = !!busy || merged;
   const rework = card.ci === "failed" && !exhausted;
@@ -126,7 +135,7 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
         {card.reviewer ? (
           <>
             <Badge tone={card.reviewer.verdict === "approve" ? "success" : "warning"}>{t(`reviewCard.verdict_${card.reviewer.verdict}`)}</Badge>{" "}
-            {t("reviewCard.findings", { count: card.reviewer.findings })}
+            {card.reviewer.findings > 0 && <span>{t("reviewCard.findings", { count: card.reviewer.findings })}</span>}
             {card.reviewer.summary && <span className="review-card-summary">{card.reviewer.summary}</span>}
           </>
         ) : (
@@ -147,14 +156,17 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
             {t("reviewCard.merge")}
           </Button>
           <Button ref={reworkBtn} variant={rework && !asking ? "primary" : "secondary"} aria-expanded={asking} aria-controls={`${id}-form`}
-            aria-disabled={exhausted || held || undefined} aria-describedby={exhausted ? `${id}-spent` : undefined}
+            aria-disabled={exhausted || held || undefined} aria-describedby={stuck ? `${id}-why` : exhausted ? `${id}-spent` : undefined}
             onClick={() => {
-              if (!exhausted && !held) setAsking(true);
+              if (!exhausted && !held) {
+                opened.current = true;
+                setAsking(true);
+              }
             }}>
             {t("reviewCard.rework")}
           </Button>
           {waiting && <p id={`${id}-why`} className="muted small review-card-why">{reason}</p>}
-          {exhausted && <p id={`${id}-spent`} className="muted small review-card-why">{t("reviewCard.spent", { limit: card.reworkLimit })}</p>}
+          {exhausted && !stuck && <p id={`${id}-spent`} className="muted small review-card-why">{t("reviewCard.spent", { limit: card.reworkLimit })}</p>}
         </div>
       ) : (
         <p className="muted small">{t("reviewCard.ownerOnly")}</p>
@@ -185,20 +197,6 @@ export function ReviewCard({ card, onMerge, onRework, busy = null, error, level 
       <output className="visually-hidden">{busy ? t("reviewCard.working") : said}</output>
     </section>
   );
-}
-
-/** What a refused or lost decision means and what to do next (KIN-583). The server's own sentence is not shown. */
-function reviewFailure(t: TFunction, error: unknown): string {
-  // KIN-528: the typed reason of a merge GitHub refused is worded here, once the server sends one.
-  switch (isApiError(error) ? error.code : "") {
-    case "stale_revision": return t("reviewCard.err_stale_revision");
-    case "already_decided": return t("reviewCard.err_already_decided");
-    case "not_ready": return t("reviewCard.err_not_ready");
-    case "rework_exhausted": return t("reviewCard.err_rework_exhausted");
-    case "forbidden": return t("reviewCard.err_forbidden");
-    case "step_up_required": return errorMessage(t, error);
-    default: return t("reviewCard.err_other", { error: errorMessage(t, error) });
-  }
 }
 
 /** What CI said, untrusted: one short line of plain text, the whole of it folded. */

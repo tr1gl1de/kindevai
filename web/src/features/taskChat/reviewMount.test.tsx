@@ -63,13 +63,19 @@ describe("review card in the task chat (KIN-516)", () => {
   });
 
   it("a retried rework whose first try went through says it was already sent, not an error", async () => {
+    let tries = 0;
     server.use(
       http.get("/api/tasks/t1/chat", () => json(chat(card("fp1")))),
-      http.post("/api/tasks/t1/review/rework", () => HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 })),
+      // The first answer is lost on the way back; the retry finds nothing pending.
+      http.post("/api/tasks/t1/review/rework", () => (++tries === 1 ? HttpResponse.json({ error: "internal" }, { status: 502 })
+        : HttpResponse.json({ error: "not_ready", message: "x" }, { status: 409 }))),
+      http.get("/api/approvals", () => json([{ id: card("fp1").approvalId, state: "superseded" }])),
     );
     await show();
     await userEvent.click(await screen.findByRole("button", { name: "Rework" }));
     await userEvent.type(screen.getByRole("textbox", { name: "What should change?" }), "rename it");
+    await userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
+    await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: "Send back to the agent" }));
     await waitFor(() => expect(within(screen.getByRole("region", { name: "Pull request ready for your review" })).getByRole("status")).toHaveTextContent("Already sent back to the agent."));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

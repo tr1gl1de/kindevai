@@ -37,9 +37,19 @@
   gap: var(--space-4);
   overflow-wrap: anywhere;
 }
+.review-card-reviewer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+}
+.review-card-kept {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .review-card-summary {
-  display: block;
-  margin-block-start: var(--space-4);
+  flex-basis: 100%;
   color: var(--muted);
 }
 .review-card-add {

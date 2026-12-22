@@ -132,7 +132,9 @@ describe("why a task stands still (KIN-583)", () => {
     serve(task("FAILED", { execution: failedSteps }, { reason: "the agent gave up" }),
       { blockers: [blocked({ kind: "failed", action: "retry_task", detail: "the agent gave up", where: { href: "/tasks/t1" } })] });
     const { main } = await open();
-    expect(await within(main).findByText("The agent's work failed")).toBeInTheDocument();
+    expect(await within(main).findByText("Step “A”: the agent's attempt ended with an error.")).toBeInTheDocument();
+    expect(within(main).getByRole("link", { name: "Open the failed attempt" })).toHaveAttribute("href", "/tasks/t1?tab=steps#attempt-s1-2");
+    expect(main).not.toHaveTextContent("Find out why");
     expect(within(main).getByText("Agent attempts: 2")).toBeInTheDocument();
     expect(main.querySelector(".button.primary")).toHaveTextContent("Retry task");
   });
@@ -155,5 +157,75 @@ describe("why a task stands still (KIN-583)", () => {
     await within(main).findByText("GitHub refused the merge");
     await waitFor(() => expect(main).toHaveTextContent("Who acts: The Owner"));
     expect(within(main).queryByRole("button", { name: "Retry merge" })).toBeNull();
+  });
+});
+
+const running = () => task("RUNNING");
+const rework = (answer: () => Response) => server.use(http.post("/api/tasks/t1/review/rework", answer));
+
+async function writeRework(main: HTMLElement, text: string) {
+  await userEvent.click(await within(main).findByRole("button", { name: "Rework" }));
+  await userEvent.type(within(main).getByRole("textbox", { name: "What should change?" }), text);
+}
+
+describe("what outlives the review card (KIN-583)", () => {
+  it("says a merge was decided elsewhere after the card is gone", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"), { approvals: [merge], review: card() });
+    server.use(http.post("/api/approvals/a5/approve", () => {
+      serve(running(), { approvals: [{ ...merge, state: "rejected" }] });
+      return apiError(409, "already_decided");
+    }));
+    const { main } = await open();
+    await userEvent.click(await within(main).findByRole("button", { name: "Merge into dev" }));
+    await waitFor(() => expect(within(main).queryByRole("button", { name: "Merge into dev" })).toBeNull());
+    expect(await within(main).findByRole("alert")).toHaveTextContent("already decided");
+    expect(within(main).getByRole("link", { name: "Open the request" })).toHaveAttribute("href", "/approvals/a5");
+    await userEvent.click(within(main).getByRole("button", { name: "Dismiss" }));
+    expect(within(main).queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the typed rework text when the task moves on, and gives it back to a new card", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"), { approvals: [merge], review: card() });
+    const { main, client } = await open();
+    await writeRework(main, "rename the helper");
+    serve(running());
+    await client.invalidateQueries();
+    await waitFor(() => expect(within(main).queryByRole("button", { name: "Merge into dev" })).toBeNull());
+    expect(within(main).getByText("rename the helper")).toBeInTheDocument();
+    expect(main).toHaveTextContent("The task has moved on");
+    serve(task("VERIFYING"), { approvals: [merge], review: card() });
+    await client.invalidateQueries();
+    expect(await within(main).findByRole("textbox", { name: "What should change?" })).toHaveValue("rename the helper");
+  });
+
+  it("does not call a refused rework sent: shows the refusal and keeps the text", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"), { approvals: [merge], review: card() });
+    rework(() => apiError(409, "not_ready"));
+    const { main } = await open();
+    await writeRework(main, "rename the helper");
+    await userEvent.click(within(main).getByRole("button", { name: "Send back to the agent" }));
+    expect(await within(main).findByRole("alert")).toHaveTextContent("not ready");
+    expect(within(main).getByRole("textbox", { name: "What should change?" })).toHaveValue("rename the helper");
+    expect(main).not.toHaveTextContent("Already sent back");
+  });
+
+  it("calls it already sent only after a lost answer that the request's state confirms", async () => {
+    restore = stubViewport(1440);
+    serve(task("VERIFYING"), { approvals: [merge], review: card() });
+    let tries = 0;
+    rework(() => (++tries === 1 ? apiError(502, "internal") : apiError(409, "not_ready")));
+    const { main } = await open();
+    await writeRework(main, "rename the helper");
+    const send = within(main).getByRole("button", { name: "Send back to the agent" });
+    await userEvent.click(send);
+    await within(main).findByRole("alert");
+    server.use(http.get("/api/approvals", () => json([{ ...merge, state: "superseded" }])));
+    await userEvent.click(within(main).getByRole("button", { name: "Send back to the agent" }));
+    await waitFor(() => expect(document.body).toHaveTextContent("Already sent back to the agent."), { timeout: 5000 });
+    await waitFor(() => expect(within(main).queryByRole("textbox", { name: "What should change?" })).toBeNull());
+    expect(main).not.toHaveTextContent("The task has moved on");
   });
 });

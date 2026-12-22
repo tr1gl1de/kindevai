@@ -163,3 +163,28 @@ func TestReopenForRework_RefusesStaleRevisionAndWrongState(t *testing.T) {
 		t.Fatalf("running: %v", err)
 	}
 }
+
+// KIN-583: a head without any check run whose CI the Owner (KIN-113) or the autonomy (KIN-291) waived may be merged:
+// the card says there is no CI, not that CI runs or passed. Before the waiver it is pending.
+func TestTaskChat_ReviewCardOfAHeadWithoutCI(t *testing.T) {
+	t.Parallel()
+	e := newCardEnv()
+	task, _ := e.opened(t)
+	e.ci.set("h1", CIStatus{State: domain.CIPending, NoChecks: true})
+	e.reconcile(t)
+	th, err := e.svc.TaskChat(t.Context(), chatOwner, task.ID)
+	if err != nil || th.Review == nil || th.Review.CI != domain.CIPending {
+		t.Fatalf("not waived: %+v %v", th.Review, err)
+	}
+	a := e.artifact(t, task.ID)
+	if err := a.WaiveCI(e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.ChangeSets.SaveArtifact(t.Context(), a); err != nil {
+		t.Fatal(err)
+	}
+	th, err = e.svc.TaskChat(t.Context(), chatOwner, task.ID)
+	if err != nil || th.Review == nil || th.Review.CI != CIWaived || th.Review.Pulls[0].CI != CIWaived {
+		t.Fatalf("waived: %+v %v", th.Review, err)
+	}
+}

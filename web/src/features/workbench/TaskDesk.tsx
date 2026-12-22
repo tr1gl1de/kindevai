@@ -33,6 +33,7 @@ import { TaskRequest } from "../request/TaskRequest";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useTaskChat } from "../taskChat/api";
 import { MergeReview } from "../taskChat/MergeReview";
+import { ReviewLeftover } from "../taskChat/ReviewLeftover";
 import { tasksPath, useTask, useTaskApprovals } from "../tasks/api";
 import { AgentTimeValue, StepStateBadge } from "../tasks/badges";
 import { decidable } from "../tasks/taskActivity";
@@ -182,7 +183,12 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
   return (
     <div className="stack wb-desk">
       <TaskHeader d={d} projectName={projectName} approvals={others} blockers={holds} isOwner={isOwner} plain
-        first={<OpenDecisions d={d} quiet={talkSays} />}
+        first={
+          <>
+            <OpenDecisions d={d} quiet={talkSays} />
+            {!card && <ReviewLeftover taskId={task.id} level={2} />}
+          </>
+        }
         decision={decisionBlock}
         summary={
           <>
@@ -221,7 +227,7 @@ function Desk({ d, isOwner, talkScreen }: { d: TaskDetail; isOwner: boolean; tal
             content: (
               <ChunkErrorBoundary>
                 <Suspense fallback={<Skeleton variant="card" />}>
-                  <TaskChat taskId={task.id} canManage={d.canManage} decides={!card} />
+                  <TaskChat taskId={task.id} canManage={d.canManage} decides={!card} leftover={false} />
                 </Suspense>
               </ChunkErrorBoundary>
             ),

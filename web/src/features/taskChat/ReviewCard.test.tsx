@@ -166,7 +166,39 @@ describe("review card (KIN-516)", () => {
 
   it("speaks Russian", async () => {
     await show(card({ ci: "failed" }), {}, "ru");
-    expect(screen.getByRole("button", { name: "Влить в dev" })).toHaveAccessibleDescription(expect.stringContaining("CI красный"));
+    expect(screen.getByRole("button", { name: "Слить в dev" })).toHaveAccessibleDescription(expect.stringContaining("CI красный"));
     expect(screen.getByText("Ревьюер одобряет")).toBeInTheDocument();
+  });
+});
+
+describe("review card states (KIN-583)", () => {
+  it("in a repository without CI says so, never that CI passed, and offers Merge", async () => {
+    const { onMerge } = await show(card({ ci: "waived", pulls: [{ ...card().pulls[0]!, ci: "waived" }] }));
+    expect(screen.getByText("No CI: merge allowed")).toBeInTheDocument();
+    expect(screen.queryByText(/CI passed|CI running/)).not.toBeInTheDocument();
+    const merge = screen.getByRole("button", { name: "Merge into dev" });
+    expect(merge).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(merge);
+    expect(onMerge).toHaveBeenCalledTimes(1);
+  });
+
+  it("says running CI in the words and tone of the pull request's badge, not as a warning", async () => {
+    await show(card({ ci: "pending" }));
+    expect(screen.getByText("CI running").closest(".badge")).toHaveClass("tone-info");
+  });
+
+  it("with red CI and no rounds left says what to do instead of pointing at two closed buttons", async () => {
+    await show(card({ ci: "failed", reworkRound: 3 }));
+    const why = screen.getByText(/no rework rounds are left/);
+    expect(why).toHaveTextContent("on GitHub");
+    for (const name of ["Merge into dev", "Rework"]) {
+      expect(screen.getByRole("button", { name })).toHaveAccessibleDescription(why.textContent!);
+    }
+    expect(screen.queryByText(/Send it back with Rework/)).not.toBeInTheDocument();
+  });
+
+  it("leaves out a count of zero findings", async () => {
+    await show(card({ reviewer: { verdict: "approve", summary: "", findings: 0 } }));
+    expect(screen.queryByText(/finding/)).not.toBeInTheDocument();
   });
 });

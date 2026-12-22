@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import type { Blocker, TaskDetail } from "../../api/types";
 import { blockerTodo } from "../blockers/BlockerItem";
 import { whoIs } from "../blockers/who";
@@ -18,16 +19,23 @@ export function FailureStatus({ d, failure, known, work }: {
   work: boolean;
 }) {
   const { t } = useTranslation();
-  const { cause, others, attempts, ciRounds, ciMax } = failure;
+  const { cause, others, attempts, ciRounds, ciMax, where } = failure;
   const { state, blockReason } = d.task;
   // KIN-528: the server's typed reason of a refused merge, worded, goes under this line.
-  const happened = cause ? t(`blockers.kind_${cause.kind}`)
+  // "The agent's work failed" says nothing: the step and how it failed does, or that no reason is known.
+  const vague = !cause || cause.kind === "failed";
+  const happened = vague && where ? t(`failure.at_${where.why}`, { step: where.step ?? "" })
+    : !vague ? t(`blockers.kind_${cause.kind}`)
     : state === "BLOCKED" && blockReason ? t(`tasks.block_${blockReason}`)
     : known ? t("failure.unknown")
     : t(`taskPage.status_${state}`);
+  const attemptAt = where?.stepId && where.attempt
+    ? `/tasks/${encodeURIComponent(d.task.id)}?tab=steps#attempt-${encodeURIComponent(where.stepId)}-${where.attempt}` : undefined;
   const todo = (b: Blocker) => (
     <>
-      {(b.actionable || b.who.kind === "system") && <span>{blockerTodo(t, b)}</span>}{" "}
+      {(b.actionable || b.who.kind === "system") && (
+        <span>{b.kind === "failed" && b.action === "retry_task" ? t("failure.advise_retry") : blockerTodo(t, b)}</span>
+      )}{" "}
       {b.who.kind !== "system" && <span>{t("blockers.who")}: {b.actionable ? t("blockers.whoIs_you") : whoIs(t, b.who)}</span>}
     </>
   );
@@ -43,6 +51,7 @@ export function FailureStatus({ d, failure, known, work }: {
       </span>
       <span className="failure-label">{t("failure.todo")}</span>
       <span>
+        {attemptAt && <span className="failure-fact"><Link to={attemptAt} className="tap-link">{t("failure.openAttempt")}</Link></span>}
         {cause ? <span className="failure-fact">{todo(cause)}</span> : (
           <span className="failure-fact">
             {work ? t(state === "FAILED" ? "failure.advise_failed" : "failure.advise_blocked")

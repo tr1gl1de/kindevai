@@ -17,9 +17,27 @@ export interface Failure {
   others: Blocker[];
   /** What the platform, the agent's CLI or GitHub said. Untrusted: plain text, folded. */
   detail?: string;
+  /** Where a FAILED task stopped, when the server's facts say (no reading of free text). */
+  where?: FailedAt;
   attempts: number;
   ciRounds: number;
   ciMax: number;
+}
+
+export interface FailedAt {
+  why: "tests" | "review" | "publish" | "error" | "planning";
+  step?: string;
+  stepId?: string;
+  /** The number of the step's failed attempt. */
+  attempt?: number;
+}
+
+function failedAt(d: TaskDetail): FailedAt | undefined {
+  const step = (d.execution?.steps ?? []).find((s) => s.state === "FAILED");
+  if (!step) return d.planning?.state === "FAILED" ? { why: "planning" } : undefined;
+  const last = step.attempts.at(-1);
+  const why = last?.testStatus === "failed" ? "tests" : last?.role === "publisher" ? "publish" : last?.role === "reviewer" ? "review" : "error";
+  return { why, step: step.title, stepId: step.id, attempt: last?.number };
 }
 
 /**
@@ -42,7 +60,8 @@ export function failureOf(d: TaskDetail, blockers: Blocker[]): Failure | undefin
     cause,
     others: held.filter((b) => b !== cause && Object.hasOwn(KNOWN, b.kind)),
     detail: said || task.reason || steps.find((s) => s.state === "FAILED" && s.reason)?.reason,
-    attempts: steps.reduce((n, s) => n + s.attempts.length, 0),
+    where: task.state === "FAILED" ? failedAt(d) : undefined,
+    attempts: steps.reduce((n, s) => n + s.attempts.length, d.planning?.used ?? 0),
     ciRounds: ci?.ciRound ?? 0,
     ciMax: ci?.ciMaxRounds ?? 0,
   };

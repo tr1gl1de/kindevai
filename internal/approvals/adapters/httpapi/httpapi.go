@@ -186,6 +186,8 @@ type PolicyView struct {
 	// Version names these rules; a PUT sends it back and gets 409 policy_changed once they are no longer in force.
 	Version     string `json:"version"`
 	MaxPatterns int    `json:"maxPatterns"`
+	// DefaultsVersion names Defaults; a reset sends it back.
+	DefaultsVersion string `json:"defaultsVersion"`
 }
 
 // PolicyRequest is the body of PUT /api/projects/{id}/risk-policy.
@@ -203,6 +205,7 @@ func (h *Handler) Register(mux httpx.Router) {
 	mux.HandleFunc("POST /api/tasks/{id}/review/rework", h.rework) // KIN-516
 	mux.HandleFunc("GET /api/projects/{id}/risk-policy", h.policy)
 	mux.HandleFunc("PUT /api/projects/{id}/risk-policy", h.setPolicy)
+	mux.HandleFunc("POST /api/projects/{id}/risk-policy/reset", h.resetPolicy) // KIN-597
 	mux.HandleFunc("GET /api/tasks/{id}/revisions/{n}", h.revision)
 	mux.HandleFunc("GET /api/projects/{id}/autonomy", h.autonomy)
 	mux.HandleFunc("PUT /api/projects/{id}/autonomy", h.setAutonomy)
@@ -447,7 +450,8 @@ func approvalScope(a domain.Approval) string {
 
 func policyView(v app.PolicyView) PolicyView {
 	return PolicyView{Custom: v.Custom, Rules: ruleViews(v.Policy), Defaults: ruleViews(domain.DefaultPolicy()),
-		Version: v.Version, MaxPatterns: domain.MaxPatterns}
+		Version: v.Version, MaxPatterns: domain.MaxPatterns,
+		DefaultsVersion: domain.DefaultPolicy().Version(false)}
 }
 
 func ruleViews(p domain.Policy) []RuleView {
@@ -495,6 +499,38 @@ func (h *Handler) setPolicy(w http.ResponseWriter, r *http.Request) {
 	}
 	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
 		v, err := h.Service.SetPolicy(r.Context(), p, id, req.Version, rules)
+		if err != nil {
+			h.fail(w, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, policyView(v))
+	})
+}
+
+// PolicyResetRequest is the body of POST /api/projects/{id}/risk-policy/reset.
+type PolicyResetRequest struct {
+	Version string `json:"version"`
+	// DefaultsVersion is the view's: the defaults the person was shown.
+	DefaultsVersion string `json:"defaultsVersion"`
+}
+
+// resetPolicy returns the project to the default rules, confirmed like a change of them (KIN-597).
+func (h *Handler) resetPolicy(w http.ResponseWriter, r *http.Request) {
+	p, ok := principal(w, r)
+	if !ok {
+		return
+	}
+	var req PolicyResetRequest
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	id := r.PathValue("id")
+	if err := h.Service.CheckResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion); err != nil { // before the step-up
+		h.fail(w, err)
+		return
+	}
+	h.confirmed(w, r, RiskPolicyScope(id), func(w http.ResponseWriter, r *http.Request) {
+		v, err := h.Service.ResetPolicy(r.Context(), p, id, req.Version, req.DefaultsVersion)
 		if err != nil {
 			h.fail(w, err)
 			return

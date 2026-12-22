@@ -405,7 +405,6 @@ func TestInstallToolBlockerHidesRunnerNamesFromMembers(t *testing.T) {
 // who may not answer sees it, but not as something to act on.
 func TestDecisionBlockerIsActionableForWhoMayAnswer(t *testing.T) {
 	t.Parallel()
-	repo := &fakeBlockerRepo{cards: []BlockerCard{blockerCard(1, domain.CategoryInProgress, domain.UserAssignee("alice"))}}
 	work := WorkBlocker{ID: "decision/t1", Kind: "decision", ProjectID: "p1", TaskID: "t1", CardID: "c1",
 		TaskCreatedBy: "alice", Since: blockersNow}
 	for name, tc := range map[string]struct {
@@ -416,6 +415,8 @@ func TestDecisionBlockerIsActionableForWhoMayAnswer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+			// Its own repo: newBlockers fills in the keys, so one shared by parallel subtests is a data race (KIN-599).
+			repo := &fakeBlockerRepo{cards: []BlockerCard{blockerCard(1, domain.CategoryInProgress, domain.UserAssignee("alice"))}}
 			b := newBlockers(repo, work)
 			b.Work = fakeWork{list: []WorkBlocker{work}, answer: map[string]bool{"t1": tc.may}}
 			got := listBlockers(t, b, tc.actor, BlockerQuery{}).Blockers

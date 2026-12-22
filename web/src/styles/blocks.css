@@ -72,7 +72,7 @@
   gap: var(--space-4) var(--space-16);
 }
 .details dt {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .details dd {
   margin: 0;
@@ -92,7 +92,7 @@ fieldset {
   margin: 0;
 }
 legend {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   padding: 0;
 }
 /* KIN-339 (ui/FieldGroup): the question, its hint and error, then the controls. */
@@ -144,7 +144,7 @@ legend {
 .wizard-steps li[aria-current="step"] {
   border: 2px solid var(--accent);
   color: var(--text);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .wizard-steps li[data-done] {
   color: var(--text);
@@ -159,7 +159,7 @@ legend {
   border-radius: var(--radius-full);
   background: var(--bg);
   color: var(--text);
-  font-weight: 800;
+  font-weight: var(--weight-heading);
 }
 .wizard-steps li:is([aria-current="step"], [data-done]) .wizard-number {
   background: var(--primary);

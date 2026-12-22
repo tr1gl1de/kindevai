@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isApiError } from "../../api/client";
 import type { ProjectChatMessage } from "../../api/types";
@@ -13,10 +13,12 @@ import { Skeleton } from "../../ui/Skeleton";
 import { ActionCards, byMessage } from "./ActionCards";
 import { oldestFirst, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
 import { ProjectStream } from "./ProjectStream";
+import { usePaused } from "../thinking/paused";
 import "./projectChat.css";
 
 /** The server's limit of one message: BYTES of the trimmed UTF-8 text (internal/orchestrator/domain MaxTextLen, `len(text)`). */
 export const MAX_BYTES = 8000;
+const NEAR = 0.9;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 const EMPTY: ChatMessage[] = [];
 
@@ -99,42 +101,66 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
           {all.length === 0 ? <p className="muted project-chat-empty">{t("projectChat.empty")}</p> : <MessageList label={t("projectChat.history")} messages={all} />}
         </>
       )}
-      <Sender projectId={projectId} />
+      <Sender projectId={projectId} userId={userId} />
     </section>
   );
 }
 
-function Sender({ projectId }: { projectId: string }) {
+/**
+ * KIN-579: the words not sent yet, by person and project, for as long as the application lives: the chat is taken down
+ * when another project's stands in its place, the draft is not.
+ */
+const drafts = new WeakMap<QueryClient, Map<string, string>>();
+function useDraft(key: string): [string, (next: string | ((now: string) => string)) => void] {
+  const client = useQueryClient();
+  const [kept] = useState(() => drafts.get(client) ?? drafts.set(client, new Map()).get(client)!);
+  const [text, setText] = useState(() => kept.get(key) ?? "");
+  return [text, (next) => {
+    const value = typeof next === "function" ? next(kept.get(key) ?? "") : next;
+    kept.set(key, value);
+    setText(value);
+  }];
+}
+
+function Sender({ projectId, userId }: { projectId: string; userId: string }) {
   const { t } = useTranslation();
   const post = usePostProjectMessage(projectId);
-  const [text, setText] = useState("");
+  const paused = usePaused(); // off screen: nothing is sent by a key that still reaches the field
+  const [text, setText] = useDraft(`${userId}/${projectId}`);
   const [failed, setFailed] = useState<string | undefined>();
   const box = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false); // set before React shows the request as pending: a second Enter sends nothing more
+  // The limit is the server's, in UTF-8 bytes; the person hears of it only near it, in characters of the kind they type.
+  const size = bytes(text.trim());
+  const near = size > MAX_BYTES * NEAR;
+  const over = size > MAX_BYTES;
+  const characters = near ? Math.abs(MAX_BYTES - size) / (size / [...text.trim()].length) : 0;
   const send = (value: string) => {
-    if (busy.current || post.isPending) return;
-    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong", { max: MAX_BYTES, half: MAX_BYTES / 2 }) : undefined;
+    if (busy.current || post.isPending || paused) return;
+    const wrong = !value ? t("projectChat.emptyMessage") : bytes(value) > MAX_BYTES ? t("projectChat.tooLong") : undefined;
     setFailed(wrong);
     if (wrong) {
       box.current?.focus();
       return;
     }
     busy.current = true;
-    post.mutate(value, {
-      onSuccess: () => {
+    // The promise, not the callbacks of mutate(): those are dropped when the chat is taken down while the words are on their way.
+    post.mutateAsync(value).then(
+      () => {
         busy.current = false;
         setText((now) => (now.trim() === value ? "" : now)); // words typed meanwhile stay
       },
-      onError: (err) => {
+      (err: unknown) => {
         busy.current = false;
         setFailed(errorMessage(t, err)); // the text stays: nothing is lost
       },
-    });
+    );
   };
   return (
     <>
       <FormAlert message={failed} />
-      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} hint={t("projectChat.hint", { max: MAX_BYTES, half: MAX_BYTES / 2 })}
+      <Composer ref={box} label={t("projectChat.label")} placeholder={t("projectChat.placeholder")} near={near} over={over}
+        counter={near ? t(over ? "projectChat.over" : "projectChat.left", { n: over ? Math.ceil(characters) : Math.floor(characters) }) : undefined}
         value={text} onChange={setText} onSend={send} sending={post.isPending} sendEmpty quiet />
     </>
   );

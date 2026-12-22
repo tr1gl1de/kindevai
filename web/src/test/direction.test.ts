@@ -45,6 +45,28 @@ describe("one main button (criterion 2)", () => {
 const FORCED = "(forced-colors: active)";
 const NAV = ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .project-tree) a";
 
+describe("a gauge's track is seen on any ground (KIN-573)", () => {
+  it.each([".meter-track", ".meter-track::-webkit-progress-bar"])("%s has a hairline edge in its own tone", (selector) => {
+    expect(decl(selector, "box-shadow")).toBe("inset 0 0 0 1px var(--meter-edge)");
+    expect(decl(".meter-track", "--meter-edge")).toContain("var(--fill)");
+  });
+});
+
+describe("forced colours keep the edges (KIN-573)", () => {
+  it.each([".meter-track", ".meter-track::-webkit-progress-bar"])("%s has an outline", (selector) => {
+    expect(decl(selector, "outline", FORCED)).toContain("CanvasText");
+  });
+
+  it.each([".meter-track::-webkit-progress-value", ".meter-track::-moz-progress-bar"])("%s still shows how much", (selector) => {
+    expect(decl(selector, "background", FORCED)).toBe("CanvasText");
+  });
+
+  it("the foot of a dialog with more below is a border, above the content", () => {
+    expect(decl(".dialog[data-more] .dialog-actions", "border-top")).toBe("1px solid var(--border)");
+    expect(decl(".dialog-actions", "position")).toBe("relative");
+  });
+});
+
 describe("selected is not hovered (criterion 3)", () => {
   it.each([
     ["a row of a list and the menu", ":is(.sidebar, .nav-sheet, .nav-list, .settings-nav ul, .wb-rail, .project-tree) a:hover", `${NAV}[aria-current]`, `${NAV}[aria-current]::before`],

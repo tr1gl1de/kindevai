@@ -7,6 +7,40 @@
   gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
+/* What a return to the default rules changes (KIN-597). */
+.policy-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gap-head);
+  overflow-wrap: anywhere;
+}
+.policy-changes p {
+  margin: 0;
+}
+.policy-notice {
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border-radius: var(--radius);
+}
+.policy-notice > svg {
+  flex: none;
+}
+.policy-notice > div {
+  display: grid;
+  gap: var(--gap-head);
+  min-width: 0;
+}
+.policy-notice p {
+  margin: 0;
+}
+.policy-paths {
+  list-style: none;
+  margin: 0;
+  padding-left: var(--space-12);
+}
 /* A request (KIN-277, KIN-370): the decision is as wide as a side panel; what it rests on stands beside it where the
    composition itself is wide enough, under it elsewhere. Its own width decides, so it fits a page and a panel alike. */
 .approval-review {
@@ -133,6 +167,6 @@
   margin-block: 0;
 }
 .approval-talk > summary {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   cursor: pointer;
 }

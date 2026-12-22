@@ -209,7 +209,7 @@ const en = {
     attachments: "With attachments",
     filesHint: "Paste or drop files here.",
     conversation: "A conversation",
-    live: "Try it: type, Enter sends",
+    live: "Try it: type and send",
     stopped: "Stopped.",
   },
   decision: {
@@ -438,7 +438,7 @@ const ru: Strings = {
     attachments: "С вложениями",
     filesHint: "Вставьте или перетащите файлы сюда.",
     conversation: "Разговор",
-    live: "Попробуйте: напишите, Enter отправляет",
+    live: "Попробуйте: напишите и отправьте",
     stopped: "Остановлено.",
   },
   decision: {

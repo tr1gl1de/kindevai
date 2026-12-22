@@ -506,12 +506,16 @@ describe("decision cards kept and shared (KIN-569)", () => {
     const m = await main();
     await within(m).findByRole("region", { name: "What was done" }, { timeout: FIRST_READ_WAIT_MS * 3 });
     expect(within(m).queryByRole("region", card)).toBeNull();
+    // The page's heading takes the focus in an effect, which under load can run after the page is already found
+    // (KIN-602): the reader's own focus must come after it, or the heading takes it back before the cards arrive.
+    await waitFor(() => expect(within(m).getByRole("heading", { level: 1 })).toHaveFocus());
     const used = within(m).getByRole("link", { name: /acme\/api #7/ });
     used.focus();
     // jsdom has no layout: the link stands 300 px lower once a card is above it.
     used.getBoundingClientRect = () => ({ top: m.querySelector(".decision-card") ? 400 : 100 }) as DOMRect;
     let scrolled = 0;
     Object.defineProperty(document.documentElement, "scrollTop", { configurable: true, get: () => scrolled, set: (v: number) => { scrolled = v; } });
+    expect(used).toHaveFocus();
     arrive();
     await within(m).findByRole("region", card);
     expect(scrolled).toBe(300);

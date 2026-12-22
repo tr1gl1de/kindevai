@@ -311,7 +311,7 @@ html:has(.workbench) body {
 
 /* KIN-393: the task in the centre. */
 .wb-fold-title {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .wb-plan-summary {
   white-space: pre-line;
@@ -326,6 +326,42 @@ html:has(.workbench) body {
 /* The talk scrolls in itself, so the task's files and machine below it stay in reach. */
 .wb-talk {
   margin-bottom: var(--space-16);
+}
+
+/* KIN-579: beside a task of a project one manages, the choice of conversation and whom the words go to stand still at the
+   head of the panel; each conversation scrolls under it by itself, so each keeps its own place. */
+.wb-panel-body[data-switch] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.wb-talk-head {
+  flex: none;
+  padding: var(--space-16) var(--space-16) var(--space-12);
+  border-bottom: 1px solid var(--border);
+}
+.wb-talk-head .segmented {
+  margin: 0;
+}
+.wb-talk-head .segments {
+  width: 100%;
+}
+.wb-talk-who {
+  margin: var(--gap-text) 0 0;
+  color: var(--muted);
+  font-size: var(--size-compact);
+  line-height: var(--leading-compact);
+  font-weight: var(--weight-quiet);
+  overflow-wrap: anywhere;
+}
+.wb-panel-body[data-switch] > .wb-side:not([hidden]) {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-16);
 }
 
 /* A note of what holds the task is a note, not a banner across the centre. */

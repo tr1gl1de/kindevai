@@ -8,6 +8,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { expectAccessible, renderWithI18n } from "../test/render";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
+import { Menu } from "./Menu";
 import { Popover } from "./Popover";
 import { Tooltip } from "./Tooltip";
 
@@ -164,5 +165,33 @@ describe("Radix wrappers", () => {
     expect(modal).toEqual([]);
     // The dropdown menu is modal unless told otherwise.
     expect(sources.find((s) => s.file === "ui/Menu.tsx")!.code).toContain("modal={false}");
+  });
+});
+
+// KIN-573: a floating layer leaves the block that sets the density (it is portalled), so it takes the density with it.
+// The tokens of compact density are refused on touch and in the Mini App by their media query and :not([data-tg])
+// (styles/tokens.css), so a layer there keeps the 44 px targets.
+describe("the density of a floating layer", () => {
+  const layers = [
+    ["menu", <Menu key="m" label="More" items={[{ id: "a", label: "Rename", onSelect: () => {} }]} />, "More", "menu"],
+    ["popover", <Popover key="p" label="Details" trigger={<Button>Details</Button>}>text</Popover>, "Details", "dialog"],
+    ["tooltip", <Tooltip key="t" text="A hint"><Button>Copy</Button></Tooltip>, "Copy", "tooltip"],
+  ] as const;
+
+  it.each(layers)("%s opened from a compact block carries it", async (kind, layer, trigger, role) => {
+    const user = userEvent.setup();
+    await renderWithI18n(<div data-density="compact">{layer}</div>);
+    if (kind === "tooltip") await user.tab();
+    else await user.click(screen.getByRole("button", { name: trigger }));
+    const found = await screen.findByRole(role);
+    expect(found.closest("[data-density]")).toHaveAttribute("data-density", "compact");
+  });
+
+  it.each(layers)("%s opened outside any such block carries none", async (kind, layer, trigger, role) => {
+    const user = userEvent.setup();
+    await renderWithI18n(<div>{layer}</div>);
+    if (kind === "tooltip") await user.tab();
+    else await user.click(screen.getByRole("button", { name: trigger }));
+    expect((await screen.findByRole(role)).closest("[data-density]")).toBeNull();
   });
 });

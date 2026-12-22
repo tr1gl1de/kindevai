@@ -43,7 +43,7 @@
   height: var(--space-32);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   font-variant-numeric: tabular-nums;
 }
 .plan-step-body {
@@ -54,7 +54,7 @@
 }
 .plan-step-title {
   margin: 0;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .plan-step-facts {
   margin: 0;
@@ -77,7 +77,7 @@
   margin: 0;
 }
 .plan-impact dt {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .plan-impact dd {
   margin: 0;

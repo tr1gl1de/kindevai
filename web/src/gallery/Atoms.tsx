@@ -9,6 +9,7 @@ import { Checkbox, Radio, RadioGroup, Switch } from "../ui/Choice";
 import { CliText, Name } from "../ui/CliText";
 import { Comb } from "../ui/Comb";
 import { ExternalLink } from "../ui/ExternalLink";
+import { FieldError } from "../ui/FieldError";
 import { Figure } from "../ui/Figure";
 import { Icon } from "../ui/Icon";
 import { boardIcon, warningIcon } from "../ui/icons";
@@ -214,6 +215,11 @@ export function Atoms({ s }: { s: Strings }) {
           </Specimen>
           <Specimen wide label={s.invalid}>
             <Input aria-label={s.name} invalid />
+          </Specimen>
+        </Part>
+        <Part name="FieldError">
+          <Specimen wide label={s.invalid}>
+            <FieldError>{s.optionError}</FieldError>
           </Specimen>
         </Part>
         <Part name="Select">

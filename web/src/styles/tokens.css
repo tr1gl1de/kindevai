@@ -119,6 +119,7 @@
   --chart: var(--field-edge); /* a quantity that is neither good nor bad: columns, lines, shares, a meter in its limits */
   --disabled-opacity: 0.55;
   /* Type: weights by role and optical tracking (large sizes set a little tighter, The Elements of Typographic Style). */
+  --weight-text: 400; /* running text, and what is set back to it */
   --weight-quiet: 500; /* the ones not chosen, beside the chosen one in strong */
   --weight-label: 600;
   --weight-strong: 700;

@@ -14,7 +14,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { DescriptionList } from "../../ui/DescriptionList";
 import { EmptyState, ErrorState, FormAlert } from "../../ui/feedback";
 import { Icon } from "../../ui/Icon";
-import { ghRunnersIcon } from "../../ui/icons";
+import { ciQueuedIcon, errorIcon, ghRunnersIcon, successIcon } from "../../ui/icons";
 import { PageHeader } from "../../ui/PageHeader";
 import { errorMessage, useLoadFailed } from "../../ui/errors";
 import { SelectField, TextField } from "../../ui/Field";
@@ -781,8 +781,8 @@ function CheckItem({ state, label }: { state: Check; label: string }) {
   const { t } = useTranslation();
   return (
     <li className="gh-check-item" data-state={state}>
-      <span aria-hidden="true" className="gh-check-icon">
-        {state === "done" ? "✓" : state === "failed" ? "✕" : "…"}
+      <span className="gh-check-icon">
+        <Icon of={state === "done" ? successIcon : state === "failed" ? errorIcon : ciQueuedIcon} size={16} />
       </span>
       <span>{label}</span>
       <span className="visually-hidden">{t(`ghDeploy.checkState_${state}`)}</span>

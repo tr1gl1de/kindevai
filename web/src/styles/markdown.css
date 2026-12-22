@@ -59,7 +59,7 @@
   line-height: inherit;
 }
 .md-issue {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -96,7 +96,7 @@
   vertical-align: top;
 }
 .md-table th {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   border-bottom-color: var(--border-strong);
 }
 .md-fold summary {

@@ -1364,6 +1364,7 @@ Control Plane сообщает об этом раннерам (`sessions.purge`,
 проектов. API: `GET /api/approvals?state=pending|decided|all`, `GET /api/approvals/{id}`,
 `POST /api/approvals/{id}/{approve|reject}` (`planRevision`, `planHash`, `comment` — обязателен при отказе),
 `GET/PUT /api/projects/{id}/risk-policy` (в ответе `rules`, рекомендуемые `defaults` и `version`, которую PUT обязан вернуть: 409 `policy_changed`, если правила тем временем изменились).
+`POST /api/projects/{id}/risk-policy/reset` (`version`, `defaultsVersion`; то же подтверждение Owner) удаляет свои правила проекта, и он снова следует правилам по умолчанию, в том числе при их изменениях (кнопка **Вернуть правила по умолчанию** в диалоге).
 Любая ревизия плана задачи с изменениями относительно предыдущей (добавленные, удалённые и изменённые шаги; scope,
 риск, тесты, миграции) открывается на `/tasks/{id}/plan/revisions/{n}` всем, кто видит задачу
 (`GET /api/tasks/{id}/revisions/{n}?base=m` сравнивает с ревизией `m`).

@@ -46,5 +46,5 @@ The bigger the element, the bigger the radius; a corner inside another is the ou
 
 - Compact tiers follow the same media gate as the density tokens; a sheet names a token, never a number.
 - A card inside a card: `--radius-sm`. The concentric value (`--radius-lg` less `--card-pad`) is 0 in both densities, and a square frame in a round one looks wrong, so the small tier is the floor.
-- A dialog is portaled to `document.body` and takes the density of the section it was opened from (`ui/Dialog.tsx`, KIN-489); popovers, menus and tooltips mount in the host and follow the container.
+- A dialog is portaled to `document.body` and takes the density of the section it was opened from (`ui/Dialog.tsx`, KIN-489); popovers, menus and tooltips mount in the body or in that dialog and carry the `data-density` of their trigger's block (`ui/overlayHost.ts`, KIN-573).
 - A corner inside the composer or another frame: `calc(outer - gap)` (`chat.css`).

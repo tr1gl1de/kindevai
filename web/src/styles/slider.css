@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4); /* the spinner of a save under way */
-  font-weight: 600;
+  font-weight: var(--weight-label);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

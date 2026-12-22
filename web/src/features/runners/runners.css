@@ -55,11 +55,11 @@ table.compact {
 }
 table.compact caption {
   text-align: left;
-  font-weight: 600;
+  font-weight: var(--weight-label);
   padding: var(--space-4) 0;
 }
 table.compact caption span {
-  font-weight: normal;
+  font-weight: var(--weight-text);
 }
 table.compact th,
 table.compact td {
@@ -173,7 +173,7 @@ table.compact td {
   gap: var(--space-4) var(--space-8);
 }
 .usage-cli-name {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* Stale data is greyed: muted bars (set by the component) and dimmed figures. */
 .usage-cli.stale .meter-value {
@@ -235,7 +235,7 @@ table.compact td {
   gap: var(--space-8);
   min-height: var(--leading-body);
   margin-bottom: var(--space-16);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .add-runner > h3:focus,
 .add-runner-status:focus {

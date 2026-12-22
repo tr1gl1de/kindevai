@@ -25,6 +25,12 @@ function Box({ onSend = () => {}, initial = "", ...rest }: Partial<Parameters<ty
   );
 }
 
+/** A screen touched by a finger (or not): the only media query the composer asks. */
+function stubPointer(coarse: boolean) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: coarse && query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+  return () => vi.unstubAllGlobals();
+}
+
 /** jsdom has no layout: the sizes a scrolling box would have. */
 function layout(el: HTMLElement, box: { scrollHeight: number; clientHeight: number }) {
   Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => box.scrollHeight });
@@ -101,6 +107,89 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledWith("にほん");
+  });
+
+  it("sends with Enter where there is a mouse and a keyboard, and says so under the field (KIN-577)", async () => {
+    await renderWithI18n(<Box hint="The agent reads the task." />);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveAttribute("enterkeyhint", "send");
+    expect(box).toHaveAccessibleDescription("Enter sends, Shift+Enter starts a new line. The agent reads the task.");
+  });
+
+  it.each([
+    ["on a touch screen", true, false, "Enter adds a line."],
+    ["in the Mini App on a phone", true, true, "Enter adds a line."],
+    ["in the Mini App on a computer", false, true, "Enter adds a line, Ctrl/⌘+Enter sends."],
+  ])("%s Enter starts a line and only the button sends (KIN-577)", async (_, coarse, miniApp, hint) => {
+    const restore = stubPointer(coarse);
+    if (miniApp) document.documentElement.dataset.tg = "";
+    try {
+      const user = userEvent.setup();
+      const onSend = vi.fn<(text: string) => void>();
+      const { container } = await renderWithI18n(<Box onSend={onSend} />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      expect(box).toHaveAttribute("enterkeyhint", "enter");
+      expect(box).toHaveAccessibleDescription(hint);
+      await user.type(box, "Why{Enter}this way?");
+      expect(box).toHaveValue("Why\nthis way?");
+      expect(onSend).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Send" }));
+      expect(onSend).toHaveBeenCalledWith("Why\nthis way?");
+      await expectAccessible(container);
+    } finally {
+      delete document.documentElement.dataset.tg;
+      restore();
+    }
+  });
+
+  it("says once, politely, that the text is close to its limit, and that it passed it (KIN-577)", async () => {
+    const view = (props: { counter?: string; near?: boolean; over?: boolean }) =>
+      <I18nextProvider i18n={i18n}><Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} {...props} /></I18nextProvider>;
+    const { rerender, i18n } = await renderWithI18n(<Composer label="Message" value="x" onChange={() => {}} onSend={() => {}} near={false} />);
+    const said = () => document.querySelector("output")!.textContent;
+    expect(said()).toBe("");
+    expect(said()).toBe(""); // mounted before there is anything to say
+    rerender(view({ counter: "About 90 characters left", near: true }));
+    expect(said()).toBe("Close to the limit");
+    expect(screen.getByRole("textbox")).toHaveAccessibleDescription(/About 90 characters left/);
+    rerender(view({ counter: "About 80 characters left", near: true }));
+    expect(said()).toBe("Close to the limit"); // unchanged, so not said again
+    rerender(view({ counter: "Too long", near: true, over: true }));
+    expect(said()).toBe("Over the limit");
+  });
+
+  it.each([false, true])("sends with Ctrl+Enter and Cmd+Enter everywhere (touch: %s), never a word still being composed", async (touch) => {
+    const restore = stubPointer(touch);
+    try {
+      const onSend = vi.fn<(text: string) => void>();
+      await renderWithI18n(<Box onSend={onSend} initial="ok" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true, isComposing: true });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true, keyCode: 229 });
+      expect(onSend).not.toHaveBeenCalled();
+      fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      fireEvent.change(box, { target: { value: "again" } });
+      fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+      expect(onSend).toHaveBeenLastCalledWith("again");
+    } finally {
+      restore();
+    }
+  });
+
+  it("on a touch screen a tap on the composer's buttons leaves the focus, and so the keyboard and the layout, alone (KIN-577)", async () => {
+    const restore = stubPointer(true);
+    try {
+      await renderWithI18n(<Box initial="words" />);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      const send = screen.getByRole("button", { name: "Send" });
+      expect(fireEvent.mouseDown(send)).toBe(true); // nothing focused: nothing to keep
+      box.focus();
+      expect(fireEvent.mouseDown(send)).toBe(false);
+      expect(fireEvent.mouseDown(box)).toBe(true); // the caret is still placed by a tap
+    } finally {
+      restore();
+    }
   });
 
   it("offers Stop instead of Send while the answer streams, and keeps the draft", async () => {

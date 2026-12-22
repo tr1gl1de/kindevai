@@ -16,6 +16,7 @@ export const LAYERS = {
     "CliText",
     "Comb",
     "ExternalLink",
+    "FieldError",
     "Figure",
     "Icon",
     "Input",

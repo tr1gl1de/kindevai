@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { LoginPage } from "../features/identity/LoginPage";
 import { useMe, useSetupStatus } from "../features/identity/api";
 import { ErrorState } from "../ui/feedback";
+import { useShownData } from "../ui/stale";
 import { NotifyProvider } from "../ui/notify";
 import { PageMotion } from "../ui/motion/PageMotion";
 import { Skeleton } from "../ui/Skeleton";
@@ -12,6 +13,7 @@ import { navPageOf, navPath } from "./navigation";
 import { page } from "./page";
 import { ChunkErrorBoundary } from "./ChunkErrorBoundary";
 import { StepUpHost } from "./StepUpHost";
+import { StaleNotices } from "./StaleNotice";
 import { tidyDrafts } from "../features/request/forget";
 import { TelegramContext, useTelegramLaunch } from "../features/telegram/TelegramContext";
 import { MiniAppSignIn } from "../features/telegram/MiniAppSignIn";
@@ -19,8 +21,6 @@ import { startTarget, type TelegramLaunch } from "../features/telegram/webapp";
 import { useWorkbenchFlag } from "../features/workbench/flag";
 import { useMediaQuery } from "../ui/useMediaQuery";
 
-// KIN-574: "this may be out of date"; a chunk that does not load costs the notice only.
-const StaleNotice = lazy(() => import("./StaleNotice").catch(() => ({ default: () => null })));
 const AcceptInvitePage = page(() => import("../features/identity/AcceptInvitePage"), "AcceptInvitePage");
 const RecoverPage = page(() => import("../features/identity/RecoverPage"), "RecoverPage");
 const SetupWizard = page(() => import("../features/identity/SetupWizard"), "SetupWizard");
@@ -111,17 +111,16 @@ const Waiting = () => (
 export function App({ telegram = null }: { telegram?: TelegramLaunch | null }) {
   return (
     <TelegramContext.Provider value={telegram}>
-      <NotifyProvider>
-        <StepUpHost />
-        <Suspense fallback={null}>
-          <StaleNotice />
-        </Suspense>
-        <ChunkErrorBoundary>
-          <Suspense fallback={<Waiting />}>
-            <Gate />
-          </Suspense>
-        </ChunkErrorBoundary>
-      </NotifyProvider>
+      <StaleNotices>
+        <NotifyProvider>
+          <StepUpHost />
+          <ChunkErrorBoundary>
+            <Suspense fallback={<Waiting />}>
+              <Gate />
+            </Suspense>
+          </ChunkErrorBoundary>
+        </NotifyProvider>
+      </StaleNotices>
     </TelegramContext.Provider>
   );
 }
@@ -130,6 +129,9 @@ function Gate() {
   const { t } = useTranslation();
   const setup = useSetupStatus();
   const me = useMe(setup.data?.setupRequired === false);
+  // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
+  const setupData = useShownData(setup);
+  const meData = useShownData(me);
   const who = me.data?.id;
   useEffect(() => tidyDrafts(who), [who]); // KIN-369: however they signed in
   const location = useLocation();
@@ -156,8 +158,7 @@ function Gate() {
   if (setup.isPending || (setup.data?.setupRequired === false && me.isPending)) {
     return <Waiting />;
   }
-  // KIN-574: what was read once stays when reading it again fails; signed out is an answer too.
-  const failed = setup.isLoadingError ? setup : me.isLoadingError ? me : null;
+  const failed = setup.isError && !setupData ? setup : me.isError && meData === undefined && me.data !== null ? me : null;
   if (failed) {
     return (
       <main id="main" className="center">

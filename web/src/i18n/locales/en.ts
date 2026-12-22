@@ -83,6 +83,7 @@ export const en = {
     retry: "Try again",
     stale: "This may be out of date",
     refresh: "Refresh",
+    dismiss: "Dismiss",
     errorTitle: "This could not be loaded",
     loadFailed: "This page could not be loaded. The app may have been updated: reload to continue.",
     reload: "Reload",

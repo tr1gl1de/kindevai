@@ -1,7 +1,7 @@
 import * as Toast from "@radix-ui/react-toast";
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { ACTION_MS, VISIBLE_MS, place, type Notice } from "./noticeRules";
+import { ACTION_MS, VISIBLE_MS, place, type Notice, type Pinned } from "./noticeRules";
 
 /** What the browser would have done with an Escape that nobody handled: ask the topmost modal dialog to close. */
 function closeTopDialog() {
@@ -16,12 +16,17 @@ function closeTopDialog() {
  * region mounts at once and this follows. Radix announces through <body> unless told where, and the page is inert while
  * a modal <dialog> is open, so the announcer container is the region itself (KIN-447).
  */
-export default function NoticeToasts({ shown, announcer, remove }: { shown: Notice[]; announcer: HTMLElement; remove: (id: number) => void }) {
+export default function NoticeToasts({ shown, pinned, announcer, remove }: {
+  shown: Notice[];
+  pinned?: Pinned | null;
+  announcer: HTMLElement;
+  remove: (id: number) => void;
+}) {
   const { t } = useTranslation();
   const ref = useRef<HTMLOListElement>(null);
   const cameFrom = useRef<Element | null>(null);
   const [hovered, setHovered] = useState(false);
-  const count = shown.length;
+  const count = shown.length + (pinned ? 1 : 0);
   // Placed before they are painted, and again when the focus or the page moves under them.
   useLayoutEffect(() => {
     const el = ref.current;
@@ -71,8 +76,40 @@ export default function NoticeToasts({ shown, announcer, remove }: { shown: Noti
       {shown.map((n) => (
         <NoticeItem key={n.id} notice={n} onAction={() => act(n)} onFocus={onFocus} onGone={remove} />
       ))}
-      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")} />
+      <Toast.Viewport ref={ref} className="notices" aria-atomic="false" label={t("ui.notices")}>
+        {pinned && <PinnedItem notice={pinned} />}
+      </Toast.Viewport>
     </Toast.Provider>
+  );
+}
+
+/** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
+function PinnedItem({ notice }: { notice: Pinned }) {
+  const item = useRef<HTMLLIElement>(null);
+  // Written into the status region once it is on the page: a region that arrives with its text is not always read.
+  const said = useRef<HTMLOutputElement>(null);
+  useEffect(() => {
+    said.current!.textContent = notice.message;
+  }, [notice.message]);
+  useLayoutEffect(() => {
+    const el = item.current!;
+    return () => {
+      // Gone with the focus on its button: to the page's heading, not nowhere.
+      if (el.contains(document.activeElement)) document.querySelector<HTMLElement>(".page-heading")?.focus();
+    };
+  }, []);
+  // A click leaves the focus where the person was typing.
+  const keep = (e: { preventDefault: () => void }) => e.preventDefault();
+  return (
+    <li ref={item} className="notice">
+      <output ref={said} className="notice-text" />
+      <button type="button" className="notice-action" onMouseDown={keep} onClick={notice.run}>
+        {notice.action}
+      </button>
+      <button type="button" className="notice-action" aria-label={notice.close} onMouseDown={keep} onClick={notice.dismiss}>
+        ×
+      </button>
+    </li>
   );
 }
 

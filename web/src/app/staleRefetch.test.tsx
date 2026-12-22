@@ -30,7 +30,7 @@ const telegram = { configured: false, botUsername: "", appShortName: "", tokenSe
 const QUERIES = { staleTime: 30_000, refetchOnWindowFocus: true, retry: 1, retryDelay: 0 };
 
 /** Every read answers, until `fail(path, status)`: then that path answers the status. Reads are counted by path. */
-function serve(detail: TaskDetail = done) {
+function serve(detail: TaskDetail = done, approvals: unknown[] = []) {
   const failing = new Map<string, number>();
   const reads = new Map<string, number>();
   const read = (path: string, body: () => unknown) =>
@@ -46,12 +46,18 @@ function serve(detail: TaskDetail = done) {
     read("/api/auth/session", () => ({ authenticated: true, user: owner })),
     read("/api/tasks/t1", () => detail),
     read("/api/tasks", () => list),
-    read("/api/approvals", () => []),
+    read("/api/approvals", () => approvals),
+    read("/api/approvals/a1", () => ({ approval: approvals[0], revision: { plan: { summary: "Billing" } } })),
     read("/api/tasks/t1/notes", () => ({ canWrite: true, maxMessageChars: 1000, notes: [] })),
     read("/api/projects", () => [project]),
     read("/api/projects/p1", () => project),
     read("/api/projects/p1/members", () => [{ userId: "u2", login: "bob", role: "member" }]),
     read("/api/projects/p1/board", (): Board => boardFixture()),
+    read("/api/projects/p1/integrations", () => ({ projectId: "p1", youtrackProject: "KIN", repositories: [
+      { id: "r1", owner: "acme", name: "web", fullName: "acme/web", integrationBranch: "dev", protectedBranches: ["main"], createdAt: at, updatedAt: at },
+    ] })),
+    read("/api/projects/p1/youtrack", () => ({ connected: true, status: "ok", lastPolledAt: null, recent: [],
+      binding: { shortName: "KIN", triggerTag: "agent", autoPlan: false, states: {} } })),
     read("/api/telegram/settings", () => telegram),
     read("/api/setup/guide", () => ({ publicUrl: "https://k.example", dismissed: true, repository: null })),
   );
@@ -62,6 +68,8 @@ function serve(detail: TaskDetail = done) {
   };
 }
 
+/** The stack of notices lets the pointer through and its buttons take it back in the stylesheet, which jsdom has not. */
+const press = (el: HTMLElement) => userEvent.setup({ pointerEventsCheck: 0 }).click(el);
 const notice = () => screen.queryByText("This may be out of date");
 const refetch = (client: Awaited<ReturnType<typeof renderApp>>["client"]) => act(() => client.invalidateQueries());
 
@@ -142,6 +150,7 @@ describe("a failed background read (KIN-574)", () => {
     api.fail(c.failing);
     await refetch(client);
 
+    await screen.findByRole("button", { name: "Dismiss" }); // the notices' chunk is in, past the first-load stand-in
     await waitFor(() => expect(notice()).toBeInTheDocument());
     expect(api.reads(c.failing)).toBeGreaterThan(before);
     expect(field).toBeInTheDocument();
@@ -151,9 +160,11 @@ describe("a failed background read (KIN-574)", () => {
     // One notice, announced by one status region, whatever read it and however many screens hold that read.
     expect(screen.getAllByText("This may be out of date")).toHaveLength(1);
     expect(notice()!.tagName).toBe("OUTPUT"); // implicit role=status
+    // Behind a modal dialog the page is inert: the notice stands inside the dialog on top.
+    expect(notice()!.closest("dialog")).toBe(document.querySelector("dialog[open]"));
 
     api.heal();
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await press(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(notice()).not.toBeInTheDocument());
     expect(field).toHaveValue("half a thought");
     expect(field).toHaveFocus();
@@ -168,8 +179,10 @@ describe("a failed background read (KIN-574)", () => {
     server.use(http.get("/api/auth/session", () => apiError(500, "internal")));
     api.fail("/api/setup/status");
     await refetch(client);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
     expect(password).toHaveValue("secret");
     expect(password).toBeInTheDocument();
+    expect(notice()).not.toBeInTheDocument();
   });
 
   it("keeps the screen when the server does not answer, and reads no more by itself", async () => {
@@ -217,20 +230,90 @@ describe("a failed background read (KIN-574)", () => {
   });
 
   it.each([
-    ["/tasks/t1", "/api/tasks/t1", 404, "Task not found"],
-    ["/tasks/t1", "/api/tasks/t1", 403, "Task not found"],
-    ["/projects/p1", "/api/projects/p1", 404, "Project not found"],
-    ["/projects/p1", "/api/projects/p1", 403, "This could not be loaded"],
-    ["/projects/p1/board", "/api/projects/p1/board", 403, "The board could not be loaded."],
-  ])("%s: a read that answers %s %d takes the person out of the data", async (route, path, status, text) => {
+    ["/tasks/t1", "/api/tasks/t1", 404, "Task not found", "Add billing"],
+    ["/tasks/t1", "/api/tasks/t1", 403, "Task not found", "Add billing"],
+    ["/projects/p1", "/api/projects/p1", 404, "Project not found", "web"],
+    ["/projects/p1", "/api/projects/p1", 403, "This could not be loaded", "web"],
+    ["/projects/p1/board", "/api/projects/p1/board", 403, "The board could not be loaded.", "DEMO-1"],
+    ["/projects/p1/members", "/api/projects/p1/members", 403, "This could not be loaded", "bob"],
+  ])("%s: a read that answers %s %d takes the person out of the data", async (route, path, status, text, old) => {
     restore = stubViewport(1024);
     const api = serve();
     const { client } = await renderApp(route, "en", null, QUERIES);
-    await screen.findByRole("heading", { level: 1 }, { timeout: 15_000 });
+    expect((await screen.findAllByText(old, {}, { timeout: 15_000 })).length).toBeGreaterThan(0);
     await waitFor(() => expect(client.isFetching()).toBe(0));
     api.fail(path, status);
     await refetch(client);
     expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(old)).not.toBeInTheDocument();
     expect(notice()).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["/projects/p1", "/api/projects/p1", "Add member", "/projects/p1/members"],
+    ["/projects/p1/members", "/api/projects/p1/members", "Add member", "/projects/p1/members"],
+    ["/projects/p1/repositories", "/api/projects/p1/integrations", "Add repositories", "/projects/p1/repositories"],
+  ])("a 403 closes the open dialog (%s, %s)", async (_, path, button, route) => {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp(route, "en", null, QUERIES);
+    await userEvent.click(await screen.findByRole("button", { name: button }, { timeout: 15_000 }));
+    await screen.findByRole("dialog");
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail(path, 403);
+    await refetch(client);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it.each([
+    ["/api/projects/p1/integrations", "acme/web"],
+    ["/api/projects/p1/youtrack", "Trigger tag"],
+  ])("the repositories tab: a refused %s leaves nothing of it", async (path, old) => {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp("/projects/p1/repositories", "en", null, QUERIES);
+    expect((await screen.findAllByText(old, { exact: false }, { timeout: 15_000 })).length).toBeGreaterThan(0);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail(path, 403);
+    await refetch(client);
+    await waitFor(() => expect(screen.queryByText(old, { exact: false })).not.toBeInTheDocument());
+    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
+  });
+
+  it("a refused read of the approvals takes the decision away; a failed one keeps it and says so", async () => {
+    restore = stubViewport(1440);
+    sessionStorage.setItem("kindevai.shell", "ide");
+    const approval = { id: "a1", projectId: "p1", taskId: "t1", planRevision: 1, planHash: "h", scope: "execute", reason: "plan", paths: [],
+      risk: "L2", findings: [], state: "pending", requestedAt: at, decidedAt: null };
+    const api = serve({ ...task, task: { ...task.task, state: "AWAITING_APPROVAL" }, revision: { number: 1, hash: "h", summary: "Billing", steps: [] } } as unknown as TaskDetail, [approval]);
+    const { client } = await renderApp("/tasks/t1", "en", null, QUERIES);
+    await screen.findByRole("link", { name: "Review and decide" }, { timeout: 15_000 });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    api.fail("/api/approvals", 500);
+    await refetch(client);
+    await waitFor(() => expect(notice()).toBeInTheDocument());
+    expect(screen.getByRole("link", { name: "Review and decide" })).toBeInTheDocument();
+    api.fail("/api/approvals", 403);
+    await refetch(client);
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Review and decide" })).not.toBeInTheDocument());
+  });
+
+  it("can be dismissed, and returns only for a new failure after a recovery", async () => {
+    restore = stubViewport(1024);
+    const api = serve();
+    const { client } = await renderApp("/tasks", "en", null, QUERIES);
+    await screen.findByText("Add billing");
+    api.fail("/api/tasks");
+    await refetch(client);
+    await press(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(notice()).not.toBeInTheDocument();
+    await refetch(client);
+    expect(notice()).not.toBeInTheDocument();
+    api.heal();
+    await new Promise((r) => setTimeout(r, 5));
+    await refetch(client);
+    api.fail("/api/tasks");
+    await refetch(client);
+    await waitFor(() => expect(notice()).toBeInTheDocument());
   });
 });

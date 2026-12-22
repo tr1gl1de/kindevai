@@ -4,7 +4,7 @@ import { Link, Navigate, useParams } from "react-router";
 import { isApiError } from "../../../api/client";
 import type { AgentQueues, Me, Project } from "../../../api/types";
 import { EmptyState, ErrorState, PageError, PageHeading, PageSkeleton } from "../../../ui/feedback";
-import { errorMessage, useLoadFailed } from "../../../ui/errors";
+import { errorMessage, useLoadFailed, useShownData } from "../../../ui/errors";
 import { Button, buttonClass } from "../../../ui/Button";
 import { PageHeader } from "../../../ui/PageHeader";
 import { Skeleton } from "../../../ui/Skeleton";
@@ -66,10 +66,11 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
   const [holding, setHolding] = useState(false);
   const archive = params.has("archive");
   const board = useBoard(project.id, filters, holding, archive);
+  const read = useShownData(board); // KIN-574: a refused board leaves no labels or project name of its own behind
   // The line about the agent changes a card's height: the board, and the note above it, wait for it once, not for a queue that fails.
-  const queue = useAgentQueues(BOARD_POLL_MS, (archive || board.data?.provider !== "youtrack") && hasAgentWork(board.data));
+  const queue = useAgentQueues(BOARD_POLL_MS, (archive || read?.provider !== "youtrack") && hasAgentWork(read));
   const loading = useFirstLoad(board, queue);
-  if (!archive && board.data?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
+  if (!archive && read?.provider === "youtrack") return <YouTrackBoardPage project={project} isOwner={me.role === "owner"} />;
 
   return (
     <div className="board-page">
@@ -77,12 +78,12 @@ function ProjectBoard({ me, project }: { me: Me; project: Project }) {
         back={{ to: `/projects/${encodeURIComponent(project.id)}`, label: project.name, className: "tap-link" }}
         title={t("board.pageTitle", { project: project.name })}
       />
-      {!loading && board.data?.provider === "youtrack" ? (
-        <ArchiveNotice what="board" projectId={project.id} youtrack={board.data.youtrackProject} />
+      {!loading && read?.provider === "youtrack" ? (
+        <ArchiveNotice what="board" projectId={project.id} youtrack={read.youtrackProject} />
       ) : (
         !editable && <p className="muted board-intro">{t("board.readOnly")}</p>
       )}
-      <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={board.data?.labels ?? []} />
+      <BoardFilterBar filters={filters} onChange={setFilters} members={members.data ?? []} labels={read?.labels ?? []} />
       <BoardData project={project} board={board} queue={queue.data} loading={loading} filters={filters} editable={editable} onHold={setHolding} onClear={() => setFilters(NO_FILTERS)} />
     </div>
   );

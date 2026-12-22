@@ -81,7 +81,7 @@ export function Members({ project, canManage }: { project: Project; canManage: b
         <h2 id="members-title" ref={heading} tabIndex={-1}>
           {t("members.title")}
         </h2>
-        {canManage && (
+        {canManage && !failed && (
           <Button variant="primary" onClick={() => setForm("new")}>
             {t("members.add")}
           </Button>
@@ -91,16 +91,16 @@ export function Members({ project, canManage }: { project: Project; canManage: b
       <DataTable
         caption={t("members.title")}
         columns={columns}
-        rows={members.data}
+        rows={failed ? undefined : members.data}
         rowKey={(m) => m.userId}
         motion={motion}
         error={failed ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
         empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
       />
-      {form && (
+      {form && !failed && (
         <MemberForm project={project} member={form === "new" ? undefined : form} onSave={motion.expectChange} onDone={() => setForm(undefined)} />
       )}
-      {confirm && (
+      {confirm && !failed && (
         <ConfirmDialog
           title={t("members.confirmTitle", { login: confirm, project: project.name })}
           text={t("members.confirmText")}

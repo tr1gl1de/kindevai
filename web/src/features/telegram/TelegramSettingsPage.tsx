@@ -6,7 +6,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { TextField } from "../../ui/Field";
 import { SecretField } from "../../ui/SecretField";
 import { ErrorState, FormAlert, Loading } from "../../ui/feedback";
-import { errorMessage, useLoadFailed } from "../../ui/errors";
+import { errorMessage, useShownData } from "../../ui/errors";
 import { formatDateTime } from "../../ui/format";
 import { useFieldErrors } from "../../ui/form";
 import { FormFooter } from "../../ui/FormFooter";
@@ -26,10 +26,10 @@ type Field = (typeof fields)[number];
 export function TelegramSettingsPage() {
   const { t } = useTranslation();
   const settings = useTelegramSettings();
-  const failed = useLoadFailed(settings);
   const guide = useSetupGuide();
   const loading = useFirstLoad(settings, guide);
-  const s = settings.data;
+  const s = useShownData(settings);
+  const failed = settings.isError && !s;
   return (
     <div className="narrow-form">
       <PageHeader

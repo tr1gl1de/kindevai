@@ -43,7 +43,7 @@
 }
 .request-label {
   margin: 0 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .request-preview {
   min-height: 13rem;

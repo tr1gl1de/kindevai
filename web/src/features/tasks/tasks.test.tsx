@@ -391,6 +391,11 @@ describe("task detail", () => {
     expect(items[2]).toHaveTextContent("Repository · rule · .claude/rules/aws.md · not applied: a link or not a plain file, never read");
     expect(items[3]).toHaveTextContent("Repository · subagent · .claude/agents/reviewer.md"); // KIN-449
     expect(items[4]).toHaveTextContent("Repository · subagent · .claude/agents/long.md · applied, its description cut to 1 KiB");
+    // KIN-573: a status is part of its line, not a field's error block on a line of its own.
+    const status = within(items[4]!).getByText("· applied, its description cut to 1 KiB");
+    expect(status.tagName).toBe("SPAN");
+    expect(status).toHaveClass("rule-status");
+    expect(status).not.toHaveClass("field-error");
     expect(within(attempts).getByText("and 2 more")).toBeInTheDocument();
     expect(within(attempts).getByText("and 1 of the runner machine, shown to the project's managers")).toBeInTheDocument();
     await expectAccessible(container);

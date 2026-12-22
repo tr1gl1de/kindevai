@@ -150,6 +150,6 @@
   margin-block: 0;
 }
 .approval-talk > summary {
-  font-weight: 600;
+  font-weight: var(--weight-label);
   cursor: pointer;
 }

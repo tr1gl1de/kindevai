@@ -37,7 +37,7 @@ Sans, the shell skeleton, WCAG 2.2 AA, 44 px on touch, Telegram's colours in the
 | Selected: the row a person is on | The one strong place on a screen: a Honey tint **and** a bar at the leading edge (a list, the menu, the project tree, search results). | `--state-selected`, `--accent` |
 | Selected: what stands around that row | Neutral. The rail and an open task's tab: the ordinary fill and the name in strong. A page's tab: a bar in the text colour. A segment and the header's switches: a raised thumb. In forced colours each gets a `Highlight` line. | `--action-fill`, `--weight-strong`, `--thumb`, `--shadow-thumb` |
 | Link | In a sentence: the link colour, underlined. The title of a thing in a list or a table: the text colour in the label weight, underlined under the pointer and in the focus. A way on ("Show all"): the link colour without a line. The way back: muted. All in `base.css`. | `--link`, `--weight-label` |
-| Amount | A column, a line, a share, a meter in its limits: calm grey, with 3:1 on its own pale track. Stale data is a hollow bar. Colour only when the value asks for a look (warning, danger) or the caption names it (the peak). | `--chart` |
+| Amount | A column, a line, a share, a meter in its limits: calm grey, with 3:1 on its own pale track, which ends in a hairline of the same tone so that it is seen on the cream of a page or a dialog. Stale data is a hollow bar. Without data there is no bar, only the words (a dash in a table); a real 0 % is an empty track. Colour only when the value asks for a look (warning, danger) or the caption names it (the peak). | `--chart` |
 | Rhythm | A section, a heading and what it heads, sentences and rows. A stack is parted by its gap alone; a card that only folds is one row tall. | `--gap-section`, `--gap-head`, `--gap-text` |
 | Focus | The 3 px ring, following the element's own corner. | `--focus` |
 | Density | Compact where there is a mouse and a keyboard, comfortable elsewhere ([density.md](density.md)). A component reads the tokens and never asks which one it is in. | `--control-h` |
@@ -68,10 +68,12 @@ floats over the page casts a shadow; cards lie flat.
 | Tabs | One weight in every state; the current tab's mark is a 3 px rounded bar in the text colour drawn by `::after`, grown from the middle, so a tab never changes size. The workbench's task tabs: the ordinary fill and the name in strong. | `--weight-label`, `--motion-base`, `--action-fill` |
 | List rows | Hover is the state veil, visible on a card too; the current row takes the selected tint and the bar at its leading edge (`nav.css`: the menu, the work list, the project tree). Facts part at a hairline, the next fact's own start edge (it wraps with it), not at a middle dot. | `--state-hover`, `--state-selected`, `--accent` |
 | Card | Flat: no shadow and no hover lift. | — |
-| Menu, popover, dialog | The floating shadow and a frame in `--float-edge`: the hairline `--border` in light, `--border-strong` in dark, where shadows do not show. | `--shadow-float`, `--float-edge` |
+| Menu, popover, dialog | The floating shadow and a frame in `--float-edge`: the hairline `--border` in light, `--border-strong` in dark, where shadows do not show. While a dialog has more below, its foot has a border and a soft shade. | `--shadow-float`, `--float-edge` |
 | Tooltip | In reverse: the page colour on the text colour (14:1), a transparent frame that forced colours draw. | `--shadow-float` |
 | Segmented | One track with the corner of a field; the chosen place is a raised thumb with its word in strong, the others are muted. A radio group for the keyboard and a screen reader; the dots are not drawn. | `--action-fill`, `--thumb`, `--shadow-thumb`, `--radius-field` |
 | Headings | h1 weight 800, h2/h3 700, tracked tighter as they grow (`--tracking-h1/h2/h3`). | `--weight-*`, `--tracking-*` |
+| Weight | A role, never a number: stylelint refuses numbers and `bold`. Running text 400, the ones not chosen 500, labels 600, what is strong 700, the page's title 800. | `--weight-text`, `--weight-quiet`, `--weight-label`, `--weight-strong`, `--weight-heading` |
+| Signs | A sort, a change of a figure, a state of a step and a field's error are icons of `ui/icons.ts` with the same meaning in words (seen or for a screen reader), never a typed or CSS symbol. A field's error is `ui/FieldError`. | `ui/icons.ts` |
 
 Rules:
 - Shadows are inked with `--shadow-ink` (= `--terminal-bg`, the brand's darkest colour in both themes): no new colour.

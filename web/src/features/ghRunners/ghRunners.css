@@ -43,7 +43,7 @@
   justify-self: stretch;
 }
 .gh-bulk-count {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .gh-bulk-clear {
   margin-right: auto;
@@ -293,7 +293,7 @@
   min-height: var(--tap);
   display: flex;
   align-items: center;
-  font-weight: 600;
+  font-weight: var(--weight-label);
   cursor: pointer;
 }
 .gh-advanced summary:focus-visible {
@@ -362,7 +362,7 @@
 }
 .gh-progress-done {
   border-left-color: var(--success);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .gh-progress-list,
 .gh-windows {
@@ -412,7 +412,7 @@
   color: var(--danger);
 }
 .gh-check-icon {
-  font-weight: 800;
+  display: inline-flex;
 }
 .gh-schedule {
   display: grid;
@@ -520,7 +520,7 @@
   margin: 0;
 }
 .gh-bands-label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .gh-bands-track {
   position: relative;

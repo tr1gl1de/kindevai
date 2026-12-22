@@ -10,7 +10,7 @@
   color: var(--muted);
 }
 .task-total-value {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .agent-time .badge {
   margin-left: var(--space-8);
@@ -59,7 +59,7 @@
 }
 .attempt-part {
   margin: var(--space-16) 0 var(--space-4);
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .attempt-error {
   margin: 0 0 var(--space-8);
@@ -184,7 +184,7 @@ td.ws-path {
 }
 .review-loop .list-title {
   margin: var(--space-8) 0 0;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 /* Plan revision diff (KIN-97) */
 .revision-nav {
@@ -357,4 +357,9 @@ td.ws-path {
 /* The rule files an attempt's CLI loaded (KIN-437, a .plain-list): one per line, long paths wrap. */
 .rule-files li {
   overflow-wrap: anywhere;
+}
+/* Why a file was not applied as it is: part of its line. */
+.rule-status {
+  color: var(--danger);
+  font-weight: var(--weight-label);
 }

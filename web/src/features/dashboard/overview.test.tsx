@@ -68,15 +68,15 @@ describe("overview dashboard", () => {
     // KIN-185: the tile shows the short delta (one line); the period is named once over the row and, for screen
     // readers, in each delta.
     expect(screen.getByText("Changes vs the previous 7 days")).toBeInTheDocument();
-    expect(delta(done)).toHaveTextContent(/^▲\+3 vs the previous 7 days$/);
+    expect(delta(done)).toHaveTextContent(/^Up: \+3 vs the previous 7 days$/);
     expect(within(done).getByText("+3")).toBeVisible();
     const prs = await tile("PRs merged");
     expect(within(prs).getByText("4")).toBeInTheDocument();
-    expect(delta(prs)).toHaveTextContent(/^▼−2 vs the previous 7 days$/);
+    expect(delta(prs)).toHaveTextContent(/^Down: −2 vs the previous 7 days$/);
     expect(within(await tile("Agent hours")).getByText("12.5 hr")).toBeInTheDocument();
     const lead = await tile("Median lead time");
     expect(within(lead).getByText("3 hr 20 min")).toBeInTheDocument();
-    expect(delta(lead)).toHaveTextContent(/^▼−1 hr 40 min faster than the previous 7 days$/);
+    expect(delta(lead)).toHaveTextContent(/^Down: −1 hr 40 min faster than the previous 7 days$/);
     await expectAccessible(container);
   });
 
@@ -291,8 +291,8 @@ describe("overview dashboard", () => {
     signedIn();
     serve({ ...busy, prsMerged: { current: 3, previous: 3 }, leadTimeSeconds: { current: 2 * 3600 + 11 * 60, previous: 2 * 3600 + 11 * 60 - 3390 } });
     await renderApp("/");
-    expect(delta(await tile("Median lead time"))).toHaveTextContent(/^▲\+57 min slower than the previous 7 days$/);
-    expect(delta(await tile("PRs merged"))).toHaveTextContent(/^–No change vs the previous 7 days$/);
+    expect(delta(await tile("Median lead time"))).toHaveTextContent(/^Up: \+57 min slower than the previous 7 days$/);
+    expect(delta(await tile("PRs merged"))).toHaveTextContent(/^No change vs the previous 7 days$/);
   });
 
   it.each([1440, 390])("goes from what waits to what runs, the capacity, the metrics and the details at %i px (KIN-273)", async (width) => {
@@ -318,7 +318,7 @@ describe("overview dashboard", () => {
     serve();
     await renderApp("/", "ru");
     const done = await tile("Задач завершено");
-    expect(delta(done)).toHaveTextContent(/^▲\+3 по сравнению с предыдущими 7 дн\.$/);
+    expect(delta(done)).toHaveTextContent(/^Рост: \+3 по сравнению с предыдущими 7 дн\.$/);
     expect(screen.getByText("Изменения — к предыдущим 7 дн.")).toBeInTheDocument();
     expect(within(await tile("Часы агентов")).getByText("12,5 ч")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "30 дней" })).toBeInTheDocument();

@@ -10,7 +10,7 @@
   flex-wrap: wrap;
 }
 .audit-details dt {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .audit-details dd {
   margin: 0;

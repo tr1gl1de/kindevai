@@ -278,7 +278,9 @@ describe("runner parallel-step limit (KIN-116)", () => {
     await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "2 steps of 4 steps (50%)"));
     cut = true;
     await client.invalidateQueries({ queryKey: ["agent-queues"] });
-    await waitFor(() => expect(gauge).toHaveAttribute("aria-valuetext", "Use unknown, limit 4 steps"));
+    // Unknown again: the words stay, the gauge goes (KIN-573).
+    expect(await within(section).findByText("Use unknown, limit 4 steps")).toBeInTheDocument();
+    expect(within(section).queryByRole("progressbar", { name: "Steps running now" })).not.toBeInTheDocument();
   });
 
   it("review: sets the shown value as the Owner's limit when none is set", async () => {
@@ -364,7 +366,8 @@ describe("runner parallel-step limit (KIN-116)", () => {
     const section = await screen.findByRole("region", { name: "Параллельные шаги" });
     expect(within(section).getAllByText("без лимита")).toHaveLength(2);
     expect(within(section).getByRole("slider", { name: "Лимит владельца" })).toHaveAttribute("aria-valuetext", "6 шагов");
-    expect(await within(section).findByRole("progressbar", { name: "Шагов идёт сейчас" })).toHaveAttribute("aria-valuetext", expect.stringContaining("без лимита"));
+    expect(await within(section).findByText(/, без лимита$|^Неизвестно$/)).toBeInTheDocument();
+    expect(within(section).queryByRole("progressbar", { name: "Шагов идёт сейчас" })).not.toBeInTheDocument();
   });
 });
 

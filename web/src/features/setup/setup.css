@@ -26,7 +26,7 @@
 }
 .setup-count {
   margin: 0 0 var(--space-8);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 /* One row per step: the mark, then the name and what is known; the open one carries its content. */
 .setup-steps > li {
@@ -44,7 +44,7 @@
   margin-top: var(--space-8);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-full);
-  font-weight: 800;
+  font-weight: var(--weight-heading);
 }
 [data-state="open"] > .setup-mark {
   border-color: var(--primary);
@@ -122,14 +122,14 @@
   flex: 1 1 12rem;
 }
 .setup-safe {
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .setup-cheer {
   display: flex;
   align-items: center;
   gap: var(--space-12);
   color: var(--success);
-  font-weight: 700;
+  font-weight: var(--weight-strong);
 }
 .setup-cheer .kibi {
   flex: none;

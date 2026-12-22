@@ -2,12 +2,12 @@
 .table-caption {
   caption-side: top;
   text-align: left;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   padding: var(--space-8) 0;
 }
 .sort-button {
   font: inherit;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   color: inherit;
   background: none;
   border: 0;
@@ -19,9 +19,12 @@
   cursor: pointer;
 }
 .sort-icon {
+  flex: none;
   color: var(--muted);
-  font-size: var(--size-caption);
-  line-height: var(--leading-caption);
+}
+/* The column that sorts the table stands out from the ones that could. */
+[aria-sort] .sort-icon {
+  color: var(--text);
 }
 .linked-row {
   position: relative;
@@ -145,7 +148,7 @@ tr:has(+ .details-row-line) > td {
   margin-bottom: var(--space-8);
 }
 .table-sort label {
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .table-sort select {
   flex: 0 1 auto;
@@ -176,7 +179,7 @@ tr:has(+ .details-row-line) > td {
 /* Two lines of a long title; the whole of it is on the record's page. */
 .data-list-title {
   overflow-wrap: anywhere;
-  font-weight: 600;
+  font-weight: var(--weight-label);
 }
 .linked-row .data-list-title {
   display: -webkit-box;

@@ -280,13 +280,7 @@ func refusedByWorkflow(err error) bool {
 }
 
 func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID string, actor auth.Principal, a orchdomain.Action) (orchdomain.Outcome, error) {
-	done := func(err error) (orchdomain.Outcome, error) {
-		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
-			return orchdomain.Outcome{}, nil // already cancelled, paused, resumed... by an earlier try or by hand
-		}
-		return orchdomain.Outcome{}, err
-	}
-	// reached is done for a change of state: a refusal is success only when the task is in the wanted state already.
+	// reached ends a change of state: a refusal is success only when the task is in the wanted state already.
 	reached := func(err error, wanted func(workflowdomain.Task) bool) (orchdomain.Outcome, error) {
 		if !errors.Is(err, workflowdomain.ErrInvalidTransition) {
 			return orchdomain.Outcome{}, err
@@ -315,9 +309,10 @@ func (e orchestratorExecutor) execute(ctx context.Context, actionID, projectID s
 			return orchdomain.Outcome{TaskID: t.ID}, nil
 		}
 		_, err = e.wf.StartPlanning(ctx, actor, t.ID)
-		out, err := done(err)
-		out.TaskID = t.ID // created, whether or not it could be planned
-		return out, err
+		if errors.Is(err, workflowdomain.ErrInvalidTransition) {
+			err = nil // planned already, by an earlier try or by hand
+		}
+		return orchdomain.Outcome{TaskID: t.ID}, err // created, whether or not it could be planned
 	case orchdomain.ActionCancelTask:
 		_, err := e.wf.CancelTaskAs(ctx, actor, a.TaskID, "cancelled by the orchestrator at the owner's request")
 		return reached(err, func(t workflowdomain.Task) bool { return t.State == workflowdomain.TaskCancelled })

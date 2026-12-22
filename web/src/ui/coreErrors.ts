@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import { isApiError } from "../api/client";
+import { isOffline } from "../api/connection";
 
 /**
  * Human message for a failed request of the first visit: sign-in, the shell, the Overview. Its strings are in the core
@@ -11,7 +12,7 @@ export function coreErrorMessage(t: TFunction, e: unknown): string {
     case "step_up_cancelled": // KIN-442: not an error; the step-up prompt has said that nothing was changed
       return "";
     case "network":
-      return t("errors.network");
+      return t(isOffline() ? "errors.offline" : "errors.network");
     case "rate_limited":
       return t("errors.rate_limited");
     case "forbidden":

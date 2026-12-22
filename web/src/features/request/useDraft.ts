@@ -5,7 +5,7 @@ import { holdClosing } from "../telegram/webapp";
 import { live, session } from "./forget";
 import { newRequestKey } from "./requestKey";
 import { looksSecret } from "./secret";
-import { forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText } from "./textDrafts";
+import { dropOwn, forgetText, MAX_CHARS, readOwn, readText, takeOver, watchText, writeText } from "./textDrafts";
 
 type State = { place: string; text: string; restored: boolean };
 
@@ -61,6 +61,23 @@ export function useDraft(place: string) {
     if (place && live(since)) forgetText(place, words, self.current, confirmed);
   };
 
+  /** KIN-581: `words` wait for the network elsewhere (unsent.ts) and leave the field; what was typed meanwhile stays. */
+  const handOver = (words: string) => {
+    if (latest.current.text.trim() !== words) return;
+    used.current = undefined;
+    show(() => ({ text: "", restored: false }));
+    if (place && live(since)) dropOwn(place, words, self.current);
+  };
+
+  /** A message that did not go comes back, before what was typed meanwhile; alone, with its request key. */
+  const putBack = (m: { text: string; requestKey?: string; sent?: string }, restored = false) => {
+    const typed = latest.current.place === place ? latest.current.text : "";
+    if (typed.trim()) return setText(`${m.text}\n\n${typed}`);
+    used.current = m.requestKey && m.sent !== undefined ? { requestKey: m.requestKey, sent: m.sent } : undefined;
+    show(() => ({ text: m.text, restored }));
+    if (place && live(since) && m.text) writeText(place, { text: m.text, requestKey: m.requestKey, sent: m.sent }, self.current);
+  };
+
   useEffect(() => {
     if (!place) return;
     const from = self.current;
@@ -83,6 +100,8 @@ export function useDraft(place: string) {
     text: shown.text,
     setText,
     delivered,
+    handOver,
+    putBack,
     /** The words came from the device (or an earlier visit of this page), not from the keyboard just now. */
     restored: shown.restored,
     /** It looks like a key or a token: kept while the page is open, never written to the device. */

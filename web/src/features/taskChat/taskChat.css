@@ -6,7 +6,7 @@
   flex-direction: column;
   gap: var(--space-8);
   /* The classic shell: the header above, the phone's tab bar and safe area below. */
-  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-32));
+  block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - var(--space-32));
   min-block-size: 22rem;
 }
 /* The workbench scrolls inside its centre: it measures what is visible there (--wb-main-block, Workbench.tsx). */
@@ -17,6 +17,6 @@
    top edge (what is left of the view above the tab bar and the safe area, Telegram's in the Mini App); this is the
    size before that. */
 .task-chat-screen {
-  block-size: calc(100dvh - var(--header) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem);
+  block-size: calc(100dvh - var(--page-top) - var(--bottom-bar) - var(--safe-bottom, 0px) - 10rem);
   min-block-size: 18rem;
 }

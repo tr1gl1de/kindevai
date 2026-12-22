@@ -20,7 +20,7 @@
 }
 .shell[data-panel="drawer"] .context-panel {
   position: fixed;
-  top: calc(var(--header) + var(--safe-top));
+  top: calc(var(--page-top) + var(--safe-top));
   right: 0;
   bottom: calc(var(--bottom-bar) + var(--safe-bottom));
   z-index: var(--z-drawer);
@@ -35,6 +35,9 @@
     position: sticky;
     top: var(--safe-top);
     z-index: var(--z-header);
+  }
+  .shell[data-panel="drawer"] .notice-line {
+    top: calc(var(--header) + var(--safe-top));
   }
 }
 @media (max-width: 767.98px) {

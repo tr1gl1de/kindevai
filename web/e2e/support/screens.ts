@@ -1,6 +1,6 @@
 import { DEMO_NOW } from "./demo";
 import { beyondThePlan, secondRevision } from "./approvals";
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import type { Ids } from "./demo";
 
 // KIN-155: the key screens. Add a screen here and run `make test-visual-update` (see .claude/rules/testing.md).
@@ -40,6 +40,20 @@ There are two callers: the nightly job and the manual payout. Both pass the merc
 **Checking the rounding**
 The tests expect half-up at two digits. JPY has none: read the digits from the currency table instead of a constant.
 `;
+
+const noNetwork = (route: Route) => route.abort("internetdisconnected");
+
+/** KIN-581: nothing gets through any more, and then the person sends a message in the chat on screen. */
+async function sendOffline(page: Page) {
+  await page.route("**/api/**", noNetwork);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.locator(".notice").waitFor();
+  const composer = page.locator(".composer").filter({ visible: true }).first();
+  await composer.locator("textarea").fill("Сначала проверьте округление сумм в иенах, потом меняйте расчёт выплаты.");
+  await composer.locator(".composer-send").click();
+  await page.locator(".unsent").waitFor();
+  await composer.locator("textarea").blur(); // while it has the focus a phone's tab bar is away
+}
 
 /** KIN-587: a resource policy with own thresholds and the force stop on. `recovery` makes it one the server refuses. */
 function ownPolicy(recovery: { cpuBelowPercent?: number } = {}): Screen["answer"] {
@@ -709,6 +723,24 @@ export const screens: Screen[] = [
     },
   },
   { name: "task-chat", path: (ids) => `/tasks/${ids.chatTask}` },
+  // KIN-581: no network: the notice, a message that waits in the talk and in the task chat, and one that did not go by
+  // itself because the talk went on meanwhile.
+  { name: "talk-offline", path: (ids) => `/tasks/${ids.chatTask}/talk`, open: sendOffline },
+  { name: "task-chat-offline", path: (ids) => `/tasks/${ids.chatTask}/chat`, tabBar: true, open: sendOffline },
+  {
+    name: "talk-unsent", path: (ids) => `/tasks/${ids.chatTask}/talk`,
+    open: async (page) => {
+      await sendOffline(page);
+      await page.unroute("**/api/**", noNetwork);
+      await page.route(/\/api\/tasks\/[^/]+\/discussion$/, async (route) => {
+        const res = await route.fetch();
+        const th = (await res.json()) as { messages: { id: string }[] };
+        await route.fulfill({ response: res, json: { ...th, messages: [...th.messages, { ...th.messages.at(-1), id: "later" }] } });
+      });
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await page.locator(".unsent .button").nth(1).waitFor();
+    },
+  },
   // KIN-579: beside a task the manager switches the right panel to the project's chat (a phone has no right panel); with
   // the planner's question open it is counted on "This task".
   { name: "task-project-chat", path: (ids) => `/tasks/${ids.chatTask}`, open: openProjectSide },

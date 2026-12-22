@@ -4,6 +4,7 @@
   --bottom-bar: calc(60px - var(--typing-room));
 
   scroll-padding-bottom: calc(var(--bottom-bar) + var(--safe-bottom));
+  scroll-padding-top: calc(var(--notice-line) + var(--safe-top)); /* KIN-581: the line under the header (toast.css) */
 }
 /* Telegram's own Main button sits at the same edge (features/telegram/webapp.ts): one bar at a time. */
 :root[data-tg-main-button]:has(.tab-bar) {

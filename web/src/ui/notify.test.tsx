@@ -228,7 +228,7 @@ describe("a notice that stays (KIN-574)", () => {
 
   it("stands in one stack with the others, so neither hides the other", async () => {
     await renderWithI18n(
-      <PinnedNotice value>
+      <PinnedNotice value="stale">
         <NotifyProvider>
           <Say />
         </NotifyProvider>
@@ -247,7 +247,7 @@ describe("a notice that stays (KIN-574)", () => {
       set = (next) => act(() => change(next));
     }, []);
     return (
-      <PinnedNotice value={old}>
+      <PinnedNotice value={old && "stale"}>
         <NotifyProvider>
           <h1 className="page-heading" tabIndex={-1}>
             Page

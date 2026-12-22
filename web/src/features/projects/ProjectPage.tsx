@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { isApiError } from "../../api/client";
 import type { Me, Project } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
@@ -16,10 +16,9 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useFirstLoad } from "../../ui/useFirstLoad";
 import { useNotificationPreferences } from "../alerts/api";
 import { useProjectIntegrations } from "../integrations/api";
-import { useProjectYouTrack } from "../integrations/intakeApi";
 import { useProject } from "./api";
 import { ProjectIntegrationsPanel } from "../integrations/ProjectIntegrationsPanel";
-import { ProjectYouTrackPanel } from "../integrations/ProjectYouTrackPanel";
+import { YOUTRACK_ANCHOR, youtrackPlace } from "../integrations/youtrackPlace";
 import { RiskPolicyPanel } from "../approvals/RiskPolicyPanel";
 import { ProjectAgentsPanel } from "../agents/ProjectAgentsPanel";
 import { MuteProjectSwitch } from "../alerts/MuteProjectSwitch";
@@ -51,6 +50,8 @@ const TAB_ICONS: Record<Tab, IconNode> = {
   agents: agentIcon,
 };
 const MANAGERS_ONLY: readonly Tab[] = ["autonomy", "risk-policy", "agents"];
+/** KIN-589: YouTrack left this tab for "tracker"; what stayed is the Owner's alone. */
+const OWNER_ONLY: readonly Tab[] = ["repositories"];
 
 export function ProjectPage({ me }: { me: Me }) {
   const { t } = useTranslation();
@@ -84,13 +85,16 @@ export function ProjectPage({ me }: { me: Me }) {
 function ProjectView({ me, project: p }: { me: Me; project: Project }) {
   const { t } = useTranslation();
   const { tab } = useParams();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const confirmLeave = useConfirmLeave();
   const owner = me.role === "owner";
   const inPanel = useChatInPanel(); // the workbench has the chat in its right panel
   const manages = owner || p.myRole === "project_admin";
-  const available = TABS.filter((x) => manages || !MANAGERS_ONLY.includes(x));
-  const current: Tab = available.find((x) => x === tab) ?? "overview";
+  const available = TABS.filter((x) => (manages || !MANAGERS_ONLY.includes(x)) && (owner || !OWNER_ONLY.includes(x)));
+  // KIN-589: an address from before YouTrack moved leads to where it is now.
+  const moved = tab === "repositories" && (!owner || hash === `#${YOUTRACK_ANCHOR}`);
+  const current: Tab = moved ? "tracker" : (available.find((x) => x === tab) ?? "overview");
   const base = `/projects/${encodeURIComponent(p.id)}`;
   const [muting, setMuting] = useState(false);
   const muted = useNotificationPreferences().data?.mutedProjects?.includes(p.id) ?? false;
@@ -100,8 +104,9 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
 
   // An unknown tab, or one this user may not open, falls back to the overview.
   useEffect(() => {
-    if (tab !== undefined && tab !== current) void navigate(base, { replace: true });
-  }, [tab, current, base, navigate]);
+    if (moved) void navigate(youtrackPlace(p.id), { replace: true });
+    else if (tab !== undefined && tab !== current) void navigate(base, { replace: true });
+  }, [moved, tab, current, base, p.id, navigate]);
 
   // On a phone the tab list scrolls sideways: keep the selected tab in view (also after a deep link).
   useEffect(() => {
@@ -130,9 +135,9 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
       case "members":
         return <Members project={p} canManage={owner} />;
       case "repositories":
-        return <Repositories project={p} owner={owner} />;
+        return <Repositories project={p} />;
       case "tracker":
-        return <TrackerSettingsPanel project={p} canManage={manages} />;
+        return <TrackerSettingsPanel project={p} isOwner={owner} canManage={manages} />;
       case "autonomy":
         return (
           <Suspense fallback={<Loading />}>
@@ -201,18 +206,19 @@ function ProjectView({ me, project: p }: { me: Me; project: Project }) {
   );
 }
 
-/** The list of repositories stands over YouTrack: both show once each has its first answer, so nothing moves. */
-function Repositories({ project, owner }: { project: Project; owner: boolean }) {
-  if (useFirstLoad(useProjectIntegrations(project.id, owner), useProjectYouTrack(project.id))) return <Skeleton variant="card" lines={6} />;
+/** The Owner's repositories, and where YouTrack went (KIN-589). */
+function Repositories({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  if (useFirstLoad(useProjectIntegrations(project.id))) return <Skeleton variant="card" lines={6} />;
   return (
     <>
-      {owner && <ProjectIntegrationsPanel project={project} />}
-      {owner && (
-        <Suspense fallback={null}>
-          <ReadAccessPanel projectId={project.id} />
-        </Suspense>
-      )}
-      <ProjectYouTrackPanel project={project} isOwner={owner} />
+      <ProjectIntegrationsPanel project={project} />
+      <Suspense fallback={null}>
+        <ReadAccessPanel projectId={project.id} />
+      </Suspense>
+      <p className="muted">
+        {t("projectPage.youtrackMoved")} <Link to={youtrackPlace(project.id)}>{t("projectPage.youtrackOpen")}</Link>
+      </p>
     </>
   );
 }

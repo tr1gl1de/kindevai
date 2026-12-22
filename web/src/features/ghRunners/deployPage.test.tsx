@@ -81,6 +81,17 @@ async function toReview(user: ReturnType<typeof userEvent.setup>, count = "2") {
 }
 
 describe("GitHub runner deploy wizard (KIN-220)", () => {
+  it("says at the repository step that the App may not register runners (KIN-589)", async () => {
+    serve();
+    server.use(http.get("/api/integrations", () => json({ youtrack: null, github: { appId: 42, check: { status: "ok" }, installations: [{ account: "acme", suspended: false, missing: [], runners: false }] } })));
+    const user = userEvent.setup();
+    await renderApp("/github-runners/new");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Machine" }), "n1");
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("region", { name: "GitHub does not let Kindevai register runners" })).toHaveTextContent(/in: acme/);
+    expect(screen.getByRole("radio", { name: /acme\/payments/ })).toBeInTheDocument(); // the choice stays
+  });
+
   it("deploys on the main path with five fields and checks registration and readiness (AC 1)", async () => {
     const created = [
       ghRunner({ id: "r1", name: "kdv-build-01-r1", actual: "starting", registration: "pending", usage: undefined }),

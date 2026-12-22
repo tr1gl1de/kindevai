@@ -145,7 +145,7 @@ describe("switching the provider (KIN-248)", () => {
     await expectStatus("The project now takes its tasks from YouTrack.");
     expect(puts[0]).toMatchObject({ version: 11, provider: "youtrack", key: "WEB" });
     expect(within(screen.getByRole("region", { name: "YouTrack" })).getByText("In use")).toBeInTheDocument();
-    expect(screen.getByText(/No YouTrack project is linked to this project yet/)).toBeInTheDocument();
+    expect(screen.getByText(/No YouTrack project is linked yet, so no tasks arrive/)).toBeInTheDocument();
   });
 
   it("warns that a linked YouTrack project is not used and offers the switch", async () => {
@@ -424,19 +424,5 @@ describe("the tracker for a member (KIN-248)", () => {
       http.get("/api/projects/p1/tracker", () => apiError(500, "internal")));
     await renderApp("/projects/p1/tracker");
     expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
-  });
-});
-
-describe("YouTrack intake of a project on the built-in board (KIN-248)", () => {
-  it("says that tagged issues do not start tasks and links the tracker tab", async () => {
-    binding = { shortName: "KIN", triggerTag: "kindevai", autoPlan: false, states: {} };
-    server.use(
-      http.get("/api/auth/me", () => json(owner)), http.get("/api/projects/p1", () => json(web)),
-      http.get("/api/projects/p1/tracker", () => json(current)),
-      http.get("/api/projects/p1/youtrack", () => json({ connected: true, binding, status: "ok", lastPolledAt: null, recent: [] })),
-    );
-    await renderApp("/projects/p1/repositories");
-    expect(await screen.findByText(/This project uses the built-in board/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Switch to YouTrack in the tracker settings" })).toHaveAttribute("href", "/projects/p1/tracker");
   });
 });

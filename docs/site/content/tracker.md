@@ -48,10 +48,14 @@ In the panel open **Settings → Integrations** and click **Set up** on the **Yo
 | "No YouTrack API at this address. Check the base URL." | Some servers have `/youtrack` at the end of the address: add it |
 | "Kindevai could not open this address…" | The panel's server has no way to YouTrack. Check the address and the firewall |
 
+**Changing the address or the token later.** Open the same form. It names the projects that use the connection. Kindevai tests
+the new settings first and works with the old ones until YouTrack accepts them. If YouTrack refuses, the card says why and
+nothing changes; enter the address and the token again. The projects stay linked: at a new address Kindevai looks for the
+same short names.
+
 ### 3. Link the project
 
-On the project's page open **Repositories & YouTrack**. In the **YouTrack** section, next to **YouTrack project**, click
-**Change**.
+On the project's page open **Tracker**. Under **YouTrack project** click **Choose** (or **Change**, if one is linked already).
 
 ![The project's YouTrack form: 1 the project to choose, 2 Refresh the list, 3 Save](shot:youtrack-project)
 
@@ -67,7 +71,7 @@ You can also click **Enter the short name instead** and type the letters before 
 `SHOP-12`. Kindevai refuses a name that YouTrack does not have. While YouTrack does not answer, the name is saved and the
 message says that it was not checked.
 
-Kindevai offers the same form right after you create a project, and in the setup guide under **Not needed right now**.
+Kindevai leads to the same place right after you create a project, and in the setup guide under **Not needed right now**.
 Both are optional. In the guide, run the sample task first: it needs the built-in board.
 
 This also makes YouTrack the project's source, so the project must have no active tasks.

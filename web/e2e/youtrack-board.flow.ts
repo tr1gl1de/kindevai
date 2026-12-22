@@ -109,8 +109,8 @@ test("an issue of YouTrack from the board to the merge and back", async ({ page 
   await call("PUT", `/api/network/runner-checks/${runner!.id}`, { mode: "check", ipv4: MACHINE_IP });
 
   // The Owner links the project and reads who will see the issues before choosing it.
-  await page.goto(`${panel.url}/projects/${project}/repositories`);
-  await page.getByRole("button", { name: t("integrations.changeYoutrackProject") }).click();
+  await page.goto(`${panel.url}/projects/${project}/tracker`);
+  await page.getByRole("button", { name: t("integrations.youtrackOfferChoose") }).click();
   const link = page.getByRole("dialog");
   await expect(link.getByText(t("integrations.boardAccessHint"))).toBeVisible();
   await link.getByRole("radio", { name: "SHOP" }).check();

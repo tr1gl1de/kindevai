@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
+import type { YouTrackConnection } from "../../api/types";
 import { buttonClass } from "../../ui/Button";
 import { Section } from "../../ui/Card";
 import { ErrorState, Loading, PageHeading } from "../../ui/feedback";
@@ -15,6 +16,7 @@ import { GitHubCard } from "./GitHubCard";
 import { useIntakeSettings } from "./intakeApi";
 import { SystemCard } from "./SystemCard";
 import { YouTrackCard } from "./YouTrackCard";
+import { youtrackPlace } from "./youtrackPlace";
 
 /**
  * Both pages of /integrations: the settings, and where GitHub sends the Owner back to (KIN-280). One entry keeps the
@@ -41,8 +43,8 @@ function Settings() {
   );
   const loaded = integrations.isSuccess && !loading;
   useEffect(() => {
-    // Back from GitHub (KIN-280): its card may be below the fold.
-    if (loaded && hash === "#github-title") document.getElementById("github-title")?.scrollIntoView?.();
+    // Back from GitHub (KIN-280), or from a project to the YouTrack connection: the card may be below the fold.
+    if (loaded && (hash === "#github-title" || hash === "#youtrack-title")) document.getElementById(hash.slice(1))?.scrollIntoView?.();
   }, [hash, loaded]);
   return (
     <>
@@ -63,7 +65,7 @@ function Settings() {
             )}
             <TelegramCard />
           </div>
-          <ProjectLinks />
+          <ProjectLinks youtrack={read?.youtrack ?? null} />
         </>
       )}
     </>
@@ -93,10 +95,15 @@ function TelegramCard() {
 }
 
 /** Project bindings live on each project's page; list the projects to get there. */
-function ProjectLinks() {
+function ProjectLinks({ youtrack }: { youtrack: YouTrackConnection | null }) {
   const { t } = useTranslation();
   const projects = useProjects();
   const list = useShownData(projects);
+  const named = (what: string, project: string) => t("integrations.projectLink", { what, project });
+  const youtrackOf = (id: string) => {
+    const shortName = youtrack?.projects?.find((p) => p.id === id)?.shortName;
+    return shortName ? t("integrations.projectYouTrack", { shortName }) : t("integrations.projectYouTrackNone");
+  };
   return (
     <Section title={t("integrations.projectsTitle")} description={t("integrations.projectsHint")}>
       {projects.isPending && <Loading />}
@@ -107,12 +114,18 @@ function ProjectLinks() {
         </p>
       )}
       {list && list.length > 0 && (
-        <ul className="link-list project-links">
+        <ul className="plain-list project-links">
           {list.map((p) => (
             <li key={p.id}>
-              <Link className="tap-link" to={`/projects/${encodeURIComponent(p.id)}/repositories`}>
-                {p.name}
+              <span className="project-links-name">{p.name}</span>
+              <Link className="tap-link" to={`/projects/${encodeURIComponent(p.id)}/repositories`} aria-label={named(t("projectPage.tab_repositories"), p.name)}>
+                {t("projectPage.tab_repositories")}
               </Link>
+              {youtrack && (
+                <Link className="tap-link" to={youtrackPlace(p.id)} aria-label={named(youtrackOf(p.id), p.name)}>
+                  {youtrackOf(p.id)}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

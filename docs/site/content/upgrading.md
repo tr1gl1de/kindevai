@@ -103,7 +103,7 @@ work begins and before the merge.
 
 Nothing starts to act by itself, and there is nothing you must do. If agents should
 [read the other repositories of a project](security.md#read-access), first update its machines, then allow it on the project's tab
-**Repositories & YouTrack**. It stays off until you do.
+**Repositories**. It stays off until you do.
 
 ## 6. After the update from v0.2 { #from-v0-2 }
 
@@ -111,7 +111,7 @@ Nothing stops working and nothing starts to act by itself. Three things are wort
 
 1. **Machines → the machine → Access and details → Public IPv4 for AI**: the address check is optional. Turn it on if agents
    must start only from a confirmed address; machines work without it. [More](network.md#ipv4)
-2. **The project → Repositories & YouTrack → Refresh all from GitHub**: brings the descriptions of the repositories. Several
+2. **The project → Repositories → Refresh all from GitHub**: brings the descriptions of the repositories. Several
    repositories in the project? Choose the main one there, too. [More](first-project.md#several)
 3. **The project → Autonomy**: the agent still asks you as before. Change it only if you want it to go further alone.
    [More](autonomy.md)

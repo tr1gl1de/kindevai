@@ -294,6 +294,27 @@ const connectedSystems = {
   },
 };
 
+/** KIN-589: a project linked to YouTrack, for its Tracker tab. */
+const linkedYouTrack: Screen["answer"] = {
+  path: /^\/api\/projects\/[^/]+\/(integrations|youtrack|tracker\/import)$/,
+  json: async (_get, path) =>
+    path.endsWith("/integrations") ? { projectId: "shop", youtrackProject: "SHOP", youtrackLink: "found", boardAccess: "members", repositories: [] }
+    : path.endsWith("/import") ? { available: true, sourceProject: "SHOP", import: null }
+    : { connected: true, binding: { shortName: "SHOP", triggerTag: "kindevai", autoPlan: true, states: { RUNNING: "In Progress", COMPLETED: "Done" } }, status: "ok", lastPolledAt: at, recent: [] },
+};
+
+const refusedYouTrack = {
+  ...connectedSystems,
+  "/api/integrations": {
+    ...connectedSystems["/api/integrations"],
+    youtrack: {
+      ...connectedSystems["/api/integrations"].youtrack,
+      candidate: { baseUrl: "https://acme-new.youtrack.cloud", check: { status: "failed", code: "unauthorized", detail: "HTTP 401", requestedAt: at, checkedAt: at } },
+      projects: [{ id: "p1", name: "Online shop", shortName: "SHOP" }, { id: "p2", name: "Platform", shortName: "OPS" }],
+    },
+  },
+};
+
 /** What a machine that can check its address reports about it. */
 const measured = {
   decidedAt: "2026-12-01T08:00:00Z", supported: true, strict: false, expectedIpv6: "", checkedAt: "2026-12-01T08:59:00Z",
@@ -607,15 +628,22 @@ export const screens: Screen[] = [
   },
   {
     name: "project-youtrack-link",
-    path: (ids) => `/projects/${ids.project}/repositories`,
+    path: (ids) => `/projects/${ids.project}/tracker`,
+    answer: { path: /^\/api\/projects\/[^/]+\/youtrack$/, json: async () => ({ connected: true, binding: null, status: "ok", lastPolledAt: null, recent: [] }) },
     answers: { "/api/integrations/youtrack/projects": youtrackProjects },
     write: { method: "POST", path: "/api/integrations/youtrack/projects/refresh", status: 202, json: youtrackProjects },
     open: async (page) => {
-      await page.getByRole("region", { name: "YouTrack" }).locator(".system-row button").first().click();
+      await page.locator("#youtrack .system-row button").first().click();
       await page.locator("dialog .choice-list-items [role=radio], dialog .choice-list-items [role=checkbox]").first().check();
     },
   },
   { name: "project-tracker", path: (ids) => `/projects/${ids.project}/tracker` },
+  // KIN-589: everything about the project's YouTrack on one tab, in the order it is set up.
+  {
+    name: "project-tracker-youtrack",
+    path: (ids) => `/projects/${ids.project}/tracker#youtrack`,
+    answer: linkedYouTrack,
+  },
   {
     name: "project-tracker-import",
     path: (ids) => `/projects/${ids.project}/tracker`,
@@ -830,6 +858,9 @@ export const screens: Screen[] = [
   { name: "network", path: () => "/network", ...network },
   { name: "network-profile", path: () => "/network", ...network, open: (page) => openDialog(page, "main .row-actions button") },
   { name: "integrations", path: () => "/integrations", answers: connectedSystems },
+  // KIN-589: new YouTrack settings were refused, the old ones work on; the form names the projects a change touches.
+  { name: "integrations-youtrack-refused", path: () => "/integrations", answers: refusedYouTrack },
+  { name: "integrations-youtrack-change", path: () => "/integrations", answers: refusedYouTrack, open: (page) => openDialog(page, "#youtrack-title .button:nth-of-type(2)") },
   { name: "integrations-github-connect", path: () => "/integrations", answers: { "/api/integrations": { youtrack: null, github: null }, ...manifest() }, open: (page) => openDialog(page, "#github-title .button.primary") },
   { name: "users", path: () => "/users" },
   { name: "users-invite", path: () => "/users", open: (page) => openDialog(page, ".page-head .button.primary") },
@@ -837,6 +868,12 @@ export const screens: Screen[] = [
   { name: "maintenance", path: () => "/settings/maintenance" },
   // KIN-219: GitHub runners — the list and a runner the governor suspended (reason, recovery, decisions).
   { name: "github-runners", path: () => "/github-runners" },
+  // KIN-589: the App lacks the permission to register runners.
+  {
+    name: "github-runners-no-right",
+    path: () => "/github-runners",
+    answers: { "/api/integrations": githubApp([{ account: "acme", url: "https://github.com/organizations/acme/settings/installations/7", suspended: false, missing: [], runners: false }]) },
+  },
   // KIN-276: runners are selected (the bar with the bulk actions) and one of them is opened.
   {
     name: "github-runners-selected",

@@ -11,17 +11,16 @@ let NoticeToasts = loadToasts();
 
 /**
  * A chunk that fails to load (offline, a redeploy) costs the notices only, never the app around them; the pinned one stands
- * by itself. After a failure its next coming asks for the chunk again (the boundary's key).
+ * by itself. After a failure the next change of the stack asks for the chunk again (the boundary's key), three times at most.
  */
 let failures = 0;
-class NoticesBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+class NoticesBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed?: boolean }> {
+  state: { failed?: boolean } = {};
   static getDerivedStateFromError() {
     return { failed: true };
   }
   componentDidCatch() {
-    NoticeToasts = loadToasts();
-    failures++;
+    if (failures++ < 3) NoticeToasts = loadToasts();
   }
   render() {
     return this.state.failed ? this.props.fallback : this.props.children;
@@ -87,8 +86,9 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   const { notices, region, mount, remove } = useContext(NoticesContext);
   const [announcer, setAnnouncer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => mount(id, page), [mount, id, page]);
-  const shown = region === id ? notices : [];
-  const pinned = useContext(PinnedNotice) && region === id;
+  const top = region === id;
+  const shown = top ? notices : [];
+  const pinned = useContext(PinnedNotice) && top;
   const { t } = useTranslation();
   // Until the chunk is there, or without it: the words and the action, from the first load.
   const alone = pinned && (
@@ -104,7 +104,7 @@ export function NoticeRegion({ page = false }: { page?: boolean }) {
   return (
     <span ref={setAnnouncer} className="notices-host">
       {announcer && (shown.length > 0 || pinned) && (
-        <NoticesBoundary key={pinned ? failures : 0} fallback={alone}>
+        <NoticesBoundary key={failures} fallback={alone}>
           <Suspense fallback={alone}>
             <NoticeToasts shown={shown} pinned={pinned} announcer={announcer} remove={remove} />
           </Suspense>

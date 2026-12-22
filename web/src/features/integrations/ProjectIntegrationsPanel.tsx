@@ -20,6 +20,7 @@ export function ProjectIntegrationsPanel({ project }: { project: Project }) {
   const read = useShownData(data);
   const failed = data.isError && !read;
   const [adding, setAdding] = useState(false);
+  if (adding && failed) setAdding(false); // closed by a refusal, it stays closed
   return (
     <Section
       title={t("integrations.repositories")}
@@ -35,7 +36,7 @@ export function ProjectIntegrationsPanel({ project }: { project: Project }) {
       {data.isPending && <Loading />}
       {failed && <ErrorState message={errorMessage(t, data.error)} onRetry={() => void data.refetch()} />}
       {read && <RepositoryList project={project} repositories={read.repositories} />}
-      {adding && !failed && <AddRepositories project={project} registered={read?.repositories ?? []} onDone={() => setAdding(false)} />}
+      {adding && <AddRepositories project={project} registered={read?.repositories ?? []} onDone={() => setAdding(false)} />}
     </Section>
   );
 }

@@ -20,6 +20,7 @@ import { PrBadges } from "../../tasks/workBadges";
 import { HeldBy, TaskStateLine } from "../issue/AgentPanel";
 import { newRequestKey } from "../../request/requestKey";
 import { useRunChoices, useRunIssue } from "./api";
+import { refused } from "../../../ui/stale";
 
 const ended = (s: TaskState) => s === "COMPLETED" || s === "FAILED" || s === "CANCELLED";
 
@@ -161,7 +162,7 @@ function RunForm({ projectId, issue, label, onStarted, onClose }: { projectId: s
             </Radio>
           ))}
         </RadioGroup>
-      ) : choices.data ? (
+      ) : refused(choices.error) ? (
         <FormAlert message={errorMessage(t, choices.error)} />
       ) : (
         <p className="muted">{t("youtrackIssues.toolUnknown")}</p>

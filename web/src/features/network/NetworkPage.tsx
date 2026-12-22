@@ -64,7 +64,7 @@ export function NetworkPage() {
           <NetworkTests profiles={list} />
         </>
       )}
-      {editing && !failed && <ProfileForm key={editing === "new" ? "new" : editing.id} profile={editing === "new" ? null : editing} onDone={() => setEditing(null)} />}
+      {editing && <ProfileForm key={editing === "new" ? "new" : editing.id} profile={editing === "new" ? null : editing} onDone={() => setEditing(null)} />}
     </>
   );
 }

@@ -1,9 +1,10 @@
 // KIN-268: the toast never covers the focused field or a form's buttons.
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/render";
+import { Dialog } from "./Dialog";
 import { NotifyProvider, PinnedNotice, useNotify } from "./notify";
 
 const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 300, width: 300, height: bottom - top }) as DOMRect;
@@ -237,5 +238,63 @@ describe("a notice that stays (KIN-574)", () => {
     const undo = await screen.findByRole("button", { name: "Undo" });
     expect(document.querySelectorAll(".notices")).toHaveLength(1);
     expect(undo.closest(".notices")).toContainElement(await screen.findByText("This may be out of date"));
+  });
+
+  let set: (next: { old: boolean; open?: boolean }) => void;
+  function Screen(initial: { old: boolean; open?: boolean }) {
+    const [{ old, open }, change] = useState(initial);
+    useEffect(() => {
+      set = (next) => act(() => change(next));
+    }, []);
+    return (
+      <PinnedNotice value={old}>
+        <NotifyProvider>
+          <h1 className="page-heading" tabIndex={-1}>
+            Page
+          </h1>
+          <Say />
+          {open && (
+            <Dialog title="Form" onClose={() => {}}>
+              <input aria-label="Name" />
+            </Dialog>
+          )}
+        </NotifyProvider>
+      </PinnedNotice>
+    );
+  }
+
+  it("reaches Dismiss with Tab while another notice is shown", async () => {
+    await renderWithI18n(<Screen old />);
+    await userEvent.click(screen.getByRole("button", { name: "Say" }));
+    await screen.findByRole("button", { name: "Undo" });
+    act(() => screen.getByRole("button", { name: "Refresh" }).focus());
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
+  });
+
+  it("keeps the focus in the dialog when it leaves from under it", async () => {
+    await renderWithI18n(<Screen old open />);
+    const refresh = await screen.findByRole("button", { name: "Dismiss" });
+    act(() => refresh.focus());
+    set({ old: false, open: true });
+    expect(screen.getByRole("dialog")).toHaveFocus();
+  });
+
+  it("is announced once, not again in each dialog", async () => {
+    const said = () => screen.getByText("This may be out of date");
+    await renderWithI18n(<Screen old />);
+    await screen.findByRole("button", { name: "Dismiss" });
+    expect(said()).not.toHaveAttribute("aria-live", "off");
+    set({ old: true, open: true });
+    await waitFor(() => expect(said().closest("dialog")).not.toBeNull());
+    await waitFor(() => expect(said()).toHaveAttribute("aria-live", "off"));
+    set({ old: false });
+    await waitFor(() => expect(screen.queryByText("This may be out of date")).not.toBeInTheDocument());
+    await new Promise((r) => setTimeout(r, 5));
+    set({ old: true }); // a new episode is said
+    await screen.findByRole("button", { name: "Dismiss" });
+    await waitFor(() => expect(said()).not.toHaveAttribute("aria-live", "off"));
   });
 });

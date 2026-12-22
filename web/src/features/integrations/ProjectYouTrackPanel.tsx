@@ -58,6 +58,8 @@ export function ProjectYouTrackPanel({ project, isOwner }: { project: Project; i
     </Button>
   );
   const binding = read?.connected ? read.binding : null;
+  // A dialog whose ground is refused closes for good.
+  if (open && !(open === "project" ? linked : binding)) setOpen(undefined);
   return (
     <Section title={t("intake.projectTitle")}>
       {(data.isPending || (isOwner && link.isPending)) && <Loading />}

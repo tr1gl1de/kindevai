@@ -85,6 +85,7 @@ export const HELPERS = [
   "coreErrors",
   "errors",
   "stale",
+  "kept",
   "form",
   "format",
   "iconNode",

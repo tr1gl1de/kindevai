@@ -50,6 +50,12 @@ export function Members({ project, canManage }: { project: Project; canManage: b
     }
   }
 
+  // A refusal closes what was open for good: the right given back asks nobody to confirm a removal.
+  if (failed && (form || confirm)) {
+    setForm(undefined);
+    setConfirm(null);
+  }
+
   const columns: Column<Member>[] = [
     { key: "login", header: t("members.login"), render: (m) => m.login, sortValue: (m) => m.login },
     { key: "role", inList: "facts", header: t("members.role"), render: (m) => <RoleLabel role={m.role} /> },
@@ -97,10 +103,10 @@ export function Members({ project, canManage }: { project: Project; canManage: b
         error={failed ? <ErrorState message={errorMessage(t, members.error)} onRetry={() => void members.refetch()} /> : undefined}
         empty={<EmptyState title={t("members.empty")} mood="none" level={3} />}
       />
-      {form && !failed && (
+      {form && (
         <MemberForm project={project} member={form === "new" ? undefined : form} onSave={motion.expectChange} onDone={() => setForm(undefined)} />
       )}
-      {confirm && !failed && (
+      {confirm && (
         <ConfirmDialog
           title={t("members.confirmTitle", { login: confirm, project: project.name })}
           text={t("members.confirmText")}

@@ -84,6 +84,9 @@ export default function NoticeToasts({ shown, pinned, announcer, remove }: {
   );
 }
 
+/** Whether the notice of this episode has been said: each dialog shows it again, none says it again. */
+let told = false;
+
 /** KIN-574: the pinned one. No Radix toast: it has no timer, and its Escape would be the page's for as long as it stays. */
 function PinnedItem() {
   const { t } = useTranslation();
@@ -91,21 +94,33 @@ function PinnedItem() {
   const item = useRef<HTMLLIElement>(null);
   // Written into the status region once it is on the page: a region that arrives with its text is not always read.
   const said = useRef<HTMLOutputElement>(null);
+  const [again] = useState(() => told);
   useEffect(() => {
+    told = true;
     said.current!.textContent = message;
   }, [message]);
   useLayoutEffect(() => {
     const el = item.current!;
+    const dialog = el.closest("dialog");
+    // Radix takes Tab between its own toasts and would pass over these buttons: here the browser's order holds.
+    const tab = (e: KeyboardEvent) => e.key === "Tab" && e.stopPropagation();
+    el.addEventListener("keydown", tab);
     return () => {
-      // Gone with the focus on its button: to the page's heading, not nowhere.
-      if (el.contains(document.activeElement)) document.querySelector<HTMLElement>(".page-heading")?.focus();
+      el.removeEventListener("keydown", tab);
+      // Gone with the focus on its button: to the dialog it was in (the page behind is inert), else the page's heading.
+      if (el.contains(document.activeElement)) {
+        if (dialog) dialog.tabIndex = -1;
+        (dialog ?? document.querySelector<HTMLElement>(".page-heading"))?.focus();
+      }
+      // The episode is over when no dialog or page shows it a moment later.
+      setTimeout(() => (told = !!document.querySelector(".notice-close")));
     };
   }, []);
   // A click leaves the focus where the person was typing.
   const keep = (e: { preventDefault: () => void }) => e.preventDefault();
   return (
     <li ref={item} className="notice">
-      <output ref={said} className="notice-text" />
+      <output ref={said} className="notice-text" aria-live={again ? "off" : undefined} />
       <button type="button" className="notice-action" onMouseDown={keep} onClick={retryStale}>
         {t("app.refresh")}
       </button>

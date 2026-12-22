@@ -8,49 +8,48 @@ import { ApiError } from "../api/client";
  */
 interface Source {
   retry: () => unknown;
-  /** When the read last succeeded: a notice dismissed after that stays dismissed. */
+  /** When the read last succeeded: a dismissal covers it until it succeeds again. */
   okAt: number;
 }
 
 const sources = new Set<Source>();
-let dismissedAt = 0;
+/** The failures the person has put away: those that stood at that moment, no others. */
+const dismissed = new Set<number>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
   listeners.add(l);
-  return () => void listeners.delete(l);
+  return () => listeners.delete(l);
 };
-const shown = () => [...sources].some((s) => s.okAt > dismissedAt);
+const shown = () => [...sources].some((s) => !dismissed.has(s.okAt));
 
 /** Whether the app has to say that something on the screen may be out of date. */
 export const useStale = () => useSyncExternalStore(subscribe, shown);
 
 export const retryStale = () => sources.forEach((s) => void s.retry());
 
-/** It returns for a read that fails after having succeeded again since now. */
+/** It returns for a read that was not failing now, or that fails after having succeeded again. */
 export function dismissStale() {
-  dismissedAt = Date.now();
+  sources.forEach((s) => dismissed.add(s.okAt));
   changed();
 }
 
 interface Read<T> {
   isError: boolean;
   data: T | undefined;
-  error: unknown;
   dataUpdatedAt: number;
   refetch: (options?: { cancelRefetch?: boolean }) => unknown;
 }
 
 /** The server said no (a lost session, no right, no such object), not that it could not answer now. */
-const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429;
+export const refused = (e: unknown) => e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 429;
 
 /**
- * What a screen may show of a read: its data, or nothing once the server refuses it (the query cache keeps the old data,
- * so a screen never renders `q.data` itself where that matters). Data kept through any other failure is registered as
- * possibly out of date.
+ * What a screen may show of a read: its data. The query cache drops it once the server refuses the read
+ * (app/queryClient.ts); what is kept through any other failure is registered as possibly out of date.
  */
 export function useShownData<T>(q: Read<T>): T | undefined {
-  const data = q.isError && refused(q.error) ? undefined : q.data;
+  const data = q.data;
   const stale = q.isError && data !== undefined;
   const { refetch, dataUpdatedAt: okAt } = q;
   useEffect(() => {

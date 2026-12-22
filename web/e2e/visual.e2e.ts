@@ -106,9 +106,9 @@ for (const s of screens) {
         if (variant.viewport.width < 768) expect.soft(Math.max(...list.rows), "the tallest row (px)").toBeLessThanOrEqual(120);
       }
       if (s.name === "github-runners-deploy" && variant.viewport.width >= 1440) {
-        // KIN-276: "Continue" is in view without scrolling on a 1440×900 screen.
-        const next = (await page.locator(".wizard-panel > .form-actions .button").first().boundingBox())!;
-        expect.soft(Math.round(next.y + next.height), "bottom of Continue (px)").toBeLessThanOrEqual(variant.viewport.height);
+        // KIN-276, KIN-588: the button that starts the runners is in view without scrolling on a 1440×900 screen.
+        const start = (await page.locator(".gh-deploy-actions .button").first().boundingBox())!;
+        expect.soft(Math.round(start.y + start.height), "bottom of the start button (px)").toBeLessThanOrEqual(variant.viewport.height);
       }
       if (s.name === "approval") {
         // KIN-277: what is approved, its risk and the reason are on the first screen; on a desktop the decision is too.

@@ -6,7 +6,7 @@
 ```mermaid
 flowchart LR
   subgraph CP["Control Plane"]
-    W["Мастер развёртывания<br/>желаемое состояние"]
+    W["Форма развёртывания<br/>желаемое состояние"]
   end
   subgraph Node["Ваш сервер (ai-runner --ci-workloads)"]
     A["Агент<br/>state.json, регулятор, расписания"]

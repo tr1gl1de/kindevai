@@ -109,21 +109,15 @@ const withProfile: Open = {
 
 const card = { title: "Show a receipt link after payment", text: "After a successful payment the page shows a **Download receipt** link.\n\nDone when:\n- the link opens the PDF receipt;\n- a failed payment shows no link;\n- `npm test` covers both cases." };
 
-/** The wizard of GitHub Actions runners, walked to step `n` (1–4) with a plan that fits the server. */
-async function wizard(page: Page, t: T, n: number) {
-  const next = page.getByRole("button", { name: t("ghDeploy.next") });
-  if (n > 1) await next.click();
-  if (n > 2) {
-    await page.getByRole("radio", { name: "acme-payments/checkout-web" }).check();
-    await next.click();
-    // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
-    for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
-      await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
-    }
+/** The deploy form of GitHub Actions runners, filled with a plan that fits the server. */
+async function deployFilled(page: Page, t: T) {
+  await page.getByRole("combobox", { name: t("ghDeploy.repository") }).click();
+  await page.getByRole("option", { name: "acme-payments/checkout-web" }).click();
+  // KIN-409: sliders (ui/Slider); the range takes the value like a person's drag would.
+  for (const [key, value] of [["ghDeploy.count", "1"], ["ghDeploy.cpu", "2"], ["ghDeploy.memory", "4"]] as const) {
+    await page.getByRole("slider", { name: t(key), exact: true }).fill(value);
   }
-  if (n > 3) await next.click();
 }
-const stepCard = (page: Page, t: T) => page.locator(".card").filter({ has: page.getByRole("button", { name: t("ghDeploy.next") }) }).last();
 const deploy: Open = { path: (ids: Ids) => `/github-runners/new?server=${ids.runner}` };
 
 export const shots: Shot[] = [
@@ -437,10 +431,8 @@ export const shots: Shot[] = [
   { key: "queues", screen: { path: () => "/queues" }, crop: main, height: 900 },
 
   // GitHub Actions runners
-  { key: "deploy-server", screen: deploy, act: (page, t) => wizard(page, t, 1), crop: stepCard, height: 470, marks: [field("ghDeploy.server"), link("ghDeploy.editBudget")] },
-  { key: "deploy-repository", screen: deploy, act: (page, t) => wizard(page, t, 2), crop: stepCard, marks: [at("ghDeploy.repository", (s) => s.getByText("acme-payments/checkout-web").first()), button("ghDeploy.next")] },
-  { key: "deploy-size", screen: deploy, act: (page, t) => wizard(page, t, 3), crop: stepCard, marks: [field("ghDeploy.count"), field("ghDeploy.cpu"), field("ghDeploy.memory"), button("ghDeploy.next")] },
-  { key: "deploy-plan", screen: deploy, act: (page, t) => wizard(page, t, 4), crop: (page, t) => page.locator(".card").filter({ has: page.getByRole("button", { name: t("ghDeploy.copyRunsOn") }) }).last(), marks: [button("ghDeploy.copyRunsOn"), button("ghDeploy.deploy_one")] },
+  { key: "deploy-form", screen: deploy, act: deployFilled, crop: (page) => page.locator(".gh-deploy-fields"), marks: [field("ghDeploy.server"), at("ghDeploy.repository", (sc, t) => sc.getByRole("combobox", { name: t("ghDeploy.repository") })), field("ghDeploy.count"), field("ghDeploy.cpu"), field("ghDeploy.memory")] },
+  { key: "deploy-review", screen: deploy, act: deployFilled, crop: (page) => page.locator(".gh-summary-panel"), marks: [button("ghDeploy.copyRunsOn")] },
   { key: "server-budget", screen: visual("server-policy"), crop: region("ghPolicy.budgetTitle"), marks: [field("ghPolicy.f_budgetCpu"), field("ghPolicy.f_budgetMemory")] },
   {
     key: "server-schedule",

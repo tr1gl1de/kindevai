@@ -3,7 +3,7 @@ import { DEMO_LOGIN, DEMO_PASSWORD } from "./support/demo";
 import { notice } from "./support/flow";
 
 // KIN-221: the GitHub runner screens of epic KIN-206 clicked through on a fresh `make demo` seed
-// (playwright.demo.config.ts): the deploy wizard (main path, the oversubscription confirmation, the Docker mode risks,
+// (playwright.demo.config.ts): the deploy form (main path, the oversubscription confirmation, the Docker mode risks,
 // the host-socket opt-in with its step-up), the server's policy and schedule editor, and the list's bulk actions.
 // In order: the bulk test removes what the deploy tests created.
 test.describe.configure({ mode: "serial" });
@@ -58,20 +58,20 @@ async function serverId(page: Page, host = SERVER): Promise<string> {
   return hit.id;
 }
 
-/** Opens the wizard and walks it to the runners step on build-01 with the given repository. */
-async function toRunnersStep(page: Page, repo = REPO) {
+const chooseRepo = async (page: Page, repo: string) => {
+  await page.getByRole("combobox", { name: "Repository" }).click();
+  await page.getByRole("option", { name: repo }).click();
+};
+
+/** Opens the form and chooses build-01 and the repository. */
+async function toForm(page: Page, repo = REPO) {
   await page.goto("/github-runners/new");
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
   await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
-  await expect(page.getByText(/^Free: /)).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Repository" })).toBeFocused();
-  await page.getByRole("radio", { name: repo }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Runners" })).toBeFocused();
+  await chooseRepo(page, repo);
 }
 
-/** The runners step's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
+/** The form's sliders (ui/Slider, KIN-409): the range by its exact name, set like a drag would. */
 async function fillRunners(page: Page, count: string, cpu: string, memory: string) {
   await page.getByRole("slider", { name: "Number of runners", exact: true }).fill(count);
   await page.getByRole("slider", { name: "CPU per runner", exact: true }).fill(cpu);
@@ -93,26 +93,19 @@ async function confirmStepUp(page: Page, wrongFirst = false) {
   await expect(dialog).toBeHidden();
 }
 
-test("the deploy wizard deploys a runner on a server, step by step", async ({ page }) => {
+test("the deploy form deploys a runner on a server from one page", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
   await page.goto("/github-runners");
   await page.getByRole("link", { name: "Deploy runners" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Deploy GitHub runners" })).toBeVisible();
 
-  // Each step checks its own fields: nothing chosen, nothing moves.
-  await page.getByRole("button", { name: "Continue" }).click();
+  // Nothing chosen: the start says what is missing.
+  await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   await expect(page.getByText("Choose a machine.")).toBeVisible();
-  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
-  await expect(page.getByText(/^Free: /)).toBeVisible();
-  await page.getByText("Capacity, load and budget in detail").click();
-  const facts = page.getByRole("region", { name: "Capacity and budget" });
-  await expect(facts).toContainText("16 CPU");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Choose a repository.")).toBeVisible();
-  await page.getByRole("radio", { name: REPO }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("combobox", { name: "Machine" }).selectOption({ label: SERVER });
+  await chooseRepo(page, REPO);
 
   // A value outside the server's range is never taken: typed into the exact field, it moves to the nearest allowed one.
   const exactCount = page.getByRole("spinbutton", { name: "Number of runners: exact value" });
@@ -120,12 +113,12 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
   await exactCount.press("Tab");
   await expect(exactCount).toHaveValue("1");
   await fillRunners(page, "1", "0.5", "1");
-  await page.getByRole("button", { name: "Continue" }).click();
 
-  // The plan, then the deploy: the progress screen follows the new runner.
-  await expect(page.getByRole("heading", { level: 2, name: "Plan and confirm" })).toBeFocused();
-  await expect(page.getByText("Own Docker (dind)")).toBeVisible();
-  await expect(page.getByText("This plan exceeds the machine's CI capacity.")).toHaveCount(0);
+  // What will happen, then the start: the progress follows the new runner on the same page.
+  const summary = page.getByRole("complementary", { name: "What will happen" });
+  await expect(summary).toContainText("Docker starts 1 container on build-01");
+  await expect(summary).toContainText(REPO);
+  await expect(page.getByText(/more than is free/)).toHaveCount(0);
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Deployment" })).toBeFocused();
   await expect(page.getByText(/^0 of 1 runner ready/)).toBeVisible();
@@ -142,12 +135,12 @@ test("the deploy wizard deploys a runner on a server, step by step", async ({ pa
 test("a plan beyond the server's CI capacity deploys only after the owner confirms it", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
-  await toRunnersStep(page);
-  await fillRunners(page, "2", "2", "2");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText(/^This plan exceeds the machine's CI capacity/)).toBeVisible();
+  await toForm(page);
+  await fillRunners(page, "16", "2", "2");
+  await expect(page.getByText(/more than is free/).first()).toBeVisible();
 
   // The server answers 409 oversubscribed: a confirmation, and cancel deploys nothing.
+  await fillRunners(page, "2", "8", "2");
   await page.getByRole("button", { name: "Deploy 2 runners" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Exceed the machine's CI capacity?" });
   await expect(confirm).toBeVisible();
@@ -165,7 +158,7 @@ test("a plan beyond the server's CI capacity deploys only after the owner confir
 test("the Docker modes state their risk; the server's Docker needs the trust opt-in and a step-up", async ({ page }) => {
   await signIn(page);
   const before = (await ghRunners(page)).length;
-  await toRunnersStep(page);
+  await toForm(page);
   await fillRunners(page, "1", "0.5", "1");
   await page.getByText("Advanced settings").click();
   const modes = page.getByRole("radiogroup", { name: "Docker in jobs" });
@@ -173,25 +166,22 @@ test("the Docker modes state their risk; the server's Docker needs the trust opt
   await expect(modes.getByText(/^No Docker in jobs/)).toBeVisible();
   await expect(modes.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
 
-  // No Docker: the plan repeats its risk.
+  // No Docker: the review beside the form repeats its risk.
+  const summary = page.getByRole("complementary", { name: "What will happen" });
   await modes.getByRole("radio", { name: /^No Docker/ }).check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Plan and confirm" })).toBeFocused();
-  await expect(page.locator("p.warning").filter({ hasText: /^No Docker in jobs/ })).toBeVisible();
-  await page.getByRole("button", { name: "Change: Runners" }).click();
+  await expect(summary.getByText(/^No Docker in jobs/)).toBeVisible();
 
-  // The server's Docker: warnings, and Continue refuses without the trust opt-in.
-  await page.getByText("Advanced settings").click();
+  // The server's Docker: warnings, and the start refuses without the trust opt-in, also when the fold is shut.
   await modes.getByRole("radio", { name: /^Machine's Docker/ }).check();
   await expect(modes.getByText(/^Jobs get root on this machine/)).toBeVisible();
   await expect(modes.getByText("This machine hosts other applications: a job could stop or read them.")).toBeVisible();
-  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(summary.getByText(/^Jobs use the machine's own Docker/)).toBeVisible();
+  await page.getByText("Advanced settings").click();
+  await page.getByRole("button", { name: "Deploy 1 runner" }).click();
   const trust = modes.getByRole("checkbox", { name: /I trust every workflow of this repository/ });
   await expect(modes.getByText("Confirm that you trust the repository, or choose another Docker mode.")).toBeVisible();
   await expect(trust).toBeFocused();
   await trust.check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.locator("p.warning").filter({ hasText: /^Jobs use the machine's own Docker/ })).toBeVisible();
 
   // Deploy: the server's other applications are confirmed first, then one step-up (a wrong password is refused).
   await page.getByRole("button", { name: "Deploy 1 runner" }).click();

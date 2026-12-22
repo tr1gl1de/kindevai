@@ -6,7 +6,7 @@ governor, schedules and every action.
 ```mermaid
 flowchart LR
   subgraph CP["Control Plane"]
-    W["Deploy wizard<br/>desired state"]
+    W["Deploy form<br/>desired state"]
   end
   subgraph Node["Your server (ai-runner --ci-workloads)"]
     A["Agent<br/>state.json, governor, schedules"]

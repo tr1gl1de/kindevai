@@ -1,7 +1,7 @@
-import type { DockerMode, GHDeployRequest, NodeBudget } from "../../api/types";
-import { GIB, LIMITS } from "./limits";
+import type { DockerMode, GHDeployRequest, GHRunner, NodeBudget } from "../../api/types";
+import { CORE_STEP, GIB, GIB_STEP, LIMITS } from "./limits";
 
-// KIN-220: the deploy wizard's form rules (KIN-A-30 §14.4), mirroring the server's checks (KIN-214 app.Deploy,
+// KIN-220: the deploy form's rules (KIN-A-30 §14.4), mirroring the server's checks (KIN-214 app.Deploy,
 // protocol.WorkloadRunner.Validate; the ranges in limits.ts). Memory and swap are in GiB, like the sliders (KIN-409).
 
 export const MAX_COUNT = LIMITS.runner.deployCountMax; // a server runs at most 16 runners
@@ -15,7 +15,7 @@ const MAX_LABEL_LEN = 48;
 const LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const DEFAULT_LABELS = ["self-hosted", "kindevai"];
 
-/** The wizard's state; text fields keep what the Owner typed. */
+/** The form's state; text fields keep what the Owner typed. */
 export interface DeployForm {
   nodeId: string;
   repositoryId: number | null;
@@ -23,7 +23,7 @@ export interface DeployForm {
   cpu: string;
   memory: string;
   labels: string;
-  /** Advanced (§14.4: kept off the main path). */
+  /** Advanced (§14.4: kept off the main path, KIN-588). */
   dockerMode: DockerMode;
   trusted: boolean;
   swap: string;
@@ -153,4 +153,35 @@ export function planFit(b: NodeBudget, count: number, cpuMillis: number, memoryB
     over: (cpuLeft ?? 0) < 0 || (memoryLeft ?? 0) < 0,
     limited: cpuLeft !== null || memoryLeft !== null,
   };
+}
+
+/** One resource of which the plan takes more than is free, and what would make it fit (KIN-588). */
+export interface Shortfall {
+  resource: "cpu" | "memory";
+  /** How much more than is free: millicores or bytes. */
+  over: number;
+  /** The most runners of this size that fit; 0: not even one. */
+  maxCount: number;
+  /** The biggest size each of these runners could have; null: below what the server takes. */
+  maxEach: number | null;
+}
+
+/** What to reduce, per resource that is short; a resource without a limit is never short. */
+export function shortfall(b: NodeBudget, count: number, cpuMillis: number, memoryBytes: number): Shortfall[] {
+  const one = (resource: Shortfall["resource"], capacity: number, allocated: number, each: number, step: number, least: number) => {
+    const free = Math.max(0, capacity - allocated);
+    if (capacity <= 0 || count * each <= capacity - allocated) return [];
+    const max = Math.floor(free / count / step) * step;
+    return [{ resource, over: count * each - (capacity - allocated), maxCount: Math.floor(free / each), maxEach: max >= least ? max : null }];
+  };
+  return [
+    ...one("cpu", b.capacity.cpuMillis, b.allocated.cpuMillis, cpuMillis, CORE_STEP * 1000, CORE_STEP * 1000),
+    ...one("memory", b.capacity.memoryBytes, b.allocated.memoryBytes, memoryBytes, GIB_STEP * GIB, MIN_MEMORY_BYTES),
+  ];
+}
+
+/** The runners of this machine and repository that `before` did not have: what a request with a lost answer created. */
+export function newRunnerIds(before: readonly string[], after: readonly GHRunner[], nodeId: string, repositoryId: number): string[] {
+  const known = new Set(before);
+  return after.filter((r) => r.nodeId === nodeId && r.repositoryId === repositoryId && !known.has(r.id)).map((r) => r.id);
 }

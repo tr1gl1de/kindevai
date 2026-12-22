@@ -342,6 +342,18 @@ describe("a draft (KIN-580)", () => {
     expect(words()).toEqual(["signed in again"]);
   });
 
+  it("is neither closed nor opened by what another tab's session probe noted for the sign-in screens", () => {
+    const { result } = renderHook(() => useDraft(PLACE));
+    heard("kindevai.signed-out", "1");
+    act(() => result.current.setText("still mine"));
+    expect(words()).toEqual(["still mine"]);
+    localStorage.clear();
+    heard(SIGNED_OUT, "1");
+    heard("kindevai.signed-out", null);
+    act(() => result.current.setText("after a sign-out"));
+    expect(words()).toEqual([]);
+  });
+
   it("writes nothing after another person signed in, in another tab", () => {
     tidyDrafts("u1");
     const { result } = renderHook(() => useDraft(PLACE));

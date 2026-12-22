@@ -74,12 +74,47 @@ export function usePostProjectMessage() {
         return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
       });
       void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: liveKey(projectId) }); // the run it starts shows at once, not at the idle poll
     },
   });
 }
 
+/** KIN-576: ends the run the person saw. A run that is over already (409) is not an error: everything is read again. */
+export function useStopRun(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (runId: string) => {
+      try {
+        return await api<ProjectChatMessage>("POST", `/api/projects/${encodeURIComponent(projectId)}/orchestrator/stop`, { runId });
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) return null;
+        throw e;
+      }
+    },
+    onSuccess: (m, runId) => {
+      if (m) {
+        qc.setQueryData<InfiniteData<ProjectChatPage, number>>(keys.chat(projectId), (old) => {
+          if (!old || old.pages.length === 0 || old.pages.some((pg) => pg.messages.some((x) => x.id === m.id))) return old;
+          const [first, ...rest] = old.pages;
+          return { ...old, pages: [{ ...first!, messages: [m, ...first!.messages] }, ...rest] };
+        });
+        qc.setQueryData<RunStream>(liveKey(projectId), (old) => (old?.runId === runId ? { ...old, state: "stopped", running: false } : old));
+      }
+      void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+      void qc.invalidateQueries({ queryKey: liveKey(projectId) });
+    },
+  });
+}
+
+const liveKey = (projectId: string) => ["project-live", projectId] as const;
+
 /** The newest lines, read now. */
 export const readNewest = (projectId: string) => api<ProjectChatPage>("GET", `${path(projectId)}?limit=${PAGE_SIZE}`);
+
+const ENDED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
+/** One of the action's tasks can still change its state. */
+const moving = (a: OrchestratorAction) => (a.tasks ?? []).some((x) => !ENDED.has(x.state));
 
 const actionsPath = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/orchestrator/actions`;
 /** The newest actions read at once: the cards belong to the lines on screen, which are the newest too. */
@@ -87,7 +122,8 @@ export const ACTIONS_LIMIT = 100;
 
 /**
  * What became of the orchestrator's actions (KIN-543), newest page first, older pages on request. Read only while an
- * answer is awaited (`waiting`); otherwise the caller invalidates it when the newest chat line changes. Off when the chat
+ * answer is awaited (`waiting`), and slowly while a task on a card still moves; otherwise the caller invalidates it when the
+ * newest chat line changes. Off when the chat
  * itself cannot be read (`enabled`); a refusal (403/404) is not retried.
  */
 export function useProjectActions(projectId: string, waiting: boolean, enabled: boolean) {
@@ -100,7 +136,7 @@ export function useProjectActions(projectId: string, waiting: boolean, enabled: 
       api<OrchestratorActionsPage>("GET", `${actionsPath(projectId)}?limit=${ACTIONS_LIMIT}${pageParam ? `&before=${pageParam}` : ""}`, undefined, signal),
     getNextPageParam: (last) => last.nextBefore || undefined,
     retry: (n, err) => !(err instanceof ApiError && [403, 404].includes(err.status)) && n < 2,
-    refetchInterval: waiting && !paused ? ACTIVE_POLL_MS : false,
+    refetchInterval: (q) => !paused && (waiting ? ACTIVE_POLL_MS : q.state.data?.pages.some((pg) => pg.actions.some(moving)) ? IDLE_POLL_MS : false),
     refetchIntervalInBackground: false,
   });
   useReadOnResume(paused, () => enabled && acts.refetch({ cancelRefetch: false }));
@@ -116,6 +152,7 @@ export const LIVE_IDLE_MS = 10_000;
 export interface RunStream {
   runId?: string;
   state?: OrchestratorLive["state"];
+  wait?: OrchestratorLive["wait"];
   running: boolean;
   tools?: ToolCalls;
   capped: boolean;
@@ -128,6 +165,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
   return {
     runId: r.runId,
     state: r.state,
+    wait: r.wait,
     running: r.running,
     tools: mergeToolCalls(same ? was.tools : undefined, r.tools),
     capped: !!r.toolsCapped,
@@ -142,7 +180,7 @@ export function gatherRun(was: RunStream | undefined, r: OrchestratorLive): RunS
  */
 export function useRunStream(projectId: string, enabled: boolean) {
   const qc = useQueryClient();
-  const key = ["project-live", projectId] as const;
+  const key = liveKey(projectId);
   const paused = usePaused();
   const live = useQuery({
     queryKey: key,

@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { isApiError } from "../../api/client";
+import { ApiError, isApiError } from "../../api/client";
 import type { ProjectChatMessage, ProjectChatPage } from "../../api/types";
 import { Composer } from "../../ui/Composer";
 import { Button } from "../../ui/Button";
 import { ErrorState, FormAlert } from "../../ui/feedback";
 import { errorMessage } from "../../ui/errors";
-import { MessageList, type ChatMessage } from "../../ui/MessageList";
+import { ChatWelcome, MessageList, type ChatMessage } from "../../ui/MessageList";
+import { addIcon, stepsIcon, tasksIcon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Skeleton } from "../../ui/Skeleton";
 import { ActionCards, byMessage } from "./ActionCards";
 import { keys, oldestFirst, readNewest, useAwaiting, useProjectActions, useProjectChat, usePostProjectMessage, useRunStream } from "./api";
+import { Notice, useNoticeHeadline } from "./Notice";
 import { ProjectStream } from "./ProjectStream";
+import { RunLine, useRunWords } from "./RunLine";
 import { usePaused } from "../thinking/paused";
 import { DraftNotice } from "../request/DraftNotice";
 import { noNews } from "../request/unsent";
@@ -39,17 +42,40 @@ export interface ProjectChatSlots {
  * The project's orchestrator chat: one conversation per project, the same on every device (it lives on the server).
  * Words are text only (the assistant's too); the list is the shared MessageList, the field the shared Composer.
  */
-export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { projectId: string; userId: string } & ProjectChatSlots) {
+export function ProjectChat({ projectId, userId, screen, decorate, tail = EMPTY }: {
+  projectId: string;
+  userId: string;
+  /** A page of its own (phone, Mini App): the column is as tall as the view, so the composer stands still while it loads. */
+  screen?: boolean;
+} & ProjectChatSlots) {
   const { t } = useTranslation();
   const q = useProjectChat(projectId);
   const stored = oldestFirst(q.data?.pages);
-  const waiting = useAwaiting(stored);
+  const asked = useAwaiting(stored);
+  // KIN-539: the run's steps, live; KIN-582: its state is what says the orchestrator is busy. A refusal hides it.
+  const live = useRunStream(projectId, !q.isError);
+  const refused = live.error instanceof ApiError && [403, 404].includes(live.error.status);
+  const run = refused ? undefined : live.data;
+  const working = !!run?.runId && (run.state === "waiting" || run.state === "running" || run.running);
+  const waiting = asked || working;
   const qc = useQueryClient();
   const acts = useProjectActions(projectId, waiting, !q.isError);
   const newest = stored.at(-1)?.id;
   useEffect(() => {
     if (newest) void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
   }, [newest, projectId, qc]);
+  // A run that ends leaves its answer and its cards: read them now, not at the next idle poll.
+  const was = useRef(working);
+  useEffect(() => {
+    if (was.current && !working) {
+      void qc.invalidateQueries({ queryKey: keys.chat(projectId) });
+      void qc.invalidateQueries({ queryKey: ["project-actions", projectId] });
+    }
+    was.current = working;
+  }, [working, projectId, qc]);
+  const headline = useNoticeHeadline();
+  const runWords = useRunWords();
+  const box = useRef<HTMLTextAreaElement>(null);
   // Cards follow the lines on screen: older actions are read until they reach back to the oldest line shown.
   const found = (acts.data?.pages ?? []).flatMap((pg) => pg.actions);
   const oldestLine = stored[0]?.createdAt;
@@ -60,44 +86,64 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
     if (wantMore && moreActions && !loadingActions) void nextActions();
   }, [wantMore, moreActions, loadingActions, nextActions]);
   const grouped = byMessage(found);
+  // One main button: the oldest action still waiting for a tap.
+  const primaryId = [...found].sort((a, b) => a.cursor - b.cursor).find((a) => a.status === "pending_confirmation")?.id;
   const lines: ChatMessage[] = stored.map((m) => {
     const cards = grouped.get(m.id);
     const own = decorate?.(m);
     const mine = m.role === "user" && m.authorId === userId;
     const name = m.role === "user" ? (mine ? t("projectChat.you") : t("projectChat.someone")) : undefined;
+    const notice = m.role !== "user" && !!m.code;
     return {
       ...own,
-      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} /></> : own?.under,
+      under: cards ? <>{own?.under}<ActionCards actions={cards} projectId={projectId} primaryId={primaryId} /></> : own?.under,
       id: m.id,
       author: m.role === "system" ? "notice" : m.role === "user" ? "user" : "agent",
       authorName: name,
-      text: m.text,
+      text: notice ? headline(m) : m.text,
       // The agent's words are plain text here too: no Markdown from the model's output until it is checked (KIN-543).
-      body: <p className="project-chat-text">{m.text}</p>,
+      body: notice ? <Notice message={m} /> : <p className="project-chat-text">{m.text}</p>,
       meta: <>{name ?? t("projectChat.orchestrator")} · <RelativeTime iso={m.createdAt} /></>,
     };
   });
-  const taken = new Set([...stored.map((m) => m.id), "waiting"]);
-  // KIN-539: the run's steps, live; a stable id per run, dropped when the stored line of the same id exists.
-  const run = useRunStream(projectId, !q.isError).data;
-  const stream: ChatMessage[] =
-    run?.runId && (run.running || run.state === "waiting" || (run.tools?.calls.length ?? 0) > 0)
-      ? [{ id: `stream-${run.runId}`, author: "agent", text: "", body: <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> }]
-      : EMPTY;
+  const taken = new Set([...stored.map((m) => m.id), "working"]);
+  const steps = run?.tools?.calls.length ? <ProjectStream tools={run.tools} capped={run.capped} running={run.running} /> : null;
+  // What a finished run did stays as a quiet block; it is not an answer, so it is not announced as one.
+  const stream: ChatMessage[] = run?.runId && !working && steps
+    ? [{ id: `stream-${run.runId}`, author: "notice", text: "", body: steps }]
+    : EMPTY;
   const all = [...lines, ...[...stream, ...tail].filter((x) => !taken.has(x.id))];
   if (waiting) {
-    all.push({ id: "waiting", author: "agent", text: t("projectChat.waiting"), body: <p>{t("projectChat.waiting")}</p>, streaming: true });
+    // One line from the question to the answer, under one id: said once, and nothing moves when the run appears.
+    const text = working ? runWords(run!) : t("projectChat.waiting");
+    all.push({
+      id: "working",
+      author: "agent",
+      text,
+      streaming: true,
+      body: working
+        ? <div className="stack"><RunLine projectId={projectId} run={run!} onStopped={() => box.current?.focus()} />{steps}</div>
+        : <div className="row run-line"><p className="line run-line-words muted">{text}</p></div>,
+    });
   }
 
   // By person and project: the chat is taken down when another project's stands in its place (KIN-579), the draft is not.
   const place = `${userId}/chat/project/${projectId}`;
   const draft = useDraft(place);
-  const box = useRef<HTMLTextAreaElement>(null);
   const unsent = useUnsent(place, draft, box, (e) => errorMessage(t, e));
   if (unsent.line) all.push(unsent.line);
+  const suggestions = [
+    { id: "status", icon: tasksIcon, title: t("projectChat.suggest.statusTitle"), text: t("projectChat.suggest.statusText") },
+    { id: "new", icon: addIcon, title: t("projectChat.suggest.newTitle"), text: `${t("projectChat.suggest.newText")} ` },
+    { id: "split", icon: stepsIcon, title: t("projectChat.suggest.splitTitle"), text: `${t("projectChat.suggest.splitText")} ` },
+  ];
+  const pick = (text: string) => {
+    draft.setText(text);
+    box.current?.focus();
+  };
 
   return (
-    <section className="chat-column project-chat" aria-label={t("projectChat.title")}>
+    <section className={screen ? "chat-column project-chat project-chat-screen" : "chat-column project-chat"} aria-label={t("projectChat.title")}>
       {q.isPending ? (
         <Skeleton variant="card" />
       ) : q.isError && !q.data ? (
@@ -109,7 +155,9 @@ export function ProjectChat({ projectId, userId, decorate, tail = EMPTY }: { pro
               {t("projectChat.older")}
             </Button>
           )}
-          {all.length === 0 ? <p className="muted project-chat-empty">{t("projectChat.empty")}</p> : <MessageList label={t("projectChat.history")} messages={all} />}
+          {all.length === 0 ? (
+            <ChatWelcome title={t("projectChat.welcome")} text={t("projectChat.empty")} suggestionsLabel={t("projectChat.suggest.label")} suggestions={suggestions} onPick={pick} />
+          ) : <MessageList label={t("projectChat.history")} messages={all} />}
         </>
       )}
       {/* A chat that could not be read yet still shows what waits to go into it. */}

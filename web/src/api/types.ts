@@ -3521,13 +3521,27 @@ export interface ProjectChatMessage {
   authorId?: string;
   text: string;
   createdAt: string;
+  /** A platform message as data (KIN-572); without it `text` is shown. An unknown code is possible: a newer server. */
+  code?: string;
+  params?: OrchestratorNoticeParams;
+}
+
+/** Parameters of a platform message. What is under `untrusted` is other people's or the agent's text: text only. */
+export interface OrchestratorNoticeParams {
+  taskId?: string;
+  pullRequest?: number;
+  reason?: "no_runner" | "timeout" | "changed_files" | "agent_failed";
+  retrying?: boolean;
+  untrusted?: { title?: string; summary?: string; detail?: string };
 }
 
 /** KIN-539: GET .../orchestrator/live?toolsAfter= — the current (or latest) orchestrator run and its tool calls after the cursor. `state` is empty when there is no run. Calls are the CLI's untrusted text. */
 export interface OrchestratorLive {
   runId?: string;
-  state?: "waiting" | "running" | "answered" | "failed";
+  state?: "waiting" | "running" | "answered" | "failed" | "stopped";
   running: boolean;
+  /** Only while waiting: why, absent when not known (KIN-576). */
+  wait?: "no_runner" | "runners_busy" | "no_agent";
   tools?: ToolCalls;
   /** What to send as `toolsAfter` next: a log place, not a count. */
   toolsNext: number;
@@ -3557,6 +3571,15 @@ export interface OrchestratorAction {
   /** The chat line the action came from. */
   messageId?: string;
   createdAt: string;
+  /** The project's tasks the action is about, as the server found them (KIN-572). Only these may become links. */
+  tasks: OrchestratorTaskRef[];
+}
+
+/** A task an action is about. The title is untrusted text. */
+export interface OrchestratorTaskRef {
+  id: string;
+  title: string;
+  state: TaskState;
 }
 
 export interface OrchestratorActionsPage {

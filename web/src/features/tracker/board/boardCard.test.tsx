@@ -22,9 +22,13 @@ const full = (id: string, over: Partial<IssueCard>) =>
     task: { id: `t-${id}`, state: "BLOCKED", blockReason: "approval" }, blockers: [hold("approval_plan", "owner")], ...over,
   });
 
-async function renderCards(issues: IssueCard[]) {
+/** `mine`: the blockers the server says the caller may lift (GET /api/blockers?mine=1). */
+async function renderCards(issues: IssueCard[], mine: { key: string; kind: CardBlocker["kind"] }[] = []) {
   const board: Board = boardFixture({ issues });
   const client = createQueryClient();
+  client.setQueryData(["blockers", "?mine=1"], {
+    blockers: mine.map((m) => ({ id: m.key, kind: m.kind, projectId: "p1", issue: { provider: "local", key: m.key }, actionable: true })),
+  });
   const i18n = await createI18n({ lng: "en" });
   await loadFullCatalogue(i18n);
   const r = render(
@@ -49,7 +53,7 @@ describe("a board card", () => {
       full("c3", { task: { id: "t3", state: "BLOCKED", blockReason: "cli_limit" }, blockers: [hold("cli_limit", "system")] }),
     ]);
     expect(waits).toHaveAttribute("data-waits", "true");
-    expect(waits).toHaveTextContent("The plan waits for approval · Who acts: The Owner");
+    expect(waits).toHaveTextContent("Waits for the Owner · The plan waits for approval");
     expect(runs).not.toHaveAttribute("data-waits");
     expect(held).not.toHaveAttribute("data-waits");
     expect(held).toHaveTextContent("The AI CLI cannot run: usage limit or sign-in");
@@ -60,6 +64,37 @@ describe("a board card", () => {
       full("c1", { blockers: [{ ...hold("dependency", "user"), blockedBy: "DEMO-4" }, hold("decision", "task_worker")] }),
     ]);
     expect(c).toHaveTextContent("The agent asked a question");
+  });
+
+  it("says a fact once: the line of the task's own blocker stands for the state badge", async () => {
+    const [c, running] = await renderCards([
+      full("c1", {}),
+      full("c2", { task: { id: "t2", state: "RUNNING" }, blockers: [hold("decision", "task_worker")] }),
+    ]);
+    expect(c).not.toHaveTextContent("Awaiting approval");
+    expect(c).not.toHaveTextContent("Waiting for approval");
+    expect(running).toHaveTextContent("Running");
+  });
+
+  it("says who it waits for in short words: you when the server says so, else the role", async () => {
+    const worker = (id: string) => full(id, { task: { id, state: "BLOCKED", blockReason: "decision" }, blockers: [hold("decision", "task_worker")] });
+    const [mine, theirs, user] = await renderCards(
+      [worker("c1"), worker("c2"), full("c3", { blockers: [{ ...hold("manual", "user"), who: { kind: "user", label: "anna.k" } }] })],
+      [{ key: "DEMO-1", kind: "decision" }],
+    );
+    expect(mine).toHaveTextContent("Waits for you · The agent asked a question");
+    expect(theirs).toHaveTextContent("Waits for an admin or the author · The agent asked a question");
+    expect(user).toHaveTextContent("Waits for anna.k");
+    expect(theirs).not.toHaveTextContent("allowed to start agents");
+  });
+
+  it.each([
+    ["another card", { ...hold("dependency", "user"), blockedBy: "DEMO-4" }],
+    ["a note", hold("manual", "user")],
+  ])("keeps the task's block reason beside a line about %s", async (_, lead) => {
+    const [c] = await renderCards([full("c1", { task: { id: "t1", state: "BLOCKED", blockReason: "cli_limit" }, blockers: [lead, hold("cli_limit", "system")] })]);
+    expect(c).toHaveTextContent("Waiting for a CLI limit");
+    expect(c).toHaveTextContent("Blocked");
   });
 
   it("has no more elements than it had before KIN-586", async () => {

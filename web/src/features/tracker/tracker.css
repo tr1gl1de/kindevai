@@ -31,7 +31,9 @@
   position: relative; /* contains the visually-hidden labels, which would otherwise widen the page */
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(240px, 1fr); /* KIN-278: four at 1440 px, and the edge of the fifth says there are more */
+  /* KIN-278: the edge of the next column says there are more. Up to 240 px a column; in a narrow pane (KIN-586) they
+     give way down to 180 px, so that three whole ones and that edge still fit. */
+  grid-auto-columns: minmax(clamp(180px, calc((100% - 3 * var(--space-16) - var(--space-24)) / 3), 240px), 1fr);
   gap: var(--space-16);
   align-items: start;
   max-width: 100%;
@@ -66,12 +68,17 @@
   justify-content: flex-start;
   margin: 0;
 }
-/* A card dragged over, or a column over its WIP limit (also said in words): the heading's line grows. */
+/* A column over its WIP limit (also said in words): the heading's line grows. */
 .page-section[data-wip="over"] > .board-column-head {
   border-bottom: 2px solid var(--warn-border);
 }
-.page-section[data-over] > .board-column-head {
-  border-bottom: 2px solid var(--accent);
+/* A card dragged over the column: a faint ground around its cards, seen also when the heading is scrolled away. No
+   border, so nothing moves. The outline is for forced colours, which drop grounds. */
+.board-column[data-over] .board-cards {
+  background: var(--state-press);
+  box-shadow: 0 0 0 var(--space-4) var(--state-press);
+  border-radius: var(--radius);
+  outline: 2px solid transparent;
 }
 .board-column-count {
   color: var(--muted);
@@ -232,10 +239,14 @@
     width: 32px;
   }
 }
-.board-move-handle:hover,
+.board-move-handle:hover {
+  color: var(--text);
+  background: var(--state-hover);
+}
+.board-move-handle:active,
 .board-move-handle[aria-pressed="true"] {
   color: var(--text);
-  background: var(--surface);
+  background: var(--state-press);
 }
 .board-card-title {
   margin: 0;

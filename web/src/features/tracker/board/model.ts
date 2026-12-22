@@ -180,3 +180,6 @@ export function needsPerson(card: Pick<IssueCard, "blockers" | "task">): boolean
   const { state, blockReason } = card.task ?? {};
   return !!personBlocker(card) || state === "AWAITING_APPROVAL" || blockReason === "approval" || blockReason === "decision";
 }
+
+/** The narrowest line that takes the board's search, three lists and checkbox whole; under it they go into a sheet. */
+export const FILTERS_IN_A_LINE = 940;

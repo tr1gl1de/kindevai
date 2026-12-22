@@ -120,6 +120,14 @@ describe("needsPerson", () => {
     ["another card, unassigned", { blockers: [hold("dependency", "issue")] }, false],
     ["a limit that ends by itself", { blockers: [hold("cli_limit", "system")] }, false],
     ["a dependency and a question", { blockers: [hold("dependency", "user"), hold("decision", "task_worker")] }, true],
+    // What the server really sends (tracker/app blockerRules): a person has to start a machine; a limit, the network and
+    // a queue end by themselves, unless the server says the Owner must look.
+    ["a machine that is offline", { blockers: [hold("runner_offline", "owner")] }, true],
+    ["a machine that is disabled", { blockers: [hold("runner_disabled", "owner")] }, true],
+    ["machines at their limit", { blockers: [hold("runners_at_limit", "system")] }, false],
+    ["the network", { blockers: [hold("network", "system")] }, false],
+    ["planning that is queued", { blockers: [hold("planning_queued", "system")] }, false],
+    ["a CLI limit only the Owner can lift", { blockers: [hold("cli_limit", "owner")] }, true],
     ["running work", { task: { id: "t", state: "RUNNING" } }, false],
     ["checks running", { task: { id: "t", state: "VERIFYING" } }, false],
     ["a plan awaiting approval", { task: { id: "t", state: "AWAITING_APPROVAL" } }, true],
